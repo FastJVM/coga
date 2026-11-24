@@ -9,7 +9,7 @@ Use a paired trial when a prompt or composition change claims agents behave or
 write better; unit tests and payload size cannot show that. Two bounded pilots
 (2026-11, prompt assembly: rule compliance, then output quality) settled the
 method. Their rulings live in
-[coga/prompt-composition](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md#assembler-ruling).
+[coga-dev/internals/compose](../../internals/compose/SKILL.md#assembler-ruling).
 The general test tiers are in [testing](../SKILL.md).
 
 - **Predeclare before any model session**, with owner approval: cases with

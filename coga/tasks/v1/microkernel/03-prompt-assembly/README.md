@@ -16,7 +16,7 @@ revision, kept as optional provenance.
 Current owners of what these tickets established:
 
 - The assembler ruling (current assembly kept):
-  [coga/prompt-composition](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md#assembler-ruling).
+  [coga-dev/internals/compose](../../../../../docs/contexts/coga-dev/internals/compose/SKILL.md#assembler-ruling).
 - The paired, blinded trial method (protocol, decision rule, harness pitfalls):
   [coga-dev/testing/agent-trials](../../../../../docs/contexts/coga-dev/testing/agent-trials/SKILL.md).
 - Composition internals and known limits:

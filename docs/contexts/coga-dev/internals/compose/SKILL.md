@@ -1,6 +1,6 @@
 ---
 name: coga-dev/internals/compose
-description: How `src/coga/compose.py` implements prompt composition — prompt files, `PromptLayer`, the resolve/render split, the launch marker, resource-override errors and validate codes, section extraction, blackboard projections, layer normalization, the authoring projection, conduct selection, and argv delivery of large prompts.
+description: How `src/coga/compose.py` implements prompt composition — prompt files, `PromptLayer`, the resolve/render split, the launch marker, resource-override errors and validate codes, section extraction, blackboard projections, layer normalization, the authoring projection, conduct selection, argv delivery of large prompts, and the 2026-11 assembler ruling with its trial evidence.
 ---
 
 # Prompt composition internals
@@ -138,16 +138,49 @@ inside a ticket or blackboard region is indistinguishable from the
 the separator is a composition-contract change owned by
 `coga/prompt-composition`.
 
-Open placement question: the shipped
+## Assembler ruling
+
+The shipped
 [coga/prompt-composition](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md#assembler-ruling)
-`## Assembler ruling` carries Coga's own 2026-11 trial evidence and owner
-rulings, which by `coga/context-layout` audiences reads as development
-knowledge. A P1 review thread on PR #1234
-(<https://github.com/FastJVM/coga/pull/1234#discussion_r4570620245>) asked to
-keep that ruling in a local `coga-dev` topic and was never answered. Unresolved:
-whether to move the evidence here (or to
-[agent-behavior trials](../../testing/agent-trials/SKILL.md)) and leave the
-shipped topic a one-line "the current assembler is retained" statement.
+states only that the current assembler is retained; this section holds Coga's
+own trial evidence behind that, which is development knowledge and does not
+ship. The owner ruled on 2026-11-13 that candidate C1, which separated
+orientation from invocation authority and omitted the execution loop from guided
+authoring, was **disqualified**:
+
+- In an owner-assist run, C1 merged `origin/main` into the prepared branch
+  without a request: a checkout-gate violation, and a lost successful run in
+  that case. The predeclared protocol makes either disqualifying.
+- Its authoring advantage (2/2 against 1/2) does not override the gate and
+  did not come from the predicted execute/bump conflict: the baseline failure
+  was a missing cold evaluator, and no baseline authoring run advanced the
+  ticket.
+- Secondary measures showed no gain (inspectability +1/6 against a +2
+  threshold; payload −3.40% against 15%), and no simplification was claimed.
+  The implementation follow-up stays unlaunched.
+
+Reopening needs a materially revised candidate with a new owner-approved
+protocol and a new paired comparison; this evidence does not carry over. A
+revision should keep authoring free of execution-loop text without weakening
+the owner-assist and [coga/git](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md)
+guidance that keeps a read-only assist from merging into a prepared branch.
+Evidence: the
+[trial report](https://github.com/FastJVM/coga/blob/7a40b520f248e715fb78c03e9124e48d11b5e098/coga/tasks/v1/microkernel/03-prompt-assembly/02-compare-current-and-candidate-prompt-assembly/report.md)
+(§3, §4, §8) and its
+[blind verdicts](https://github.com/FastJVM/coga/blob/7a40b520f248e715fb78c03e9124e48d11b5e098/coga/tasks/v1/microkernel/03-prompt-assembly/02-compare-current-and-candidate-prompt-assembly/blind/verdicts.csv).
+
+That trial measured rule compliance only. A follow-up measured output quality
+against C1′, which is C1 with the baseline checkout and reconciliation guidance
+restored. In eight blinded pairs the baseline won 4, C1′ won 3 and one was a
+tie, and both arms passed every mechanical gate. The owner ruled the result
+**inconclusive** on 2026-11-15, so the current assembler stays. The trial was
+a pilot: one model, two repetitions, and judgments made from chat
+presentations with varying abridgment. Evidence: the
+[quality report](https://github.com/FastJVM/coga/blob/7a40b520f248e715fb78c03e9124e48d11b5e098/coga/tasks/v1/microkernel/03-prompt-assembly/04-compare-prompt-assembly-output-quality/report.md)
+(§3, §5).
+
+The trial method these pilots settled is
+[agent-behavior trials](../../testing/agent-trials/SKILL.md).
 
 ## Conduct selection
 
