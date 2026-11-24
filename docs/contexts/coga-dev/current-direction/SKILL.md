@@ -177,7 +177,7 @@ is `coga status` and the ticket bodies; stage posture is
   checkout whose current branch disagrees with the recorded `branch:`.
   Revisit on a concrete wrong-branch handoff under the current
   ordinary-ticket workflow; recurring worktrees are outside it.
-  Contract: [`coga/git`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md) ("Ticket Git record").
+  See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
 - **The code review step stays a human gate (2026-09-13).** Rather than
   auto-launching `code/address-pr-comments` or blocking merges on unresolved
   threads, `autoclose-merged` reports unanswered threads after the merge.

@@ -43,13 +43,12 @@ command ticket or recurring template, never only the temporary task that
 recorded it. The lifecycle retires work tickets and period tasks; a decision
 left in one gets re-raised. State what was declined, why, and what would reopen it.
 
-The same retirement breaks links. Retro repoints each live-tree reference to
-a commit permalink before it deletes a ticket, but `coga delete` and
-`coga retire` remove a ticket without repairing inbound references, and even
-a permalink freezes the ticket as it stood. A topic that names a ticket by path
-as the owner of an open question therefore goes stale once the ticket retires.
-Point durable surfaces at the question's standing owner, not at the transient
-ticket working it, and grep for inbound references to a slug before it retires.
+[Retro](../../../skills/retro/done-ticket/SKILL.md#inbound-references) repoints
+durable live-tree references to commit permalinks before deleting a ticket.
+Direct deletion with `coga delete`, including the path `coga retire` takes for
+a done ticket, skips that repair. A permalink preserves the old ticket as a
+historical reference. Point durable surfaces at the question's standing owner
+and search for inbound references to a ticket's slug before retiring it.
 
 ## Narrative links, never restates
 
