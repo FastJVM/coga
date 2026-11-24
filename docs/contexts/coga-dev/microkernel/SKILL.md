@@ -58,7 +58,7 @@ effects, or calling shared infrastructure does not settle their placement.
 | --- | --- | --- |
 | `ticket` | Whether the authoring coordinator requires co-versioning or can live at the edge | `13-move-ticket-authoring-to-a-command-ticket` |
 | `skill *` | Explicit tooling classification; excluded from the current migration push, without a ratified permanent package-home proof | `14-move-skill-management-to-command-tickets` |
-| `owner` | Placement of the ticket-owner reassignment head (a `mark`-shaped local write of `owner:`) | `lifecycle-verbs-to-ticket-operations` |
+| `owner` | Placement of the ticket-owner reassignment head (a `mark`-shaped local write of `owner:`) | `15-lifecycle-verbs-to-ticket-operations` |
 
 These tickets live under `coga/tasks/v1/microkernel/`; the owner's
 2026-11-12 decision in [current direction](../current-direction/SKILL.md)
