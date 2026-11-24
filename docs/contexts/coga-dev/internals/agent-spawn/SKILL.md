@@ -180,8 +180,8 @@ plans against the supervised step environment it spawns with (via
 against the plain launch environment, before the per-step supervised
 variables and tmp redirection are applied; the planner reads only
 PATH/PATHEXT, which neither addition changes. An unrepresentable
-command exits 2 (`require_representable_agent_command`)
-or, in megalaunch, fails only that ticket. The spawn-time plan refuses the same
+command exits 2 in `coga launch` and `coga ticket`, or fails only that ticket
+in megalaunch. The spawn-time plan refuses the same
 way before audit or admission (`AgentCommandRefused`, a `ComposeError`).
 
 ## The supervisor
