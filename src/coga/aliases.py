@@ -45,8 +45,8 @@ ONBOARDING_TASK = "coga-build"
 # ``dream`` is a default alias rather than a built-in command: a Dream run is an
 # ordinary recurring task, and ``coga dream`` takes the same path as ``coga
 # recurring launch dream``. ``build`` is similarly the first-run alias for
-# ``launch coga-build``. ``skill-update`` and ``autoclose`` launch ordinary
-# recurring tasks on demand; ``autoclose`` also reruns a completed period.
+# ``launch coga-build``. ``skill-update`` launches an ordinary recurring task
+# on demand.
 # ``pick`` is the short spelling for the interactive megalaunch picker.
 # PR discussion aliases accept a short launch-argument block.
 # launch-argument prompt block through the same argv rewrite. ``retire`` fronts

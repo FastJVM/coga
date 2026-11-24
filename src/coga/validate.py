@@ -3,8 +3,8 @@
 Exposed as `coga validate` (see `coga.commands.validate`); also runnable
 directly as a module:
 
-    coga validate [--json] [--task <slug>] [--fix] [--max-blackboard-kb N] [--check-slack] [--check-github]
-    python -m coga.validate [--json] [--task <slug>] [--fix] [--max-blackboard-kb N] [--check-slack] [--check-github]
+    coga validate [--json] [--task <slug>] [--fix] [--max-blackboard-kb N] [--check-slack]
+    python -m coga.validate [--json] [--task <slug>] [--fix] [--max-blackboard-kb N] [--check-slack]
 
 Two entry points:
 - `run(cfg, ...)` — whole-repo sweep (every task under `coga/tasks/`).

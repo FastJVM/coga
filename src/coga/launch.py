@@ -1428,15 +1428,11 @@ def _commit_auto_activate(
     status assignment are pure re-reads. Keep it that way — the split relies on
     the second run being free of side effects the first already had.
 
-    Outside ordinary grouped startup, this assumes nothing rewrote
-    `ref.ticket_path` while the preflights ran:
+    This assumes nothing rewrote `ref.ticket_path` while the preflights ran:
     the in-memory ticket is written over whatever is on disk, unguarded. Coga
     is a single-writer, locally operated tool and tickets are not edited
     concurrently with a launch of the same ticket; the blocked-resume gate in
-    `_launch` makes the same assumption across the same preflights. The strict
-    assist path guards its publication explicitly. Ordinary managed startup
-    uses `_publish_startup` instead, with captured source bytes and a guarded
-    task-plus-log transaction — see `coga-dev/internals/state-publication`.
+    `_launch` makes the same assumption across the same preflights.
     """
     try:
         mark_active(

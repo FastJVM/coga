@@ -19,8 +19,8 @@ from the recorded intent.
    and call sites the change touches. A spec that names the wrong
    module is worse than no spec.
 3. **Cite symbols, not line numbers.** Apply this to code claims anywhere
-   in the spec. Write the file and the symbol — `src/coga/git.py`,
-   `sync_task_state()` — never a bare `git.py:597-640`. Line citations
+   in the spec. Write the file and the symbol — `src/coga/step_gate.py`,
+   `gate_unmet_reason()` — never a bare `step_gate.py:70-95`. Line citations
    can drift before the ticket is implemented.
    - When a range helps navigate a long module, name the symbol first
      and mark the range as a navigational aid that is

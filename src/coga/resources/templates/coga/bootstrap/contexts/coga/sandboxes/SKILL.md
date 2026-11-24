@@ -1,6 +1,6 @@
 ---
 name: coga/sandboxes
-description: "Operating agent sessions in restricted sandboxes: nested reviewers, launch environment inheritance, Git publication access, and local sandbox grants."
+description: "Operating agent sessions in restricted sandboxes: nested reviewers, launch environment inheritance, Git write and network access, and local sandbox grants."
 ---
 
 # Agent sandboxes
@@ -37,7 +37,7 @@ description: "Operating agent sessions in restricted sandboxes: nested reviewers
 `launch_args` is `--no-daemon`, which selects no sandbox policy), so a codex
 session's sandbox comes entirely from codex's own config layers. In a trusted project that is
 `workspace-write`: the checkout and temp dirs are writable, `.git` is
-read-only, and network is off. Git sync, `git worktree add`, fetch, push,
+read-only, and network is off. Git commits, `git worktree add`, fetch, push,
 `gh`, and `coga slack` then fail. Dream's agent capability preflight checks
 for exactly these capabilities and points here. The grant that fixes this
 without bypassing the sandbox lives in the repo's project-local
@@ -55,9 +55,9 @@ writable_roots = ["<git common dir>"]
   `git rev-parse --path-format=absolute --git-common-dir`, run in the
   checkout the codex session starts in: the directory Git writes to and the
   one Dream's preflight probes. Do not substitute `<checkout>/.git`. In a
-  linked worktree, such as the control-branch worktree `coga recurring`
-  relays Dream into, `.git` is a gitfile pointing into the primary checkout,
-  so granting it leaves the common dir read-only.
+  linked worktree, such as the one Dream's Retro pass creates, `.git` is a
+  gitfile pointing into the primary checkout, so granting it leaves the
+  common dir read-only.
 - The file is gitignored and machine-local: `writable_roots` needs this
   machine's absolute path. Coga ships no launch machinery for it.
 - `coga launch` does not check the grant; Dream's preflight, which runs
@@ -72,8 +72,8 @@ writable_roots = ["<git common dir>"]
   that file, so narrowing or reverting it brings the failures back.
 - Diagnose a failed Git step from its command output. Check if the session
   can write the Git common directory and reach the remote.
-- To attribute a `[git] sync failed` line to the session that caused it,
-  match it to its enclosing session in `coga/log.md`: the preceding
+- To attribute a failed Git step to the session that ran it, match its time
+  to the enclosing session in `coga/log.md`: the preceding
   `launched (… agent=X)` line and that session's usage record `"cli":"X"`.
   The actor label (`[agent:…]`, `[human:…]`) is not evidence of which
   harness ran the command, because a Codex daemon shell that dropped `COGA_*`

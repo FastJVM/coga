@@ -621,8 +621,8 @@ def open_or_update_pr(
         fh.write(body)
         body_file = fh.name
     try:
-        # Lease against the tip the push destination advertises right now,
-        # matching `open_pr.py`. A bare `--force-with-lease` would instead take
+        # Lease against the tip the push destination advertises right now.
+        # A bare `--force-with-lease` would instead take
         # its expected value from the remote-tracking ref, which the unpruned
         # sweep leaves pointing at a branch GitHub already deleted.
         remote_oid = (

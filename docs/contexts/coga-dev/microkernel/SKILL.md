@@ -17,7 +17,8 @@ heads awaiting that decision are recorded under “Open command placements” be
 
 1. **Shared infra with at least two real consumers**: compose, config,
    task/ticket IO, the launch machinery, shared parsers and gates (for example
-   the `## Dev` parsers and `gh` helpers in `autoclose.py`).
+   the `## Dev` parsers `blackboard.read_dev_fields` / `set_dev_fields`,
+   read by `step_gate` and the packaged Git step runners).
 2. **A reviewed, co-versioned command contract**: a function in the fixed
    `runner.RECIPES` registry, or a command whose contract names the
    package-private invariant or atomic transaction that an edge implementation
@@ -220,8 +221,7 @@ engaging these reasons:
 
 Source map: `launch_script.script_entry_point` is the classifier;
 `run_script_phase` runs one phase (secrets via `build_launch_env`) and
-`run_script_chain` chains phases with agent steps. Exit 75 is
-`git.RETRY_WITHOUT_SWEEP_EXIT_CODE`. Attribution reads
+`run_script_chain` chains phases with agent steps. Attribution reads
 `task_env.is_script_task`; `task_env.TASK_ENV_KEYS` is the namespace,
 cleared by `apply_task_env` and set by `build_task_env`.
 

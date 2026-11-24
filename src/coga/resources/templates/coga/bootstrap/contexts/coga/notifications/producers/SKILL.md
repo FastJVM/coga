@@ -21,8 +21,6 @@ when a post fails, are defined in [`coga/notifications`](../SKILL.md).
 | Dream validate-drift summary | flow |
 | `recurring/blackboard-size` weekly FYI listing blackboards over the size threshold, only when one is flagged ([job contract](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md)); a delivery miss only warns | flow |
 | Megalaunch drain summary (non-empty) | flow |
-| Autoclose checkout summaries (disposed checkouts flow; refused disposals important) | flow / important |
-| Autoclose unanswered review-thread summary on the PRs it closes (`coga/autoclose/sweep` skill) | flow |
 | `recurring/phone-home` weekly snapshot receipt ([job contract](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md)); a delivery miss stays off `coga/log.md` | flow |
 | Autofix filed a ticket for a problem run (failed, silently idle, or with recorded errors) | flow |
 
@@ -38,12 +36,12 @@ Launching a ticket does not post: starting a step is not a status change.
 | `coga mark done`, including manual completions with no PR | flow |
 | `coga mark canceled`, with its required reason | flow |
 | Templates a recurring scan skipped: parse failures and agent templates refused because no agent can run (for example, no TTY) | important |
-| Recurring period contradiction: failed create sync leaves another ticket copy in place, so the period cannot run as created | important |
 | Watchdog timeout pause | important |
 | Re-escalation of each already-watchdog-paused task on every later sweep, until it completes | important |
 
-`coga status` is read-only and never closes tickets; the daily autoclose sweep
-is the sole automatic `done` trigger. Manual pauses and non-timeout pauses are
+`coga status` is read-only and never closes tickets; no sweep marks a ticket
+`done` automatically, so a merge outside a closing workflow step needs the
+owner's final bump or `coga mark done`. Manual pauses and non-timeout pauses are
 silent. Resume a watchdog-paused task with `coga launch <slug>`; its
 successful completion stops the re-escalations.
 
@@ -51,8 +49,7 @@ successful completion stops the re-escalations.
 
 `coga create` and `coga ticket`; `mark active`; manual `mark paused`;
 message-less `bump`; successful recurring creates; `coga retire`; the
-branch-sweep template (it writes a `## Branch Sweep` blackboard report, or
-stdout without a task); the skill-update template (its PR is the
+skill-update template (its PR is the
 notification); and the `resolve-conflicts` and `address-pr-comments`
 templates, whose own period tasks emit nothing while their bootstrap
 delegates post one roll-up through `coga slack` and then end with the silent

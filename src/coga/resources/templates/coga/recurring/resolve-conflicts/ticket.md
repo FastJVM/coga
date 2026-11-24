@@ -1,6 +1,6 @@
 ---
 schedule: "0 8 * * 1"
-schedule_comment: "Every Monday at 8am — after branch-sweep, resolve conflicts on open PRs"
+schedule_comment: "Every Monday at 8am — resolve conflicts on open PRs"
 title: "Resolve PR conflicts"
 delegate: bootstrap/resolve-conflicts
 # `delegate:` keeps this template agent-backed for admission — a headless
@@ -12,8 +12,7 @@ delegate: bootstrap/resolve-conflicts
 
 ## Description
 
-Run the stateless `coga resolve-conflicts` command once a week, after
-`branch-sweep` has pruned merged branch residue.
+Run the stateless `coga resolve-conflicts` command once a week.
 
 This recurring entry owns only the schedule. The command ticket under
 `bootstrap/resolve-conflicts` owns the operation: enumerate open PRs, rebase

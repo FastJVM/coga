@@ -33,7 +33,8 @@ section (heading to next `## `), creating it at the end if missing.
 
 ## Body sections
 
-Compose, validate, `open_pr`'s request snapshot and create-time checks share
+Compose, validate, the packaged `git/push-and-open-pr` runner's request
+snapshot and create-time checks share
 one parser, `taskfile.body_sections`: a `##` inside a backtick or tilde code
 fence is text, a fence never closed is not a fence, a heading may be indented
 up to three spaces and carry a closing `#` run, and the region below the
@@ -44,7 +45,8 @@ blackboard fence is never read as body sections. `coga validate`,
 Coga deliberately composes only Description and Context: an allowlist of
 intent names would drop the next unlisted one, and composing every heading
 would pull operational material into intent. `## PR` above the fence is
-legacy PR preparation read by `open_pr`, never composed.
+legacy PR preparation that the `git/push-and-open-pr` runner reads as a
+fallback after the blackboard's `## PR`; it is never composed.
 
 ## Superseded-design projection
 

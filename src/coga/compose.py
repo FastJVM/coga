@@ -393,15 +393,13 @@ def compose_prompt_report(
 
     `launch_context` selects the one composed session-conduct layer. It
     defaults to `"attended"` so any caller that does not know it is draining a
-    queue gets the ask-a-present-human contract. `checkout` is the launcher's
-    observed checkout result, rendered as a runtime appendix after the ticket;
-    without one the appendix says that no preparation was supplied.
+    queue gets the ask-a-present-human contract.
 
     `resolved` is a caller's earlier `resolve_prompt_layers` result. It is
     used only when its selection matches this ticket and these arguments;
     otherwise the file-backed layers are resolved here. Either way the
-    header, blocker preamble, ticket regions, and checkout notice are rendered
-    from `ticket` and `checkout` as passed.
+    header, blocker preamble, and ticket regions are rendered from `ticket`
+    as passed.
     """
     selection = _layer_selection(
         task_ref,

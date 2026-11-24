@@ -46,10 +46,9 @@ check reads the working-tree mode; on Windows, or with a repo-local
 skips a root that has neither source.
 
 Run `coga validate` again after any config, workflow, or ticket change. It
-warns when `user` is unset. Network probes are opt-in:
-`coga validate --check-github` checks git and `gh` auth readiness, and
-`--check-slack` checks the Slack webhook
-([coga/notifications](../notifications/SKILL.md)). Neither combines with
+warns when `user` is unset. The network probe is opt-in:
+`coga validate --check-slack` checks the Slack webhook
+([coga/notifications](../notifications/SKILL.md)). It does not combine with
 `--task`.
 
 Validation remains a core command. Its CLI and `python -m coga.validate`

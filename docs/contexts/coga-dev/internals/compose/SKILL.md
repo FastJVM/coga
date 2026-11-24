@@ -22,11 +22,8 @@ own agent session cleans it up.
 
 Each layer is a `PromptLayer`. A fixed layer read from a repo override carries
 the override file as its `PromptLayer.path` (unset means packaged), which is
-how `--prompt-report` lists `Repo resource overrides:`. The checkout notice
-is built from `compose.CheckoutNotice`; composition runs no Git and infers
-nothing from the workflow, so callers that pass no notice (bare
-`compose_prompt_report`, megalaunch, recurring) get the "no preparation was
-supplied" text.
+how `--prompt-report` lists `Repo resource overrides:`. Composition runs no
+Git and infers nothing from the workflow; there is no checkout-notice layer.
 
 ## Resolve, then render
 
@@ -36,13 +33,14 @@ context, ticket contexts, skills, and step layers, plus the blocker template
 when open asks exist. Every `ComposeError` and vanished-file
 `FileNotFoundError` a composition can raise from those layers is raised here.
 `compose_prompt_report(..., resolved=)` renders the header, blocker
-preamble, ticket regions, and checkout notice from the ticket and notice it
-is given, around the resolved layers. It reuses them only when their
+preamble, and ticket regions from the ticket it is given, around the
+resolved layers. It reuses them only when their
 `ResolvedPromptLayers.selection` (contexts, skills, current step, workflow,
 conduct, blocker flag) matches that ticket; otherwise it resolves again.
 `coga launch` resolves at its entry preflight, before any lifecycle write, and
-hands the result to the first step's single `compose_prompt` call, in
-`_prepare_step_checkout` or in `spawn_agent_session`. Chained steps compose
+hands the result to the first step's single `compose_prompt` call in
+`spawn_agent_session` (`_supervise_steps` passes `resolved_layers` only
+when `is_first_step`). Chained steps compose
 without it, so they read files as they stand at that step.
 
 ## Launch marker
@@ -109,7 +107,7 @@ alone; readiness still uses `_is_stock_blackboard` on the whole region.
 
 ## Layer normalization
 
-Every `PromptLayer` except the header (raw) and the checkout notice is built
+Every `PromptLayer` except the header (raw) is built
 from `_prompt_text(text, drop_title=..., frontmatter=...)`, so `text`,
 `rendered`, the report and the prompt agree. Steps, line-based over
 `taskfile.markdown_lines` so fenced lines are untouched: strip a leading

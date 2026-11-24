@@ -268,7 +268,7 @@ Where the repoint lands depends on the source:
   files do not count toward the per-PR knowledge-file limit. List each one under
   `Repointed references` in the PR body.
 - **No-durable-knowledge source with references:** it does not take the direct
-  delete, because `coga delete` publishes only the task and the log, and a
+  delete, because `coga delete` only removes the task directory, and a
   repointed doc needs review like any other edit. Collect every such source in
   the run into one reference-pin PR. That PR repoints their references and
   deletes those source tasks, and changes nothing else. It carries no `## Retro`
@@ -605,8 +605,9 @@ marker for the same source task.
    reference-pin PR, together with those repoints. Any other source task with
    no new durable knowledge is deleted
    **directly** from a clean, unique temporary branch based on the freshly
-   fetched base. Run `coga delete <slug>`, review its local deletions and
-   audit log, and make a path-limited Git commit for those changes. Use the
+   fetched base. Run `coga delete <slug>` (it removes the task directory and
+   writes no log line), review the deletion, and make a path-limited Git
+   commit for it. Use the
    caller's approved Git handoff and stop if any operation fails. Leave
    unpushed work available for recovery. Use `git restore` to recover files
    from history.

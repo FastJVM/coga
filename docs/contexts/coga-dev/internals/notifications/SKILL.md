@@ -43,10 +43,10 @@ With the default `fatal=True` both exit 1. With `fatal=False` both are
 reported and `post` returns; remaining channels are still attempted.
 
 Posts announcing a committed transition pass `fatal=False`: `mark_blocked`,
-the ordinary managed launch's start FYI (`launch.py`),
-`advance_step` (bump FYIs), `mark_done`/`mark_canceled` outcomes, the
-watchdog, scan-error and period-contradiction outcomes, the autoclose retire
-summary, and the recurring script-failure post. Crashing between `coga bump`'s
+`mark_in_progress` (including the ordinary launch's start FYI from
+`launch._start_session`), `advance_step` (bump FYIs),
+`mark_done`/`mark_canceled` outcomes, the watchdog and scan-error outcomes,
+and the recurring script-failure post. Crashing between `coga bump`'s
 write and `emit_done_marker` would leave a supervised REPL waiting for its
 idle backstop. Two further guards:
 
@@ -68,25 +68,19 @@ producer. Callers:
 
 - `commands/bump.py` `bump` — a terminal bump, or a step advance with
   `--message`;
-- `commands/mark.py` `done` and `canceled`;
-- `launch.py` `_LaunchInvocation._run_initial_script` — the script-assist
-  setup path;
-- `launch_script.py` `run_script_phase` — strict assist, before `ticket.py`
-  publishes a started lifecycle, wrapped in `ScriptPublicationError`;
-- `autoclose.py` `_preflight_recipe_notifications` — the `before_close` hook
-  of `run_autoclose_recipe`.
+- `commands/mark.py` `done` and `canceled`.
+
+`launch.py` still imports it but has no call site.
 
 Ordinary `block` and launch paths, and the important script-failure,
-scan-error, period-contradiction (`recurring_runner._flag_period_contradiction`)
-and watchdog alerts, deliberately stay best-effort. No caller passes
+scan-error and watchdog alerts, deliberately stay best-effort. No caller passes
 `important=True` yet; use it when the gated post routes to important.
 
 ## What reaches `coga/log.md`
 
 A configuration refusal raises before `fail()`, so it is never logged.
-`record_failure=False` keeps a delivery miss on stderr only, for strict
-publishers whose lease is already consumed, where a new dirty log line would
-block the child's clean checkout gate. Its caller is the phone-home receipt
+`record_failure=False` keeps a delivery miss on stderr only, so a receipt
+whose own audit line would be noise writes none. Its caller is the phone-home receipt
 (`src/coga_edge/phone_home.py` `_receipt`, through the phone-home `ticket.py`
 shim).
 
@@ -112,21 +106,19 @@ down, so grep for the real call before editing a producer row:
   `coga_edge/blocker_reminders.py` `remind_blocked_tasks`;
   `coga_edge/slack.py`; `bump.py` `advance_step` (`notify_slack=True`);
   `launch_script.py`; `coga_edge/validate_drift.py`; `coga_edge/megalaunch.py`;
-  `autoclose.py` `_report_retire_followups` and `_report_followup`;
   `coga_edge/phone_home.py` `_receipt` (`record_failure=False`);
   the repo-local `coga/recurring/usage-report/ticket.py` (`important=True,
   fatal=False`);
   `recurring_autofix.py` `run_autofix` and `run_autofix_analyze_recipe`.
   Downstream sweeps on `src/coga/reminders.py` ride `coga slack`.
 - Outcome: `mark.py` `mark_done`, `mark_canceled`, and `mark_paused` when the
-  watchdog supplies `slack_text`; `recurring_runner._broadcast_scan`,
-  `_flag_period_contradiction` (`kind="recurring-error"`), and
-  `run_recurring_scan` (watchdog re-escalation).
-- Silent: `branchsweep.py` writes a `## Branch Sweep` blackboard report.
+  watchdog supplies `slack_text`; `recurring_runner._report_scan_notes`
+  (skipped templates, `kind="recurring-error"`) and `run_recurring_scan`
+  (paused-period and watchdog re-escalation, `kind="recurring-error"`).
 
 **Accounting rule.** The inventory counts event kinds, not templates: one
-template may span surfaces (`autoclose-merged` posts live summaries and
-per-ticket outcomes). A new event kind on none of the three surfaces is an
+template may span surfaces (Dream's drift report posts a live summary and
+writes its findings to the blackboard). A new event kind on none of the three surfaces is an
 unreviewed cadence decision. Keep the inventory in step with `coga/recurring`
 when templates change.
 
@@ -136,7 +128,7 @@ enough to notice a change. The user topic does not advertise that carve-out.
 
 ## Message format
 
-Strings are built at the call sites (`commands/*.py`, `autoclose.py`, …);
+Strings are built at the call sites (`commands/*.py`, `mark.py`, `coga_edge/*.py`, …);
 `post`/`notify` never reformat. Every post gets the `[<project>] [<owner>]`
 prefix from `SlackChannel.render_text`. For per-ticket posts:
 

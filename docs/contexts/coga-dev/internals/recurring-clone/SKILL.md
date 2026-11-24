@@ -14,9 +14,9 @@ This page holds what a change to `src/coga/recurring_clone.py` or
 ## Ledger and environment
 
 `recurring.scan_clone_due` decides due clone templates from the clone ledger
-(`read_clone_ledger`), not `coga/log.md`. `clone_state_dir` resolves
-`.coga/recurring-clone/` through git's common dir, so a run from a temporary
-control worktree records for the primary checkout that owns it. Only exit 0
+(`read_clone_ledger`), not `coga/log.md`. `clone_state_dir` is
+`cfg.repo_root / .coga/recurring-clone`, so each checkout keeps its own
+ledger; a run from another worktree records for that worktree. Only exit 0
 advances the ledger (`record_clone_period`).
 
 `run_clone_template` builds the launch environment with the template's

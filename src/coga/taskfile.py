@@ -235,7 +235,8 @@ def upsert_blackboard(path: Path, new_blackboard: str) -> None:
 
 # The `##` sections above the fence that compose into launch prompts
 # (`coga/tickets`, Body regions). `## PR` is the one deliberately separate
-# operational section: legacy PR preparation `open_pr` reads, never intent.
+# operational section: legacy PR preparation the `git/push-and-open-pr`
+# runner reads as a fallback, never intent.
 COMPOSED_SECTIONS = ("description", "context")
 OPERATIONAL_SECTIONS = ("pr",)
 
