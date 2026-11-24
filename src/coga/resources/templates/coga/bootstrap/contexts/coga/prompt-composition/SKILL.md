@@ -166,8 +166,7 @@ provenance, rather than an independent ticket report.
 
 ## Assembler ruling
 
-The current assembler — `compose.compose_prompt_report`, the authoring
-projection above, and the recurring-autofix prompt builder — is retained.
+The current assembler is retained.
 
 Implementation detail (prompt files, the launch marker's cache rationale,
 error classes, argv delivery) is in
