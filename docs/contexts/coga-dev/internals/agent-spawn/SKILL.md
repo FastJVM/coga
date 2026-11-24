@@ -20,9 +20,8 @@ parameter defaults, `LaunchResult(kind, exit_code)` for a completed launch,
 and `LaunchBail(code, reason)` for a refusal or propagated failure.
 `LaunchBail` is an ordinary exception, never `SystemExit`. Progress goes
 through the scoped `launch_reporting` callback (plain stdout/stderr by
-default); callers can render it independently of the result. The recurring
-entry point also returns its child-generation lease, and delegation retains
-the actual session exit code. Signals unwind library handlers before that
+default); callers can render it independently of the result. Delegation
+retains the actual session exit code. Signals unwind library handlers before that
 public boundary translates them into `LaunchBail`; recoverable exception
 handlers must not swallow termination. Internal callers must not invoke the
 Typer command function.
@@ -67,9 +66,7 @@ explicit effect policy, not a second subprocess implementation.
 The retained named agent defaults are `bootstrap/orient` and
 `bootstrap/ticket`: their discussion delivery lets the human supply the first
 substantive turn; authoring's kickoff starts its greet-first interview. The
-orientation checkout guard/receipt proves occupancy across a chat and cannot
-move into editable procedure prose. This change does not introduce a new
-prompt applicability rule or relocate those existing delivery defaults.
+orientation session runs from the invoking checkout.
 
 ## Order inside one call
 
@@ -107,9 +104,11 @@ agent-run `coga create` in the same runs logged `[human:<user>]`, because its
 actor comes from `created_by`. Before each spawn `_supervise_steps` calls
 `run_state.ensure_task_data_dir` for a task target and
 `run_state.apply_tmp_env` to point the step's temp variables at the
-launch's tmp scope; megalaunch (`coga_edge.megalaunch`), the script phase
-(`launch_script`) and `recurring_clone` apply the same pair around their own
-spawns ([coga/launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#run-state)).
+launch's tmp scope. Megalaunch (`coga_edge.megalaunch`) does the same. A
+writable script launch (`launch_script`) also prepares its data directory
+and redirects temp variables. Read-only scripts receive only the temp
+scope. Clone-scoped scripts (`recurring_clone`) receive their own temp scope
+and the shared data root ([coga/launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#run-state)).
 Secrets are minted per step from the freshly read config and ticket.
 
 ## Per-caller parameters
@@ -175,13 +174,13 @@ characters for this reason.
 
 `launch.agent_command_refusal` plans the pointer form at the callers'
 preflight: launch's `_prepare_agent` before lifecycle writes, `coga ticket`
-before a new draft, and megalaunch before claim admission. Megalaunch's check
+before a new draft, and megalaunch before starting the ticket. Megalaunch's check
 plans against the supervised step environment it spawns with (via
 `prepare_agent_launch(env_transform=...)`). Ordinary launch's check plans
 against the plain launch environment, before the per-step supervised
 variables and tmp redirection are applied; the planner reads only
 PATH/PATHEXT, which neither addition changes. An unrepresentable
-command exits 2 with the sweep withheld (`require_representable_agent_command`)
+command exits 2 (`require_representable_agent_command`)
 or, in megalaunch, fails only that ticket. The spawn-time plan refuses the same
 way before audit or admission (`AgentCommandRefused`, a `ComposeError`).
 
@@ -196,7 +195,7 @@ its arguments and then delegates to `repl_supervisor_nt.run`, described
 `$COGA_DONE_SENTINEL`; the supervisor polls every 0.25 s and accepts a content
 match (slug, not path, so a bump from another checkout works). Under
 `cli.main`, `repl_supervisor.deferred_done_marker` holds that write until the
-end-of-command sweep and log warning return, and leaves
+command returns and leaves
 `<sentinel>.pending-<pid>` for the command's lifetime; both supervisors skip
 the terminal-status probe while `completion_pending` finds a live one, and
 `remove_sentinel_dir` clears the private directory. Ticket spawns
@@ -263,7 +262,7 @@ the launch CLI and the `coga_edge.authoring` script convert through
 measurable without the agent's output: an armed value prints one
 `[coga watcher]` warning and is ignored, and `coga launch --idle-timeout`
 refuses ([coga/launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#options-and-exits)).
-Without a console stdout, the same Job/gate spawn returns `natural` with an
+Without a console stdout, the same Job-backed spawn returns `natural` with an
 empty sentinel channel.
 
 ## Unsignalled-advance advisory

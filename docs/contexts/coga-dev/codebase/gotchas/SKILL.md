@@ -159,8 +159,8 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   and would ship CRLF templates in a wheel built there. Renormalize an older
   Windows checkout once with `git rm --cached -r -q . && git reset --hard`.
   A new agent-session entry point must run `launch.agent_command_refusal()`
-  before activation, draft creation or queue admission, so a Windows command line
-  that cannot be represented refuses before effects, with the sweep withheld.
+  before activation, draft creation or queue admission, so it can refuse an
+  unrepresentable Windows command line before those writes.
 - **Retired-ticket searches span two trees.** Tasks lived under
   `relay-os/tasks/` before the relay → coga rename (`d0645a197`, #454); add
   `':(glob)relay-os/tasks/**/<slug>.md' ':(glob)relay-os/tasks/**/<slug>/**'`

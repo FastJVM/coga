@@ -313,8 +313,7 @@ def _remote_branch_oid(
     `stale info`. `None` means the branch genuinely does not exist, so there is
     nothing for a lease to protect.
 
-    Resolved per *push URL* rather than by remote name, matching
-    `git.remote_branch_oid`: git reads a remote's fetch URL for
+    Resolved per *push URL*: git reads a remote's fetch URL for
     `ls-remote <name>` but writes its `pushurl` values for `push <name>`, so a
     lease taken by name can name a destination the push never touches. Multiple
     push URLs are supported only while they agree about the branch, since git
@@ -622,9 +621,8 @@ def open_or_update_pr(
         body_file = fh.name
     try:
         # Lease against the tip the push destination advertises right now.
-        # A bare `--force-with-lease` would instead take
-        # its expected value from the remote-tracking ref, which the unpruned
-        # sweep leaves pointing at a branch GitHub already deleted.
+        # A bare `--force-with-lease` would take its expected value from a
+        # remote-tracking ref that can outlive the branch GitHub deleted.
         remote_oid = (
             expected_remote_oid
             if expected_remote_oid is not None

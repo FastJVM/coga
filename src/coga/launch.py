@@ -1647,7 +1647,7 @@ def agent_command_refusal(
 
 
 def require_representable_agent_command(agent, **kwargs) -> None:
-    """``agent_command_refusal`` as an exit-2 refusal with the sweep withheld."""
+    """Convert an ``agent_command_refusal`` result into an exit-2 refusal."""
     refusal = agent_command_refusal(agent, **kwargs)
     if refusal is not None:
         _bail(refusal)
