@@ -192,16 +192,16 @@ is a per-run report surface: it reaches the sweep's run record and any autofix
 `run-log.md`, then is deleted. Successful runs owe no report. On a non-zero exit
 or escaping exception, `runner.run_recipe` (for the registered
 `runner.RECIPES`: `recurring-scan`, `autofix-analyze`, `delete-task`)
-appends a `## Recipe Failure` section (recipe, exit, task, stderr tail)
-because the sweep discards child stderr. Every shipped recurring `ticket.py`
-shim calls its `coga_edge` module's `main` instead.
+appends a `## Recipe Failure` section (recipe, exit, task, stderr tail) when
+the worker has a period blackboard. Each shipped recurring `ticket.py` shim
+calls its `coga_edge` module's `main`.
 Do not duplicate that write; add structured detail on top. Never write secrets.
 Edge code outside the registry gets the same floor from `runner.run_reported`,
 passing a `root=` resolver when its worker can operate on another Coga root
 (`task_env.cwd_option_root` reads a worker's own `--cwd`); an unknown root
-records nothing. `runner.run_entry` wraps that floor in the edge entry
-sequence: report, then, only for a `scheduled` script launched as this exact task
-(`COGA_SCRIPT_TASK`), bump once after success and return the bump's exit.
+records nothing. `runner.run_entry` runs the worker with that failure reporting.
+After success, it bumps once and returns the bump's exit only for a `scheduled`
+script launched as this exact task (`COGA_SCRIPT_TASK`).
 Manual and Dream invocations never bump.
 
 The `COGA_TASK_*` variables a script and recipe receive are specified in

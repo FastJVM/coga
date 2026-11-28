@@ -26,10 +26,9 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   byte is written;
   `TaskValidationError` comes from `mark_active`'s `assert_task_valid`, which
   checks the prospective ticket before anything is written.
-  Megalaunch prepares on a throwaway copy (`_prepare_for_launch`), preflights
-  prompt, env, and agent there, commits only after every refusal passes, and
-  refuses if the ticket bytes moved. The dependency-drain call site activates
-  before resolving blockers on purpose; see
+  Megalaunch prepares a copy with `_prepare_for_launch`. During dependency
+  drain, `_activate_for_launch` adds the blocker answers to that copy and
+  validates it before writing activation and resolution together. See
   [coga/megalaunch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md).
 - **Blackboard writers are fence-aware.** Persist state below
   `<!-- coga:blackboard -->` only through `taskfile.read_blackboard` /
@@ -67,8 +66,8 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   outside that root's `tasks/` tree and fails closed to stdout.
 - **Shipped recurring `ticket.py` shims call `coga_edge` modules.**
   Each imports its module's `main` and calls it. `blackboard-size`,
-  `blocker-reminders` and `skill-update` reach `runner.run_entry`, which reports
-  the run and bumps a launched script task once on success. `phone-home` and
+  `blocker-reminders` and `skill-update` reach `runner.run_entry`, which records
+  failures and bumps a launched script task once on success. `phone-home` and
   `trim-log` call `runner.run_reported` and bump their own step. The placement
   rule is in [coga/edge-code](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md#wheel-owned-edge-implementations).
   `tests/test_recurring_shims.py` pins the import-and-call shape only for the

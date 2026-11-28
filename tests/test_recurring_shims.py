@@ -31,8 +31,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SEEDED_REPO = REPO_ROOT / "tests" / "fixtures" / "seeded-repo"
 PACKAGED = REPO_ROOT / "src" / "coga" / "resources" / "templates" / "coga"
 
-# Every template that used to declare `recipe: <name>`, and the registry entry
-# its shim must now reach directly.
 # Templates whose job moved to `coga_edge`: (template, module, worker). The
 # shim imports the module's `main`; the recipe name left the registry.
 EDGE_SHIMMED_TEMPLATES = (
@@ -48,7 +46,7 @@ EDGE_SHIMMED_TEMPLATES = (
 def test_edge_shim_runs_its_installed_module_main(template: str, module: str, worker: str) -> None:
     """The shim holds no job logic and no completion of its own.
 
-    `main` uses `runner.run_entry` to run and report the job, then bump a
+    `main` uses `runner.run_entry` to run the job, record failures, and bump a
     launched script task on success. The removed recipe name is not
     registered, so `coga run <name>` takes the unknown-recipe exit.
     """

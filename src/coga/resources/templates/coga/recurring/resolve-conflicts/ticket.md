@@ -23,8 +23,8 @@ PR, and post the final Slack roll-up.
 
 The period ticket freezes the `delegate:` target it uses for sweeps, named
 retries, and direct `coga launch recurring/resolve-conflicts`. See
-`coga/recurring/delegation` for preflight, lifecycle transitions, and failure
-handling.
+[coga/recurring/delegation](../../bootstrap/contexts/coga/recurring/delegation/SKILL.md)
+for preflight, lifecycle transitions, and failure handling.
 
 The replacement intentionally covers **open PRs only**. The removed
 `rebase-stale-worktrees` task also found pre-PR branches through worktrees and
