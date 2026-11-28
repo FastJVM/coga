@@ -120,3 +120,37 @@ def test_retro_hands_untracked_period_tickets_back_to_the_caller() -> None:
     assert "For each source task on the base that contributed new durable knowledge, append or update" in norm
     assert "Apply this step only to sources on the base. Untracked slugs go to step 12." in norm
     assert "Append the untracked handoff receipts in the order defined under Untracked period tickets, then append `complete`" in norm
+
+
+def test_no_surface_promises_retro_for_a_canceled_retire() -> None:
+    """`coga retire` reviews a canceled ticket through `retire.md`, never Retro.
+
+    Retro, Dream's knowledge scan, the Dream template and the retire script
+    must all describe that same route, so no surface claims Retro runs on a
+    canceled ticket.
+    """
+    templates = RETRO_SKILL.parents[3]
+    retire_py = (templates / "retire" / "ticket.py").read_text(encoding="utf-8")
+    scan = (
+        templates / "skills" / "bootstrap" / "dream" / "scan" / "knowledge-scan" / "SKILL.md"
+    ).read_text(encoding="utf-8")
+    dream = (templates.parent / "recurring" / "dream" / "ticket.md").read_text(encoding="utf-8")
+    retro = RETRO_SKILL.read_text(encoding="utf-8")
+    retire_md = (templates.parents[2] / "retire.md").read_text(encoding="utf-8")
+
+    norm = {
+        name: " ".join(text.split())
+        for name, text in {
+            "retire.py": retire_py, "scan": scan, "dream": dream, "retro": retro,
+        }.items()
+    }
+    for name, text in norm.items():
+        assert "runs Retro on" not in text, name
+        assert "runs Retro over" not in text, name
+        assert "retro a canceled" not in text, name
+    assert "retro/done-ticket" not in retire_md
+    assert "Retro never takes a canceled ticket" in norm["retro"]
+    assert "It does not invoke `retro/done-ticket`" in norm["retire.py"]
+    assert "launches a review task (not Retro)" in norm["scan"]
+    assert "launches a review task from `retire.md`, not Retro" in norm["dream"]
+    assert "retirement is its consumer" in norm["dream"]
