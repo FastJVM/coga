@@ -20,6 +20,13 @@ genuinely absent definition is distinguished from a malformed or unreadable
 one, which names its path and cause and refuses launch; only absence composes
 the missing-definition placeholder.
 
+An absent name fails every command that resolves it (`coga create
+--workflow`, activation, `coga validate`, bump, recurring checks) with one
+line and no traceback. A ref naming a workflow directory such as `code` lists
+the workflows inside it (`code/with-review`, ...); any other unknown ref
+suggests close matches drawn from both local and bundled workflows
+(`coga.paths.load_workflow`).
+
 ## Definition format
 
 A workflow lists ordered steps in Markdown frontmatter. A step names its

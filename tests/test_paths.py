@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from coga.paths import (
+    load_workflow,
     LocalOverrideError,
     bootstrap_context_path,
     bootstrap_skill_path,
@@ -15,7 +16,7 @@ from coga.paths import (
     resolve_workflow_path,
     workflow_path,
 )
-from coga.workflow import WorkflowError
+from coga.workflow import WorkflowError, WorkflowNotFoundError
 
 
 def _cfg(repo_root, contexts_root=None):
@@ -125,6 +126,57 @@ def test_resolve_workflow_path_falls_back_to_local_when_neither_exists(tmp_path)
     cfg = SimpleNamespace(repo_root=tmp_path)
 
     assert resolve_workflow_path(cfg, "code/nope") == workflow_path(cfg, "code/nope")
+
+
+def _local_workflow(root, name):
+    path = root / "workflows" / f"{name}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f"---\nname: {name}\ndescription: x\nsteps:\n  - name: run\n---\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def test_load_workflow_group_lists_local_and_bundled_members(tmp_path):
+    cfg = SimpleNamespace(repo_root=tmp_path)
+    _local_workflow(tmp_path, "code/local-only")
+
+    with pytest.raises(WorkflowNotFoundError) as excinfo:
+        load_workflow(cfg, "code")
+
+    message = str(excinfo.value)
+    assert "'code' is a workflow group; use one of: " in message
+    assert "code/local-only" in message
+    assert "code/with-review" in message
+    assert "\n" not in message
+
+
+def test_load_workflow_suggests_local_close_match(tmp_path):
+    cfg = SimpleNamespace(repo_root=tmp_path)
+    _local_workflow(tmp_path, "team/release-train")
+
+    with pytest.raises(WorkflowNotFoundError, match="did you mean: team/release-train"):
+        load_workflow(cfg, "team/release-trian")
+
+
+def test_load_workflow_unknown_name_has_no_suggestion(tmp_path):
+    cfg = SimpleNamespace(repo_root=tmp_path)
+
+    with pytest.raises(WorkflowNotFoundError) as excinfo:
+        load_workflow(cfg, "zzqx")
+
+    assert str(excinfo.value) == (
+        f"Workflow not found: 'zzqx' (no {workflow_path(cfg, 'zzqx')} "
+        "and no bundled definition)"
+    )
+
+
+def test_load_workflow_prefers_local_definition(tmp_path):
+    cfg = SimpleNamespace(repo_root=tmp_path)
+    _local_workflow(tmp_path, "code/with-review")
+
+    assert load_workflow(cfg, "code/with-review").steps[0].name == "run"
 
 
 @pytest.mark.parametrize("kind", ["directory", "broken-symlink"])

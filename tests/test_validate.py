@@ -1067,6 +1067,30 @@ def test_unfrozen_workflow_string_does_not_crash(repo: Path) -> None:
     assert "unfrozen-workflow" in kinds
 
 
+def test_unfrozen_workflow_group_name_is_a_broken_workflow(repo: Path) -> None:
+    """A string `workflow:` naming a workflow directory fails validation with
+    the group's members, instead of passing until activation refuses it."""
+    cfg = load_config(repo)
+    create_task(
+        cfg=cfg,
+        title="X",
+        workflow_name=None,
+        contexts=[],
+        owner="marc",
+        agent="claude",
+        status="draft",
+    )
+    ref = list_tasks(cfg)[0]
+    t = Ticket.read(ref.ticket_path)
+    t.frontmatter["workflow"] = "code"
+    t.write(ref.ticket_path)
+    report = run(cfg)
+    broken = [i for i in report.issues if i.kind == "broken-workflow"]
+    assert len(broken) == 1
+    assert broken[0].severity == "error"
+    assert "'code' is a workflow group; use one of: code/agent-merge" in broken[0].message
+
+
 @pytest.mark.parametrize(
     "status", ["active", "in_progress", "blocked", "paused"]
 )
