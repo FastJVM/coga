@@ -868,6 +868,8 @@ def run_recurring_scan(
                     )
                     failure = failure or 2
             _record_unlaunched_creates(scan, record)
+            if scan.unknown_workflow:
+                failure = failure or 2
         clone_problem = _run_clone_scoped(cfg, record, force=force, inactive_since=activity.inactive_since)
         return failure or (2 if record.scan_problems or clone_problem else 0)
     finally:
@@ -1055,7 +1057,7 @@ def run_recurring_named(
             cfg, ref, interactive=interactive, agent_override=agent_override,
             record=record, template=name,
         )
-    except RecurringError as exc:
+    except (RecurringError, WorkflowError) as exc:
         typer.echo(str(exc), err=True)
         return 2
     finally:

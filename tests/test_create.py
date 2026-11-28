@@ -1418,16 +1418,18 @@ def test_new_ticket_body_does_not_contain_the_extension_marker(
     assert "# --- extensions ---" not in Ticket.read(result["path"]).body
 
 
-def _cli_create_with_workflow(repo: Path, monkeypatch: pytest.MonkeyPatch, workflow: str):
+def _cli_create_with_workflow(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, workflow: str
+) -> str:
     monkeypatch.chdir(repo)
     result = CliRunner().invoke(app, ["create", "Workflow name check", "--workflow", workflow])
     assert result.exit_code != 0
     # `_bail` exits cleanly: no uncaught exception and no traceback.
     assert isinstance(result.exception, SystemExit), result.exception
-    combined = result.output + (result.stderr or "")
-    assert "Traceback" not in combined
+    assert len(result.output.splitlines()) == 1, result.output
+    assert "Traceback" not in result.output
     assert not list((repo / "tasks").glob("workflow-name-check*"))
-    return combined
+    return result.output
 
 
 def test_cli_create_workflow_group_lists_its_workflows(

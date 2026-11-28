@@ -20,12 +20,11 @@ genuinely absent definition is distinguished from a malformed or unreadable
 one, which names its path and cause and refuses launch; only absence composes
 the missing-definition placeholder.
 
-An absent name fails every command that resolves it (`coga create
---workflow`, activation, `coga validate`, bump, recurring checks) with one
-line and no traceback. A ref naming a workflow directory such as `code` lists
-the workflows inside it (`code/with-review`, ...); any other unknown ref
-suggests close matches drawn from both local and bundled workflows
-(`coga.paths.load_workflow`).
+An unresolved name gets a one-line diagnostic from commands such as
+`coga create --workflow`, activation, launch, bump, and recurring checks.
+`coga validate` reports it as a validation error. A ref naming a workflow
+group such as `code` lists the workflow refs inside it. Other unknown refs
+get close matches when available, drawn from both local and bundled workflows.
 
 ## Definition format
 

@@ -1283,15 +1283,6 @@ def _check_refs(cfg: Config, task_label: str, ticket: Ticket) -> list[Issue]:
                         severity="error",
                     ))
     elif isinstance(wf, str):
-        out.append(Issue(
-            kind="unfrozen-workflow",
-            task=task_label,
-            message=(
-                f"workflow {wf!r} is not a frozen dict — likely a hand-authored "
-                "ticket awaiting first launch"
-            ),
-            severity="warn",
-        ))
         try:
             workflow = load_workflow(cfg, wf)
         except WorkflowNotFoundError as exc:
@@ -1301,10 +1292,20 @@ def _check_refs(cfg: Config, task_label: str, ticket: Ticket) -> list[Issue]:
                 message=str(exc),
                 severity="error",
             ))
+            return out
         except WorkflowError:
             pass
         else:
             out.extend(_check_workflow_runs(cfg, task_label, workflow))
+        out.append(Issue(
+            kind="unfrozen-workflow",
+            task=task_label,
+            message=(
+                f"workflow {wf!r} is not a frozen dict — likely a hand-authored "
+                "ticket awaiting first launch"
+            ),
+            severity="warn",
+        ))
 
     return out
 
@@ -1575,6 +1576,14 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
             continue
         try:
             workflow = load_workflow(cfg, workflow_name)
+        except WorkflowNotFoundError as exc:
+            out.append(Issue(
+                kind="broken-workflow",
+                task=f"recurring/{path.name}",
+                message=str(exc),
+                severity="error",
+            ))
+            continue
         except WorkflowError:
             continue
         out.extend(_check_workflow_runs(cfg, f"recurring/{path.name}", workflow))

@@ -175,6 +175,8 @@ def test_git_mode_reads_frozen_and_draft_references(tb):
     assert git_mode("plain", cfg) == "main"
     with pytest.raises(WorkflowError):
         git_mode({"name": "x", "git": "bogus", "steps": []}, cfg)
+    with pytest.raises(WorkflowError, match="did you mean: code/with-review"):
+        git_mode("code/with-reveiw", cfg)
 
 
 def test_shipped_code_workflows_declare_ticket_branch():

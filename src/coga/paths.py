@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from importlib.resources import files
-from pathlib import Path
+from contextlib import suppress
 import difflib
 import errno
+from importlib.resources import files
 import os
+from pathlib import Path
 import stat
 
 from coga.config import Config, find_checkout_root, require_context_artifact
@@ -212,25 +213,26 @@ def _workflow_names_under(root: Path) -> set[str]:
     refs = set()
     for entry in entries:
         rel = entry.relative_to(root).with_suffix("")
-        if entry.is_file() and not any(part.startswith("_") for part in rel.parts):
-            refs.add(rel.as_posix())
+        with suppress(OSError):
+            if entry.is_file() and not any(part.startswith("_") for part in rel.parts):
+                refs.add(rel.as_posix())
     return refs
 
 
-def known_workflow_names(cfg: Config) -> list[str]:
+def _known_workflow_names(cfg: Config) -> list[str]:
     """Every workflow ref resolvable locally or from the bundled set, sorted."""
     local_root = cfg.repo_root / "workflows"
     bundled_root = packaged_template_path("bootstrap", "workflows")
     return sorted(_workflow_names_under(local_root) | _workflow_names_under(bundled_root))
 
 
-def workflow_not_found_message(cfg: Config, name: str) -> str:
+def _workflow_not_found_message(cfg: Config, name: str) -> str:
     """One-line diagnosis for a workflow ref that resolves to no definition.
 
     A ref naming a workflow directory (`code`) lists the workflows inside it;
     otherwise close matches across local and bundled workflows are offered.
     """
-    known = known_workflow_names(cfg)
+    known = _known_workflow_names(cfg)
     group = name.strip("/")
     members = [ref for ref in known if group and ref.startswith(f"{group}/")]
     if members:
@@ -251,15 +253,15 @@ def workflow_not_found_message(cfg: Config, name: str) -> str:
 def load_workflow(cfg: Config, name: str) -> Workflow:
     """Load a workflow by ref, local-first, with a readable not-found error.
 
-    Raises `WorkflowNotFoundError` carrying `workflow_not_found_message` when
-    neither the local nor the bundled definition exists; every other
-    `WorkflowError` (an invalid or unreadable definition) passes through.
+    Raises `WorkflowNotFoundError` with suggestions when neither definition
+    exists. Invalid or unreadable definitions retain their original errors.
     """
     path = resolve_workflow_path(cfg, name)
     try:
         return Workflow.load(path)
     except WorkflowNotFoundError as exc:
-        raise WorkflowNotFoundError(workflow_not_found_message(cfg, name)) from exc
+        message = _workflow_not_found_message(cfg, name)
+        raise WorkflowNotFoundError(message.replace("\r", r"\r").replace("\n", r"\n")) from exc
 
 
 def skill_path(cfg: Config, ref: str) -> Path:
@@ -468,8 +470,6 @@ __all__ = [
     "workflow_path",
     "bootstrap_workflow_path",
     "resolve_workflow_path",
-    "known_workflow_names",
-    "workflow_not_found_message",
     "load_workflow",
     "skill_path",
     "skill_dir",

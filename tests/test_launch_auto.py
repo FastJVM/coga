@@ -15,16 +15,19 @@ def _write(path: Path, text: str) -> None:
     path.write_text(dedent(text).lstrip(), encoding="utf-8", newline="\n")
 
 
-def _write_legacy_null_task(repo: Path, *, slug: str, title: str) -> None:
+def _write_task(
+    repo: Path, *, slug: str, title: str, status: str = "active", workflow: str = "null"
+) -> Path:
     task_dir = repo / "tasks" / slug
     task_dir.mkdir(parents=True)
-    (task_dir / "ticket.md").write_text(dedent(f"""
+    path = task_dir / "ticket.md"
+    _write(path, f"""
         ---
         title: {title}
-        status: active
+        status: {status}
         owner: marc
         agent: claude
-        workflow: null
+        workflow: {workflow}
         ---
 
         ## Description
@@ -34,7 +37,8 @@ def _write_legacy_null_task(repo: Path, *, slug: str, title: str) -> None:
         <!-- coga:blackboard -->
 
         # Blackboard
-    """).lstrip(), encoding="utf-8", newline="\n")
+    """)
+    return path
 
 
 @pytest.fixture
@@ -59,7 +63,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_launch_rejects_removed_autonomy_option(repo: Path) -> None:
-    _write_legacy_null_task(repo, slug="agent-run", title="Agent run")
+    _write_task(repo, slug="agent-run", title="Agent run")
 
     result = CliRunner().invoke(
         app, ["launch", "agent-run", "--autonomy", "interactive"]
@@ -70,9 +74,28 @@ def test_launch_rejects_removed_autonomy_option(repo: Path) -> None:
 
 
 def test_prompt_report_tolerates_legacy_null_script_key(repo: Path) -> None:
-    _write_legacy_null_task(repo, slug="agent-run", title="Agent run")
+    _write_task(repo, slug="agent-run", title="Agent run")
 
     result = CliRunner().invoke(app, ["launch", "agent-run", "--prompt-report"])
 
     assert result.exit_code == 0, result.output
     assert "Prompt report for agent-run" in result.output
+
+
+@pytest.mark.parametrize(
+    ("status", "options"),
+    [("draft", []), ("draft", ["--prompt-report"]), ("in_progress", [])],
+)
+def test_launch_refuses_workflow_group(repo: Path, status: str, options: list[str]) -> None:
+    ticket_path = _write_task(
+        repo, slug="agent-run", title="Agent run", status=status, workflow="code"
+    )
+    source = ticket_path.read_text(encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["launch", "agent-run", *options])
+
+    assert result.exit_code != 0
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert len(result.output.splitlines()) == 1, result.output
+    assert "'code' is a workflow group; use one of: code/agent-merge" in result.output
+    assert ticket_path.read_text(encoding="utf-8") == source

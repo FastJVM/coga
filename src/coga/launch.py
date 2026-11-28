@@ -120,7 +120,7 @@ from coga.ticket import (
     TicketError,
 )
 from coga.validate import TaskValidationError, assert_task_valid
-from coga.workflow import GIT_MODES, WorkflowError, git_mode
+from coga.workflow import GIT_MODES, WorkflowError, WorkflowNotFoundError, git_mode
 
 
 class LaunchResult(NamedTuple):
@@ -627,6 +627,8 @@ class _LaunchInvocation:
             return None
         try:
             mode = git_mode(workflow, self.cfg)
+        except WorkflowNotFoundError as exc:
+            _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
         except WorkflowError as exc:
             if isinstance(workflow, str):
                 # A draft's unloadable reference fails at activation, as today.
