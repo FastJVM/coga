@@ -125,9 +125,7 @@ def test_retro_hands_untracked_period_tickets_back_to_the_caller() -> None:
 def test_no_surface_promises_retro_for_a_canceled_retire() -> None:
     """`coga retire` reviews a canceled ticket through `retire.md`, never Retro.
 
-    Retro, Dream's knowledge scan, the Dream template and the retire script
-    must all describe that same route, so no surface claims Retro runs on a
-    canceled ticket.
+    The command, Retro, Dream, and the extension guide describe that route.
     """
     templates = RETRO_SKILL.parents[3]
     retire_py = (templates / "retire" / "ticket.py").read_text(encoding="utf-8")
@@ -136,21 +134,29 @@ def test_no_surface_promises_retro_for_a_canceled_retire() -> None:
     ).read_text(encoding="utf-8")
     dream = (templates.parent / "recurring" / "dream" / "ticket.md").read_text(encoding="utf-8")
     retro = RETRO_SKILL.read_text(encoding="utf-8")
+    extension_model = (
+        templates / "contexts" / "coga" / "extension-model" / "SKILL.md"
+    ).read_text(encoding="utf-8")
     retire_md = (templates.parents[2] / "retire.md").read_text(encoding="utf-8")
 
     norm = {
         name: " ".join(text.split())
         for name, text in {
-            "retire.py": retire_py, "scan": scan, "dream": dream, "retro": retro,
+            "retire.py": retire_py,
+            "scan": scan,
+            "dream": dream,
+            "retro": retro,
+            "extension-model": extension_model,
         }.items()
     }
     for name, text in norm.items():
         assert "runs Retro on" not in text, name
         assert "runs Retro over" not in text, name
         assert "retro a canceled" not in text, name
+        assert "the retro is multi-step" not in text, name
     assert "retro/done-ticket" not in retire_md
-    assert "Retro never takes a canceled ticket" in norm["retro"]
-    assert "It does not invoke `retro/done-ticket`" in norm["retire.py"]
-    assert "launches a review task (not Retro)" in norm["scan"]
-    assert "launches a review task from `retire.md`, not Retro" in norm["dream"]
-    assert "retirement is its consumer" in norm["dream"]
+    assert "Retro accepts only done tickets from Dream" in norm["retro"]
+    assert "from `retire.md` and launches it unless `--no-launch` is set" in norm["retire.py"]
+    assert "`coga retire <slug>` launches a review task" in norm["scan"]
+    assert "launches a review task from `retire.md`" in norm["dream"]
+    assert "deciding what to carry forward needs agent judgment" in norm["extension-model"]

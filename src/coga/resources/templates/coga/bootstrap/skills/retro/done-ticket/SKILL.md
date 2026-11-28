@@ -222,9 +222,8 @@ never as unshipped scope, a local context edit, or a knowledge PR.
 
 ### Canceled tickets
 
-Retro never takes a canceled ticket. `coga retire <slug>` handles one with
-its own review task from `retire.md`, not this skill, and deletes a done
-ticket itself. A canceled slug is outside this skill's inputs.
+For a canceled ticket, use `coga retire <slug>` to launch the retirement
+review task from `retire.md`. Retro accepts only done tickets from Dream.
 
 ### Inbound references
 
@@ -463,10 +462,10 @@ delegation prompt must also carry the caller's absolute repo root and the
 absolute read-only evidence-snapshot path at `<run-dir>/evidence/`, with its
 writable sibling `<run-dir>/progress.md`. Work from the isolated repo root.
 Resolve each slug to its actual task path; tasks may be single files or
-directories at any depth under `coga/tasks/`. Only Dream invokes this skill;
-`coga retire` never does. Dream passes every eligible done ticket in one run, listing untracked period
-tickets separately (see **Untracked period tickets**); the skill partitions
-them into coherent PR batches itself.
+directories at any depth under `coga/tasks/`. Dream passes every eligible done
+ticket in one run and lists untracked period tickets separately (see
+**Untracked period tickets**). In that run, the skill partitions them into
+coherent PR batches.
 
 Required files:
 

@@ -49,11 +49,11 @@ def retire(
 
     A `done` ticket is deleted locally through `coga delete`.
 
-    For a `canceled` ticket, retire creates and launches a one-shot
-    `direct/body` task from the `retire.md` review prompt. That agent moves
-    lasting knowledge to its canonical topic or files follow-ups, records
-    the disposition and removes the source with `coga delete`. It does not
-    invoke `retro/done-ticket`, and it opens no PR of its own.
+    For a `canceled` ticket, retire creates a one-shot `direct/body` task
+    from `retire.md` and launches it unless `--no-launch` is set. The default
+    review prompt asks the agent to carry forward lasting knowledge or file
+    follow-ups, record the disposition and remove the source with `coga delete`
+    once its retained work is accounted for.
     """
     if os.environ.get("COGA_SCRIPT_HELP") == "1":
         raise typer.Exit(2)
