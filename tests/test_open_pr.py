@@ -72,6 +72,26 @@ def test_open_branch_creates_and_backfills_without_bumping(git_ticket, monkeypat
     assert read_dev_fields(read_blackboard(ref.ticket_path)) == first
 
 
+def test_open_branch_does_not_stack_on_another_ticket_branch(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    main_tip = repo.git("rev-parse", "main").strip()
+    repo.git("switch", "-c", "coga/other-ticket")
+    (repo.root / "other.txt").write_text("other ticket's work", encoding="utf-8")
+    repo.git("add", "other.txt")
+    repo.git("commit", "-m", "Other ticket's work")
+    repo.git("remote", "set-head", "origin", "main")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 0
+
+    fields = read_dev_fields(read_blackboard(ref.ticket_path))
+    assert fields["base"] == "main"
+    assert fields["branch"] != "coga/other-ticket"
+    assert repo.git("branch", "--show-current").strip() == fields["branch"]
+    assert repo.git("rev-parse", "HEAD").strip() == main_tip
+    assert not (repo.root / "other.txt").exists()
+
+
 def test_open_branch_git_error_does_not_bump(git_ticket, monkeypatch):
     repo, ref = git_ticket
     _dev(ref, branch="missing", base="main", remote="origin")

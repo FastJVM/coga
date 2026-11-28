@@ -18,6 +18,47 @@ def output(*argv: str) -> str:
     return subprocess.check_output(argv, text=True).strip()
 
 
+TICKET_BRANCH_PREFIX = "coga/"
+
+
+def current_base() -> str | None:
+    """The checked-out branch, unless it is another ticket's branch.
+
+    A session that ends on its ticket branch leaves the checkout there, so
+    basing a new ticket on the current `coga/*` branch would stack it on
+    unrelated work. Those fall back to the default branch.
+    """
+    current = output("git", "branch", "--show-current")
+    if not current or current.startswith(TICKET_BRANCH_PREFIX):
+        return None
+    return current
+
+
+def default_branch() -> str:
+    head = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
+        text=True, capture_output=True,
+    ).stdout.strip()
+    if head.startswith("origin/"):
+        return head.removeprefix("origin/")
+    info = json.loads(output("gh", "repo", "view", "--json", "defaultBranchRef"))
+    name = (info.get("defaultBranchRef") or {}).get("name")
+    if not name:
+        raise ValueError("Cannot determine the default branch. Supply --base.")
+    return name
+
+
+def start_point(base: str, remote: str) -> str:
+    """Create the branch from its base, never from whatever HEAD is."""
+    for ref in (f"refs/heads/{base}", f"refs/remotes/{remote}/{base}"):
+        if subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+            capture_output=True,
+        ).returncode == 0:
+            return ref
+    raise ValueError(f"Base branch {base!r} exists neither locally nor on {remote!r}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
@@ -32,13 +73,9 @@ def main() -> int:
         if base and args.base and base != args.base:
             raise ValueError(f"--base {args.base!r} disagrees with the recorded base {base!r}")
         if not base:
-            base = output("git", "branch", "--show-current") if not branch else None
-            base = base or args.base
+            base = args.base or (None if branch else current_base())
             if not base:
-                info = json.loads(output("gh", "repo", "view", "--json", "defaultBranchRef"))
-                base = (info.get("defaultBranchRef") or {}).get("name")
-                if not base:
-                    raise ValueError("Cannot determine the default branch. Supply --base.")
+                base = default_branch()
         remote = fields.get("remote")
         if not remote:
             remote = output("git", "for-each-ref", "--format=%(upstream:remotename)", f"refs/heads/{base}")
@@ -47,7 +84,7 @@ def main() -> int:
             subprocess.run(["git", "switch", "--", branch], check=True)
         else:
             branch = fresh_branch_name(slug, remote)
-            subprocess.run(["git", "switch", "-c", branch], check=True)
+            subprocess.run(["git", "switch", "-c", branch, start_point(base, remote)], check=True)
         region = read_blackboard(path)
         additions = {
             key: value for key, value in {"branch": branch, "base": base, "remote": remote}.items()
