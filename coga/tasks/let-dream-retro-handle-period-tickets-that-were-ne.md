@@ -1,6 +1,6 @@
 ---
 title: Let Dream Retro handle period tickets that were never committed
-status: in_progress
+status: done
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -28,7 +28,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (review)
 agent: claude
 ---
 
