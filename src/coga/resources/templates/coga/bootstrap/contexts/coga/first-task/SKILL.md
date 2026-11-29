@@ -94,10 +94,10 @@ task's main agent. New tasks use the configured default at activation; see
 
 Use `coga launch <slug> --prompt-report` to inspect an agent step's context.
 Then `coga launch <slug>` starts the workflow. For the code workflows the
-`enter` step script creates a feature branch from your current HEAD, and each
-step change publishes the ticket back to the base. The agent
-implements and verifies the change. The review step records its evidence
-before the PR script runs. [Git](../git/SKILL.md) describes the handoff.
+`enter` step script prepares the feature branch, and each step change
+publishes the ticket back to the base. The agent implements and verifies
+the change. The review step records its evidence before the PR script
+runs. [Git](../git/SKILL.md) describes the handoff.
 
 ## 3. Review and merge
 

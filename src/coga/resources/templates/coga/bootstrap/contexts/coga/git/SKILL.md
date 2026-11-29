@@ -78,6 +78,12 @@ across the switch, including any attachment deletions.
   local and remote-tracking tips that have diverged. A refusal fails the step
   before any agent starts.
 
+An older workflow with a `git/open-branch` step uses the checked-out branch
+as its base. It uses the default branch when the checkout is on another
+ticket's `coga/*` branch or HEAD is detached. The step carries the live
+ticket and attachments onto the new branch. Commit or unstage staged
+changes to those paths before creating the branch.
+
 `git/ticket-exit` runs once after `coga bump`, `coga mark done|canceled` and
 `coga block` have written the ticket:
 
