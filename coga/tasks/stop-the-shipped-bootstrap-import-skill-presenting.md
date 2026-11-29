@@ -29,7 +29,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (push-and-open-pr)
+step: 5 (review)
 agent: claude
 ---
 
@@ -128,6 +128,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1297
 branch: coga/stop-the-shipped-bootstrap-import-skill-presenti-355269
 base: main
 remote: origin
