@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -70,6 +71,140 @@ def test_open_branch_creates_and_backfills_without_bumping(git_ticket, monkeypat
     monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump", "--base", "main"])
     assert script.main() == 0
     assert read_dev_fields(read_blackboard(ref.ticket_path)) == first
+
+
+def test_open_branch_does_not_stack_on_another_ticket_branch(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    main_tip = repo.git("rev-parse", "main").strip()
+    repo.git("switch", "-c", "coga/other-ticket")
+    (repo.root / "other.txt").write_text("other ticket's work", encoding="utf-8")
+    repo.git("add", "other.txt")
+    repo.git("commit", "-m", "Other ticket's work")
+    repo.git("remote", "set-head", "origin", "main")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 0
+
+    fields = read_dev_fields(read_blackboard(ref.ticket_path))
+    assert fields["base"] == "main"
+    assert fields["branch"] != "coga/other-ticket"
+    assert repo.git("branch", "--show-current").strip() == fields["branch"]
+    assert repo.git("rev-parse", "HEAD").strip() == main_tip
+    assert not (repo.root / "other.txt").exists()
+
+
+def _on_other_ticket_branch(repo):
+    repo.git("switch", "-c", "coga/other-ticket")
+    repo.git("remote", "set-head", "origin", "main")
+
+
+def test_open_branch_carries_a_ticket_the_base_lacks(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    rel = ref.ticket_path.relative_to(repo.root).as_posix()
+    _on_other_ticket_branch(repo)
+    repo.git("switch", "main")
+    repo.git("rm", "-q", rel)
+    repo.git("commit", "-qm", "Ticket exists only on the other ticket's branch")
+    main_tip = repo.git("rev-parse", "main").strip()
+    repo.git("switch", "coga/other-ticket")
+    source = ref.ticket_path.read_text(encoding="utf-8")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 0
+
+    assert repo.git("rev-parse", "HEAD").strip() == main_tip
+    fields = read_dev_fields(read_blackboard(ref.ticket_path))
+    assert fields["base"] == "main"
+    assert fields["branch"] == repo.git("branch", "--show-current").strip()
+    assert ref.ticket_path.read_text(encoding="utf-8").startswith(source.split("<!-- coga:blackboard -->")[0])
+
+
+def test_open_branch_keeps_live_ticket_over_an_older_base_copy(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    _on_other_ticket_branch(repo)
+    replace_blackboard(
+        ref.ticket_path, read_blackboard(ref.ticket_path) + "\nLive note from the other branch.\n",
+    )
+    repo.git("commit", "-qam", "Ticket state on the other ticket's branch")
+    with ref.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("Uncommitted live note.\n")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 0
+
+    text = ref.ticket_path.read_text(encoding="utf-8")
+    assert "Live note from the other branch." in text
+    assert "Uncommitted live note." in text
+    assert read_dev_fields(read_blackboard(ref.ticket_path))["base"] == "main"
+
+
+def test_open_branch_failed_switch_leaves_the_ticket_in_place(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    _on_other_ticket_branch(repo)
+    with ref.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("Uncommitted live note.\n")
+    before = ref.ticket_path.read_bytes()
+    script = _script("git/open-branch")
+    monkeypatch.setattr(script, "fresh_branch_name", lambda slug, remote: "bad..name")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert script.main() != 0
+
+    assert repo.git("branch", "--show-current").strip() == "coga/other-ticket"
+    assert ref.ticket_path.read_bytes() == before
+
+
+def test_open_branch_refuses_to_overwrite_staged_ticket_changes(git_ticket, monkeypatch, capsys):
+    repo, ref = git_ticket
+    _on_other_ticket_branch(repo)
+    rel = ref.ticket_path.relative_to(repo.root).as_posix()
+    with ref.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("Staged ticket note.\n")
+    repo.git("add", rel)
+    with ref.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("Unstaged ticket note.\n")
+    before = ref.ticket_path.read_bytes()
+    staged = repo.git("show", f":{rel}")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 2
+
+    assert "Commit or unstage the ticket changes" in capsys.readouterr().err
+    assert repo.git("branch", "--show-current").strip() == "coga/other-ticket"
+    assert ref.ticket_path.read_bytes() == before
+    assert repo.git("show", f":{rel}") == staged
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes and symlinks")
+def test_open_branch_preserves_directory_ticket_attachment_metadata(git_ticket, monkeypatch):
+    repo, _ = git_ticket
+    _on_other_ticket_branch(repo)
+    cfg = load_config(repo.coga_os)
+    created = create_task(
+        cfg=cfg, title="Ticket with attachments", workflow_name="direct/body", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        force_directory=True,
+    )
+    ref = resolve_task(cfg, created["slug"])
+    attachment = ref.ticket_path.parent / "helper"
+    attachment.write_text("attachment\n", encoding="utf-8")
+    attachment.chmod(0o755)
+    link = ref.ticket_path.parent / "linked-helper"
+    link.symlink_to(attachment.name)
+    repo.git("add", str(ref.ticket_path.parent))
+    repo.git("commit", "-m", "Record directory ticket and attachments")
+    empty = ref.ticket_path.parent / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("COGA_TASK_TICKET", str(ref.ticket_path))
+    monkeypatch.setenv("COGA_TASK_SLUG", ref.id_slug)
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 0
+
+    assert attachment.stat().st_mode & 0o111 == 0o111
+    assert link.is_symlink() and link.readlink() == Path(attachment.name)
+    assert empty.is_dir()
+    assert repo.git("rev-parse", "HEAD") == repo.git("rev-parse", "main")
 
 
 def test_open_branch_git_error_does_not_bump(git_ticket, monkeypatch):

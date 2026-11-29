@@ -42,7 +42,9 @@ disagrees with Git or GitHub, stop and resolve the discrepancy.
 
 Start from the intended base. In ticket-branch mode the launch hook opens the
 branch before the first step. Otherwise the branch script switches to the recorded
-branch or creates one from the current HEAD. Once it exists, the ticket on
+branch or creates one from its base: the checked-out branch, unless that is
+another ticket's `coga/*` branch, in which case the default branch. It
+carries the live ticket onto the new branch. Once it exists, the ticket on
 that branch is the live copy. For older tickets, the recorded branch may need
 its base and remote backfilled before the PR step.
 
