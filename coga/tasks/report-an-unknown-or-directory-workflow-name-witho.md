@@ -28,7 +28,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (push-and-open-pr)
+step: 5 (review)
 agent: claude
 ---
 
@@ -134,6 +134,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1296
 branch: coga/report-an-unknown-or-directory-workflow-name-wit-cd7b48
 base: main
 remote: origin
