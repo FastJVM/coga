@@ -3944,3 +3944,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-11-28 16:43 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] script exited with code 2
 2026-11-28 19:09 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] launched as a script (run.py)
 2026-11-28 19:09 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] advanced to step 5 (review) → nicktoper
+2026-11-28 19:09 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] script exited with code 0
