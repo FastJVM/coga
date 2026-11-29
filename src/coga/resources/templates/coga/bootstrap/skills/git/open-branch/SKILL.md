@@ -11,4 +11,6 @@ current ticket environment.
 Without a recorded or supplied base, the base is the checked-out branch,
 unless that is another ticket's `coga/*` branch or HEAD is detached; then it
 is the default branch (`origin/HEAD`, else `gh`). A new branch starts at its
-base, not at HEAD, so tickets never stack on each other by accident.
+base, not at HEAD, so tickets never stack on each other by accident. The
+live ticket (with its attachments) is carried onto the new branch even when
+the base lacks it or holds an older copy.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +60,53 @@ def start_point(base: str, remote: str) -> str:
     raise ValueError(f"Base branch {base!r} exists neither locally nor on {remote!r}")
 
 
+def task_unit(ticket: Path) -> Path:
+    """The ticket file, or its directory for a directory-form task."""
+    return ticket.parent if ticket.name == "ticket.md" else ticket
+
+
+def snapshot(unit: Path) -> dict[Path, bytes]:
+    if unit.is_file():
+        return {unit: unit.read_bytes()}
+    return {item: item.read_bytes() for item in sorted(unit.rglob("*")) if item.is_file()}
+
+
+def put_back(unit: Path, saved: dict[Path, bytes]) -> None:
+    if unit.is_dir():
+        shutil.rmtree(unit)
+    elif unit.exists():
+        unit.unlink()
+    for item, data in saved.items():
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_bytes(data)
+
+
+def create_carrying_ticket(ticket: Path, branch: str, start: str) -> None:
+    """Create `branch` at `start` and carry the live ticket onto it.
+
+    The base may lack the ticket (it was committed only on the branch the
+    checkout was on) or hold an older copy. Either way the ticket on disk is
+    the live state: set it aside so the switch cannot refuse over it or
+    replace it, then write it back on the new branch. A failed switch puts it
+    back where it was.
+    """
+    unit = task_unit(ticket)
+    saved = snapshot(unit)
+    rel = str(unit)
+    tracked = subprocess.run(
+        ["git", "ls-files", "--error-unmatch", "--", rel], capture_output=True,
+    ).returncode == 0
+    if tracked:
+        subprocess.run(["git", "checkout", "-q", "HEAD", "--", rel], check=True)
+        subprocess.run(["git", "clean", "-fdq", "--", rel], check=True)
+    else:
+        put_back(unit, {})
+    try:
+        subprocess.run(["git", "switch", "-c", branch, start], check=True)
+    finally:
+        put_back(unit, saved)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
@@ -84,7 +132,7 @@ def main() -> int:
             subprocess.run(["git", "switch", "--", branch], check=True)
         else:
             branch = fresh_branch_name(slug, remote)
-            subprocess.run(["git", "switch", "-c", branch, start_point(base, remote)], check=True)
+            create_carrying_ticket(path, branch, start_point(base, remote))
         region = read_blackboard(path)
         additions = {
             key: value for key, value in {"branch": branch, "base": base, "remote": remote}.items()

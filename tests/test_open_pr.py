@@ -92,6 +92,67 @@ def test_open_branch_does_not_stack_on_another_ticket_branch(git_ticket, monkeyp
     assert not (repo.root / "other.txt").exists()
 
 
+def _on_other_ticket_branch(repo):
+    repo.git("switch", "-c", "coga/other-ticket")
+    repo.git("remote", "set-head", "origin", "main")
+
+
+def test_open_branch_carries_a_ticket_the_base_lacks(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    rel = ref.ticket_path.relative_to(repo.root).as_posix()
+    _on_other_ticket_branch(repo)
+    repo.git("switch", "main")
+    repo.git("rm", "-q", rel)
+    repo.git("commit", "-qm", "Ticket exists only on the other ticket's branch")
+    main_tip = repo.git("rev-parse", "main").strip()
+    repo.git("switch", "coga/other-ticket")
+    source = ref.ticket_path.read_text(encoding="utf-8")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 0
+
+    assert repo.git("rev-parse", "HEAD").strip() == main_tip
+    fields = read_dev_fields(read_blackboard(ref.ticket_path))
+    assert fields["base"] == "main"
+    assert fields["branch"] == repo.git("branch", "--show-current").strip()
+    assert ref.ticket_path.read_text(encoding="utf-8").startswith(source.split("<!-- coga:blackboard -->")[0])
+
+
+def test_open_branch_keeps_live_ticket_over_an_older_base_copy(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    _on_other_ticket_branch(repo)
+    replace_blackboard(
+        ref.ticket_path, read_blackboard(ref.ticket_path) + "\nLive note from the other branch.\n",
+    )
+    repo.git("commit", "-qam", "Ticket state on the other ticket's branch")
+    with ref.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("Uncommitted live note.\n")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert _script("git/open-branch").main() == 0
+
+    text = ref.ticket_path.read_text(encoding="utf-8")
+    assert "Live note from the other branch." in text
+    assert "Uncommitted live note." in text
+    assert read_dev_fields(read_blackboard(ref.ticket_path))["base"] == "main"
+
+
+def test_open_branch_failed_switch_leaves_the_ticket_in_place(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    _on_other_ticket_branch(repo)
+    with ref.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("Uncommitted live note.\n")
+    before = ref.ticket_path.read_bytes()
+    script = _script("git/open-branch")
+    monkeypatch.setattr(script, "fresh_branch_name", lambda slug, remote: "bad..name")
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-bump"])
+    assert script.main() != 0
+
+    assert repo.git("branch", "--show-current").strip() == "coga/other-ticket"
+    assert ref.ticket_path.read_bytes() == before
+
+
 def test_open_branch_git_error_does_not_bump(git_ticket, monkeypatch):
     repo, ref = git_ticket
     _dev(ref, branch="missing", base="main", remote="origin")

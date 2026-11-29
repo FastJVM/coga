@@ -94,7 +94,8 @@ task's main agent. New tasks use the configured default at activation; see
 
 Use `coga launch <slug> --prompt-report` to inspect an agent step's context.
 Then `coga launch <slug>` starts the workflow. For the code workflows the
-opening script creates a feature branch from your current HEAD. The agent
+opening script creates a feature branch from your current branch (or the
+default branch when you are on another ticket's branch). The agent
 implements and verifies the change. The review step records its evidence
 before the PR script runs. [Git](../git/SKILL.md) describes the handoff.
 
