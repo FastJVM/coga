@@ -3938,3 +3938,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-11-27 12:03 v1 [run-a-workflow-step-script-that-publishes-only-the] [system] script exited with code 2
 2026-11-27 12:18 v1 [run-a-workflow-step-script-that-publishes-only-the] [system] launched as a script (run.py)
 2026-11-27 12:18 v1 [run-a-workflow-step-script-that-publishes-only-the] [system] advanced to step 4 (review) → nicktoper
+2026-11-28 19:19 v1 [stop-the-shipped-bootstrap-import-skill-presenting] [system] launched as a script (run.py)
