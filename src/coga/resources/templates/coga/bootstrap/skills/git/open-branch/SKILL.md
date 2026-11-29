@@ -13,4 +13,5 @@ unless that is another ticket's `coga/*` branch or HEAD is detached; then it
 is the default branch (`origin/HEAD`, else `gh`). A new branch starts at its
 base, not at HEAD, so tickets never stack on each other by accident. The
 live ticket (with its attachments) is carried onto the new branch even when
-the base lacks it or holds an older copy.
+the base lacks it or holds an older copy. Commit or unstage staged changes
+to the ticket or its attachments before creating the branch.

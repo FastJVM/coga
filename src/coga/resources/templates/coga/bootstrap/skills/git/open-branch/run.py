@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from coga.blackboard import read_dev_fields, set_dev_fields
@@ -65,22 +66,6 @@ def task_unit(ticket: Path) -> Path:
     return ticket.parent if ticket.name == "ticket.md" else ticket
 
 
-def snapshot(unit: Path) -> dict[Path, bytes]:
-    if unit.is_file():
-        return {unit: unit.read_bytes()}
-    return {item: item.read_bytes() for item in sorted(unit.rglob("*")) if item.is_file()}
-
-
-def put_back(unit: Path, saved: dict[Path, bytes]) -> None:
-    if unit.is_dir():
-        shutil.rmtree(unit)
-    elif unit.exists():
-        unit.unlink()
-    for item, data in saved.items():
-        item.parent.mkdir(parents=True, exist_ok=True)
-        item.write_bytes(data)
-
-
 def create_carrying_ticket(ticket: Path, branch: str, start: str) -> None:
     """Create `branch` at `start` and carry the live ticket onto it.
 
@@ -91,20 +76,37 @@ def create_carrying_ticket(ticket: Path, branch: str, start: str) -> None:
     back where it was.
     """
     unit = task_unit(ticket)
-    saved = snapshot(unit)
     rel = str(unit)
-    tracked = subprocess.run(
-        ["git", "ls-files", "--error-unmatch", "--", rel], capture_output=True,
-    ).returncode == 0
-    if tracked:
-        subprocess.run(["git", "checkout", "-q", "HEAD", "--", rel], check=True)
-        subprocess.run(["git", "clean", "-fdq", "--", rel], check=True)
-    else:
-        put_back(unit, {})
+    staged = subprocess.run(["git", "diff", "--cached", "--quiet", "--", rel])
+    if staged.returncode == 1:
+        raise ValueError(f"Commit or unstage the ticket changes under {unit} before switching branches.")
+    staged.check_returncode()
+    tracked = output("git", "ls-files", "-z", "--", rel)
+
+    # A rename on the same filesystem preserves modes, symlinks and directories.
+    backup = Path(tempfile.mkdtemp(prefix=".coga-branch-", dir=unit.parent))
+    saved = backup / unit.name
     try:
+        unit.rename(saved)
+    except OSError:
+        backup.rmdir()
+        raise
+    try:
+        if tracked:
+            subprocess.run(
+                ["git", "restore", "--source=HEAD", "--worktree", "--", rel], check=True,
+            )
         subprocess.run(["git", "switch", "-c", branch, start], check=True)
     finally:
-        put_back(unit, saved)
+        try:
+            if unit.is_dir() and not unit.is_symlink():
+                shutil.rmtree(unit)
+            else:
+                unit.unlink(missing_ok=True)
+            saved.rename(unit)
+        except OSError as exc:
+            raise OSError(f"Cannot restore {unit}. The live ticket is saved at {saved}: {exc}") from exc
+        backup.rmdir()
 
 
 def main() -> int:
