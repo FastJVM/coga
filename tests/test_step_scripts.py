@@ -9,11 +9,13 @@ import pytest
 from typer.testing import CliRunner
 
 import coga.launch as launch_module
+from coga import run_state
 from coga.cli import app
 from coga.config import build_launch_env, load_config
 from coga.create import create_task
 from coga.launch import AgentSessionResult, launch
 from coga.repl_supervisor import ReplOutcome
+from coga.step_scripts import EXIT_FAILED_FILE
 from coga.tasks import read_ticket, resolve_task
 from coga.workflow import Workflow, WorkflowError, step_script
 
@@ -239,6 +241,48 @@ def test_failed_exit_keeps_the_write_and_fails_the_command(ss, monkeypatch):
     assert read_ticket(ref).step == "3 (review)"
 
 
+@pytest.mark.parametrize("executor", ["agent", "script"])
+def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, executor):
+    from coga_edge.megalaunch import run_megalaunch
+
+    repo, ref, log = ss
+    _set_in_progress(ref)
+    if executor == "script":
+        ticket = read_ticket(ref)
+        ticket.workflow["steps"][1]["run"] = "test/advance"
+        ticket.write(ref.ticket_path)
+    monkeypatch.setenv("exit_EXIT_CODE", "7")
+    runner = CliRunner()
+    result = runner.invoke(app, ["bump", ref.id_slug])
+    assert result.exit_code == 7
+    cfg = load_config(repo.coga_os)
+    record = run_state.task_data_dir(cfg, ref) / EXIT_FAILED_FILE
+    before = ref.ticket_path.read_bytes()
+    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+
+    result = runner.invoke(app, ["launch", ref.id_slug])
+    assert result.exit_code == 1, result.output
+    assert str(record) in result.output
+    run = run_megalaunch(cfg, selection=[ref.id_slug])
+    assert run.counts["failed"] == 1, run.results
+    assert str(record) in run.results[0].detail
+    assert ref.ticket_path.read_bytes() == before
+    assert _calls(log) == ["exit 2 (implement) plain"]
+
+    # Simulate the operator finishing the handoff and clearing the marker.
+    monkeypatch.delenv("exit_EXIT_CODE")
+    record.unlink()
+
+    def advance(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
+        bump = runner.invoke(app, ["bump", ref.id_slug], env=dict(env))
+        assert bump.exit_code == 0, bump.output
+        return ReplOutcome(0, "natural")
+
+    monkeypatch.setattr(launch_module, "run_with_done_marker", advance)
+    assert launch(ref.id_slug).exit_code == 0
+    assert read_ticket(ref).step == "3 (review)"
+
+
 def test_exit_scrubs_credentials_inherited_from_an_existing_launch(ss, monkeypatch):
     repo, ref, log = ss
     cfg = load_config(repo.coga_os)
@@ -370,26 +414,34 @@ def test_recurring_template_with_step_scripts_is_refused(ss):
         assert_template_step_scripts(cfg, template)
 
 
-def test_first_agent_step_recomposes_layers_after_enter(ss, monkeypatch):
-    _, ref, log = ss
+def test_first_agent_step_preflights_branch_only_context_after_enter(ss, monkeypatch):
+    repo, ref, log = ss
     ticket = read_ticket(ref)
     ticket.frontmatter["step"] = "2 (implement)"
+    ticket.frontmatter["contexts"] = ["branch-only"]
     ticket.write(ref.ticket_path)
-    seen_layers: list[object] = []
-    spawn = launch_module.spawn_agent_session
-
-    def spy(*args, **kwargs):  # type: ignore[no-untyped-def]
-        seen_layers.append(kwargs.get("resolved_layers"))
-        return spawn(*args, **kwargs)
+    enter = repo.coga_os / "skills" / "test" / "enter" / "run.py"
+    enter.write_text(
+        "import subprocess\n"
+        "subprocess.run(['git', 'switch', 'ticket-branch'], check=True)\n"
+        + _RECORDER.replace("{kind}", "enter"),
+        encoding="utf-8",
+    )
+    repo.git("switch", "-c", "ticket-branch")
+    topic = load_config(repo.coga_os).contexts_root / "branch-only" / "SKILL.md"
+    topic.parent.mkdir(parents=True)
+    topic.write_text("# Branch-only context\n\nAvailable after switching.\n", encoding="utf-8")
+    repo.git("add", str(topic))
+    repo.git("commit", "-m", "Add a branch-only context")
+    repo.git("switch", "main")
+    assert not topic.exists()
 
     def fake(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
+        assert any("Available after switching." in arg for arg in cmd)
         result = CliRunner().invoke(app, ["bump", ref.id_slug], env=dict(env))
         assert result.exit_code == 0, result.output
         return ReplOutcome(0, "natural")
 
-    monkeypatch.setattr(launch_module, "spawn_agent_session", spy)
     monkeypatch.setattr(launch_module, "run_with_done_marker", fake)
     assert launch(ref.id_slug).exit_code == 0
-    assert _calls(log)[0] == "enter 2 (implement) plain"
-    # The enter script may switch checkouts, so the preflighted layers are not reused.
-    assert seen_layers == [None]
+    assert _calls(log) == ["enter 2 (implement) plain", "exit 3 (review) plain"]

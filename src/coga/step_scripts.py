@@ -12,6 +12,7 @@ ticket and tmp environment and no secrets. All Git work lives in the scripts.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from typing import Any
 
 import typer
@@ -27,7 +28,7 @@ from coga.workflow import WorkflowError, step_script
 
 # A failed `exit` leaves this record in the ticket's durable data dir, so a
 # supervising launch (or megalaunch) stops instead of starting the next step
-# on an unpublished state. The next successful `exit` removes it.
+# on an unpublished state. A successful `exit` or manual recovery clears it.
 EXIT_FAILED_FILE = "step-exit-failed"
 
 
@@ -108,7 +109,7 @@ def run_exit_after_transition(cfg: Config, ref: TaskRef, workflow: Any) -> int:
     except StepScriptError as exc:
         message = (
             f"{ref.id_slug}: {exc}. The transition was written locally; the "
-            "checkout was left where the script stopped. Fix it by hand."
+            "checkout was left where the script stopped."
         )
         typer.secho(message, fg=typer.colors.RED, err=True)
         try:
@@ -117,6 +118,8 @@ def run_exit_after_transition(cfg: Config, ref: TaskRef, workflow: Any) -> int:
         except OSError as error:
             typer.secho(f"{ref.id_slug}: cannot record the failure: {error}",
                         fg=typer.colors.RED, err=True)
+        else:
+            typer.secho(_exit_recovery_hint(record), err=True)
         return exc.code or 1
     if ran:
         record.unlink(missing_ok=True)
@@ -127,12 +130,18 @@ def exit_failure(cfg: Config, ref: Any) -> str | None:
     """The recorded failure of this ticket's last `exit` script, if any."""
     if not isinstance(ref, TaskRef):
         return None
+    record = run_state.task_data_dir(cfg, ref) / EXIT_FAILED_FILE
     try:
-        return (run_state.task_data_dir(cfg, ref) / EXIT_FAILED_FILE).read_text(
-            encoding="utf-8"
-        ).strip() or "exit script failed"
-    except OSError:
+        failure = record.read_text(encoding="utf-8").strip() or "The exit script failed."
+    except FileNotFoundError:
         return None
+    except (OSError, UnicodeError) as exc:
+        return f"Cannot read the exit failure record {str(record)!r}: {exc}"
+    return f"{failure} {_exit_recovery_hint(record)}"
+
+
+def _exit_recovery_hint(record: Path) -> str:
+    return f"Finish the failed handoff, then remove {str(record)!r} before launching again."
 
 
 def finish_transition(code: int) -> None:

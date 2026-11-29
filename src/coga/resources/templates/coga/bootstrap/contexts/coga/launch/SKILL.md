@@ -82,10 +82,12 @@ selected agent. [Script tickets](../script-tickets/SKILL.md) and
 
 ## Agent preflight order
 
-For an agent phase, launch resolves the operator, checks the terminal and
-agent CLI, resolves secrets, and prepares the prompt before starting the
-session. Windows command packaging and terminal support belong to the
-agent executor. Launch and usage audit lines append to the local log.
+For an agent phase, launch resolves the operator and checks the terminal
+and agent CLI before running the workflow's `enter` script. It resolves
+secrets and prepares the prompt from the checkout `enter` left, then writes
+the launch's lifecycle state and starts the session. Windows command
+packaging and terminal support belong to the agent executor. Launch and
+usage audit lines append to the local log.
 
 ## The step chain
 
@@ -100,8 +102,9 @@ A workflow's `enter` step script runs before each step of the chain, and its
 script's skill into the launch `$TMPDIR` and runs it with the ticket and tmp
 environment and no secrets. A failed `enter` refuses the step before its
 executor starts; after `enter` launch re-reads config and the ticket from
-the checkout the script left. A failed `exit` stops the current chain before
-the next step and makes launch fail. `--prompt-report` runs neither. A ticket
+the checkout the script left. A recorded `exit` failure also stops a new
+launch. See [step scripts](../workflows/SKILL.md#step-scripts) for recovery.
+`--prompt-report` runs neither script. A ticket
 whose frozen workflow still declares the removed `git:` mode is refused with
 the migration's name.
 

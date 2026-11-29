@@ -1220,6 +1220,8 @@ def _launch_chain(
                 ref, "skipped-unlaunchable", f"status is {ticket.status}",
                 launched=launched,
             )
+        if (failure := exit_failure(cfg, ref)) is not None:
+            return _result(ref, "failed", failure, launched=launched, stops_run=True)
         candidate = _candidate_result(cfg, ref, ticket, explicit=explicit)
         if candidate is not None:
             return replace(candidate, launched=launched)

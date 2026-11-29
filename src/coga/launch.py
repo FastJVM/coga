@@ -402,6 +402,9 @@ class _LaunchInvocation:
                 _bail(f"{exc}\n{_onboarding_missing_message()}")
             _bail(str(exc))
 
+        if not self.prompt_report and (failure := exit_failure(self.cfg, self.ref)) is not None:
+            _bail(f"Cannot launch {self.ref.id_slug}: {failure}", exit_code=1)
+
         if (
             isinstance(self.ref, TaskRef)
             and self.ref.directory == "recurring"
@@ -663,6 +666,8 @@ class _LaunchInvocation:
                 if self.script_outcome.ticket is not None:
                     self.ticket = self.script_outcome.ticket
                 if self.script_outcome.exit_code != 0:
+                    if self.script_outcome.stop_reason:
+                        _report(self.script_outcome.stop_reason, err=True)
                     _exit_failed_script(self.script_outcome.exit_code)
 
                 if not self.script_outcome.needs_agent:
@@ -738,76 +743,75 @@ class _LaunchInvocation:
             return LaunchResult('agent-refused' if self.return_timeout else None)
         return None
 
-    def _prepare_agent(self) -> LaunchResult | None:
-        """Preflight the selected agent before committing lifecycle changes."""
-
-        # Deterministic completion, failure, and handoff paths have already
-        # returned without consulting agent config, materializing skills,
-        # composing a prompt, or probing the CLI binary.
-        if self.agent_override is not None:
-            try:
-                self.cfg.agent_type(self.agent_override)
-            except ConfigError as exc:
-                _bail(str(exc))
-        _refresh_agent_skills_for_launch(self.cfg.repo_root)
+    def _prepare_agent_ticket(self) -> str | None:
+        """Prepare activation and route the agent using the current checkout."""
+        auto_activate_prior: str | None = None
+        if isinstance(self.ref, TaskRef) and self.ticket.status in {"draft", "paused"}:
+            auto_activate_prior = self.ticket.status
+            _prepare_auto_activate(self.cfg, self.ref, self.ticket)
 
         try:
             self.operator = _target_operator(self.cfg, self.ref, self.ticket)
         except OperatorResolutionError as exc:
             _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-            return LaunchResult()
         if self.operator is None:
             _bail(
                 f"Cannot launch {self.ref.id_slug}: it has no current step, so there is "
                 "no operator to route to."
             )
-            return LaunchResult()
-
-        # Carried across the prepare/commit split below, so the deferred audit line
-        # can still name the real transition once `ticket.status` reads `active`.
-        # Initialized here because the commit gate is reached on paths where the
-        # prepare guard never fires.
-        auto_activate_prior: str | None = None
-        # Typing `coga launch` *is* the readiness signal: a draft / paused ticket
-        # is brought to `active` inline rather than refused with a "run
-        # `coga mark active` first" hint. Only the *in-memory* half runs here,
-        # so the composed prompt sees the activated ticket; the durable write is
-        # deferred past every refusing preflight to `_commit_auto_activate`
-        # below, immediately before the `in_progress` flip. A refused launch
-        # must not leave a ticket on disk claiming a session started.
-        if (
-            not self.is_bootstrap
-            and isinstance(self.ref, TaskRef)
-            and self.ticket.status in {"draft", "paused"}
-        ):
-            auto_activate_prior = self.ticket.status
-            _prepare_auto_activate(self.cfg, self.ref, self.ticket)
-            # Activation freezes the snapshot, seeds step 1, and selects a main
-            # agent. Re-derive routing from that prepared state for CLI
-            # preflight, audit, and override continuation, before committing any
-            # lifecycle state.
-            try:
-                self.operator = _target_operator(self.cfg, self.ref, self.ticket)
-            except OperatorResolutionError as exc:
-                _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-                return LaunchResult()
-            if self.operator is None:
-                _bail(
-                    f"Cannot launch {self.ref.id_slug}: activation left it with no "
-                    "current step to route."
-                )
-                return LaunchResult()
-            self.current_step = self.ticket.current_step()
-            self.human_assist = bool(
-                self.agent_override is not None and self.operator.is_human
-            )
-
         _refuse_human_handoff_launch(self.cfg, self.ref, self.ticket, self.agent_override)
+        self.current_step = self.ticket.current_step()
+        self.human_assist = bool(
+            not self.is_bootstrap and self.agent_override is not None and self.operator.is_human
+        )
+        self.launch_agent = self.agent_override or self.operator.name
+        return auto_activate_prior
 
+    def _enter_agent_step(self) -> bool:
+        """Enter a step unless its deterministic phase already did so."""
+        if not isinstance(self.ref, TaskRef) or self.ticket.step in self.script_steps_run:
+            return False
+        try:
+            entered = run_enter_before_step(
+                self.cfg, self.ref, self.ticket.workflow, self.tmp_scope,
+            )
+        except StepScriptError as exc:
+            _bail(
+                f"Cannot start {self.ref.id_slug} step {self.ticket.step}: "
+                f"{exc}; no agent was started.",
+                exit_code=exc.code or 1,
+            )
+        if entered:
+            try:
+                self.cfg = load_config(self.cfg.repo_root)
+            except (ConfigError, tomllib.TOMLDecodeError) as exc:
+                _bail(str(exc))
+            self.ticket = self._read(self.ref)
+        return entered
+
+    def _prepare_agent(self) -> LaunchResult | None:
+        """Preflight the selected agent before committing lifecycle changes."""
+        if self.agent_override is not None:
+            try:
+                self.cfg.agent_type(self.agent_override)
+            except ConfigError as exc:
+                _bail(str(exc))
+        auto_activate_prior = self._prepare_agent_ticket()
         if not interactive_stdio_has_tty():
             _refuse_tty_launch(self.ref)
 
-        self.launch_agent = self.agent_override or self.operator.name
+        # Check the selected CLI before giving the enter script control of the
+        # checkout. Prompt layers and secrets are read only after it returns.
+        try:
+            agent = self.cfg.agent_type(self.launch_agent)
+        except ConfigError as exc:
+            _bail(str(exc))
+        if shutil.which(agent.cli) is None:
+            _bail(agent_cli_missing_message(agent.name, agent.cli))
+        if self._enter_agent_step():
+            auto_activate_prior = self._prepare_agent_ticket()
+        _refresh_agent_skills_for_launch(self.cfg.repo_root)
+
         if self.human_assist:
             _report(
                 f"Launch: agent {self.agent_override} assisting on owner-held step "
@@ -902,6 +906,8 @@ class _LaunchInvocation:
                 self.ref = self.script_outcome.ref or self.ref
                 self.is_bootstrap = isinstance(self.ref, BootstrapRef)
                 if self.script_outcome.exit_code != 0:
+                    if self.script_outcome.stop_reason:
+                        _report(self.script_outcome.stop_reason, err=True)
                     _exit_failed_script(self.script_outcome.exit_code)
                 if not self.script_outcome.needs_agent:
                     if self.script_outcome.stop_reason:
@@ -921,28 +927,9 @@ class _LaunchInvocation:
                     self.agent_override if first_step else None,
                 )
 
-            # A script phase may have already entered this step before it
-            # handed the same step's remaining work to the agent.
-            if isinstance(self.ref, TaskRef) and self.ticket.step not in self.script_steps_run:
-                try:
-                    entered = run_enter_before_step(
-                        self.cfg, self.ref, self.ticket.workflow, self.tmp_scope,
-                    )
-                except StepScriptError as exc:
-                    _bail(
-                        f"Cannot start {self.ref.id_slug} step {self.ticket.step}: "
-                        f"{exc}; no agent was started.",
-                        exit_code=exc.code or 1,
-                    )
-                if entered:
-                    try:
-                        self.cfg = load_config(self.cfg.repo_root)
-                    except (ConfigError, tomllib.TOMLDecodeError) as exc:
-                        _bail(str(exc))
-                    self.ticket = self._read(self.ref)
-                    # The preflighted layers were read from the checkout the
-                    # script may have switched away from; compose afresh.
-                    self.resolved_layers = None
+            # Initial agent preparation already entered the first step.
+            if not is_first_step:
+                self._enter_agent_step()
 
             # A prior agent or deterministic phase may have changed both the
             # ticket's secret declarations and coga.toml. Mint this step's env

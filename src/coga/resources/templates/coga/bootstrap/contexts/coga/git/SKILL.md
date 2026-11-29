@@ -104,10 +104,10 @@ it leaves the rebase and names the saved copies.
 
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries. A failed `exit` keeps
-the step change written locally and makes the command exit non-zero; launch
-and megalaunch stop before the next step until a later `exit` succeeds.
-Recovery is manual: finish the push or switch with Git, then bump, block or
-mark again, or rerun the script with the ticket environment.
+the step change written locally and makes the command exit non-zero. To
+recover, finish the Git handoff or rerun the script with the ticket
+environment, then clear the record as described in
+[step scripts](../workflows/SKILL.md#step-scripts).
 
 Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`) are rewritten by
