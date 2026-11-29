@@ -82,10 +82,12 @@ selected agent. [Script tickets](../script-tickets/SKILL.md) and
 
 ## Agent preflight order
 
-For an agent phase, launch resolves the operator, checks the terminal and
-agent CLI, resolves secrets, and prepares the prompt before starting the
-session. Windows command packaging and terminal support belong to the
-agent executor. Launch and usage audit lines append to the local log.
+For an agent phase, launch resolves the operator and checks the terminal
+and agent CLI before running the workflow's `enter` script. It resolves
+secrets and prepares the prompt from the checkout `enter` left, then writes
+the launch's lifecycle state and starts the session. Windows command
+packaging and terminal support belong to the agent executor. Launch and
+usage audit lines append to the local log.
 
 ## The step chain
 
@@ -94,17 +96,17 @@ It resolves the next executor from the current ticket file. Owner-held
 steps, terminal states, blocked states and paused states stop the chain.
 Agent sessions also stop on process failure or a liveness limit.
 
-A workflow's launch Git mode wraps the whole chain. When the frozen `git:`
-maps to a hook ([coga/git](../git/SKILL.md#ticket-branch-mode)), launch
-copies the hook skill into the launch `$TMPDIR` and runs its `enter` phase
-before classification, with the ticket and tmp environment and no secrets.
-A failed `enter` refuses the launch before any lifecycle write. Launch then
-re-reads config and the ticket from the switched checkout and refuses if that
-copy selects a different mode. `exit` runs after the chain on every path
-once `enter` has started, including refusals, failures, timeouts and Ctrl-C.
-An `exit` failure makes a successful launch fail; an already failing launch
-keeps its code. `main` (or no field) runs no hook, and `--prompt-report`
-never runs one.
+A workflow's `enter` step script runs before each step of the chain, and its
+`exit` script runs inside the lifecycle command that changes the step
+([coga/workflows](../workflows/SKILL.md#step-scripts)). Launch copies the
+script's skill into the launch `$TMPDIR` and runs it with the ticket and tmp
+environment and no secrets. A failed `enter` refuses the step before its
+executor starts; after `enter` launch re-reads config and the ticket from
+the checkout the script left. A recorded `exit` failure also stops a new
+launch. See [step scripts](../workflows/SKILL.md#step-scripts) for recovery.
+`--prompt-report` runs neither script. A ticket
+whose frozen workflow still declares the removed `git:` mode is refused with
+the migration's name.
 
 ## Run state
 
