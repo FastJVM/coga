@@ -686,11 +686,13 @@ Route each remaining Phase 2 and Phase 3 finding by class:
     and Dream leaves the ticket on disk. Also list the ticket under the run
     summary's retirement-debt section so the human can retire it.
   - `canceled` — the source ticket is retirement debt, deliberately left on
-    disk so the human can retire it. `coga retire` launches a task to review
-    the source and carry forward lasting knowledge or file follow-ups. List
-    the finding in the run summary's retirement-debt section with its slug,
-    area, and one-line summary so the human can prioritize the review.
-    Open no PR and file no carrier ticket. This is a standing condition
+    disk so the human can retire it. That ticket is the durable artifact and
+    retirement is its consumer: `coga retire` launches a task to review the
+    source and carry forward lasting knowledge or file follow-ups. Open no PR
+    and file no carrier ticket, because a second copy decays while the source
+    stays fresh. List the finding in the run summary's retirement-debt section
+    with its slug, area, and one-line summary so the human can prioritize the
+    review. This is a standing condition
     while the retirement backlog exists; the same findings recur until the
     tickets are retired, and reporting them again each run is correct.
 - `stale` — open a proposal PR that edits the named context or skill to match

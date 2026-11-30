@@ -158,8 +158,8 @@ inside the subagent. Classify each finding as exactly one of:
     deletes it without Retro, so Phase 6 opens the proposal PR for it.
   - `source: canceled` — `status: canceled`. This is retirement debt:
     `coga retire <slug>` launches a review task to carry forward lasting
-    knowledge or file follow-ups before removing the source. Phase 6 lists
-    the finding under retirement debt. A canceled ticket's abandoned design
+    knowledge or file follow-ups before removing the source, so Phase 6
+    lists the finding under retirement debt rather than opening a PR. A canceled ticket's abandoned design
     is not durable knowledge; only a reusable fact it discovered along the
     way — a gotcha, a verified behavior, a measured limit — qualifies.
     So does an owner decision *not* to act that the ticket recorded (what was

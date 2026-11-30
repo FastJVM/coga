@@ -158,5 +158,6 @@ def test_no_surface_promises_retro_for_a_canceled_retire() -> None:
     assert "Retro accepts only done tickets from Dream" in norm["retro"]
     assert "from `retire.md` and launches it unless `--no-launch` is set" in norm["retire.py"]
     assert "`coga retire <slug>` launches a review task" in norm["scan"]
+    assert "lists the finding under retirement debt rather than opening a PR" in norm["scan"]
     assert "launches a review task from `retire.md`" in norm["dream"]
     assert "deciding what to carry forward needs agent judgment" in norm["extension-model"]
