@@ -11,25 +11,28 @@ one shared writer. Workflow shape and routing are
 
 ## Status: whether work happens
 
-Values: `draft`, `active`, `in_progress`, `paused`, `blocked`, and the
-terminal outcomes `done` and `canceled`.
+Values: `draft`, `active`, `paused`, `blocked`, and the terminal outcomes
+`done` and `canceled`.
 
 | Transition | Writer | Allowed from |
 | --- | --- | --- |
 | create `draft` | `coga create` (ignores `default_status`) | — |
 | `active` | `coga mark active` | `draft`, `paused` |
-| `in_progress` | `coga launch`, as script or agent work begins | `active` |
-| `paused` | `coga mark paused` (keeps `step:`) | `active`, `in_progress` |
-| `done` | `coga mark done`, or final-step `coga bump` (clears `step:`) | `active`, `in_progress` |
+| `paused` | `coga mark paused` (keeps `step:`) | `active` |
+| `done` | `coga mark done`, or final-step `coga bump` (clears `step:`) | `active` |
 | `canceled` | `coga mark canceled --message <reason>` (clears `step:`) | any non-terminal |
-| `blocked` | `coga block --task <ref> --reason ...` (keeps `step:`) | `active`, `in_progress`, `blocked` |
-| `blocked → active` | `coga unblock` (keeps `step:`; on `in_progress` or a paused `recurring/` period it only resolves asks) | `blocked` |
+| `blocked` | `coga block --task <ref> --reason ...` (keeps `step:`) | `active`, `blocked` |
+| `blocked → active` | `coga unblock` (keeps `step:`; on `active` or a paused `recurring/` period it only resolves asks) | `blocked` |
 
 Each writer reads and updates the ticket in the current checkout.
 
-Launching is itself the
-readiness signal: `coga launch` performs `mark active` inline on a `draft` or
-`paused` ticket before flipping it to `in_progress`. Activation refuses a
+`active` covers both waiting and running work. Starting a step writes no
+status: with step scripts the ticket reaches the base only at step changes,
+so a start write would sit unpublished for the whole session. Status
+therefore never says whether a session is live; `step:` and the audit log
+say how far the work got. Launching is itself the readiness signal:
+`coga launch` performs `mark active` inline on a `draft` or `paused` ticket
+before running the step. Activation refuses a
 ticket with no workflow, empty required extension fields, or unsynthesized
 pre-launch authoring notes on the blackboard
 ([coga/blackboard](../blackboard/SKILL.md)); first activation also fills
@@ -56,6 +59,11 @@ Tickets without a workflow move through statuses only via `coga mark`.
   and let the cancellation reason point there. Dream's knowledge scan is the
   backstop for one that did not land.
 
+Tickets written before `in_progress` was removed fail `coga validate` with
+`invalid-status`. Run `python -m coga_edge.migrate_in_progress` in the
+checkout that holds ticket state to list them, and `--apply` to rewrite each
+to `active` with its step kept, then commit the result.
+
 ## Blocking and resume
 
 `coga block --task <id> --reason "<ask>"` records an ask and sets the ticket
@@ -64,17 +72,14 @@ Launch leaves the ticket blocked, including when the session exits without
 an answer. A blocked script requires an answer before launch.
 
 `coga unblock <id> --answer "<answer>"` records the answer and returns a
-blocked ticket to `active`. In a launched session for that ticket, it moves
-to `in_progress`. A paused recurring period's existing pause is preserved
-when its asks are resolved.
+blocked ticket to `active`. A paused recurring period's existing pause is
+preserved when its asks are resolved.
 
 ## Step: where in the workflow
 
 `step:` is `N (step-name)`, owned entirely by `coga bump`.
 
-- Bare `coga bump <ref>` requires `in_progress`, or `active` when a human
-  runs it outside a supervised launch on an owner-held step (launch refuses
-  that step, so it could not otherwise reach `in_progress`), checks the leaving step's
+- Bare `coga bump <ref>` requires `active`, checks the leaving step's
   `requires:` gate, and advances one step, or on the final step delegates to
   `mark_done`. A supervised bump whose session was composed for a step
   other than the current local step refuses as stale context. A
@@ -86,10 +91,10 @@ when its asks are resolved.
   wrong, the usual move is not a rewind:
   cancel the ticket with its reason, update the context that owns the fact,
   and open a new ticket. It repositions only: accepts
-  `active`, `in_progress`, `paused`, never changes
+  `active` and `paused`, never changes
   status, and derives the target operator without persisting it. From
-  `active`/`paused` it must target an agent step (an owner step could not be
-  resumed or bumped); `in_progress` may target either. It refuses `blocked`
+  `paused` it must target an agent step (an owner step could not be
+  resumed or bumped); `active` may target either. It refuses `blocked`
   (unblock first) and terminal tickets. It reads the current step from the local ticket.
 
 Pausing preserves the step; cancellation clears it.
@@ -112,8 +117,7 @@ files (or `-` without git). `--blocked` shows one row per open ask on
 A dependency is an open blocker ask on the **dependent** ticket:
 `coga block --task <B> --reason "Depends on <A>: <what B needs from it>"`.
 Use A's exact path-qualified slug (for example `v2/some-ticket`), as a whole
-token, not its title or a partial slug. B must be active, in_progress, or
-blocked; activate a draft first. This uses the existing blocker mechanism:
+token, not its title or a partial slug. B must be active or blocked; activate a draft first. This uses the existing blocker mechanism:
 status and reminders show the ask, and the
 [megalaunch dependency drain](../megalaunch/SKILL.md#dependency-drain) resolves
 each dependency ask only when its exact named task is `done` or was seen

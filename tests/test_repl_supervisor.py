@@ -467,8 +467,8 @@ def test_late_done_signal_is_seen_after_child_exit(
 
 
 def test_unsignalled_advance_warning_truth_table() -> None:
-    before = ("in_progress", "1 (implement)")
-    advanced = ("in_progress", "2 (review)")
+    before = ("active", "1 (implement)")
+    advanced = ("active", "2 (review)")
 
     assert unsignalled_advance_warning(
         "t", before, before, done_signalled=False
@@ -488,8 +488,8 @@ def test_unsignalled_advance_warning_truth_table() -> None:
     )
     assert warning is not None
     assert "fix-retry" in warning
-    assert "in_progress @ 1 (implement)" in warning
-    assert "in_progress @ 2 (review)" in warning
+    assert "active @ 1 (implement)" in warning
+    assert "active @ 2 (review)" in warning
     assert 'launch_args = "--no-daemon" under [agents.codex]' in warning
     assert "may have run without the COGA_*" in warning
     assert "could credit" in warning

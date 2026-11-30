@@ -195,30 +195,6 @@ def run_script_phase(
             f"Stateful script phase for {ref.id_slug} takes no launch arguments."
         )
 
-    if not stateless and ticket.status == "active":
-        # Local import keeps the pure classifier importable by coga.validate;
-        # coga.mark itself imports the validator for transition checks.
-        from coga.mark import mark_in_progress
-
-        current = ticket.current_step()
-        step_note = (
-            f" (step {ticket.step_index()}: {current['name']})"
-            if current is not None
-            else ""
-        )
-        mark_in_progress(
-            cfg,
-            ref,
-            ticket,
-            actor="system",
-            log_message="started (active → in_progress) via coga launch",
-            slack_text=(
-                f"▶️ script started *{ref.id_slug}* "
-                f"\"{ticket.title}\"{step_note}"
-            ),
-            echo=f"{ref.id_slug}: in_progress",
-        )
-
     if not stateless:
         append_log(cfg, ref.id_slug, "system", f"launched as a script ({entry.name})")
 
@@ -393,7 +369,7 @@ def run_script_chain(
                 cfg,
                 ref,
             )
-        if after.status != "in_progress":
+        if after.status != "active":
             if after.status in TERMINAL_STATUSES:
                 reason = f"{ref.id_slug}: task is {after.status}"
             elif after.status == "paused":
@@ -476,7 +452,7 @@ def _classify_script_handoff(
             cfg,
             ref,
         )
-    if ticket.status not in {"active", "in_progress"}:
+    if ticket.status != "active":
         if ticket.status in TERMINAL_STATUSES:
             reason = f"{ref.id_slug}: task is {ticket.status}"
         elif ticket.status == "paused":

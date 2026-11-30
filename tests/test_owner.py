@@ -107,16 +107,6 @@ def test_owner_accepts_workflow_less_draft(repo: Path) -> None:
     assert Ticket.read(task_path).owner == "marc"
 
 
-def test_owner_refuses_in_progress(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="in_progress")
-    result = CliRunner().invoke(app, ["owner", slug, "marc"])
-    assert result.exit_code == 2
-    assert "in_progress" in result.output
-    assert f"coga mark paused {slug}" in result.output
-    assert Ticket.read(task_path).owner == "zach"
-    assert "owner" not in _read_log(repo)
-
-
 @pytest.mark.parametrize("status", ["done", "canceled"])
 def test_owner_refuses_terminal_status(repo: Path, status: str) -> None:
     slug, task_path = _make_task(repo, status=status)
@@ -149,54 +139,22 @@ def test_owner_unknown_task_errors(repo: Path) -> None:
 
 
 def _owner_gate(repo: Path) -> tuple[str, Path]:
-    slug, path = _make_task(repo, status="in_progress")
+    slug, path = _make_task(repo, status="active")
     ticket = Ticket.read(path)
     ticket.frontmatter["step"] = "2 (review)"
     ticket.write(path)
     return slug, path
 
 
-def test_owner_gate_requires_stopped_confirmation(repo: Path) -> None:
-    slug, path = _owner_gate(repo)
-    before = path.read_bytes()
-    result = CliRunner().invoke(app, ["owner", slug, "marc"])
-    assert result.exit_code == 2
-    assert "--assist-stopped" in result.output
-    assert path.read_bytes() == before
-
-
 def test_owner_gate_remains_progressable(repo: Path) -> None:
     slug, path = _owner_gate(repo)
-    result = CliRunner().invoke(app, ["owner", slug, "marc", "--assist-stopped"])
+    result = CliRunner().invoke(app, ["owner", slug, "marc"])
     assert result.exit_code == 0, result.output
     ticket = Ticket.read(path)
-    assert (ticket.owner, ticket.status, ticket.step) == ("marc", "in_progress", "2 (review)")
+    assert (ticket.owner, ticket.status, ticket.step) == ("marc", "active", "2 (review)")
     result = CliRunner().invoke(app, ["bump", slug])
     assert result.exit_code == 0, result.output
     assert Ticket.read(path).status == "done"
-
-
-@pytest.mark.parametrize(
-    ("first_role", "gate"), [(None, True), ("owner", True), ("agent", False)]
-)
-def test_owner_resolves_inherited_step_role(
-    repo: Path, first_role: str | None, gate: bool
-) -> None:
-    slug, path = _owner_gate(repo)
-    ticket = Ticket.read(path)
-    steps = ticket.frontmatter["workflow"]["steps"]
-    steps[0].pop("assignee")
-    if first_role is not None:
-        steps[0]["assignee"] = first_role
-    steps[1].pop("assignee")
-    ticket.write(path)
-    result = CliRunner().invoke(app, ["owner", slug, "marc", "--assist-stopped"])
-    if gate:
-        assert result.exit_code == 0, result.output
-        assert (Ticket.read(path).owner, Ticket.read(path).status) == ("marc", "in_progress")
-    else:
-        assert result.exit_code == 2
-        assert "agent step" in result.output
 
 
 @pytest.mark.parametrize("other_checkout", [False, True])
@@ -215,7 +173,7 @@ def test_owner_refuses_own_supervised_session(repo: Path, monkeypatch, other_che
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("COGA_SUPERVISED", "1")
-    result = CliRunner().invoke(app, ["owner", slug, "marc", "--assist-stopped"])
+    result = CliRunner().invoke(app, ["owner", slug, "marc"])
     assert result.exit_code == 2
     assert "supervised session" in result.output
     assert path.read_bytes() == before

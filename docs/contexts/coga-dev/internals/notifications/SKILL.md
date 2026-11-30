@@ -108,10 +108,7 @@ webhook call sites.
 `commands/*` front-ends often only preflight and hand a finished `slack_text`
 down, so grep for the real call before editing a producer row:
 
-- Live: `mark.py` `mark_blocked`, `mark_in_progress`, and the stale-period
-  warning; `launch.py` `_LaunchInvocation._prepare_step_checkout`, which posts
-  the ordinary managed launch's `▶️ … started` FYI directly (`fatal=False`,
-  after the checkout-switch proof) instead of through `mark_in_progress`;
+- Live: `mark.py` `mark_blocked` and the stale-period warning;
   `coga_edge/blocker_reminders.py` `remind_blocked_tasks`;
   `coga_edge/slack.py`; `bump.py` `advance_step` (`notify_slack=True`);
   `launch_script.py`; `coga_edge/validate_drift.py`; `coga_edge/megalaunch.py`;

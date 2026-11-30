@@ -1154,7 +1154,7 @@ def test_compose_raises_on_missing_step_skill(repo: Path) -> None:
     ticket = Ticket(
         frontmatter={
             "title": "Ghost step skill",
-            "status": "in_progress",
+            "status": "active",
             "mode": "agent",
             "contexts": [],
             "skills": [],

@@ -125,11 +125,10 @@ def _seed_repo(root: Path) -> Path:
 
 
 def test_build_validate_command_uses_deterministic_json_surface() -> None:
-    cmd = build_validate_command(fix=True, idle_hours=48)
+    cmd = build_validate_command(fix=True)
     assert cmd[:4] == [sys.executable, "-m", "coga.validate", "--json"]
     assert "--fix" in cmd
     assert "--check-slack" not in cmd
-    assert "--idle-hours" in cmd
 
 
 def test_classifies_blackboard_fence_as_direct_fix() -> None:
@@ -757,8 +756,8 @@ def test_recipe_consumes_real_module_entry_with_fix_and_thresholds(
            '---\ntitle: Sample\nstatus: ' + ('invalid' if broken else 'draft') + '\nowner: tester\nworkflow: null\n---\n\n## Description\nSample.\n')
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
-    payload, command = run_validate_json(cwd=root, idle_hours=48, max_blackboard_kb=12)
-    assert command == build_validate_command(idle_hours=48, max_blackboard_kb=12)
+    payload, command = run_validate_json(cwd=root, max_blackboard_kb=12)
+    assert command == build_validate_command(max_blackboard_kb=12)
     assert set(payload) == {"generated_at", "ok_count", "fixes", "issues", "state"}
     assert payload["fixes"][0]["kind"] == "blackboard-fence"
     assert any(i["severity"] == "error" for i in payload["issues"]) == broken

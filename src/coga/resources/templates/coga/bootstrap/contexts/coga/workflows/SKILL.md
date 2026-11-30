@@ -111,10 +111,9 @@ and on a canceled ticket, preserving parked intent and terminal history
 it). A workflow-less draft is valid. `coga mark active` (and launch-time
 auto-activation) refuses a ticket without one, pointing at `--workflow` or
 `coga ticket`. `coga validate` reports a workflow-less `active`,
-`in_progress`, `blocked` or `paused` ticket as `active-no-workflow` (error);
-drafts and terminal tickets are left alone. Machine-created one-shots use a
-default when their source declares no workflow: recurring periods use
-`recurring/body` and `coga retire` tasks use `direct/body`; there is no sanctioned workflow-less live task.
+`blocked` or `paused` ticket as `active-no-workflow` (error). Machine-created
+one-shots use a default when their source declares no workflow. Recurring
+periods use `recurring/body` and `coga retire` tasks use `direct/body`.
 
 ## Step completion gates (`requires:`)
 
@@ -133,7 +132,7 @@ verifies the recorded reviewed head and merges the approved change.
 ## Obligations the merge does not discharge
 
 Merge-triggered closure is unconditional: `autoclose-merged` marks a ticket
-`done` when it sits on its final step, is `active` or `in_progress`, and its
+`done` when it sits on its final step, is `active`, and its
 recorded PR has merged. It never reads Done criteria, acceptance checklists,
 or a "still open" list on the blackboard. So, before `git/push-and-open-pr` runs, every obligation the
 merge will not discharge — a release publication, an attended or

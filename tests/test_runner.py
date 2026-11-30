@@ -181,7 +181,7 @@ def period_blackboard(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """
         ---
         title: Autoclose merged
-        status: in_progress
+        status: active
         ---
 
         ## Description
@@ -532,7 +532,7 @@ def _period_ticket(coga_os: Path, slug: str = "recurring/job") -> Path:
         """
         ---
         title: Job period
-        status: in_progress
+        status: active
         ---
 
         ## Description

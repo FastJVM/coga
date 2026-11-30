@@ -69,7 +69,7 @@ def test_lifecycle(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         contexts=["email/payment-flow"],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     # File-form task: the result path is the self-contained `tasks/<slug>.md`
     # ticket (with a blackboard fence) — no companion directory or siblings.
@@ -165,7 +165,7 @@ def test_lifecycle(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     r = runner.invoke(app, [
         "block",

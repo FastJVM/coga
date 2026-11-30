@@ -179,7 +179,7 @@ Review.
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title="Work", workflow_name="review", contexts=[],
-        owner="Jane Doe", status="in_progress", agent="claude",
+        owner="Jane Doe", status="active", agent="claude",
     )
     _run(repo, monkeypatch)
     for _ in range(2):
@@ -321,7 +321,7 @@ def test_slack_receipt_keyless_and_nonfatal(repo, monkeypatch):
 
 def test_period_report_aggregates_delivery_failure_without_failing(repo, monkeypatch):
     period = repo/"tasks/recurring/phone-home/ticket.md"
-    _write(period, "---\nstatus: in_progress\n---\n\n<!-- coga:blackboard -->\n")
+    _write(period, "---\nstatus: active\n---\n\n<!-- coga:blackboard -->\n")
     monkeypatch.setenv("COGA_TASK_BLACKBOARD", str(period))
     monkeypatch.setattr(t, "_admitted", lambda cfg: True)
     cfg = replace(load_config(repo), notification_channels=["slack"], slack_enabled=True)

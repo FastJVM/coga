@@ -16,8 +16,8 @@ collapses to its name (none stays none); `title`, `owner`, `agent`, `contexts`
 (minus `coga/period-task`), `secrets` and extension fields pass through;
 ticket `skills:` drop with a warning. Directory-form attachments are copied
 except `.state-snapshot.json`. It refuses: an existing destination, a bad cron
-or name (checked before anything moves), an unresolvable workflow, and an
-`in_progress` or `blocked` task. The template is reloaded before the source is
+or name (checked before anything moves), an unresolvable workflow, a `blocked`
+task, and an `active` task past its first step. The template is reloaded before the source is
 deleted.
 
 The command refuses a name already used by an effective local or bundled

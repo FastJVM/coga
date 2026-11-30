@@ -42,10 +42,10 @@ def block(
         _bail(str(exc))
 
     ticket = read_ticket(ref)
-    if ticket.status not in {"active", "in_progress", "blocked"}:
+    if ticket.status not in {"active", "blocked"}:
         _bail(
             f"Task {ref.id_slug} is {ticket.status!r}; block requires "
-            "'active', 'in_progress', or 'blocked'."
+            "'active' or 'blocked'."
         )
 
     assist = pr_assist.assist_session_from_env(cfg, ref)

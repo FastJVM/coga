@@ -486,34 +486,6 @@ def test_megalaunch_explicit_selection_does_not_expand_into_dependency_drain(
     assert len(open_blockers(Path(blocked["path"]))) == 1
 
 
-def test_megalaunch_sweep_resumes_in_progress_tickets(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The bare sweep resumes an in_progress ticket like `coga launch` would."""
-    cfg = load_config(repo)
-    ref = create_task(
-        cfg=cfg,
-        title="Crashed mid-step",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-    )
-    ticket = Ticket.read(ref["path"])
-    ticket.frontmatter["status"] = "in_progress"
-    ticket.write(ref["path"])
-
-    launched = _done_on_spawn(monkeypatch)
-
-    run = run_megalaunch(cfg)
-
-    assert launched == [ref["slug"]]
-    assert run.counts["launched"] == 1
-    assert run.counts["completed"] == 1
-    assert Ticket.read(ref["path"]).status == "done"
-
-
 def test_trim_megalaunch_blackboard_replaces_old_summaries() -> None:
     text = """## Blockers
 
@@ -565,33 +537,6 @@ def _done_on_spawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", fake_spawn)
     return launched
-
-
-def test_megalaunch_selection_resumes_in_progress(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Explicitly selecting an in_progress ticket is the deliberate resume."""
-    cfg = load_config(repo)
-    ref = create_task(
-        cfg=cfg,
-        title="Resume me",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-    )
-    ticket = Ticket.read(ref["path"])
-    ticket.frontmatter["status"] = "in_progress"
-    ticket.write(ref["path"])
-
-    launched = _done_on_spawn(monkeypatch)
-
-    run = run_megalaunch(cfg, selection=[ref["slug"]])
-
-    assert launched == [ref["slug"]]
-    assert run.counts["completed"] == 1
-    assert Ticket.read(ref["path"]).status == "done"
 
 
 def test_megalaunch_selection_reports_unlaunchable_picks(
@@ -877,7 +822,7 @@ def test_megalaunch_selection_leaves_picks_beyond_max_tasks_unactivated(
 def test_megalaunch_selection_logs_activation_before_start(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A working pick is unchanged: activated first, then started."""
+    """A working pick is activated before its session; the start writes nothing."""
     from coga.paths import log_path
 
     cfg = load_config(repo)
@@ -902,9 +847,8 @@ def test_megalaunch_selection_logs_activation_before_start(
         for line in log_path(cfg).read_text(encoding="utf-8").splitlines()
         if f"[{draft['slug']}]" in line
     ]
-    activated = next(i for i, line in enumerate(lines) if "activated" in line)
-    started = next(i for i, line in enumerate(lines) if "started" in line)
-    assert activated < started
+    assert any("activated (draft → active) via coga megalaunch" in line for line in lines)
+    assert not any("started (" in line for line in lines)
 
 
 def test_megalaunch_selection_without_opt_in_skips_authoring(
@@ -1185,7 +1129,7 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         status="active",
     )
     ticket = Ticket.read(running["path"])
-    ticket.frontmatter["status"] = "in_progress"
+    ticket.frontmatter["status"] = "active"
     ticket.write(running["path"])
     draft = create_task(
         # draft with a workflow — offered (activates inline)
@@ -1462,7 +1406,7 @@ def test_picker_view_fits_the_terminal_at_every_size() -> None:
             Ticket(
                 frontmatter={
                     "title": title,
-                    "status": "in_progress",
+                    "status": "active",
                     "owner": owner,
                     "step": step,
                 },
@@ -2383,7 +2327,7 @@ def test_megalaunch_pick_retains_failed_start_and_activates_no_later_pick(
     row = run.results[0]
     assert row.outcome == "failed" and row.stops_run and row.launched
     assert "exited with code 127" in row.detail
-    assert Ticket.read(first["path"]).status == "in_progress"
+    assert Ticket.read(first["path"]).status == "active"
     assert Path(second["path"]).read_bytes() == before[second["slug"]]
     assert open_blockers(Path(first["path"])) == []
 
@@ -2431,7 +2375,7 @@ def test_megalaunch_posix_pty_distinguishes_exec_failure_from_agent_exit(
         assert [row.slug for row in run.results] == [first["slug"]]
         assert run.results[0].stops_run
         assert "exited with code 127" in run.results[0].detail
-        assert Ticket.read(first["path"]).status == "in_progress"
+        assert Ticket.read(first["path"]).status == "active"
         assert Path(second["path"]).read_bytes() == before[1]
         assert not artifact.exists()
     else:
@@ -2439,7 +2383,7 @@ def test_megalaunch_posix_pty_distinguishes_exec_failure_from_agent_exit(
         assert [row.slug for row in run.results] == [first["slug"], second["slug"]]
         assert all(not row.stops_run for row in run.results)
         assert [row.detail for row in run.results] == [f"agent exited with code {exit_code}"] * 2
-        assert all(Ticket.read(task["path"]).status == "in_progress" for task in (first, second))
+        assert all(Ticket.read(task["path"]).status == "active" for task in (first, second))
 
 
 def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeypatch):

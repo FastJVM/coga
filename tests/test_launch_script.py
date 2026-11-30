@@ -448,7 +448,7 @@ def test_nonzero_script_exit_halts_and_notifies_once(
 
     assert result.exit_code == 17
     ticket = Ticket.read(ref.ticket_path)
-    assert ticket.status == "in_progress"
+    assert ticket.status == "active"
     assert ticket.step == "1 (execute)"
     assert "script exited with code 17" in (script_repo / "log.md").read_text(encoding="utf-8")
     assert len(notifications) == 1
@@ -798,7 +798,7 @@ def test_zero_exit_hands_blackboard_to_agent_on_the_same_step(
     assert child_envs[0]["COGA_TASK_STEP"] == "1 (execute)"
     assert "COGA_SCRIPT_TASK" not in child_envs[0]
     ticket = Ticket.read(ref.ticket_path)
-    assert ticket.status == "in_progress"
+    assert ticket.status == "active"
     assert ticket.step == "1 (execute)"
 
 
@@ -923,7 +923,7 @@ def test_script_chain_stops_when_next_step_hands_off_to_human(
     assert result.exit_code == 0, result.output
     assert counter.read_text(encoding="utf-8") == "1"
     ticket = Ticket.read(ref.ticket_path)
-    assert ticket.status == "in_progress"
+    assert ticket.status == "active"
     assert ticket.step == "2 (approve)"
     assert ticket.current_step()["assignee"] == "owner"
     assert "next step hands off to marc" in result.output
@@ -981,7 +981,7 @@ def test_open_script_step_fails_loud_when_no_agent_can_continue(
     assert "step 1 (execute)" in result.output
     assert "deterministic work retained" in read_blackboard(ref.ticket_path)
     ticket = Ticket.read(ref.ticket_path)
-    assert ticket.status == "in_progress"
+    assert ticket.status == "active"
     assert ticket.step == "1 (execute)"
 
 
@@ -1133,7 +1133,7 @@ def test_stateful_script_target_refuses_launch_args_before_any_effect(
     ticket = Ticket.read(ref.ticket_path)
     launch_argv = ["launch", ref.id_slug]
     if status == "assist":
-        ticket.frontmatter["status"] = "in_progress"
+        ticket.frontmatter["status"] = "active"
         hold_by_owner(ticket)
         launch_argv += ["--agent", "codex"]
         monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
@@ -1814,8 +1814,8 @@ def test_cli_lifecycle_in_a_directory_without_git(tmp_path, monkeypatch):
     assert not (tmp_path / ".git").exists()
 
 
-@pytest.mark.parametrize("in_session,target", [(False, "active"), (True, "in_progress")])
-def test_local_unblock_uses_the_launched_ticket_environment(script_repo, monkeypatch, in_session, target):
+@pytest.mark.parametrize("in_session", [False, True])
+def test_local_unblock_returns_to_active_in_or_out_of_session(script_repo, monkeypatch, in_session):
     ref = _create_script_task(script_repo, "# no-op")
     runner = CliRunner()
     blocked = runner.invoke(app, ["block", "--task", ref.id_slug, "--reason", "Choose a timeout"])
@@ -1824,7 +1824,7 @@ def test_local_unblock_uses_the_launched_ticket_environment(script_repo, monkeyp
         monkeypatch.setenv("COGA_TASK_TICKET", str(ref.ticket_path))
     answered = runner.invoke(app, ["unblock", ref.id_slug, "--answer", "Five minutes"])
     assert answered.exit_code == 0, answered.output
-    assert Ticket.read(ref.ticket_path).status == target
+    assert Ticket.read(ref.ticket_path).status == "active"
     assert "Five minutes" in read_blackboard(ref.ticket_path)
 
 

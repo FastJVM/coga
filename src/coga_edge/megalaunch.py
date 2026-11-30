@@ -1,11 +1,10 @@
 """Sequential console launcher for launchable, agent-owned Coga work.
 
-The default sweep covers the operator's `active` and `in_progress` tickets
-(`--owner <name>` retargets it to that owner's tickets, `--all-owners` to
-every owner's; the operator running megalaunch stays `current_user`):
-`active` work starts, `in_progress` work — a session another process started
-that has since crashed or been torn down mid-step — resumes, exactly like a
-manual `coga launch <slug>`. After that pass, a fixed-point dependency drain
+The default sweep covers the operator's `active` tickets (`--owner <name>`
+retargets it to that owner's tickets, `--all-owners` to every owner's; the
+operator running megalaunch stays `current_user`): each runs its current step,
+exactly like a manual `coga launch <slug>`, whether or not an earlier session
+crashed or was torn down mid-step. After that pass, a fixed-point dependency drain
 re-lists the same owner's blocked tickets: when an open blocker names a known
 task that is now done (or was deleted after finishing), megalaunch resolves
 that ask with an explicit automatic answer. The dependent relaunches only
@@ -101,7 +100,6 @@ from coga.mark import (
     RequiredExtensionMissing,
     WorkflowMissing,
     mark_active,
-    mark_in_progress,
     prepare_active,
 )
 from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
@@ -201,7 +199,7 @@ def run_megalaunch(
     all_owners: bool = False,
     max_steps_per_task: int = 8,
 ) -> MegalaunchRun:
-    """Attempt launchable `active` and `in_progress` tasks sequentially.
+    """Attempt launchable `active` tasks sequentially.
 
     `directory` narrows the sweep to that `tasks/` sub-tree (nested tasks
     included), same semantics as `coga status <dir>` — an unknown directory
@@ -393,7 +391,7 @@ def _run_sweep(
     idle_timeout: float | None,
     max_session: float | None,
 ) -> list[MegalaunchResult]:
-    """The unattended sweep: the target owner's ready `active` / `in_progress`
+    """The unattended sweep: the target owner's ready `active`
     work (the operator's own by default), one launchable step at a time. Draft/paused/terminal tasks are
     ignored and blocked work waits until the post-sweep dependency drain. A
     blocker that names a known task finished by this run is resolved and
@@ -428,7 +426,7 @@ def _run_sweep(
         # default filter is trustworthy for unattended runs.
         if not _owner_in_scope(ticket, owner_filter):
             continue
-        if ticket.status not in {"active", "in_progress", "blocked"}:
+        if ticket.status not in {"active", "blocked"}:
             continue
         candidate = _candidate_result(cfg, ref, ticket, explicit=False)
         if candidate is not None:
@@ -1168,10 +1166,7 @@ def _candidate_result(
                 detail,
                 _operator_name(cfg, ref, ticket),
             )
-    elif blockers and ticket.status in {"active", "in_progress"} and not explicit:
-        # An `in_progress` resume goes through the same gates as an `active`
-        # start — it must not dodge the blocker gate just because a prior
-        # session already flipped the status.
+    elif blockers and ticket.status == "active" and not explicit:
         detail = "; ".join(blocker.reason for blocker in blockers)
         return _result(
             ref,
@@ -1456,7 +1451,7 @@ def _launch_chain(
                 launched=launched,
             )
         if ticket.status in TERMINAL_STATUSES or (
-            not explicit and ticket.status not in {"active", "in_progress", "blocked"}
+            not explicit and ticket.status not in {"active", "blocked"}
         ):
             return _result(
                 ref, "skipped-unlaunchable", f"status is {ticket.status}",
@@ -1536,8 +1531,6 @@ def _launch_chain(
                 continue
 
         before = Ticket(frontmatter=dict(ticket.frontmatter), body=ticket.body)
-        if ticket.status == "active":
-            ticket.frontmatter["status"] = "in_progress"
         try:
             prepared_agent = prepare_agent_launch(
                 cfg, ref, ticket, launch_agent, launch_context="megalaunch",
@@ -1545,17 +1538,12 @@ def _launch_chain(
                     env, task_path=ref.path, step=ticket.step, agent=launch_agent,
                 ),
             )
-            if before.status == "active":
-                if prior in {"draft", "paused"} and entry is None:
-                    mark_active(
-                        cfg, ref, before, actor="megalaunch",
-                        log_message=f"activated ({prior} → active) via coga megalaunch",
-                    )
-                mark_in_progress(
+            if prior in {"draft", "paused"} and entry is None:
+                mark_active(
                     cfg, ref, ticket, actor="megalaunch",
-                    log_message="started (active → in_progress) via coga megalaunch",
+                    log_message=f"activated ({prior} → active) via coga megalaunch",
                 )
-            before = ticket
+            before = Ticket(frontmatter=dict(ticket.frontmatter), body=ticket.body)
             run_state.ensure_task_data_dir(cfg, ref)
             session = spawn_agent_session(
                 cfg, ref, ticket, prepared_agent.agent,
@@ -1755,7 +1743,7 @@ def _chain_stop_result(
             _operator_name(cfg, ref, after),
             launched=True,
         )
-    if after.status != "in_progress":
+    if after.status != "active":
         return _result(
             ref,
             "completed",

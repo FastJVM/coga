@@ -8,7 +8,6 @@ from pathlib import Path
 
 import typer
 
-from coga.bump import effective_step_role
 from coga.config import ConfigError, load_config
 from coga.lifecycle import TERMINAL_STATUSES
 from coga.logfile import append_log
@@ -21,13 +20,9 @@ from coga.validate import TaskValidationError, assert_task_valid
 def owner(
     task: str = typer.Argument(..., help="Task ID or id-slug."),
     name: str = typer.Argument(..., help="Coga name of the new owner."),
-    assist_stopped: bool = typer.Option(
-        False, "--assist-stopped",
-        help="Confirm any assisting agent has stopped before reassigning an owner gate.",
-    ),
 ) -> None:
-    """Set `owner:` to NAME. Preserve status and step; an in-progress owner gate
-    requires --assist-stopped. Terminal records cannot be reassigned."""
+    """Set `owner:` to NAME. Preserve status and step. Terminal records cannot
+    be reassigned."""
     name = name.strip()
     if not name:
         _bail("owner name cannot be empty")
@@ -59,19 +54,6 @@ def owner(
     ) or os.environ.get("COGA_TASK_SLUG") == ref.id_slug
     if os.environ.get("COGA_SUPERVISED") and own_session:
         _bail(f"Stop this ticket's supervised session before reassigning {ref.id_slug}.")
-    if ticket.status == "in_progress":
-        # A step that omits `assignee:` inherits the nearest preceding
-        # role (default `owner`), so derive it rather than read it raw.
-        step = ticket.current_step()
-        if step is None or effective_step_role(
-            ticket.workflow["steps"], ticket.step_index()
-        ) != "owner":
-            _bail(f"Task {ref.id_slug} is 'in_progress' on an agent step; "
-                  f"stop the agent and run `coga mark paused {ref.id_slug}` first.")
-        if not assist_stopped:
-            _bail("An in-progress owner gate requires --assist-stopped: "
-                  "stop any assisting agent first, then confirm from outside "
-                  "its session. The ticket will remain in_progress.")
     if previous == name:
         _bail(f"Task {ref.id_slug} is already owned by {name!r}.")
 

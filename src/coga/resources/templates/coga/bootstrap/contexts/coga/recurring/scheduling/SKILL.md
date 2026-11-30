@@ -48,8 +48,8 @@ is one template error that leaves healthy jobs running.
 
 One stable task per template:
 
-- **Live** (`active`, or orphaned `in_progress` from a dead supervisor) — resumed
-  from its frozen period ticket; no duplicate. A stuck run defers new periods.
+- **Live** (`active`, including a run a dead supervisor left mid-step) —
+  resumed from its frozen period ticket; no duplicate. A stuck run defers new periods.
 - **Current-period `done`** — skipped.
 - **`paused`** — resumed from its frozen period ticket when the pause was not a
   human's (see [Admission and unfinished runs](#admission-and-unfinished-runs));

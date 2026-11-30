@@ -13,8 +13,8 @@ approving, unblocking, or watching them. Slack is the supported channel.
 - **Surface** — post or stay silent. Urgent events and explicit FYIs post
   live; ticket outcomes (`done`, `canceled`, recurring errors) post as
   outcomes. Everything else — draft creation, `mark active`, manual pauses,
-  message-less `bump`, successful recurring creates, relaunching an
-  `in_progress` ticket — is silent; `coga/log.md` and git are the record.
+  message-less `bump`, successful recurring creates, launching a ticket — is
+  silent; `coga/log.md` and git are the record.
 - **Destination** — the ordinary flow webhook (operating awareness, outcomes,
   aggregates) or the important webhook (a human must act; see
   `coga/important`).

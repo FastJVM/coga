@@ -57,8 +57,8 @@ _TEMPLATE_PASSTHROUGH = (
 
 # A live run's step/blocker state has nowhere to go in a template, and dropping
 # it silently would abandon an in-flight handoff. Refuse instead and let the
-# human land the run first.
-_PROMOTE_REFUSED_STATUSES = ("in_progress", "blocked")
+# human land the run first. An `active` task past its first step is such a run.
+_PROMOTE_REFUSED_STATUSES = ("blocked",)
 
 _PROMOTED_BLACKBOARD = "\nThe cross-run state for this recurring task goes here.\n"
 
@@ -102,7 +102,9 @@ def promote_task(
     validate_schedule(schedule, now)
 
     ticket = read_ticket(ref)
-    if ticket.status in _PROMOTE_REFUSED_STATUSES:
+    if ticket.status in _PROMOTE_REFUSED_STATUSES or (
+        ticket.status == "active" and (ticket.step_index() or 1) > 1
+    ):
         raise RecurringError(
             f"{ref.id_slug} is {ticket.status!r} — a template cannot hold a live "
             f"run's step or blocker. Land the run first (`coga mark done "

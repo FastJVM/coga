@@ -23,7 +23,7 @@ and in the base prompt apply either way, so do not paste the guide into it.
 A ticket carries a workflow — the ordered steps the work moves through —
 everywhere except while it is a `draft`. A ticket with no workflow can't be
 activated: `coga mark active` refuses it, and `coga validate` errors on a
-workflow-less `active`/`in_progress`/`blocked`/`paused` ticket. Picking the
+workflow-less `active`/`blocked`/`paused` ticket. Picking the
 workflow is part of this interview (step 3), and your default is to hand back
 a ticket with one. The one exception is deliberate **concept-capture**: when
 the human wants to stash an idea before its shape is settled, a workflow-less
@@ -95,7 +95,7 @@ signal of anything. Open with:
 > and what would count as done? I'll turn your answer into the ticket."
 
 - **Existing-ticket edit** — kickoff `Begin (editing existing ticket)`; a real
-`tasks/<slug>` at any status (`draft`, `active`, `in_progress`, `blocked`,
+`tasks/<slug>` at any status (`draft`, `active`, `blocked`,
 `paused`, `done`, `canceled`, or even an unrecognized value). You're revising a
 ticket that already exists
 — **even if its body is still empty**, which is exactly the state of a draft batch-created with `coga
@@ -107,8 +107,8 @@ create` and then opened here. Open with:
   greet as an edit but pivot straight to filling it ("…it's empty right now, so:
   what should it do, why now, and what would count as done?") —
   never announce it "has been created". For an
-  `in_progress`, `blocked`, `done`, or `canceled` ticket, note you are revising
-  one already in flight, blocked, or finished — confirm intent if the change
+  `active` ticket past its first step, or a `blocked`, `done`, or `canceled`
+  ticket, note you are revising one already in flight, blocked, or finished — confirm intent if the change
   looks substantive.
 
 New-title and existing-*draft* tickets both show `Status: draft` with an empty
@@ -281,7 +281,7 @@ transition. Confirm the intended valid status with the human and repair the
 whole validator-correlated lifecycle shape during this session, because final
 validation rejects malformed state after the interview: remove `step:` when
 repairing to terminal `done` or `canceled`. A repaired live status (`active`,
-`in_progress`, `blocked`, or `paused`) must carry both a **frozen workflow
+`blocked`, or `paused`) must carry both a **frozen workflow
 snapshot** and a valid current `step:` — never leave its workflow as a bare
 string or its step missing/invalid. If either is malformed, load the selected
 workflow definition, write its frozen `name` plus ordered `steps` (including
@@ -346,7 +346,7 @@ attachments. The base prompt's frontmatter rules apply, with this interview's ex
 - Preserve the current valid `status:`. You do not activate or start the ticket
   — the human starts it later with `coga launch`, or queues it without starting
   via `coga mark active`. If the current value is outside `draft`, `active`,
-  `in_progress`, `blocked`, `paused`, `done`, and `canceled`, repair it to the
+  `blocked`, `paused`, `done`, and `canceled`, repair it to the
   human-confirmed valid status and make `step:` / `workflow:` consistent with
   it as described in step 3.
 - Fill the `## Description` and `## Context` body sections from the
@@ -468,7 +468,7 @@ After confirmation, do one final cleanup pass before printing the closing line:
    current work in `## Description` or `## Context` during this cleanup.
    Do not leave empty authoring headings behind.
 4. If editing an existing non-draft ticket
-   (`active`, `in_progress`, `blocked`, `paused`, `done`, or `canceled`),
+   (`active`, `blocked`, `paused`, `done`, or `canceled`),
    preserve unrelated blackboard content such as blockers, dev notes,
    production notes, and handoff notes; remove only the authoring
    sections you used.

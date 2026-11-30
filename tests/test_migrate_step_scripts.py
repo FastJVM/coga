@@ -214,7 +214,7 @@ def test_path_rewrites_one_work_tree_ticket_in_place(repo, capsys):
 def _advance_legacy_branch(repo, path, *, base="main"):
     repo.git("switch", "-c", "legacy")
     ticket = Ticket.read(path)
-    ticket.frontmatter.update(status="in_progress", step="3 (review)")
+    ticket.frontmatter.update(status="active", step="3 (review)")
     ticket.write(path)
     replace_blackboard(
         path, set_dev_fields(read_blackboard(path), branch="legacy", base=base, remote="origin"),
@@ -247,7 +247,7 @@ def test_migration_moves_live_branch_state_and_keeps_only_code_in_pr(repo, direc
     assert migrate.main(["--apply"]) == 0
 
     live = Ticket.parse(repo.git("show", f"origin/main:{rel}"))
-    assert live.status == "in_progress"
+    assert live.status == "active"
     assert live.step == "2 (review)"
     assert live.workflow["enter"] == "git/ticket-enter"
     assert repo.git("rev-parse", "origin/legacy^").strip() == old_branch

@@ -138,7 +138,7 @@ def test_scan_blocker_reminders_reads_blocked_tasks(repo: Path) -> None:
 
 
 def test_scan_blocker_reminders_ignores_nonblocked_tasks(repo: Path) -> None:
-    _task_with_blocker(repo, status="in_progress")
+    _task_with_blocker(repo, status="active")
 
     assert scan_blocker_reminders(load_config(repo)) == []
 

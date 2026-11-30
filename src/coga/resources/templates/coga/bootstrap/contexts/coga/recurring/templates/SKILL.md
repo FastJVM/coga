@@ -191,7 +191,7 @@ must close its own step: shell out to `coga bump` / `coga mark done` (via
 `python -m coga.cli`, not the Typer function), or `coga block` for a missing
 prerequisite. Chaining is specified in [coga/script-tickets](../../script-tickets/SKILL.md).
 Outcomes: closed step — done, no agent; non-zero exit — period stays
-`in_progress` and the sweep reports it; **exit 0 with the step open hands the
+`active` and the sweep reports it; **exit 0 with the step open hands the
 same period to an agent**, which an unattended sweep cannot run — the commonest
 authoring mistake. Exiting non-zero to keep a period visible works but fails
 every sweep until fixed; `coga block` records the ask instead.

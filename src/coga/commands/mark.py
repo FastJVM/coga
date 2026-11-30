@@ -5,8 +5,8 @@ canceled`. Each verb is
 the literal `status` value it sets, so the command shape mirrors the
 frontmatter field.
 
-`coga launch` owns the `active` → `in_progress` start transition. On a
-workflow's final step, `coga bump` delegates to the same shared `mark_done`
+Launching writes no status: an `active` ticket stays `active` while its step
+runs. On a workflow's final step, `coga bump` delegates to the same shared `mark_done`
 finalizer used here.
 """
 
@@ -51,8 +51,8 @@ app = typer.Typer(
 
 
 _ACTIVE_FROM = {"draft", "paused"}
-_PAUSED_FROM = {"active", "in_progress"}
-_DONE_FROM = {"active", "in_progress"}
+_PAUSED_FROM = {"active"}
+_DONE_FROM = {"active"}
 _CANCELED_FROM = set(CANCELABLE_STATUSES)
 
 
@@ -123,7 +123,7 @@ def paused(
         help="Optional FYI to piggy-back on the state-transition broadcast.",
     ),
 ) -> None:
-    """Set status to `paused`. Allowed from `active` or `in_progress`."""
+    """Set status to `paused`. Allowed from `active`."""
     cfg, ref, ticket = _load(task)
     _require_message_nonempty(message)
     _check_transition(ref.id_slug, ticket.status, _PAUSED_FROM, "paused")
@@ -158,7 +158,7 @@ def done(
         "won't reach the control branch (the code will stay stranded).",
     ),
 ) -> None:
-    """Set status to `done`. Allowed from `active` or `in_progress`.
+    """Set status to `done`. Allowed from `active`.
 
     For a stateless `bootstrap/<name>` command ticket, end that command's
     supervised session instead: no ticket changes, only an audit line.

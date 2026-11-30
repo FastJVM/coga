@@ -139,7 +139,7 @@ def install_env(tmp_path: Path, monkeypatch) -> dict[str, str]:
             echo '2026-10-13 10:00 v1 [coga-build] [human:first-user] created' > coga/log.md
         fi
         if [ "$1" = build ]; then
-            printf -- '---\nstatus: in_progress\nstep: 2 (generate-batch)\n---\n' \
+            printf -- '---\nstatus: active\nstep: 2 (generate-batch)\n---\n' \
                 > coga/tasks/coga-build.md
             echo '2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped' >> coga/log.md
             echo '2026-10-13 10:05 v1 [other] [agent:claude] waiting on [coga-build] idea' >> coga/log.md
@@ -285,7 +285,7 @@ def test_clean_install_build_records_onboarding_outcome(install_env: dict[str, s
         "+ coga build --agent claude",
         "before_status=active",
         "before_step=1 (gather-and-spec)",
-        "after_status=in_progress",
+        "after_status=active",
         "after_step=2 (generate-batch)",
         "log:",
         "2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped",

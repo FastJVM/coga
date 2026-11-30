@@ -1456,7 +1456,7 @@ def test_recurring_scan_launches_replacement_task(
 def test_scan_due_resumes_stuck_prior_run_instead_of_new_period(
     repo: Path,
 ) -> None:
-    """A stuck prior-period `in_progress` run is resumed, deferring the new period.
+    """A stuck prior-period `active` run is resumed, deferring the new period.
 
     One live task per template: identity is the `recurring/` directory plus
     the template leaf slug, so a stale orphan is found and resumed (`created=False`)
@@ -1466,7 +1466,7 @@ def test_scan_due_resumes_stuck_prior_run_instead_of_new_period(
     first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))  # week 17
     ref = first.tasks[0].ref
     ticket = Ticket.read(ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "in_progress"
+    ticket.frontmatter["status"] = "active"
     ticket.write(ref.path / "ticket.md")
 
     scan = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))  # week 18
@@ -1477,7 +1477,6 @@ def test_scan_due_resumes_stuck_prior_run_instead_of_new_period(
     # The stale orphan is resumed, not superseded by another task dir.
     assert resumed.created is False
     assert resumed.launchable is True
-    assert resumed.resuming is True
     assert resumed.ref.id_slug == ref.id_slug
     assert resumed.ref.id_slug == "recurring/weekly-check"
     # The resumed prior-period run still owns week 17. Week 18 is not marked
@@ -1569,42 +1568,6 @@ def test_due_orders_dream_last(repo: Path) -> None:
     order = [t.template for t in scan.due]
     assert order[-1] == "dream"
     assert set(order) == {"audit", "dream", "weekly-summary", "weekly-check"}
-
-
-def test_due_resuming_orphan_runs_before_fresh_dream(repo: Path) -> None:
-    """Dream-last leads the sort key, but resume-first still holds *among the
-    non-cleanup templates*: a stuck `in_progress` orphan is picked up before a
-    fresh Dream launch."""
-    for name in ("audit", "dream"):
-        _write_recurring(
-            repo,
-            name,
-            f"""
-            ---
-            schedule: "0 9 * * 1"
-            title: "{name}"
-            owner: marc
-            ---
-
-            ## Description
-
-            Run {name}.
-            """,
-        )
-
-    cfg = load_config(repo)
-    first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))  # week 17
-    # Strand the audit period task as a dead-sweep orphan.
-    audit_ref = next(t.ref for t in first.tasks if t.template == "audit")
-    ticket = Ticket.read(audit_ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "in_progress"
-    ticket.write(audit_ref.path / "ticket.md")
-
-    scan = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))  # week 18
-    order = [t.template for t in scan.due]
-    # Resumed audit orphan first; Dream still last.
-    assert order[0] == "audit"
-    assert order[-1] == "dream"
 
 
 def test_scan_due_recognizes_serviced_period_ledger(repo: Path) -> None:
@@ -1730,7 +1693,7 @@ def test_script_template_bypasses_agent_tty_gate(repo: Path) -> None:
     ("status", "force"),
     [
         ("active", False),
-        ("in_progress", False),
+        ("active", False),
         ("done", True),
         ("paused", True),
     ],
@@ -1808,10 +1771,10 @@ def test_headless_scan_does_not_refuse_unlaunchable_current_period(
         "expected_url",
     ),
     [
-        ("active", 0, "in_progress", True, None),
-        ("active", 17, "in_progress", False, FLOW_WEBHOOK),
-        ("active", 17, "in_progress", True, IMPORTANT_WEBHOOK),
-        ("in_progress", 0, "in_progress", True, None),
+        ("active", 0, "active", True, None),
+        ("active", 17, "active", False, FLOW_WEBHOOK),
+        ("active", 17, "active", True, IMPORTANT_WEBHOOK),
+        ("active", 0, "active", True, None),
     ],
 )
 def test_period_script_runs_with_period_context_secrets_and_lifecycle(
@@ -1826,7 +1789,7 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
     """The copied `ticket.py` runs with the period task's scoped environment.
 
     The launcher never advances the workflow on the script's behalf, so the
-    status it leaves behind is `in_progress` in every case — the shim's own
+    status it leaves behind is `active` in every case — the shim's own
     `coga bump` is what closes the step.
     """
     _write_recurring(
@@ -2086,7 +2049,7 @@ def test_headless_scan_refuses_delegating_template_at_admission(
     assert "skipping delegate-check" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("starting_status", ["active", "in_progress"])
+@pytest.mark.parametrize("starting_status", ["active"])
 def test_headless_scan_skips_resumed_delegated_period_before_launch(
     repo: Path, capsys, starting_status: str
 ) -> None:
@@ -2141,19 +2104,11 @@ def test_headless_scan_skips_resumed_delegated_period_before_launch(
         "expected_transitions",
     ),
     [
-        ("active", "done", True, 0, "done", ["in_progress", "done"]),
-        ("in_progress", "done", True, 0, "done", ["done"]),
-        ("active", "timeout", True, 0, "paused", ["in_progress", "paused"]),
-        (
-            "active",
-            "timeout",
-            False,
-            _TIMEOUT_EXIT_CODE,
-            "in_progress",
-            ["in_progress"],
-        ),
-        ("active", "natural", True, 2, "in_progress", ["in_progress"]),
-        ("active", "crash", True, 2, "in_progress", ["in_progress"]),
+        ("active", "done", True, 0, "done", ["done"]),
+        ("active", "timeout", True, 0, "paused", ["paused"]),
+        ("active", "timeout", False, _TIMEOUT_EXIT_CODE, "active", []),
+        ("active", "natural", True, 2, "active", []),
+        ("active", "crash", True, 2, "active", []),
     ],
 )
 def test_delegated_task_launches_target_and_owns_lifecycle(
@@ -2166,9 +2121,9 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
     expected_status: str,
     expected_transitions: list[str],
 ) -> None:
-    """The runner owns the delegating period task's lifecycle: it marks
-    `in_progress`, launches the bootstrap target in-process (never an agent
-    session on the period task), then marks `done` only for its done sentinel.
+    """The runner owns the delegating period task's lifecycle: it launches the
+    bootstrap target in-process (never an agent session on the period task)
+    with no start write, then marks `done` only for its done sentinel.
     A sweep may pause-and-continue after a watchdog timeout; named timeouts and
     natural/crashed exits fail while leaving the task retryable.
     """
@@ -2184,13 +2139,6 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
 
     transitions: list[str] = []
     launches: list[tuple] = []
-
-    def fake_mark_in_progress(
-        task_cfg, task_ref, current: Ticket, **kwargs  # type: ignore[no-untyped-def]
-    ) -> None:
-        transitions.append("in_progress")
-        current.frontmatter["status"] = "in_progress"
-        current.write(task_ref.ticket_path)
 
     def fake_mark_done(
         task_cfg, task_ref, current: Ticket, **kwargs  # type: ignore[no-untyped-def]
@@ -2221,7 +2169,6 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
         kwargs["before_spawn"]()
         return LaunchResult(launch_kind, 124 if launch_kind == "timeout" else 0)
 
-    monkeypatch.setattr(recurring_cmd, "mark_in_progress", fake_mark_in_progress)
     monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
     monkeypatch.setattr(recurring_cmd, "mark_paused", fake_mark_paused)
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
@@ -2265,12 +2212,6 @@ def test_delegated_completion_reloads_post_session_config(
     )
     completion_configs: list[Config] = []
 
-    def fake_mark_in_progress(
-        task_cfg, task_ref, current: Ticket, **kwargs  # type: ignore[no-untyped-def]
-    ) -> None:
-        current.frontmatter["status"] = "in_progress"
-        current.write(task_ref.ticket_path)
-
     def fake_mark_done(
         task_cfg: Config, task_ref, current: Ticket, **kwargs  # type: ignore[no-untyped-def]
     ) -> None:
@@ -2290,7 +2231,6 @@ def test_delegated_completion_reloads_post_session_config(
         )
         return LaunchResult("done")
 
-    monkeypatch.setattr(recurring_cmd, "mark_in_progress", fake_mark_in_progress)
     monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
 
@@ -2425,44 +2365,23 @@ def test_delegated_done_refuses_a_malformed_replacement_ticket(
     assert outcome.ref.ticket_path.read_bytes() == malformed
 
 
-@pytest.mark.parametrize(
-    ("starting_status", "expected_transitions"),
-    [
-        ("active", []),
-        ("in_progress", []),
-    ],
-)
 def test_delegated_preflight_refusal_does_not_start_period(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
-    starting_status: str,
-    expected_transitions: list[str],
 ) -> None:
-    """A refusal before agent spawn leaves a new active period untouched and
-    preserves an existing in-progress orphan so a real prior run is not erased.
-    """
+    """A refusal before agent spawn leaves the active period untouched."""
     _write_delegating_template(repo, "delegate-check")
     cfg = load_config(repo)
     outcome = create_named(
         cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0)
     )
     ref = outcome.ref
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = starting_status
-    ticket.write(ref.ticket_path)
-    transitions: list[str] = []
-
-    def fake_mark_in_progress(
-        task_cfg, task_ref, current: Ticket, **kwargs  # type: ignore[no-untyped-def]
-    ) -> None:
-        transitions.append("in_progress")
-        current.frontmatter["status"] = "in_progress"
-        current.write(task_ref.ticket_path)
+    before = ref.ticket_path.read_bytes()
+    log_before = (repo / "log.md").read_text(encoding="utf-8")
 
     def refuse_before_spawn(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
         raise SystemExit(2)
 
-    monkeypatch.setattr(recurring_cmd, "mark_in_progress", fake_mark_in_progress)
     monkeypatch.setattr(
         "coga.launch.launch_with_before_spawn", refuse_before_spawn
     )
@@ -2479,8 +2398,8 @@ def test_delegated_preflight_refusal_does_not_start_period(
         )
 
     assert excinfo.value.code == 2
-    assert transitions == expected_transitions
-    assert Ticket.read(ref.ticket_path).status == starting_status
+    assert ref.ticket_path.read_bytes() == before
+    assert (repo / "log.md").read_text(encoding="utf-8") == log_before
 
 
 def test_materialized_delegate_is_frozen_when_template_changes(repo: Path) -> None:
@@ -2773,7 +2692,7 @@ def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     ticket_path = (
         repo / "tasks" / "recurring" / "delegate-check" / "ticket.md"
     )
-    assert Ticket.read(ticket_path).status == "in_progress"
+    assert Ticket.read(ticket_path).status == "active"
 
     retry = CliRunner().invoke(app, ["recurring", "launch", "delegate-check"])
     assert retry.exit_code == 0, retry.output
@@ -3129,31 +3048,23 @@ def test_scan_due_excludes_handled_task(repo: Path) -> None:
     assert second.due == []
 
 
-def test_scan_due_resumes_orphaned_in_progress_task(repo: Path) -> None:
-    """An `in_progress` current-period task is a dead sweep's orphan — resume it.
+def test_scan_due_relaunches_an_active_period_left_by_a_dead_sweep(repo: Path) -> None:
+    """A dead sweep's period task is still `active` — the next sweep runs it.
 
     A sweep whose supervisor died mid-run (laptop sleep) leaves its in-flight
-    period task frozen `in_progress`. There is no daemon and no concurrent
-    sweep, so the next bare `coga recurring` re-includes it in `.due` and
-    `coga launch` resumes it from its current step — rather than skipping it
-    forever (the old behavior, which stranded the orphan).
+    period task `active`, since starting a step writes no status. There is no
+    daemon and no concurrent sweep, so the next bare `coga recurring`
+    re-includes it in `.due` and `coga launch` runs it from its current step.
     """
     cfg = load_config(repo)
     now = datetime(2026, 4, 22, 10, 0, 0)
-    first = scan_due(cfg, now=now)
-    task = first.tasks[0]
-
-    # Simulate the supervisor dying mid-run: the task is frozen `in_progress`.
-    ticket = Ticket.read(task.ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "in_progress"
-    ticket.write(task.ref.path / "ticket.md")
+    scan_due(cfg, now=now)
 
     second = scan_due(cfg, now=now)
     resumed = second.tasks[0]
-    assert resumed.status == "in_progress"
+    assert resumed.status == "active"
     assert resumed.created is False  # get-or-create returned the existing dir
     assert resumed.launchable is True
-    assert resumed.resuming is True
     assert resumed in second.due
 
 
@@ -3232,7 +3143,7 @@ def test_old_watchdog_pause_does_not_override_later_park_or_creation(
     ticket.write(ref.ticket_path)
     lines = [
         f"2026-04-22 10:00 [{ref.id_slug}] [system:watchdog] "
-        "paused (in_progress → paused) — liveness watchdog: REPL timed out\n",
+        "paused (active → paused) — liveness watchdog: REPL timed out\n",
         f"2026-04-22 11:00 [{ref.id_slug}] {later_event}\n",
     ]
     if reverse_lines:
@@ -3340,7 +3251,7 @@ def test_bare_sweep_retries_watchdog_pause_every_sweep_and_stays_loud(
         current = Ticket.read(ref.ticket_path)
         assert current.status == "active"
         assert "Findings from the interrupted run." in current.body
-        current.frontmatter["status"] = "in_progress"
+        current.frontmatter["status"] = "active"
         current.write(ref.ticket_path)
         return "timeout"
 
@@ -3463,7 +3374,7 @@ def test_human_pause_stays_parked(
     cfg, ref = _in_progress_period(repo)
     if assist:
         append_log(
-            cfg, ref.id_slug, "agent:claude", "paused (in_progress → paused)"
+            cfg, ref.id_slug, "agent:claude", "paused (active → paused)"
         )
         ticket = Ticket.read(ref.ticket_path)
         ticket.frontmatter["status"] = "paused"
@@ -3671,7 +3582,7 @@ def test_failed_forced_watchdog_recovery_fails_sweep_and_continues(
         launched.append(slug)
         path = repo / "tasks" / slug / "ticket.md"
         ticket = Ticket.read(path)
-        ticket.frontmatter["status"] = "in_progress" if slug == ref.id_slug else "done"
+        ticket.frontmatter["status"] = "active" if slug == ref.id_slug else "done"
         ticket.write(path)
         return launch_kind if slug == ref.id_slug else None
 
@@ -4446,13 +4357,13 @@ def test_recurring_launch_threads_configured_timeout_limits(
     assert seen == [(120.0, 3600.0)]
 
 
-def test_recurring_launch_resumes_in_progress_orphan(
+def test_recurring_launch_resumes_an_active_orphan(
     dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`coga recurring launch <name>` resumes an orphaned `in_progress` task.
+    """`coga recurring launch <name>` resumes an orphaned `active` task.
 
     The on-demand path (the `coga dream` alias) follows the same rule as the
-    bare sweep: an `in_progress` period task left by a dead supervisor is
+    bare sweep: an `active` period task left by a dead supervisor is
     relaunched (resumed), not refused.
     """
     calls: list[str] = []
@@ -4461,14 +4372,11 @@ def test_recurring_launch_resumes_in_progress_orphan(
         lambda task, **k: calls.append(task) or LaunchResult(None),
     )
 
-    # First call creates the period task (`active`); freeze it `in_progress`
-    # to mimic a sweep that died mid-run.
+    # First call creates the period task (`active`); the stubbed launch
+    # leaves it `active`, as a sweep that died mid-run does.
     CliRunner().invoke(app, ["recurring", "launch", "dream"])
     cfg = load_config(dream_repo)
     ref = list_tasks(cfg)[0]
-    ticket = Ticket.read(ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "in_progress"
-    ticket.write(ref.path / "ticket.md")
     calls.clear()
 
     result = CliRunner().invoke(app, ["recurring", "launch", "dream"])
@@ -4818,7 +4726,7 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
     def fake_launch(task: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
         calls.append(task)
         ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
-        ticket.frontmatter["status"] = "in_progress"
+        ticket.frontmatter["status"] = "active"
         ticket.write(repo / "tasks" / task / "ticket.md")
 
     _patch_recurring_command_launch(monkeypatch, repo, fake_launch)
@@ -4835,7 +4743,7 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
     assert {Ticket.read(ref.path / "ticket.md").status for ref in refs} == {"paused"}
 
     log = log_path(cfg).read_text(encoding="utf-8")
-    assert log.count("[system:recurring] paused (in_progress → paused)") == 2
+    assert log.count("[system:recurring] paused (active → paused)") == 2
 
     calls.clear()
     second = CliRunner().invoke(app, ["recurring"])
@@ -4850,7 +4758,7 @@ def _in_progress_period(repo: Path) -> tuple[Config, TaskRef]:
     ref = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0)).tasks[0].ref
     assert ref is not None
     ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "in_progress"
+    ticket.frontmatter["status"] = "active"
     ticket.write(ref.ticket_path)
     return cfg, ref
 
@@ -4938,7 +4846,7 @@ def test_bare_recurring_records_liveness_timeout_not_human_pause(
     def fake_launch(task: str, **kwargs):  # type: ignore[no-untyped-def]
         calls.append(task)
         ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
-        ticket.frontmatter["status"] = "in_progress"
+        ticket.frontmatter["status"] = "active"
         ticket.write(repo / "tasks" / task / "ticket.md")
         return "timeout"
 
@@ -5144,8 +5052,8 @@ def test_bare_recurring_nothing_due(
 ) -> None:
     """A second bare run in the same period whose task is `done` is a no-op.
 
-    (An `in_progress` task is no longer a no-op — it is resumed; see
-    `test_scan_due_resumes_orphaned_in_progress_task`.)
+    (An `active` task is not a no-op — it is relaunched; see
+    `test_scan_due_relaunches_an_active_period_left_by_a_dead_sweep`.)
     """
     _patch_recurring_command_launch(monkeypatch, dream_repo, lambda *a, **k: None)
     _allow_interactive_recurring(monkeypatch)
@@ -5597,20 +5505,25 @@ def test_promote_validates_the_cron_before_moving_anything(
     assert not (repo / "recurring" / "bad-cron").exists()
 
 
+@pytest.mark.parametrize(
+    ("status", "step"), [("blocked", ""), ("active", "step: 2 (review)")]
+)
 def test_promote_refuses_a_live_run(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+    repo: Path, monkeypatch: pytest.MonkeyPatch, status: str, step: str
 ) -> None:
-    """`in_progress`/`blocked` carry step and blocker state a template cannot
-    hold; land the run first rather than silently dropping the handoff."""
+    """A `blocked` task, or an `active` one past its first step, carries step
+    or blocker state a template cannot hold; land the run first rather than
+    silently dropping the handoff."""
     monkeypatch.chdir(repo)
     _write_task(
         repo,
         "mid-flight",
-        """
+        f"""
         ---
         title: Mid flight
-        status: in_progress
+        status: {status}
         owner: marc
+        {step}
         ---
 
         ## Description
@@ -5624,7 +5537,8 @@ def test_promote_refuses_a_live_run(
     result = _run_promote(repo, ["mid-flight", "--schedule", "0 9 * * 1"])
 
     assert result.returncode == 2
-    assert "in_progress" in (result.stdout + result.stderr)
+    assert f"is {status!r}" in (result.stdout + result.stderr)
+    assert "cannot hold a live" in (result.stdout + result.stderr)
     assert (repo / "tasks" / "mid-flight.md").is_file()
     assert not (repo / "recurring" / "mid-flight").exists()
 
@@ -6293,7 +6207,7 @@ def test_scan_due_compares_serviced_periods_after_schedule_change(repo: Path) ->
 def test_serviced_periods_ignores_other_log_lines(repo: Path) -> None:
     """Ordinary history for the same ref must not parse as a ledger record."""
     cfg = load_config(repo)
-    append_log(cfg, "recurring/weekly-check", "system", "started (active → in_progress)")
+    append_log(cfg, "recurring/weekly-check", "system", "started (active → active)")
     append_log(cfg, "recurring/weekly-check", "system", "deleted completed prior-period task before 2026-W17")
     append_log(cfg, "some-task", "system", "created some-task for 2026-W30")
 
@@ -6713,7 +6627,7 @@ def test_inactive_template_exemption_does_not_pass_to_period(repo: Path) -> None
     assert scan.inactivity_skips == []
 
 
-@pytest.mark.parametrize("status", ["absent", "active", "in_progress", "paused"])
+@pytest.mark.parametrize("status", ["absent", "active", "paused"])
 def test_inactive_sweep_leaves_periods_untouched_and_skips_autofix(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, status: str,
 ) -> None:
@@ -6891,7 +6805,7 @@ def test_watchdog_pause_reader_accepts_both_header_formats(repo: Path, marker: s
     ("event", "origin"),
     [
         pytest.param(
-            "[system:watchdog] paused (in_progress → paused) — liveness "
+            "[system:watchdog] paused (active → paused) — liveness "
             "watchdog: REPL timed out before signalling done",
             "watchdog",
             id="watchdog",
@@ -6910,7 +6824,7 @@ def test_watchdog_pause_reader_accepts_both_header_formats(repo: Path, marker: s
         ),
         pytest.param("[human:marc] paused (active → paused)", "", id="human"),
         pytest.param(
-            "[agent:claude] paused (in_progress → paused) — waiting on vendor",
+            "[agent:claude] paused (active → paused) — waiting on vendor",
             "",
             id="human-in-assist",
         ),
@@ -6921,7 +6835,7 @@ def test_watchdog_pause_reader_accepts_both_header_formats(repo: Path, marker: s
             id="assist-with-sweep-suffix",
         ),
         pytest.param(
-            "[human:marc] paused (in_progress → paused) — later", "", id="unknown-human"
+            "[human:marc] paused (active → paused) — later", "", id="unknown-human"
         ),
         pytest.param("[system] paused (active → paused)", "", id="unknown-system"),
     ],

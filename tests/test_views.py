@@ -279,7 +279,7 @@ def test_recurring_footer_counts_period_states_via_template_due() -> None:
         _template("fresh"),
         _template("stale", instance="stale", instance_status="done", stale_done=True),
         _template("reaped", serviced=True),
-        _template("live", instance="live", instance_status="in_progress"),
+        _template("live", instance="live", instance_status="active"),
     ]
     assert _footer(rows) == ["Recurring: 4 templates · 2 due — coga recurring list"]
 

@@ -29,7 +29,7 @@ text = report.render(
 )
 # One post attempt per run, on the important route the owner chose for it.
 # `fatal=False`: a delivery miss is reported on stderr only (no `task_path`,
-# so no `log.md` audit line) and must not leave the period task `in_progress`;
+# so no `log.md` audit line) and must not leave the period task `active`;
 # repost by hand with
 # `coga slack --task <slug> --message "$(python coga/recurring/usage-report/report.py --since … --until …)"`.
 post(cfg, text, owner=ticket.owner or cfg.current_user, important=True, fatal=False)

@@ -63,7 +63,9 @@ same valid repo configuration: outside a repository, or with a broken
 ## Status is the signal
 
 Draft and paused tickets activate after readiness checks. Active tickets
-move to `in_progress` as execution starts. Terminal tickets refuse launch.
+run their current step with no status write, so the ticket stays `active`
+until a transition moves it ([coga/lifecycle](../lifecycle/SKILL.md)).
+Terminal tickets refuse launch.
 
 A blocked agent ticket can launch from an attended terminal with the
 blocker-resolution preamble. Its status stays `blocked` until an answer is

@@ -17,7 +17,7 @@ next period comes, Dream's retro pass or the scanner deletes it.
 **Who reads this.** An agent on an agent-owned step reads it in its prompt. A
 `delegate:` target does not receive it. A copied `ticket.py` runs first,
 headless; if it closes its step nobody reads this, and if it exits 0 with the
-step open, the same `in_progress` period passes to an agent that does. The rules
+step open, the same `active` period passes to an agent that does. The rules
 below bind code and agent alike. A finished `ticket.py` period whose blackboard
 holds only the seeded placeholder is normal, not skipped bookkeeping.
 

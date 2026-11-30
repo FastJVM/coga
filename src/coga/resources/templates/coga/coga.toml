@@ -131,7 +131,7 @@ launch_args = "--no-daemon"
 #
 # Slack is the first channel: urgent/manual events and ticket outcomes (done,
 # canceled, recurring errors) post live through the Slack webhook as they
-# happen. Relaunching an already-in-progress ticket does not post. Once Slack
+# happen. Launching a ticket does not post. Once Slack
 # is selected it is fail-loud — a missing/revoked/unreachable webhook is
 # reported, never dropped silently (`coga/notifications`, "When a post fails").
 # With `channels = []` each post is one stderr line instead. An unknown channel

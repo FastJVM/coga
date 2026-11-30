@@ -113,7 +113,7 @@ def test_ticket_write_survives_interrupted_write(
     monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError):
         Ticket.parse(
-            "---\ntitle: Second\nstatus: in_progress\n---\n\nnew body\n"
+            "---\ntitle: Second\nstatus: active\n---\n\nnew body\n"
         ).write(path)
     monkeypatch.undo()
 

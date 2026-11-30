@@ -87,8 +87,8 @@ def test_prompt_report_tolerates_legacy_null_script_key(repo: Path) -> None:
     [
         ("draft", []),
         ("draft", ["--prompt-report"]),
-        ("in_progress", []),
-        ("in_progress", ["--prompt-report"]),
+        ("active", []),
+        ("active", ["--prompt-report"]),
     ],
 )
 def test_launch_refuses_workflow_group(repo: Path, status: str, options: list[str]) -> None:

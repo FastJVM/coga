@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
 
 import typer
 
@@ -40,10 +39,6 @@ from coga.tasks import (
 )
 from coga.validate import TaskValidationError
 from coga.workflow import WorkflowError
-
-if TYPE_CHECKING:
-    from coga.config import Config
-    from coga.ticket import Ticket
 
 
 def bump(
@@ -118,17 +113,14 @@ def bump(
         _bail(f"Task {ref.id_slug} has no ticket.md. Cannot advance.")
     ticket = read_ticket(ref)
 
-    # A forward bump finishes work, so it requires a ticket that is being
-    # worked on. A rewind only repositions `step:` and never touches `status:`,
-    # so it also accepts the statuses a human can rewind from without first
-    # launching the ticket just to flip it to `in_progress`.
+    # A forward bump finishes the current step, so it requires an `active`
+    # ticket. A rewind only repositions `step:` and never touches `status:`,
+    # so it also accepts a `paused` ticket.
     if rewind:
         reason = rewind_status_error(ref.id_slug, ticket.status)
         if reason:
             _bail(reason)
-    elif ticket.status != "in_progress" and not _human_completes_active_owner_step(
-        cfg, ref, ticket
-    ):
+    elif ticket.status != "active":
         _bail(f"Task {ref.id_slug} is {ticket.status!r}. Cannot advance.")
 
     _assert_supervised_step_is_current(ref, ticket.step)
@@ -256,21 +248,20 @@ def bump(
         return
     next_agent = next_operator.name if next_operator is not None else None
 
-    # An active/paused rewind must still be resumable with `coga launch`.
-    # Normal launch intentionally refuses an owner handoff; only an unsupervised
-    # human bump can complete an `active` owner step, and a `paused` one cannot
-    # advance at all, so a rewind keeps landing on an agent step. An already
-    # in-progress human handoff remains valid and can be completed normally.
+    # A paused rewind must still be resumable with `coga launch`. Normal
+    # launch intentionally refuses an owner handoff and a `paused` ticket
+    # cannot be bumped, so a paused rewind keeps landing on an agent step. An
+    # `active` owner step is completed by the owner's bump.
     if (
         rewind
-        and ticket.status in {"active", "paused"}
+        and ticket.status == "paused"
         and (next_operator is None or next_operator.is_human)
     ):
         target = "unrouted" if next_operator is None else repr(next_operator.name)
         _bail(
             f"Cannot rewind {ref.id_slug} from {ticket.status!r} to step "
             f"{next_step} ({new_step_name}): the target is not agent-owned "
-            f"({target}). Only an in_progress ticket can rewind to a human "
+            f"({target}). Only an active ticket can rewind to a human "
             "handoff."
         )
 
@@ -347,28 +338,6 @@ def bump(
     exit_code = run_exit_after_transition(cfg, ref, ticket.workflow)
     emit_done_marker(session_id=ref.id_slug)
     finish_transition(exit_code)
-
-
-def _human_completes_active_owner_step(
-    cfg: Config, ref: TaskRef, ticket: Ticket
-) -> bool:
-    """Whether an unsupervised human may forward-bump an `active` owner step.
-
-    Only `coga launch` writes `in_progress`, and plain launch refuses an
-    owner-held step, so an `active` ticket on one (for example, a paused review
-    that was reactivated) could otherwise never advance. The human who holds
-    the gate completes it from outside any launch. Agents, ticket scripts and
-    unresolvable routing keep the `in_progress` requirement.
-    """
-    if ticket.status != "active" or os.environ.get("COGA_SUPERVISED"):
-        return False
-    if is_script_task(ref):
-        return False
-    try:
-        operator = resolve_operator(cfg, ref, ticket)
-    except OperatorResolutionError:
-        return False
-    return operator is not None and operator.is_human
 
 
 def _bail(msg: str, *, exit_code: int = 2) -> None:

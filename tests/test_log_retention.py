@@ -58,7 +58,7 @@ def test_legacy_continuations_and_v1_escaping_remain_byte_exact():
 def test_ledger_greatest_period_duplicates_pause_ties_and_reset_survive():
     earlier = _line(ref="recurring/parked", message="reused recurring/parked for 2025-W01")
     greatest = _line(ref="recurring/parked", message="created recurring/parked for 2025-12-31")
-    pause = _line(ref="recurring/parked", message="paused (in_progress → paused)")
+    pause = _line(ref="recurring/parked", message="paused (active → paused)")
     reset = _line(ref="recurring/parked", message="created (status=active)")
     raw = greatest + earlier + greatest + pause + reset
     kept = select(raw, RetentionSnapshot(frozenset()), datetime(2026, 1, 1)).mutation.postimage
@@ -100,7 +100,7 @@ def test_all_existing_history_readers_and_service_order_are_unchanged(tmp_path):
         (tmp_path / "tasks" / f"{ref}.md").write_text(f"---\ntitle: {ref}\nstatus: {status}\nowner: a\nworkflow: null\n---\n\n<!-- coga:blackboard -->\n")
     raw = (_line(ref="a", version="") + b"legacy\n" + _line(ref="retired")
            + _line("2026-10-27 00:00", ref="a", message="task canceled — no longer needed")
-           + _line(ref="b") + _line(ref="recurring/gone", message="paused (in_progress → paused)"))
+           + _line(ref="b") + _line(ref="recurring/gone", message="paused (active → paused)"))
     path = tmp_path / "log.md"
     path.write_bytes(raw)
     def readers():
