@@ -1,7 +1,7 @@
 ---
 title: Stop the shipped bootstrap-import skill presenting Coga's own skills as the
   user's repo
-status: draft
+status: in_progress
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -29,7 +29,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (open-branch)
+step: 5 (review)
+agent: claude
 ---
 
 ## Description
@@ -125,5 +126,109 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+pr: https://github.com/FastJVM/coga/pull/1297
+branch: coga/stop-the-shipped-bootstrap-import-skill-presenti-355269
+base: main
+remote: origin
+reviewed: 055aa97fefd86b30d050730ae5bdcb57eec0b2b0
+
+
+## Implement notes
+
+- Rewrote five passages of the shipped `bootstrap/import` SKILL.md (old
+  l.104/133/151-152/156/167) that cited Coga-repo-only paths as "this repo":
+  gh-managed pack -> generic "pack installed from a GitHub repository";
+  `coga/skills/clarity/.coga-source.json` worked example -> inline generic
+  `include` allowlist; flat-import examples -> `name: example-skill`;
+  `marketing/write-post` -> `coga/skills/<team>/<task>/`. Remaining "this repo"
+  uses (l.34, 82, 180, 186, 205) mean the reader's repo and stay.
+- Follow-up (out of scope, same defect class): shipped Dream scan skills
+  `bootstrap/dream/scan/contract-audit/SKILL.md` l.54-56 and
+  `bootstrap/dream/scan/knowledge-scan/SKILL.md` l.87-91 also cite
+  `coga/skills/clarity/` and `google-agents-cli-*` as live cases. Not filed as
+  a ticket from this session; a reviewer or next Dream run should pick it up.
+
+## Review handoff
+
+- After fetching origin, the recorded parent branch was present locally at
+  `bd519862fec64ab25afc87e8e03efd9d7cd8098b` and had no remote ref. The
+  checkout also contains pre-existing edits to other tickets. The stacked
+  PR requires its parent on origin and a checkout free of unrelated edits.
+- The symlink failure reproduced on an export of the recorded base at
+  `bd519862fec64ab25afc87e8e03efd9d7cd8098b`. On Pop!_OS 24.04 LTS with
+  Python 3.11.15, `"$review_root/venv/bin/python" -m pytest -q tests/test_config.py::test_layout_context_artifact_symlink_rejected`
+  from that export with `TERM=dumb`, `PYTHONPATH="$PWD/src"`, and
+  `TMPDIR="$review_root/pytest"` produced 1 failure in 0.51s. The only
+  changed file in the reviewed diff is the packaged import skill.
+
+## PR
+
+```yaml
+title: Use generic examples in the shipped bootstrap/import skill
+author: claude
+author_evidence: >-
+  The implementation session ran on Claude Opus 5.5 and authored commit
+  055aa97fe.
+head: 055aa97fefd86b30d050730ae5bdcb57eec0b2b0
+base: bd519862fec64ab25afc87e8e03efd9d7cd8098b
+depth: deep
+rationale: >-
+  The diff changes one shipped skill. Packaging and the Python 3.12 full
+  suite passed. The Python 3.11 full suite reported a config symlink failure
+  that also reproduces on the recorded base.
+implementation: >-
+  Uses generic examples for a URL import with a pruning allowlist, a
+  GitHub-managed pack, and a repo-authored skill.
+deviations: >-
+  The stacked review uses the recorded parent branch
+  coga/restore-coga-init-contracts-and-a-delete-topic-t-e6d46b.
+limitations: >-
+  Native Windows and macOS verification is deferred to release. The implement
+  notes identify similar examples in the Dream scan skills.
+files:
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/import/SKILL.md: >-
+    Uses examples that apply to adopting repositories.
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 055aa97fefd86b30d050730ae5bdcb57eec0b2b0
+  base: bd519862fec64ab25afc87e8e03efd9d7cd8098b
+  detail: >-
+    Codex reviewed the full committed diff in a separate session from the
+    Claude implementation. Verified the generic examples against the skill
+    management contract, installer, and authoring workflow. Approved the
+    existing head after reproducing the Python 3.11 failure on the base.
+checks:
+  - command: '"$review_root/venv/bin/python" -m pytest tests/test_packaging.py -q'
+    status: passed
+    head: 055aa97fefd86b30d050730ae5bdcb57eec0b2b0
+    base: bd519862fec64ab25afc87e8e03efd9d7cd8098b
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.11.15. 43 passed in 15.05s. Ran in a
+      disposable virtual environment with TERM=dumb, PYTHONPATH="$PWD/src",
+      and TMPDIR="$review_root/pytest".
+  - command: '"$review_root/venv/bin/python" -m pytest -q'
+    status: failed
+    head: 055aa97fefd86b30d050730ae5bdcb57eec0b2b0
+    base: bd519862fec64ab25afc87e8e03efd9d7cd8098b
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.11.15. 3259 passed, 30 skipped, and
+      test_layout_context_artifact_symlink_rejected failed in a 206.76s run.
+      Ran with TERM=dumb, PYTHONPATH="$PWD/src", and TMPDIR="$review_root/pytest".
+      The same failure reproduced on the recorded base.
+  - command: .venv/bin/python -m pytest -q
+    status: passed
+    head: 055aa97fefd86b30d050730ae5bdcb57eec0b2b0
+    base: bd519862fec64ab25afc87e8e03efd9d7cd8098b
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12. 3260 passed and 30 skipped in 172.94s.
+      Ran with TERM=dumb, PYTHONPATH="$PWD/src", and TMPDIR="$review_root".
+  - command: git diff --check bd519862fec64ab25afc87e8e03efd9d7cd8098b...HEAD
+    status: passed
+    head: 055aa97fefd86b30d050730ae5bdcb57eec0b2b0
+    base: bd519862fec64ab25afc87e8e03efd9d7cd8098b
+    detail: "The committed diff passed Git's whitespace check."
+```

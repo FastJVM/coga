@@ -75,14 +75,12 @@ from coga.config import (
 from coga.dependencies import agent_cli_missing_message
 from coga.lifecycle import TERMINAL_STATUSES
 from coga.launch_script import (
-    prepare_launch_hook,
-    run_launch_hook,
     run_script_chain,
     run_script_phase,
     script_entry_point,
 )
 from coga.logfile import append_log
-from coga.paths import RESOURCE_NAMES, RepoResourceUnreadable
+from coga.paths import RESOURCE_NAMES, RepoResourceUnreadable, load_workflow
 from coga.mark import (
     MainAgentUnavailable,
     BlackboardNeedsSynthesis,
@@ -119,8 +117,9 @@ from coga.ticket import (
     Ticket,
     TicketError,
 )
+from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
 from coga.validate import TaskValidationError, assert_task_valid
-from coga.workflow import GIT_MODES, WorkflowError, WorkflowNotFoundError, git_mode
+from coga.workflow import REMOVED_GIT_FIELD_HINT, WorkflowError
 
 
 class LaunchResult(NamedTuple):
@@ -326,13 +325,7 @@ def _launch(
             invocation.tmp_scope = stack.enter_context(
                 run_state.launch_tmp_scope(invocation.cfg)
             )
-        # The workflow's launch Git mode may wrap the whole launch in a hook.
-        # The guard is entered (inside the tmp scope, so `$TMPDIR` outlives
-        # it) before `enter` runs, so `exit` runs on every later path.
-        guard = invocation._launch_hook_guard()
-        if guard is not None:
-            stack.enter_context(guard)
-            guard.enter()
+        invocation._refuse_removed_git_mode()
         for prepare in (
             invocation._classify_target,
             invocation._run_initial_script,
@@ -343,121 +336,7 @@ def _launch(
                 break
         else:
             result = invocation._supervise_steps()
-        if guard is not None:
-            guard.result = result
     return result
-
-
-_HOOK_INTERRUPT_CODE = 130
-
-
-def _exception_exit_code(exc: BaseException) -> int:
-    """The exit status an unwinding exception will become at the boundary."""
-    if isinstance(exc, LaunchBail):
-        return exc.code
-    if isinstance(exc, SystemExit):
-        code = exc.code
-        return code if isinstance(code, int) else (0 if code is None else 1)
-    if isinstance(exc, NotificationExit):
-        return exc.exit_code
-    if isinstance(exc, KeyboardInterrupt):
-        return _HOOK_INTERRUPT_CODE
-    return 1
-
-
-class _LaunchHookGuard:
-    """Run a workflow Git mode's hook around one launch.
-
-    `enter` runs before classification; `exit` runs once `enter` has started,
-    on every later path (normal end, handoff, failure, timeout, bail,
-    interrupt). The guard observes both the returned `LaunchResult` and an
-    unwinding exception, and keeps the first non-zero code: an exit-hook
-    failure only makes an otherwise successful launch fail. The kernel knows
-    only the hook's script and phases; all Git work lives in the edge script.
-    """
-
-    def __init__(
-        self, invocation: "_LaunchInvocation", ref: TaskRef, mode: str, script: Path,
-    ) -> None:
-        self.invocation = invocation
-        self.cfg = invocation.cfg
-        self.ref = ref
-        self.mode = mode
-        self.script = script
-        self.started = False
-        self.result: LaunchResult | None = None
-
-    def __enter__(self) -> "_LaunchHookGuard":
-        return self
-
-    def enter(self) -> None:
-        inv = self.invocation
-        assert inv.tmp_scope is not None
-        self.started = True
-        code = run_launch_hook(self.cfg, self.ref, self.script, "enter", inv.tmp_scope)
-        if code != 0:
-            _bail(
-                f"Cannot launch {inv.ref.id_slug}: its `git: {self.mode}` enter "
-                f"hook failed (exit {code}); no lifecycle state was written.",
-                exit_code=code,
-            )
-        # The hook may have switched the checkout: resolve config, target and
-        # mode again so classification reads the copy now on disk.
-        try:
-            inv.cfg = load_config(self.cfg.repo_root)
-            inv.ref = resolve_task(inv.cfg, self.ref.id_slug)
-            if inv.ref.id_slug != self.ref.id_slug:
-                raise TaskNotFoundError(f"Ticket {self.ref.id_slug!r} is missing after enter.")
-        except (ConfigError, TaskNotFoundError, tomllib.TOMLDecodeError) as exc:
-            _bail(str(exc))
-        try:
-            live_mode = git_mode(read_ticket(inv.ref).workflow, inv.cfg)
-        except (OSError, UnicodeError, TicketError, WorkflowError) as exc:
-            _bail(f"Cannot launch {inv.ref.id_slug}: {exc}")
-        if live_mode != self.mode:
-            _bail(
-                f"Cannot launch {inv.ref.id_slug}: the copy that selected the "
-                f"launch Git mode declares `git: {self.mode}`, but the live copy "
-                f"after the hook declares `git: {live_mode}`. Reconcile the two "
-                "copies, then launch again."
-            )
-
-    def __exit__(self, exc_type, exc, tb) -> bool:  # type: ignore[no-untyped-def]
-        if not self.started:
-            return False
-        inv = self.invocation
-        assert inv.tmp_scope is not None
-        try:
-            code = run_launch_hook(self.cfg, self.ref, self.script, "exit", inv.tmp_scope)
-        except (KeyboardInterrupt, SystemExit) as interrupted:
-            # The agent phase installs a signal handler that raises SystemExit.
-            # A second interrupt during exit must preserve the first failure.
-            code = _exception_exit_code(interrupted)
-        except OSError as error:
-            _report(f"Launch: cannot run the `git: {self.mode}` exit hook: {error}",
-                    fg='red', err=True)
-            code = 1
-        if code == 0:
-            return False
-        message = (
-            f"Launch: `git: {self.mode}` exit hook failed (exit {code}); the "
-            "checkout was left where the hook stopped. Fix it by hand."
-        )
-        if exc is not None:
-            original = _exception_exit_code(exc)
-            if original != 0:
-                _report(f"{message} The launch had already failed (exit {original}).",
-                        fg='red', err=True)
-                return False
-            raise LaunchBail(code, message) from exc
-        if self.result is not None and self.result.exit_code != 0:
-            _report(
-                f"{message} The launch had already failed "
-                f"(exit {self.result.exit_code}).",
-                fg='red', err=True,
-            )
-            return False
-        raise LaunchBail(code, message)
 
 
 class _LaunchInvocation:
@@ -522,6 +401,9 @@ class _LaunchInvocation:
             ):
                 _bail(f"{exc}\n{_onboarding_missing_message()}")
             _bail(str(exc))
+
+        if not self.prompt_report and (failure := exit_failure(self.cfg, self.ref)) is not None:
+            _bail(f"Cannot launch {self.ref.id_slug}: {failure}", exit_code=1)
 
         if (
             isinstance(self.ref, TaskRef)
@@ -611,49 +493,38 @@ class _LaunchInvocation:
         self.script_steps_run: set[str | None] = set()
         return None
 
-    def _launch_hook_guard(self) -> "_LaunchHookGuard | None":
-        """Select the launch-boundary hook for the ticket's frozen Git mode.
+    def _refuse_removed_git_mode(self) -> None:
+        """Refuse a frozen snapshot that still declares a removed `git:` mode.
 
-        `main` (also an omitted field) selects no hook. A prompt report runs
-        nothing; bootstrap targets have no workflow; delegated periods have
-        already returned from `_prepare_target`.
+        Running it would skip the branch the ticket expects; the migration
+        rewrites it to `enter`/`exit` step scripts.
         """
         if self.prompt_report or not isinstance(self.ref, TaskRef):
-            return None
+            return
         try:
             workflow = read_ticket(self.ref).workflow
         except (OSError, UnicodeError, TicketError):
-            # Classification reports the unreadable ticket.
-            return None
-        try:
-            mode = git_mode(workflow, self.cfg)
-        except WorkflowNotFoundError as exc:
-            _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-        except WorkflowError as exc:
-            if isinstance(workflow, str):
-                # A draft's unloadable reference fails at activation, as today.
-                return None
-            _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-        hook_ref = GIT_MODES[mode]
-        if hook_ref is None:
-            return None
-        if self.ref.directory == "recurring":
+            return  # classification reports the unreadable ticket
+        if isinstance(workflow, dict) and workflow.get("git", "main") != "main":
             _bail(
-                f"Cannot launch {self.ref.id_slug}: a recurring period cannot use "
-                f"`git: {mode}`; recurring work runs with `git: main`."
+                f"Cannot launch {self.ref.id_slug}: workflow.git "
+                f"{workflow['git']!r}: {REMOVED_GIT_FIELD_HINT}"
             )
-        assert self.tmp_scope is not None
-        try:
-            script = prepare_launch_hook(self.cfg, hook_ref, self.tmp_scope)
-        except (ConfigError, OSError) as exc:
-            _bail(f"Cannot launch {self.ref.id_slug}: `git: {mode}` hook: {exc}")
-        return _LaunchHookGuard(self, self.ref, mode, script)
 
     def _classify_target(self) -> LaunchResult | None:
         """Read and classify the ticket in this checkout."""
         self.source_ticket_bytes = self.ref.ticket_path.read_bytes()
         self.ticket = Ticket.parse(self.source_ticket_bytes.decode("utf-8"))
         try:
+            workflow = self.ticket.workflow
+            # Script discovery loads bare refs for draft/paused tickets. Check
+            # legacy live refs here too, before routing or composing a report.
+            if (
+                isinstance(self.ref, TaskRef)
+                and isinstance(workflow, str)
+                and self.ticket.status not in {"draft", "paused", *TERMINAL_STATUSES}
+            ):
+                load_workflow(self.cfg, workflow)
             self.entry = script_entry_point(self.ref, self.ticket, cfg=self.cfg)
         except (OSError, ValueError, ConfigError, WorkflowError) as exc:
             _bail(str(exc))
@@ -804,6 +675,8 @@ class _LaunchInvocation:
                 if self.script_outcome.ticket is not None:
                     self.ticket = self.script_outcome.ticket
                 if self.script_outcome.exit_code != 0:
+                    if self.script_outcome.stop_reason:
+                        _report(self.script_outcome.stop_reason, err=True)
                     _exit_failed_script(self.script_outcome.exit_code)
 
                 if not self.script_outcome.needs_agent:
@@ -879,76 +752,75 @@ class _LaunchInvocation:
             return LaunchResult('agent-refused' if self.return_timeout else None)
         return None
 
-    def _prepare_agent(self) -> LaunchResult | None:
-        """Preflight the selected agent before committing lifecycle changes."""
-
-        # Deterministic completion, failure, and handoff paths have already
-        # returned without consulting agent config, materializing skills,
-        # composing a prompt, or probing the CLI binary.
-        if self.agent_override is not None:
-            try:
-                self.cfg.agent_type(self.agent_override)
-            except ConfigError as exc:
-                _bail(str(exc))
-        _refresh_agent_skills_for_launch(self.cfg.repo_root)
+    def _prepare_agent_ticket(self) -> str | None:
+        """Prepare activation and route the agent using the current checkout."""
+        auto_activate_prior: str | None = None
+        if isinstance(self.ref, TaskRef) and self.ticket.status in {"draft", "paused"}:
+            auto_activate_prior = self.ticket.status
+            _prepare_auto_activate(self.cfg, self.ref, self.ticket)
 
         try:
             self.operator = _target_operator(self.cfg, self.ref, self.ticket)
         except OperatorResolutionError as exc:
             _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-            return LaunchResult()
         if self.operator is None:
             _bail(
                 f"Cannot launch {self.ref.id_slug}: it has no current step, so there is "
                 "no operator to route to."
             )
-            return LaunchResult()
-
-        # Carried across the prepare/commit split below, so the deferred audit line
-        # can still name the real transition once `ticket.status` reads `active`.
-        # Initialized here because the commit gate is reached on paths where the
-        # prepare guard never fires.
-        auto_activate_prior: str | None = None
-        # Typing `coga launch` *is* the readiness signal: a draft / paused ticket
-        # is brought to `active` inline rather than refused with a "run
-        # `coga mark active` first" hint. Only the *in-memory* half runs here,
-        # so the composed prompt sees the activated ticket; the durable write is
-        # deferred past every refusing preflight to `_commit_auto_activate`
-        # below, immediately before the `in_progress` flip. A refused launch
-        # must not leave a ticket on disk claiming a session started.
-        if (
-            not self.is_bootstrap
-            and isinstance(self.ref, TaskRef)
-            and self.ticket.status in {"draft", "paused"}
-        ):
-            auto_activate_prior = self.ticket.status
-            _prepare_auto_activate(self.cfg, self.ref, self.ticket)
-            # Activation freezes the snapshot, seeds step 1, and selects a main
-            # agent. Re-derive routing from that prepared state for CLI
-            # preflight, audit, and override continuation, before committing any
-            # lifecycle state.
-            try:
-                self.operator = _target_operator(self.cfg, self.ref, self.ticket)
-            except OperatorResolutionError as exc:
-                _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-                return LaunchResult()
-            if self.operator is None:
-                _bail(
-                    f"Cannot launch {self.ref.id_slug}: activation left it with no "
-                    "current step to route."
-                )
-                return LaunchResult()
-            self.current_step = self.ticket.current_step()
-            self.human_assist = bool(
-                self.agent_override is not None and self.operator.is_human
-            )
-
         _refuse_human_handoff_launch(self.cfg, self.ref, self.ticket, self.agent_override)
+        self.current_step = self.ticket.current_step()
+        self.human_assist = bool(
+            not self.is_bootstrap and self.agent_override is not None and self.operator.is_human
+        )
+        self.launch_agent = self.agent_override or self.operator.name
+        return auto_activate_prior
 
+    def _enter_agent_step(self) -> bool:
+        """Enter a step unless its deterministic phase already did so."""
+        if not isinstance(self.ref, TaskRef) or self.ticket.step in self.script_steps_run:
+            return False
+        try:
+            entered = run_enter_before_step(
+                self.cfg, self.ref, self.ticket.workflow, self.tmp_scope,
+            )
+        except StepScriptError as exc:
+            _bail(
+                f"Cannot start {self.ref.id_slug} step {self.ticket.step}: "
+                f"{exc}; no agent was started.",
+                exit_code=exc.code or 1,
+            )
+        if entered:
+            try:
+                self.cfg = load_config(self.cfg.repo_root)
+            except (ConfigError, tomllib.TOMLDecodeError) as exc:
+                _bail(str(exc))
+            self.ticket = self._read(self.ref)
+        return entered
+
+    def _prepare_agent(self) -> LaunchResult | None:
+        """Preflight the selected agent before committing lifecycle changes."""
+        if self.agent_override is not None:
+            try:
+                self.cfg.agent_type(self.agent_override)
+            except ConfigError as exc:
+                _bail(str(exc))
+        auto_activate_prior = self._prepare_agent_ticket()
         if not interactive_stdio_has_tty():
             _refuse_tty_launch(self.ref)
 
-        self.launch_agent = self.agent_override or self.operator.name
+        # Check the selected CLI before giving the enter script control of the
+        # checkout. Prompt layers and secrets are read only after it returns.
+        try:
+            agent = self.cfg.agent_type(self.launch_agent)
+        except ConfigError as exc:
+            _bail(str(exc))
+        if shutil.which(agent.cli) is None:
+            _bail(agent_cli_missing_message(agent.name, agent.cli))
+        if self._enter_agent_step():
+            auto_activate_prior = self._prepare_agent_ticket()
+        _refresh_agent_skills_for_launch(self.cfg.repo_root)
+
         if self.human_assist:
             _report(
                 f"Launch: agent {self.agent_override} assisting on owner-held step "
@@ -1043,6 +915,8 @@ class _LaunchInvocation:
                 self.ref = self.script_outcome.ref or self.ref
                 self.is_bootstrap = isinstance(self.ref, BootstrapRef)
                 if self.script_outcome.exit_code != 0:
+                    if self.script_outcome.stop_reason:
+                        _report(self.script_outcome.stop_reason, err=True)
                     _exit_failed_script(self.script_outcome.exit_code)
                 if not self.script_outcome.needs_agent:
                     if self.script_outcome.stop_reason:
@@ -1061,6 +935,10 @@ class _LaunchInvocation:
                     self.ticket,
                     self.agent_override if first_step else None,
                 )
+
+            # Initial agent preparation already entered the first step.
+            if not is_first_step:
+                self._enter_agent_step()
 
             # A prior agent or deterministic phase may have changed both the
             # ticket's secret declarations and coga.toml. Mint this step's env
@@ -1287,6 +1165,8 @@ class _LaunchInvocation:
 
             _report("Launch: reading task state after agent exit")
             updated_ticket = read_ticket(self.ref)
+            if (failure := exit_failure(self.cfg, self.ref)) is not None:
+                _bail(f"{failure} Stopping before the next step.", exit_code=1)
             stop_reason = _harness_stop_reason(
                 self.ref,
                 self.ticket,
