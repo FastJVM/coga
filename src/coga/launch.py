@@ -1384,18 +1384,17 @@ def _prepare_auto_activate(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
     `step:` seeded — so the later `mark_in_progress` flip fires off the same
     object, but it writes nothing durable. `_commit_auto_activate` writes.
 
-    Splitting the two is the point: everything that can *refuse* a launch runs
-    between them, so a refused launch leaves no ticket on disk claiming a
-    session started. (A terminal ticket never reaches here: launch refuses it
-    earlier rather than restart closed work. A blocked ticket reaches here only
-    after the launch preflights have passed.)
+    The split lets ordinary agent launch run its readiness checks before it
+    writes the activation. Launch refuses terminal tickets earlier and reaches
+    this helper for blocked tickets only after the launch preflights pass.
 
     Fails loud, leaving the ticket untouched, when activation can't legally
     happen: the ticket has no workflow to advance, its `workflow:` ref can't
     be frozen, a `required` extension field is empty, or a draft still carries
     unsynthesized authoring notes. These mirror the `coga mark active` errors
-    so the remedy is the same. `TaskValidationError` is *not* handled here —
-    it comes from the post-write `assert_task_valid` in the commit half.
+    so the remedy is the same. The commit half calls `mark_active`, which can
+    raise `TaskValidationError` when it validates the prospective ticket before
+    writing it.
     """
     prior = ticket.status
     try:
