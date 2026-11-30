@@ -1,6 +1,6 @@
 ---
 title: Give recurring runs their own enter and exit step scripts
-status: draft
+status: in_progress
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -119,5 +120,66 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/give-recurring-runs-their-own-enter-and-exit-ste
+base: main
+remote: origin
+
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Decisions (owner, 2026-11-29)
+
+- New packaged pair `git/recurring-enter` / `git/recurring-exit`. Enter: refuse
+  detached HEAD, record `base:`/`remote:` under `## Dev`, fetch, refuse a base
+  diverged from `<remote>/<base>`; never creates/switches branches; later steps
+  require HEAD back on `base:`. Exit: publish only the period ticket + its log
+  lines (ledger included) via `coga_edge.ticket_git.publish_ticket` +
+  `fast_forward_base`; never commits/pushes code.
+- Guard (`recurring.assert_template_step_scripts`): refuse only the branch
+  pair `git/ticket-enter` / `git/ticket-exit`; any other enter/exit allowed.
+- Adoption: declare the pair on recurring-only `*/run` workflows, add
+  `recurring/body` as the agent-template default (leave `direct/body` alone:
+  retire/Dream tasks use it), and run `exit` on runner-driven completion
+  (delegated periods, script bumps) where the CLI command path is bypassed.
+- Why: today period tickets/ledger lines are never published (see manual
+  commit 8dc4a86b4); ticket-exit's no-branch path already is the right publish.
+
+## PR
+
+```yaml
+title: Give recurring runs their own enter and exit step scripts
+author: claude
+author_evidence: Attended implement session run by Claude (Opus 5.5) via coga launch.
+head: a52804964362a73f18fead279140ff9de2dc41f0
+base: 599023f1523e4a5ee8276316fb20eda8c6ef58a8
+depth: full
+rationale: Changes the default period workflow, lifts a kernel guard and adds Git publication to every recurring step change; review the scripts, the guard and the delegated-runner wiring line by line.
+implementation: Adds git/recurring-enter (checks base, records base/remote, refuses diverged/off-base/branch records) and git/recurring-exit (publish_ticket + fast_forward_base, no code); new default recurring/body; declares the pair on the five recurring-only */run workflows; guard and validate refuse only the branch pair; the runner runs enter/exit around delegated periods and refuses one with a step-exit-failed record.
+deviations: Both scripts succeed with a note outside a Git work tree or when the base has no remote (Coga supports non-Git dirs; keeps tests and remote-less repos working). direct/body left without scripts (retire/Dream-created tasks use it).
+limitations: Offline runs with a configured remote now fail at exit and leave a step-exit-failed record that blocks that period until cleared. A local-repo clone as the disposable checkout cannot push to its checked-out base (documented). This repo's local coga/workflows/usage-report/post was not given the pair. Native Windows/macOS verification deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/: New enter script and skill.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/: New exit script and skill.
+  src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md: New default period workflow.
+  src/coga/resources/templates/coga/bootstrap/workflows/*/run.md: Declare the recurring pair.
+  src/coga/recurring.py: Default recurring/body; branch_step_script_violation guard.
+  src/coga/validate.py: Same guard for coga validate.
+  src/coga/recurring_runner.py: enter/exit around delegated periods.
+  src/coga_edge/ticket_git.py: inside_work_tree, branch_remote, fast_forward_base prefix.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/: git (Recurring step scripts), workflows, recurring, templates, period-task docs.
+  tests/test_recurring_enter_exit.py: Real-repo coverage of both scripts and shipped declarations.
+  tests/test_recurring.py, tests/test_step_scripts.py, tests/test_edge_distribution.py, tests/test_packaging.py, tests/required_package_resources.txt: Updated expectations.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp=/tmp/coga-rec-tests.*/bt
+    status: passed
+    head: a52804964362a73f18fead279140ff9de2dc41f0
+    base: 599023f1523e4a5ee8276316fb20eda8c6ef58a8
+    detail: 3297 passed, 29 skipped (Linux).
+  - command: .venv/bin/python -m pyflakes on changed modules
+    status: passed
+    head: a52804964362a73f18fead279140ff9de2dc41f0
+    base: 599023f1523e4a5ee8276316fb20eda8c6ef58a8
+    detail: No new warnings; existing ones are pre-existing.
+```

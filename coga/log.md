@@ -3992,3 +3992,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-11-27 22:18 v1 [let-dream-retro-handle-period-tickets-that-were-ne] [system] advanced to step 5 (review) → nicktoper
 2026-11-28 14:53 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
 2026-11-28 16:36 v1 [let-dream-retro-handle-period-tickets-that-were-ne] [human:nicktoper] task done
+2026-11-29 16:57 v1 [give-recurring-runs-their-own-enter-and-exit-step] [human:nicktoper] activated (draft → active) — auto on launch
+2026-11-29 16:57 v1 [give-recurring-runs-their-own-enter-and-exit-step] [human:nicktoper] started (active → in_progress) via coga launch
+2026-11-29 16:57 v1 [give-recurring-runs-their-own-enter-and-exit-step] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-11-29 19:24 v1 [give-recurring-runs-their-own-enter-and-exit-step] [agent:claude] advanced to step 2 (peer-review) → codex — Recurring enter/exit pair implemented; full suite 3297 passed at a5280496
