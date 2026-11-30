@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -125,6 +125,7 @@ ordinary ticket.
 branch: coga/give-recurring-runs-their-own-enter-and-exit-ste
 base: main
 remote: origin
+reviewed: 27f413751f4533d597015769c5bdc4cb65608ac5
 
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
@@ -146,40 +147,116 @@ The blackboard is a notepad to be written to often as the human and agent works 
 - Why: today period tickets/ledger lines are never published (see manual
   commit 8dc4a86b4); ticket-exit's no-branch path already is the right publish.
 
+## Peer review
+
+- The owner confirmed both review fixes. Codex checked the full Claude
+  implementation, wrote the two corrections in a follow-up commit, and
+  rebased onto `origin/main`. The range diff confirmed both code patches
+  survived the rebase without changes.
+- A real packaged `blackboard-size` launch against a bare remote published
+  the done ticket and ledger. On the corrected head, a linked worktree
+  published from a job branch without staging edits in the base's checkout.
+  A rejected push left a done ticket, and both the next named launch and its
+  `--rerun` returned nonzero with the original ticket byte-for-byte intact.
+- The carrier for parent state stays local, as required by the ticket-and-log
+  publication scope. The recurring templates topic now reflects that.
+
 ## PR
 
 ```yaml
 title: Give recurring runs their own enter and exit step scripts
 author: claude
-author_evidence: Attended implement session run by Claude (Opus 5.5) via coga launch.
-head: a52804964362a73f18fead279140ff9de2dc41f0
-base: 599023f1523e4a5ee8276316fb20eda8c6ef58a8
-depth: full
-rationale: Changes the default period workflow, lifts a kernel guard and adds Git publication to every recurring step change; review the scripts, the guard and the delegated-runner wiring line by line.
-implementation: Adds git/recurring-enter (checks base, records base/remote, refuses diverged/off-base/branch records) and git/recurring-exit (publish_ticket + fast_forward_base, no code); new default recurring/body; declares the pair on the five recurring-only */run workflows; guard and validate refuse only the branch pair; the runner runs enter/exit around delegated periods and refuses one with a step-exit-failed record.
-deviations: Both scripts succeed with a note outside a Git work tree or when the base has no remote (Coga supports non-Git dirs; keeps tests and remote-less repos working). direct/body left without scripts (retire/Dream-created tasks use it).
-limitations: Offline runs with a configured remote now fail at exit and leave a step-exit-failed record that blocks that period until cleared. A local-repo clone as the disposable checkout cannot push to its checked-out base (documented). This repo's local coga/workflows/usage-report/post was not given the pair. Native Windows/macOS verification deferred to release.
+author_evidence: "Claude Opus 5.5 implemented the feature in an attended Coga launch. Codex authored the\
+  \ two review corrections with the owner's confirmation."
+head: 27f413751f4533d597015769c5bdc4cb65608ac5
+base: 02dadac8694446ca937e3145d5c1dff132c386c9
+depth: deep
+rationale: "Changes the default period workflow and adds Git publication to recurring step changes. Review\
+  \ covered both scripts, workflow admission, delegated completion, Git working-tree isolation and recovery\
+  \ after a rejected push."
+implementation: "Adds recurring enter and exit scripts, used by recurring/body and five bundled script\
+  \ workflows. The runner invokes the scripts around delegated periods. Exit publishes the period ticket\
+  \ and ledger while respecting linked worktree ownership. A failed handoff keeps the period available\
+  \ for recovery and refuses further runs of that period."
+deviations: "Both scripts report and succeed outside a Git work tree or when the base has no remote. Repo-local\
+  \ workflows such as usage-report/post use the step scripts they declare."
+limitations: "Period publication covers the ticket and audit lines. Parent state carriers stay local.\
+  \ Use a clone of the hosting remote or a linked worktree for publication. Native Windows and macOS verification\
+  \ is deferred to release."
 files:
-  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/: New enter script and skill.
-  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/: New exit script and skill.
-  src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md: New default period workflow.
-  src/coga/resources/templates/coga/bootstrap/workflows/*/run.md: Declare the recurring pair.
-  src/coga/recurring.py: Default recurring/body; branch_step_script_violation guard.
-  src/coga/validate.py: Same guard for coga validate.
-  src/coga/recurring_runner.py: enter/exit around delegated periods.
-  src/coga_edge/ticket_git.py: inside_work_tree, branch_remote, fast_forward_base prefix.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/: git (Recurring step scripts), workflows, recurring, templates, period-task docs.
-  tests/test_recurring_enter_exit.py: Real-repo coverage of both scripts and shipped declarations.
-  tests/test_recurring.py, tests/test_step_scripts.py, tests/test_edge_distribution.py, tests/test_packaging.py, tests/required_package_resources.txt: Updated expectations.
+  src/coga/recurring.py: "Select recurring/body by default and refuse admission while a period handoff\
+    \ is pending."
+  src/coga/recurring_runner.py: "Run step scripts around delegated periods."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Describe the recurring Git\
+    \ handoff."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: "Name the default period\
+    \ workflow."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Explain disposable checkout\
+    \ setup and period publication."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Document admission\
+    \ and preservation after a failed handoff."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Describe workflow\
+    \ selection and permitted step scripts."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Document the recurring\
+    \ step scripts and default workflow."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/SKILL.md: "Explain the recurring\
+    \ entry checks."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/run.py: "Check the base and record\
+    \ its branch and remote."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/SKILL.md: "Explain period publication."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py: "Publish the period ticket\
+    \ and its audit lines."
+  src/coga/resources/templates/coga/bootstrap/workflows/blackboard-size/run.md: "Declare the recurring\
+    \ step scripts."
+  src/coga/resources/templates/coga/bootstrap/workflows/blocker-reminders/run.md: "Declare the recurring\
+    \ step scripts."
+  src/coga/resources/templates/coga/bootstrap/workflows/direct/body.md: "Clarify when direct/body applies."
+  src/coga/resources/templates/coga/bootstrap/workflows/phone-home/run.md: "Declare the recurring step\
+    \ scripts."
+  src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md: "Define the default recurring\
+    \ workflow."
+  src/coga/resources/templates/coga/bootstrap/workflows/skill-update/run.md: "Declare the recurring step\
+    \ scripts."
+  src/coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md: "Declare the recurring step scripts."
+  src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: "Name the default period\
+    \ workflow."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Name the default period workflow and preserve\
+    \ periods with failed handoffs."
+  src/coga/validate.py: "Use the same workflow guard as recurring admission."
+  src/coga_edge/ticket_git.py: "Share Git helpers and avoid updating a branch held by another worktree."
+  tests/required_package_resources.txt: "Require the new shipped files."
+  tests/test_edge_distribution.py: "Update distribution checks for period publication."
+  tests/test_packaging.py: "Include the recurring scripts in wheel coverage."
+  tests/test_recurring.py: "Exercise delegated step scripts and updated publication expectations."
+  tests/test_recurring_enter_exit.py: "Exercise publication, linked worktree isolation and failed-push\
+    \ recovery in real repositories."
+  tests/test_step_scripts.py: "Verify recurring admission allows the new pair and refuses the branch pair."
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 27f413751f4533d597015769c5bdc4cb65608ac5
+  base: 02dadac8694446ca937e3145d5c1dff132c386c9
+  detail: "Codex reviewed the full committed diff and ran the packaged blackboard-size job from a disposable\
+    \ clone against a bare remote. Codex was independent of Claude's implementation and authored the follow-up\
+    \ fixes during review. The smoke probes confirmed ticket and ledger publication, companion worktree\
+    \ isolation and byte-for-byte retention of a completed period after a rejected push and relaunch."
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp=/tmp/coga-rec-tests.*/bt
-    status: passed
-    head: a52804964362a73f18fead279140ff9de2dc41f0
-    base: 599023f1523e4a5ee8276316fb20eda8c6ef58a8
-    detail: 3297 passed, 29 skipped (Linux).
-  - command: .venv/bin/python -m pyflakes on changed modules
-    status: passed
-    head: a52804964362a73f18fead279140ff9de2dc41f0
-    base: 599023f1523e4a5ee8276316fb20eda8c6ef58a8
-    detail: No new warnings; existing ones are pre-existing.
+- command: TMPDIR="$review_tmp" PYTHONPATH="$PWD/src" TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider
+  status: passed
+  head: 27f413751f4533d597015769c5bdc4cb65608ac5
+  base: 02dadac8694446ca937e3145d5c1dff132c386c9
+  detail: "3,299 passed, 29 skipped in 182.24 seconds. Pop!_OS 24.04 LTS, Python 3.12.12. TMPDIR was a\
+    \ dedicated directory under /tmp."
+- command: TMPDIR="$floor_tmp" PYTHONPATH="$PWD/src" TERM=dumb "$floor_tmp/venv/bin/python" -m pytest
+    -q -p no:cacheprovider tests/test_recurring_enter_exit.py tests/test_recurring.py tests/test_step_scripts.py
+  status: passed
+  head: 27f413751f4533d597015769c5bdc4cb65608ac5
+  base: 02dadac8694446ca937e3145d5c1dff132c386c9
+  detail: "335 passed in 23.79 seconds. Pop!_OS 24.04 LTS, Python 3.11.15 in a disposable venv."
+- command: git diff --check origin/main...HEAD
+  status: passed
+  head: 27f413751f4533d597015769c5bdc4cb65608ac5
+  base: 02dadac8694446ca937e3145d5c1dff132c386c9
+  detail: "No whitespace errors in the committed diff."
 ```
