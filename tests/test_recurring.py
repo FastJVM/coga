@@ -1382,6 +1382,7 @@ def test_scan_due_reports_missing_workflow_on_fresh_create(repo: Path) -> None:
 
     assert [name for name, _ in scan.errors] == ["a-ghost"]
     assert str(Path("does/not-exist")) in scan.errors[0][1]
+    assert scan.unknown_workflow
     assert [t.template for t in scan.tasks] == ["weekly-check"]
 
 
@@ -3428,6 +3429,27 @@ def test_headless_entry_refuses_agent_backed_sweep_pause_resume(
     else:
         assert code == 2
         assert "requires a TTY" in captured.err
+
+
+@pytest.mark.parametrize("entry", ["sweep", "named"])
+def test_headless_pause_resume_reports_unknown_workflow(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, entry: str
+) -> None:
+    cfg, ref = _parked_period(repo)
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["workflow"] = "code"
+    ticket.write(ref.ticket_path)
+    parked = ref.ticket_path.read_bytes()
+    monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: False)
+    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10))
+    launched = _finish_launches(monkeypatch, repo, ref)
+    capsys.readouterr()
+
+    assert _run_entry(cfg, entry) == 2
+
+    assert "'code' is a workflow group; use one of: code/agent-merge" in capsys.readouterr().err
+    assert launched == []
+    assert ref.ticket_path.read_bytes() == parked
 
 
 @pytest.mark.parametrize("entry", ["sweep", "named"])

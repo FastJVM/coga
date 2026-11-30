@@ -182,9 +182,9 @@ def step_script(workflow: Any, cfg: Any, key: str) -> str | None:
     if key not in STEP_SCRIPT_KEYS:
         raise ValueError(f"unknown step script {key!r}")
     if isinstance(workflow, str):
-        from coga.paths import resolve_workflow_path
+        from coga.paths import load_workflow
 
-        return getattr(Workflow.load(resolve_workflow_path(cfg, workflow)), key)
+        return getattr(load_workflow(cfg, workflow), key)
     if not isinstance(workflow, dict):
         return None
     return _parse_step_script_ref(workflow.get(key), f"frozen workflow `{key}`")

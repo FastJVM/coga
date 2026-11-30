@@ -362,6 +362,25 @@ def test_validate_recurring_template_unknown_skill_lists_checked_paths(
     assert str(Path("bootstrap/skills/local/missing/SKILL.md")) in issue.message
 
 
+def test_validate_reports_unknown_recurring_template_workflow(repo: Path) -> None:
+    _write(repo / "recurring" / "custom" / "ticket.md", """
+        ---
+        schedule: "0 9 * * *"
+        title: Custom
+        workflow: code/with-reveiw
+        ---
+
+        <!-- coga:blackboard -->
+    """)
+
+    report = run(load_config(repo))
+
+    [issue] = [issue for issue in report.issues if issue.kind == "broken-workflow"]
+    assert issue.task == "recurring/custom"
+    assert issue.severity == "error"
+    assert "did you mean: code/with-review" in issue.message
+
+
 def test_validate_reports_recurring_template_that_lost_its_blackboard_fence(
     repo: Path,
 ) -> None:
@@ -1065,6 +1084,31 @@ def test_unfrozen_workflow_string_does_not_crash(repo: Path) -> None:
     report = run(cfg)
     kinds = [i.kind for i in report.issues]
     assert "unfrozen-workflow" in kinds
+
+
+def test_unfrozen_workflow_group_name_is_a_broken_workflow(repo: Path) -> None:
+    """A string `workflow:` naming a workflow directory fails validation with
+    the group's members, instead of passing until activation refuses it."""
+    cfg = load_config(repo)
+    create_task(
+        cfg=cfg,
+        title="X",
+        workflow_name=None,
+        contexts=[],
+        owner="marc",
+        agent="claude",
+        status="draft",
+    )
+    ref = list_tasks(cfg)[0]
+    t = Ticket.read(ref.ticket_path)
+    t.frontmatter["workflow"] = "code"
+    t.write(ref.ticket_path)
+    report = run(cfg)
+    broken = [i for i in report.issues if i.kind == "broken-workflow"]
+    assert len(broken) == 1
+    assert broken[0].severity == "error"
+    assert "'code' is a workflow group; use one of: code/agent-merge" in broken[0].message
+    assert not any(issue.kind == "unfrozen-workflow" for issue in report.issues)
 
 
 @pytest.mark.parametrize(

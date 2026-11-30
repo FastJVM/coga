@@ -17,7 +17,7 @@ from coga.launch import AgentSessionResult, launch
 from coga.repl_supervisor import ReplOutcome
 from coga.step_scripts import EXIT_FAILED_FILE
 from coga.tasks import read_ticket, resolve_task
-from coga.workflow import Workflow, WorkflowError, step_script
+from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError, step_script
 
 WORKFLOW = """---
 name: ss
@@ -166,6 +166,8 @@ def test_step_script_reads_frozen_and_draft(ss):
     assert step_script("ss", cfg, "enter") == "test/enter"
     with pytest.raises(WorkflowError):
         step_script({"name": "x", "exit": 5, "steps": []}, cfg, "exit")
+    with pytest.raises(WorkflowNotFoundError, match="did you mean: code/with-review"):
+        step_script("code/with-reveiw", cfg, "enter")
 
 
 def test_validate_reports_unresolvable_frozen_step_script(ss):

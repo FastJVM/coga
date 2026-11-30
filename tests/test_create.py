@@ -1416,3 +1416,44 @@ def test_new_ticket_body_does_not_contain_the_extension_marker(
         contexts=[], owner=None, status=None,
     )
     assert "# --- extensions ---" not in Ticket.read(result["path"]).body
+
+
+def _cli_create_with_workflow(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, workflow: str
+) -> str:
+    monkeypatch.chdir(repo)
+    result = CliRunner().invoke(app, ["create", "Workflow name check", "--workflow", workflow])
+    assert result.exit_code != 0
+    # `_bail` exits cleanly: no uncaught exception and no traceback.
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert len(result.output.splitlines()) == 1, result.output
+    assert "Traceback" not in result.output
+    assert not list((repo / "tasks").glob("workflow-name-check*"))
+    return result.output
+
+
+def test_cli_create_workflow_group_lists_its_workflows(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`code` is a directory of workflows; the error lists local and bundled members."""
+    combined = _cli_create_with_workflow(repo, monkeypatch, "code")
+    assert (
+        "'code' is a workflow group; use one of: code/agent-merge, "
+        "code/design-then-implement, code/with-review, code/with-self-review"
+    ) in combined
+
+
+def test_cli_create_unknown_workflow_is_one_line(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    combined = _cli_create_with_workflow(repo, monkeypatch, "zzqx")
+    assert "Workflow not found: 'zzqx'" in combined
+    assert "did you mean" not in combined
+
+
+def test_cli_create_workflow_typo_suggests_close_match(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    combined = _cli_create_with_workflow(repo, monkeypatch, "code/with-reveiw")
+    assert "Workflow not found: 'code/with-reveiw'" in combined
+    assert "did you mean: code/with-review" in combined

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from importlib.resources import files
-from pathlib import Path
+from contextlib import suppress
+import difflib
 import errno
+from importlib.resources import files
 import os
+from pathlib import Path
 import stat
 
 from coga.config import Config, find_checkout_root, require_context_artifact
-from coga.workflow import WorkflowError
+from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
 
 
 _REMOVED_BUNDLED_SKILL_MESSAGES = {
@@ -170,7 +172,8 @@ def resolve_workflow_path(cfg: Config, name: str) -> Path:
     `bootstrap/workflows/<name>.md`. Unlike those resolvers this returns a
     `Path` rather than `None` when neither exists — it falls back to the local
     path so a caller's `Workflow.load(...)` raises a not-found error naming the
-    conventional `workflows/` location.
+    conventional `workflows/` location. Callers resolving a user-supplied name
+    use `load_workflow`, which turns that error into a one-line diagnosis.
     """
     local = workflow_path(cfg, name)
     for candidate in (local, bootstrap_workflow_path(cfg, name)):
@@ -195,6 +198,70 @@ def resolve_workflow_path(cfg: Config, name: str) -> Path:
         # diagnosed by the loader rather than silently selecting other text.
         return candidate
     return local
+
+
+def _workflow_names_under(root: Path) -> set[str]:
+    """Workflow refs (`<dir>/<name>`, no `.md`) defined under one root.
+
+    Underscore-prefixed entries, such as the `_template.md` authoring
+    starter, are not workflows anyone should be pointed at.
+    """
+    try:
+        entries = list(root.rglob("*.md"))
+    except OSError:
+        return set()
+    refs = set()
+    for entry in entries:
+        rel = entry.relative_to(root).with_suffix("")
+        with suppress(OSError):
+            if entry.is_file() and not any(part.startswith("_") for part in rel.parts):
+                refs.add(rel.as_posix())
+    return refs
+
+
+def _known_workflow_names(cfg: Config) -> list[str]:
+    """Every workflow ref resolvable locally or from the bundled set, sorted."""
+    local_root = cfg.repo_root / "workflows"
+    bundled_root = packaged_template_path("bootstrap", "workflows")
+    return sorted(_workflow_names_under(local_root) | _workflow_names_under(bundled_root))
+
+
+def _workflow_not_found_message(cfg: Config, name: str) -> str:
+    """One-line diagnosis for a workflow ref that resolves to no definition.
+
+    A ref naming a workflow directory (`code`) lists the workflows inside it;
+    otherwise close matches across local and bundled workflows are offered.
+    """
+    known = _known_workflow_names(cfg)
+    group = name.strip("/")
+    members = [ref for ref in known if group and ref.startswith(f"{group}/")]
+    if members:
+        return (
+            f"Workflow not found: {name!r} is a workflow group; use one of: "
+            + ", ".join(members)
+        )
+    message = (
+        f"Workflow not found: {name!r} "
+        f"(no {workflow_path(cfg, name)} and no bundled definition)"
+    )
+    matches = difflib.get_close_matches(name, known, n=3, cutoff=0.6)
+    if matches:
+        message += "; did you mean: " + ", ".join(matches) + "?"
+    return message
+
+
+def load_workflow(cfg: Config, name: str) -> Workflow:
+    """Load a workflow by ref, local-first, with a readable not-found error.
+
+    Raises `WorkflowNotFoundError` with suggestions when neither definition
+    exists. Invalid or unreadable definitions retain their original errors.
+    """
+    path = resolve_workflow_path(cfg, name)
+    try:
+        return Workflow.load(path)
+    except WorkflowNotFoundError as exc:
+        message = _workflow_not_found_message(cfg, name)
+        raise WorkflowNotFoundError(message.replace("\r", r"\r").replace("\n", r"\n")) from exc
 
 
 def skill_path(cfg: Config, ref: str) -> Path:
@@ -403,6 +470,7 @@ __all__ = [
     "workflow_path",
     "bootstrap_workflow_path",
     "resolve_workflow_path",
+    "load_workflow",
     "skill_path",
     "skill_dir",
     "bootstrap_skill_path",

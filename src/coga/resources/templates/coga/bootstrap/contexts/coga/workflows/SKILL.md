@@ -15,10 +15,16 @@ package's `bootstrap/workflows/`; `coga init` copies only the ignored
 An existing local entry always wins, including an unreadable file, directory,
 or broken symlink: it must be repaired, never bypassed with bundled text. A
 file used as a workflow directory is also an error, including on Windows
-where the filesystem reports the nested path as missing. A
-genuinely absent definition is distinguished from a malformed or unreadable
-one, which names its path and cause and refuses launch; only absence composes
-the missing-definition placeholder.
+where the filesystem reports the nested path as missing. A malformed or
+unreadable definition names its path and cause and refuses launch. When a
+frozen ticket needs inline instructions from a definition that has since
+been removed, composition uses the missing-definition placeholder.
+
+An unresolved name gets a one-line diagnostic from commands such as
+`coga create --workflow`, activation, launch, bump, and recurring checks.
+`coga validate` reports it as a validation error. A ref naming a workflow
+group such as `code` lists the workflow refs inside it. Other unknown refs
+get close matches when available, drawn from both local and bundled workflows.
 
 ## Definition format
 

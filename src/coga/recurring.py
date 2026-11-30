@@ -37,7 +37,7 @@ from coga.paths import (
     recurring_dir,
     resolve_skill_path,
     skill_unresolved,
-    resolve_workflow_path,
+    load_workflow,
 )
 from coga.period_state import write_snapshot
 from coga.recurring_state import (
@@ -70,7 +70,7 @@ from coga.tasks import (
 )
 from coga.ticket import REJECTED_TICKET_KEYS, Ticket, TicketError
 from coga.validate import TaskValidationError
-from coga.workflow import Workflow, WorkflowError
+from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
 
 
 _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", re.DOTALL)
@@ -233,7 +233,7 @@ def assert_template_delegation(cfg: Config, template: "Template") -> BootstrapRe
     target = resolve_agent_delegate(cfg, template.delegate or "")
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
     try:
-        workflow = Workflow.load(resolve_workflow_path(cfg, name))
+        workflow = load_workflow(cfg, name)
     except WorkflowError as exc:
         raise RecurringError(
             f"delegating template declares workflow {name!r}, which does not "
@@ -252,7 +252,7 @@ def _has_template_script(cfg: Config, template: "Template") -> bool:
         return True
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
     try:
-        workflow = Workflow.load(resolve_workflow_path(cfg, name))
+        workflow = load_workflow(cfg, name)
         run = workflow.steps[0].run
         return run is not None and resolve_step_script(cfg, run).is_file()
     except (WorkflowError, ConfigError, OSError, ValueError) as exc:
@@ -270,7 +270,7 @@ def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
     if not isinstance(name, str):
         return
     try:
-        workflow = Workflow.load(resolve_workflow_path(cfg, name))
+        workflow = load_workflow(cfg, name)
     except WorkflowError:
         return  # assert_template_workflow reports an unloadable workflow
     if workflow.enter is not None or workflow.exit is not None:
@@ -290,7 +290,7 @@ def assert_template_workflow(cfg: Config, template: "Template") -> None:
     """
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
     try:
-        workflow = Workflow.load(resolve_workflow_path(cfg, name))
+        workflow = load_workflow(cfg, name)
     except WorkflowError as exc:
         raise RecurringError(
             f"template declares workflow {name!r}, which does not load: {exc}"
@@ -985,6 +985,7 @@ class DueScan:
     # (a headless sweep).
     agent_refusals: list[tuple[str, datetime, str]] = field(default_factory=list)
     agent_refusal_label: str = ""
+    unknown_workflow: bool = False
 
     @property
     def inactivity_reason(self) -> str:
@@ -1099,6 +1100,7 @@ def scan_due(
     agent_refusals: list[tuple[str, datetime, str]] = []
     tasks: list[DueTask] = []
     errors: list[tuple[str, str]] = []
+    unknown_workflow = False
     # One reverse log pass for every template in this scan, then kept current
     # in-place as creates record their periods. A ref stops only at the period
     # this sweep is deciding; an older union-merged hit remains pending, while
@@ -1223,12 +1225,16 @@ def scan_due(
             sys.stderr.write(f"[recurring] skipping {template.name}: {exc}\n")
             agent_refusals.append((template.name, last_fire, str(exc)))
             continue
-        except RecurringError as exc:
+        except (RecurringError, WorkflowNotFoundError) as exc:
             # Don't let one bad template block the rest. Stderr keeps an
             # interactive `coga recurring` honest; the command also posts a
             # Slack summary so the failure is never silent.
             sys.stderr.write(f"[recurring] skipping {template.name}: {exc}\n")
             errors.append((template.name, str(exc)))
+            if isinstance(exc, WorkflowNotFoundError) or isinstance(
+                exc.__cause__, WorkflowNotFoundError
+            ):
+                unknown_workflow = True
             continue
 
         tasks.append(
@@ -1269,8 +1275,17 @@ def scan_due(
             and not allow_interactive
             and task.status == "paused"
             and task.ref is not None
-            and resolve_script_entry_point(task.ref, read_ticket(task.ref), cfg=cfg) is None
         ):
+            try:
+                entry = resolve_script_entry_point(task.ref, read_ticket(task.ref), cfg=cfg)
+            except WorkflowError as exc:
+                tasks.remove(task)
+                sys.stderr.write(f"[recurring] skipping {task.template}: {exc}\n")
+                errors.append((task.template, str(exc)))
+                unknown_workflow |= isinstance(exc, WorkflowNotFoundError)
+                continue
+            if entry is not None:
+                continue
             reason = agent_unavailable_reason or _AGENT_NEEDS_TTY
             if task.watchdog_paused:
                 task.launch_refusal = reason
@@ -1281,6 +1296,7 @@ def scan_due(
     return DueScan(
         tasks=tasks,
         errors=errors,
+        unknown_workflow=unknown_workflow,
         inactivity_skips=inactivity_skips,
         inactive_since=inactive_since,
         agent_refusals=agent_refusals,

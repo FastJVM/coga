@@ -90,7 +90,8 @@ A resume that cannot activate its frozen agent or workflow is a per-period
 refusal; the sweep continues with later templates.
 A template that cannot be scanned (`## Template errors`: unloadable, bad ledger
 record, failed create) is named on stderr, in the Slack alert, and in
-`problems:`; on its own it does not change the exit code. A sweep with any
+`problems:`. An unresolved workflow name makes an otherwise successful sweep
+exit 2. Other template scan errors leave the exit code alone. A sweep with any
 refused or errored template never reports "No recurring tasks due".
 No launch exit code stops the loop: every due task launches in turn, and the
 sweep exits with the first failing code.

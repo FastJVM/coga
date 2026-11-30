@@ -80,7 +80,7 @@ from coga.launch_script import (
     script_entry_point,
 )
 from coga.logfile import append_log
-from coga.paths import RESOURCE_NAMES, RepoResourceUnreadable
+from coga.paths import RESOURCE_NAMES, RepoResourceUnreadable, load_workflow
 from coga.mark import (
     MainAgentUnavailable,
     BlackboardNeedsSynthesis,
@@ -117,9 +117,9 @@ from coga.ticket import (
     Ticket,
     TicketError,
 )
+from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import REMOVED_GIT_FIELD_HINT, WorkflowError
-from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
 
 
 class LaunchResult(NamedTuple):
@@ -516,6 +516,15 @@ class _LaunchInvocation:
         self.source_ticket_bytes = self.ref.ticket_path.read_bytes()
         self.ticket = Ticket.parse(self.source_ticket_bytes.decode("utf-8"))
         try:
+            workflow = self.ticket.workflow
+            # Script discovery loads bare refs for draft/paused tickets. Check
+            # legacy live refs here too, before routing or composing a report.
+            if (
+                isinstance(self.ref, TaskRef)
+                and isinstance(workflow, str)
+                and self.ticket.status not in {"draft", "paused", *TERMINAL_STATUSES}
+            ):
+                load_workflow(self.cfg, workflow)
             self.entry = script_entry_point(self.ref, self.ticket, cfg=self.cfg)
         except (OSError, ValueError, ConfigError, WorkflowError) as exc:
             _bail(str(exc))
