@@ -60,7 +60,7 @@ Interactive `coga init` writes no `default_agent` key at all: it comments out
 the `[agents.*]` table of every supported agent whose CLI it did not find
 (`commands/init.py` `_configure_agent_tables`), which leaves declaration order
 to name the default — the first agent found. See
-[coga/init](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md).
+[coga/init](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md#agent-clis).
 
 ## `peer` resolution
 

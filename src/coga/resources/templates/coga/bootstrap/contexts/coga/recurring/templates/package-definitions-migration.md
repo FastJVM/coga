@@ -1,7 +1,7 @@
 # Migrating an existing repo to package-owned definitions
 
 Operator procedure owned by [coga/recurring/templates](SKILL.md#selection-and-state)
-and linked from [init](../../init/SKILL.md). Existing repos keep working after an
+and linked from [init](../../init/SKILL.md#migrating-existing-definitions). Existing repos keep working after an
 upgrade: local definitions retain their activation and package-only jobs remain
 disabled without selection. Migration is optional and manual. Every edit is
 reviewed and reversible; make them on a migration branch reviewed as a PR.

@@ -67,7 +67,7 @@ the vision and the batch are confirmed on the base branch. Use `coga build --age
 codex` for Codex. It dispatches through `coga launch`, so it needs an
 initialized repo. Coga never installs an agent CLI: when the configured one
 cannot be found, the launch fails and names the `[agents.*]` table to fix in
-`coga.toml` ([coga/init](../init/SKILL.md)). There is no separate `coga setup`.
+`coga.toml` ([coga/init](../init/SKILL.md#agent-clis)). There is no separate `coga setup`.
 
 ## 1. Create a draft
 

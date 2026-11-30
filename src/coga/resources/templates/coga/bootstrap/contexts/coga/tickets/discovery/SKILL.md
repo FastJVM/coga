@@ -1,6 +1,6 @@
 ---
 name: coga/tickets/discovery
-description: Where tickets live and how they are named — task discovery, file versus directory form, parked and group directories, task refs, finding a retired task in Git, and the reserved `ticket.py` sibling.
+description: Where tickets live and how they are named — task discovery, file versus directory form, parked and group directories, task refs, deleting a task, finding a retired task in Git, and the reserved `ticket.py` sibling.
 ---
 
 # Where tasks live and how they are named
@@ -71,3 +71,13 @@ tasks kept the blackboard in a sibling `blackboard.md`; read it the same way.
 A directory-form task may reserve the exact sibling `ticket.py` as its
 deterministic phase ([coga/script-tickets](../../script-tickets/SKILL.md)); no
 other attachment changes dispatch. Attachments are never composed.
+
+## Deleting a task
+
+`coga delete <ref>` (or the `coga run delete-task <ref>` recipe) removes one
+task from the working tree, whatever its status: a directory-form task's
+whole directory, or a file-form task's single file, never its parent folder.
+It writes no log line and commits nothing; recovery is `git restore` while
+the deletion is uncommitted. Use it for a ticket whose work moved elsewhere,
+such as one split into siblings; a `done` or `canceled` ticket goes through
+`coga retire` instead.

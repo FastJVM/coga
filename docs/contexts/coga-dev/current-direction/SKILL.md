@@ -159,7 +159,7 @@ is `coga status` and the ticket bodies; stage posture is
   tool, so leading someone through installing `claude` or `codex` on a fresh
   machine is not a job Coga owns, for either agent; reopening it needs an
   owner reversal on audience. Contract:
-  [`coga/init`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md).
+  [`coga/init`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md#agent-clis).
 - **Native Windows is supported (2026-11).** The core port (2026-10-23)
   runs non-interactive commands and deterministic work;
   `v1/14-interactive-coga-launch-on-native-windows` adds attended agent
