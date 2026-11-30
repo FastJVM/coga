@@ -1,6 +1,6 @@
 ---
 name: coga/init
-description: What `coga init` does for a fresh repo versus a clone of a repo that already uses Coga, what it writes and seeds, and how it records the operator's name.
+description: How `coga init` sets up a fresh repo or clone, records the operator's name, configures agent CLIs, and places the contexts scaffold.
 ---
 
 # Initialize Coga
@@ -23,13 +23,12 @@ the state. [coga/launch](../launch/SKILL.md#run-state) owns their contract.
 
 ## The operator's name
 
-`--user NAME` is required on both paths and becomes `user` in the gitignored
-`coga/coga.local.toml`, the name tickets and agents use for you. It must be
-non-empty with no `"` or `\`. Coga never infers it from Git or `$USER`,
-because a wrong guess fails quietly against ticket `owner:` tokens.
-Read-only surfaces (`coga status`, `show`, `validate`, `usage`, `--help`,
-`skill status`, `recurring list`, `secret get`) work without it; everything
-that creates or moves work fails with `Run coga init --user <name>`.
+`--user NAME` is required on both paths and sets `user` in the gitignored
+`coga.local.toml` beside `coga.toml`. Tickets and agents use this name
+for you. It must be non-empty with no `"` or `\`. Coga never infers it
+from Git or `$USER`, because a wrong guess can mismatch ticket `owner:` tokens.
+Commands that act as the operator require this setting. Read-only surfaces
+such as `coga status`, `coga show`, and `coga validate` work before you set it.
 
 On an already-initialized repo (a clone carries no `coga.local.toml`), init
 writes only the machine-local half: it wires the agent skill links first,
@@ -40,29 +39,31 @@ with the upgrade, repair or `coga uninstall` menu.
 
 ## Agent CLIs
 
-Agent-backed commands (`coga build`, `coga launch`, `coga ticket`) need an
-agent CLI such as `claude` or `codex`. Coga never installs one or says where
-to get one. An interactive fresh init prints one row per supported agent CLI
-(`coga.dependencies.AGENT_CLIS`) saying whether its binary was found. When it
-found at least one, it comments out the `[agents.*]` table of every supported
-agent it did not find, so enabling one later is an uncomment. No
-`default_agent` key is written: the first table still declared is the
-default, and delivered tickets naming the old default are repointed at it.
-When it found none, or when init is non-interactive, the packaged
-`coga.toml` stays as shipped, declaring every supported agent; the next
-steps say to install one. If the rewrite would not parse back to the
-expected declarations, init keeps the packaged file and warns.
+Agent-backed work, including `coga build`, guided `coga ticket` authoring,
+and the agent phase of `coga launch`, requires the configured CLI. Install
+an agent CLI such as `claude` or `codex` separately. Init can run before
+you install one.
 
-When a launch cannot find the configured CLI, it fails naming the table to
-fix: set `cli` in `[agents.<name>]` in `coga.toml`.
+Interactive fresh init reports which supported agent CLIs it found on PATH.
+If it finds at least one, it comments out the `[agents.*]` tables for the
+missing CLIs. To enable one later, uncomment its table. The shipped config
+has no `default_agent` key, so the first remaining table supplies the default.
+If the default changes, init updates scaffolded tickets that name the former
+default. If the rewrite fails, init keeps the packaged agent tables and warns.
+
+Non-interactive init and an interactive scan that finds no agent CLIs both
+keep the packaged agent tables. The next steps tell you to install an agent
+CLI if init finds none. When launch or guided authoring cannot find the
+configured binary, the error names the `[agents.<name>]` table. Set its
+`cli` in `coga.toml` to the executable name on PATH or its full path.
 
 ## Contexts location
 
 The shipped `coga.toml` leaves `[layout] contexts` unset, so the scaffold
-lands in `coga/contexts/`. Init relocates it only when the template's own
-`coga.toml` sets the key, and refuses before writing anything when that
-destination already exists. Moving the root later is
-[coga/context-layout](../context-layout/SKILL.md#moving-the-contexts-root).
+lands in `coga/contexts/`. A template can set `[layout] contexts` to relocate
+the scaffold during fresh init. The path is relative to the Git checkout root.
+If the alternate destination already exists, init stops before scaffolding.
+To move an existing root, see [coga/context-layout](../context-layout/SKILL.md#moving-the-contexts-root).
 
 ## Migrating existing definitions
 

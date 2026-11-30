@@ -152,9 +152,8 @@ is `coga status` and the ticket bodies; stage posture is
   install and churn. Interactive `coga init` offers `git` and `gh`; it notes
   `op` without installing it, installs no Python package or skill, and runs
   nothing without a yes. Agent CLI installation offers and links were removed
-  2026-11-05, and 2026-11-07 made the remedy a `coga.toml` fix: a missing
-  agent CLI points at `cli` in the agent's `[agents.*]` table, while init may
-  offer an already-installed CLI as the default. Why no agent CLI install
+  2026-11-05, and 2026-11-07 made missing agent CLI errors point to the
+  configuration. Why no agent CLI install
   (owner decision 2026-11-04): Coga's audience already uses an agentic coding
   tool, so leading someone through installing `claude` or `codex` on a fresh
   machine is not a job Coga owns, for either agent; reopening it needs an

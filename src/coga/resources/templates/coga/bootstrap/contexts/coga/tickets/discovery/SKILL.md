@@ -29,9 +29,8 @@ Discovery walks `coga/tasks/` at any depth:
 - **The directory is the group.** Related tickets sit side by side in a plain
   folder whose `README.md` holds shared material; the folder has no workflow,
   status, owner, or completion. There is no parent or umbrella ticket: when
-  splitting work, give every deliverable to a real sibling ticket, then remove
-  the original with `coga delete` rather than keeping it as a parent
-  (`coga retire` accepts only a `done` or `canceled` ticket). Pick a group path other than
+  splitting work, give every deliverable to a real sibling ticket, then
+  [delete the original](#deleting-a-task). Pick a group path other than
   the original's own path: `coga create` refuses to nest a ticket inside a
   directory-form task. Do not put `ticket.md` at a group root; that makes it a
   task, and discovery stops there. Coga deliberately has no split contract
@@ -75,9 +74,9 @@ other attachment changes dispatch. Attachments are never composed.
 ## Deleting a task
 
 `coga delete <ref>` (or the `coga run delete-task <ref>` recipe) removes one
-task from the working tree, whatever its status: a directory-form task's
-whole directory, or a file-form task's single file, never its parent folder.
-It writes no log line and commits nothing; recovery is `git restore` while
-the deletion is uncommitted. Use it for a ticket whose work moved elsewhere,
-such as one split into siblings; a `done` or `canceled` ticket goes through
-`coga retire` instead.
+task from the working tree regardless of status. For a directory-form task
+this removes the whole task directory and its attachments. For a file-form
+task it removes only the ticket file. The command makes no commit or audit
+entry. After an unstaged deletion, `git restore -- <path>` recovers tracked
+files. Use [`coga retire`](../../../../retire/ticket.md) for routine cleanup of
+a `done` or `canceled` ticket.
