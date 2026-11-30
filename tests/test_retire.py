@@ -356,13 +356,17 @@ def test_retire_alias_retires_a_done_ticket_without_configured_agents(
 
 
 def test_retire_alias_forwards_no_launch_for_a_canceled_ticket(repo: Path) -> None:
-    _seed_finished_task(repo, "fix-retry-logic")
+    task_dir = _seed_finished_task(repo, "fix-retry-logic")
 
     result = _run_coga(repo, "retire", "fix-retry-logic", "--no-launch")
 
     assert result.returncode == 0, result.stderr
     assert "Retire: launch skipped (--no-launch)" in result.stdout
-    assert (repo / "tasks" / "retire-fix-retry-logic.md").exists()
+    assert (task_dir / "ticket.md").is_file()
+    review = Ticket.read(repo / "tasks" / "retire-fix-retry-logic.md")
+    body = " ".join(review.body.split())
+    assert "cancellation reason in `coga/log.md`" in body
+    assert "`coga delete fix-retry-logic`" in body
 
 
 def test_retire_alias_refuses_an_unknown_slug(repo: Path) -> None:
