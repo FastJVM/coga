@@ -1,6 +1,8 @@
 ---
 name: trim-log/run
 description: One-step deterministic audit retention maintenance.
+enter: git/recurring-enter
+exit: git/recurring-exit
 steps:
   - name: trim
     skills: []

@@ -132,7 +132,7 @@ def resolve_agent_delegate(cfg: Config, delegate: str) -> BootstrapRef:
 # The default workflow a template without one materializes into. Its single
 # step explicitly declares `assignee: agent` and carries no completion gate, so
 # it already satisfies the delegated bound below.
-DEFAULT_PERIOD_WORKFLOW = "direct/body"
+DEFAULT_PERIOD_WORKFLOW = "recurring/body"
 
 DELEGATED_WORKFLOW_RULE = (
     "a delegated recurring period must resolve to a workflow with exactly one "
@@ -259,12 +259,31 @@ def _has_template_script(cfg: Config, template: "Template") -> bool:
         raise RecurringError(f"template {template.name!r}: {exc}") from exc
 
 
+# The branch pair switches the invoking checkout between a ticket branch and
+# its base; a recurring run works in a disposable checkout and uses
+# `git/recurring-enter` / `git/recurring-exit` instead.
+BRANCH_STEP_SCRIPTS = frozenset({"git/ticket-enter", "git/ticket-exit"})
+
+
+def branch_step_script_violation(workflow: Workflow, name: str) -> str | None:
+    """Why a recurring template may not use `workflow`'s step scripts, if so."""
+    used = [ref for ref in (workflow.enter, workflow.exit) if ref in BRANCH_STEP_SCRIPTS]
+    if not used:
+        return None
+    return (
+        f"workflow {name!r} declares the branch step scripts "
+        f"{' and '.join(f'`{ref}`' for ref in used)}; recurring work uses "
+        "`git/recurring-enter` / `git/recurring-exit`"
+    )
+
+
 def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
-    """Refuse a template whose workflow declares `enter`/`exit` step scripts.
+    """Refuse a template whose workflow declares the branch step scripts.
 
     Runs before any period is created, reused, reactivated or prepared, so a
     refusal leaves the period and its serviced record untouched. Recurring
-    work runs in place or in a disposable clone and does not switch branches.
+    work runs in a disposable checkout and never moves it to a ticket branch;
+    any other `enter`/`exit` script is the workflow's own business.
     """
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
     if not isinstance(name, str):
@@ -273,11 +292,9 @@ def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
         workflow = load_workflow(cfg, name)
     except WorkflowError:
         return  # assert_template_workflow reports an unloadable workflow
-    if workflow.enter is not None or workflow.exit is not None:
-        raise RecurringError(
-            f"template {template.name!r} declares workflow {name!r} with "
-            f"`enter`/`exit` step scripts; recurring work does not run them"
-        )
+    violation = branch_step_script_violation(workflow, name)
+    if violation is not None:
+        raise RecurringError(f"template {template.name!r}: {violation}")
 
 
 def assert_template_workflow(cfg: Config, template: "Template") -> None:

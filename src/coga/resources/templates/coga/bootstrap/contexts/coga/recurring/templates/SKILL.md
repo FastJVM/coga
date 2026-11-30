@@ -106,9 +106,14 @@ this classification; writes always target the repo path, never the package.
   [scheduling](../scheduling/SKILL.md#repo-scope-and-clone-scope).
 - `delegate: bootstrap/<name>` — optional, mutually exclusive with `ticket.py`;
   see [delegation](../delegation/SKILL.md).
-- `workflow` — optional; none means the one-step `direct/body` workflow, which
-  runs the body's ordered phases (Dream is the canonical case). Any workflow an
-  ordinary task can resolve is allowed; there is no recurring-capable registry.
+- `workflow` — optional; none means the one-step `recurring/body` workflow,
+  which runs the body's ordered phases (Dream is the canonical case) and
+  publishes the period through the
+  [recurring step scripts](../../git/SKILL.md#recurring-step-scripts). Any
+  workflow an ordinary task can resolve is allowed except one declaring the
+  branch pair `git/ticket-enter` / `git/ticket-exit`; there is no
+  recurring-capable registry. A workflow without the recurring step scripts
+  runs, but nothing publishes its periods.
 - `title` (else the humanized name), `owner`, `agent`, `contexts`, `secrets` —
   passed to each period task. `agent` omitted means the repo default agent.
   A template meant for other repos leaves `owner:` and `agent:` empty so each

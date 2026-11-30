@@ -2308,6 +2308,83 @@ def test_delegated_completion_reloads_post_session_config(
     assert completion_configs[0].default_status == "active"
 
 
+@pytest.mark.parametrize("exit_code", [0, 3])
+def test_delegated_period_runs_its_step_scripts_around_the_delegate(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, exit_code: int
+) -> None:
+    """The delegate launches a bootstrap target, so the runner itself runs the
+    period's `enter` before the delegate starts and its `exit` after marking
+    the period done; a failed `exit` fails the run."""
+    _write_delegating_template(repo, "delegate-check")
+    cfg = load_config(repo)
+    outcome = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0))
+    events: list[str] = []
+
+    def fake_enter(task_cfg, task_ref, workflow, scope):  # type: ignore[no-untyped-def]
+        assert workflow["enter"] == "git/recurring-enter"
+        events.append("enter")
+        return True
+
+    def fake_exit(task_cfg, task_ref, workflow):  # type: ignore[no-untyped-def]
+        assert workflow["exit"] == "git/recurring-exit"
+        events.append("exit")
+        return exit_code
+
+    def fake_mark_in_progress(task_cfg, task_ref, current: Ticket, **kwargs) -> None:  # type: ignore[no-untyped-def]
+        current.frontmatter["status"] = "in_progress"
+        current.write(task_ref.ticket_path)
+
+    def fake_mark_done(task_cfg, task_ref, current: Ticket, **kwargs) -> None:  # type: ignore[no-untyped-def]
+        events.append("done")
+        current.frontmatter["status"] = "done"
+        current.frontmatter.pop("step", None)
+        current.write(task_ref.ticket_path)
+
+    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
+        events.append("delegate")
+        kwargs["before_spawn"]()
+        return LaunchResult("done")
+
+    monkeypatch.setattr(recurring_cmd, "run_enter_before_step", fake_enter)
+    monkeypatch.setattr(recurring_cmd, "run_exit_after_transition", fake_exit)
+    monkeypatch.setattr(recurring_cmd, "mark_in_progress", fake_mark_in_progress)
+    monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
+    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+
+    delegated = recurring_cmd._run_delegated_task(
+        cfg, outcome.ref, idle_timeout=900.0, max_session=None, continue_after_timeout=True,
+    )
+
+    assert events == ["enter", "delegate", "done", "exit"]
+    expected = (0, "done") if exit_code == 0 else (exit_code, "refused")
+    assert (delegated.exit_code, delegated.kind) == expected
+
+
+def test_delegated_period_with_a_failed_exit_record_does_not_start(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coga import run_state
+    from coga.step_scripts import EXIT_FAILED_FILE
+
+    _write_delegating_template(repo, "delegate-check")
+    cfg = load_config(repo)
+    outcome = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0))
+    record = run_state.ensure_task_data_dir(cfg, outcome.ref) / EXIT_FAILED_FILE
+    record.write_text("recurring-exit failed\n", encoding="utf-8")
+    launched: list[str] = []
+    monkeypatch.setattr(
+        "coga.launch.launch_with_before_spawn",
+        lambda task, **kwargs: launched.append(task),
+    )
+
+    delegated = recurring_cmd._run_delegated_task(
+        cfg, outcome.ref, idle_timeout=900.0, max_session=None, continue_after_timeout=True,
+    )
+
+    assert delegated == recurring_cmd.DelegatedRunResult(2, "refused")
+    assert launched == []
+
+
 def test_delegated_done_refuses_a_malformed_replacement_ticket(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3794,7 +3871,7 @@ def test_recurring_launch_creates_dream_task(
     # `direct/body` workflow: it runs its body's ordered phases directly,
     # but is still a workflow-carrying, bumpable, valid active task.
     assert isinstance(ticket.workflow, dict)
-    assert ticket.workflow["name"] == "direct/body"
+    assert ticket.workflow["name"] == "recurring/body"
     # The recurring template's `## Description` body composes into the ticket.
     assert "Run the Dream cleanup pass for this Coga repo." in ticket.body
     # The task path carries recurring identity; the period lives in the
@@ -3927,7 +4004,7 @@ def test_recurring_launch_defaults_the_main_agent_to_the_configured_default(
     cfg = load_config(dream_repo)
     refs = list_tasks(cfg)
     ticket = Ticket.read(refs[0].path / "ticket.md")
-    assert ticket.workflow["name"] == "direct/body"
+    assert ticket.workflow["name"] == "recurring/body"
     assert ticket.agent == "claude"
     assert derived_operator(dream_repo, refs[0].id_slug) == "claude"
 
@@ -6330,7 +6407,8 @@ def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
     assert git_repo.git("diff", "--cached", "--name-only") == ""
     for name in names:
         assert (git_repo.coga_os / "tasks" / "recurring" / name / "ticket.md").is_file()
-        assert not git_repo.origin_tracks(f"coga/tasks/recurring/{name}/ticket.md")
+        # `git/recurring-exit` published each period to the base.
+        assert git_repo.origin_tracks(f"coga/tasks/recurring/{name}/ticket.md")
 
 
 def test_sweep_records_why_a_child_launch_bailed_before_its_recipe(

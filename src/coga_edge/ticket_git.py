@@ -1,4 +1,4 @@
-"""Shared Git plumbing for the `git/ticket-enter` and `git/ticket-exit` scripts.
+"""Shared Git plumbing for the branch and recurring step scripts.
 
 Ticket state (`<coga root>/tasks/**` and `<coga root>/log.md`) never lands on
 a code branch: it lives on the base, and each step change publishes only the
@@ -65,6 +65,23 @@ def is_ancestor(a: str, b: str) -> bool:
 
 def current_branch() -> str:
     return out("branch", "--show-current")
+
+
+def inside_work_tree() -> bool:
+    """Whether the current directory is inside a Git work tree."""
+    try:
+        completed = git("rev-parse", "--is-inside-work-tree", check=False)
+    except FileNotFoundError:  # no `git` executable
+        return False
+    return completed.returncode == 0 and completed.stdout.strip() == "true"
+
+
+def branch_remote(branch: str) -> str | None:
+    """`branch`'s upstream remote, else `origin` when configured, else None."""
+    upstream = out("for-each-ref", "--format=%(upstream:remotename)", f"refs/heads/{branch}")
+    if upstream:
+        return upstream
+    return "origin" if "origin" in out("remote").split() else None
 
 
 # --- the ticket's place in the work tree ----------------------------------------
@@ -293,7 +310,9 @@ def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> 
     return commit
 
 
-def fast_forward_base(paths: TicketPaths, base: str, commit: str) -> bool:
+def fast_forward_base(
+    paths: TicketPaths, base: str, commit: str, *, prefix: str = "ticket-exit",
+) -> bool:
     """Move the checked-out local base to `commit` when it is an ancestor.
 
     Keep the working ticket and carry forward only pending audit appends.
@@ -301,7 +320,7 @@ def fast_forward_base(paths: TicketPaths, base: str, commit: str) -> bool:
     local = ref_tip(f"refs/heads/{base}")
     if local is None or not is_ancestor(local, commit):
         print(
-            f"ticket-exit: local `{base}` has commits not on the published "
+            f"{prefix}: local `{base}` has commits not on the published "
             f"base; left it where it is",
             file=sys.stderr,
         )
@@ -312,14 +331,14 @@ def fast_forward_base(paths: TicketPaths, base: str, commit: str) -> bool:
     try:
         require_unstaged_carried_paths(paths)
     except TicketGitError as exc:
-        print(f"ticket-exit: published, but left local `{base}` where it is: {exc}",
+        print(f"{prefix}: published, but left local `{base}` where it is: {exc}",
               file=sys.stderr)
         return False
     before = git("show", f"{local}:{paths.log_rel}", check=False).stdout
     log = paths.top / paths.log_rel
     working = log.read_text(encoding="utf-8") if log.is_file() else ""
     if not working.startswith(before):
-        print(f"ticket-exit: published, but local `{base}` has edits to existing audit "
+        print(f"{prefix}: published, but local `{base}` has edits to existing audit "
               f"lines in {paths.log_rel}; reconcile them before fast-forwarding",
               file=sys.stderr)
         return False
@@ -347,7 +366,7 @@ def fast_forward_base(paths: TicketPaths, base: str, commit: str) -> bool:
     if merged.returncode != 0:
         # The publish already landed; only the local catch-up failed.
         print(
-            f"ticket-exit: published, but could not fast-forward local "
+            f"{prefix}: published, but could not fast-forward local "
             f"`{base}`: {(merged.stderr or merged.stdout).strip()}",
             file=sys.stderr,
         )

@@ -1,0 +1,199 @@
+"""`git/recurring-enter` and `git/recurring-exit` against a real repo and a bare remote."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+import coga.launch as launch_module
+from coga.blackboard import read_dev_fields
+from coga.cli import app
+from coga.config import load_config
+from coga.create import create_task
+from coga.launch import launch
+from coga.repl_supervisor import ReplOutcome
+from coga.taskfile import read_blackboard, replace_blackboard
+from coga.tasks import read_ticket, resolve_task
+from coga.ticket import Ticket
+
+_SKILLS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/skills"
+
+
+@pytest.fixture
+def rec(git_repo, monkeypatch):
+    repo = git_repo
+    with (repo.root / ".gitignore").open("a", encoding="utf-8") as stream:
+        stream.write("coga/.coga/\n")
+    with (repo.coga_os / "coga.local.toml").open("a", encoding="utf-8") as stream:
+        stream.write("\n[notification.slack]\nenabled = false\n")
+    cfg = load_config(repo.coga_os)
+    created = create_task(
+        cfg=cfg, title="Nightly period", workflow_name="recurring/body", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+    )
+    other = create_task(
+        cfg=cfg, title="Other work", workflow_name="recurring/body", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+    )
+    repo.git("add", "-A")
+    repo.git("commit", "-m", "Seed tickets")
+    repo.git("push", "origin", "main")
+    for key in [k for k in os.environ if k.startswith("COGA_") and k != "COGA_SYSTEM_TMPDIR"]:
+        monkeypatch.delenv(key)
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr(launch_module.shutil, "which", lambda name, **kwargs: f"/usr/bin/{name}")
+    monkeypatch.setattr(launch_module.usage_tracking, "capture_session", lambda **kwargs: None)
+    return repo, resolve_task(cfg, created["slug"]), resolve_task(cfg, other["slug"])
+
+
+def _branch(repo) -> str:
+    return repo.git("branch", "--show-current").strip()
+
+
+def _rel(repo, path: Path) -> str:
+    return path.resolve().relative_to(repo.root.resolve()).as_posix()
+
+
+def _remote_ticket(repo, ref) -> Ticket:
+    repo.git("fetch", "-q", "origin")
+    return Ticket.parse(repo.git("show", f"origin/main:{_rel(repo, ref.ticket_path)}"))
+
+
+def _script(name: str, repo, ref, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    env = dict(
+        os.environ,
+        COGA_TASK_TICKET=str(ref.ticket_path),
+        COGA_TASK_DIR=str(ref.path),
+        COGA_COGA_OS_ROOT=str(repo.coga_os),
+        COGA_TASK_SLUG=ref.id_slug,
+    )
+    return subprocess.run(
+        [sys.executable, str(_SKILLS / "git" / name / "run.py")],
+        cwd=cwd or repo.root, env=env, text=True, capture_output=True, check=False,
+    )
+
+
+def _write_dev(ref, **fields: str) -> None:
+    from coga.blackboard import set_dev_fields
+
+    region = read_blackboard(ref.ticket_path)
+    replace_blackboard(ref.ticket_path, set_dev_fields(region, **fields))
+
+
+def test_period_stays_on_base_and_publishes_only_its_state(rec, monkeypatch):
+    repo, ref, other = rec
+    other_ticket = read_ticket(other)
+    other_ticket.frontmatter["title"] = "Local edit that must not publish"
+    other_ticket.write(other.ticket_path)
+    observed: dict = {}
+
+    def fake(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
+        observed["branch"] = _branch(repo)
+        observed["dev"] = read_dev_fields(read_blackboard(ref.ticket_path))
+        (repo.root / "scratch.txt").write_text("job output\n", encoding="utf-8")
+        result = CliRunner().invoke(app, ["mark", "done", ref.id_slug], env=dict(env))
+        assert result.exit_code == 0, result.output
+        return ReplOutcome(0, "natural")
+
+    monkeypatch.setattr(launch_module, "run_with_done_marker", fake)
+    launch(ref.id_slug)
+
+    assert observed["branch"] == "main"
+    assert observed["dev"] == {"base": "main", "remote": "origin"}
+    assert _branch(repo) == "main"
+    assert repo.git("branch", "--list", "coga/*").strip() == ""
+    published = _remote_ticket(repo, ref)
+    assert published.status == "done"
+    assert _remote_ticket(repo, other).title == "Other work"
+    log = repo.git("show", f"origin/main:{_rel(repo, repo.coga_os / 'log.md')}")
+    assert f"[{ref.id_slug}]" in log and "task done" in log
+    changed = repo.git("diff", "--name-only", "HEAD~1", "origin/main").split()
+    assert "scratch.txt" not in changed
+    assert set(changed) == {_rel(repo, ref.ticket_path), _rel(repo, repo.coga_os / "log.md")}
+    # The local base fast-forwarded onto the publication.
+    assert repo.git("rev-parse", "main") == repo.git("rev-parse", "origin/main")
+
+
+def test_enter_refuses_a_head_off_the_recorded_base(rec):
+    repo, ref, _ = rec
+    _write_dev(ref, base="main", remote="origin")
+    repo.git("switch", "-c", "job-branch")
+    result = _script("recurring-enter", repo, ref)
+    assert result.returncode == 1
+    assert "not the period's base `main`" in result.stderr
+
+
+def test_enter_refuses_a_diverged_base(rec):
+    repo, ref, _ = rec
+    clone = repo.root.parent / "other-clone"
+    subprocess.run(["git", "clone", "-q", "-b", "main", str(repo.root.parent / "origin.git"), str(clone)], check=True)
+    for args in (("config", "user.email", "t@example.com"), ("config", "user.name", "T"),
+                 ("commit", "--allow-empty", "-qm", "remote side"), ("push", "-q", "origin", "main")):
+        subprocess.run(["git", "-C", str(clone), *args], check=True)
+    repo.git("commit", "--allow-empty", "-m", "local side")
+    result = _script("recurring-enter", repo, ref)
+    assert result.returncode == 1
+    assert "have diverged" in result.stderr
+
+
+def test_enter_and_exit_refuse_a_recorded_ticket_branch(rec):
+    repo, ref, _ = rec
+    _write_dev(ref, branch="coga/x", base="main", remote="origin")
+    for name in ("recurring-enter", "recurring-exit"):
+        result = _script(name, repo, ref)
+        assert result.returncode == 1, name
+        assert "never runs on a ticket branch" in result.stderr
+
+
+def test_without_a_remote_nothing_is_published(rec):
+    repo, ref, _ = rec
+    repo.git("remote", "remove", "origin")
+    entered = _script("recurring-enter", repo, ref)
+    assert entered.returncode == 0, entered.stderr
+    assert "has no remote" in entered.stderr
+    assert read_dev_fields(read_blackboard(ref.ticket_path)) == {"base": "main"}
+    exited = _script("recurring-exit", repo, ref)
+    assert exited.returncode == 0, exited.stderr
+    assert "nothing published" in exited.stderr
+
+
+def test_outside_a_work_tree_both_scripts_only_report(rec, tmp_path):
+    repo, ref, _ = rec
+    outside = tmp_path / "plain"
+    outside.mkdir()
+    for name in ("recurring-enter", "recurring-exit"):
+        result = _script(name, repo, ref, cwd=outside)
+        assert result.returncode == 0, result.stderr
+        assert "not a Git work tree" in result.stderr
+
+
+def test_exit_publishes_from_a_job_branch_without_its_code(rec):
+    repo, ref, _ = rec
+    assert _script("recurring-enter", repo, ref).returncode == 0
+    repo.git("switch", "-c", "job-branch")
+    (repo.root / "code.txt").write_text("job change\n", encoding="utf-8")
+    repo.git("add", "code.txt")
+    repo.git("commit", "-m", "job change")
+    result = _script("recurring-exit", repo, ref)
+    assert result.returncode == 0, result.stderr
+    assert _branch(repo) == "job-branch"
+    repo.git("fetch", "-q", "origin")
+    assert "code.txt" not in repo.git("ls-tree", "--name-only", "origin/main").split()
+    assert "## Dev" in _remote_ticket(repo, ref).body
+
+
+def test_shipped_recurring_workflows_declare_the_recurring_pair():
+    from coga.workflow import Workflow
+
+    root = _SKILLS.parent / "workflows"
+    for name in ("recurring/body", "blackboard-size/run", "blocker-reminders/run",
+                 "phone-home/run", "skill-update/run", "trim-log/run"):
+        wf = Workflow.load(root / f"{name}.md")
+        assert (wf.enter, wf.exit) == ("git/recurring-enter", "git/recurring-exit"), name
+    direct = Workflow.load(root / "direct/body.md")
+    assert (direct.enter, direct.exit) == (None, None)

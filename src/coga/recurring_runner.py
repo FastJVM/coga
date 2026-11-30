@@ -41,6 +41,12 @@ from coga.recurring_autofix import (
 from coga.recurring_clone import run_clone_template
 from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
+from coga.step_scripts import (
+    StepScriptError,
+    exit_failure,
+    run_enter_before_step,
+    run_exit_after_transition,
+)
 from coga.taskfile import TaskFileError, read_blackboard, split_body
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
@@ -929,6 +935,17 @@ def _run_delegated_task(
             activate_if_needed and ticket.status in {"draft", "paused"}
         ):
             raise RecurringError(f"{ref.id_slug} is {ticket.status}; cannot start its delegate")
+        # The delegate launches a bootstrap target, not the period, so the
+        # period's own step scripts run here: `enter` before the delegate
+        # starts, `exit` after the runner completes the period below.
+        failed_exit = exit_failure(cfg, ref)
+        if failed_exit is not None:
+            raise RecurringError(failed_exit)
+        try:
+            if run_enter_before_step(cfg, ref, ticket.workflow, None):
+                ticket = read_ticket(ref)
+        except StepScriptError as exc:
+            raise RecurringError(f"{ref.id_slug}: {exc}") from exc
 
         def start_period() -> None:
             if ticket.status in {"draft", "paused"}:
@@ -967,6 +984,9 @@ def _run_delegated_task(
                     cfg, ref, current, actor="system", log_message=f"task done (via {delegate})",
                     slack_text=f"🎉 {ref.id_slug} finished via {delegate}",
                 )
+                code = run_exit_after_transition(cfg, ref, current.workflow)
+                if code:
+                    return DelegatedRunResult(code, "refused")
         return DelegatedRunResult(0, "done")
     except LaunchBail as exc:
         typer.echo(exc.reason or str(exc), err=True)

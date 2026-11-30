@@ -19,9 +19,11 @@ merged branches.
 Use ordinary Git branches in the checkout where the work started. If a
 branch switch would disrupt work in progress, coordinate with the person using
 the checkout before switching. A [recurring run](../recurring/SKILL.md#checkout-policy)
-is the only Coga workflow that can use a disposable clone or linked Git worktree.
-The branch step scripts switch between the base and the ticket branch, so
-Git's own refusal to switch over conflicting local changes applies.
+is the only Coga workflow that can use a disposable clone or linked Git worktree;
+it uses the [recurring step scripts](#recurring-step-scripts), which never
+switch branches. The branch step scripts switch between the base and the
+ticket branch, so Git's own refusal to switch over conflicting local changes
+applies.
 
 ## Ticket Git record
 
@@ -114,6 +116,34 @@ the step change written locally and makes the command exit non-zero. To
 recover, finish the Git handoff or rerun the script with the ticket
 environment, then clear the record as described in
 [step scripts](../workflows/SKILL.md#step-scripts).
+
+## Recurring step scripts
+
+Recurring templates cannot use the branch pair. The shipped recurring
+workflows (`recurring/body`, the default, and each script template's
+`<name>/run`) declare `git/recurring-enter` and `git/recurring-exit` instead.
+Both work in the checkout the run was started from and never create or
+switch a branch.
+
+- `git/recurring-enter` refuses a detached `HEAD` and a recorded `branch:`.
+  On the first step it records `base:` (the current branch) and `remote:`
+  (its upstream remote or `origin`). On later steps it requires `HEAD` back on
+  `base:`. It fetches the base and refuses a local base that has diverged from
+  `<remote>/<base>`.
+- `git/recurring-exit` publishes the period the same way `git/ticket-exit`
+  publishes a ticket: one commit on `<remote>/<base>` with only the period's
+  task files and its own `coga/log.md` lines, which include the
+  serviced-period ledger. It then fast-forwards the local base when it can.
+  It never commits or pushes code. A job that changes code opens its own
+  branch and pull request.
+
+The recurring runner completes a delegated period itself, so it runs the
+period's `enter` before the delegate starts and its `exit` after marking the
+period done. Outside a Git work tree, or when the base has no remote, both
+scripts report that nothing is published and succeed. A clone of the local
+repository has that repository as `origin`, and Git refuses a push to its
+checked-out base, so make the disposable checkout a linked worktree or a
+clone of the hosting remote.
 
 Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`) are rewritten by

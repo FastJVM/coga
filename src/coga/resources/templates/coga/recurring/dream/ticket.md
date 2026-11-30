@@ -13,7 +13,7 @@ title: "Dream"
 Run the Dream cleanup pass for this Coga repo.
 
 This template owns Dream's procedure and contract. With no `workflow:`,
-it runs as `direct/body`. The alias `coga dream` launches this recurring
+it runs as `recurring/body`. The alias `coga dream` launches this recurring
 template; the scheduler runs Dream last so it sees the periods that
 the same sweep finished (see `coga/recurring/scheduling`).
 

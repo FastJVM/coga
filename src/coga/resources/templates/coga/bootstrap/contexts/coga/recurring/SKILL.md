@@ -38,8 +38,12 @@ and revision before launching jobs. Run every job and child step in that
 checkout, including Dream and Retro when the recurring run invokes them.
 Switch branches there when a job needs another branch.
 
-Keep run reports and state needed by later runs in visible paths in the
-original repository. At the end of the run, remove the checkout and its
+Each period's step changes publish its ticket and serviced-period ledger
+lines to the base remote through the
+[recurring step scripts](../git/SKILL.md#recurring-step-scripts), so use a
+linked worktree or a clone of the hosting remote, not of the local
+repository. Keep run reports and state needed by later runs in visible paths
+in the original repository. At the end of the run, remove the checkout and its
 temporary directory, including after a failure. Report the path if cleanup
 fails so an operator can find and inspect it.
 

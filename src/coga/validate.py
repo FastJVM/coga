@@ -1429,6 +1429,7 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
         DEFAULT_PERIOD_WORKFLOW,
         RecurringError,
         Template,
+        branch_step_script_violation,
         validate_schedule,
         delegated_workflow_violation,
     )
@@ -1602,15 +1603,12 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
         except WorkflowError:
             continue
         out.extend(_check_workflow_runs(cfg, f"recurring/{path.name}", workflow))
-        if workflow.enter is not None or workflow.exit is not None:
+        step_script_violation = branch_step_script_violation(workflow, workflow_name)
+        if step_script_violation is not None:
             out.append(Issue(
                 kind="bad-shape",
                 task=f"recurring/{path.name}",
-                message=(
-                    f"recurring template {path.name!r} declares workflow "
-                    f"{workflow_name!r} with `enter`/`exit` step scripts; "
-                    "recurring work does not run them"
-                ),
+                message=f"recurring template {path.name!r}: {step_script_violation}",
                 severity="error",
             ))
         # Report the delegated bound on the *template*, so an ineligible
