@@ -55,6 +55,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
+import tempfile
 import typer
 import os
 import signal
@@ -66,6 +68,7 @@ if os.name == "posix":
     import termios
     import tty
 
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,7 +90,8 @@ from coga.launch import (
 )
 from coga.launch_script import run_script_phase, script_entry_point
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
-from coga.config import Config, ConfigError, load_config
+from coga.config import Config, ConfigError, find_checkout_root, load_config
+from coga.paths import log_path, tasks_dir
 from coga.logfile import append_log, first_activity_map
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.mark import (
@@ -254,6 +258,49 @@ def run_megalaunch(
             "(stdin and stdout must both be terminals). Run it from a real "
             "shell."
         )
+    # Start from a base branch, synced, and come back to it after every
+    # ticket: the next ticket's `enter` branches from whatever is checked out.
+    try:
+        start_branch = capture_start_branch(cfg)
+        if start_branch is not None:
+            return_to_start_branch(cfg, start_branch)
+    except StartBranchError as exc:
+        raise MegalaunchError(str(exc)) from exc
+    token = _START_BRANCH.set(start_branch)
+    try:
+        return _run_megalaunch_from(
+            cfg,
+            max_tasks=max_tasks, agent_override=agent_override,
+            directory=directory, selection=selection, author_drafts=author_drafts,
+            owner=owner, all_owners=all_owners, owner_filter=owner_filter,
+            max_steps_per_task=max_steps_per_task,
+        )
+    except BaseException:
+        # An interrupted session skips its own return; try once on the way out.
+        if start_branch is not None:
+            try:
+                return_to_start_branch(cfg, start_branch)
+            except StartBranchError as exc:
+                print(f"megalaunch: could not return to `{start_branch}`: {exc}",
+                      file=sys.stderr)
+        raise
+    finally:
+        _START_BRANCH.reset(token)
+
+
+def _run_megalaunch_from(
+    cfg: Config,
+    *,
+    max_tasks: int | None,
+    agent_override: str | None,
+    directory: str | None,
+    selection: list[str] | None,
+    author_drafts: bool,
+    owner: str | None,
+    all_owners: bool,
+    owner_filter: str | None,
+    max_steps_per_task: int,
+) -> MegalaunchRun:
     started_at = datetime.now(timezone.utc)
     # Liveness backstops for the spawned REPLs, resolved once per sweep with
     # the shared precedence (env override > [launch] config) over the queue's
@@ -1179,10 +1226,193 @@ def _candidate_result(
     return None
 
 
+# --- the run's start branch -------------------------------------------------
+#
+# Branch workflows can leave the checkout on a ticket branch; the next ticket's
+# `enter` would then base itself on it. The run records its start branch,
+# refuses a ticket branch, and returns to it (synced) after every ticket.
+
+_TICKET_BRANCH_PREFIX = "coga/"
+
+
+class StartBranchError(Exception):
+    """The checkout cannot start from, or return to, the start branch."""
+
+
+def _git(top: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    proc = subprocess.run(
+        ["git", "-C", str(top), *args], text=True, capture_output=True,
+        encoding="utf-8",
+    )
+    if check and proc.returncode != 0:
+        message = (proc.stderr or proc.stdout).strip()
+        raise StartBranchError(f"`git {' '.join(args)}` failed: {message}")
+    return proc
+
+
+def _rel(top: Path, path: Path) -> str:
+    return path.resolve().relative_to(top).as_posix()
+
+
+def capture_start_branch(cfg: Config) -> str | None:
+    """The branch this run returns to, or None outside a Git checkout.
+
+    Refuses a detached HEAD and a `coga/*` ticket branch: a run started there
+    would base every new ticket on unrelated work.
+    """
+    top = find_checkout_root(cfg.repo_root)
+    if top is None:
+        return None
+    branch = _git(top, "branch", "--show-current").stdout.strip()
+    if not branch:
+        raise StartBranchError(
+            "HEAD is detached. Switch to the base branch (usually `main`), "
+            "then run megalaunch again."
+        )
+    if branch.startswith(_TICKET_BRANCH_PREFIX):
+        raise StartBranchError(
+            f"The checkout is on the ticket branch `{branch}`. Switch to the "
+            "base branch (usually `main`), then run megalaunch again."
+        )
+    return branch
+
+
+def return_to_start_branch(cfg: Config, branch: str) -> str:
+    """Switch back to `branch` and fast-forward it to its upstream.
+
+    Returns a one-line note of what moved. Raises `StartBranchError` when the
+    switch or the fast-forward fails; the live ticket state is restored first.
+    """
+    top = find_checkout_root(cfg.repo_root)
+    if top is None:
+        return ""
+    top = top.resolve()
+    tasks_rel = _rel(top, tasks_dir(cfg))
+    log_rel = _rel(top, log_path(cfg))
+    specs = ["--", f":(top,literal){tasks_rel}", f":(top,literal){log_rel}"]
+
+    staged = _git(top, "diff", "--cached", "--name-only", *specs).stdout.strip()
+    if staged:
+        raise StartBranchError(
+            "Unstage the ticket state before megalaunch returns to "
+            f"`{branch}`: {', '.join(staged.splitlines())}"
+        )
+    current = _git(top, "branch", "--show-current").stdout.strip()
+    upstream = _sync_upstream(top, branch)
+
+    changed = [p for p in _git(top, "diff", "--name-only", "-z", "HEAD", *specs)
+               .stdout.split("\0") if p]
+    untracked = [p for p in _git(top, "ls-files", "--others", "--exclude-standard",
+                                 "--full-name", "-z", *specs).stdout.split("\0") if p]
+    head_log = _git(top, "show", f"HEAD:{log_rel}", check=False).stdout
+
+    notes = []
+    with tempfile.TemporaryDirectory() as temporary:
+        backup = Path(temporary)
+        live = [rel for rel in (*changed, *untracked) if (top / rel).is_file()]
+        deleted = [rel for rel in changed if not (top / rel).exists()]
+        for rel in live:
+            target = backup / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(top / rel, target, follow_symlinks=False)
+        try:
+            tracked = [rel for rel in changed if rel not in untracked]
+            if tracked:
+                _git(top, "restore", "--source=HEAD", "--worktree", "--",
+                     *(f":(top,literal){rel}" for rel in tracked))
+            for rel in untracked:
+                (top / rel).unlink(missing_ok=True)
+            if current != branch:
+                _git(top, "switch", "--no-overwrite-ignore", branch)
+                notes.append(f"returned to `{branch}` from `{current or 'detached HEAD'}`")
+            if upstream:
+                before = _git(top, "rev-parse", "HEAD").stdout.strip()
+                _git(top, "merge", "--ff-only", "--quiet", upstream)
+                after = _git(top, "rev-parse", "HEAD").stdout.strip()
+                if after != before:
+                    notes.append(f"fast-forwarded `{branch}` to `{upstream}`")
+        finally:
+            _restore_live_state(top, backup, live, deleted, log_rel, head_log)
+    return "; ".join(notes)
+
+
+def _sync_upstream(top: Path, branch: str) -> str | None:
+    """Fetch the branch's upstream (or `origin/<branch>`); return its ref."""
+    remote = _git(top, "config", f"branch.{branch}.remote", check=False).stdout.strip()
+    merge = _git(top, "config", f"branch.{branch}.merge", check=False).stdout.strip()
+    if not remote or not merge:
+        if "origin" not in _git(top, "remote").stdout.split():
+            return None
+        remote, merge = "origin", f"refs/heads/{branch}"
+    if remote == ".":
+        return merge
+    name = merge.removeprefix("refs/heads/")
+    _git(top, "fetch", "--quiet", remote, f"+{merge}:refs/remotes/{remote}/{name}")
+    return f"refs/remotes/{remote}/{name}"
+
+
+def _restore_live_state(
+    top: Path, backup: Path, live: list[str], deleted: list[str],
+    log_rel: str, old_head_log: str,
+) -> None:
+    for rel in deleted:
+        (top / rel).unlink(missing_ok=True)
+    for rel in live:
+        target = top / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if rel == log_rel:
+            target.write_text(
+                _merged_log(top, backup / rel, old_head_log, log_rel),
+                encoding="utf-8", newline="\n",
+            )
+        else:
+            target.unlink(missing_ok=True)
+            shutil.copy2(backup / rel, target, follow_symlinks=False)
+
+
+def _merged_log(top: Path, saved: Path, old_head_log: str, log_rel: str) -> str:
+    """The live log plus the lines the new HEAD gained, in a union merge."""
+    working = saved.read_text(encoding="utf-8")
+    new_head_log = _git(top, "show", f"HEAD:{log_rel}", check=False).stdout
+    if new_head_log == old_head_log:
+        return working
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary) / "base"
+        theirs = Path(temporary) / "theirs"
+        base.write_text(old_head_log, encoding="utf-8", newline="\n")
+        theirs.write_text(new_head_log, encoding="utf-8", newline="\n")
+        merged = subprocess.run(
+            ["git", "merge-file", "--union", "-p", str(saved), str(base), str(theirs)],
+            text=True, capture_output=True, encoding="utf-8",
+        )
+    if merged.returncode < 0 or merged.returncode > 127:
+        return working
+    return merged.stdout
+
+
+# The branch this run started on; set by `run_megalaunch` in a Git checkout.
+_START_BRANCH: ContextVar[str | None] = ContextVar("megalaunch_start_branch", default=None)
+
+
 def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> MegalaunchResult:
-    """Run one child's step chain inside its own launch tmp scope."""
+    """Run one child's step chain inside its own launch tmp scope, then
+    return the checkout to the run's start branch so the next ticket never
+    branches from this one's."""
     with run_state.launch_tmp_scope(cfg) as scope:
-        return _launch_chain(cfg, ref, ticket, tmp_scope=scope, **kwargs)
+        result = _launch_chain(cfg, ref, ticket, tmp_scope=scope, **kwargs)
+    start = _START_BRANCH.get()
+    if start is None or result.stops_run:
+        # A stopping row leaves the checkout as it is, for recovery.
+        return result
+    try:
+        return_to_start_branch(cfg, start)
+    except StartBranchError as exc:
+        return replace(
+            result,
+            detail=f"{result.detail}; could not return to `{start}`: {exc}",
+            stops_run=True,
+        )
+    return result
 
 
 def _launch_chain(

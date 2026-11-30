@@ -94,6 +94,13 @@ def enter() -> int:
         print(f"{PREFIX}: switched to `{branch}`", file=sys.stderr)
         return 0
 
+    if start.startswith("coga/"):
+        # The checkout becomes the recorded base: another ticket's branch
+        # would stack this ticket on unrelated work.
+        raise TicketGitError(
+            f"HEAD is on the ticket branch `{start}`; switch to the base branch "
+            "(usually `main`), then launch again"
+        )
     remote = out(
         "for-each-ref", "--format=%(upstream:remotename)", f"refs/heads/{start}"
     ) or "origin"
