@@ -81,10 +81,9 @@ this Dream task. Before each run, read the matching skill's
 `## Known Skill Contract`, keep reads and writes inside its declared scope,
 then invoke the exact command below with the Python interpreter that runs
 `coga`. The worker inherits this task's `COGA_TASK_*` context, writes its
-`## Dream Skill: <name>` section directly to this task's blackboard, publishes
-eligible Coga state on exit, and never advances this task. An interpreter that
-cannot import the worker is a failed phase, not permission to substitute
-another command. Do not create child worker tasks.
+`## Dream Skill: <name>` section directly to this task's blackboard, and never
+advances this task. An interpreter that cannot import the worker is a failed
+phase, not permission to substitute another command. Do not create child worker tasks.
 
 ### Agent capability preflight
 
@@ -268,7 +267,7 @@ no per-run ticket cap and nothing is deferred to a later run. One corpus read
 with one running delta across all tickets is both cheaper than repeated capped
 runs and better at de-duplicating repeated facts.
 
-A done ticket is eligible when:
+A done ticket is eligible when it passes the source checks below and:
 
 - its resolved task directory under `coga/tasks/` still exists; and
 - its blackboard `## Dev` section records no **live checkout**. Check every
@@ -306,11 +305,20 @@ settle the ticket — its deletion PR has not merged, so it stays eligible. Do
 not infer completion from branch names, stale comments, or old Dream notes —
 only the on-disk directory and open-PR state count.
 
-The `retro/done-ticket` skill owns extraction and deletion: knowledge-bearing
-tickets leave in knowledge PRs, and tickets with nothing durable may be
-direct-deleted. Read recurring periods' `## Gotchas` before classifying
-them; unresolved adjacent bugs or unshipped scope are durable knowledge
+The `retro/done-ticket` skill owns extraction and the disposition of sources
+present on the base. Read recurring periods' `## Gotchas` before classifying
+them. Unresolved adjacent bugs or unshipped scope are durable knowledge
 unless the owning corpus already preserves them.
+
+Fetch the configured remote base before selecting sources or creating the
+isolated branch. For each candidate, resolve the exact slug to the complete
+repository-relative task artifact (a Markdown file or a directory). Use
+`git ls-tree <remote>/<base> -- <resolved task path>` with the literal path
+to check whether it exists on that base. A successful empty result establishes
+absence. Route candidates absent from the base through **Untracked period
+tickets** below. Record a failed Git probe as `human-needed` and leave the
+affected ticket in place. If no tickets qualify, skip delegation and record
+the deferrals and unresolved tickets in the run summary.
 
 Before delegation, create a unique writable temporary run directory outside
 every checkout. Copy the live Retro inputs into its read-only `evidence/`
@@ -338,8 +346,8 @@ Delegate the entire Retro pass to one subagent in a dedicated **isolated git
 checkout**, running `retro/done-ticket <slug> [<slug> ...]` there and passing
 every eligible slug. Start it with a fresh context and a self-contained
 delegation message, as for the scan shards (codex: `fork_turns: "none"`).
-Fetch the configured remote base branch first and base
-the checkout's unique temporary branch on that fresh tip. Use native
+Base the checkout's unique temporary branch on the tip fetched for source
+selection. Use native
 `isolation: worktree` when the agent supports it; otherwise create a temporary
 linked checkout with `git worktree add` at `<run-dir>/checkout`, inside the
 temporary run directory above, which is already writable to this session.
@@ -359,10 +367,11 @@ checkout boundary before reading evidence, loads the snapshot/corpus once,
 carries one running delta, and partitions coherent PR batches within the hard
 limits (≤5 source tickets, ≤3 knowledge files, ≤1 new context/skill file, one
 theme). It first appends a `start` line to the writable `progress.md`, before
-any remote mutation, then records each classified ticket, opened PR, and landed
-direct delete, and finally `complete`. Read that file when the subagent returns
-or terminates, before removing any paths. A missing `pr` or `deleted` receipt
-means the outcome is unknown: the remote mutation may have succeeded before
+any remote mutation, then records each classified ticket, opened PR, landed
+direct delete, and untracked handoff, and finally `complete`. Read that file
+when the subagent returns or terminates, before removing any paths. A missing
+required `pr`, `deleted`, or `handoff` receipt means the outcome is unknown:
+the remote mutation may have succeeded before
 the worker stopped. Follow the skill's reconciliation checks against the fresh
 remote base branch and branch/PR state before retrying. Without `complete`,
 report the phase as `partial` with the file's contents and preserve the run
@@ -374,14 +383,13 @@ Retro hands PR FYIs back as `pr` receipts in `progress.md` and never runs
 posts each FYI from its own checkout with
 `coga slack --task <this-dream-task>`, which appends the audit line locally.
 
-Every processed done ticket is deleted: a ticket that contributed durable
+For sources present on the base, a ticket that contributed durable
 knowledge is deleted in its theme's knowledge PR, which also records its
 `## Retro` marker. For an unreferenced ticket carrying no durable knowledge,
 follow Retro's local deletion and explicit Git handoff. Recovery is via
-`git restore`. Retro never leaves a processed done
-ticket on disk and never opens a marker-only PR. Retro also searches tracked
-files for durable references to each source task, such as a README or doc
-link on `blob/<base>`. Before a deletion lands, it repoints each one
+`git restore`. Retro never opens a marker-only PR. Retro also searches tracked
+files for durable references to each source task on the base, such as a README
+or doc link on `blob/<base>`. Before a deletion lands, it repoints each one
 to a commit permalink in a PR. A no-durable-knowledge ticket with such a
 reference therefore leaves in the run's reference-pin PR, not by direct
 delete. The skill's **Inbound references** section owns the rule. The
@@ -389,46 +397,96 @@ eligibility gates above do not cover it.
 
 After the subagent returns, fetch the remote base branch and verify:
 
-- every PR branch is pushed;
+- every PR branch is pushed and the PR is open against that base, or the PR
+  has merged into the fetched base;
 - every direct delete is present on the remote base branch;
 - the isolated checkout holds nothing unlanded, by the check the
-  `retro/done-ticket` skill's **Isolation boundary** defines.
+  `retro/done-ticket` skill's **Isolation boundary** defines;
+- each delegated untracked slug has one valid `read` and one subsequent
+  `handoff` receipt, and every handoff names a delegated untracked slug.
+  An `extract` handoff requires at least one verified knowledge PR receipt
+  naming that exact slug before the handoff. A reference-pin PR receipt or
+  a `deleted` receipt cannot settle an untracked slug.
 
-Then remove the copied `coga.local.toml` and explicitly remove the linked
-worktree and its temporary branch, or delete the exact independent-clone
+After these checks pass, finish and verify the local cleanup in **Untracked
+period tickets** below. Then remove the copied `coga.local.toml` and explicitly
+remove the linked worktree and its temporary branch, or delete the exact independent-clone
 directory. After recording the verified outcome on Dream's blackboard, delete
 the temporary run directory (snapshot and progress file) too. Agent-native
 cleanup is not guaranteed after a mutating run.
 
-If durability or cleanup cannot be verified — or Phase 4 is `partial` — do
-not delete anything: preserve the run directory, the isolated checkout, and
+If durability or cleanup cannot be verified, or Phase 4 is `partial`, stop
+deleting and preserve the run directory, the isolated checkout, and
 its temporary branch, because they may hold the only copy of the work. Record
 under `### Stranded Retro work` on this task's blackboard the temporary branch,
 the checkout or clone path, the run directory, the commits it holds
 (`git log --oneline <remote>/<base>..<branch>`), the unlanded paths
 (`git diff --stat <remote>/<base>...<branch>` plus uncommitted
-changes), and the exact commands a human runs to land and then remove them.
+changes), and the affected slugs. Record the exact commands a human runs to
+reconcile the receipts, recover from the snapshot if needed, and remove
+the temporary paths after verification.
 This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
 A done `recurring/<name>` ticket from this sweep is eligible like any other
-when it records no feature checkout.
-Period tickets *normally* carry nothing durable — their output is the
-notification post or PR they already produced — so Retro normally direct-deletes
-them via `coga delete recurring/<name>` — no PR or marker — while leaving the
-recurring template's serviced-period record untouched. Normally, not always: a
-wrapper run that hit a reusable gotcha writes it to its own blackboard (see
-`## Gotchas`), and that is worth extracting into a knowledge PR before the
-delete. Read the period ticket's blackboard and decide on what is actually
-there; never direct-delete on the ticket's class alone. Keep it cheap — the
-common case really is "nothing durable", so direct-delete as soon as the
-blackboard shows none. If a completed period ticket survives into a
+when it records no feature checkout. The recurring sweep creates period tickets
+without committing them, so most of them exist only in Dream's checkout.
+Period tickets often carry only the notification post or PR they already
+produced. Read the blackboard, including `## Gotchas`, before choosing the
+disposition. Never direct-delete on the ticket's class alone. A period ticket
+with no durable knowledge or inbound references can be deleted with
+`coga delete recurring/<name>`, in Retro's checkout for a source on the base
+or in Dream's checkout for a verified handoff. Leave the template's
+serviced-period record intact. If a completed period ticket survives into a
 later firing, the recurring scanner deletes it before creating that period's
 fresh task. The previous Dream run is removed by that scanner fallback before
 this Dream task is created, so Dream never sees or deletes its own predecessor.
 
-Summarize each knowledge PR — and the directly-deleted no-knowledge tickets —
-in this run's blackboard.
+#### Untracked period tickets
+
+An otherwise eligible done `recurring/<name>` ticket absent from the fetched
+base qualifies for the local handoff when
+`git ls-files -- <resolved task path>` and
+`git ls-tree HEAD -- <resolved task path>` both succeed with empty output for
+the literal path, including any directory attachments. Checking `HEAD` covers
+a staged removal of a locally committed ticket.
+Defer a period ticket present in the index or `HEAD` but absent from the base
+to the recurring scanner. Report an ordinary ticket missing from the base as
+`human-needed`, naming the slug and path that need reconciliation. Leave both
+in place and omit them from the delegation.
+
+Snapshot untracked period tickets with the other eligible tickets. Pass their
+slugs to Retro in the same run, listed separately in the delegation message as
+`untracked: <slug> [<slug> ...]`. Retro classifies them like any other ticket.
+The skill's **Untracked period tickets** section defines the knowledge PR and
+`handoff <slug>` receipt for this route.
+
+After the post-return verification passes, Dream handles each `handoff` slug
+from its own checkout:
+
+1. Immediately before deletion, re-resolve the exact slug. Require the same
+   path, `status: done`, successful Git checks for absence from the index,
+   local `HEAD`, and the freshly fetched base, and a byte-for-byte match
+   with the snapshot.
+   Compare the complete artifact, including hidden attachments and directory
+   entries, and the exact slug's creation, launch, completion, and
+   serviced-period audit lines in the live and snapshot logs. A rerun may
+   reuse the path with identical ticket bytes.
+2. Run `coga delete recurring/<name>` only for a verified match, from Dream's
+   checkout. Keep each check and its delete together in the sequential sweep.
+3. Verify that the task path is gone and that
+   `git status --porcelain -- <resolved task path>` prints nothing.
+
+Leave the live ticket in place if it resolves to a different artifact, has
+changed, or fails a recheck before deletion. Record the reason and the
+scanner fallback in the summary. If a delete command or its post-delete check
+fails, stop and use the Phase 4 `partial` recovery path. The snapshot may
+hold the only recoverable copy. Delete the snapshot only after every local
+delete has been verified and the outcome has been recorded.
+
+Summarize each knowledge PR — and the directly-deleted no-knowledge tickets,
+the locally deleted untracked period tickets, any period tickets left for
+the scanner fallback, and unresolved ordinary tickets — in this run's blackboard.
 
 ### Phase 5 — cleanup-orphan-markers
 
@@ -699,12 +757,11 @@ Keep the message to one line, for example:
 If Phase 4 preserved any path under `### Stranded Retro work`, the run is not
 done: its work is stranded where no downstream consumer can see it. Say so in
 the Slack summary, then end the run with
-`coga block --task <this-dream-task> --reason "Retro work stranded on <branch> at <checkout path>; land it, then remove both — see ### Stranded Retro work"`
+`coga block --task <this-dream-task> --reason "Retro work stranded on <branch> at <checkout path>. Follow the recovery steps under Stranded Retro work."`
 instead of `coga mark done`. In an attended session, first show the human the
-stranded record and ask whether they will land it now; once they have, verify
-it against the fetched remote base branch, remove the preserved paths, and
-close normally. If they do not, this block is the answer the ticket needs:
-it is what makes the sweep count the run as a problem.
+stranded record and ask whether they will resolve it now. Verify the recovery
+before removing the preserved paths and closing normally. If recovery remains
+pending, the block makes the sweep count the run as a problem.
 
 Otherwise, run `coga mark done <this-dream-task>` once the blackboard is up to
 date and the Slack summary is posted. That is the last action — **do not
@@ -723,7 +780,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dream Skill: validate-drift
 
-Generated: 2026-11-25T17:53:01+00:00
+Generated: 2026-11-30T17:32:23+00:00
 Command: `/home/n/.local/share/uv/tools/coga/bin/python -m coga.validate --json --fix`
 Task: `recurring/dream`
 
@@ -775,7 +832,7 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `implement-the-include-allowlist-that-url-skill-upd`: `unfrozen-workflow` (warn) - workflow 'code/with-review' is not a frozen dict — likely a hand-authored ticket awaiting first launch
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
-- `marketing/research-how-agents-make-delegated-decisions-geo`: `stuck-in-progress` (warn) - in_progress but idle for 236.8h
+- `marketing/research-how-agents-make-delegated-decisions-geo`: `stuck-in-progress` (warn) - in_progress but idle for 356.5h
   Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
 - `parse-agents-rejects-cogalocaltoml`: `unfrozen-workflow` (warn) - workflow 'code/with-review' is not a frozen dict — likely a hand-authored ticket awaiting first launch
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
@@ -807,7 +864,7 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
-- `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `stuck-in-progress` (warn) - in_progress but idle for 88.0h
+- `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `stuck-in-progress` (warn) - in_progress but idle for 207.6h
   Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
 - `v1/04-script-or-agent-one-executor-model-and-one-launch`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
@@ -875,9 +932,9 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/17-move-autoclose-to-the-edge`: `obsolete-key` (warn) - workflow step #4 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
-- `validate-drift-stuck-in-progress-in-progress-ticke`: `stuck-in-progress` (warn) - in_progress but idle for 319.7h
+- `validate-drift-stuck-in-progress-in-progress-ticke`: `stuck-in-progress` (warn) - in_progress but idle for 439.4h
   Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
-- `validate-drift-unfrozen-workflow-canceled-tickets`: `stuck-in-progress` (warn) - in_progress but idle for 319.7h
+- `validate-drift-unfrozen-workflow-canceled-tickets`: `stuck-in-progress` (warn) - in_progress but idle for 439.3h
   Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
 - `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
@@ -893,87 +950,141 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
-- `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `stuck-in-progress` (warn) - in_progress but idle for 180.8h
+- `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `stuck-in-progress` (warn) - in_progress but idle for 300.5h
   Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
+
+## Run notes (2026-W49)
+
+- preflight: git-common-dir ok, remote ok, gh ok.
+- repo identity: coga-source (no Rule A exclusion). Scan run id 20261130T173331Z.
+- Phase 2: 21 shards (3 waves of 7), 21/21 leaves complete, 35 raw findings → reported.
+- Phase 3: 9 agent shards + ca-own (run inline: `test_packaging._ownership_problems()` printed nothing), 10/10 complete, 28 raw findings → reported.
+- Merged + de-duplicated: 44 findings below (3 extract, 40 stale/drift, 1 gap) (most are plain-Git-migration (91c688048) doc leftovers).
+
+## Findings
+
+Coverage key: OWNER = open ticket `fix-stale-doc-references-left-by-the-plain-git-mig` (blocked; its branch `coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100` already removes the claim, verified by grep 2026-11-30); #1301 / #1302 = open PR whose diff removes the claim; UNCOVERED = still present on origin/main, the owner branch and every open PR.
+
+### extract (grouped by area)
+
+- **area coga/git** — F1 `refresh-the-v1-microkernel-task-readmes-after-the` (source: done+checkout; ks-04): work whose only deliverable is a non-ticket file under `coga/tasks/**` has no diff for a ticket PR (lands via task-state commits); `coga/git` "Branch to merge" does not say so. UNCOVERED; `coga/git` overlaps open PR #1298.
+- **area recurring/dream** — F2 `let-dream-retro-handle-period-tickets-that-were-ne` (source: done+checkout; ks-05): record the owner's 2026-11-27 rationale for local deletion of untracked period tickets (scanner fallback loses `## Gotchas` without Retro; sweep committing periods would make every sweep a Git writer). Target Dream template `#### Untracked period tickets`. UNCOVERED; Dream template overlaps open PRs #1298/#1302.
+- **area coga-dev/internals/agent-config** — F3 `marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive` (source: canceled; ks-20): Gemini CLI 0.66.0 compatibility facts (command shapes work unchanged; `.gemini/skills/` root-only scan breaks nested skill view; empty credential.helper; untrusted `-p` exits 55; 3 agent types need explicit `peer`) plus the owner's decline ("no need", reopen if a user asks).
+
+### stale / drift — covered by OWNER (`fix-stale-doc-references-left-by-the-plain-git-mig`)
+
+- F4 docs/contexts/coga-dev/codebase/gotchas — deleted git/branchcleanup/branchsweep/open_pr symbols (ks-10, ca-04; B1)
+- F5 coga-dev/internals/activity-capture — git.sync_log, event-aware publisher (ks-21; B2)
+- F6 coga-dev/internals index — publication description, 7 unlisted child pages (ks-19, ca-03; B3)
+- F7 coga-dev/internals/agent-spawn — removed publication/checkout machinery (ks-09, ca-02; B4)
+- F8 coga-dev/internals/compose — CheckoutNotice/_prepare_step_checkout (ks-07, ca-02; B5)
+- F9 coga-dev/internals/notifications — deleted producer call sites, preflight_post callers (ks-20, ca-01 ×2; B6)
+- F10 coga-dev/internals/recurring-clone — git common-dir claim (ks-02; B7)
+- F11 coga-dev/microkernel — autoclose.py, _preflight_push_auth, check_git_auth, RETRY_WITHOUT_SWEEP_EXIT_CODE (ks-14, ca-04; B8)
+- F12 package coga/recurring/templates — autoclose-merged/branch-sweep/retire_worklist (ks-02, ca-03; B9)
+- F13 package coga/first-task — `coga validate --check-github` (ca-03; B11)
+- F14 package recurring/resolve-conflicts — "after branch-sweep" (ks-03, ca-08; B12)
+- F15 package coga/usage — `-merge`/publisher, "former" merge=union (ks-21, ca-02; B13)
+- F16 package recurring/dream Phase 4 — autoclose/retire_worklist helpers, retire "disposes of the checkout" (ks-01, ca-08; B14)
+- F17 package coga/workflows — autoclose-merged closure (ks-10; B15)
+- F18 package coga/notifications/producers — autoclose/branch-sweep producers (ks-19, ca-02; B16)
+- F19 package coga/recurring overview — self-links to deleted internals topics (ks-04, ca-02; B17)
+- F20 package coga/sandboxes — control-worktree relay, `[git] sync failed`, no-fetch publication (ks-14, ca-03; B19)
+- F21 coga-dev/internals/assist-publication — description promises control publication (ks-11; B20)
+- F22 coga-dev/internals/recurring-admission — stub vs description (ks-06; B21)
+- F23 package retro/done-ticket — "coga delete publishes only the task and the log", "audit log" (ks-03, ca-05; B24)
+- F24 package coga/tickets — `coga owner` launch_generation / exit 75 (ks-11, ca-02; owner branch removes)
+- F25 package coga/knowledge — "Retro … without repairing inbound references" (ks-06; owner branch removes)
+- F26 coga-dev/current-direction — autoclose-merged in review-gate decision (ks-19, ca-03; owner branch removes)
+
+### stale / drift — covered by open PRs
+
+- F27 package coga/blackboard — `## Dev` (`branch:`, `worktree:`, `pr:`) wrong field list (ks-02) — PR #1301
+- F28 package coga/first-task — `--fix` "under a state lock" (ca-03) — PR #1301
+- F29 package coga/recurring/autofix — temp-control copy-back (ca-03) — PR #1301
+- F30 package coga/recurring/templates — shared state lock + "runner.run_entry … publish" (ca-03 ×2) — PR #1301
+- F31 package recurring/resolve-conflicts — control leasing/publication paragraph (ks-03, ca-08) — PR #1301
+- F32 package retro/done-ticket + Dream template — "`coga retire` runs Retro on a canceled ticket" (ks-01, ks-03) — PR #1302 (ticket `decide-whether-coga-retire-runs-retro-on-canceled`)
+
+### stale / drift — UNCOVERED
+
+- F33 package coga/edge-code — "runs `runner.run_entry`: report, publish, and complete" (run_entry has no publish step) (ks-09)
+- F34 package coga/important — "failed create sync" period-contradiction producer can no longer fire (`period_contradiction` never assigned) (ca-03)
+- F35 package coga/skill-management — "shows as a change in the `--pr` flow" (`coga skill update` has no `--pr`; PR path is `coga_edge.skill_update_pr`) (ca-03)
+- F36 package skills/coga/recurring/verify — description promises a sandbox recipe (bare remote, Slack catcher, probes) the 7-line body no longer has (ks-05)
+- F37 coga/recurring/usage-report/ticket.md — schedule_comment "after the 7am branch sweep" (job removed) (ca-08)
+- F38 coga-dev/internals/agent-spawn — "completion backstop, signal diagnostics and recurring outcome contract live in [session liveness]" points at the 737-byte idle-gate topic that holds none of it (ca-02)
+- F39 package skills/bootstrap/import — singular `skill:` step key in "When this fires" and the worked example (workflow.py rejects it) (ks-07)
+- F40 coga-dev/internals/blackboard-io — "composition includes [the guide comment]"; compose strips whole-line HTML comments (ks-08)
+- F41 package dream scan skills knowledge-scan l.87-91 / contract-audit l.54-56 — Coga-source-only paths (`coga/skills/clarity/`, `google-agents-cli-*`) presented as "this repo" in shipped skills (ks-17); recorded as an unowned follow-up by `stop-the-shipped-bootstrap-import-skill-presenting`. Overlaps open PR #1302 (knowledge-scan) and the OWNER branch.
+- F42 package recurring/address-pr-comments — Description promises lease/publication in `coga/recurring/delegation` that the topic no longer holds (ks-06). Overlaps open PR #1298, which keeps the sentence.
+- F43 package recurring/dream Phase 1 — understates `--fix` scope: validate-drift also runs `run_state.sweep_orphans` (orphan-tmp direct fixes) (ca-08). Overlaps #1298/#1302.
+
+### gap
+
+- F44 docs/contexts/coga-dev/testing — `tests/test_config.py::test_layout_context_artifact_symlink_rejected` fails on Python 3.11 (passes 3.12); ≥5 tickets re-diagnosed it; not in "Known suite failures"; no open owner (ks-17).
+
+## Phase 4 result
+
+- Retro complete (receipt `complete — 0 PRs, 2 direct deletes, 6 handoffs, 8 tickets`), verified against origin/main after fetch.
+- Direct deletes (no durable knowledge, no inbound references), pushed to origin/main: recurring/address-pr-comments (345062613), recurring/blocker-reminders (1c35fadd3).
+- Untracked period tickets handed back and deleted locally after byte-for-byte + log-line recheck against the snapshot: recurring/{blackboard-size,phone-home,resolve-conflicts,skill-update,trim-log,usage-report}.
+- Worktree, temp branch and run dir /tmp/coga-dream-retro.5R9UQg removed after verification. Nothing stranded.
+- deferred retirement debt (done + live branch): add-the-megalaunch-dependency-resolution-append-lo, correct-script-tickets-on-which-supervisor-variabl, fix-the-google-skills-dead-helper-invocation-paths, fix-the-windows-aws-walk-step-and-add-the-v1-14-at, in-workflwo-manage-beter-on-off-better-it-s-creati, let-dream-retro-handle-period-tickets-that-were-ne, make-retro-check-inbound-doc-links-before-deleting, refresh-the-v1-microkernel-task-readmes-after-the (local-only branch), stop-the-test-suite-from-deleting-files-in-the-rea, v1/no-weird-state-in-personal-dir
 
 ## Dream Skill: cleanup-orphan-markers
 
-Generated: 2026-11-25T18:10:11+00:00
+Generated: 2026-11-30T17:54:46+00:00
 Task: `recurring/dream`
 
 Result: no-op. No cleanup-eligible processed done tickets still have task directories.
 
-## Findings
-
-Run 20261125T175534Z. Raw: 62 knowledge-scan + 37 contract-audit = 99. After de-duplication: 68 findings (63 stale/drift groups, 4 extract, 1 gap). No `owner: coga` lines (Coga source repo).
-
-### extract (by area)
-- coga/launch — `v1/no-weird-state-in-personal-dir` (source: done+checkout): validate's run-state report + `stale-state` warning are undocumented → PR #1289.
-- coga/workflows — `close-the-presence-not-freshness-hole-in-the-branc` (source: canceled): owner declined a branch-freshness/attempt guard on `requires: branch`; the decision was recorded in a deleted coga/dev-record topic → retirement debt.
-- coga/lifecycle — `retire-canceled-tickets-without-retro` (source: canceled): owner kept a review pass for canceled on retire and chose a separate `failed` status instead → retirement debt.
-- coga-dev/internals/agent-config — `marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive` (source: canceled): declined Gemini agent, verified gemini-cli 0.66.0 constraints → retirement debt.
-
-### gap
-- coga-dev/testing: no warning that a launch's in-repo TMPDIR lets pytest delete the checkout (ks-07, ks-08) — owner `stop-the-test-suite-from-deleting-files-in-the-rea` + PR #1287.
-
-### stale / drift (plain-Git migration leftovers, 63 groups; table: dedupe of both scans)
-- 23 groups fully fixed on unpushed branch `coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100` (owner `fix-stale-doc-references-left-by-the-plain-git-mig`, B1–B24 + extras) or by `correct-three-stale-doc-claims-that-pr-1279-also-e` (F2): G1 G2 G6 G9 G11 G14 G16 G21 G33 G35 G36 G37 G39 G42 G44 G45 G47 G51 G63 G72 G79 G92 G93.
-- 21 groups in files that branch does not touch → PR B (G3 G5 G10 G12 G15 G18 G22 G24 G25 G26 G27 G28 G29 G30 G31 G32 G50 G53 G54 G55 G77).
-- 11 groups in files that branch edits (G13 G20 G23 G41 G43 G46 G48 G56 G64 G67 G76) → draft `correct-migration-claims-the-fix-stale-branch-s-fi`.
-- G7/G17/G34 retire-runs-Retro-on-canceled contradiction → draft `decide-whether-coga-retire-runs-retro-on-canceled`.
-- G49/G8 init + delete contract owners → draft `restore-coga-init-contracts-and-a-delete-topic-tha`.
-- G40 import skill presents Coga's own skills as "this repo" → draft `stop-the-shipped-bootstrap-import-skill-presenting`.
-- G38 macos-aws "unverified follow-up" → already ticketed as `v1/11-verify-the-macos-full-suite-procedure-on-the-ec`.
-- G4 Dream carrier trim-log link → direct-fixed in `coga/recurring/dream/ticket.md` (state carrier blackboard).
-- Phase 4 observation: untracked period tickets block isolated Retro → draft `let-dream-retro-handle-period-tickets-that-were-ne`.
-
 ## Dream Run Summary
 
-Generated: 2026-11-25T18:23:51Z — period 2026-W48, run 20261125T175534Z, repo identity coga-source.
+Generated 2026-11-30T18:05Z, period 2026-W49, scan run 20261130T173331Z, repo identity coga-source.
 
-| Phase | Result | Notes |
-|---|---|---|
-| preflight | ok | git-common-dir ok, remote ok, gh ok |
-| 1 validate-drift | human-needed | 82 issues, all human-needed; every class already ticketed (below) |
-| 2 knowledge scan | reported | 18/18 shards, 62 raw findings |
-| 3 contract audit | reported | 10/10 shards (ca-own inline: 0), 37 raw findings |
-| 4 retro/done-ticket | no-op | 0 eligible: 7 done tickets have live checkouts (retirement debt); 8 period tickets have nothing durable but are untracked, so the isolated Retro cannot delete them; left for the scanner fallback (draft filed) |
-| 5 cleanup-orphan-markers | no-op | — |
-| 6 disposition | pr-opened / proposed / direct-fixed | 2 PRs, 5 drafts, 1 direct fix, 0 upstream-captured |
+| Phase | Result | Detail |
+| --- | --- | --- |
+| Preflight | ok | git-common-dir, remote and gh all ok |
+| 1 validate-drift | human-needed | 82 issues (0 direct-fix, 0 PR proposal); every kind already has an owner (see below) |
+| 2 knowledge scan | reported | 21/21 shards, 35 raw findings |
+| 3 contract audit | reported | 10/10 shards (ca-own inline: 0 ownership problems), 28 raw findings |
+| 4 retro/done-ticket | direct-fixed | 0 knowledge PRs; 2 direct deletes pushed to main (345062613, 1c35fadd3); 6 untracked period tickets deleted locally after verification |
+| 5 cleanup-orphan-markers | no-op | |
+| 6 disposition | pr-opened | 2 proposal PRs, 5 draft tickets; 0 upstream-captured (coga-source) |
 
-Findings: 99 raw → 68 de-duplicated (63 stale/drift, 4 extract, 1 gap). Almost all of the stale/drift findings are docs left stale by the plain-Git migration (#1279).
+Findings: 44 after merging (3 extract, 40 stale/drift, 1 gap).
 
-**PRs opened (pr-required, no auto-merge)**
-- https://github.com/FastJVM/coga/pull/1289: documents validate's run-state report and the stale-state warning in coga/launch (extract, done+checkout, from v1/no-weird-state-in-personal-dir).
-- https://github.com/FastJVM/coga/pull/1290: corrects plain-Git leftovers in 21 groups (28 files) that the in-flight fix-stale branch does not touch.
+**PRs opened** (pr-required, not auto-merged)
+- https://github.com/FastJVM/coga/pull/1304 — Drop pre-plain-Git claims from six docs (F33–F38)
+- https://github.com/FastJVM/coga/pull/1305 — Use the plural skills: key in bootstrap/import and fix blackboard-io's guide-comment claim (F39–F40)
 
-**Draft tickets created (code/with-review)**
-- `correct-migration-claims-the-fix-stale-branch-s-fi`: 11 groups in files that the unpushed fix-stale branch edits; land them on or after that branch.
-- `decide-whether-coga-retire-runs-retro-on-canceled`: the docs say retire runs Retro on canceled tickets; retire.md does not (G7/G17/G34).
-- `restore-coga-init-contracts-and-a-delete-topic-tha`: coga/init and the delete routing are cited as contract owners but do not state the contracts (G49/G8).
-- `stop-the-shipped-bootstrap-import-skill-presenting`: the shipped import skill uses the Coga repo's own skills as "this repo" (G40).
-- `let-dream-retro-handle-period-tickets-that-were-ne`: untracked period tickets block isolated Retro (Phase 4).
+**Draft tickets created** (code/with-review; each targets a file an open PR also edits without carrying the fix)
+- `say-in-coga-git-that-coga-tasks-deliverables-have` — F1 extract (overlaps #1298)
+- `dream-template-follow-ups-after-pr-1298-and-pr-130` — F2 extract + F43 drift (overlaps #1298/#1302)
+- `stop-shipped-dream-scan-skills-presenting-coga-rep` — F41 (overlaps #1302)
+- `drop-the-lease-and-publication-promise-from-the-ad` — F42 (overlaps #1298)
+- `record-the-python-3-11-artifact-symlink-test-failu` — F44 gap
 
-**Direct fix:** G4. The trim-log link in the `coga/recurring/dream/ticket.md` carrier now points to the package template.
+**Already ticketed / in flight**
+- F4–F26 (23 findings): already ticketed as `fix-stale-doc-references-left-by-the-plain-git-mig` (blocked: its base branch must be published; its branch bc5100 already fixes each one)
+- F27–F31: in open PR #1301 (`correct-migration-claims-the-fix-stale-branch-s-fi`)
+- F32: in open PR #1302 (`decide-whether-coga-retire-runs-retro-on-canceled`)
 
-**Already ticketed / covered**
-- 23 stale/drift groups are fixed on the unpushed branch `coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100` (owner `fix-stale-doc-references-left-by-the-plain-git-mig`, blocked at peer-review; its base branch `correct-three-stale-doc-claims-that-pr-1279-also-e` is unpublished).
-- G38 is owned by `v1/11-verify-the-macos-full-suite-procedure-on-the-ec`.
-- The coga-dev/testing in-repo TMPDIR gap is owned by `stop-the-test-suite-from-deleting-files-in-the-rea` and PR #1287.
-- validate-drift classes (no context records a decision for any of them):
-  - obsolete-key (62 issues, 13 tickets): owner `validate-drift-obsolete-key-frozen-workflow-steps`.
-  - unfrozen-workflow (7): canceled members are owned by `validate-drift-unfrozen-workflow-canceled-tickets`, drafts by `_v2/validate-drift-unfrozen-workflow-11-hand-authored`. New since: `add-the-coga-sync-git-helper`, `add-the-coga-merge-pr-helper`, plus the 5 drafts this run filed.
-  - stuck-in-progress (5): owner `validate-drift-stuck-in-progress-in-progress-ticke`. New members: `marketing/research-how-agents-make-delegated-decisions-geo`, `v1/03-…`, `warn-when-coga-delete-or-coga-retire-leaves-a-live`, and the owner tickets themselves.
-  - empty-description (3: `fix-coga-show`, `fix-logging-so-it-s-only-centralized`, `v1/bug-in-recurring-compile-problem`): owner `_v2/validate-drift-empty-description-23-title-only-tic`.
-  - large-blackboard (1: v1/03): owner `validate-drift-large-blackboard-v1-03-blackboard-o`.
+**validate-drift classes** (all already ticketed; `coga validate --json` is the live member list)
+- obsolete-key ×66: already ticketed as `validate-drift-obsolete-key-frozen-workflow-steps`
+- unfrozen-workflow ×7: 5 canceled members → `validate-drift-unfrozen-workflow-canceled-tickets`; 2 drafts (add-the-coga-merge-pr-helper, add-the-coga-sync-git-helper, new since filing) → `_v2/validate-drift-unfrozen-workflow-11-hand-authored`
+- stuck-in-progress ×5: already ticketed as `validate-drift-stuck-in-progress-in-progress-ticke`
+- empty-description ×3 (fix-coga-show, fix-logging-so-it-s-only-centralized, v1/bug-in-recurring-compile-problem; all new since filing): already ticketed as `_v2/validate-drift-empty-description-23-title-only-tic`
+- large-blackboard ×1 (v1/03, a live ticket): already ticketed as `validate-drift-large-blackboard-v1-03-blackboard-o`
+- machine-local: none
 
-**Retirement debt (human runs `coga retire <slug>`)**
-- done with a live checkout (7): `add-the-megalaunch-dependency-resolution-append-lo`, `correct-script-tickets-on-which-supervisor-variabl`, `fix-the-google-skills-dead-helper-invocation-paths`, `fix-the-windows-aws-walk-step-and-add-the-v1-14-at`, `make-retro-check-inbound-doc-links-before-deleting`, `refresh-the-v1-microkernel-task-readmes-after-the` (local branch only), `v1/no-weird-state-in-personal-dir` (its knowledge is in PR #1289).
-- canceled: 37 tickets, listed by `coga status`. Three of them unlock extract findings:
-  - `close-the-presence-not-freshness-hole-in-the-branc` (coga/workflows): the owner declined a branch-freshness guard.
-  - `retire-canceled-tickets-without-retro` (coga/lifecycle): the owner kept review-on-retire for canceled tickets and chose a `failed` status instead.
-  - `marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive` (agent-config): Gemini was declined; gemini-cli 0.66.0 constraints were recorded.
-  - Note: the draft `decide-whether-coga-retire-runs-retro-on-canceled` questions whether retire actually extracts these.
+**Retirement debt** (needs a human to run `coga retire <slug>`)
+- Done tickets with a live branch (10): add-the-megalaunch-dependency-resolution-append-lo, correct-script-tickets-on-which-supervisor-variabl, fix-the-google-skills-dead-helper-invocation-paths, fix-the-windows-aws-walk-step-and-add-the-v1-14-at, in-workflwo-manage-beter-on-off-better-it-s-creati, let-dream-retro-handle-period-tickets-that-were-ne (F2 → draft), make-retro-check-inbound-doc-links-before-deleting, refresh-the-v1-microkernel-task-readmes-after-the (F1 → draft), stop-the-test-suite-from-deleting-files-in-the-rea, v1/no-weird-state-in-personal-dir
+- Canceled tickets (37): adjudicate-the-eight-premise-dead-v2-drafts, close-the-presence-not-freshness-hole-in-the-branc, codex-doesn-t-exist-properly-for-agent-restart, decide-the-fate-of-the-multiply-probe-harness-work, define-the-api-equivalent-cost-proxy-and-price-tab, define-the-split-a-ticket-mechanic-shared-by-code, detect-stranded-blackboard-prose-across-checkouts, digest-can-clobber-recurring-last-serviced-period, don-t-recurr-for-inactive-repo, don-t-recurr-for-inactive-repo-2, dream-shouldn-t-touch-coga-in-coga-enabled-repo, fix-git-sync-failure, for-v1-complete-thinkpick-project, implement-the-include-allowlist-that-url-skill-upd, interview-the-owner-on-the-17-title-only-v2-stubs, marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive, nightly-auto-drain-run-for-ready-tickets, no-durable-runbook-covers-running-coga-headless, nothing-exercises-python-3-11-the-declared-floor, open-prs-only-when-ready-to-merge-and-needing-huma, parse-agents-rejects-cogalocaltoml, phase-0-audit-is-complete-per-the-plan-but-still-i, premise-check-2026-w39-25-parked-drafts-need-a-ver, premise-check-2026-w40-8-parked-drafts-need-a-verd, recurring-scan-aborts-on-an-unloadable-workflow, retire-canceled-tickets-without-retro, scrub-the-service-account-token-from-the-launch-ch, ship-a-shared-recurring-reminder-engine-battery, some-recurring-tasks-are-not-launched-correctly-to, stop-creating-linked-worktrees-for-coga-retire, stop-with-all-the-worktreees-its-super-noisy-and-u, stop-with-all-the-worktreees-its-super-noisy-and-u-2, tell-agents-never-to-git-commit-coga-task-and-log, ticket-sync-fails-with-read-only-git-inside-agent, triage-the-v2-parking-area-empty-descriptions-prem, validate-drift-large-blackboard-live-ticket-blackb, validate-drift-unsynthesized-draft-blackboard-four
+  - Retiring this one unlocks knowledge: `marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive` → F3, the Gemini CLI 0.66.0 compatibility facts and the owner's decline (area coga-dev/internals/agent-config). Note: `coga retire` currently runs a generic review, not Retro, on a canceled ticket (F32 / PR #1302). Make sure that review captures F3.
 
-**Machine-local validator issues:** none.
-**Human-needed:** review PRs #1289/#1290; publish the fix-stale stack (its base branch is unpublished); decide the retire/canceled Retro question.
+**Human-needed / review gates**
+- Review PRs #1304 and #1305.
+- Unblock `fix-stale-doc-references-left-by-the-plain-git-mig` (publish its base branch). That clears 23 of this run's findings.
+- Note: the Dream template's Phase 4 helper names (`autoclose.parse_branch_names`, `retire_worklist.*`) no longer exist (F16). This run used the plain-Git equivalents: `git branch --list`, `git ls-remote --heads`, `git worktree list`.

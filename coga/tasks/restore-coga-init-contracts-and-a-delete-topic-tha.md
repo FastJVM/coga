@@ -1,6 +1,6 @@
 ---
 title: Restore coga-init contracts and a delete topic that siblings cite
-status: draft
+status: in_progress
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -28,7 +28,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (open-branch)
+step: 5 (review)
+agent: claude
 ---
 
 ## Description
@@ -128,5 +129,116 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+pr: https://github.com/FastJVM/coga/pull/1303
+branch: coga/restore-coga-init-contracts-and-a-delete-topic-t-3d889b
+base: main
+remote: origin
+reviewed: df510463ebd9753432f12cf6fa5176a75b971ea1
+
+## Implement handoff
+
+Decision (per coga/knowledge, one owner per contract): restore the contracts in
+coga/init rather than repoint citers. init's 239-line page was cut to 16 lines in
+1099f14c3 ("Checkpoint plain Git workflow migration"); the old text was not
+restored verbatim because that commit also changed init (no auto-commit, Git
+optional). New sections were written from current `src/coga/commands/init.py`
+(`_require_user_name`, `_setup_initialized_clone`, `print_agent_scan`,
+`_configure_agent_tables`, `_template_contexts_destination`) and
+`coga.dependencies.agent_cli_missing_message`.
+
+- coga/init: + The operator's name, Agent CLIs, Contexts location, Migrating
+  existing definitions.
+- Citers now deep-link: current-direction & internals/agent-config & first-task ->
+  #agent-clis; configuration -> #the-operators-name; context-layout ->
+  #contexts-location; package-definitions-migration -> #migrating-existing-definitions.
+- Delete: new "## Deleting a task" at the end of coga/tickets/discovery (from
+  `coga/delete_task.py`); cli row routes to it; tickets leaf list and discovery
+  description mention it.
+
+## Peer review
+
+The branch is reconciled with `origin/main`. The review correction clarifies
+when init requests an agent CLI, what Git can recover after deletion, and
+which topics own those contracts. Python 3.11's `Path.rglob("SKILL.md")`
+skips the dangling symlink in the failed config test. The base and reviewed
+head show the same failure with the same interpreter and dependencies.
+
+## PR
+
+```yaml
+title: Restore coga/init contracts and a delete topic that siblings cite
+author: claude
+author_evidence: >-
+  Claude Opus 5.5 implemented the change under coga launch. Codex authored
+  the corrective documentation commit during peer review.
+head: df510463ebd9753432f12cf6fa5176a75b971ea1
+base: 999a441c452550f41f1ad2c17330578bfb79fbae
+depth: deep
+rationale: >-
+  Review verified the documentation against the CLI code and the Linux
+  suite passed on Python 3.12. The Python 3.11 receipt records a failure
+  reproduced on the base.
+implementation: >-
+  Restores the user-key, agent-CLI scan and comment-out, missing-CLI remedy,
+  [layout] contexts relocation and definition-migration contracts in
+  coga/init. The citing topics link to the relevant sections. The CLI index
+  and deletion skill link to Deleting a task in coga/tickets/discovery.
+deviations: >-
+  The restored init sections follow current code because the older text
+  predates the plain-Git changes.
+limitations: >-
+  Native Windows and macOS verification deferred to release per coga-dev/testing.
+files:
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Link the agent CLI policy to its contract."
+  docs/contexts/coga-dev/internals/agent-config/SKILL.md: "Link to the init scan and table-selection contract."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Route delete to its owning section."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Link to the local user contract."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: "Link to fresh scaffold relocation."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md: "Link to the missing-CLI remedy."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md: "Restore the delegated setup contracts."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Link back to the init migration section."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "List deletion in the discovery topic."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: "Document both deletion entry points and tracked-file recovery."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/delete-task/SKILL.md: "Link deletion procedure to the behavior contract."
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: df510463ebd9753432f12cf6fa5176a75b971ea1
+  base: 999a441c452550f41f1ad2c17330578bfb79fbae
+  detail: >-
+    Codex reviewed the full diff in a separate session from Claude's
+    implementation. Checked init, config, launch, guided authoring and
+    deletion against the documented behavior. Codex wrote the review fixes
+    and checked them on the resulting head. All 12 added local links and
+    anchors resolved. A disposable Git repo verified deletion of both
+    ticket forms, sibling preservation, unchanged audit and HEAD, and
+    recovery of tracked files. No open findings in the documentation diff.
+checks:
+  - command: 'TERM=dumb PYTHONPATH="$PWD/src" /tmp/coga-init-review-vjgcbb4r/venv/bin/python -m pytest -q tests/test_packaging.py'
+    status: passed
+    head: df510463ebd9753432f12cf6fa5176a75b971ea1
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: "Pop!_OS 24.04 LTS, Python 3.11.15. 43 passed in 13.49s."
+  - command: 'TERM=dumb PYTHONPATH="$PWD/src" /tmp/coga-init-review-vjgcbb4r/venv/bin/python -m pytest -q'
+    status: failed
+    head: df510463ebd9753432f12cf6fa5176a75b971ea1
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.11.15. 3283 passed, 29 skipped and 1 failed
+      in 175.12s. The same interpreter and dependencies reproduced
+      tests/test_config.py::test_layout_context_artifact_symlink_rejected on
+      the exported base in 0.34s.
+  - command: 'TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q'
+    status: passed
+    head: df510463ebd9753432f12cf6fa5176a75b971ea1
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12. 3284 passed and 29 skipped in 175.94s."
+  - command: 'git diff --check origin/main...HEAD'
+    status: passed
+    head: df510463ebd9753432f12cf6fa5176a75b971ea1
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: "The committed diff has no whitespace errors."
+```
