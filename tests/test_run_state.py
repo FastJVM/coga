@@ -223,6 +223,35 @@ def test_sweep_removes_read_only_orphans_without_touching_link_targets(
         outside.chmod(0o755)
 
 
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs POSIX permission denial"
+)
+def test_unremovable_orphan_warns_once_per_area(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = repo / ".coga" / "tmp"
+    pkg = _read_only_tree(_orphan(root, "aaaaaaaa"))
+    _read_only_tree(_orphan(root, "bbbbbbbb"))
+    monkeypatch.setattr(run_state, "_make_owner_writable", lambda _root: None)
+    try:
+        result = run_state.sweep_orphans(load_config(repo))
+        assert len(result.failures) == 2
+        for token, failure in zip(("aaaaaaaa", "bbbbbbbb"), sorted(result.failures)):
+            assert failure.startswith(f"could not remove orphan tmp {root / token}: ")
+            assert "more)" in failure and "\n" not in failure
+        # The sweep retired both locks; past the grace period a launch retries.
+        for token in ("aaaaaaaa", "bbbbbbbb"):
+            _age(root / token, 3600)
+        with run_state.launch_tmp_scope(load_config(repo)):
+            pass
+        assert capsys.readouterr().err.count("could not remove orphan tmp") == 2
+    finally:
+        for token in ("aaaaaaaa", "bbbbbbbb"):
+            for path in [root / token, *(root / token).rglob("*")]:
+                path.chmod(0o755)
+    assert pkg.exists()
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX inode permissions")
 def test_purge_keeps_modes_of_hard_linked_files_outside_the_area(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -478,6 +507,16 @@ def test_validate_reports_state_stale_data_and_fixes_orphans_repo_wide(
     assert not any(i.kind == "orphan-tmp" for i in fixed.issues)
     # Durable state is never removed automatically.
     assert (repo / ".coga" / "data" / "tasks" / "finished" / "evidence").is_file()
+
+
+def test_validate_fix_removes_read_only_orphans(repo: Path) -> None:
+    cfg = load_config(repo)
+    orphan = _orphan(repo / ".coga" / "tmp", "aaaaaaaa")
+    _read_only_tree(orphan)
+    fixed = validate_run(cfg, fix=True)
+    assert not orphan.exists()
+    assert [f.path for f in fixed.fixes if f.kind == "orphan-tmp"] == [str(orphan)]
+    assert not any(i.kind == "orphan-tmp" for i in fixed.issues)
 
 
 def test_validate_text_prints_state_and_still_all_good(
