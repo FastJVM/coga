@@ -276,10 +276,9 @@ def _remove_tree(path: Path) -> list[str]:
 
 
 def _summarize(problems: list[str]) -> str:
-    """One warning per tmp area: the first failure stands for the rest.
+    """Keep one warning per tmp area, even when several operations fail.
 
-    rmtree reports each entry it cannot delete and then every ancestor as not
-    empty, so the first failure is the cause and the others are fallout.
+    rmtree can report both a failed deletion and its ancestors as not empty.
     """
     if len(problems) == 1:
         return problems[0]

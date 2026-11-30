@@ -150,19 +150,19 @@ module cache): on a permission error they grant the owner write access
 to directories inside the area (and, on Windows, to files), never through a
 symlink and never changing a POSIX file's mode, and retry once. A removal it
 cannot complete warns once per area on stderr, naming the first failure and
-how many more followed, and leaves the rest for the sweep; it never fails the
-launch. On POSIX a file a
-background process still holds open is unlinked but keeps its disk space
-until that process exits.
+how many more followed, and leaves the rest for the sweep. The launch
+continues. On POSIX a file a background process still holds open is unlinked
+but keeps its disk space until that process exits.
 
 A launch first sweeps sibling tokens whose lock it can take without blocking,
 including lock files with no directory. It claims a lock before removing a
 lockless directory older than 60 seconds and rechecks the age under the lock.
 On POSIX launch and sweep both verify that the acquired lock still names the
 same file. `coga validate`
-reports the same orphans read-only as `orphan-tmp`, and only a repo-wide
-`coga validate --fix` removes them. A linked worktree created under a
-purged tmp area leaves stale metadata that `git worktree prune` clears.
+reports the same orphans read-only as `orphan-tmp`. A repo-wide
+`coga validate --fix` removes them and reports one `orphan-tmp` warning
+per area it cannot remove. A linked worktree created under a purged tmp
+area leaves stale metadata that `git worktree prune` clears.
 
 `coga validate` also reports what this storage holds. The report is not an
 issue, so a clean repo still prints `All good`. Text output prints

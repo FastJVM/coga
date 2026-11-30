@@ -223,9 +223,8 @@ def test_sweep_removes_read_only_orphans_without_touching_link_targets(
         outside.chmod(0o755)
 
 
-@pytest.mark.skipif(
-    os.name == "nt" or os.geteuid() == 0, reason="needs POSIX permission denial"
-)
+@windows_skip("POSIX read-only directories must prevent unlinking their contents")
+@pytest.mark.skipif(os.name == "posix" and os.geteuid() == 0, reason="root can unlink")
 def test_unremovable_orphan_warns_once_per_area(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -233,8 +232,9 @@ def test_unremovable_orphan_warns_once_per_area(
     pkg = _read_only_tree(_orphan(root, "aaaaaaaa"))
     _read_only_tree(_orphan(root, "bbbbbbbb"))
     monkeypatch.setattr(run_state, "_make_owner_writable", lambda _root: None)
+    cfg = load_config(repo)
     try:
-        result = run_state.sweep_orphans(load_config(repo))
+        result = run_state.sweep_orphans(cfg)
         assert len(result.failures) == 2
         for token, failure in zip(("aaaaaaaa", "bbbbbbbb"), sorted(result.failures)):
             assert failure.startswith(f"could not remove orphan tmp {root / token}: ")
@@ -242,9 +242,14 @@ def test_unremovable_orphan_warns_once_per_area(
         # The sweep retired both locks; past the grace period a launch retries.
         for token in ("aaaaaaaa", "bbbbbbbb"):
             _age(root / token, 3600)
-        with run_state.launch_tmp_scope(load_config(repo)):
+        with run_state.launch_tmp_scope(cfg):
             pass
         assert capsys.readouterr().err.count("could not remove orphan tmp") == 2
+        fixed = validate_run(cfg, fix=True)
+        assert [issue.message for issue in fixed.issues if issue.kind == "orphan-tmp"] == (
+            result.failures
+        )
+        assert not any(f.kind == "orphan-tmp" for f in fixed.fixes)
     finally:
         for token in ("aaaaaaaa", "bbbbbbbb"):
             for path in [root / token, *(root / token).rglob("*")]:
