@@ -326,7 +326,15 @@ def fast_forward_base(
         )
         return False
     if current_branch() != base:
-        out("update-ref", f"refs/heads/{base}", commit, local)
+        base_ref = f"refs/heads/{base}"
+        if out("for-each-ref", "--format=%(worktreepath)", base_ref):
+            print(
+                f"{prefix}: published, but local `{base}` is checked out in "
+                "another worktree; fast-forward it there",
+                file=sys.stderr,
+            )
+            return False
+        out("update-ref", base_ref, commit, local)
         return True
     try:
         require_unstaged_carried_paths(paths)

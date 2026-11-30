@@ -84,8 +84,9 @@ once from the packaged definition's initial blackboard, before snapshotting
 `state_keys`; listing, status and validation never create it, and existing
 state (even an empty region) is never reseeded. Initialization and existing
 state lookup validate the parent under the shared state lock, including direct
-writers. The first carrier publishes with its period and ledger, pinned to
-control's absence; retries preserve a competing writer's complete state.
+writers. Period publication includes the period ticket and its ledger.
+Keep the carrier available between runs as described in the
+[checkout policy](../SKILL.md#checkout-policy).
 `coga.recurring_state` owns
 this classification; writes always target the repo path, never the package.
 

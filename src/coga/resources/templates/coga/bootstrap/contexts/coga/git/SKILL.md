@@ -134,6 +134,7 @@ switch a branch.
   publishes a ticket: one commit on `<remote>/<base>` with only the period's
   task files and its own `coga/log.md` lines, which include the
   serviced-period ledger. It then fast-forwards the local base when it can.
+  If another worktree has the base checked out, fast-forward it from there.
   It never commits or pushes code. A job that changes code opens its own
   branch and pull request.
 

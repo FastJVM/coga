@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from coga.config import load_config
 from coga.create import create_task
 from coga.launch import launch
 from coga.repl_supervisor import ReplOutcome
+from coga.step_scripts import exit_failure
 from coga.taskfile import read_blackboard, replace_blackboard
 from coga.tasks import read_ticket, resolve_task
 from coga.ticket import Ticket
@@ -185,6 +187,57 @@ def test_exit_publishes_from_a_job_branch_without_its_code(rec):
     repo.git("fetch", "-q", "origin")
     assert "code.txt" not in repo.git("ls-tree", "--name-only", "origin/main").split()
     assert "## Dev" in _remote_ticket(repo, ref).body
+
+
+def test_exit_leaves_a_base_checked_out_in_another_worktree_alone(rec):
+    repo, ref, _ = rec
+    repo.git("switch", "-c", "operator")
+    linked_path = repo.root.parent / "linked"
+    repo.git("worktree", "add", str(linked_path), "main")
+    linked = replace(repo, root=linked_path, coga_os=linked_path / "coga")
+    linked_ref = resolve_task(load_config(linked.coga_os, require_user=False), ref.id_slug)
+    entered = _script("recurring-enter", linked, linked_ref)
+    assert entered.returncode == 0, entered.stderr
+    linked.git("switch", "-c", "job")
+    repo.git("switch", "main")
+    base_before = repo.git("rev-parse", "HEAD")
+    status_before = repo.git("status", "--porcelain")
+
+    result = _script("recurring-exit", linked, linked_ref)
+
+    assert result.returncode == 0, result.stderr
+    assert "checked out in another worktree" in result.stderr
+    assert repo.git("rev-parse", "HEAD") == base_before
+    assert repo.git("status", "--porcelain") == status_before
+    assert _branch(linked) == "job"
+    assert "## Dev" in _remote_ticket(repo, ref).body
+
+
+def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkeypatch):
+    repo, _, _ = rec
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    repo.git("config", "remote.origin.pushurl", str(repo.root.parent / "missing.git"))
+    recurring = repo.coga_os / "recurring"
+    recurring.mkdir(exist_ok=True)
+    (recurring / "jobs.toml").write_text("[jobs]\nblackboard-size = true\n", encoding="utf-8")
+    runner = CliRunner()
+    named = ["recurring", "launch", "blackboard-size"]
+    initial = runner.invoke(app, named)
+    assert initial.exit_code == 1, initial.output
+
+    cfg = load_config(repo.coga_os)
+    ref = resolve_task(cfg, "recurring/blackboard-size")
+    assert read_ticket(ref).status == "done"
+    failure = exit_failure(cfg, ref)
+    assert failure is not None and "step-exit-failed" in failure
+    done_bytes = ref.ticket_path.read_bytes()
+    ref.ticket_path.with_name("result.txt").write_text("keep this evidence\n", encoding="utf-8")
+    for args in (named, [*named, "--rerun"], ["recurring"], ["recurring", "--force"]):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 2, result.output
+        assert "step-exit-failed" in result.output
+        assert ref.ticket_path.read_bytes() == done_bytes
+        assert ref.ticket_path.with_name("result.txt").is_file()
 
 
 def test_shipped_recurring_workflows_declare_the_recurring_pair():

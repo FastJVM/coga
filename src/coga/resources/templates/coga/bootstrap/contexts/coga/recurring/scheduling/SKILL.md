@@ -88,6 +88,9 @@ One template's failure never cancels the rest: the sweep records it, runs every
 later due template, names all failures, and exits with the first failing code.
 A resume that cannot activate its frozen agent or workflow is a per-period
 refusal; the sweep continues with later templates.
+A period with a failed step handoff is preserved. A named launch, rerun or
+sweep reports the pending handoff and refuses to run that period or replace
+its ticket until [recovery](../../workflows/SKILL.md#step-scripts) is complete.
 A template that cannot be scanned (`## Template errors`: unloadable, bad ledger
 record, failed create) is named on stderr, in the Slack alert, and in
 `problems:`. An unresolved workflow name makes an otherwise successful sweep

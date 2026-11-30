@@ -59,6 +59,7 @@ from coga.recurring_clone import (
     CloneLedgerEntry,
     read_clone_ledger,
 )
+from coga.step_scripts import exit_failure
 from coga.taskfile import TaskFileError
 from coga.tasks import (
     BootstrapRef,
@@ -84,6 +85,10 @@ class AgentUnavailableError(RecurringError):
     Not a template fault: `scan_due` gives it a scan row instead of filing it
     with genuine template errors (see `DueScan.agent_refusals`).
     """
+
+
+class PendingPeriodHandoff(RecurringError):
+    """A period's local transition still needs to be published."""
 
 
 def _normalize_delegate(value: Any) -> str:
@@ -984,9 +989,8 @@ class DueScan:
     admission_skips: list[tuple[DueTask, str]] = field(
         default_factory=list, repr=False
     )
-    # `(id_slug, detail)` for failures observed while admitting the scan — a
-    # swallowed create-sync error — in `RunRecord.scan_problems`' shape, so the
-    # run record counts them instead of leaving them on stderr alone.
+    # `(id_slug, detail)` for period handoff failures. The runner counts
+    # them as problems without stopping other templates.
     sync_problems: list[tuple[str, str]] = field(
         default_factory=list, repr=False
     )
@@ -1117,6 +1121,7 @@ def scan_due(
     agent_refusals: list[tuple[str, datetime, str]] = []
     tasks: list[DueTask] = []
     errors: list[tuple[str, str]] = []
+    sync_problems: list[tuple[str, str]] = []
     unknown_workflow = False
     # One reverse log pass for every template in this scan, then kept current
     # in-place as creates record their periods. A ref stops only at the period
@@ -1248,6 +1253,8 @@ def scan_due(
             # Slack summary so the failure is never silent.
             sys.stderr.write(f"[recurring] skipping {template.name}: {exc}\n")
             errors.append((template.name, str(exc)))
+            if isinstance(exc, PendingPeriodHandoff):
+                sync_problems.append((target_slug, str(exc)))
             if isinstance(exc, WorkflowNotFoundError) or isinstance(
                 exc.__cause__, WorkflowNotFoundError
             ):
@@ -1321,6 +1328,7 @@ def scan_due(
         ledger_periods=ledger_periods_before_scan,
         ledger_errors=ledger_errors_before_scan,
         period_targets=period_targets,
+        sync_problems=sync_problems,
     )
 
 
@@ -1574,6 +1582,10 @@ def create_template(
         serviced = ledger.periods
     prior_serviced_period = serviced.get(target_slug)
 
+    existing = _task_with_slug(cfg, target_slug)
+    if existing is not None and (failure := exit_failure(cfg, existing)) is not None:
+        raise PendingPeriodHandoff(failure)
+
     # One live task per template: an `active`/`in_progress` instance — current
     # period or a dead sweep's prior-period orphan — is *the* live run. Return
     # it (resume) instead of creating a competing new period. A stuck run
@@ -1597,7 +1609,6 @@ def create_template(
             prior_serviced_period=prior_serviced_period,
         )
 
-    existing = _task_with_slug(cfg, target_slug)
     if existing is not None:
         ticket = read_ticket(existing)
         if (

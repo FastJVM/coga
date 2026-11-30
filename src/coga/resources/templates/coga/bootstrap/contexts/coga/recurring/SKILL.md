@@ -43,9 +43,11 @@ lines to the base remote through the
 [recurring step scripts](../git/SKILL.md#recurring-step-scripts), so use a
 linked worktree or a clone of the hosting remote, not of the local
 repository. Keep run reports and state needed by later runs in visible paths
-in the original repository. At the end of the run, remove the checkout and its
-temporary directory, including after a failure. Report the path if cleanup
-fails so an operator can find and inspect it.
+in the original repository. If an exit leaves an unpublished transition,
+preserve the checkout and report its path for
+[handoff recovery](../workflows/SKILL.md#step-scripts). Otherwise remove the
+checkout and its temporary directory at the end of the run. Report the path
+if cleanup fails so an operator can inspect it.
 
 ## Commands
 
