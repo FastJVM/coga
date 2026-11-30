@@ -87,7 +87,8 @@ before creating the destination. Callers supplying an explicit `body` (such
 as recurring periods) keep that body.
 
 The guide sits in an HTML comment under `## Context`, so `Ticket.render`
-preserves it when rewriting YAML and composition includes it. Description
+preserves it when rewriting YAML; composition strips it, because `compose`
+removes whole-line HTML comments outside code fences. Description
 stays empty until intent is supplied, so `empty-description` still works.
 Examples use indentation rather than code fences: an unfinished fence in a
 supplied Description must not close against an example and swallow the
