@@ -218,9 +218,8 @@ end-of-command sweep and log warning return, and leaves
 the terminal-status probe while `completion_pending` finds a live one, and
 `remove_sentinel_dir` clears the private directory. Ticket spawns
 also supply `launch._terminal_status_probe` through the supervisor's
-`terminal_status` callback. The completion backstop, signal diagnostics and
-recurring outcome contract live in
-[session liveness](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md).
+`terminal_status` callback. No topic documents the completion backstop or
+signal diagnostics any more; `src/coga/repl_supervisor.py` is the source.
 Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 `ReplOutcome.kind`: `natural` (own exit, own code), `done` (0, with sentinel
