@@ -37,9 +37,6 @@ EDGE_SHIMMED_TEMPLATES = (
     ("blocker-reminders", "blocker_reminders", "run_blocker_reminders"),
     ("skill-update", "skill_update", "run_skill_update"),
 )
-# `scope: clone` shims: no period task, so the exit code is the whole outcome.
-
-
 
 
 @pytest.mark.parametrize(("template", "module", "worker"), EDGE_SHIMMED_TEMPLATES)
