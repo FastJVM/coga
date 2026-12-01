@@ -911,10 +911,9 @@ def test_bump_branch_gate_accepts_recorded_sandbox_clone(repo: Path) -> None:
 def _make_git_task(git_repo, *, branch: str, worktree: Path) -> tuple[str, Path]:
     """An active `code` task committed on `main`, with `## Dev` recorded.
 
-    Mirrors `test_git.test_cli_bump_syncs_step_to_origin`: create + activate
-    through the CLI so the ticket reaches origin, then hand-edit the status the
-    way launch would. The `## Dev` write stays uncommitted in the primary
-    checkout — exactly the copy `coga bump` reads and sweeps.
+    Create and activate through the CLI so the ticket reaches origin.
+    The `## Dev` write stays uncommitted in the primary checkout, where
+    `coga bump` reads it.
     """
     runner = CliRunner()
     created = runner.invoke(app, ["create", "Demo task", "--workflow", "code"])
@@ -923,10 +922,6 @@ def _make_git_task(git_repo, *, branch: str, worktree: Path) -> tuple[str, Path]
     activated = runner.invoke(app, ["mark", "active", slug])
     assert activated.exit_code == 0, activated.output
     ticket = git_repo.coga_os / "tasks" / f"{slug}.md"
-    ticket.write_text(
-        ticket.read_text(encoding="utf-8").replace("status: active", "status: active"),
-        encoding="utf-8", newline="\n",
-    )
     _record_dev(ticket, f"branch: {branch}\nworktree: {worktree}")
     return slug, ticket
 

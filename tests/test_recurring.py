@@ -1693,7 +1693,7 @@ def test_script_template_bypasses_agent_tty_gate(repo: Path) -> None:
     ("status", "force"),
     [
         ("active", False),
-        ("active", False),
+        ("active", True),
         ("done", True),
         ("paused", True),
     ],
@@ -2259,6 +2259,7 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
     cfg = load_config(repo)
     outcome = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0))
     events: list[str] = []
+    before = outcome.ref.ticket_path.read_bytes()
 
     def fake_enter(task_cfg, task_ref, workflow, scope):  # type: ignore[no-untyped-def]
         assert workflow["enter"] == "git/recurring-enter"
@@ -2270,10 +2271,6 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
         events.append("exit")
         return exit_code
 
-    def fake_mark_in_progress(task_cfg, task_ref, current: Ticket, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        current.frontmatter["status"] = "in_progress"
-        current.write(task_ref.ticket_path)
-
     def fake_mark_done(task_cfg, task_ref, current: Ticket, **kwargs) -> None:  # type: ignore[no-untyped-def]
         events.append("done")
         current.frontmatter["status"] = "done"
@@ -2283,11 +2280,11 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
     def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
         events.append("delegate")
         kwargs["before_spawn"]()
+        assert outcome.ref.ticket_path.read_bytes() == before
         return LaunchResult("done")
 
     monkeypatch.setattr(recurring_cmd, "run_enter_before_step", fake_enter)
     monkeypatch.setattr(recurring_cmd, "run_exit_after_transition", fake_exit)
-    monkeypatch.setattr(recurring_cmd, "mark_in_progress", fake_mark_in_progress)
     monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
 
