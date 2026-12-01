@@ -1,6 +1,6 @@
 ---
 title: Make packaged behavior discoverable and editable
-status: active
+status: canceled
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -36,7 +36,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 7 (review)
 contexts:
 - coga-dev/microkernel/objectives
 - coga-dev/principles
@@ -443,6 +442,8 @@ ordinary ticket.
 
 pr: https://github.com/FastJVM/coga/pull/1239
 branch: coga/v1-microkernel-05-make-packaged-behavior-discove-156f8c
+remote: origin
+base: main
 
 
 ## Design session 2026-11-14 (attended, owner present)

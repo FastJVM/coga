@@ -3760,3 +3760,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] created recurring/blocker-reminders for 2026-12-01
 2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] launched as a script (ticket.py)
 2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] task done
+2026-12-01 12:57 v1 [v1/microkernel/12-make-packaged-behavior-discoverable-and-editable] [human:nicktoper] canceled (active → canceled): PR #1239 closed unmerged; checkout-policy reporting superseded by plain Git (v1/03, done). Still-valid fork/discovery scope moves to a fresh ticket: v1/microkernel/add-coga-fork-...
