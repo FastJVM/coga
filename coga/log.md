@@ -3752,3 +3752,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-01 09:01 v1 [give-recurring-runs-their-own-enter-and-exit-step] [human:nicktoper] task done
 2026-12-01 09:01 v1 [move-the-assembler-trial-evidence-out-of-the-shipp] [human:nicktoper] task done
 2026-12-01 09:01 v1 [report-an-unknown-or-directory-workflow-name-witho] [human:nicktoper] task done
+2026-12-01 09:01 v1 [run-a-workflow-step-script-that-publishes-only-the] [human:nicktoper] task done

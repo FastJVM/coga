@@ -1,6 +1,6 @@
 ---
 title: Run a workflow step script that publishes only the current ticket to main
-status: active
+status: done
 owner: nicktoper
 contexts:
 - coga/git
@@ -31,7 +31,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
