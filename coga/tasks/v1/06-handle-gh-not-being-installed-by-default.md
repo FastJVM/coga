@@ -1,6 +1,6 @@
 ---
 title: Handle gh not being installed by default
-status: active
+status: canceled
 owner: zach
 workflow:
   name: code/design-then-implement
@@ -36,7 +36,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 7 (review)
 agent: claude
 contexts:
 - coga/init
@@ -637,6 +636,8 @@ Previous ref: `marketing/fix-installer/handle-gh-not-being-installed-by-default`
 
 pr: https://github.com/FastJVM/coga/pull/1228
 branch: coga/v1-18-handle-gh-not-being-installed-by-default-815280
+remote: origin
+base: main
 
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
