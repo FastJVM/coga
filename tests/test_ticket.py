@@ -619,7 +619,7 @@ def test_ticket_reports_compose_error_for_broken_editable_task(
     assert not called
 
 
-def test_ticket_edits_in_progress_task(
+def test_ticket_edits_active_task(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -631,14 +631,14 @@ def test_ticket_edits_in_progress_task(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     prompts: list[str] = []
     _allow_ticket_launch(monkeypatch, prompts)
 
     result = CliRunner().invoke(app, ["ticket", "running-work"])
     assert result.exit_code == 0, result.output
-    assert Ticket.read(ref["path"]).status == "in_progress"
+    assert Ticket.read(ref["path"]).status == "active"
     assert len(prompts) == 1
 
 
@@ -691,7 +691,7 @@ def test_ticket_repairs_invalid_status_with_terminal_shape(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     ticket = Ticket.read(ref["path"])
     assert ticket.step is not None

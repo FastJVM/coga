@@ -16,9 +16,9 @@ from coga.aliases import DEFAULT_ALIASES, validate_aliases
 from coga.compose import LaunchContext
 from coga.config import Config, ConfigError, ConfigParseError, load_config
 from coga.launch import LaunchBail, interactive_stdio_has_tty
-from coga.lifecycle import TERMINAL_STATUSES
+from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.logfile import append_log, task_log_lines
-from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_done, mark_in_progress, mark_paused
+from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_done, mark_paused
 from coga.notification import notify
 from coga.launch_script import script_entry_point
 from coga.paths import RepoResourceUnreadable
@@ -50,7 +50,7 @@ from coga.step_scripts import (
 from coga.taskfile import TaskFileError, read_blackboard, split_body
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
-from coga.validate import TaskValidationError
+from coga.validate import TaskValidationError, assert_task_valid
 from coga.workspace_discovery import discover_coga_repos
 
 
@@ -479,9 +479,8 @@ def _print_table(scan: DueScan, *, force: bool = False) -> None:
                 fg=typer.colors.RED,
             )
         elif task.resuming:
-            # An orphaned `in_progress` period task from a dead sweep, or a
-            # sweep-paused run — relaunch resumes its current step rather than
-            # starting a fresh run.
+            # A sweep-paused or watchdog-paused run — relaunch resumes its
+            # current step rather than starting a fresh run.
             action = typer.style("→ resume", fg=typer.colors.YELLOW)
         elif task.launchable or (force and not task.launch_refusal):
             action = typer.style("→ launch", fg=typer.colors.GREEN)
@@ -888,11 +887,13 @@ def _prepare_forced_launch(cfg: Config, task: DueTask) -> None:
     if ref is None:
         return
     ticket = read_ticket(ref)
+    if not isinstance(ticket.status, str) or ticket.status not in VALID_STATUSES:
+        assert_task_valid(cfg, ref, action="force-run", ticket_override=ticket)
     if ticket.status == "canceled":
         raise RecurringError(f"{ref.id_slug}: task is canceled and cannot be reactivated")
     if ticket.status == "blocked":
         raise RecurringError(f"Cannot force-run {ref.id_slug} while it is {ticket.status}")
-    if ticket.status not in {"active", "in_progress"}:
+    if ticket.status != "active":
         mark_active(
             cfg, ref, ticket, actor=f"human:{cfg.current_user}",
             log_message=f"activated ({ticket.status} → active) for forced recurring run",
@@ -905,7 +906,7 @@ def _stop_if_unfinished_after_launch(cfg: Config, ref: TaskRef, *, timed_out: bo
     if not ref.ticket_path.is_file():
         return
     ticket = read_ticket(ref)
-    if ticket.status not in {"active", "in_progress"}:
+    if ticket.status != "active":
         return
     suffix = "liveness watchdog: REPL timed out before signalling done" if timed_out else SWEEP_PAUSE_SUFFIX
     mark_paused(
@@ -931,7 +932,7 @@ def _run_delegated_task(
             raise RecurringError(f"{ref.id_slug} has no frozen delegate")
         resolve_agent_delegate(cfg, delegate)
         assert_frozen_delegation(ref, ticket, require_step=False)
-        if ticket.status not in {"active", "in_progress"} and not (
+        if ticket.status != "active" and not (
             activate_if_needed and ticket.status in {"draft", "paused"}
         ):
             raise RecurringError(f"{ref.id_slug} is {ticket.status}; cannot start its delegate")
@@ -950,9 +951,10 @@ def _run_delegated_task(
         def start_period() -> None:
             if ticket.status in {"draft", "paused"}:
                 mark_active(cfg, ref, ticket, actor="system", log_message="activated delegated period")
+            else:
+                assert_task_valid(cfg, ref, action="launch delegate", ticket_override=ticket)
             assert_frozen_delegation(ref, ticket)
-            if ticket.status == "active":
-                mark_in_progress(cfg, ref, ticket, actor="system", log_message=f"started delegate {delegate}")
+            append_log(cfg, ref.id_slug, "system", f"started delegate {delegate}")
 
         result = launch_with_before_spawn(
             delegate, agent_override=agent_override, idle_timeout=idle_timeout,
@@ -968,7 +970,7 @@ def _run_delegated_task(
         if result.kind != "done" or result.exit_code:
             typer.echo(
                 f"{delegate} ended without its done signal ({result.kind or 'unknown'}). "
-                f"{ref.id_slug} remains in progress.",
+                f"{ref.id_slug} remains active.",
                 err=True,
             )
             return DelegatedRunResult(2, result.kind or "unknown")
@@ -978,7 +980,7 @@ def _run_delegated_task(
             except (OSError, UnicodeError, TicketError) as exc:
                 typer.echo(f"Cannot finalize delegated period {ref.id_slug}: {exc}", err=True)
                 return DelegatedRunResult(2, "refused")
-            if current.status == "in_progress":
+            if current.status == "active":
                 assert_frozen_delegation(ref, current)
                 mark_done(
                     cfg, ref, current, actor="system", log_message=f"task done (via {delegate})",
@@ -1002,7 +1004,7 @@ def _launch_created(
     scheduled: bool = False,
 ) -> int:
     ticket = read_ticket(ref)
-    if ticket.status not in {"active", "in_progress"}:
+    if ticket.status != "active":
         typer.echo(f"{ref.id_slug} is {ticket.status}; not launching")
         return 0
     before = _template_description(cfg, template)
@@ -1071,7 +1073,7 @@ def run_recurring_named(
             resumed = _resume_named_pause(cfg, ref)
             if resumed is not None:
                 return resumed
-            if read_ticket(ref).status == "in_progress":
+            if read_ticket(ref).status == "active":
                 typer.echo(f"Resuming {ref.id_slug}")
         return _launch_created(
             cfg, ref, interactive=interactive, agent_override=agent_override,

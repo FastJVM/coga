@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import os
 import sys
-from pathlib import Path
 
 import typer
 
@@ -149,12 +147,12 @@ def _open_asks(ticket: Ticket) -> list:
 
 
 def _check_unblockable(ref: TaskRef, ticket: Ticket) -> None:
-    if ticket.status not in {"blocked", "in_progress"} and not _paused_period(
+    if ticket.status not in {"blocked", "active"} and not _paused_period(
         ref, ticket.status
     ):
         raise _UnblockError(
             f"Task {ref.id_slug} is {ticket.status!r}; unblock requires "
-            "'blocked' (or 'in_progress' or a paused recurring period with "
+            "'blocked' (or 'active' or a paused recurring period with "
             "open asks)."
         )
     if not _open_asks(ticket):
@@ -177,9 +175,6 @@ def _apply_unblock(
 
         if prior == "blocked":
             prepare_active(cfg, ref, ticket)
-            session_ticket = os.environ.get("COGA_TASK_TICKET")
-            if session_ticket and Path(session_ticket).resolve() == ref.ticket_path.resolve():
-                ticket.frontmatter["status"] = "in_progress"
             assert_task_valid(cfg, ref, action="unblock", ticket_override=ticket)
         ticket.write(ref.ticket_path)
         status = ticket.status

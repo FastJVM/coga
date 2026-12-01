@@ -27,7 +27,6 @@ Checks (whole-repo):
 - Blackboard files are not large enough to bloat composed prompts.
 - Draft blackboards do not still carry prelaunch authoring notes.
 - Live tickets say something: an empty `## Description` is a title-only stub.
-- Tasks stuck in `in_progress` with no recent log activity.
 - Assignees referenced in tickets exist in coga.toml.
 - No two tasks in one directory claim the same `<n>-` drain position.
 - Skill scripts that declare a `#!` shebang carry the executable bit.
@@ -45,7 +44,7 @@ import json
 import os
 import sys
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -66,7 +65,6 @@ from coga.config import (
     load_config,
     parse_inline_secrets,
 )
-from coga.logfile import last_activity
 from coga.launch_script import SCRIPT_ENTRY_POINT, resolve_step_script, script_entry_point
 from coga.lifecycle import (
     MAIN_AGENT_REQUIRED_STATUSES,
@@ -147,7 +145,7 @@ _NON_EMPTY_STRING_KEYS: tuple[str, ...] = (
     "agent",
 )
 _LIVE_WORKFLOW_STATUSES: frozenset[str] = frozenset(
-    {"active", "in_progress", "blocked", "paused"}
+    {"active", "blocked", "paused"}
 )
 
 
@@ -214,7 +212,6 @@ def _missing_user_issue(cfg: Config) -> Issue | None:
 
 def run(
     cfg: Config,
-    idle_hours: float = 72.0,
     max_blackboard_bytes: int = BLACKBOARD_WARN_BYTES,
     check_slack: bool = False,
     fix: bool = False,
@@ -264,16 +261,12 @@ def run(
         report.issues.extend(_notification_issues(cfg))
 
 
-    now = datetime.now(timezone.utc)
-
     for ref in refs:
         report.issues.extend(
             _check_one_task(
                 cfg,
                 ref,
                 max_blackboard_bytes=max_blackboard_bytes,
-                idle_hours=idle_hours,
-                now=now,
             )
         )
 
@@ -343,7 +336,6 @@ def validate_task(
     *,
     fix: bool = False,
     max_blackboard_bytes: int = BLACKBOARD_WARN_BYTES,
-    idle_hours: float = 72.0,
 ) -> Report:
     """Validate exactly one task directory. Used by `coga validate --task`
     and by every Coga-owned command that mutates a task file."""
@@ -376,8 +368,6 @@ def validate_task(
             cfg,
             ref,
             max_blackboard_bytes=max_blackboard_bytes,
-            idle_hours=idle_hours,
-            now=datetime.now(timezone.utc),
         )
     )
     report.state = run_state.usage(cfg, ref=ref)
@@ -394,8 +384,7 @@ def validate_task_dir(
 ) -> list[Issue]:
     """File-presence + frontmatter schema check for one task directory.
 
-    Skips the idle-time `stuck-in-progress` heuristic — that's a sweep-only
-    signal, not something to gate every edit on. ``ticket_override`` validates
+    ``ticket_override`` validates
     a prospective in-memory edit against the task's existing files, allowing a
     caller to reject an invalid transition before it writes terminal state.
     """
@@ -403,8 +392,6 @@ def validate_task_dir(
         cfg,
         ref,
         max_blackboard_bytes=BLACKBOARD_WARN_BYTES,
-        idle_hours=float("inf"),
-        now=datetime.now(timezone.utc),
         ticket_override=ticket_override,
     )
 
@@ -461,8 +448,6 @@ def _check_one_task(
     ref: TaskRef,
     *,
     max_blackboard_bytes: int,
-    idle_hours: float,
-    now: datetime,
     ticket_override: Ticket | None = None,
 ) -> list[Issue]:
     out: list[Issue] = []
@@ -593,22 +578,6 @@ def _check_one_task(
                 message=uncomposed,
                 severity="warn",
             ))
-
-    if idle_hours != float("inf") and ticket.status == "in_progress":
-        # Idle time comes from this task's most recent line in the repo-global
-        # log (tagged by ref). Those timestamps are naive local time, so compare
-        # `now` in the same frame.
-        last = last_activity(cfg, ref.id_slug)
-        if last is not None:
-            now_local = now.astimezone().replace(tzinfo=None) if now.tzinfo else now
-            idle = now_local - last
-            if idle > timedelta(hours=idle_hours):
-                out.append(Issue(
-                    kind="stuck-in-progress",
-                    task=task_label,
-                    message=f"in_progress but idle for {idle.total_seconds() / 3600:.1f}h",
-                    severity="warn",
-                ))
 
     # A `done` period task whose declared state keys still match their
     # create-time snapshot finished without advancing its cursor — the next
@@ -874,7 +843,13 @@ def _check_frontmatter_schema(
             out.append(Issue(
                 kind="invalid-status",
                 task=task_label,
-                message=f"status {status!r} not in {sorted(VALID_STATUSES)}",
+                message=f"status {status!r} not in {sorted(VALID_STATUSES)}"
+                + (
+                    "; `in_progress` was removed — migrate the ticket to "
+                    "`active` as `coga/lifecycle` describes"
+                    if status == "in_progress"
+                    else ""
+                ),
                 severity="error",
             ))
 
@@ -1750,7 +1725,7 @@ def _check_workflow_shape(
         # ticket is a `draft`. `draft` is the authoring grace period — a
         # workflow-less draft (concept-capture: stash an idea before its shape
         # settles) is valid and intentional, so it is NOT flagged. Once a
-        # ticket is `active`/`in_progress`/`blocked`/`paused`, a missing workflow means it
+        # ticket is `active`/`blocked`/`paused`, a missing workflow means it
         # can never be bumped — structurally stuck — so that is an error.
         # Terminal tickets (`done` / `canceled`) are left alone: a closed
         # workflow-less task is harmless and flagging it would only nag closed
@@ -2032,7 +2007,6 @@ def execute_validation(
     *,
     task: str | None = None,
     fix: bool = False,
-    idle_hours: float = 72.0,
     max_blackboard_kb: float = BLACKBOARD_WARN_BYTES / 1024,
     check_slack: bool = False,
 ) -> Report:
@@ -2043,10 +2017,9 @@ def execute_validation(
         return validate_task(
             cfg, task, fix=fix,
             max_blackboard_bytes=int(max_blackboard_kb * 1024),
-            idle_hours=idle_hours,
         )
     return run(
-        cfg, idle_hours=idle_hours,
+        cfg,
         max_blackboard_bytes=int(max_blackboard_kb * 1024),
         check_slack=check_slack, fix=fix,
     )
@@ -2112,7 +2085,6 @@ def _main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Apply conservative safe repairs before reporting.",
     )
-    parser.add_argument("--idle-hours", type=float, default=72.0)
     parser.add_argument(
         "--max-blackboard-kb",
         type=float,
@@ -2134,7 +2106,7 @@ def _main(argv: list[str] | None = None) -> int:
 
     try:
         report = execute_validation(
-            cfg, task=args.task, fix=args.fix, idle_hours=args.idle_hours,
+            cfg, task=args.task, fix=args.fix,
             max_blackboard_kb=args.max_blackboard_kb,
             check_slack=args.check_slack,
         )

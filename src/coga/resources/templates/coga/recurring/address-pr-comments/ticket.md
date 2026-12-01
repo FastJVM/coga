@@ -34,7 +34,7 @@ review gate.
 The `delegate:` field above is the whole delegation. Creation freezes it into
 the period ticket, so sweeps, named retries, and direct
 `coga launch recurring/address-pr-comments` never consult mutable template
-dispatch. The runner marks the period task `in_progress`, launches
+dispatch. The runner launches
 `bootstrap/address-pr-comments` in-process (honouring the sweep's `--agent`
 override and selected queue session conduct), and marks the period task
 `done` after the delegated command emits its scoped completion sentinel.

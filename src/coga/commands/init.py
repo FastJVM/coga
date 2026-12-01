@@ -320,7 +320,7 @@ list names, plus its current workflow step.
 - `coga launch <slug>` — start or resume a task (any unique prefix works)
 - `coga show <slug>` — read a task's ticket / blackboard / log
 - `coga bump <slug>` — advance one workflow step
-- `coga mark done <slug>` — finish active or in-progress work
+- `coga mark done <slug>` — finish active work
 - `coga mark canceled <slug> --message "<reason>"` — abandon work explicitly
 - `coga block --task <slug> --reason "..."` — stop for a concrete answer
 - `coga unblock <slug> --answer "..."` — record the answer and resume

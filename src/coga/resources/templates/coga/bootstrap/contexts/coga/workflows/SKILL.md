@@ -111,10 +111,9 @@ and on a canceled ticket, preserving parked intent and terminal history
 it). A workflow-less draft is valid. `coga mark active` (and launch-time
 auto-activation) refuses a ticket without one, pointing at `--workflow` or
 `coga ticket`. `coga validate` reports a workflow-less `active`,
-`in_progress`, `blocked` or `paused` ticket as `active-no-workflow` (error);
-drafts and terminal tickets are left alone. Machine-created one-shots use a
-default when their source declares no workflow: recurring periods use
-`recurring/body` and `coga retire` tasks use `direct/body`; there is no sanctioned workflow-less live task.
+`blocked` or `paused` ticket as `active-no-workflow` (error). Machine-created
+one-shots use a default when their source declares no workflow. Recurring
+periods use `recurring/body` and `coga retire` tasks use `direct/body`.
 
 ## Step completion gates (`requires:`)
 
@@ -130,18 +129,14 @@ and decides when to bump and merge. In `code/agent-merge` the final script
 verifies the recorded reviewed head and merges the approved change.
 [Git](../git/SKILL.md) owns the branch-to-merge sequence.
 
-## Obligations the merge does not discharge
+## Obligations that outlast a merge
 
-Merge-triggered closure is unconditional: `autoclose-merged` marks a ticket
-`done` when it sits on its final step, is `active` or `in_progress`, and its
-recorded PR has merged. It never reads Done criteria, acceptance checklists,
-or a "still open" list on the blackboard. So, before `git/push-and-open-pr` runs, every obligation the
-merge will not discharge — a release publication, an attended or
-post-release check, a proof on another platform — is filed as its own draft
-(`coga create`) and linked from the handoff, or the work is kept off a
-merge-closed workflow such as `code/with-review` or `code/agent-merge`. The
-same holds for a manual `coga mark done`: a closed ticket owns nothing, so an open item it records is
-an orphan. `code/open-pr` carries the pre-check, and each composed path
+Before `git/push-and-open-pr` runs, file work that continues after merge
+(such as a release publication, an attended check, or a check on another
+platform) as its own draft with `coga create` and link it from the handoff.
+For work that belongs in the same ticket, use a workflow with a step for it
+before completion. Check for open obligations before a manual
+`coga mark done` as well. `code/open-pr` carries the pre-check, and each composed path
 that runs `coga mark done` directly (`code/implement` and `code/self-qa` on
 the already-satisfied path, `direct/body`) runs the same check before it
 closes; `code/address-pr-comments` flags an obligation that surfaces during

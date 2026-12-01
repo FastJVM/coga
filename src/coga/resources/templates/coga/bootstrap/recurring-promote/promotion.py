@@ -12,6 +12,7 @@ import yaml
 
 from coga.config import Config
 from coga.delete_task import DeleteTaskError, run_delete_task
+from coga.lifecycle import VALID_STATUSES
 from coga.logfile import append_log
 from coga.paths import load_workflow, recurring_dir
 from coga.recurring import (
@@ -55,11 +56,6 @@ _TEMPLATE_PASSTHROUGH = (
     "secrets",
 )
 
-# A live run's step/blocker state has nowhere to go in a template, and dropping
-# it silently would abandon an in-flight handoff. Refuse instead and let the
-# human land the run first.
-_PROMOTE_REFUSED_STATUSES = ("in_progress", "blocked")
-
 _PROMOTED_BLACKBOARD = "\nThe cross-run state for this recurring task goes here.\n"
 
 
@@ -102,7 +98,14 @@ def promote_task(
     validate_schedule(schedule, now)
 
     ticket = read_ticket(ref)
-    if ticket.status in _PROMOTE_REFUSED_STATUSES:
+    if not isinstance(ticket.status, str) or ticket.status not in VALID_STATUSES:
+        raise RecurringError(
+            f"{ref.id_slug} has invalid status {ticket.status!r}. "
+            f"Run `coga validate --task {ref.id_slug}` before promoting."
+        )
+    if ticket.status == "blocked" or (
+        ticket.status == "active" and (ticket.step_index() or 1) > 1
+    ):
         raise RecurringError(
             f"{ref.id_slug} is {ticket.status!r} — a template cannot hold a live "
             f"run's step or blocker. Land the run first (`coga mark done "

@@ -97,7 +97,7 @@ def _make_task(
     repo: Path,
     *,
     workflow: str | None = "code",
-    status: str = "in_progress",
+    status: str = "active",
     force_directory: bool = False,
 ) -> tuple[str, Path]:
     cfg = load_config(repo)
@@ -121,7 +121,7 @@ def _make_task(
 
 
 def _write_workflow_less_task(
-    repo: Path, slug: str = "work", status: str = "in_progress"
+    repo: Path, slug: str = "work", status: str = "active"
 ) -> tuple[str, Path]:
     """Write a workflow-less task directly to disk. `create_task` refuses to
     create a workflow-less non-draft task now, so on-disk construction is the
@@ -294,11 +294,9 @@ def _advance_then_set_status(repo: Path, status: str) -> tuple[str, Path]:
     return slug, task_path
 
 
-@pytest.mark.parametrize("status", ["active", "in_progress", "paused"])
+@pytest.mark.parametrize("status", ["active", "paused"])
 def test_bump_rewinds_from_rewindable_status(repo: Path, status: str) -> None:
-    # A rewind repositions `step:` only: an `active` or `paused` ticket no
-    # longer needs a launch-then-exit dance just to reach `in_progress`, and
-    # its status is left for `coga launch` to move.
+    # A rewind repositions `step:` only and leaves status untouched.
     slug, task_path = _advance_then_set_status(repo, status)
 
     result = CliRunner().invoke(app, ["bump", slug, "--backward"])
@@ -388,7 +386,7 @@ def _make_human_rewind_task(repo: Path, role: str) -> tuple[str, Path]:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug = created["slug"]
     task_path = created["path"]
@@ -398,8 +396,8 @@ def _make_human_rewind_task(repo: Path, role: str) -> tuple[str, Path]:
     return slug, task_path
 
 
-@pytest.mark.parametrize("status", ["active", "paused"])
-def test_bump_rewind_refuses_non_in_progress_human_target(
+@pytest.mark.parametrize("status", ["paused"])
+def test_bump_rewind_refuses_paused_human_target(
     repo: Path, status: str
 ) -> None:
     slug, task_path = _make_human_rewind_task(repo, "owner")
@@ -411,7 +409,7 @@ def test_bump_rewind_refuses_non_in_progress_human_target(
 
     assert result.exit_code == 2, result.output
     assert "target is not agent-owned" in result.output
-    assert "Only an in_progress ticket" in result.output
+    assert "Only an active ticket" in result.output
     ticket = Ticket.read(task_path)
     assert ticket.status == status
     assert ticket.step == "2 (implement)"
@@ -443,39 +441,24 @@ def test_bump_human_advances_active_owner_step(repo: Path) -> None:
     assert "[human:marc] advanced to step 2 (implement)" in _log_text(repo, slug)
 
 
-def test_bump_supervised_refuses_active_owner_step(repo: Path) -> None:
-    slug, task_path = _make_active_owner_step_task(repo)
-
-    result = CliRunner().invoke(
-        app, ["bump", slug], env={"COGA_SUPERVISED": "1"}
-    )
-
-    assert result.exit_code == 2, result.output
-    assert "is 'active'. Cannot advance." in result.output
-    assert Ticket.read(task_path).step == "1 (review)"
-
-
-def test_bump_refuses_active_agent_step(repo: Path) -> None:
+def test_bump_advances_active_agent_step(repo: Path) -> None:
+    """Launch writes no status, so an `active` agent step is the bumpable one."""
     slug, task_path = _make_human_rewind_task(repo, "owner")
-    ticket = Ticket.read(task_path)
-    ticket.frontmatter["status"] = "active"
-    ticket.write(task_path)
 
     result = CliRunner().invoke(app, ["bump", slug])
 
-    assert result.exit_code == 2, result.output
-    assert "is 'active'. Cannot advance." in result.output
-    assert Ticket.read(task_path).step == "2 (implement)"
+    assert result.exit_code == 0, result.output
+    assert Ticket.read(task_path).step != "2 (implement)"
 
 
-def test_bump_rewind_allows_in_progress_human_target(repo: Path) -> None:
+def test_bump_rewind_allows_active_human_target(repo: Path) -> None:
     slug, task_path = _make_human_rewind_task(repo, "owner")
 
     result = CliRunner().invoke(app, ["bump", slug, "--backward"])
 
     assert result.exit_code == 0, result.output
     ticket = Ticket.read(task_path)
-    assert ticket.status == "in_progress"
+    assert ticket.status == "active"
     assert ticket.step == "1 (review)"
     assert derived_operator(repo, slug) == "marc"
 
@@ -506,7 +489,7 @@ def test_workflow_rejects_the_retired_human_role(repo: Path) -> None:
             contexts=[],
             owner="marc",
             agent="claude",
-            status="in_progress",
+            status="active",
         )
 
 
@@ -556,7 +539,7 @@ def test_bump_supervised_prints_chain_hint_on_agent_rotation(repo: Path) -> None
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug = ref["slug"]
     runner = CliRunner()
@@ -619,7 +602,7 @@ def test_bump_supervised_allows_unfrozen_workflow_without_step(repo: Path) -> No
         """
         ---
         title: Legacy
-        status: in_progress
+        status: active
         owner: marc
         agent: claude
         workflow: code
@@ -721,7 +704,7 @@ def test_bump_final_step_preflights_notification_before_mutation(
     assert result.exit_code == 1, result.output
     assert "no webhook is configured" in result.output
     assert task_path.read_bytes() == before
-    assert Ticket.read(task_path).status == "in_progress"
+    assert Ticket.read(task_path).status == "active"
     assert "task done" not in _log_text(repo, slug)
 
 
@@ -776,7 +759,7 @@ def test_bump_supervised_final_step_prints_terminal_hint(repo: Path) -> None:
 
 
 @pytest.mark.parametrize("status", ["paused", "canceled"])
-def test_bump_rejects_non_in_progress(repo: Path, status: str) -> None:
+def test_bump_rejects_non_active(repo: Path, status: str) -> None:
     slug, _ = _make_task(repo, status=status)
     runner = CliRunner()
     result = runner.invoke(app, ["bump", slug])
@@ -791,7 +774,7 @@ def test_bump_no_workflow_errors_with_mark_done_hint(repo: Path) -> None:
     assert "no workflow" in result.output
     assert f"coga mark done {slug}" in result.output
     t = Ticket.read(task_path)
-    assert t.status == "in_progress"
+    assert t.status == "active"
 
 
 # --- bump completion gate (`requires:`) --------------------------------------
@@ -926,12 +909,11 @@ def test_bump_branch_gate_accepts_recorded_sandbox_clone(repo: Path) -> None:
 
 
 def _make_git_task(git_repo, *, branch: str, worktree: Path) -> tuple[str, Path]:
-    """An in_progress `code` task committed on `main`, with `## Dev` recorded.
+    """An active `code` task committed on `main`, with `## Dev` recorded.
 
-    Mirrors `test_git.test_cli_bump_syncs_step_to_origin`: create + activate
-    through the CLI so the ticket reaches origin, then hand-edit the status the
-    way launch would. The `## Dev` write stays uncommitted in the primary
-    checkout — exactly the copy `coga bump` reads and sweeps.
+    Create and activate through the CLI so the ticket reaches origin.
+    The `## Dev` write stays uncommitted in the primary checkout, where
+    `coga bump` reads it.
     """
     runner = CliRunner()
     created = runner.invoke(app, ["create", "Demo task", "--workflow", "code"])
@@ -940,10 +922,6 @@ def _make_git_task(git_repo, *, branch: str, worktree: Path) -> tuple[str, Path]
     activated = runner.invoke(app, ["mark", "active", slug])
     assert activated.exit_code == 0, activated.output
     ticket = git_repo.coga_os / "tasks" / f"{slug}.md"
-    ticket.write_text(
-        ticket.read_text(encoding="utf-8").replace("status: active", "status: in_progress"),
-        encoding="utf-8", newline="\n",
-    )
     _record_dev(ticket, f"branch: {branch}\nworktree: {worktree}")
     return slug, ticket
 
@@ -1062,10 +1040,9 @@ def test_unblock_records_answer_and_reactivates(repo: Path) -> None:
     assert "cap at 5 minutes" in blackboard
 
 
-def test_unblock_in_progress_resolves_asks_only(repo: Path) -> None:
-    """An interactive blocked-launch session records its resolution while the
-    ticket is already `in_progress` (launch reactivated it): the asks resolve,
-    status and step stay untouched."""
+def test_unblock_active_resolves_asks_only(repo: Path) -> None:
+    """Open asks on an `active` ticket resolve; status and step stay
+    untouched."""
     slug, task_path = _make_task(repo)
     append_blocker(task_path, "agent:claude", "which retry ceiling?")
 
@@ -1073,15 +1050,15 @@ def test_unblock_in_progress_resolves_asks_only(repo: Path) -> None:
 
     assert result.exit_code == 0, result.output
     ticket = Ticket.read(task_path)
-    assert ticket.status == "in_progress"
+    assert ticket.status == "active"
     assert ticket.step == "1 (implement)"
     blackboard = read_blackboard(task_path)
     assert "- [x]" in blackboard
     assert "cap at 5 minutes" in blackboard
-    assert "asks resolved, still in_progress" in _log_text(repo, slug)
+    assert "asks resolved, still active" in _log_text(repo, slug)
 
 
-def test_unblock_in_progress_without_asks_refuses(repo: Path) -> None:
+def test_unblock_active_without_asks_refuses(repo: Path) -> None:
     slug, _ = _make_task(repo)
     result = CliRunner().invoke(app, ["unblock", slug, "--answer", "nothing open"])
     assert result.exit_code == 2
@@ -1155,7 +1132,7 @@ def _make_named_task(repo: Path, title: str) -> tuple[str, Path]:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     return ref["slug"], ref["path"]
 
@@ -1576,7 +1553,7 @@ def test_bump_derives_the_operator_from_each_step_role(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug = ref["slug"]
     task_path = ref["path"]
@@ -1646,7 +1623,7 @@ def test_bump_omitted_role_inherits_the_preceding_declaration(repo: Path) -> Non
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug = created["slug"]
     runner = CliRunner()
@@ -1676,7 +1653,7 @@ def test_bump_role_token_with_missing_owner_fails_loud(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     # Hand-edit the ticket to remove `owner:`, then bump into the owner step.
     # Bump must refuse rather than silently skip the human gate.
@@ -1746,7 +1723,7 @@ def test_other_agent_resolves_to_the_peer_on_bump(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug, task_path = ref["slug"], ref["path"]
 
@@ -1776,7 +1753,7 @@ def test_bump_rewind_rederives_the_target_step_operator(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug, task_path = ref["slug"], ref["path"]
 
@@ -1811,7 +1788,7 @@ def test_other_agent_flips_with_the_coder(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="codex",
-        status="in_progress",
+        status="active",
     )
     runner = CliRunner()
     result = runner.invoke(app, ["bump", ref["slug"]])
@@ -1844,7 +1821,7 @@ def test_other_agent_step_one_resolves_from_the_frozen_role(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     assert derived_operator(repo, ref["slug"]) == "codex"
 
@@ -1894,7 +1871,7 @@ def test_other_agent_uses_declared_peer_with_three_agents(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     result = CliRunner().invoke(app, ["bump", ref["slug"]])
     assert result.exit_code == 0, result.output
@@ -1965,7 +1942,7 @@ def _strand_on_a_third_agent(repo: Path) -> tuple[str, Path]:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug, task_path = ref["slug"], ref["path"]
     result = CliRunner().invoke(app, ["bump", slug])
@@ -2008,7 +1985,7 @@ def test_unresolvable_peer_refuses_mark_done_without_closing_the_ticket(
     assert result.exit_code != 0
 
     t = Ticket.read(task_path)
-    assert t.status == "in_progress"
+    assert t.status == "active"
     assert t.step == "2 (peer-review)"
 
 
@@ -2020,7 +1997,7 @@ def test_bump_freezes_bare_string_workflow_then_advances(repo: Path) -> None:
         """
         ---
         title: Legacy
-        status: in_progress
+        status: active
         owner: marc
         agent: claude
         workflow: code
@@ -2049,7 +2026,7 @@ def test_bump_handoff_appears_in_slack_text(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     runner = CliRunner()
     result = runner.invoke(app, ["bump", ref["slug"]])
@@ -2679,7 +2656,7 @@ def test_an_override_does_not_change_who_other_agent_is_relative_to(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug, path = ref["slug"], ref["path"]
 

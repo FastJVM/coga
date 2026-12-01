@@ -61,7 +61,7 @@ Native Windows/macOS verification is performed at release.
 
 The script phase runs at most once per step per launch:
 
-- Step unchanged and still `in_progress`: the agent continues the same open
+- Step unchanged and still `active`: the agent continues the same open
   step. That needs a TTY, a derivable agent operator (or the override), and
   its CLI; otherwise launch refuses and keeps the deterministic work.
 - Step advanced to another agent step: that step's script phase runs first.

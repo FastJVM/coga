@@ -77,18 +77,9 @@ filters by owner, and notifications mention them. Reassign with
 or unchanged names and terminal records, and writes an audit line without a
 Slack post.
 
-- An `in_progress` agent step must stop and be paused first.
-- An `in_progress` **owner-held gate** instead requires `--assist-stopped`:
-  the human attests, from outside that ticket's supervised session, that any
-  assisting agent has stopped. The gate is preserved so its new owner can
-  bump it. Coga has no live-session registry to check this.
-- A supervised session cannot reassign its own ticket, and an outstanding
-  `launch_generation` is refused. A plain or `released:` claim recovers
-  through `coga launch <slug>`; finish or pause that session, then retry. A
-  `pending:` claim needs the human to reconcile local and control evidence.
-  Never clear a claim merely to force reassignment.
-- A publication failure exits 75; refresh and reconcile control before
-  retrying.
+- Status never says whether a session is live, and Coga has no live-session
+  registry, so stop any session working the ticket before reassigning it.
+- A supervised session cannot reassign its own ticket.
 
 Ticket-to-ticket relationships use the dependency and supersession
 conventions in [coga/lifecycle](../lifecycle/SKILL.md), not

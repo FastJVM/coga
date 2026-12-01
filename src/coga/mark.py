@@ -404,8 +404,6 @@ def prepare_active(
         raise RequiredExtensionMissing(missing)
 
     ticket.frontmatter["status"] = "active"
-    # An active task has no live megalaunch claim. The next megalaunch writes
-    # a fresh generation atomically with its `in_progress` transition.
 
 
 def mark_active(
@@ -426,29 +424,6 @@ def mark_active(
     append_log(cfg, ref.id_slug, actor, log_message)
     if echo is not None:
         typer.echo(echo)
-
-
-def mark_in_progress(
-    cfg: Config,
-    ref: TaskRef,
-    ticket: Ticket,
-    *,
-    actor: str,
-    log_message: str,
-    slack_text: str | None = None,
-    echo: str | None = None,
-    strict: bool = False,
-) -> None:
-    """Set the local ticket in progress and audit the transition."""
-    owner = ticket.owner or cfg.current_user
-    ticket.frontmatter["status"] = "in_progress"
-    assert_task_valid(cfg, ref, action="mark in_progress", ticket_override=ticket)
-    ticket.write(ref.ticket_path)
-    append_log(cfg, ref.id_slug, actor, log_message)
-    if echo is not None:
-        typer.echo(echo)
-    if slack_text is not None:
-        post(cfg, slack_text, task_path=ref.path, owner=owner, fatal=False)
 
 
 def mark_blocked(
@@ -525,7 +500,6 @@ __all__ = [
     "mark_active",
     "prepare_active",
     "PREPARE_ACTIVE_ERRORS",
-    "mark_in_progress",
     "mark_blocked",
     "mark_paused",
     "mark_done",

@@ -125,7 +125,7 @@ An exit 2 whose report has the per-skill buckets and no `### Failed` block is a
 failed bump, not a failed update.
 
 **Do not treat a standing exit 1 as a steady state.** `ticket.py` exits before
-it reaches `coga bump`, so the period task is left unfinished and `in_progress`.
+it reaches `coga bump`, so the period task is left unfinished and `active`.
 The recurring runner records that failure and keeps sweeping — the templates
 ordered after `skill-update` still run for the period — but the sweep exits
 non-zero and names this template in every sweep summary and run record until

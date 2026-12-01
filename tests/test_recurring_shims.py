@@ -214,7 +214,7 @@ def test_period_task_left_unfinished_when_its_shim_fails(seeded: Path) -> None:
 
     assert result.exit_code == 17, result.output
     # The launcher never advances the workflow on the script's behalf.
-    assert read_ticket(ref).status == "in_progress"
+    assert read_ticket(ref).status == "active"
 
 
 def test_failing_recipe_leaves_its_reason_on_the_period_blackboard(
@@ -254,7 +254,7 @@ def test_failing_recipe_leaves_its_reason_on_the_period_blackboard(
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 2, result.output
-    assert read_ticket(ref).status == "in_progress"
+    assert read_ticket(ref).status == "active"
     blackboard = read_blackboard(ref.ticket_path)
     assert "## Recipe Failure" in blackboard
     assert "Recipe: `blocker-reminders`" in blackboard

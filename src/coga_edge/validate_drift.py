@@ -66,15 +66,12 @@ class ClassifiedIssue:
 def build_validate_command(
     *,
     fix: bool = True,
-    idle_hours: float | None = None,
     max_blackboard_kb: float | None = None,
 ) -> list[str]:
     """Return the exact deterministic validation command this skill runs."""
     cmd = [sys.executable, "-m", "coga.validate", "--json"]
     if fix:
         cmd.append("--fix")
-    if idle_hours is not None:
-        cmd.extend(["--idle-hours", str(idle_hours)])
     if max_blackboard_kb is not None:
         cmd.extend(["--max-blackboard-kb", str(max_blackboard_kb)])
     return cmd
@@ -84,7 +81,6 @@ def run_validate_json(
     *,
     cwd: Path | None = None,
     fix: bool = True,
-    idle_hours: float | None = None,
     max_blackboard_kb: float | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Run `coga validate --json` and return `(payload, command)`.
@@ -94,7 +90,6 @@ def run_validate_json(
     """
     cmd = build_validate_command(
         fix=fix,
-        idle_hours=idle_hours,
         max_blackboard_kb=max_blackboard_kb,
     )
     result = subprocess.run(
@@ -400,17 +395,6 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
                 "cancel a draft merely to clear this warning — a green "
                 "validate is a consequence of a correct verdict, not a reason "
                 "for one."
-            ),
-        )
-
-    if kind == "stuck-in-progress":
-        return ClassifiedIssue(
-            issue=issue,
-            action=ACTION_HUMAN_NEEDED,
-            remediation=(
-                "Ask the owner whether the task should be relaunched, blocked, "
-                "paused, or bumped. The skill should not change lifecycle state "
-                "silently."
             ),
         )
 
@@ -818,7 +802,6 @@ def recipe_parser() -> argparse.ArgumentParser:
         default="Dream: repair validation drift",
         help="Commit subject used with --commit-and-push.",
     )
-    parser.add_argument("--idle-hours", type=float)
     parser.add_argument("--max-blackboard-kb", type=float)
     return parser
 
@@ -839,7 +822,6 @@ def run_validate_drift_recipe(cfg: Config, argv: list[str]) -> int:
         payload, command = run_validate_json(
             cwd=args.cwd,
             fix=fix,
-            idle_hours=args.idle_hours,
             max_blackboard_kb=args.max_blackboard_kb,
         )
         fixes = parse_fixes(payload)

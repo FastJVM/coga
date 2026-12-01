@@ -17,7 +17,7 @@ configured user, total tokens split into non-cache-read and cache-read
 amounts, sessions, the four token categories, labeled per-agent and per-model
 splits, the unknown-session floor — and
 posts it once to the important Slack route with `fatal=False`, so a delivery
-miss is reported without leaving the period `in_progress`. The same text is
+miss is reported without leaving the period `active`. The same text is
 printed ad hoc by `python coga/recurring/usage-report/report.py`.
 
 ## No other-agent code review

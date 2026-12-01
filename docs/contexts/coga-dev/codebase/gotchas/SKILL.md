@@ -57,10 +57,11 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   check that can fail on configuration (such as `unresolvable-step-assignee`)
   must run against a prospective copy before writing: copy the `Ticket`,
   apply the change, pass `ticket_override=...`, then write and log.
-  `mark_done`, `mark_canceled`, `mark_active`, `mark_in_progress`,
-  `mark_blocked`, `mark_paused`, bump's step advance, the assist freeze, and
-  `coga owner` do this; `create_task` does not. The shared finalizers live
-  in `src/coga/mark.py`; `bump.REWINDABLE_STATUSES` holds the rewind set.
+  `mark_done`, `mark_canceled`, `mark_active`, `mark_blocked`,
+  `mark_paused`, bump's step advance, the assist freeze, and
+  `coga owner` do this. `create_task` still validates after writing. The shared
+  finalizers live in `src/coga/mark.py`. `bump.REWINDABLE_STATUSES` holds the
+  rewind set.
 - **Recipes report to the repo under test.** Pass the discovered root to
   `task_env.blackboard_from_env(coga_os_root)`; it refuses a blackboard
   outside that root's `tasks/` tree and fails closed to stdout.

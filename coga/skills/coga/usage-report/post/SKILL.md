@@ -47,7 +47,7 @@ infra (`coga.config`, `coga.tasks`, `coga.usage`, `coga.notification`).
    ([owner mapping](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md#pinging-the-owner)).
    `fatal=False` means a delivery miss is reported on stderr but the shim
    still closes its step with `coga bump`, so the period never sticks
-   `in_progress` over a webhook problem. Known gap: the miss is **not**
+   `active` over a webhook problem. Known gap: the miss is **not**
    recorded in `log.md`. `SlackChannel.send` writes its failure audit line
    only when the post passes `task_path`; `ticket.py` passes none.
    Check the period's stderr, not the log, for a missed week.

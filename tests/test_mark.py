@@ -20,7 +20,6 @@ from coga.mark import (
     CancellationError,
     mark_active,
     mark_canceled,
-    mark_in_progress,
     mark_paused,
 )
 from coga.taskfile import read_blackboard, replace_blackboard
@@ -498,7 +497,7 @@ def test_mark_paused_from_active(repo: Path) -> None:
 
 
 def test_mark_paused_preserves_step(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="in_progress")
+    slug, task_path = _make_task(repo, status="active")
     # Advance to step 2.
     runner = CliRunner()
     runner.invoke(app, ["bump", slug])
@@ -623,7 +622,7 @@ def test_mark_done_already_done_errors(repo: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "status", ["draft", "active", "in_progress", "blocked", "paused"]
+    "status", ["draft", "active", "blocked", "paused"]
 )
 def test_mark_canceled_from_every_non_terminal_status(
     repo: Path, status: str
@@ -784,14 +783,14 @@ def test_mark_active_message_appended(repo: Path) -> None:
 
 
 def test_mark_paused_message_appended(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="in_progress")
+    slug, task_path = _make_task(repo, status="active")
     runner = CliRunner()
     result = runner.invoke(
         app, ["mark", "paused", slug, "--message", "blocked on review"]
     )
     assert result.exit_code == 0, result.output
     log = _read_log(repo)
-    assert "paused (in_progress → paused) — blocked on review" in log
+    assert "paused (active → paused) — blocked on review" in log
 
 
 def test_mark_done_message_appended(repo: Path) -> None:
@@ -1195,7 +1194,7 @@ def test_main_peer_main_rotation_is_stable(repo: Path) -> None:
         workflow_name="peer",
         contexts=[],
         owner="marc",
-        status="in_progress",
+        status="active",
     )
     slug = created["slug"]
     runner = CliRunner()
@@ -1250,7 +1249,7 @@ def test_a_peer_config_edit_reroutes_the_next_peer_step(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="in_progress",
+        status="active",
     )
     slug = created["slug"]
     assert CliRunner().invoke(app, ["bump", slug]).exit_code == 0
@@ -1285,11 +1284,6 @@ def test_no_transition_restores_removed_metadata(repo: Path) -> None:
     assert_clean("create")
     assert runner.invoke(app, ["mark", "active", slug]).exit_code == 0
     assert_clean("mark active")
-    # `in_progress` is launch's flip, not a `mark` subcommand.
-    started = Ticket.read(path)
-    started.frontmatter["status"] = "in_progress"
-    started.write(path)
-    assert_clean("in_progress")
 
     for label, command in (
         ("bump", ["bump", slug]),

@@ -1112,7 +1112,7 @@ def test_unfrozen_workflow_group_name_is_a_broken_workflow(repo: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "status", ["active", "in_progress", "blocked", "paused"]
+    "status", ["active", "blocked", "paused"]
 )
 def test_validate_json_flags_deleted_frozen_workflow(
     repo: Path,
@@ -2294,9 +2294,9 @@ def _write_workflow_less_task(repo: Path, slug: str, status: str) -> Path:
     return task_dir
 
 
-@pytest.mark.parametrize("status", ["active", "in_progress", "paused"])
+@pytest.mark.parametrize("status", ["active", "paused"])
 def test_workflow_less_non_draft_is_error(repo: Path, status: str) -> None:
-    """A workflow-less `active`/`in_progress`/`paused` ticket can never be
+    """A workflow-less `active`/`paused` ticket can never be
     bumped — it is structurally stuck. The validator flags it as an error."""
     cfg = load_config(repo)
     _write_workflow_less_task(repo, "stuck-x", status)
@@ -2315,7 +2315,7 @@ def test_workflow_less_done_is_not_flagged(repo: Path) -> None:
     assert "active-no-workflow" not in [i.kind for i in report.issues]
 
 
-def test_stuck_in_progress_flagged(repo: Path) -> None:
+def test_removed_in_progress_status_is_invalid_with_migration_hint(repo: Path) -> None:
     cfg = load_config(repo)
     create_task(
         cfg=cfg,
@@ -2327,22 +2327,16 @@ def test_stuck_in_progress_flagged(repo: Path) -> None:
         status="draft",
     )
     ref = list_tasks(cfg)[0]
-    # As above, bypass the create-time workflow-instruction gate because this
-    # test deliberately exercises validator output for invalid on-disk state.
     ticket = Ticket.read(ref.ticket_path)
     ticket.frontmatter["status"] = "in_progress"
     ticket.write(ref.ticket_path)
-    # Single-file format: idle time derives from the task's most recent line in
-    # the repo-global log (tagged by ref), not a per-task log.md mtime. Seed a
-    # backdated activity line 100 hours ago.
-    from datetime import datetime, timedelta
-    from coga.paths import log_path
-    stamp = (datetime.now() - timedelta(hours=100)).strftime("%Y-%m-%d %H:%M")
-    log = log_path(cfg)
-    log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text(f"{stamp} [{ref.id_slug}] [agent:claude] picked up\n", encoding="utf-8", newline="\n")
-    report = run(cfg, idle_hours=72.0)
-    assert any(i.kind == "stuck-in-progress" for i in report.issues)
+
+    report = run(cfg)
+
+    issues = [i for i in report.issues if i.kind == "invalid-status"]
+    assert len(issues) == 1
+    assert issues[0].severity == "error"
+    assert "`coga/lifecycle`" in issues[0].message
 
 
 def _write_full_task(repo: Path, rel: str, title: str = "X") -> Path:

@@ -156,7 +156,7 @@ properties:
 | `os_name` | Closed `linux` / `macos` / `windows` / `other` vocabulary |
 | `os_version` | Only leading numeric dotted release component, bounded to 64 ASCII characters; empty when unavailable |
 | `python_version` | Numeric interpreter major.minor.micro, at most 64 ASCII characters |
-| `tickets_draft`, `tickets_active`, `tickets_in_progress`, `tickets_blocked`, `tickets_paused`, `tickets_done`, `tickets_canceled` | Nonnegative integers, never booleans |
+| `tickets_draft`, `tickets_active`, `tickets_blocked`, `tickets_paused`, `tickets_done`, `tickets_canceled` | Nonnegative integers, never booleans |
 | `movement_count` | Nonnegative integer, never boolean |
 
 No dynamic properties, `$set`, `$lib`, owner/agent names, paths, slugs, titles,

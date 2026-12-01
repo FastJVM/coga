@@ -1,12 +1,11 @@
 """`coga launch` — run a ticket's deterministic and/or agent phases.
 
-Launching an `active` task moves it to `in_progress`. A draft / paused ticket
-is activated inline first — typing `coga launch` is the readiness signal, so
-launch performs the `coga mark active` step itself rather than refusing. (A
-workflow-less or required-extension-incomplete ticket still can't be activated,
-so those fail loud with the same remedy `mark active` gives.) An
-already-`in_progress` ticket resumes without another status flip. Terminal
-`done` / `canceled` tickets are refused and left untouched.
+Launching an `active` task runs its current step without a status write. A
+draft / paused ticket is activated inline first — typing `coga launch` is the
+readiness signal, so launch performs the `coga mark active` step itself rather
+than refusing. (A workflow-less or required-extension-incomplete ticket still
+can't be activated, so those fail loud with the same remedy `mark active`
+gives.) Terminal `done` / `canceled` tickets are refused and left untouched.
 
 Human-owned steps remain unlaunchable by default. An explicit `--agent`
 override starts one visible assist session without rewriting `assignee:`.
@@ -73,7 +72,7 @@ from coga.config import (
     load_config,
 )
 from coga.dependencies import agent_cli_missing_message
-from coga.lifecycle import TERMINAL_STATUSES
+from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.launch_script import (
     run_script_chain,
     run_script_phase,
@@ -88,7 +87,6 @@ from coga.mark import (
     WorkflowMissing,
     format_blackboard_synthesis_refusal,
     mark_active,
-    mark_in_progress,
     prepare_active,
 )
 from coga.notification import post, preflight_post
@@ -134,6 +132,8 @@ def _launch_error_boundary() -> Iterator[None]:
     """Translate signals and exit-shaped failures after internal cleanup."""
     try:
         yield
+    except TaskValidationError as exc:
+        raise LaunchBail(2, str(exc)) from exc
     except (SystemExit, NotificationExit) as exc:
         code = exc.code if isinstance(exc, SystemExit) else exc.exit_code
         status = code if isinstance(code, int) else (0 if code is None else 1)
@@ -419,6 +419,13 @@ class _LaunchInvocation:
 
         if isinstance(self.ref, TaskRef):
             frozen_ticket = read_ticket(self.ref)
+            status = frozen_ticket.status
+            if not self.prompt_report and (
+                not isinstance(status, str) or status not in VALID_STATUSES
+            ):
+                assert_task_valid(
+                    self.cfg, self.ref, action="launch", ticket_override=frozen_ticket,
+                )
             if "delegate" in frozen_ticket.frontmatter:
                 if self.agent_spawn_refusal is not None:
                     _report(
@@ -856,11 +863,11 @@ class _LaunchInvocation:
         self.resolved_layers = prepared.resolved_layers
         _report(f"Launch: found agent CLI at {prepared.cli_path}")
 
-        if auto_activate_prior is not None and isinstance(self.ref, TaskRef):
-            _commit_auto_activate(self.cfg, self.ref, self.ticket, prior=auto_activate_prior)
-
-        if isinstance(self.ref, TaskRef) and self.ticket.status == "active":
-            _start_session(self.cfg, self.ref, self.ticket, launch_agent=self.launch_agent)
+        if isinstance(self.ref, TaskRef):
+            if auto_activate_prior is not None:
+                _commit_auto_activate(self.cfg, self.ref, self.ticket, prior=auto_activate_prior)
+            elif self.ticket.status == "active":
+                assert_task_valid(self.cfg, self.ref, action="launch", ticket_override=self.ticket)
 
         # Agent launches chain across consecutive agent-owned steps. After the
         # agent exits (via autoquit on
@@ -1350,43 +1357,16 @@ def _prospective_activation_identity(
         return _current()
 
 
-def _start_session(
-    cfg: Config, ref: TaskRef, ticket: Ticket, *, launch_agent: str
-) -> None:
-    """Flip an `active` ticket to `in_progress` for the session about to start."""
-    try:
-        mark_in_progress(
-            cfg,
-            ref,
-            ticket,
-            actor=f"human:{cfg.current_user}",
-            log_message="started (active → in_progress) via coga launch",
-            slack_text=(
-                f"▶️ {cfg.current_user} started *{ref.id_slug}* "
-                f"\"{ticket.title}\" (agent: {launch_agent})"
-            ),
-            echo=f"{ref.id_slug}: in_progress",
-        )
-    except TaskValidationError as exc:
-        _bail(str(exc))
-
-
 _AUTO_ACTIVATE_SUFFIX = " — auto on launch"
 
 
 def _prepare_auto_activate(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
-    """Bring a draft / paused / resumable blocked ticket to `active` in memory.
+    """Bring a draft or paused ticket to `active` in memory.
 
-    `coga launch` used to refuse any status but `active`/`in_progress` and
-    point the operator at `coga mark active`. Now launching *is* the readiness
-    decision, so we run that activation here. This is the pure half: it mutates
-    `ticket` in place — status → active, a bare-string `workflow:` frozen, and
-    `step:` seeded — so the later `mark_in_progress` flip fires off the same
-    object, but it writes nothing durable. `_commit_auto_activate` writes.
-
+    This prepares the status, frozen workflow and step for launch composition.
+    `_commit_auto_activate` writes the prepared activation.
     The split lets ordinary agent launch run its readiness checks before it
-    writes the activation. Launch refuses terminal tickets earlier and reaches
-    this helper for blocked tickets only after the launch preflights pass.
+    writes the activation.
 
     Fails loud, leaving the ticket untouched, when activation can't legally
     happen: the ticket has no workflow to advance, its `workflow:` ref can't
@@ -2256,7 +2236,7 @@ def _harness_stop_reason(
     *,
     chain_agent_override: str | None = None,
 ) -> str | None:
-    if after.status != "in_progress":
+    if after.status != "active":
         if after.status in TERMINAL_STATUSES:
             return f"{ref.id_slug}: task is {after.status}"
         if after.status == "paused":
@@ -2266,13 +2246,13 @@ def _harness_stop_reason(
     # A workflow-less task has no step machinery — the whole ticket is the one
     # unit of work, and the supervisor only ever chains *across workflow steps*.
     # Reaching here means the agent exited (often after emitting the session-done
-    # marker) without `coga mark done`, so it is still in_progress. There is
+    # marker) without `coga mark done`, so it is still active. There is
     # nothing to advance to; stop and return to the caller. This is distinct from
     # the no-progress case below — don't report it as "still on no workflow
     # step", which reads as a failed step advance.
     if not isinstance(after.workflow, dict):
         return (
-            f"{ref.id_slug}: no workflow to chain — task is still in_progress "
+            f"{ref.id_slug}: no workflow to chain — task is still active "
             "(agent exited without `coga mark done`); stopping"
         )
 

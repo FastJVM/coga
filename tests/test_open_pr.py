@@ -42,7 +42,7 @@ def git_ticket(git_repo, monkeypatch):
     )
     ref = resolve_task(cfg, created["slug"])
     ticket = read_ticket(ref)
-    ticket.frontmatter["status"] = "in_progress"
+    ticket.frontmatter["status"] = "active"
     ticket.write(ref.ticket_path)
     for key, value in build_task_env(cfg, ref, ticket).items():
         monkeypatch.setenv(key, value)

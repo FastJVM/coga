@@ -95,7 +95,6 @@ The worker accepts:
   `origin`).
 - `--commit-message <subject>` — commit subject when pushing
   (default: `Dream: repair validation drift`).
-- `--idle-hours <hours>` — passed through to `coga validate`.
 - `--max-blackboard-kb <kb>` — passed through to `coga validate`.
 
 The unknown-kind `human-needed` result is a runtime backstop, not the normal

@@ -189,7 +189,7 @@ def test_validate_reports_unresolvable_frozen_step_script(ss):
 
 def _set_in_progress(ref, step: str | None = None) -> None:
     ticket = read_ticket(ref)
-    ticket.frontmatter["status"] = "in_progress"
+    ticket.frontmatter["status"] = "active"
     if step is not None:
         ticket.frontmatter["step"] = step
     ticket.write(ref.ticket_path)
@@ -389,7 +389,7 @@ def test_megalaunch_preserves_draft_activation_after_enter(ss, monkeypatch, firs
 
     def fake_spawn(cfg, agent_ref, ticket, agent, *, env, **kwargs):
         assert ticket.step is not None
-        assert read_ticket(ref).status == "in_progress"
+        assert read_ticket(ref).status == "active"
         result = CliRunner().invoke(app, ["bump", agent_ref.id_slug], env=dict(env))
         assert result.exit_code == 0, result.output
         return AgentSessionResult(0, "natural", done_signalled=True)

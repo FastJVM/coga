@@ -141,8 +141,8 @@ is `coga status` and the ticket bodies; stage posture is
 - **Manual edits stay silent.** Editing a ticket, blackboard or context does
   not post or log; notifications are for agent-driven transitions. Contract:
   [`coga/notifications`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md).
-- **Control and data planes stay split.** `coga launch` owns
-  `active` → `in_progress`; `coga bump` owns `step:`; a human rewind is
+- **Control and data planes stay split.** `coga launch` writes no status
+  when a step starts; `coga bump` owns `step:`; a human rewind is
   recovery when a step went wrong but the premise holds. When the premise is
   wrong, cancel the ticket with its reason, fix the owning context and start
   a new one. Contract: [`coga/lifecycle`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md).

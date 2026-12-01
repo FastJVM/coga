@@ -96,7 +96,7 @@ input, not conduct, and never change which resource is selected.
 - Markdown links inside a context or skill are not followed; only attached
   refs compose ([coga/knowledge](../knowledge/SKILL.md)).
 - A missing context, skill, or packaged resource refuses the launch, naming
-  the paths checked, before it writes `in_progress` or spawns. A deleted
+  the paths checked, before it writes the ticket or spawns. A deleted
   workflow definition composes a placeholder and is reported by
   `coga validate` instead; an existing but malformed or unreadable one
   refuses.

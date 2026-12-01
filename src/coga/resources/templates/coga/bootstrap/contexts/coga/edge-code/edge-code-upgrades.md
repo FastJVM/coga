@@ -176,7 +176,7 @@ stock shapes, and both stop working once the new wheel is installed:
   `coga.blocker_reminders` or `coga.skill_update`, which no longer exist. It
   now fails with `ModuleNotFoundError`.
 
-Either failure leaves the period `in_progress` and reported by the sweep. It
+Either failure leaves the period `active` and reported by the sweep. It
 never runs other code. Copies live wherever recurring creation or a full local
 override put them: a full override's `coga/recurring/<name>/ticket.py`, each
 outstanding period's `ticket.py`, and parked copies. A package-backed

@@ -32,12 +32,11 @@ class OperatorResolutionError(Exception):
     """
 
 
-REWINDABLE_STATUSES: frozenset[str] = frozenset({"active", "in_progress", "paused"})
+REWINDABLE_STATUSES: frozenset[str] = frozenset({"active", "paused"})
 """Statuses a human rewind (`coga bump --to/--backward`) may move the step of.
 
 A rewind is reposition-only: it writes `step:` and never touches `status:`.
-`active` and `paused` tickets used to need a launch-then-exit dance purely to
-reach `in_progress`; the caller additionally requires their target to resolve
+For a `paused` ticket the caller additionally requires the target to resolve
 to a configured agent so the unchanged status remains launchable. `draft` has
 no step yet, `blocked` belongs to `coga unblock`, and the terminal statuses
 have no `step:` at all (`mark_done` pops it).

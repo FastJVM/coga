@@ -27,9 +27,6 @@ def validate(
         "--fix",
         help="Apply conservative safe repairs before reporting.",
     ),
-    idle_hours: float = typer.Option(
-        72.0, "--idle-hours", help="Active-task idle threshold."
-    ),
     max_blackboard_kb: float = typer.Option(
         BLACKBOARD_WARN_BYTES / 1024,
         "--max-blackboard-kb",
@@ -50,7 +47,7 @@ def validate(
 
     try:
         report = execute_validation(
-            cfg, task=task, fix=fix, idle_hours=idle_hours,
+            cfg, task=task, fix=fix,
             max_blackboard_kb=max_blackboard_kb,
             check_slack=check_slack,
         )

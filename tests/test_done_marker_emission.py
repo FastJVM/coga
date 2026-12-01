@@ -79,7 +79,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _make_task(
-    repo: Path, *, workflow: str | None = "code", status: str = "in_progress"
+    repo: Path, *, workflow: str | None = "code", status: str = "active"
 ) -> tuple[str, Path]:
     cfg = load_config(repo)
     if workflow is None and status != "draft":
@@ -99,7 +99,7 @@ def _make_task(
 
 
 def _write_workflow_less_task(
-    repo: Path, *, slug: str = "work", status: str = "in_progress"
+    repo: Path, *, slug: str = "work", status: str = "active"
 ) -> tuple[str, Path]:
     task_dir = repo / "tasks" / slug
     task_dir.mkdir(parents=True)
@@ -439,7 +439,7 @@ def test_mark_done_from_repointed_worktree(
 
     assert result.exit_code == 0, result.output
     assert Ticket.read(other.ticket_path).status == "done"
-    assert Ticket.read(launched.ticket_path).status == "in_progress"
+    assert Ticket.read(launched.ticket_path).status == "active"
     if channel == "working":
         assert _sentinel_signals_done(str(sentinel), launched.id_slug)
         assert "could not signal" not in result.stderr

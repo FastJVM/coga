@@ -872,8 +872,7 @@ class DueTask:
     """One recurring template's current-period task, after get-or-create.
 
     `coga recurring` materializes this for every template, then launches the
-    `launchable` ones (`active`, plus an `in_progress` orphan it resumes —
-    see `launchable`). `last_fire` is the scheduled firing this task covers —
+    `launchable` (`active`) ones — see `launchable`. `last_fire` is the scheduled firing this task covers —
     used to report "ready" vs "overdue" and to order launches.
 
     `ref` is `None` when the period was already serviced earlier and the task
@@ -926,37 +925,32 @@ class DueTask:
     @property
     def launchable(self) -> bool:
         # `active` → created-and-not-yet-run (created this scan or carried
-        # over from one that never launched it).
-        # `in_progress` → a *past* sweep died mid-run and left a recurring task
-        # frozen. `coga recurring` is a foreground command — no daemon, no
-        # concurrent sweep in normal use — so an `in_progress` recurring task at
-        # scan time can only be a dead sweep's orphan, never a live session.
-        # Relaunch it: `coga launch` resumes an `in_progress` ticket from its
-        # current `step:` (it only flips status on an `active` launch). Worst
-        # case a false relaunch redoes a step the human then catches — cheaper
-        # than a liveness mechanism. The orphan need not be the *current*
-        # period's — identity is the `recurring` directory plus the template
-        # leaf slug, so a stale leftover is found and resumed too (and defers
-        # the next period until it reaches a closed/paused state: one live task per
+        # over from one that never launched it), or a *past* sweep died
+        # mid-run and left it on its current `step:`. `coga recurring` is a
+        # foreground command — no daemon, no concurrent sweep in normal use —
+        # so an `active` recurring task at scan time is never a live session.
+        # `coga launch` runs it from its current `step:`. Worst case a
+        # relaunch redoes a step the human then catches — cheaper than a
+        # liveness mechanism. The task need not be the *current* period's —
+        # identity is the `recurring` directory plus the template leaf slug,
+        # so a stale leftover is found and resumed too (and defers the next
+        # period until it reaches a closed/paused state: one live task per
         # template).
         # `done` → finished work, never re-run normally. `canceled` →
         # intentionally abandoned and never reactivated. `paused` → parked;
         # the sweep reactivates the non-human ones (`resumes_pause`) only when
         # its launch loop reaches them, so they are not launchable here.
-        return self.status in {"active", "in_progress"}
+        return self.status == "active"
 
     @property
     def resuming(self) -> bool:
         """A period being resumed from its recorded step, not a fresh launch.
 
-        True for an `in_progress` period task — a dead sweep's orphan that
-        `coga launch` will re-compose from its current `step:` — and for a
-        non-human pause the sweep resumes. Drives the "→ resume" vs "→ launch"
-        distinction in the scan table and the resume-first launch order.
+        True for a non-human pause the sweep resumes. Drives the "→ resume" vs
+        "→ launch" distinction in the scan table and the resume-first launch
+        order.
         """
-        return (
-            self.launchable and self.status == "in_progress"
-        ) or self.resumes_pause
+        return self.resumes_pause
 
     @property
     def is_cleanup(self) -> bool:
@@ -1006,19 +1000,18 @@ class DueScan:
     @property
     def due(self) -> list[DueTask]:
         """Launchable tasks in launch order: non-cleanup templates first, the
-        cleanup template (Dream) last; within each group, resumes (orphaned
-        `in_progress` runs and non-human pauses) first, then fresh launches,
+        cleanup template (Dream) last; within each group, resumes (non-human
+        pauses) first, then `active` launches,
         each most-overdue first. A resumable pause refused at admission (no
         agent-capable terminal) is retained only for reporting.
 
         The sort key is layered. `is_cleanup` leads so Dream lands at the end of
         the sweep — its retro pass then reaps the period tickets the *same*
         sweep just drove to `done`, instead of trailing them by a full sweep.
-        Underneath that, resuming a dead sweep's orphan before any fresh run is
-        the "resume any in_progress first" rule — a stuck recurring task gets
-        picked back up before the sweep spends effort creating new work.
-        (A resuming Dream orphan still sorts last: cleanup-after-the-rest wins
-        over resume-first for the janitor itself, which is what we want.)
+        Underneath that, resuming a parked run before any other launch keeps a
+        stuck recurring task ahead of new work. (A resuming Dream still sorts
+        last: cleanup-after-the-rest wins over resume-first for the janitor
+        itself, which is what we want.)
         """
         return _order_for_launch(
             t
@@ -1178,7 +1171,7 @@ def scan_due(
         period_key = _period_key(template.schedule, last_fire)
         target_slug = _recurring_slug(template.name)
 
-        # One live task per template. A live (active/in_progress) recurring
+        # One live task per template. A live (`active`) recurring
         # task for this template — even from a *prior* period — is resumed by
         # `create_template` below rather than superseded by a fresh period;
         # so the "already ran" skip only applies when nothing is live.
@@ -1573,7 +1566,7 @@ def create_template(
     if existing is not None and (failure := exit_failure(cfg, existing)) is not None:
         raise PendingPeriodHandoff(failure)
 
-    # One live task per template: an `active`/`in_progress` instance — current
+    # One live task per template: an `active` instance — current
     # period or a dead sweep's prior-period orphan — is *the* live run. Return
     # it (resume) instead of creating a competing new period. A stuck run
     # therefore defers the next period until it reaches a terminal/paused state; that
@@ -1691,7 +1684,7 @@ class TemplateStatus:
 
     Produced by `list_templates`. Unlike `scan_due` it creates
     nothing and never touches git, so it is safe behind a pure `coga
-    recurring list`. `instance` is the live (`active`/`in_progress`) task for
+    recurring list`. `instance` is the live (`active`) task for
     this template if one exists — current period or a resumable prior-period
     orphan — else the task at the stable slug if one is already on disk, else
     `None` (due, not yet created). `stale_done` marks an `instance` that is a
@@ -2494,24 +2487,17 @@ def _task_with_slug(
 def _live_task_for_template(
     cfg: Config, template_name: str, refs: list[TaskRef] | None = None
 ) -> TaskRef | None:
-    """The template's single live (`active`/`in_progress`) recurring task.
+    """The template's single live (`active`) recurring task.
 
     Identity is the qualified slug `recurring/<name>`. That is what lets
-    a stale leftover be found and resumed.
-
-    Prefers an `in_progress` orphan (a dead sweep's frozen run, resumed from
-    its step) over a never-launched `active`.
+    a stale leftover be found and resumed from its step.
     """
-    live: TaskRef | None = None
     for ref in list_tasks(cfg) if refs is None else refs:
         if ref.directory != "recurring" or ref.slug != template_name:
             continue
-        status = read_ticket(ref).status
-        if status == "in_progress":
+        if read_ticket(ref).status == "active":
             return ref
-        if status == "active" and live is None:
-            live = ref
-    return live
+    return None
 
 
 def _period_already_serviced(

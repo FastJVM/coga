@@ -224,11 +224,6 @@ def last_activity_map(cfg: Config) -> dict[str, datetime]:
     return out
 
 
-def last_activity(cfg: Config, task_ref: str) -> datetime | None:
-    """Return the timestamp of `task_ref`'s last log line, or None."""
-    return last_activity_map(cfg).get(task_ref)
-
-
 def first_activity_map(cfg: Config) -> dict[str, datetime]:
     """Map each task ref to the timestamp of its earliest log line.
 
@@ -373,7 +368,6 @@ __all__ = [
     "first_activity_map",
     "first_activity",
     "last_activity_map",
-    "last_activity",
     "iter_log_messages",
     "iter_log_messages_reverse",
     "task_log_lines",

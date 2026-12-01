@@ -16,7 +16,6 @@ when a post fails, are defined in [`coga/notifications`](../SKILL.md).
 | Blocker reminder | flow |
 | `coga slack` FYI (the editable `bootstrap/slack` script; never a completion signal) | flow; important with `--important` |
 | `coga bump --message` FYI | flow |
-| `coga launch` of an `active` ticket (→ `in_progress`), once per task | flow |
 | Recurring `ticket.py` exits non-zero | important |
 | Completed period failed to advance declared state | important |
 | Dream validate-drift summary | flow |
@@ -30,14 +29,13 @@ when a post fails, are defined in [`coga/notifications`](../SKILL.md).
 Downstream reminder sweeps built on `src/coga/reminders.py` post their alerts
 through the `coga slack` command, so they ride that row.
 
-Relaunching an already-`in_progress` ticket does not post: the start
-transition already happened.
+Launching a ticket does not post: starting a step is not a status change.
 
 ## Outcome surface
 
 | Event | Destination |
 | --- | --- |
-| `coga mark done`, including manual completions with no PR and the `autoclose-merged` sweep's merged-PR closes | flow |
+| `coga mark done`, including manual completions with no PR | flow |
 | `coga mark canceled`, with its required reason | flow |
 | Templates a recurring scan skipped: parse failures and agent templates refused because no agent can run (for example, no TTY) | important |
 | Recurring period contradiction: failed create sync leaves another ticket copy in place, so the period cannot run as created | important |

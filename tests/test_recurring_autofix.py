@@ -671,7 +671,7 @@ def _record() -> RunRecord:
             slug="recurring/branch-sweep",
             result="failed",
             exit_code=1,
-            final_status="in_progress",
+            final_status="active",
             blackboard="## Branch sweep\n\nTraceback...\nZoneInfoNotFoundError\n",
         )
     )
@@ -864,7 +864,7 @@ def test_a_script_that_closed_its_step_is_completed_not_unfinished(cfg_repo) -> 
 def test_a_script_that_stopped_early_is_unfinished(cfg_repo) -> None:
     from coga.recurring_runner import _task_outcome
 
-    ref = _ref_with_status(cfg_repo, "in_progress")
+    ref = _ref_with_status(cfg_repo, "active")
     outcome = _task_outcome(cfg_repo, "nightly-check", ref, kind="script")
     assert outcome.result == "unfinished"
     assert "before the step closed" in outcome.detail

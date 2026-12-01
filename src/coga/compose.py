@@ -295,7 +295,7 @@ def resolve_prompt_layers(
     # 2. Session conduct, selected by launch context. Exactly one, immediately
     # after the neutral base so the agent reads how to operate before any task
     # material. A missing resource is a ComposeError like any other dropped
-    # layer: launch refuses before it publishes `in_progress` or spawns.
+    # layer: launch refuses before it writes the ticket or spawns.
     conduct_resource = SESSION_CONDUCT_RESOURCES.get(launch_context)
     if conduct_resource is None:
         raise ComposeError(
@@ -441,8 +441,8 @@ def compose_prompt_report(
     # 2b. Blocker-resolution preamble. An interactive session whose blackboard
     # still carries open asks must resolve-or-re-block before the step's real
     # work — this is how `coga launch` resumes a blocked ticket as a chat
-    # (launch reactivates it inline, so by compose time `status:` is already
-    # `in_progress`; the open asks are the durable signal). Keying off the
+    # (`status:` alone does not say whether asks are open; the open asks are
+    # the durable signal). Keying off the
     # blackboard rather than a launch-threaded flag keeps the preamble purely
     # composed state: it reappears if a session dies mid-discussion and
     # disappears once `coga unblock` records the answer.

@@ -57,7 +57,7 @@ non-default filter (`Owner: <name>`).
 ## Bare sweep
 
 Silently ignores tickets outside the owner filter and every status but
-`active`, `in_progress`, and `blocked`.
+`active` and `blocked`.
 Blocked tickets and ones with open asks report `skipped-unresolved-blocker`;
 a missing current step or an owner-held step reports `skipped-human-gate`.
 Coordinate with a ticket’s owner before queuing work they already started. The queue

@@ -378,7 +378,7 @@ def test_owner_bump_outside_launch_publishes(te, monkeypatch):
     _implement_step(repo, ref, monkeypatch)
     ticket = read_ticket(ref)
     ticket.frontmatter["step"] = "3 (review)"
-    ticket.frontmatter["status"] = "in_progress"
+    ticket.frontmatter["status"] = "active"
     ticket.write(ref.ticket_path)
     result = _invoke("bump", ref.id_slug)
     assert result.exit_code == 0, result.output

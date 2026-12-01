@@ -1110,10 +1110,11 @@ def test_launch_flow(active_task: Path, monkeypatch: pytest.MonkeyPatch) -> None
     cfg = load_config(active_task)
     ref = list_tasks(cfg)[0]
     ticket = Ticket.read(ref.ticket_path)
-    assert ticket.status == "in_progress"
-    assert slack_urls == [FLOW_WEBHOOK]
+    # Starting a step writes no status and posts nothing.
+    assert ticket.status == "active"
+    assert slack_urls == []
     log = _read_log(active_task)
-    assert "started (active → in_progress) via coga launch" in log
+    assert "started (" not in log
     assert "launched (operator=claude, agent=claude)" in log
 
 
@@ -1657,7 +1658,7 @@ def test_launch_bails_on_missing_context(
     result = runner.invoke(app, ["launch", "fix-retry-logic"])
     assert result.exit_code == 2, result.output
     assert "email/ghost" in result.output
-    # Ticket was not flipped to in_progress — launch refused before starting.
+    # Launch refused before starting; the ticket is untouched.
     assert Ticket.read(ticket_md).status == "active"
 
 
@@ -1748,14 +1749,12 @@ def test_launch_marks_llm_session_supervised(
     )
 
 
-def test_launch_in_progress_resumes_without_status_transition(
+def test_launch_resumes_active_without_status_transition(
     active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg = load_config(active_task)
     ref = list_tasks(cfg)[0]
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "in_progress"
-    ticket.write(ref.ticket_path)
+    before = ref.ticket_path.read_bytes()
     calls: list[list[str]] = []
     _allow_interactive_tty(monkeypatch)
 
@@ -1772,8 +1771,9 @@ def test_launch_in_progress_resumes_without_status_transition(
     result = CliRunner().invoke(app, ["launch", "fix-retry-logic"])
     assert result.exit_code == 0, result.output
     assert len(calls) == 1
+    assert ref.ticket_path.read_bytes() == before
     log = _read_log(active_task)
-    assert "started (active → in_progress) via coga launch" not in log
+    assert "started (" not in log
 
 
 def test_launch_llm_without_tty_fails_before_lock(
@@ -2281,10 +2281,10 @@ def test_launch_warns_when_ticket_advances_without_done_signal(
     assert result.exit_code == exit_code, result.output
     assert (_UNSIGNALLED in result.output) is warns
     if warns:
-        assert f"Warning: {ref['slug']} changed from in_progress @ 1 (implement)" in (
+        assert f"Warning: {ref['slug']} changed from active @ 1 (implement)" in (
             result.output
         )
-        assert "to in_progress @ 3 (review)" in result.output
+        assert "to active @ 3 (review)" in result.output
         assert 'launch_args = "--no-daemon" under [agents.codex]' in result.output
     assert Ticket.read(Path(ref["path"])).step == "3 (review)"
 
@@ -2461,7 +2461,7 @@ def test_launch_blocked_session_records_resolution_in_flight(
 
     from coga.ticket import Ticket
     ticket = Ticket.read(Path(ref["path"]))
-    assert ticket.status == "in_progress"
+    assert ticket.status == "active"
     assert ticket.step == "1 (implement)"
     blackboard = read_blackboard(Path(ref["path"]))
     assert "- [x]" in blackboard
@@ -2493,7 +2493,7 @@ def test_launch_auto_activates_draft_and_paused(
     active_task: Path, monkeypatch: pytest.MonkeyPatch, prior: str
 ) -> None:
     """`coga launch` is itself the readiness signal: a draft/paused ticket
-    with a workflow is activated inline, then flipped to in_progress."""
+    with a workflow is activated inline, then its step runs."""
     from coga.ticket import Ticket
 
     ref = _create_chain_task(active_task)
@@ -2510,7 +2510,7 @@ def test_launch_auto_activates_draft_and_paused(
     assert len(calls) == 1  # agent spawned
 
     after = Ticket.read(ticket_md)
-    assert after.status == "in_progress"
+    assert after.status == "active"
     assert after.step == "1 (implement)"
     log = _read_log(active_task)
     assert f"activated ({prior} → active) — auto on launch" in log
@@ -2544,7 +2544,7 @@ def test_launch_uses_step_one_role_after_freezing_draft(
     # Step 1's `agent` role resolves to whichever main agent the draft names.
     assert calls[0][0] == prior_agent
     after = Ticket.read(ticket_path)
-    assert after.status == "in_progress"
+    assert after.status == "active"
     assert after.step == "1 (implement)"
     assert after.current_step()["assignee"] == "agent"
     assert (
@@ -2770,7 +2770,7 @@ def _seed_released_launch_admission(
         cfg, ref.path, message="Seed released-admission reconciliation"
     )
     control = Ticket.read(ref.ticket_path)
-    control.frontmatter["status"] = "in_progress"
+    control.frontmatter["status"] = "active"
     control.frontmatter["launch_generation"] = control_generation
     control.write(ref.ticket_path)
     ticket_rel = ref.ticket_path.relative_to(git_repo.root).as_posix()
@@ -3716,7 +3716,7 @@ def test_launch_agent_override_normal_task_uses_requested_agent_without_reassign
     [
         ("active", "paused"),
         ("active", "blocked"),
-        ("in_progress", "done"),
+        ("active", "done"),
     ],
 )
 @pytest.mark.parametrize(
@@ -3789,7 +3789,7 @@ def test_human_assist_without_tty_refuses_before_alignment(
     created, _ticket_path = _seed_single_checkout_human_review(
         git_repo,
         title="Require a TTY before assist alignment",
-        status="in_progress",
+        status="active",
     )
     _deny_interactive_tty(monkeypatch)
 
@@ -3814,7 +3814,7 @@ def test_human_assist_without_tty_does_not_protect_rewritten_log(
     created, _ticket_path = _seed_single_checkout_human_review(
         git_repo,
         title="Reject rewritten TTY-less assist log",
-        status="in_progress",
+        status="active",
     )
     (git_repo.coga_os / "log.md").write_text("rewritten audit log\n", encoding="utf-8", newline="\n")
     _deny_interactive_tty(monkeypatch)
@@ -3838,7 +3838,7 @@ def test_launch_human_handoff_without_agent_override_is_still_refused(
     cfg = load_config(active_task)
     ref = list_tasks(cfg)[0]
     ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "in_progress"
+    ticket.frontmatter["status"] = "active"
     hold_by_owner(ticket)
     ticket.write(ref.ticket_path)
     _allow_interactive_tty(monkeypatch)
@@ -3875,7 +3875,7 @@ def test_launch_bootstrap_unknown_ticket(
 def _wf_ticket(
     step: str,
     second_role: str = "other-agent",
-    status: str = "in_progress",
+    status: str = "active",
     agent: str = "claude",
 ) -> Ticket:
     """Build an in-memory 2-step-workflow ticket for stop-reason tests.
@@ -3964,7 +3964,7 @@ def test_harness_stops_when_no_progress(active_task: Path) -> None:
 def test_harness_stops_on_workflowless_task_without_marking_done(
     active_task: Path,
 ) -> None:
-    """A workflow-less task left in_progress reports 'no workflow to chain',
+    """A workflow-less task left active reports 'no workflow to chain',
     not the misleading 'still on no workflow step' no-progress message."""
     from coga.launch import _harness_stop_reason
 
@@ -3972,7 +3972,7 @@ def test_harness_stops_on_workflowless_task_without_marking_done(
     ref = list_tasks(cfg)[0]
     wfless = Ticket(
         frontmatter={
-            "status": "in_progress",
+            "status": "active",
             "assignee": "claude",
             "workflow": None,
         },
@@ -4309,7 +4309,7 @@ def test_plain_attended_launch_composes_its_first_prompt_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The entry preflight resolves the layers; the spawn composes once from
-    them, rendering the ticket it starts on (now `in_progress`) and the
+    them, rendering the ticket it starts on (now `active`) and the
     checkout notice."""
     _allow_slack(monkeypatch)
     _allow_interactive_tty(monkeypatch)
@@ -4334,7 +4334,7 @@ def test_plain_attended_launch_composes_its_first_prompt_once(
     assert result.exit_code == 0, result.output
     assert counts == {"compose": 1, "resolve": 1}
     assert len(prompts) == 1
-    assert "Status: in_progress" in prompts[0]
+    assert "Status: active" in prompts[0]
     assert "## Checkout (runtime)" not in prompts[0]
     assert "using preflighted prompt" not in result.output
 
@@ -4589,7 +4589,7 @@ def test_terminal_status_probe_waits_for_stable_exact_ticket(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_form: bool, status: str
 ) -> None:
     ref = TaskRef("dream", tmp_path / ("dream.md" if file_form else "dream"), file_form=file_form)
-    _write(ref.ticket_path, "---\nstatus: in_progress\nperiod_generation: current\n---\n")
+    _write(ref.ticket_path, "---\nstatus: active\nperiod_generation: current\n---\n")
     now = [10.0]
     monkeypatch.setattr("coga.launch.time.monotonic", lambda: now[0])
     probe = launch_module._terminal_status_probe(
@@ -4613,13 +4613,13 @@ def test_terminal_status_probe_waits_for_stable_exact_ticket(
     "not a ticket",
     "---\nstatus: [done]\n---\n",
     "---\nstatus: blocked\nperiod_generation: current\n---\n",
-    "---\nstatus: in_progress\nstep: 2 (next)\nperiod_generation: current\n---\n",
+    "---\nstatus: active\nstep: 2 (next)\nperiod_generation: current\n---\n",
 ])
 def test_terminal_status_probe_ignores_unproven_completion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str | None
 ) -> None:
     ref = TaskRef("dream", tmp_path / "dream")
-    _write(ref.ticket_path, "---\nstatus: in_progress\nperiod_generation: current\n---\n")
+    _write(ref.ticket_path, "---\nstatus: active\nperiod_generation: current\n---\n")
     now = [10.0]
     monkeypatch.setattr("coga.launch.time.monotonic", lambda: now[0])
     probe = launch_module._terminal_status_probe(
@@ -4658,7 +4658,7 @@ def test_terminal_status_probe_ignores_state_terminal_since_launch(
     for _ in range(8):
         assert probe() is None
         now[0] += 1
-    _write(ref.ticket_path, "---\nstatus: in_progress\n---\n")
+    _write(ref.ticket_path, "---\nstatus: active\n---\n")
     assert probe() is None
     _write(ref.ticket_path, "---\nstatus: done\n---\n")
     now[0] += 1
@@ -4673,7 +4673,7 @@ def test_terminal_status_probe_reads_local_ticket_outside_git_root(
     """The terminal backstop needs only the local ticket path."""
     cfg = load_config(git_repo.coga_os)
     outside = tmp_path / "elsewhere" / "dream"
-    _write(outside / "ticket.md", "---\nstatus: in_progress\n---\n")
+    _write(outside / "ticket.md", "---\nstatus: active\n---\n")
     ref = TaskRef("dream", outside)
     now = [10.0]
     monkeypatch.setattr("coga.launch.time.monotonic", lambda: now[0])
@@ -4694,7 +4694,7 @@ def test_owner_step_assist_credits_the_agent_without_a_git_record(active_task, m
     created = _create_chain_task(active_task)
     ticket_path = Path(created["path"])
     ticket = Ticket.read(ticket_path)
-    ticket.frontmatter.update(status="in_progress", step="3 (review)")
+    ticket.frontmatter.update(status="active", step="3 (review)")
     ticket.write(ticket_path)
     _allow_slack(monkeypatch)
     _allow_interactive_tty(monkeypatch)

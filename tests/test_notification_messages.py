@@ -219,7 +219,7 @@ def test_mark_active_is_silent(
 def test_mark_done_with_workflow_shows_prev_to_done(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slug, _ = _make_task(repo, status="in_progress")
+    slug, _ = _make_task(repo, status="active")
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
     result = CliRunner().invoke(app, ["mark", "done", slug])
@@ -250,7 +250,7 @@ def test_mark_done_workflowless_collapses_transition(
 def test_bump_without_message_is_silent(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slug, _ = _make_task(repo, status="in_progress")
+    slug, _ = _make_task(repo, status="active")
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
     result = CliRunner().invoke(app, ["bump", slug])
@@ -262,7 +262,7 @@ def test_bump_without_message_is_silent(
 def test_bump_message_posts_live_fyi(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slug, _ = _make_task(repo, status="in_progress")
+    slug, _ = _make_task(repo, status="active")
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
     result = CliRunner().invoke(
@@ -297,7 +297,7 @@ def test_completion_identity_requires_matching_execution_context(
     actor: str,
     finisher: str,
 ) -> None:
-    slug, path = _make_task(repo, status="in_progress", on_final=action == "finish")
+    slug, path = _make_task(repo, status="active", on_final=action == "finish")
     if caller == "metadata":
         monkeypatch.setenv("COGA_TASK_SLUG", slug)
         monkeypatch.setenv("COGA_TASK_TICKET", str(path))
@@ -339,7 +339,7 @@ def test_completion_identity_requires_matching_execution_context(
 def test_block_uses_colon_and_drops_quotes_around_reason(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slug, _ = _make_task(repo, status="in_progress")
+    slug, _ = _make_task(repo, status="active")
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
     result = CliRunner().invoke(
@@ -355,7 +355,7 @@ def test_block_uses_colon_and_drops_quotes_around_reason(
 def test_slack_fyi_includes_title(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slug, _ = _make_task(repo, status="in_progress")
+    slug, _ = _make_task(repo, status="active")
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
     from coga_edge.slack import main as slack_main
