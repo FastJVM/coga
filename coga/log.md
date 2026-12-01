@@ -4692,3 +4692,14 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-11-23 23:11 v1 [fix-coga-show] [human:nicktoper] created (status=draft)
 2026-11-23 23:44 v1 [in-workflwo-manage-beter-on-off-better-it-s-creati] [human:nicktoper] created (status=draft)
 2026-11-23 23:44 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-11-23 17:51 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-11-23 17:51 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] script exited with code 2
+2026-11-29 21:45 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-11-29 21:45 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] script exited with code 2
+2026-11-30 17:05 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-11-30 17:05 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] script exited with code 2
+2026-11-30 21:59 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 22:31 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-11-30 22:31 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] script exited with code 2
+2026-12-01 13:21 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-12-01 13:21 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] advanced to step 4 (review) → nicktoper
