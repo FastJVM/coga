@@ -132,8 +132,7 @@ prose is a repo fact.
 Move the existing tree and update the config together. Commit the destination
 files, old-path deletions and config as one change when using Git.
 
-`coga init` relocates its scaffold only when the template's `coga.toml` sets
-the key ([coga/init](../init/SKILL.md)). The whole configured root is
-Coga-owned: `coga uninstall` deletes it, other files included
+For fresh scaffolds, see [how init chooses the contexts location](../init/SKILL.md#contexts-location).
+`coga uninstall` deletes the entire configured root, other files included
 ([coga/uninstall](../uninstall/SKILL.md)). Keep indexes and non-context
 material outside it.

@@ -1,6 +1,6 @@
 ---
 name: coga/tickets/discovery
-description: Where tickets live and how they are named — task discovery, file versus directory form, parked and group directories, task refs, finding a retired task in Git, and the reserved `ticket.py` sibling.
+description: Where tickets live and how they are named — task discovery, file versus directory form, parked and group directories, task refs, deleting a task, finding a retired task in Git, and the reserved `ticket.py` sibling.
 ---
 
 # Where tasks live and how they are named
@@ -29,9 +29,8 @@ Discovery walks `coga/tasks/` at any depth:
 - **The directory is the group.** Related tickets sit side by side in a plain
   folder whose `README.md` holds shared material; the folder has no workflow,
   status, owner, or completion. There is no parent or umbrella ticket: when
-  splitting work, give every deliverable to a real sibling ticket, then remove
-  the original with `coga delete` rather than keeping it as a parent
-  (`coga retire` accepts only a `done` or `canceled` ticket). Pick a group path other than
+  splitting work, give every deliverable to a real sibling ticket, then
+  [delete the original](#deleting-a-task). Pick a group path other than
   the original's own path: `coga create` refuses to nest a ticket inside a
   directory-form task. Do not put `ticket.md` at a group root; that makes it a
   task, and discovery stops there. Coga deliberately has no split contract
@@ -71,3 +70,13 @@ tasks kept the blackboard in a sibling `blackboard.md`; read it the same way.
 A directory-form task may reserve the exact sibling `ticket.py` as its
 deterministic phase ([coga/script-tickets](../../script-tickets/SKILL.md)); no
 other attachment changes dispatch. Attachments are never composed.
+
+## Deleting a task
+
+`coga delete <ref>` (or the `coga run delete-task <ref>` recipe) removes one
+task from the working tree regardless of status. For a directory-form task
+this removes the whole task directory and its attachments. For a file-form
+task it removes only the ticket file. The command makes no commit or audit
+entry. After an unstaged deletion, `git restore -- <path>` recovers tracked
+files. Use [`coga retire`](../../../../retire/ticket.md) for routine cleanup of
+a `done` or `canceled` ticket.

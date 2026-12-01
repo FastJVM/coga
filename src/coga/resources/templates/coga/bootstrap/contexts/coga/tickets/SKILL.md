@@ -20,7 +20,7 @@ ticket carries it.
 
 - [coga/tickets/discovery](discovery/SKILL.md) — where tasks live, file
   versus directory form, parked and group directories, task refs, and
-  finding a retired task in Git.
+  deleting a task, and finding a retired task in Git.
 - [coga/tickets/authoring](authoring/SKILL.md) — `coga create`, the guided
   `coga ticket` interview and its authoring agent, and `coga show`.
 
