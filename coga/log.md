@@ -3745,3 +3745,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-11-30 21:59 v1 [validate-drift-stuck-in-progress-in-progress-ticke] [system] migrated (in_progress → active): the in_progress status was removed
 2026-11-30 21:59 v1 [validate-drift-unfrozen-workflow-canceled-tickets] [system] migrated (in_progress → active): the in_progress status was removed
 2026-11-30 21:59 v1 [warn-when-coga-delete-or-coga-retire-leaves-a-live] [system] migrated (in_progress → active): the in_progress status was removed
+2026-12-01 09:00 v1 [correct-migration-claims-the-fix-stale-branch-s-fi] [human:nicktoper] task done
