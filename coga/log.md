@@ -3748,3 +3748,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-01 09:00 v1 [correct-migration-claims-the-fix-stale-branch-s-fi] [human:nicktoper] task done
 2026-12-01 09:00 v1 [decide-whether-coga-retire-runs-retro-on-canceled] [human:nicktoper] task done
 2026-12-01 09:00 v1 [restore-coga-init-contracts-and-a-delete-topic-tha] [human:nicktoper] task done
+2026-12-01 09:01 v1 [sweep-orphan-tmp-trees-that-contain-read-only-dire] [human:nicktoper] task done
