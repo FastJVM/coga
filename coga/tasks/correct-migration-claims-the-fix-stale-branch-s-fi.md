@@ -1,6 +1,6 @@
 ---
 title: Correct migration claims the fix-stale branch's files still make
-status: draft
+status: in_progress
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -28,7 +28,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (open-branch)
+step: 5 (review)
+agent: claude
 ---
 
 ## Description
@@ -140,5 +141,105 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+pr: https://github.com/FastJVM/coga/pull/1301
+branch: coga/correct-migration-claims-the-fix-stale-branch-s--6ee4ac
+base: main
+remote: origin
+reviewed: 47cbbe25f354d42d4c383e4ccbf76f6bd08b93cb
+
+## Implement handoff
+
+- Reused the three commits from the earlier attempt's branch `coga/correct-migration-claims-the-fix-stale-branch-s--cf32ec`
+  (79a25c5f5, d466b51e4, 7cf2fa3cf, including Codex's peer-review corrections), cherry-picked cleanly onto main 999a441c4.
+  Owner resolution on that attempt (2026-11-28): base on main; no longer waits on fix-stale-doc-references-left-by-the-plain-git-mig; re-verify before publishing.
+- Added dbf2d2b3f: dropped an orphan `scope: clone` comment in tests/test_recurring_shims.py.
+- Re-verified against current main: all eleven G items, mark.PREPARE_ACTIVE_ERRORS and megalaunch._activate_for_launch, the
+  ticket_override validation before writing in mark_active, mark_in_progress, mark_blocked and mark_paused, and the five shims
+  (run_entry: blackboard-size, blocker-reminders, skill-update; run_reported: phone-home, trim-log).
+  Also checked runner.RECIPES, run_recipe->run_reported, validate's orphan-tmp sweep, pr_assist.assist_session_from_env and
+  task_env.TASK_ENV_KEYS, plus the anchors #section-regimes, #ticket-git-record, #run-state, bootstrap/workflows/build/onboarding.md
+  and coga/recurring/delegation.
+- A trial merge with fix-stale tip `e9f49b208` found conflicts in `coga-dev/codebase/gotchas`,
+  `coga-dev/current-direction`, `coga/recurring/autofix` and `coga/recurring/templates`.
+  It also found a conflict in `coga-dev/internals/spool-merge` already present against `origin/main`.
+  Preserve both tickets' corrections when reconciling the branches. Fix-stale already removes
+  the checkout-notice wording in `compose_prompt_report` and the `_publish_startup` reference
+  in `_commit_auto_activate`, so those edits stay with that branch.
+
+## PR
+
+```yaml
+title: Correct plain-Git migration claims left in docs and docstrings
+author: claude
+author_evidence: >-
+  Claude ran implement under megalaunch and cherry-picked three commits from the earlier
+  cf32ec attempt. Codex made the earlier peer-review corrections carried in 2d10745ed
+  and the launch docstring correction in 47cbbe25f.
+head: 47cbbe25f354d42d4c383e4ccbf76f6bd08b93cb
+base: 999a441c452550f41f1ad2c17330578bfb79fbae
+depth: deep
+rationale: "The change spans several documented contracts. Codex authored part of the diff, and four changed files conflict with the pending fix-stale branch in a trial merge."
+implementation: "Updates documentation, comments and docstrings to match the plain-Git implementation and links to the owning topics. The review also corrected launch's description of prospective activation validation."
+deviations: "Based on main per the owner's 2026-11-28 resolution. The fix-stale branch retains its checkout-notice and grouped-publication docstring edits."
+limitations: "The trial merge found conflicts in four files changed here and an existing conflict in the spool-merge topic. Verification used Python 3.12.12 on Linux. Native Windows and macOS verification is deferred to release."
+files:
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "G43 shim and test coverage; G64 prospective validation and dependency activation."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "G48 records that the plain-Git decision landed in #1279."
+  src/coga/launch.py: "Local startup writes, prospective activation validation and the delegated launch callback."
+  src/coga/recurring.py: "Local recurring creation, ledger snapshots and log merges."
+  src/coga/recurring_state.py: "Carrier initialization by exclusive creation; no receipt."
+  src/coga/repl_supervisor.py: "Assist attribution and deferred completion."
+  src/coga/runner.py: "Failure reporting shared by registered recipes and edge workers."
+  src/coga_edge/megalaunch.py: "Dependency resolution and activation as local ticket writes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: "G67 points to the coga/git record."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md: "G41 orphan tmp cleanup; G56 onboarding approval."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md: "G20 drops temp-control copy-back."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "G23 local carrier creation; run_entry reports and bumps."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md: "G46 links blackboard proposals; G76 drops relay-os search."
+  src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md: "G13 links to coga/recurring/delegation."
+  tests/test_recurring_shims.py: "Comments/docstrings describe the edge shim; orphan comment removed."
+review:
+  reviewer: codex
+  kind: self
+  status: passed
+  head: 47cbbe25f354d42d4c383e4ccbf76f6bd08b93cb
+  base: 999a441c452550f41f1ad2c17330578bfb79fbae
+  detail: >-
+    Codex reviewed all 15 files against origin/main and traced the eleven findings to the
+    owning code and topics. Checked the launch readiness and refusal paths, scoped task
+    environment, recurring delegation and shim entry points, exclusive carrier creation,
+    validation and blocker resolution. Compared Python syntax trees after removing docstrings
+    and verified all six added Markdown links. Corrected the additional post-write validation
+    claim in launch.py and reviewed the resulting commit. Codex authored part of the earlier
+    branch and the launch correction, so the final diff has mixed authorship and this receipt
+    records self-review. No unresolved findings in this diff against origin/main.
+checks:
+  - command: >-
+      review_tmp=$(mktemp -d -p /tmp coga-peer-review.XXXXXXXX) && export TMPDIR="$review_tmp" &&
+      trap '.venv/bin/python -c "import shutil, sys; shutil.rmtree(sys.argv[1])" "$review_tmp"' EXIT &&
+      PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q -p no:cacheprovider -x
+    status: passed
+    head: 47cbbe25f354d42d4c383e4ccbf76f6bd08b93cb
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: "Pop!_OS 24.04 LTS (Linux), Python 3.12.12. 3,284 passed, 29 skipped, 0 failed in 168.60s. The disposable tmp directory was cleaned up."
+  - command: >-
+      review_tmp=$(mktemp -d -p /tmp coga-peer-packaging.XXXXXXXX) && export TMPDIR="$review_tmp" &&
+      trap '.venv/bin/python -c "import shutil, sys; shutil.rmtree(sys.argv[1])" "$review_tmp"' EXIT &&
+      PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_packaging.py
+    status: passed
+    head: 47cbbe25f354d42d4c383e4ccbf76f6bd08b93cb
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: "Pop!_OS 24.04 LTS (Linux), Python 3.12.12. 43 passed, 0 skipped, 0 failed in 8.73s. The disposable tmp directory was cleaned up."
+  - command: PYTHONPATH="$PWD/src" .venv/bin/coga validate --json
+    status: passed
+    head: 47cbbe25f354d42d4c383e4ccbf76f6bd08b93cb
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: "Exit 0, zero errors and the prior 82 warnings. No issues for the changed files or this ticket."
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 47cbbe25f354d42d4c383e4ccbf76f6bd08b93cb
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
+    detail: "No whitespace errors."
+```

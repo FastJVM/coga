@@ -1,12 +1,11 @@
 ---
 name: bootstrap/delete-task
-description: Remove a task directory from the working tree — the contract behind `coga delete` and the `delete-task` registered recipe.
+description: Use `coga delete` or the registered `delete-task` recipe to remove a task from the working tree.
 ---
 
 # Delete a task
 
-Use `coga delete <slug>` or the `delete-task` recipe to remove the local
-ticket file or its owned directory and attachments. Check the resolved task
-before deleting it. A previously committed ticket can be recovered with
-`git restore`. Commit the deletion when you want it to travel with other
-changes.
+Check the resolved task before running `coga delete <slug>` or
+`coga run delete-task <slug>`. Commit the deletion when you want it to
+travel with other changes. See [Deleting a task](../../../contexts/coga/tickets/discovery/SKILL.md#deleting-a-task)
+for what the command removes and how to recover tracked files.

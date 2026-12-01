@@ -59,6 +59,7 @@ from coga.recurring_clone import (
     CloneLedgerEntry,
     read_clone_ledger,
 )
+from coga.step_scripts import exit_failure
 from coga.taskfile import TaskFileError
 from coga.tasks import (
     BootstrapRef,
@@ -84,6 +85,10 @@ class AgentUnavailableError(RecurringError):
     Not a template fault: `scan_due` gives it a scan row instead of filing it
     with genuine template errors (see `DueScan.agent_refusals`).
     """
+
+
+class PendingPeriodHandoff(RecurringError):
+    """A period's local transition still needs to be published."""
 
 
 def _normalize_delegate(value: Any) -> str:
@@ -132,7 +137,7 @@ def resolve_agent_delegate(cfg: Config, delegate: str) -> BootstrapRef:
 # The default workflow a template without one materializes into. Its single
 # step explicitly declares `assignee: agent` and carries no completion gate, so
 # it already satisfies the delegated bound below.
-DEFAULT_PERIOD_WORKFLOW = "direct/body"
+DEFAULT_PERIOD_WORKFLOW = "recurring/body"
 
 DELEGATED_WORKFLOW_RULE = (
     "a delegated recurring period must resolve to a workflow with exactly one "
@@ -259,12 +264,31 @@ def _has_template_script(cfg: Config, template: "Template") -> bool:
         raise RecurringError(f"template {template.name!r}: {exc}") from exc
 
 
+# The branch pair switches the invoking checkout between a ticket branch and
+# its base; a recurring run works in a disposable checkout and uses
+# `git/recurring-enter` / `git/recurring-exit` instead.
+BRANCH_STEP_SCRIPTS = frozenset({"git/ticket-enter", "git/ticket-exit"})
+
+
+def branch_step_script_violation(workflow: Workflow, name: str) -> str | None:
+    """Why a recurring template may not use `workflow`'s step scripts, if so."""
+    used = [ref for ref in (workflow.enter, workflow.exit) if ref in BRANCH_STEP_SCRIPTS]
+    if not used:
+        return None
+    return (
+        f"workflow {name!r} declares the branch step scripts "
+        f"{' and '.join(f'`{ref}`' for ref in used)}; recurring work uses "
+        "`git/recurring-enter` / `git/recurring-exit`"
+    )
+
+
 def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
-    """Refuse a template whose workflow declares `enter`/`exit` step scripts.
+    """Refuse a template whose workflow declares the branch step scripts.
 
     Runs before any period is created, reused, reactivated or prepared, so a
     refusal leaves the period and its serviced record untouched. Recurring
-    work runs in place or in a disposable clone and does not switch branches.
+    work runs in a disposable checkout and never moves it to a ticket branch;
+    any other `enter`/`exit` script is the workflow's own business.
     """
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
     if not isinstance(name, str):
@@ -273,11 +297,9 @@ def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
         workflow = load_workflow(cfg, name)
     except WorkflowError:
         return  # assert_template_workflow reports an unloadable workflow
-    if workflow.enter is not None or workflow.exit is not None:
-        raise RecurringError(
-            f"template {template.name!r} declares workflow {name!r} with "
-            f"`enter`/`exit` step scripts; recurring work does not run them"
-        )
+    violation = branch_step_script_violation(workflow, name)
+    if violation is not None:
+        raise RecurringError(f"template {template.name!r}: {violation}")
 
 
 def assert_template_workflow(cfg: Config, template: "Template") -> None:
@@ -960,9 +982,8 @@ class DueScan:
     admission_skips: list[tuple[DueTask, str]] = field(
         default_factory=list, repr=False
     )
-    # `(id_slug, detail)` for failures observed while admitting the scan — a
-    # swallowed create-sync error — in `RunRecord.scan_problems`' shape, so the
-    # run record counts them instead of leaving them on stderr alone.
+    # `(id_slug, detail)` for period handoff failures. The runner counts
+    # them as problems without stopping other templates.
     sync_problems: list[tuple[str, str]] = field(
         default_factory=list, repr=False
     )
@@ -1088,6 +1109,7 @@ def scan_due(
     agent_refusals: list[tuple[str, datetime, str]] = []
     tasks: list[DueTask] = []
     errors: list[tuple[str, str]] = []
+    sync_problems: list[tuple[str, str]] = []
     unknown_workflow = False
     # One reverse log pass for every template in this scan, then kept current
     # in-place as creates record their periods. A ref stops only at the period
@@ -1218,6 +1240,8 @@ def scan_due(
             # Slack summary so the failure is never silent.
             sys.stderr.write(f"[recurring] skipping {template.name}: {exc}\n")
             errors.append((template.name, str(exc)))
+            if isinstance(exc, PendingPeriodHandoff):
+                sync_problems.append((target_slug, str(exc)))
             if isinstance(exc, WorkflowNotFoundError) or isinstance(
                 exc.__cause__, WorkflowNotFoundError
             ):
@@ -1291,6 +1315,7 @@ def scan_due(
         ledger_periods=ledger_periods_before_scan,
         ledger_errors=ledger_errors_before_scan,
         period_targets=period_targets,
+        sync_problems=sync_problems,
     )
 
 
@@ -1544,6 +1569,10 @@ def create_template(
         serviced = ledger.periods
     prior_serviced_period = serviced.get(target_slug)
 
+    existing = _task_with_slug(cfg, target_slug)
+    if existing is not None and (failure := exit_failure(cfg, existing)) is not None:
+        raise PendingPeriodHandoff(failure)
+
     # One live task per template: an `active`/`in_progress` instance — current
     # period or a dead sweep's prior-period orphan — is *the* live run. Return
     # it (resume) instead of creating a competing new period. A stuck run
@@ -1567,7 +1596,6 @@ def create_template(
             prior_serviced_period=prior_serviced_period,
         )
 
-    existing = _task_with_slug(cfg, target_slug)
     if existing is not None:
         ticket = read_ticket(existing)
         if (

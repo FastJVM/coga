@@ -1,6 +1,6 @@
 ---
 title: Move the assembler trial evidence out of the shipped prompt-composition topic
-status: blocked
+status: in_progress
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -28,7 +28,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 3 (peer-review)
+step: 5 (review)
 agent: claude
 ---
 
@@ -131,10 +131,11 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1299
 branch: coga/move-the-assembler-trial-evidence-out-of-the-shi-1906c8
-base: coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100
+base: main
 remote: origin
-reviewed: 54a523aa545325e8afeffc4a6253bc2ac58691ca
+reviewed: 14b5813a154788fdcc59f29be9d834c1902969bf
 
 ## Implement handoff
 
@@ -159,17 +160,15 @@ reviewed: 54a523aa545325e8afeffc4a6253bc2ac58691ca
   owner decisions against the pinned reports and verified all three links
   to the `assembler-ruling` anchors. A review commit reduced the shipped
   ruling to one sentence while preserving its anchor.
-- The local stack contains patch-equivalent versions of #1279's two
-  prompt-composition changes. #1279 is still open. The recorded direct base
-  is absent on `origin` and belongs to
-  `fix-stale-doc-references-left-by-the-plain-git-mig`, which is blocked on
-  publication of its own base. The PR script requires the recorded remote
-  base. Recheck the stack and diff once that branch is published.
-- Run pytest in an isolated clone with system temp outside every checkout.
-  Unset inherited `COGA_SYSTEM_TMPDIR` so tests that redirect `tempfile`
-  and `TMPDIR` exercise the same test directory through Coga. With that
-  variable inherited, three temp-directory tests failed before and after
-  the review correction. All three passed on the clean rerun.
+- PR #1279 merged. The owner approved replaying this ticket's two commits
+  on `origin/main` to remove the accidental dependency on the unpublished
+  `fix-stale-doc-references-left-by-the-plain-git-mig` branch. Both commits
+  applied cleanly in the current checkout. The previous review covered
+  `54a523aa545325e8afeffc4a6253bc2ac58691ca` on the old base.
+- The review on `main` confirmed the two patches were equivalent to the
+  previous pair, the evidence still matched the pinned reports, and all
+  three links to the ruling resolved. The full suite and packaging checks
+  passed in an isolated test checkout with a sibling temp directory.
 
 ## PR
 
@@ -179,12 +178,14 @@ author: claude
 author_evidence: >-
   Claude Code (claude-opus-5-5) wrote da2a11b67 in launch a0eebbce.
   Codex wrote the one-sentence correction in 54a523aa5 during peer review.
-head: 54a523aa545325e8afeffc4a6253bc2ac58691ca
-base: e9f49b2089c16f76a0c734e8e61be8516c5240bf
+  The commits are now 6d1ecd8bd and 14b5813a1 after replay onto main.
+head: 14b5813a154788fdcc59f29be9d834c1902969bf
+base: 999a441c452550f41f1ad2c17330578bfb79fbae
 depth: skim
 rationale: >-
-  Four-file documentation move on a stacked base. The direct base branch
-  needs publication before the stacked PR can open.
+  Four-file documentation move. The owner approved replaying the two commits
+  on main after PR #1279 merged. The review checked the resulting diff and
+  verified the relocated evidence, links, and packaged topic.
 implementation: >-
   Keeps the shipped Assembler ruling anchor with a one-sentence statement.
   Moves both trial rulings and evidence links to coga-dev/internals/compose,
@@ -193,7 +194,9 @@ implementation: >-
 deviations: >-
   None. The ticket allows internals/compose, which owns the assembler decision.
 limitations: >-
-  Native Windows and macOS verification is deferred to release.
+  Linux verification used Python 3.12.12. Python 3.11 had no test environment
+  available for this review. Native Windows and macOS verification is deferred
+  to release.
 files:
   src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: "Shipped topic keeps only the user-visible retained-assembler fact."
   docs/contexts/coga-dev/internals/compose/SKILL.md: "Receives the trial evidence and rulings; open placement question removed."
@@ -203,46 +206,47 @@ review:
   reviewer: codex
   kind: independent
   status: passed
-  head: 54a523aa545325e8afeffc4a6253bc2ac58691ca
-  base: e9f49b2089c16f76a0c734e8e61be8516c5240bf
+  head: 14b5813a154788fdcc59f29be9d834c1902969bf
+  base: 999a441c452550f41f1ad2c17330578bfb79fbae
   detail: >-
-    Codex manually reviewed the entire recorded-base diff, checked both trial
-    decisions against the pinned reports, and verified the local anchor targets.
-    Claude implemented the move in a separate session. Codex wrote and reviewed
-    the one-sentence correction while reviewing the resulting head.
+    Codex manually reviewed the entire four-file diff against main, compared
+    both replayed patches with the old range, checked both trial decisions
+    against the pinned reports, and verified the three local ruling links.
+    Claude implemented the move in a separate session. Codex previously wrote
+    the one-sentence correction and reviewed that correction again after replay.
 checks:
-  - command: 'env -u COGA_SYSTEM_TMPDIR TERM=dumb TMPDIR=/tmp TEMP=/tmp TMP=/tmp PATH="/home/n/Code/coga/.venv/bin:$PATH" PYTHONPATH="$PWD/src" /home/n/Code/coga/.venv/bin/python -m pytest -q -p no:cacheprovider'
+  - command: '/home/n/Code/coga/.venv/bin/python -m pytest -q -p no:cacheprovider'
     status: passed
-    head: 54a523aa545325e8afeffc4a6253bc2ac58691ca
-    base: e9f49b2089c16f76a0c734e8e61be8516c5240bf
+    head: 14b5813a154788fdcc59f29be9d834c1902969bf
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
     detail: >-
-      Clean temporary clone, Pop!_OS 24.04 LTS, Python 3.12.12.
-      3190 passed, 29 skipped, 0 failed in 222.39 seconds.
-  - command: 'env -u TMPDIR -u TEMP -u TMP TERM=dumb PATH="/home/n/Code/coga/.venv/bin:$PATH" PYTHONPATH="$PWD/src" /home/n/Code/coga/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_packaging.py'
+      Pop!_OS 24.04 LTS, Python 3.12.12. 3284 passed, 29 skipped, 0 failed in
+      182.55 seconds. Clean temporary clone with TERM=dumb, PYTHONPATH set to
+      the clone's src, the project venv first on PATH, TMPDIR, TEMP and TMP
+      set to a sibling directory, and COGA_SYSTEM_TMPDIR unset.
+  - command: '/home/n/Code/coga/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_packaging.py'
     status: passed
-    head: 54a523aa545325e8afeffc4a6253bc2ac58691ca
-    base: e9f49b2089c16f76a0c734e8e61be8516c5240bf
+    head: 14b5813a154788fdcc59f29be9d834c1902969bf
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
     detail: >-
-      Clean temporary clone, Pop!_OS 24.04 LTS, Python 3.12.12.
-      41 passed, 0 skipped, 0 failed in 13.54 seconds.
+      Same isolated test environment, Pop!_OS 24.04 LTS, Python 3.12.12.
+      43 passed, 0 skipped, 0 failed in 8.78 seconds.
   - command: 'PYTHONPATH="$PWD/src" .venv/bin/coga validate --json --task move-the-assembler-trial-evidence-out-of-the-shipp'
     status: passed
-    head: 54a523aa545325e8afeffc4a6253bc2ac58691ca
-    base: e9f49b2089c16f76a0c734e8e61be8516c5240bf
+    head: 14b5813a154788fdcc59f29be9d834c1902969bf
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
     detail: "One ticket validated with zero issues."
-  - command: 'git diff --check e9f49b208...HEAD'
+  - command: 'git diff --check origin/main...HEAD'
     status: passed
-    head: 54a523aa545325e8afeffc4a6253bc2ac58691ca
-    base: e9f49b2089c16f76a0c734e8e61be8516c5240bf
+    head: 14b5813a154788fdcc59f29be9d834c1902969bf
+    base: 999a441c452550f41f1ad2c17330578bfb79fbae
     detail: "The four-file diff passed the whitespace check."
 ```
 
-
----
-
 ## Blockers
 
-- [ ] [2026-11-23 17:51] [agent:codex] id=20261123T175127 Publish the recorded base branch coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100 from fix-stale-doc-references-left-by-the-plain-git-mig to origin so the reviewed assembler documentation PR can open.
+- [x] [2026-11-23 17:51] [agent:codex] id=20261123T175127 Publish the recorded base branch coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100 from fix-stale-doc-references-left-by-the-plain-git-mig to origin so the reviewed assembler documentation PR can open.
+  resolved: [2026-11-29 21:34] [human:nicktoper] Owner approved moving this ticket to main and re-reviewing its two commits. PR #1279 has merged, and the unpublished base was inherited through accidental ticket stacking. Publishing the unrelated base is no longer required.
 
 ---
 

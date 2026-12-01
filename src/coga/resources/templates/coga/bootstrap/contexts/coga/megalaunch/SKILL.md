@@ -32,6 +32,15 @@ If a workflow's step script fails or a step ends after `enter` without
 completing its handoff, Megalaunch stops the queue so the operator can
 recover the checkout before another ticket starts.
 
+In a Git checkout, Megalaunch starts from the branch that is checked out and
+refuses a detached `HEAD` or a `coga/*` ticket branch. Before the first
+ticket and after each one, it switches back to that branch and
+fast-forwards it to its upstream (or `origin/<branch>`), so every ticket
+branches from the current base. The live ticket files and `coga/log.md`
+cross the switch. A switch or fast-forward that fails stops the queue with
+Git's message. A stopped ticket leaves the checkout where it is, for
+recovery.
+
 ## Owner filter
 
 The sweep and the `--pick` list cover one owner's tickets: `current_user`'s

@@ -19,7 +19,7 @@ sits on top: should you import at all, and which way.
 
 Do **not** trawl registries speculatively. The trigger is a concrete gap:
 
-- A workflow step references a `skill:` that doesn't exist yet, **or**
+- A workflow step's `skills:` list names a ref that doesn't exist yet, **or**
 - The ticket interview surfaces a recurring process need with no skill behind
   it (the `bootstrap/ticket` step-4 "create missing skill" moment).
 
@@ -198,7 +198,7 @@ maintain, not add a dependency that fights it.
 A ticket needs a "run the unit tests and report failures clearly" step, and no
 local skill covers it.
 
-1. **Gap detected** — the workflow step has no `skill:` for it.
+1. **Gap detected** — no step skill covers it.
 2. **Search** — "unit test runner failure-reporting SKILL.md" turns up a few
    candidates (e.g. a generic `test` runner skill, an "update unit tests"
    workflow skill).

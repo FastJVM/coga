@@ -12,7 +12,7 @@ delegate: bootstrap/address-pr-comments
 # sweep's idle/max-session liveness bounds. No agent session runs on the
 # period task itself, so nothing here shells out to a nested `coga launch`.
 # No `workflow:` on purpose: a delegated period is bounded to one agent step,
-# and the default `direct/body` is exactly that shape.
+# and the default `recurring/body` is exactly that shape.
 ---
 
 ## Description

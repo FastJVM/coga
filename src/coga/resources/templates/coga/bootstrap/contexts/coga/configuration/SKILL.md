@@ -111,7 +111,7 @@ operator authors tickets with (say, while one agent's quota is exhausted) is
 a fact about that operator. Load checks only its shape; the name is checked
 against `[agents]` when authoring resolves it, and `COGA_AUTHORING_AGENT`
 overrides it. `user` is always local and never guessed
-([coga/init](../init/SKILL.md)).
+([coga/init](../init/SKILL.md#the-operators-name)).
 
 ## Unknown keys fail loud
 

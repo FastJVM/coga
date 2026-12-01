@@ -13,7 +13,7 @@ title: "Dream"
 Run the Dream cleanup pass for this Coga repo.
 
 This template owns Dream's procedure and contract. With no `workflow:`,
-it runs as `direct/body`. The alias `coga dream` launches this recurring
+it runs as `recurring/body`. The alias `coga dream` launches this recurring
 template; the scheduler runs Dream last so it sees the periods that
 the same sweep finished (see `coga/recurring/scheduling`).
 
@@ -284,13 +284,13 @@ A done ticket is eligible when it passes the source checks below and:
 
 A done ticket with a live checkout is retirement debt, not Retro input. Do
 not delegate it to `retro/done-ticket` and do not invoke `coga retire` from
-Dream: leave the ticket and its `## Dev` evidence on disk so the exact
-human-typed `coga retire <slug>` command remains valid. That command disposes
-of the checkout and deletes the done ticket without a retro agent. A canceled
-ticket is retirement debt too: Phase 4 never takes it, and `coga retire <slug>`
-runs Retro on it for its cancellation reason and other negative learning. List
-both kinds as deferred retirement debt in the run summary. After retirement
-removes the source ticket, the ordinary existence gate makes it disappear from
+Dream. Leave the ticket and its `## Dev` evidence on disk so the human can
+manage the checkout with Git and delete the ticket with `coga retire <slug>`.
+Phase 4 also leaves canceled tickets for retirement. For a canceled ticket,
+`coga retire <slug>` launches a review task from `retire.md` to carry forward
+lasting knowledge or file follow-ups before removing the source. List both
+kinds as deferred retirement debt in the run summary. After retirement
+removes the source ticket, the ordinary existence gate excludes it from
 Dream's candidate set.
 
 A ticket whose directory is already gone is not a candidate; git history holds
@@ -423,8 +423,10 @@ This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
 A done `recurring/<name>` ticket from this sweep is eligible like any other
-when it records no feature checkout. The recurring sweep creates period tickets
-without committing them, so most of them exist only in Dream's checkout.
+when it records no feature checkout. Before selecting it, check for
+`$COGA_DATA_DIR/tasks/recurring/<name>/step-exit-failed`. When present, leave
+the ticket in place and report the pending handoff. A period with no
+publication step can exist only in Dream's checkout.
 Period tickets often carry only the notification post or PR they already
 produced. Read the blackboard, including `## Gotchas`, before choosing the
 disposition. Never direct-delete on the ticket's class alone. A period ticket
@@ -459,9 +461,9 @@ After the post-return verification passes, Dream handles each `handoff` slug
 from its own checkout:
 
 1. Immediately before deletion, re-resolve the exact slug. Require the same
-   path, `status: done`, successful Git checks for absence from the index,
-   local `HEAD`, and the freshly fetched base, and a byte-for-byte match
-   with the snapshot.
+   path, `status: done`, no failed handoff record, successful Git checks for
+   absence from the index, local `HEAD`, and the freshly fetched base, and a
+   byte-for-byte match with the snapshot.
    Compare the complete artifact, including hidden attachments and directory
    entries, and the exact slug's creation, launch, completion, and
    serviced-period audit lines in the live and snapshot logs. A rerun may
@@ -686,13 +688,13 @@ Route each remaining Phase 2 and Phase 3 finding by class:
     and Dream leaves the ticket on disk. Also list the ticket under the run
     summary's retirement-debt section so the human can retire it.
   - `canceled` — the source ticket is retirement debt, deliberately left on
-    disk so the human-typed `coga retire <slug>` stays valid. That ticket
-    is the durable artifact and retirement is its consumer: `coga retire`
-    runs Retro over the ticket and extracts what this finding saw. Open no PR
-    and file no carrier ticket — a second copy decays while the source stays
-    fresh. Instead, list the finding under the run summary's retirement-debt
-    section with its slug, area, and one-line summary, so the human can order
-    retirements by the knowledge they unlock. This is a standing condition
+    disk so the human can retire it. That ticket is the durable artifact and
+    retirement is its consumer: `coga retire` launches a task to review the
+    source and carry forward lasting knowledge or file follow-ups. Open no PR
+    and file no carrier ticket, because a second copy decays while the source
+    stays fresh. List the finding in the run summary's retirement-debt section
+    with its slug, area, and one-line summary so the human can prioritize the
+    review. This is a standing condition
     while the retirement backlog exists; the same findings recur until the
     tickets are retired, and reporting them again each run is correct.
 - `stale` — open a proposal PR that edits the named context or skill to match

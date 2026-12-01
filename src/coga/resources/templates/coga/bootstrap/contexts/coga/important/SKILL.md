@@ -29,9 +29,8 @@ generated recurring period task that no human treats as their queue. Coga
 therefore routes these to important: a recurring period's `ticket.py`
 exiting non-zero, a completed period that did not advance its declared state,
 recurring templates a scan skipped (parse errors, and agent templates refused
-because no agent can run, such as a headless sweep without a TTY), period contradictions where failed create sync
-leaves another ticket copy in place and prevents the period from running as
-created, and watchdog timeouts (plus their
+because no agent can run, such as a headless sweep without a TTY), and
+watchdog timeouts (plus their
 re-escalations). Importance chooses where a delivered alert goes, never when:
 every one posts live. The producer inventory is
 [`coga/notifications/producers`](../notifications/producers/SKILL.md).

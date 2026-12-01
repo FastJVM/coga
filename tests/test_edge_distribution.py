@@ -281,17 +281,21 @@ def test_installed_shim_launch_completes_or_fails_without_agent(tmp_path, edge_w
     log = (root / "coga/log.md").read_text(encoding="utf-8")
     if missing:
         assert result.returncode != 0
-        assert "ModuleNotFoundError" in result.stdout + result.stderr
-        assert "script exited with code 1" in log
-        assert ticket.status == "in_progress"
+        output = result.stdout + result.stderr
+        assert "ModuleNotFoundError" in output
+        # The `git/recurring-enter` step script imports `coga_edge` too, so
+        # the step is refused before the period's script starts.
+        assert "git/recurring-enter" in output
+        assert "launched as a script" not in log
+        assert ticket.status != "done"
         assert "task done" not in log
     else:
+        assert "launched as a script" in log
         assert result.returncode == 0, result.stdout + result.stderr
         assert ticket.status == "done"
         assert log.count("task done") == 1
         assert "[system] task done" in log
         assert "## Phone home B" in period.read_text(encoding="utf-8")
-    assert "launched as a script" in log
     assert not (guard / "called").exists()
 
 

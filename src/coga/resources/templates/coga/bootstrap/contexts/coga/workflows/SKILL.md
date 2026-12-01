@@ -57,7 +57,9 @@ scripts: launch runs the selected skill's `run.py` the same way it runs a
 The kernel only runs the named scripts; the Git work lives in them. The
 shipped `code/*` and `docs/with-review` workflows declare `git/ticket-enter`
 and `git/ticket-exit` ([coga/git](../git/SKILL.md#branch-step-scripts)).
-Recurring templates cannot declare step scripts. The removed `git:` launch
+Recurring templates cannot use that pair; the shipped recurring workflows
+declare `git/recurring-enter` and `git/recurring-exit`
+([coga/git](../git/SKILL.md#recurring-step-scripts)). The removed `git:` launch
 mode is a load error except for its old `main` default.
 
 ## Frozen snapshot, live content
@@ -110,9 +112,9 @@ it). A workflow-less draft is valid. `coga mark active` (and launch-time
 auto-activation) refuses a ticket without one, pointing at `--workflow` or
 `coga ticket`. `coga validate` reports a workflow-less `active`,
 `in_progress`, `blocked` or `paused` ticket as `active-no-workflow` (error);
-drafts and terminal tickets are left alone. Machine-created one-shots
-(recurring periods, `coga retire` tasks) use `direct/body` when their source
-declares no workflow: there is no sanctioned workflow-less live task.
+drafts and terminal tickets are left alone. Machine-created one-shots use a
+default when their source declares no workflow: recurring periods use
+`recurring/body` and `coga retire` tasks use `direct/body`; there is no sanctioned workflow-less live task.
 
 ## Step completion gates (`requires:`)
 

@@ -41,7 +41,7 @@ its fence, and never write into the installed package.
    stopped.
 2. Do this period's work.
 3. Write back what the next run needs, then close the step: `coga bump`, or
-   `coga mark done` for a one-step `direct/body` workflow. A `ticket.py` shells
+   `coga mark done` for the one-step `recurring/body` workflow. A `ticket.py` shells
    out to the same commands; nothing advances it on its behalf.
 
 Own only your keys. A writer replaces just the lines or section it owns,

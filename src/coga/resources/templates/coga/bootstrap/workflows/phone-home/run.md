@@ -1,6 +1,8 @@
 ---
 name: phone-home/run
 description: Deterministic weekly usage snapshot.
+enter: git/recurring-enter
+exit: git/recurring-exit
 steps:
   - name: send
     skills: []

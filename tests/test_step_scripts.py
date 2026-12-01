@@ -404,16 +404,36 @@ def test_megalaunch_preserves_draft_activation_after_enter(ss, monkeypatch, firs
     ]
 
 
-def test_recurring_template_with_step_scripts_is_refused(ss):
-    from coga.recurring import RecurringError, Template, assert_template_step_scripts
+def _template(name: str, workflow: str):
+    from coga.recurring import Template
+
+    template = Template.__new__(Template)
+    object.__setattr__(template, "name", name)
+    object.__setattr__(template, "frontmatter", {"workflow": workflow})
+    return template
+
+
+def test_recurring_template_with_branch_step_scripts_is_refused(ss):
+    from coga.recurring import RecurringError, assert_template_step_scripts
+
+    repo, _, _ = ss
+    (repo.coga_os / "workflows" / "branchy.md").write_text(
+        "---\nname: branchy\ndescription: d\nenter: git/ticket-enter\n"
+        "exit: git/ticket-exit\nsteps:\n  - name: s\n    assignee: agent\n---\n\n## s\nDo.\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(repo.coga_os)
+    with pytest.raises(RecurringError, match="git/ticket-enter.*git/ticket-exit.*git/recurring-enter"):
+        assert_template_step_scripts(cfg, _template("nightly", "branchy"))
+
+
+def test_recurring_template_with_other_step_scripts_is_allowed(ss):
+    from coga.recurring import assert_template_step_scripts
 
     repo, _, _ = ss
     cfg = load_config(repo.coga_os)
-    template = Template.__new__(Template)
-    object.__setattr__(template, "name", "nightly")
-    object.__setattr__(template, "frontmatter", {"workflow": "ss"})
-    with pytest.raises(RecurringError, match="step scripts"):
-        assert_template_step_scripts(cfg, template)
+    assert_template_step_scripts(cfg, _template("nightly", "ss"))
+    assert_template_step_scripts(cfg, _template("nightly", "recurring/body"))
 
 
 def test_first_agent_step_preflights_branch_only_context_after_enter(ss, monkeypatch):
