@@ -1,6 +1,6 @@
 ---
 title: Restore coga-init contracts and a delete topic that siblings cite
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
