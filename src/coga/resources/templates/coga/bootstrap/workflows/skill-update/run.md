@@ -1,6 +1,8 @@
 ---
 name: skill-update/run
 description: One-step lifecycle for the skill-update recurring task's deterministic half.
+enter: git/recurring-enter
+exit: git/recurring-exit
 steps:
   - name: update
     skills:

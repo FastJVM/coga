@@ -13,7 +13,7 @@ title: "Dream"
 Run the Dream cleanup pass for this Coga repo.
 
 This template owns Dream's procedure and contract. With no `workflow:`,
-it runs as `direct/body`. The alias `coga dream` launches this recurring
+it runs as `recurring/body`. The alias `coga dream` launches this recurring
 template; the scheduler runs Dream last so it sees the periods that
 the same sweep finished (see `coga/recurring/scheduling`).
 
@@ -423,8 +423,10 @@ This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
 A done `recurring/<name>` ticket from this sweep is eligible like any other
-when it records no feature checkout. The recurring sweep creates period tickets
-without committing them, so most of them exist only in Dream's checkout.
+when it records no feature checkout. Before selecting it, check for
+`$COGA_DATA_DIR/tasks/recurring/<name>/step-exit-failed`. When present, leave
+the ticket in place and report the pending handoff. A period with no
+publication step can exist only in Dream's checkout.
 Period tickets often carry only the notification post or PR they already
 produced. Read the blackboard, including `## Gotchas`, before choosing the
 disposition. Never direct-delete on the ticket's class alone. A period ticket
@@ -459,9 +461,9 @@ After the post-return verification passes, Dream handles each `handoff` slug
 from its own checkout:
 
 1. Immediately before deletion, re-resolve the exact slug. Require the same
-   path, `status: done`, successful Git checks for absence from the index,
-   local `HEAD`, and the freshly fetched base, and a byte-for-byte match
-   with the snapshot.
+   path, `status: done`, no failed handoff record, successful Git checks for
+   absence from the index, local `HEAD`, and the freshly fetched base, and a
+   byte-for-byte match with the snapshot.
    Compare the complete artifact, including hidden attachments and directory
    entries, and the exact slug's creation, launch, completion, and
    serviced-period audit lines in the live and snapshot logs. A rerun may

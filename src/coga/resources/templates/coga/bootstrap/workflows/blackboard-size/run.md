@@ -1,6 +1,8 @@
 ---
 name: blackboard-size/run
 description: One-step lifecycle for the blackboard-size recurring task's deterministic report.
+enter: git/recurring-enter
+exit: git/recurring-exit
 steps:
   - name: report
     skills: []

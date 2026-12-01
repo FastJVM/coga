@@ -1,6 +1,8 @@
 ---
 name: blocker-reminders/run
 description: One-step lifecycle for the blocker-reminders recurring task's deterministic half.
+enter: git/recurring-enter
+exit: git/recurring-exit
 steps:
   - name: remind
     skills:
