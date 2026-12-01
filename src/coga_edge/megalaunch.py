@@ -1304,12 +1304,23 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
                .stdout.split("\0") if p]
     untracked = [p for p in _git(top, "ls-files", "--others", "--exclude-standard",
                                  "--full-name", "-z", *specs).stdout.split("\0") if p]
-    head_log = _git(top, "show", f"HEAD:{log_rel}", check=False).stdout
+    # A workflow may have committed ticket state on the ticket branch. Those
+    # files are clean against HEAD but newer than the start branch's copies,
+    # so carry every ticket file that differs from the start branch too.
+    log_base = "HEAD"
+    committed: list[str] = []
+    if current != branch:
+        committed = [p for p in _git(top, "diff", "--name-only", "-z",
+                                     f"refs/heads/{branch}", *specs).stdout.split("\0") if p]
+        log_base = _git(top, "merge-base", "HEAD", f"refs/heads/{branch}",
+                        check=False).stdout.strip() or "HEAD"
+    head_log = _git(top, "show", f"{log_base}:{log_rel}", check=False).stdout
 
     notes = []
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
-        live = [rel for rel in (*changed, *untracked) if (top / rel).is_file()]
+        live = [rel for rel in dict.fromkeys((*changed, *untracked, *committed))
+                if (top / rel).is_file()]
         deleted = [rel for rel in changed if not (top / rel).exists()]
         for rel in live:
             target = backup / rel
@@ -1407,9 +1418,11 @@ def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> M
     try:
         return_to_start_branch(cfg, start)
     except StartBranchError as exc:
+        # The queue is abandoned, so the run must report a failure.
         return replace(
             result,
-            detail=f"{result.detail}; could not return to `{start}`: {exc}",
+            outcome="failed",
+            detail=f"{result.outcome}: {result.detail}; could not return to `{start}`: {exc}",
             stops_run=True,
         )
     return result

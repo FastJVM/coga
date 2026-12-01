@@ -577,3 +577,55 @@ def test_enter_refuses_to_base_a_new_ticket_on_another_ticket_branch(te, monkeyp
         launch(ref.id_slug)
     assert _branch(repo) == "coga/elsewhere"
     assert "branch" not in read_dev_fields(read_blackboard(ref.ticket_path))
+
+
+def test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch(te):
+    from coga_edge.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    log = repo.coga_os / "log.md"
+    entry = f"2026-11-26 10:02 v1 [{other.id_slug}] [system] task done\n"
+    repo.git("switch", "-q", "-c", "coga/side")
+    done = other.ticket_path.read_text(encoding="utf-8").replace(
+        "status: active", "status: done", 1)
+    other.ticket_path.write_text(done, encoding="utf-8")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(entry)
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "ticket state committed on the branch")
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == "main"
+    assert other.ticket_path.read_text(encoding="utf-8") == done
+    assert log.read_text(encoding="utf-8").count(entry) == 1
+
+
+def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
+    import coga_edge.megalaunch as megalaunch_module
+    from coga_edge.megalaunch import StartBranchError, run_megalaunch
+
+    repo, ref, other = te
+    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
+    calls = []
+    real = megalaunch_module.return_to_start_branch
+
+    def flaky(cfg, branch):
+        calls.append(branch)
+        if len(calls) > 1:
+            raise StartBranchError("switch refused")
+        return real(cfg, branch)
+
+    def fake_spawn(cfg, task, ticket, agent, **kwargs):
+        _bump_from(kwargs["env"], task.id_slug)
+        return AgentSessionResult(0, "natural")
+
+    monkeypatch.setattr(megalaunch_module, "return_to_start_branch", flaky)
+    monkeypatch.setattr(megalaunch_module, "spawn_agent_session", fake_spawn)
+    run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
+
+    (result,) = run.results
+    assert result.outcome == "failed" and result.stops_run
+    assert "switch refused" in result.detail
+    assert run.counts["failed"] == 1
+    assert read_ticket(other).status == "active"
