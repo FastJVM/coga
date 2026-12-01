@@ -196,6 +196,10 @@ def run_script_phase(
         )
 
     if not stateless:
+        # The validator imports the script classifier.
+        from coga.validate import assert_task_valid
+
+        assert_task_valid(cfg, ref, action="launch script", ticket_override=ticket)
         append_log(cfg, ref.id_slug, "system", f"launched as a script ({entry.name})")
 
     env.pop("COGA_SCRIPT_HELP", None)

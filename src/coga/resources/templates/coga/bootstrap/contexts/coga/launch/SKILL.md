@@ -65,7 +65,8 @@ same valid repo configuration: outside a repository, or with a broken
 Draft and paused tickets activate after readiness checks. Active tickets
 run their current step with no status write, so the ticket stays `active`
 until a transition moves it ([coga/lifecycle](../lifecycle/SKILL.md)).
-Terminal tickets refuse launch.
+Launch validates active tickets before running the script or agent and
+refuses tickets with an invalid or terminal status.
 
 A blocked agent ticket can launch from an attended terminal with the
 blocker-resolution preamble. Its status stays `blocked` until an answer is

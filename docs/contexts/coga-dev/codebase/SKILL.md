@@ -57,10 +57,10 @@ The repo separates implementation from the OS it operates:
   (`git/open-branch` remains for older snapshots). The step scripts share
   helpers in `coga_edge/ticket_git.py`; the PR and merge scripts share
   `coga_edge/git_workflow.py`. `coga_edge/migrate_step_scripts.py` rewrites
-  tickets frozen before the step scripts, and
-  `coga_edge/migrate_in_progress.py` rewrites tickets left `in_progress`
-  after that status was removed. The user procedure is in
+  the older Git workflow snapshots documented in
   [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md).
+  `coga_edge/migrate_in_progress.py` applies the status migration from
+  [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md).
 - `runner.py`: the fixed `coga run` registry; recipes live in focused modules
   such as `delete_task.py`.
   It also owns the shared `## Recipe Failure` floor (`run_reported`, with an

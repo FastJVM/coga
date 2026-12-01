@@ -16,7 +16,7 @@ from coga.aliases import DEFAULT_ALIASES, validate_aliases
 from coga.compose import LaunchContext
 from coga.config import Config, ConfigError, ConfigParseError, load_config
 from coga.launch import LaunchBail, interactive_stdio_has_tty
-from coga.lifecycle import TERMINAL_STATUSES
+from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.logfile import append_log, task_log_lines
 from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_done, mark_paused
 from coga.notification import notify
@@ -50,7 +50,7 @@ from coga.step_scripts import (
 from coga.taskfile import TaskFileError, read_blackboard, split_body
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
-from coga.validate import TaskValidationError
+from coga.validate import TaskValidationError, assert_task_valid
 from coga.workspace_discovery import discover_coga_repos
 
 
@@ -887,6 +887,8 @@ def _prepare_forced_launch(cfg: Config, task: DueTask) -> None:
     if ref is None:
         return
     ticket = read_ticket(ref)
+    if not isinstance(ticket.status, str) or ticket.status not in VALID_STATUSES:
+        assert_task_valid(cfg, ref, action="force-run", ticket_override=ticket)
     if ticket.status == "canceled":
         raise RecurringError(f"{ref.id_slug}: task is canceled and cannot be reactivated")
     if ticket.status == "blocked":
@@ -949,6 +951,8 @@ def _run_delegated_task(
         def start_period() -> None:
             if ticket.status in {"draft", "paused"}:
                 mark_active(cfg, ref, ticket, actor="system", log_message="activated delegated period")
+            else:
+                assert_task_valid(cfg, ref, action="launch delegate", ticket_override=ticket)
             assert_frozen_delegation(ref, ticket)
             append_log(cfg, ref.id_slug, "system", f"started delegate {delegate}")
 

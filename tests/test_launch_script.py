@@ -372,6 +372,31 @@ def test_script_chain_attributes_each_child_bump_to_system(
     assert "claude finished" not in output
 
 
+@pytest.mark.parametrize(
+    ("edit", "diagnostic"),
+    [
+        ({"slug": "obsolete"}, "slug"),
+        ({"status": "in_progress"}, "coga/lifecycle"),
+    ],
+)
+def test_script_launch_refuses_invalid_ticket_before_execution(
+    script_repo: Path, edit: dict[str, str], diagnostic: str,
+) -> None:
+    ref = _create_script_task(script_repo, "raise SystemExit('script ran')")
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter.update(edit)
+    ticket.write(ref.ticket_path)
+    before = ref.ticket_path.read_bytes()
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 2, result.output
+    assert diagnostic in result.output
+    assert "script ran" not in result.output
+    assert ref.ticket_path.read_bytes() == before
+    assert "launched as a script" not in (script_repo / "log.md").read_text(encoding="utf-8")
+
+
 def test_script_block_returns_internal_script_stop_kind(
     script_repo: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -1530,7 +1530,6 @@ def _launch_chain(
             if ticket.step != before_step:
                 continue
 
-        before = Ticket(frontmatter=dict(ticket.frontmatter), body=ticket.body)
         try:
             prepared_agent = prepare_agent_launch(
                 cfg, ref, ticket, launch_agent, launch_context="megalaunch",
@@ -1543,7 +1542,9 @@ def _launch_chain(
                     cfg, ref, ticket, actor="megalaunch",
                     log_message=f"activated ({prior} → active) via coga megalaunch",
                 )
-            before = Ticket(frontmatter=dict(ticket.frontmatter), body=ticket.body)
+            elif ticket.status == "active":
+                assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
+            before = (ticket.status, ticket.step)
             run_state.ensure_task_data_dir(cfg, ref)
             session = spawn_agent_session(
                 cfg, ref, ticket, prepared_agent.agent,
@@ -1570,7 +1571,7 @@ def _launch_chain(
         after = read_ticket(ref)
         warning = unsignalled_advance_warning(
             ref.id_slug,
-            (before.status, before.step),
+            before,
             (after.status, after.step),
             done_signalled=session.done_signalled,
         )
@@ -1607,7 +1608,7 @@ def _launch_chain(
             )
         if stop is not None:
             return stop
-        if (after.step, after.status) == (before.step, before.status):
+        if (after.status, after.step) == before:
             return _result(
                 ref,
                 "failed",

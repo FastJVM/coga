@@ -141,3 +141,13 @@ def test_path_limits_the_run_to_one_ticket(repo: Path) -> None:
     assert Ticket.read(first).status == "active"
     assert second.read_bytes() == untouched
     assert migrate.main(["--path", str(repo / "nope.md")]) == 2
+
+
+def test_apply_preserves_crlf_and_the_rest_of_the_ticket(repo: Path) -> None:
+    path = _legacy_task(repo, "Legacy")
+    before = path.read_bytes().replace(b"\n", b"\r\n")
+    path.write_bytes(before)
+
+    assert migrate.main(["--apply"]) == 0
+
+    assert path.read_bytes() == before.replace(b"status: in_progress", b"status: active", 1)

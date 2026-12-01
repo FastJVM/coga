@@ -72,7 +72,7 @@ from coga.config import (
     load_config,
 )
 from coga.dependencies import agent_cli_missing_message
-from coga.lifecycle import TERMINAL_STATUSES
+from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.launch_script import (
     run_script_chain,
     run_script_phase,
@@ -132,6 +132,8 @@ def _launch_error_boundary() -> Iterator[None]:
     """Translate signals and exit-shaped failures after internal cleanup."""
     try:
         yield
+    except TaskValidationError as exc:
+        raise LaunchBail(2, str(exc)) from exc
     except (SystemExit, NotificationExit) as exc:
         code = exc.code if isinstance(exc, SystemExit) else exc.exit_code
         status = code if isinstance(code, int) else (0 if code is None else 1)
@@ -417,6 +419,13 @@ class _LaunchInvocation:
 
         if isinstance(self.ref, TaskRef):
             frozen_ticket = read_ticket(self.ref)
+            status = frozen_ticket.status
+            if not self.prompt_report and (
+                not isinstance(status, str) or status not in VALID_STATUSES
+            ):
+                assert_task_valid(
+                    self.cfg, self.ref, action="launch", ticket_override=frozen_ticket,
+                )
             if "delegate" in frozen_ticket.frontmatter:
                 if self.agent_spawn_refusal is not None:
                     _report(
@@ -854,8 +863,11 @@ class _LaunchInvocation:
         self.resolved_layers = prepared.resolved_layers
         _report(f"Launch: found agent CLI at {prepared.cli_path}")
 
-        if auto_activate_prior is not None and isinstance(self.ref, TaskRef):
-            _commit_auto_activate(self.cfg, self.ref, self.ticket, prior=auto_activate_prior)
+        if isinstance(self.ref, TaskRef):
+            if auto_activate_prior is not None:
+                _commit_auto_activate(self.cfg, self.ref, self.ticket, prior=auto_activate_prior)
+            elif self.ticket.status == "active":
+                assert_task_valid(self.cfg, self.ref, action="launch", ticket_override=self.ticket)
 
         # Agent launches chain across consecutive agent-owned steps. After the
         # agent exits (via autoquit on
@@ -1349,18 +1361,12 @@ _AUTO_ACTIVATE_SUFFIX = " — auto on launch"
 
 
 def _prepare_auto_activate(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
-    """Bring a draft / paused / resumable blocked ticket to `active` in memory.
+    """Bring a draft or paused ticket to `active` in memory.
 
-    `coga launch` used to refuse any status but `active` and point the
-    operator at `coga mark active`. Now launching *is* the readiness decision,
-    so we run that activation here. This is the pure half: it mutates `ticket`
-    in place — status → active, a bare-string `workflow:` frozen, and `step:`
-    seeded — so the launch composes from the same object, but it writes
-    nothing durable. `_commit_auto_activate` writes.
-
+    This prepares the status, frozen workflow and step for launch composition.
+    `_commit_auto_activate` writes the prepared activation.
     The split lets ordinary agent launch run its readiness checks before it
-    writes the activation. Launch refuses terminal tickets earlier and reaches
-    this helper for blocked tickets only after the launch preflights pass.
+    writes the activation.
 
     Fails loud, leaving the ticket untouched, when activation can't legally
     happen: the ticket has no workflow to advance, its `workflow:` ref can't

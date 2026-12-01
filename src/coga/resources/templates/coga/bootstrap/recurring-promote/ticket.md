@@ -16,9 +16,10 @@ collapses to its name (none stays none); `title`, `owner`, `agent`, `contexts`
 (minus `coga/period-task`), `secrets` and extension fields pass through;
 ticket `skills:` drop with a warning. Directory-form attachments are copied
 except `.state-snapshot.json`. It refuses: an existing destination, a bad cron
-or name (checked before anything moves), an unresolvable workflow, a `blocked`
-task, and an `active` task past its first step. The template is reloaded before the source is
-deleted.
+or name (checked before anything moves), an unresolvable workflow, an invalid
+status, a `blocked` task, and an `active` task past its first step. Stop any
+session working on the ticket before promotion. The template is reloaded
+before the source is deleted.
 
 The command refuses a name already used by an effective local or bundled
 definition. It records a promotion audit after removing the source. The

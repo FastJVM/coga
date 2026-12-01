@@ -25,14 +25,17 @@ import re
 import sys
 from pathlib import Path
 
+from coga.atomicio import atomic_write_bytes
 from coga.config import ConfigError, load_config
 from coga.logfile import append_log
 from coga.tasks import list_tasks
 from coga.ticket import Ticket, TicketError
 
 _STATUS_LINE = re.compile(
-    r"^(status:[ \t]*)(['\"]?)in_progress\2([ \t]*(?:#.*)?)$", re.MULTILINE
+    r"^(status[ \t]*:[ \t]*)(['\"]?)in_progress\2([ \t]*(?:#[^\r\n]*)?)(?=\r?$)",
+    re.MULTILINE,
 )
+_FRONTMATTER_END = re.compile(r"\r?\n---[ \t]*(?=\r?\n|\Z)")
 
 
 def rewrite_status(text: str) -> str | None:
@@ -44,10 +47,10 @@ def rewrite_status(text: str) -> str | None:
     """
     if not text.startswith("---"):
         return None
-    end = text.find("\n---", 3)
-    if end == -1:
+    end = _FRONTMATTER_END.search(text, 3)
+    if end is None:
         return None
-    header, rest = text[:end], text[end:]
+    header, rest = text[:end.start()], text[end.start():]
     updated, count = _STATUS_LINE.subn(r"\1\2active\2\3", header, count=1)
     return updated + rest if count else None
 
@@ -101,14 +104,16 @@ def main(argv: list[str] | None = None) -> int:
         if not args.apply:
             print(f"{ref.id_slug}: in_progress → active")
             continue
-        text = path.read_text(encoding="utf-8")
-        updated = rewrite_status(text)
-        if updated is None:
-            print(
-                f"{ref.id_slug}: `status:` line is not a plain "
-                "`status: in_progress`; edit it by hand",
-                file=sys.stderr,
-            )
+        try:
+            text = path.read_bytes().decode("utf-8")
+            if Ticket.parse(text).status != "in_progress":
+                continue
+            updated = rewrite_status(text)
+            if updated is None or Ticket.parse(updated).status != "active":
+                raise TicketError("could not rewrite the status value; edit it by hand")
+            atomic_write_bytes(path, updated.encode("utf-8"))
+        except (OSError, UnicodeError, TicketError) as exc:
+            print(f"{ref.id_slug}: {exc}", file=sys.stderr)
             failed = True
             continue
         path.write_text(updated, encoding="utf-8")

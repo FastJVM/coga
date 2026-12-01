@@ -61,8 +61,9 @@ Tickets without a workflow move through statuses only via `coga mark`.
 
 Tickets written before `in_progress` was removed fail `coga validate` with
 `invalid-status`. Run `python -m coga_edge.migrate_in_progress` in the
-checkout that holds ticket state to list them, and `--apply` to rewrite each
-to `active` with its step kept, then commit the result.
+checkout that holds ticket state to list them. With affected sessions
+stopped, rerun with `--apply` to rewrite each to `active` and keep its step.
+Review and commit the ticket and audit log changes.
 
 ## Blocking and resume
 

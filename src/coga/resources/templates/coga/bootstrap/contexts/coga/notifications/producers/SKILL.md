@@ -35,7 +35,7 @@ Launching a ticket does not post: starting a step is not a status change.
 
 | Event | Destination |
 | --- | --- |
-| `coga mark done`, including manual completions with no PR and the `autoclose-merged` sweep's merged-PR closes | flow |
+| `coga mark done`, including manual completions with no PR | flow |
 | `coga mark canceled`, with its required reason | flow |
 | Templates a recurring scan skipped: parse failures and agent templates refused because no agent can run (for example, no TTY) | important |
 | Recurring period contradiction: failed create sync leaves another ticket copy in place, so the period cannot run as created | important |
