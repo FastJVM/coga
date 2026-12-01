@@ -1,6 +1,6 @@
 ---
 title: 'Use Git like everyone: remove Coga''s publication abstraction'
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -43,7 +43,6 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 7 (review)
 agent: claude
 contexts:
 - coga-dev/principles
