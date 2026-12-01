@@ -4,12 +4,9 @@ status: active
 owner: nicktoper
 workflow:
   name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
-  - name: open-branch
-    skills: []
-    assignee: agent
-    requires: branch
-    run: git/open-branch
   - name: implement
     skills:
     - code/implement
@@ -28,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (push-and-open-pr)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 

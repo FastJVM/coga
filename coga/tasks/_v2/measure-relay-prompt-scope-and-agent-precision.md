@@ -10,6 +10,8 @@ contexts:
 - coga/checkouts
 workflow:
   name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
   - name: implement
     skills:

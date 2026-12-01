@@ -4,12 +4,14 @@ status: draft
 owner: nicktoper
 agent: claude
 contexts:
-  - coga/tickets
-  - coga/lifecycle
-  - coga/launch
-  - coga-dev/principles
+- coga/tickets
+- coga/lifecycle
+- coga/launch
+- coga-dev/principles
 workflow:
   name: code/design-then-implement
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
   - name: design
     skills:

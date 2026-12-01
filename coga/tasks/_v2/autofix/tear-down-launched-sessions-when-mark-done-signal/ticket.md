@@ -5,6 +5,8 @@ owner: nicktoper
 agent: claude
 workflow:
   name: code/with-self-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
   - name: implement
     skills:

@@ -8,6 +8,8 @@ contexts:
 - coga/script-tickets
 workflow:
   name: code/design-then-implement
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
   - name: design
     skills:
