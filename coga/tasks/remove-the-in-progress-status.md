@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -122,6 +122,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+reviewed: 35165951698ca89c7f64b543b39ac6443e7bfe31
 branch: coga/remove-the-in-progress-status
 base: main
 remote: origin
@@ -148,20 +149,29 @@ remote: origin
 
 ## Handoff
 
-- Owner follow-up after merge: on the base checkout run
-  `python -m coga_edge.migrate_in_progress` (26 live tickets in this repo
-  report `invalid-status` under the new code), then `--apply` and commit.
-  This ticket itself was migrated with `--path` so `coga bump` could run.
+- After merge, preview `python -m coga_edge.migrate_in_progress` on the
+  base checkout, then run it with `--apply` and commit the ticket and audit
+  log changes. The rehearsal found 25 legacy tickets in the committed base
+  snapshot and validated successfully after migration.
 - `validate-drift-stuck-in-progress-in-progress-ticke` tracks a drift class
   this change deletes; the owner can cancel it once this merges.
-- The running megalaunch supervisor holds pre-change code in memory; the
-  `exit` script returns the checkout to the base, so later queue sessions run
-  base code until this merges.
-- `ticket-enter run.py rebase` refused (other tickets dirty in the work tree);
-  it had saved/reset this ticket and log, which were restored from
-  `$COGA_TASK_DATA_DIR/rebase-saved/tmpnide7v56`. No rebase was needed:
-  `origin/<base>` == HEAD~1 (df510463e).
+- A supervisor started from pre-change Coga can still write the old status.
+  If it leaves this ticket at `in_progress` again, let that run exit and use
+  the migration's `--path` option before advancing with the feature CLI.
 - Native Windows/macOS verification deferred to release (coga-dev/testing).
+
+## Peer review (2026-11-30)
+
+- Rebased onto `fcfa377e8338f8321b85a460b8360a38c706bc05` and resolved
+  six conflicts. Preserved the base's recurring step hooks and restored
+  the live ticket and all five unpublished audit lines.
+- Restored launch validation without a start write. Invalid statuses refuse
+  launch, forced recurring activation, and promotion. The migration now
+  writes atomically and preserves line endings and all other ticket bytes.
+- The first full run exposed two test cases added on main that still mocked
+  the removed start writer. The corrected cases assert that delegated launch
+  leaves the period unchanged before completion, including when its exit hook
+  later fails. The final full suite passed.
 
 ## PR
 
@@ -169,38 +179,35 @@ remote: origin
 title: Remove the in_progress status
 author: claude
 author_evidence: >-
-  Implement step run by Claude (claude-opus-5-5) in megalaunch session
-  28840f88-2d0f-4c70-ab7a-c8a4d77fdba1.
-head: c3183472955ce88e820e08c16387c0b578add1eb
-base: df510463ebd9753432f12cf6fa5176a75b971ea1
+  Claude (claude-opus-5-5) implemented the change in the earlier megalaunch
+  session. Codex authored follow-up corrections during peer review.
+head: 35165951698ca89c7f64b543b39ac6443e7bfe31
+base: fcfa377e8338f8321b85a460b8360a38c706bc05
 depth: deep
 rationale: >-
-  Removes a lifecycle status across launch, bump, megalaunch, recurring,
-  owner and validate, deletes the launch start notification, the
-  stuck-in-progress check and `coga owner --assist-stopped`, and adds a
-  ticket migration. Behavior and CLI surface change; inspect the diff.
+  The change affects the stored lifecycle, launch and recurring dispatch,
+  workflow advancement, and public CLI options. Existing tickets need
+  migration after upgrading.
 implementation: >-
-  `in_progress` leaves VALID_STATUSES. Launch, the script phase, megalaunch
-  and delegated recurring runs no longer write a start status; supervisors
-  chain while the ticket stays `active`. Every reader that accepted
-  `active`/`in_progress` accepts `active`. A leftover `in_progress` fails
-  validate as invalid-status; `python -m coga_edge.migrate_in_progress`
-  rewrites it to `active` keeping `step:`.
+  Queued and running work both use active. Starting an agent or script
+  validates the ticket and records the launch. Forward bump requires active.
+  The migration rewrites the old status to active and preserves the step and
+  every other byte.
 deviations: >-
-  Beyond the listed scope, also removed `coga owner --assist-stopped`, the
-  stuck-in-progress validate heuristic with `--idle-hours`, and the unused
-  `logfile.last_activity`, because each existed only for `in_progress`.
-  Promote-recurring's refusal now keys off step position.
+  Drops coga owner --assist-stopped and the stalled-status heuristic with
+  --idle-hours. Promotion refuses blocked tickets and active tickets past
+  step one. Recurring sweeps prioritize resumable pauses and otherwise admit
+  active periods without inferring whether they ran before.
 limitations: >-
-  Status no longer distinguishes a live session from queued work; nothing
-  replaces that signal. The repo's 26 live `in_progress` tickets still need
-  the migration on the base after merge.
+  The base snapshot contains 25 legacy tickets awaiting the post-merge
+  migration. A process started from pre-change Coga can still write the old
+  status until that process exits.
 files:
   coga/recurring/usage-report/ticket.py: "Docs/comments describe `active` instead of the removed `in_progress`."
   coga/skills/coga/usage-report/post/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   coga/workflows/usage-report/post.md: "Docs/comments describe `active` instead of the removed `in_progress`."
-  docs/contexts/coga-dev/codebase/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
-  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
+  docs/contexts/coga-dev/codebase/SKILL.md: "Point to the lifecycle migration and its owning topic."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Remove the deleted start writer from the validation inventory."
   docs/contexts/coga-dev/current-direction/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   docs/contexts/coga-dev/internals/notifications/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/bump.py: "REWINDABLE_STATUSES is `active` and `paused`."
@@ -212,15 +219,15 @@ files:
   src/coga/commands/unblock.py: "Resolve asks on `active`; drop the in-session `in_progress` flip."
   src/coga/commands/validate.py: "Remove the `--idle-hours` option."
   src/coga/compose.py: "Update comments that referred to the `in_progress` write."
-  src/coga/launch.py: "Remove the active→in_progress start write, log line and start post; chain while `active`."
-  src/coga/launch_script.py: "Script phase no longer writes `in_progress`; chaining keys off `active`."
+  src/coga/launch.py: "Preserve launch validation, refuse legacy status, and chain on active without a start write or post."
+  src/coga/launch_script.py: "Validate before executing the script and chain on active without a start write."
   src/coga/lifecycle.py: "Drop `in_progress` from VALID_STATUSES and the status display order."
   src/coga/logfile.py: "Delete `last_activity`, whose only caller was the removed heuristic."
   src/coga/mark.py: "Delete `mark_in_progress`."
   src/coga/recurring.py: "A live recurring task is `active`; dead-sweep orphans are no longer special-cased as resuming."
-  src/coga/recurring_runner.py: "Delegated periods log their start instead of writing `in_progress`; finalize from `active`."
+  src/coga/recurring_runner.py: "Validate delegate admission and forced activation. Audit the delegate launch and finalize from active."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: "Docs/comments describe `active` instead of the removed `in_progress`."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Launch writes no status when a step starts."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Describe launch validation and running a step without a status write."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Owner topic for the status table, bump/rewind rules and the migration."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
@@ -230,43 +237,41 @@ files:
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: "Refuse `blocked` or `active` past its first step instead of `in_progress`."
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: "Document the new promote refusal."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Document owner reassignment with active status and the supervised-session refusal."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Align live workflow validation and document open obligations before closure."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: "Refuse invalid or blocked tickets and active tickets past their first step."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: "Document which tickets the promotion command refuses."
   src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md: "Remove the `--idle-hours` option."
   src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/coga.toml: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/recurring/phone-home/ticket.md: "`tickets_in_progress` leaves the measured property list (derived from VALID_STATUSES)."
-  src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/templates/coga/recurring/skill-update/ticket.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/resources/ticket.md: "Docs/comments describe `active` instead of the removed `in_progress`."
   src/coga/validate.py: "Remove the stuck-in-progress heuristic and idle_hours plumbing; invalid-status names the lifecycle migration for `in_progress`."
-  src/coga_edge/megalaunch.py: "Sweep and chain on `active`; no start write; activation logged before spawn."
-  src/coga_edge/migrate_in_progress.py: "New bounded migration rewriting live `status: in_progress` tickets to `active` (report, --apply, --path)."
+  src/coga_edge/megalaunch.py: "Validate and chain on active. Record draft or paused activation before spawn."
+  src/coga_edge/migrate_in_progress.py: "Preview or atomically rewrite legacy status, preserving step, formatting, and line endings."
   src/coga_edge/validate_drift.py: "Remove the stuck-in-progress classification and `--idle-hours` pass-through."
   tests/test_atomicio.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_blocker_reminders.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_clean_install_harness.py: "Fixtures and assertions use `active` where they used `in_progress`."
-  tests/test_commands.py: "Bump/rewind/unblock tests for the `active`-only contract."
+  tests/test_commands.py: "Exercise active bump, rewind, and unblock behavior."
   tests/test_compose.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_done_marker_emission.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_dream_validate_drift.py: "Remove --idle-hours expectations."
-  tests/test_edge_distribution.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_launch.py: "Launch writes no start status, log line or post."
   tests/test_launch_auto.py: "Fixtures and assertions use `active` where they used `in_progress`."
-  tests/test_launch_script.py: "Unblock returns to `active` in or out of a session."
+  tests/test_launch_script.py: "Check invalid-status and schema refusals before execution, chaining, and unblock behavior."
   tests/test_log_retention.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_mark.py: "Drop the mark_in_progress import and its manual flip."
   tests/test_megalaunch.py: "Activation logged with no start write; drop redundant in_progress resume tests."
-  tests/test_migrate_in_progress.py: "Cover the migration's rewrite, report, apply and --path modes."
+  tests/test_migrate_in_progress.py: "Check dry run, scoped apply, idempotence, and byte preservation with CRLF."
   tests/test_migrate_step_scripts.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_notification_messages.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_open_pr.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_owner.py: "Drop tests for the removed in_progress gates and --assist-stopped."
-  tests/test_recurring.py: "Delegated lifecycle without a start write; active orphans; promote refusal cases."
+  tests/test_recurring.py: "Check delegate enter and exit, unchanged ticket bytes before completion, and recurring lifecycle behavior."
   tests/test_recurring_autofix.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_recurring_shims.py: "Fixtures and assertions use `active` where they used `in_progress`."
   tests/test_repl_supervisor.py: "Fixtures and assertions use `active` where they used `in_progress`."
@@ -279,25 +284,57 @@ files:
   tests/test_validate.py: "Replace the stuck-in-progress test with an invalid-status migration-hint test."
   tests/test_views.py: "Fixtures and assertions use `active` where they used `in_progress`."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 35165951698ca89c7f64b543b39ac6443e7bfe31
+  base: fcfa377e8338f8321b85a460b8360a38c706bc05
+  detail: >-
+    Codex reviewed the full diff against the recorded base and traced agent
+    and script entry points, step transitions, recurring delegation,
+    notifications and migration failures. Codex did not participate in the
+    implementation session. It resolved rebase conflicts, restored admission
+    validation, made migration writes atomic and byte-preserving, and updated
+    two delegate tests added on main that mocked the deleted start writer.
+    The resulting head was reviewed and passed the full Linux suite.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: c3183472955ce88e820e08c16387c0b578add1eb
-    base: df510463ebd9753432f12cf6fa5176a75b971ea1
-    detail: 3274 passed, 29 skipped in 160.46s (Linux).
-  - command: .venv/bin/coga validate --json
-    status: failed
-    head: c3183472955ce88e820e08c16387c0b578add1eb
-    base: df510463ebd9753432f12cf6fa5176a75b971ea1
+    head: 35165951698ca89c7f64b543b39ac6443e7bfe31
+    base: fcfa377e8338f8321b85a460b8360a38c706bc05
     detail: >-
-      Exit 1, expected for this repo until the migration runs on the base -
-      26 invalid-status errors, one per live in_progress ticket the migration
-      report lists; all other findings are pre-existing warnings.
+      Pop!_OS 24.04 LTS (Linux 7.2.15), Python 3.12.12, with TMPDIR in a
+      disposable directory under /tmp. 3301 passed, 29 skipped, 0 failed
+      in 175.71 seconds. The available Python 3.11 has no pytest environment.
+  - command: >-
+      git archive HEAD coga docs/contexts docs/README.md README.md
+      into a disposable Git repo, then with PYTHONPATH pointing to this
+      checkout run .venv/bin/python -m coga.cli validate --json before and
+      after .venv/bin/python -m coga_edge.migrate_in_progress --apply
+    status: passed
+    head: 35165951698ca89c7f64b543b39ac6443e7bfe31
+    base: fcfa377e8338f8321b85a460b8360a38c706bc05
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12. Dry run and apply both matched the
+      25 invalid-status findings. Verified only the status bytes changed and
+      one audit line was added per ticket. Validation exited 0 after apply
+      with 78 warnings. A second apply made no changes.
+  - command: >-
+      PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --task
+      remove-the-in-progress-status --json
+    status: passed
+    head: 35165951698ca89c7f64b543b39ac6443e7bfe31
+    base: fcfa377e8338f8321b85a460b8360a38c706bc05
+    detail: >-
+      Applied the migration with --path to the live review ticket. Scoped
+      validation exited 0 before handoff. The remaining 25 legacy tickets
+      match the repository-wide validation errors and migration preview.
+  - command: git diff --check origin/main HEAD
+    status: passed
+    head: 35165951698ca89c7f64b543b39ac6443e7bfe31
+    base: fcfa377e8338f8321b85a460b8360a38c706bc05
+    detail: "No whitespace errors."
   - command: native Windows/macOS full suite
     status: not-run
-    detail: Release-only per coga-dev/testing.
+    detail: "Deferred to release under coga-dev/testing."
 ```
