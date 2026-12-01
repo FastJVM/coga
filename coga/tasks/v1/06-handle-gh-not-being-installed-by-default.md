@@ -1,6 +1,6 @@
 ---
 title: Handle gh not being installed by default
-status: in_progress
+status: active
 owner: zach
 workflow:
   name: code/design-then-implement

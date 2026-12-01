@@ -1,6 +1,6 @@
 ---
 title: Move the assembler trial evidence out of the shipped prompt-composition topic
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

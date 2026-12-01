@@ -1,6 +1,6 @@
 ---
 title: Make coga's built-in commands agent-agnostic
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement

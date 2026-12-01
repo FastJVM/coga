@@ -1,6 +1,6 @@
 ---
 title: Move lifecycle verbs to ticket operations
-status: in_progress
+status: active
 owner: nicktoper
 agent: codex
 contexts:

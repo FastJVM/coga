@@ -3716,3 +3716,32 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-11-30 21:59 v1 [remove-the-in-progress-status] [system] launched as a script (run.py)
 2026-11-30 21:59 v1 [remove-the-in-progress-status] [system] script exited with code 2
 2026-11-30 21:59 v1 [remove-the-in-progress-status] [human:nicktoper] task done — PR #1307 merged after addressing the Codex review finding (6ce6db8c3).
+2026-11-30 16:40 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-11-30 17:05 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-11-30 17:05 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] script exited with code 2
+2026-11-30 21:11 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-11-30 21:59 v1 [correct-migration-claims-the-fix-stale-branch-s-fi] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [decide-whether-coga-retire-runs-retro-on-canceled] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [give-recurring-runs-their-own-enter-and-exit-step] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [marketing/research-how-agents-make-delegated-decisions-geo] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [move-the-assembler-trial-evidence-out-of-the-shipp] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [restore-coga-init-contracts-and-a-delete-topic-tha] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [run-a-workflow-step-script-that-publishes-only-the] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [stop-the-shipped-bootstrap-import-skill-presenting] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [sweep-orphan-tmp-trees-that-contain-read-only-dire] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/02-webhook-for-slack-is-public] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/03-use-git-like-everyone-remove-coga-s-publication-ab] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/06-handle-gh-not-being-installed-by-default] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/08-make-coga-s-built-in-commands-agent-agnostic] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/14-publish-coga-1-0-as-the-final-v1-step] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/microkernel/12-make-packaged-behavior-discoverable-and-editable] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/microkernel/13-move-ticket-authoring-to-a-command-ticket] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/microkernel/14-move-skill-management-to-command-tickets] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/microkernel/15-lifecycle-verbs-to-ticket-operations] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [v1/microkernel/17-move-autoclose-to-the-edge] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [validate-drift-stuck-in-progress-in-progress-ticke] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [validate-drift-unfrozen-workflow-canceled-tickets] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [warn-when-coga-delete-or-coga-retire-leaves-a-live] [system] migrated (in_progress → active): the in_progress status was removed

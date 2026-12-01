@@ -1,6 +1,6 @@
 ---
 title: Sweep orphan tmp trees that contain read-only directories
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

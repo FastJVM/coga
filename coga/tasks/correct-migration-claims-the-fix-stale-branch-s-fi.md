@@ -1,6 +1,6 @@
 ---
 title: Correct migration claims the fix-stale branch's files still make
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

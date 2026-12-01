@@ -1,6 +1,6 @@
 ---
 title: Publish coga 1.0 as the final V1 step
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: draft-for-human

@@ -1,6 +1,6 @@
 ---
 title: 'Recipe migration, part 3: move autoclose to the edge'
-status: in_progress
+status: active
 owner: nicktoper
 contexts:
 - coga-dev/microkernel/objectives

@@ -1,6 +1,6 @@
 ---
 title: Decide whether coga retire runs Retro on canceled tickets
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

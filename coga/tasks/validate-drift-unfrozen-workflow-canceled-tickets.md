@@ -1,7 +1,7 @@
 ---
 title: 'validate-drift: unfrozen-workflow — canceled tickets still carry unfrozen
   workflow refs'
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: brief-for-human

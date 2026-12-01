@@ -1,6 +1,6 @@
 ---
 title: Restore coga-init contracts and a delete topic that siblings cite
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

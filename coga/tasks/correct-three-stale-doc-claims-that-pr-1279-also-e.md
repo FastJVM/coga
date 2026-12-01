@@ -1,6 +1,6 @@
 ---
 title: Correct three stale doc claims that PR 1279 also edits
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

@@ -1,6 +1,6 @@
 ---
 title: Warn when coga delete or coga retire leaves a live link to the deleted ticket
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement

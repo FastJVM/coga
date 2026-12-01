@@ -1,6 +1,6 @@
 ---
 title: webhook for slack is public
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: maintenance/with-approval

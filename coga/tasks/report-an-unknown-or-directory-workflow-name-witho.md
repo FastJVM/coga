@@ -1,6 +1,6 @@
 ---
 title: Report an unknown or directory workflow name without a traceback
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

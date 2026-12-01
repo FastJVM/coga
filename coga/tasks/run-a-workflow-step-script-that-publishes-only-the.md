@@ -1,6 +1,6 @@
 ---
 title: Run a workflow step script that publishes only the current ticket to main
-status: in_progress
+status: active
 owner: nicktoper
 contexts:
 - coga/git

@@ -1,6 +1,6 @@
 ---
 title: 'validate-drift: stuck-in-progress — in-progress tickets idle for days'
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: brief-for-human

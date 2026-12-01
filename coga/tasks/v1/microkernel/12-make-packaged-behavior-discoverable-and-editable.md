@@ -1,6 +1,6 @@
 ---
 title: Make packaged behavior discoverable and editable
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement

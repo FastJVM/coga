@@ -1,7 +1,7 @@
 ---
 title: Stop the shipped bootstrap-import skill presenting Coga's own skills as the
   user's repo
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review

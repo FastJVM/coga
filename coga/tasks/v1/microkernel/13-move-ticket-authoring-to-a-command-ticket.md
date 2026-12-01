@@ -1,6 +1,6 @@
 ---
 title: Move ticket authoring to a command ticket
-status: in_progress
+status: active
 owner: nicktoper
 contexts:
 - coga-dev/microkernel

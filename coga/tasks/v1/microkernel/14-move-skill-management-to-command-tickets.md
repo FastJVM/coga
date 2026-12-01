@@ -1,6 +1,6 @@
 ---
 title: Move skill management to command tickets
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement

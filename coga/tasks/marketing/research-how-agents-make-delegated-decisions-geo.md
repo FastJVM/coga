@@ -1,6 +1,6 @@
 ---
 title: Research how agents make delegated decisions (GEO)
-status: in_progress
+status: active
 owner: zach
 workflow:
   name: human/run

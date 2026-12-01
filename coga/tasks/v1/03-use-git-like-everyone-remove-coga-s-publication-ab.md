@@ -1,6 +1,6 @@
 ---
 title: 'Use Git like everyone: remove Coga''s publication abstraction'
-status: in_progress
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement
