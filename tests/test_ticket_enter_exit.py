@@ -505,3 +505,127 @@ def test_shipped_branch_workflows_declare_enter_and_exit():
         wf = Workflow.load(root / f"{name}.md")
         assert (wf.enter, wf.exit) == ("git/ticket-enter", "git/ticket-exit"), name
         assert "open-branch" not in [step.name for step in wf.steps], name
+
+
+def test_megalaunch_returns_to_the_start_branch_between_tickets(te, monkeypatch):
+    from coga_edge.megalaunch import run_megalaunch
+
+    repo, ref, other = te
+    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    started: list[tuple[str, str]] = []
+
+    def fake_spawn(cfg, task, ticket, agent, **kwargs):
+        started.append((task.id_slug, _branch(repo)))
+        _bump_from(kwargs["env"], task.id_slug)
+        # A session that ends somewhere else, as older branch workflows do.
+        repo.git("switch", "-q", "-c", f"coga/stray-{len(started)}")
+        return AgentSessionResult(0, "natural")
+
+    monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", fake_spawn)
+    run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
+
+    assert [result.stops_run for result in run.results] == [False, False]
+    assert _branch(repo) == "main"
+    for task in (ref, other):
+        dev = read_dev_fields(read_blackboard(task.ticket_path))
+        assert dev["base"] == "main"
+        assert {branch for slug, branch in started if slug == task.id_slug} == {dev["branch"]}
+
+
+def test_megalaunch_refuses_to_start_on_a_ticket_branch(te, monkeypatch):
+    from coga_edge.megalaunch import MegalaunchError, run_megalaunch
+
+    repo, ref, _ = te
+    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    repo.git("switch", "-q", "-c", "coga/elsewhere")
+    with pytest.raises(MegalaunchError, match="coga/elsewhere"):
+        run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
+    assert read_ticket(ref).status == "active"
+
+
+def test_return_to_start_branch_syncs_and_keeps_live_ticket_state(te):
+    from coga_edge.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    log = repo.coga_os / "log.md"
+    original = _show(repo, "main", log)
+    remote_entry = f"2026-11-26 10:00 v1 [{other.id_slug}] [system] remote activity\n"
+    pending = f"2026-11-26 10:01 v1 [{other.id_slug}] [system] local activity\n"
+    repo.push_competing_commit(_rel(repo, log), original + remote_entry)
+    repo.git("switch", "-q", "-c", "coga/side")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(pending)
+    live = other.ticket_path.read_text(encoding="utf-8") + "\nlive edit\n"
+    other.ticket_path.write_text(live, encoding="utf-8")
+
+    note = return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == "main"
+    remote_main = repo.git("ls-remote", "origin", "refs/heads/main").split()[0]
+    assert repo.git("rev-parse", "HEAD").strip() == remote_main
+    assert "returned to `main`" in note and "fast-forwarded" in note
+    working = log.read_text(encoding="utf-8")
+    assert working.count(remote_entry) == working.count(pending) == 1
+    assert other.ticket_path.read_text(encoding="utf-8") == live
+
+
+def test_enter_refuses_to_base_a_new_ticket_on_another_ticket_branch(te, monkeypatch):
+    repo, ref, _ = te
+    repo.git("switch", "-q", "-c", "coga/elsewhere")
+    _agent(monkeypatch, lambda env: ReplOutcome(0, "natural"))
+    with pytest.raises(launch_module.LaunchBail, match="ticket-enter"):
+        launch(ref.id_slug)
+    assert _branch(repo) == "coga/elsewhere"
+    assert "branch" not in read_dev_fields(read_blackboard(ref.ticket_path))
+
+
+def test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch(te):
+    from coga_edge.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    log = repo.coga_os / "log.md"
+    entry = f"2026-11-26 10:02 v1 [{other.id_slug}] [system] task done\n"
+    repo.git("switch", "-q", "-c", "coga/side")
+    done = other.ticket_path.read_text(encoding="utf-8").replace(
+        "status: active", "status: done", 1)
+    other.ticket_path.write_text(done, encoding="utf-8")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(entry)
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "ticket state committed on the branch")
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == "main"
+    assert other.ticket_path.read_text(encoding="utf-8") == done
+    assert log.read_text(encoding="utf-8").count(entry) == 1
+
+
+def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
+    import coga_edge.megalaunch as megalaunch_module
+    from coga_edge.megalaunch import StartBranchError, run_megalaunch
+
+    repo, ref, other = te
+    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
+    calls = []
+    real = megalaunch_module.return_to_start_branch
+
+    def flaky(cfg, branch):
+        calls.append(branch)
+        if len(calls) > 1:
+            raise StartBranchError("switch refused")
+        return real(cfg, branch)
+
+    def fake_spawn(cfg, task, ticket, agent, **kwargs):
+        _bump_from(kwargs["env"], task.id_slug)
+        return AgentSessionResult(0, "natural")
+
+    monkeypatch.setattr(megalaunch_module, "return_to_start_branch", flaky)
+    monkeypatch.setattr(megalaunch_module, "spawn_agent_session", fake_spawn)
+    run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
+
+    (result,) = run.results
+    assert result.outcome == "failed" and result.stops_run
+    assert "switch refused" in result.detail
+    assert run.counts["failed"] == 1
+    assert read_ticket(other).status == "active"
