@@ -143,10 +143,18 @@ def test_path_limits_the_run_to_one_ticket(repo: Path) -> None:
     assert migrate.main(["--path", str(repo / "nope.md")]) == 2
 
 
-def test_apply_preserves_crlf_and_the_rest_of_the_ticket(repo: Path) -> None:
+def test_apply_preserves_crlf_and_the_rest_of_the_ticket(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _legacy_task(repo, "Legacy")
     before = path.read_bytes().replace(b"\n", b"\r\n")
     path.write_bytes(before)
+
+    def _no_text_write(self: Path, *args: object, **kwargs: object) -> int:
+        # A text-mode rewrite translates newlines on Windows (CRLF -> CRCRLF).
+        raise AssertionError(f"text-mode write of {self}")
+
+    monkeypatch.setattr(Path, "write_text", _no_text_write)
 
     assert migrate.main(["--apply"]) == 0
 

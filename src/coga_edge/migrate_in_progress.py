@@ -116,7 +116,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{ref.id_slug}: {exc}", file=sys.stderr)
             failed = True
             continue
-        path.write_text(updated, encoding="utf-8")
         append_log(
             cfg, ref.id_slug, "system",
             "migrated (in_progress → active): the in_progress status was removed",
