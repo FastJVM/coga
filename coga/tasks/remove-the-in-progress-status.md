@@ -1,6 +1,6 @@
 ---
 title: Remove the in_progress status
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -122,6 +121,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1307
 reviewed: 35165951698ca89c7f64b543b39ac6443e7bfe31
 branch: coga/remove-the-in-progress-status
 base: main

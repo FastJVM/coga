@@ -3708,3 +3708,11 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-11-30 17:05 v1 [remove-the-in-progress-status] [megalaunch] launched by megalaunch (agent: codex)
 2026-11-30 17:15 v1 [remove-the-in-progress-status] [system] migrated (in_progress → active): the in_progress status was removed
 2026-11-30 17:16 v1 [remove-the-in-progress-status] [agent:codex] advanced to step 3 (push-and-open-pr) → claude
+2026-11-30 17:16 v1 [remove-the-in-progress-status] [system] {"agent":"codex","agent_turns":6,"cache_creation_input_tokens":null,"cache_read_input_tokens":9796992,"cli":"codex","content_status":"ok","elapsed_seconds":696.01706,"ended_at":"2026-12-01T01:16:52.285553Z","exit_code":0,"exit_kind":"done","human_turns":0,"input_tokens":208304,"model":"gpt-6.2-sol","outcome":"The final Linux run passed with 3,301 tests and 29 skips. I recorded the reviewed commit and verification receipts on the ticket. I’ll publish the rebased branch using a lease against the previous remote tip, then advance the workflow once.","outcome_status":"completed","output_tokens":27468,"provider":"openai","request":null,"schema":2,"session_id":"01a22f22-793e-7433-ab62-0e510970db3a","slug":"remove-the-in-progress-status","started_at":"2026-12-01T01:05:16.268493Z","step":"peer-review","title":"Remove the in_progress status","ts":"2026-12-01T01:16:52.285553Z","usage_reason":null,"usage_status":"ok"}
+2026-11-30 18:44 v1 [remove-the-in-progress-status] [system] started (active → in_progress) via coga launch
+2026-11-30 18:44 v1 [remove-the-in-progress-status] [system] launched as a script (run.py)
+2026-11-30 18:44 v1 [remove-the-in-progress-status] [system] script exited with code 2
+2026-11-30 21:11 v1 [remove-the-in-progress-status] [system] migrated (in_progress → active): the in_progress status was removed
+2026-11-30 21:59 v1 [remove-the-in-progress-status] [system] launched as a script (run.py)
+2026-11-30 21:59 v1 [remove-the-in-progress-status] [system] script exited with code 2
+2026-11-30 21:59 v1 [remove-the-in-progress-status] [human:nicktoper] task done — PR #1307 merged after addressing the Codex review finding (6ce6db8c3).
