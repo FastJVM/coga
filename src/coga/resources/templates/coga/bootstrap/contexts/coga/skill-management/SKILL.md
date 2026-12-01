@@ -116,7 +116,7 @@ The subcommands are `install`, `install-url`, `install-local`, `update`,
   only on the tree's bytes.
 - **Older digests remain verifiable.** Provenance recorded by an older Coga
   still verifies; `update` migrates it to the current digests, and that
-  metadata-only repair shows as a change in the `--pr` flow without touching
+  metadata-only repair shows as a change in the `coga_edge.skill_update_pr` flow without touching
   skill files. A legacy mismatch is still an adaptation or upstream change.
 - **`include` makes pruning reproducible.** Install and update prune the
   fetched tree to the listed repo-relative paths before landing it (no

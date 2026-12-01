@@ -1,6 +1,6 @@
 ---
 name: coga/recurring/verify
-description: Fire a Coga recurring job for real inside a disposable clone — local bare remote, local Slack catcher, no vault, no internet — so a change to a template, its `ticket.py`, or the recurring wiring can be exercised before it merges. Covers building the sandbox, firing, what to check afterwards, the probes worth running, and what a sandbox firing does not prove.
+description: Fire a Coga recurring job from a separate working copy so a change to a template, its `ticket.py`, or the recurring wiring can be exercised before it merges, then inspect the period ticket and run record for the actual executor and outcome.
 ---
 
 # Verify a recurring template
