@@ -1,6 +1,6 @@
 ---
 title: 'Recipe migration, part 3: move autoclose to the edge'
-status: active
+status: canceled
 owner: nicktoper
 contexts:
 - coga-dev/microkernel/objectives
@@ -31,7 +31,6 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 4 (review)
 agent: claude
 ---
 
@@ -235,6 +234,8 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 pr: https://github.com/FastJVM/coga/pull/1273
 branch: coga/v1-microkernel-04c-autoclose-to-edge
+remote: origin
+base: main
 
 ---
 
