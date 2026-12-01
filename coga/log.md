@@ -3756,3 +3756,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-01 09:01 v1 [stop-the-shipped-bootstrap-import-skill-presenting] [human:nicktoper] task done
 2026-12-01 09:01 v1 [v1/03-use-git-like-everyone-remove-coga-s-publication-ab] [human:nicktoper] task done
 2026-12-01 12:55 v1 [v1/06-handle-gh-not-being-installed-by-default] [human:nicktoper] canceled (active → canceled): Owner rejected PR #1228's pinned-release download: if gh is missing, just ask the user to install it. Init already does that (offers gh via the package manager, links cli.github.com, warns otherwise; src/coga/dependencies.py, commands/init.py _offer_optional_tools).
+2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] created (status=active)
+2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] created recurring/blocker-reminders for 2026-12-01
+2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] launched as a script (ticket.py)
+2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] task done
