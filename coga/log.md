@@ -3762,3 +3762,9 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] task done
 2026-12-01 12:57 v1 [v1/microkernel/12-make-packaged-behavior-discoverable-and-editable] [human:nicktoper] canceled (active → canceled): PR #1239 closed unmerged; checkout-policy reporting superseded by plain Git (v1/03, done). Still-valid fork/discovery scope moves to a fresh ticket: v1/microkernel/add-coga-fork-...
 2026-12-01 12:58 v1 [v1/microkernel/17-move-autoclose-to-the-edge] [human:nicktoper] canceled (active → canceled): PR #1273 closed unmerged; plain Git (v1/03, done) deleted autoclose outright in 91c688048, so there is nothing to move. Still-valid 'close tickets whose PR merged' moves to a fresh ticket.
+2026-11-30 22:31 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-11-30 22:31 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] script exited with code 2
+2026-11-30 22:31 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] script exited with code 0
+2026-12-01 12:58 v1 [v1/microkernel/add-coga-fork-to-find-and-copy-packaged-behavior] [human:nicktoper] created (status=draft)
+2026-12-01 12:58 v1 [v1/close-tickets-whose-pr-merged] [human:nicktoper] created (status=draft)
