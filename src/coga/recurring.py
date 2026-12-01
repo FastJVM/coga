@@ -842,15 +842,10 @@ class CreateOutcome:
     create is idempotent, so two `coga recurring` runs converge on the
     stable `tasks/recurring/<name>/` directory. `replaced_done` identifies a
     prior-period completed task that was deleted before this fresh creation.
-    `replaced_done_ticket_bytes` freezes the exact stale completed ticket that
-    a replacement removed. The control-plane create may replace only that
-    observed generation; a concurrently reactivated or rematerialized task at
-    the stable path remains protected. `period_key` is the period this create
-    call decided, whether it created or reused the stable task.
-    `prior_serviced_period` is the target-bounded
-    ledger answer captured before this call can append its own record; the
-    recurring runner uses that pre-create snapshot for its pinned control
-    check after a successful pre-scan catch-up.
+    `replaced_done_ticket_bytes` holds the bytes of the completed ticket that
+    was removed. `period_key` identifies the period this call chose, whether
+    it created or reused the stable task. `prior_serviced_period` records the
+    ledger's answer for this template before the call could append its own record.
     """
 
     ref: TaskRef
@@ -978,8 +973,6 @@ class DueScan:
     tasks: list[DueTask]
     errors: list[tuple[str, str]]  # (template_filename, error_message)
     # Target-bounded ledger state captured before this scan creates anything.
-    # The runner may reuse it as control's pinned pre-publication snapshot when
-    # its immediately preceding control-branch catch-up succeeded.
     ledger_periods: dict[str, str] = field(default_factory=dict, repr=False)
     ledger_errors: dict[str, str] = field(default_factory=dict, repr=False)
     period_targets: dict[str, str] = field(default_factory=dict, repr=False)
@@ -1001,9 +994,7 @@ class DueScan:
     inactive_since: str | None = None
     # `(template, last_fire, reason)` for each due agent-backed template this
     # run could not spawn an agent for. Not a template error: each gets a scan
-    # row reading `skip (<agent_refusal_label>)`, and the caller decides whether
-    # the refusal is a problem (a control-worktree run) or a documented warning
-    # (a headless sweep).
+    # row reading `skip (<agent_refusal_label>)`.
     agent_refusals: list[tuple[str, datetime, str]] = field(default_factory=list)
     agent_refusal_label: str = ""
     unknown_workflow: bool = False
@@ -1100,12 +1091,9 @@ def scan_due(
     invent a separate scratch task; `--force` is a real run, not a sandbox.
 
     `agent_unavailable_reason` replaces the default "requires a TTY" text on
-    every template dropped by `allow_interactive=False`. A caller that excludes
-    agent templates for its own reason — a sweep running from a temporary
-    control worktree, where a TTY may well exist — passes the true one so the
-    reported skip is not a lie, and `agent_unavailable_label` the short scan-row
-    text. Each refused template lands in `DueScan.agent_refusals`, not
-    `errors`, so it keeps its row in the scan table. A frozen `ticket.py`
+    every template dropped by `allow_interactive=False`.
+    `agent_unavailable_label` sets the short scan-row text. Each refusal goes
+    into `DueScan.agent_refusals` for display in the scan table. A frozen `ticket.py`
     admits only that deterministic phase: it may be hybrid and leave agent
     work open, so the caller must carry the same refusal through launch rather
     than treating file presence as proof that the whole period is script-only.
@@ -1134,9 +1122,8 @@ def scan_due(
     )
     ledger = read_serviced_ledger(cfg, period_targets)
     # `_advance_serviced_period` mutates `ledger.periods` in place as this scan
-    # creates tasks. Preserve the pre-create view separately: after a successful
-    # control catch-up it is the one snapshot the runner must pin before any
-    # template publishes its new shared-log line.
+    # creates tasks. Preserve the pre-create view separately so the result
+    # reports the ledger as the scan found it.
     ledger_periods_before_scan = dict(ledger.periods)
     ledger_errors_before_scan = dict(ledger.errors)
     serviced = ledger.periods
@@ -1368,7 +1355,7 @@ def _pause_origins(cfg: Config, refs: set[str]) -> dict[str, tuple[str, str]]:
     (`PAUSE_SWEEP`); a human or unidentifiable pause is absent. Reuse the
     durable audit actor instead of inventing another status or duplicating
     lifecycle state in the blackboard. Audit timestamps win over file order
-    because cross-checkout publication may append older events after newer ones; same-minute
+    because a merged log may hold older events after newer ones; same-minute
     ties follow append order. A newer creation clears old-period provenance at
     the stable task path. Other events (an `unblocked` that leaves the period
     paused) do not change who paused it. No paused periods means no log read.
@@ -2199,7 +2186,7 @@ def _period_bucket(cron: str, fire_time: datetime) -> str:
 # that, and every `coga recurring` then re-fired an already-serviced period
 # and reposted its result. An appended
 # line cannot be clobbered that way, it outlives the period task (Dream reaps
-# those), and its high-water evidence survives event-aware publication and retention.
+# those), and its high-water evidence survives log merges and retention.
 #
 # Because dedup now depends on this wording, the format has one writer and one
 # reader, both here. Changing it breaks `test_recurring.py`'s format pin rather

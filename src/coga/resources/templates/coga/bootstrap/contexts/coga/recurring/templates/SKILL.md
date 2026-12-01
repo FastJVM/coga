@@ -82,10 +82,11 @@ fork to repair, not an inherited file. An empty or cache-only directory
 counts as absent. The first admitted repo-scoped run creates the carrier
 once from the packaged definition's initial blackboard, before snapshotting
 `state_keys`; listing, status and validation never create it, and existing
-state (even an empty region) is never reseeded. Initialization and existing
-state lookup validate the parent under the shared state lock, including direct
-writers. Period publication includes the period ticket and its ledger.
-Keep the carrier available between runs as described in the
+state (even an empty region) is never reseeded. Creation is exclusive, so a
+concurrent first writer's carrier is kept, not overwritten. Initialization and
+existing state lookup validate the parent under the shared state lock,
+including direct writers. Period publication includes the period ticket and
+its ledger. Keep the carrier available between runs as described in the
 [checkout policy](../SKILL.md#checkout-policy).
 `coga.recurring_state` owns
 this classification; writes always target the repo path, never the package.
@@ -198,18 +199,18 @@ every sweep until fixed; `coga block` records the ask instead.
 The period blackboard (`COGA_TASK_BLACKBOARD`, `task_env.blackboard_from_env`)
 is a per-run report surface: it reaches the sweep's run record and any autofix
 `run-log.md`, then is deleted. Successful runs owe no report. On a non-zero exit
-or escaping exception, `runner.run_recipe` appends a `## Recipe Failure`
-section (recipe, exit, task, stderr tail) because the sweep discards child
-stderr; registered-recipe shims call `run_recipe(load_config(), "<name>", [])`
-for that reason, and edge shims call their `coga_edge` module's `main`.
+or escaping exception, `runner.run_recipe` (for the registered
+`runner.RECIPES`: `recurring-scan`, `autofix-analyze`, `delete-task`)
+appends a `## Recipe Failure` section (recipe, exit, task, stderr tail) when
+the worker has a period blackboard. Each shipped recurring `ticket.py` shim
+calls its `coga_edge` module's `main`.
 Do not duplicate that write; add structured detail on top. Never write secrets.
 Edge code outside the registry gets the same floor from `runner.run_reported`,
 passing a `root=` resolver when its worker can operate on another Coga root
 (`task_env.cwd_option_root` reads a worker's own `--cwd`); an unknown root
-records nothing. `runner.run_entry` wraps that floor in the edge entry
-sequence: report, publish the operating root's state as the CLI's exit sweep
-would, then, only for a `scheduled` script launched as this exact task
-(`COGA_SCRIPT_TASK`), bump once after success and return the bump's exit.
+records nothing. `runner.run_entry` runs the worker with that failure reporting.
+After success, it bumps once and returns the bump's exit only for a `scheduled`
+script launched as this exact task (`COGA_SCRIPT_TASK`).
 Manual and Dream invocations never bump.
 
 The `COGA_TASK_*` variables a script and recipe receive are specified in

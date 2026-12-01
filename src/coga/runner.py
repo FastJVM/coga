@@ -92,19 +92,11 @@ def run_recipe(cfg: Config, name: str, argv: list[str]) -> int:
     optional ``result=`` out-parameter, filled in with what the run did while
     the return value stays the exit code this function reads.
 
-    This is also the recipe layer's failure surface. The recurring sweep
-    discards a `ticket.py` child's stderr and reads only the period task's
-    blackboard into its run record, so a recipe that exited non-zero to stderr
-    alone showed up there as a failed task with a blank blackboard and no
-    reason. Every recipe crosses this function — `coga run`, and the shipped
-    `ticket.py` shims — so the rule lives here once: when a recipe returns
-    non-zero or lets an exception escape, the stderr it wrote (and the
-    traceback, for an exception) is appended as a `## Recipe Failure` section
-    to the blackboard `blackboard_from_env` resolves. Without a blackboard
-    nothing extra happens — stderr already reached the console. A recipe may
-    still write a richer report of its own; this is the floor, not a
-    replacement. The exit code and the exception are never replaced by a
-    failed write.
+    `coga run` dispatches registered recipes here. `run_reported` supplies
+    the failure report for recipes and the edge workers that shipped
+    `ticket.py` shims call. The recurring sweep reads the period blackboard
+    into its run record, so a worker can use that report to carry its stderr
+    tail and exception details into the record.
     """
     try:
         recipe = RECIPES[name]
@@ -204,8 +196,7 @@ def _record_failure(
             stderr=stderr,
             detail=detail,
         )
-        # Containment proved this root owns the target. Its publication barrier
-        # must protect the append even when --cwd selected a different checkout.
+        # Use the root that owns the report, including when --cwd selects it.
         append_blackboard_report(replace(cfg, repo_root=root), blackboard, report)
     except Exception as write_exc:  # never outrank the recipe's own failure
         sys.stderr.write(
