@@ -120,3 +120,44 @@ def test_retro_hands_untracked_period_tickets_back_to_the_caller() -> None:
     assert "For each source task on the base that contributed new durable knowledge, append or update" in norm
     assert "Apply this step only to sources on the base. Untracked slugs go to step 12." in norm
     assert "Append the untracked handoff receipts in the order defined under Untracked period tickets, then append `complete`" in norm
+
+
+def test_no_surface_promises_retro_for_a_canceled_retire() -> None:
+    """`coga retire` reviews a canceled ticket through `retire.md`, never Retro.
+
+    The command, Retro, Dream, and the extension guide describe that route.
+    """
+    templates = RETRO_SKILL.parents[3]
+    retire_py = (templates / "retire" / "ticket.py").read_text(encoding="utf-8")
+    scan = (
+        templates / "skills" / "bootstrap" / "dream" / "scan" / "knowledge-scan" / "SKILL.md"
+    ).read_text(encoding="utf-8")
+    dream = (templates.parent / "recurring" / "dream" / "ticket.md").read_text(encoding="utf-8")
+    retro = RETRO_SKILL.read_text(encoding="utf-8")
+    extension_model = (
+        templates / "contexts" / "coga" / "extension-model" / "SKILL.md"
+    ).read_text(encoding="utf-8")
+    retire_md = (templates.parents[2] / "retire.md").read_text(encoding="utf-8")
+
+    norm = {
+        name: " ".join(text.split())
+        for name, text in {
+            "retire.py": retire_py,
+            "scan": scan,
+            "dream": dream,
+            "retro": retro,
+            "extension-model": extension_model,
+        }.items()
+    }
+    for name, text in norm.items():
+        assert "runs Retro on" not in text, name
+        assert "runs Retro over" not in text, name
+        assert "retro a canceled" not in text, name
+        assert "the retro is multi-step" not in text, name
+    assert "retro/done-ticket" not in retire_md
+    assert "Retro accepts only done tickets from Dream" in norm["retro"]
+    assert "from `retire.md` and launches it unless `--no-launch` is set" in norm["retire.py"]
+    assert "`coga retire <slug>` launches a review task" in norm["scan"]
+    assert "lists the finding under retirement debt rather than opening a PR" in norm["scan"]
+    assert "launches a review task from `retire.md`" in norm["dream"]
+    assert "deciding what to carry forward needs agent judgment" in norm["extension-model"]

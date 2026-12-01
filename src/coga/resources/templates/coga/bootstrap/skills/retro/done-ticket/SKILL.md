@@ -1,6 +1,6 @@
 ---
 name: retro/done-ticket
-description: Extract durable knowledge from done tickets Dream passes or one canceled ticket from coga retire. Delete sources on the base through knowledge PRs, a reference-pin PR, or direct coga delete. Hand untracked period tickets back to Dream for local deletion.
+description: Extract durable knowledge from the done tickets Dream passes. Delete sources on the base through knowledge PRs, a reference-pin PR, or direct coga delete. Hand untracked period tickets back to Dream for local deletion.
 ---
 
 # Retro Done Ticket
@@ -75,8 +75,7 @@ checkout.
   distinct from the caller's checkout, the caller did not supply a complete
   evidence snapshot and caller repo root, the isolated checkout lacks a valid
   machine-local config copy, any slug is ambiguous, any task is not
-  `status: done` (or `status: canceled` when `coga retire` passed that one
-  slug; see **Canceled tickets**), any required evidence file is missing, a single coherent
+  `status: done`, any required evidence file is missing, a single coherent
   theme still exceeds the per-PR hard limits, or the diff would touch anything
   outside the allowed files or the exact source task directories.
 - Output: one coherent PR per knowledge theme, each with knowledge edits and
@@ -161,7 +160,7 @@ routes it to the repo's `coga/upstream-coga.md` for the Coga source repo to
 sweep. Everything else the same ticket teaches is extracted as usual, so a
 ticket holding one local fact and one Coga-owned fact contributes the local
 fact and is deleted like any other processed done ticket. Without the mark
-(every run in the Coga source repo, and every `coga retire`), nothing changes.
+(every run in the Coga source repo), nothing changes.
 
 ### Unresolved adjacent bugs
 
@@ -223,19 +222,8 @@ never as unshipped scope, a local context edit, or a knowledge PR.
 
 ### Canceled tickets
 
-`coga retire` runs Retro on one canceled ticket; it never sends a done one,
-because a done ticket's positive learning already landed in its merged PR.
-A canceled ticket's learning is negative, and nothing landed it. Read the
-cancellation reason (the `canceled` line for the slug in `coga/log.md`, which
-`coga mark canceled --message` requires) and the body and blackboard, and
-extract only what a later ticket would need: what was tried and did not work,
-a gotcha or measured limit found along the way, or an owner decision *not* to
-act — what was declined, why, and what would reopen it — when the topic owning
-that subject does not already state it (`coga/knowledge` owns where it lands).
-The abandoned design itself is not durable knowledge. A canceled ticket
-claimed nothing shipped, so **Done is a status, not a receipt** does not apply.
-Everything else — deduplication, theme PRs, the direct delete when nothing
-durable remains — is unchanged.
+For a canceled ticket, use `coga retire <slug>` to launch the retirement
+review task from `retire.md`. Retro accepts only done tickets from Dream.
 
 ### Inbound references
 
@@ -474,10 +462,10 @@ delegation prompt must also carry the caller's absolute repo root and the
 absolute read-only evidence-snapshot path at `<run-dir>/evidence/`, with its
 writable sibling `<run-dir>/progress.md`. Work from the isolated repo root.
 Resolve each slug to its actual task path; tasks may be single files or
-directories at any depth under `coga/tasks/`. `coga retire <slug>` passes one
-canceled slug (it deletes a done ticket itself, without Retro). Dream passes every eligible done ticket in one run, listing untracked period
-tickets separately (see **Untracked period tickets**); the skill partitions
-them into coherent PR batches itself.
+directories at any depth under `coga/tasks/`. Dream passes every eligible done
+ticket in one run and lists untracked period tickets separately (see
+**Untracked period tickets**). In that run, the skill partitions them into
+coherent PR batches.
 
 Required files:
 
@@ -498,8 +486,7 @@ python -c "from importlib.resources import files; print(files('coga.resources').
 
 Stop and ask if the isolated-checkout preflight or machine-local config setup
 fails, the caller root or snapshot path is missing, any task slug is ambiguous,
-any snapshot task is not `status: done` (a single canceled slug from
-`coga retire` is the one exception), any required evidence file is missing,
+any snapshot task is not `status: done`, any required evidence file is missing,
 a selected source task does not exist in the isolated base and the caller did
 not list it as untracked, the untracked list fails the checks above, a
 single coherent theme cannot be kept within
