@@ -725,7 +725,9 @@ def run_recurring_all_repos(
             status = 1
         if status:
             failed.append(label)
-            typer.echo(f"{label} — recurring exited {status}", err=True)
+            # Stdout, beside the repo's own scan output: a sweep log that keeps
+            # only stdout must still show which repos failed.
+            typer.echo(f"{label} — recurring exited {status}")
         else:
             swept += 1
     typer.echo(f"Swept {swept} of {len(repos)} Coga repo(s).")
@@ -734,7 +736,7 @@ def run_recurring_all_repos(
     if not_owner:
         typer.echo(f"Skipped {not_owner} repo(s) owned by another operator.")
     if failed:
-        typer.echo(f"Recurring failed in {', '.join(failed)}.", err=True)
+        typer.echo(f"Recurring failed in {len(failed)} repo(s): {', '.join(failed)}.")
     return int(bool(failed))
 
 

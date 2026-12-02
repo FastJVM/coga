@@ -348,6 +348,9 @@ def test_failed_enter_refuses_the_step(ss, monkeypatch):
     with pytest.raises(LaunchBail) as exc:
         launch(ref.id_slug)
     assert exc.value.code == 5
+    # The reason rides on the bail so the recurring run record can show it.
+    assert "enter script 'test/enter' failed (exit 5)" in exc.value.reason
+    assert "the step did not run" in exc.value.reason
     assert _calls(log) == ["enter 1 (prepare) plain"]
     assert read_ticket(ref).step == "1 (prepare)"
 

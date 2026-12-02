@@ -682,9 +682,9 @@ class _LaunchInvocation:
                 if self.script_outcome.ticket is not None:
                     self.ticket = self.script_outcome.ticket
                 if self.script_outcome.exit_code != 0:
-                    if self.script_outcome.stop_reason:
-                        _report(self.script_outcome.stop_reason, err=True)
-                    _exit_failed_script(self.script_outcome.exit_code)
+                    _exit_failed_script(
+                        self.script_outcome.exit_code, self.script_outcome.stop_reason,
+                    )
 
                 if not self.script_outcome.needs_agent:
                     if self.script_outcome.stop_reason:
@@ -922,9 +922,9 @@ class _LaunchInvocation:
                 self.ref = self.script_outcome.ref or self.ref
                 self.is_bootstrap = isinstance(self.ref, BootstrapRef)
                 if self.script_outcome.exit_code != 0:
-                    if self.script_outcome.stop_reason:
-                        _report(self.script_outcome.stop_reason, err=True)
-                    _exit_failed_script(self.script_outcome.exit_code)
+                    _exit_failed_script(
+                        self.script_outcome.exit_code, self.script_outcome.stop_reason,
+                    )
                 if not self.script_outcome.needs_agent:
                     if self.script_outcome.stop_reason:
                         _report(self.script_outcome.stop_reason)
@@ -1262,13 +1262,18 @@ def _require_agent_after_script(
         )
 
 
-def _exit_failed_script(exit_code: int) -> None:
+def _exit_failed_script(exit_code: int, reason: str | None = None) -> None:
+    """Bail on a failed deterministic phase, keeping its reason for the caller.
+
+    Every `LaunchBail` catcher prints `reason`, and the recurring sweep also
+    records it, so the reason is not reported here as well.
+    """
     _report(
         f"Script exited with {exit_code}.",
         fg='yellow',
         err=True,
     )
-    raise LaunchBail(exit_code)
+    raise LaunchBail(exit_code, reason or "")
 
 
 def _target_operator(

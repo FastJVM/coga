@@ -858,8 +858,10 @@ def test_recurring_all_continues_after_repo_failure(
 
     assert result.exit_code == 1
     assert seen == [first, second]
-    assert "Swept 1 of 2 Coga repo(s)." in result.output
-    assert "alpha — recurring exited 7" in result.output
+    # The failures stay on stdout, so a log that keeps only stdout shows them.
+    assert "Swept 1 of 2 Coga repo(s)." in result.stdout
+    assert "alpha — recurring exited 7" in result.stdout
+    assert "Recurring failed in 1 repo(s): alpha." in result.stdout
 
 
 def test_recurring_all_accepts_coga_workspace_as_root(

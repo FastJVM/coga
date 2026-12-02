@@ -426,12 +426,14 @@ def _enter_step(
     try:
         ran = run_enter_before_step(cfg, ref, ticket.workflow, tmp_scope)
     except StepScriptError as exc:
-        typer.secho(
+        # The reason travels with the result so a caller that records the
+        # failure (the recurring sweep's run record) can say why, not just
+        # report a bare exit code.
+        reason = (
             f"Cannot start {ref.id_slug} step {ticket.step}: {exc}; the step "
-            "did not run.",
-            fg=typer.colors.RED, err=True,
+            "did not run."
         )
-        return ScriptChainResult(exc.code or 1, ticket, False, None, cfg, ref)
+        return ScriptChainResult(exc.code or 1, ticket, False, reason, cfg, ref)
     if not ran:
         return ticket
     return read_ticket(ref)
