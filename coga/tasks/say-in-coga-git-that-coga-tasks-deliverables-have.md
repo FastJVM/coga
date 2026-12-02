@@ -1,6 +1,6 @@
 ---
 title: Say in coga git that coga tasks deliverables have no PR diff
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -124,5 +125,62 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+branch: coga/say-in-coga-git-that-coga-tasks-deliverables-hav
+base: main
+remote: origin
+
+## Implement notes
+
+- #1298 merged 2026-12-01, so the overlap gate is cleared; the branch was
+  rebased on origin/main at cd8a2a9cd.
+- Checked the fact against the enter/exit scripts, and it changed.
+  `git/ticket-exit` `commit_code` excludes `<coga root>/tasks/**` from the
+  branch. `publish_ticket` (src/coga_edge/ticket_git.py) publishes only
+  `TicketPaths.task_rel`, which is the ticket file or its task directory.
+  A deliverable in the task's own directory therefore reaches the base
+  through `exit`. Any other file under coga/tasks/**, such as the source
+  ticket's project README coga/tasks/v1/microkernel/README.md, is no longer
+  published automatically and needs its own commit on the base. The added
+  sentence, after "Branch to merge" ¶1, says both.
+- Source ticket refresh-the-v1-microkernel-task-readmes-after-the can now be
+  retired, because the fact has landed here.
+
+
+## PR
+
+```yaml
+title: Say in coga/git that coga/tasks deliverables have no PR diff
+author: claude
+author_evidence: Implement session ran on Claude Opus 5.5 (Claude Code).
+head: ae8a6c15e27e0028f13a8c114903c1d9528db0a9
+base: cd8a2a9cda6bc0510a57c26f30eb661e8290a6d9
+depth: skim
+rationale: >-
+  One doc sentence, no code change. Read it to check the claim about which
+  files `exit` publishes.
+implementation: >-
+  Adds a sentence to coga/git "Branch to merge". Work whose only deliverable is
+  under coga/tasks/** has no PR diff. A file in the task's own directory reaches
+  the base through `exit`; any other file there needs its own commit on the base.
+deviations: >-
+  The ticket proposed "lands through ticket-state commits". Under the enter/exit
+  scripts, that holds only for files in the task's own directory, because
+  publish_ticket publishes only TicketPaths.task_rel. The sentence states
+  both cases.
+limitations: Native Windows/macOS checks are deferred to release, and the change is docs only.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Add the no-PR-diff sentence to Branch to merge.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Review is pending at the workflow's review step.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: ae8a6c15e27e0028f13a8c114903c1d9528db0a9
+    base: cd8a2a9cda6bc0510a57c26f30eb661e8290a6d9
+    detail: 3303 passed, 29 skipped in 183.78s.
+```
