@@ -25,15 +25,18 @@ It then classifies every validator issue into one of three buckets:
 - Inputs: `coga.toml`, `coga.local.toml`, task directories, workflow refs,
   context refs, skill refs, and optional Slack webhook reachability
 - May change: a missing `<!-- coga:blackboard -->` fence + blackboard region
-  in a task's `ticket.md`, only when `--fix` is
-  enabled by the worker's default safe-repair pass; repaired files may be
+  in a task's `ticket.md`, and orphan launch tmp areas under the ignored
+  `.coga/tmp/`, which it deletes. Both happen only when `--fix` is
+  enabled by the worker's default safe-repair pass, which runs repo-wide.
+  Repaired ticket files may be
   committed and pushed only from a non-main repair branch when
-  `--commit-and-push` is passed manually
+  `--commit-and-push` is passed manually. The `orphan-tmp` deletions are
+  machine-local and are never committed.
 - Action: `direct-fix`
-- Idempotency: `coga validate --fix` creates no files; it appends a
+- Idempotency: `coga validate --fix` creates no files. It appends a
   blackboard fence + region only to a `ticket.md` that has none and skips any
-  `ticket.md` that already has a fence, so reruns converge on the same repo
-  state
+  `ticket.md` that already has a fence. It removes only tmp areas that no live
+  launch holds. Reruns therefore converge on the same repo state.
 - Stop and ask: invalid validator JSON, validator process failure, unsafe push
   branch, lifecycle changes, unknown ownership, or secret access
 - Output: append `## Dream Skill: validate-drift` to the Dream run blackboard
@@ -57,10 +60,12 @@ session there is no blackboard to append to — the worker writes its report to
 stdout instead of into a packaged `bootstrap/<name>/ticket.md`. It never
 advances the Dream task.
 
-The default safe-repair pass applies the same conservative repair set as
-`coga validate --fix`: append a missing blackboard fence + region to a `ticket.md` only. To
-publish those repairs from a Dream repair branch, run the worker manually with
-`--commit-and-push`; it commits only repaired files and pushes the current
+The default safe-repair pass runs `coga validate --json --fix` repo-wide and
+applies the same conservative repair set. It appends a missing blackboard fence
++ region to a `ticket.md` and deletes orphan launch tmp areas, reported as
+`orphan-tmp` fixes. To publish the ticket repairs from a Dream repair branch,
+run the worker manually with `--commit-and-push`. It commits only repaired
+ticket files, skips the machine-local `orphan-tmp` fixes, and pushes the current
 branch, refusing `main`/`master` by default.
 
 The worker exits `0` when validation completed, even if the validator found

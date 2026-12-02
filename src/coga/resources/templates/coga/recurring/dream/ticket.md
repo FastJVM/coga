@@ -115,11 +115,15 @@ Read `bootstrap/dream/tasks/validate-drift`, then run
 surface as `coga validate --json`, classifies every issue, and appends
 `## Dream Skill: validate-drift` to this task's blackboard.
 
-The skill's default safe-repair pass applies only deterministic repairs
-currently supported by `coga validate --fix`: append a missing blackboard fence
-+ rendered region to a `ticket.md` that lacks one. The single-file format keeps
+The skill's default safe-repair pass runs `coga validate --json --fix`
+repo-wide and applies only the deterministic repairs that command supports.
+Two repairs exist. The first appends a missing blackboard fence + rendered
+region to a `ticket.md` that lacks one. The single-file format keeps
 state in `ticket.md`'s blackboard region — there is no sibling `blackboard.md`
-or `log.md`, and retained history goes to the repo-global `coga/log.md`. It
+or `log.md`, and retained history goes to the repo-global `coga/log.md`. The
+second deletes orphan launch tmp areas under the ignored `.coga/tmp/` and
+reports each one as an `orphan-tmp` fix. These are machine-local, so the
+worker never commits them. The pass
 does not rewrite existing files, synthesize `ticket.md`, freeze workflows, or
 change lifecycle/assignee state.
 
@@ -450,6 +454,12 @@ Defer a period ticket present in the index or `HEAD` but absent from the base
 to the recurring scanner. Report an ordinary ticket missing from the base as
 `human-needed`, naming the slug and path that need reconciliation. Leave both
 in place and omit them from the delegation.
+
+The owner chose this local route on 2026-11-27 and rejected two alternatives.
+Leaving untracked period tickets to the recurring scanner's prior-period
+fallback would delete them without Retro and lose any `## Gotchas`. Having
+the sweep commit period tickets would make every sweep a Git writer on the
+operator's branch.
 
 Snapshot untracked period tickets with the other eligible tickets. Pass their
 slugs to Retro in the same run, listed separately in the delegation message as
