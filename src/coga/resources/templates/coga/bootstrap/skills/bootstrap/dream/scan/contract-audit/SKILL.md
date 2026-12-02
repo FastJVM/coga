@@ -51,11 +51,11 @@ GitHub-managed exactly when its `coga/skills/**/SKILL.md` frontmatter carries
 so which trees exist is whatever operators installed explicitly — and the
 frontmatter key is the only membership fact. A skill that merely records an
 upstream source in `.coga-source.json` is **not** in this class: a `coga skill
-install-url` skill such as `coga/skills/clarity/` carries no `github-repo`
-key, is locally adapted, and stays in the audit surface. In this repo the
-excluded trees are the `google-agents-cli-*` packs, upstream GCP/ADK
-documentation large enough to consume whole shard budgets. Exclude them before
-globbing so the budget goes to prose this repo authored.
+install-url` skill carries no `github-repo` key, is locally adapted, and
+stays in the audit surface. The excluded trees are the GitHub-managed packs,
+such as a vendor's documentation pack, whose upstream prose can be large
+enough to consume whole shard budgets. Exclude them before globbing so the
+budget goes to prose this repo authored.
 
 ## Shard partition
 
