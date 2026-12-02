@@ -240,6 +240,7 @@ def test_failed_exit_keeps_the_write_and_fails_the_command(ss, monkeypatch):
     result = CliRunner().invoke(app, ["bump", ref.id_slug])
     assert result.exit_code == 7
     assert "exit script 'test/exit' failed (exit 7)" in result.output
+    assert f"run `coga sync {ref.id_slug}`" in result.output
     assert read_ticket(ref).step == "3 (review)"
 
 
@@ -264,6 +265,7 @@ def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, exe
 
     result = runner.invoke(app, ["launch", ref.id_slug])
     assert result.exit_code == 1, result.output
+    assert f"run `coga sync {ref.id_slug}`" in result.output
     assert str(record) in result.output
     run = run_megalaunch(cfg, selection=[ref.id_slug])
     assert run.counts["failed"] == 1, run.results

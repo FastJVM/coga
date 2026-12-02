@@ -132,7 +132,7 @@ def run_exit_script(
             typer.secho(f"{ref.id_slug}: cannot record the failure: {error}",
                         fg=typer.colors.RED, err=True)
         else:
-            typer.secho(_exit_recovery_hint(record), err=True)
+            typer.secho(_exit_recovery_hint(ref, record), err=True)
         return exc.code or 1
     if ran:
         record.unlink(missing_ok=True)
@@ -150,11 +150,14 @@ def exit_failure(cfg: Config, ref: Any) -> str | None:
         return None
     except (OSError, UnicodeError) as exc:
         return f"Cannot read the exit failure record {str(record)!r}: {exc}"
-    return f"{failure} {_exit_recovery_hint(record)}"
+    return f"{failure} {_exit_recovery_hint(ref, record)}"
 
 
-def _exit_recovery_hint(record: Path) -> str:
-    return f"Finish the failed handoff, then remove {str(record)!r} before launching again."
+def _exit_recovery_hint(ref: TaskRef, record: Path) -> str:
+    return (
+        f"Fix the cause and run `coga sync {ref.id_slug}`. If you finish the "
+        f"handoff by hand, remove {str(record)!r} before launching again."
+    )
 
 
 def finish_transition(code: int) -> None:

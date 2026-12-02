@@ -82,6 +82,9 @@ This section owns both lists. Default aliases (the `→` rows above) are argv
 rewrites that dispatch even when `coga.toml` omits them; a repo adds or
 overrides them in `[aliases]`.
 
+`sync` is reserved for the built-in. Rename or remove an existing `[aliases]`
+entry named `sync` before running commands in that checkout.
+
 `coga run` accepts `recurring-scan`, `autofix-analyze`, and `delete-task`.
 How both mechanisms behave, and why a new command usually
 belongs at the edge, is in [coga/extension-model](../extension-model/SKILL.md).
