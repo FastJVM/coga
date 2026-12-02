@@ -147,7 +147,9 @@ checked-out base, so make the disposable checkout a linked worktree or a
 clone of the hosting remote.
 
 Tickets frozen before these scripts existed (an `open-branch` step or
-`git: ticket-branch`) are rewritten by
+`git: ticket-branch`, or no `enter:`/`exit:` while their workflow now
+declares them) never publish their state; `coga validate` warns
+`stale-workflow` for each live one. They are rewritten by
 `python -m coga_edge.migrate_step_scripts`. Review the report before running
 with `--apply`. When a branch holds the live ticket, the migration publishes
 that state to the base and restores the branch's task and audit-log paths to
