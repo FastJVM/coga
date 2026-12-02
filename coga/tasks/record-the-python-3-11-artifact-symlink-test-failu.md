@@ -1,7 +1,7 @@
 ---
 title: Record the Python 3.11 artifact symlink test failure as a known suite failure
   and fix it
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -26,7 +26,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -123,5 +124,84 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+branch: coga/record-the-python-3-11-artifact-symlink-test-fai
+base: main
+remote: origin
+
+
+## Implement handoff
+
+- Root cause: on Python 3.11, `Path.rglob("SKILL.md")` (literal final
+  segment, `_PreciseSelector`) filters with `exists()`, which follows links,
+  so a dangling `SKILL.md` symlink is never yielded and `load_config`
+  admission (`src/coga/config.py`, the loop after `cfg` is built) never
+  checked it. 3.12+ lists it. Real product gap on 3.11, not a test bug.
+- Fix: new `coga.config._context_artifact_candidates` uses
+  `os.walk(followlinks=False)`. Verified no interpreter (3.11/3.12/3.14)
+  follows symlinked dirs in `rglob`, so enumeration is otherwise unchanged.
+  A directory named `SKILL.md` is still listed and rejected as non-regular.
+- Docs: `docs/contexts/coga-dev/testing/SKILL.md` gains a convention bullet
+  (use `os.walk` for rejection enumeration) and a Known suite failures entry
+  for bases before this fix.
+- Not changed: `agent_skills.py:73` and `skill_manager.py:656` also
+  `rglob("SKILL.md")`, but for discovery; dropping a dangling link there is
+  harmless, so left alone.
+- Rebase: `ticket-enter/run.py rebase` refused because another task's file
+  (`coga/tasks/recurring/blocker-reminders/ticket.md`) was dirty; it had
+  already moved this ticket and `coga/log.md` aside, and I restored them
+  from `$COGA_TASK_DATA_DIR/rebase-saved/tmphqe31qyu`. No rebase needed:
+  `git fetch` showed origin/main at the commit HEAD already sits on.
+
+## PR
+
+```yaml
+title: List dangling SKILL.md links in context admission on Python 3.11
+author: claude
+author_evidence: Implement session ran on Claude Opus 5.5 under coga launch.
+head: 465977024f8109643e3d99b73aa767a1b7903e02
+base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+depth: skim
+rationale: >-
+  One enumeration helper in config admission plus docs; the existing
+  regression test now passes on 3.11, and the full suite is green on 3.11
+  and 3.12. Read the description for why os.walk matches rglob otherwise.
+implementation: >-
+  Replace contexts_dir.rglob("SKILL.md") in load_config with
+  _context_artifact_candidates, an os.walk(followlinks=False) listing that
+  includes dangling symlinks on every interpreter.
+deviations: >-
+  None. The ticket asked for a Known suite failures entry and a fix; both
+  land, so the entry is scoped to bases that predate the fix.
+limitations: >-
+  Native Windows and macOS verification deferred to release. Other
+  rglob("SKILL.md") discovery call sites are intentionally unchanged.
+files:
+  src/coga/config.py: Enumerate context artifacts with os.walk so 3.11 sees dangling SKILL.md links.
+  docs/contexts/coga-dev/testing/SKILL.md: Add the os.walk convention and the Known suite failures entry.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step.
+checks:
+  - command: python -m pytest -q -p no:cacheprovider  # Python 3.12.12, .venv
+    status: passed
+    head: 465977024f8109643e3d99b73aa767a1b7903e02
+    base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+    detail: 3303 passed, 29 skipped in 211s.
+  - command: python -m pytest -q -p no:cacheprovider  # Python 3.11.15, uv venv
+    status: passed
+    head: 465977024f8109643e3d99b73aa767a1b7903e02
+    base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+    detail: >-
+      3303 passed, 29 skipped in 208s. Before the fix,
+      test_layout_context_artifact_symlink_rejected failed here with
+      DID NOT RAISE ConfigError.
+  - command: coga validate --json
+    status: passed
+    head: 465977024f8109643e3d99b73aa767a1b7903e02
+    base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+    detail: No errors; only pre-existing warnings on unrelated tickets.
+```
