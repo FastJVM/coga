@@ -8,7 +8,7 @@ import os
 import random
 import subprocess
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -496,22 +496,19 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     return cfg
 
 
-def _context_artifact_candidates(contexts_dir: Path) -> list[Path]:
-    """List every `SKILL.md` entry beneath the root, dangling links included.
-
-    `Path.rglob("SKILL.md")` drops a dangling `SKILL.md` symlink on Python
-    3.11 (its literal-name selector filters with `exists()`), so admission
-    would miss the link it must reject. `os.walk` lists the entry itself on
-    every supported interpreter and, like `rglob`, does not descend through
-    symlinked directories.
-    """
-    found: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(contexts_dir, followlinks=False):
+def _context_artifact_candidates(contexts_dir: Path) -> Iterator[Path]:
+    """Find the `SKILL.md` entry in each directory, including dangling links."""
+    for dirpath, dirnames, _ in os.walk(contexts_dir, followlinks=False):
         dirnames.sort()
-        for name in sorted((*dirnames, *filenames)):
-            if name == "SKILL.md":
-                found.append(Path(dirpath) / name)
-    return found
+        artifact = Path(dirpath) / "SKILL.md"
+        try:
+            # Honor filesystem casing and inspect the entry without following
+            # links. The literal rglob selector on 3.11 uses exists(), which
+            # skips dangling links before admission can reject them.
+            artifact.lstat()
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
+            continue
+        yield artifact
 
 
 # --- parsing helpers -----------------------------------------------------------

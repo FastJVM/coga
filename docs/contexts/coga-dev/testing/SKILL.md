@@ -206,11 +206,12 @@ is their hand-run counterpart: a first-time user installs on a fresh
   subsequent symlink traversal check. Tests must require rejection while
   accepting either diagnostic, as `test_layout_contexts_cyclic_root_rejected`
   does.
-- **Enumerate artifacts that admission must reject with `os.walk`, not
-  `Path.rglob("<literal name>")`.** On Python 3.11, `rglob` with a literal
-  final segment filters with `exists()`, so it silently drops a dangling
-  symlink; 3.12 and later list it. `coga.config._context_artifact_candidates`
-  walks with `os.walk(followlinks=False)` for this reason.
+- **Use `lstat()` for artifact admission.** On Python 3.11, `rglob` with a
+  literal final segment filters with `exists()`, so it drops dangling
+  symlinks. Configuration admission walks the contexts tree without
+  following directory symlinks and uses `lstat()` on each `SKILL.md` path.
+  This finds dangling links and uses the filesystem's casing rules for
+  the filename, just as context resolution does.
 - `hatchling` is a tracked test extra, not a runtime dependency, because
   `tests/test_packaging.py::test_wheel_includes_bootstrap_batteries` builds
   with `--no-build-isolation` and fails (not skips) without it; see
@@ -248,9 +249,9 @@ Rule these out before blaming the change under test.
   fails on Python 3.11 on bases before its fix** with `DID NOT RAISE
   ConfigError`, and passes on 3.12. Configuration admission listed context
   artifacts with `rglob("SKILL.md")`, which drops a dangling `SKILL.md`
-  symlink on 3.11 (see the `os.walk` rule above). A base that already has
-  `coga.config._context_artifact_candidates` passes on every interpreter; on
-  an older base, the failure is the base's and not the change under test.
+  symlink on 3.11 (see the `lstat()` rule above). Check whether the base
+  already uses `lstat()` to enumerate context artifacts before attributing
+  the failure to the change under test.
 
 ## Verification tiers and receipts
 
