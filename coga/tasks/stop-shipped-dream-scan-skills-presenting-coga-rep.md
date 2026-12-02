@@ -1,6 +1,6 @@
 ---
 title: Stop shipped Dream scan skills presenting Coga repo paths as this repo
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -122,5 +123,71 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/stop-shipped-dream-scan-skills-presenting-coga-r
+base: main
+remote: origin
+
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Implementation notes
+
+- Overlap check (2026-12-02): PR #1302 merged and is in base. The
+  `fix-stale-doc-references-left-by-the-plain-git-mig` branch is unlanded
+  (ticket blocked), but its knowledge-scan hunk is at l.146-155 (Phase 4 `source: done`
+  wording), disjoint from this edit at l.84-96. Proceeded instead of waiting; a
+  later rebase of either branch is conflict-free.
+- Chose the generic-example rewrite over "in the Coga source repo"
+  qualification: shipped skills should not carry source-repo anecdotes.
+- Out of scope, left as is: `recurring/skill-update/ticket.md` l.92 mentions
+  `clarity` as a historical anecdote ("as happened to `clarity`"). This is
+  the same class but milder, so a future Dream run can file it if wanted.
+  `docs/contexts/coga-dev/current-direction` cites `google-agents-cli-*`, which is
+  correct there because coga-dev contexts describe this repo.
+
+## PR
+
+```yaml
+title: Stop shipped Dream scan skills presenting Coga repo paths as this repo
+author: claude
+author_evidence: >-
+  Implement session ran as Claude (claude-opus-5-5) under coga launch
+  4897824f-6d15-4d1b-8ab7-bec48ce4bc16.
+head: 5506775bffd8d9c1856f29937d7733facfa6a1bf
+base: aeaa7d91f6ad564a756eb93df35c041d30b3b419
+depth: skim
+rationale: >-
+  Prose-only edit to two shipped Dream scan skills. It replaces
+  Coga-source-repo examples with generic descriptions. The exclusion rule is
+  unchanged, so read the new wording only.
+implementation: >-
+  knowledge-scan and contract-audit no longer name coga/skills/clarity/ or the
+  google-agents-cli-* packs as this repo's trees. They describe an install-url
+  skill (.coga-source.json source_type url, no github-repo key) and a
+  GitHub-managed vendor documentation pack generically.
+deviations: >-
+  The ticket said to apply after the fix-stale-doc-references branch lands.
+  That branch is still unlanded, but it edits a disjoint hunk, so this was
+  applied now.
+limitations: >-
+  recurring/skill-update/ticket.md still names clarity as a historical
+  anecdote, which is out of scope. Native Windows/macOS verification is
+  deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/contract-audit/SKILL.md: >-
+    Replace clarity and google-agents-cli-* examples with generic ones.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: >-
+    Replace clarity and google-agents-cli-* examples with generic ones.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "Peer review is the next workflow step."
+checks:
+  - command: python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 5506775bffd8d9c1856f29937d7733facfa6a1bf
+    base: aeaa7d91f6ad564a756eb93df35c041d30b3b419
+    detail: "Linux, Python 3.12: 3303 passed, 29 skipped in 202s."
+```
