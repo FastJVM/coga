@@ -8,6 +8,8 @@ contexts:
 - coga/configuration
 workflow:
   name: code/design-then-implement
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
   - name: design
     skills:
@@ -20,11 +22,6 @@ workflow:
   - name: review-design
     skills: []
     assignee: owner
-  - name: open-branch
-    skills: []
-    assignee: agent
-    requires: branch
-    run: git/open-branch
   - name: implement
     skills:
     - code/implement
@@ -43,7 +40,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 8 (review)
+step: 7 (review)
 agent: claude
 ---
 
