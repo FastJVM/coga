@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -128,6 +128,7 @@ ordinary ticket.
 branch: coga/drop-the-lease-and-publication-promise-from-the-
 base: main
 remote: origin
+reviewed: 5ed8211f148e84c7aab80efbf5d2704150122a8b
 
 ## Notes
 
@@ -138,32 +139,65 @@ remote: origin
   states no timeout rule.
 - `coga validate --json`: 80 issues, none mention address-pr-comments
   (pre-existing, unrelated to this one-paragraph edit).
+- Peer review rebased onto `origin/main`. The new base added the implementation
+  handoff state, and `git range-diff` confirmed the template patch was identical.
 
 ## PR
 
 ```yaml
 title: Drop the lease and publication promise from the address-pr-comments template
 author: claude
-author_evidence: Implement step ran in a Claude Code session (claude-opus-5-5).
-head: ab683faa053ac2e6dc47677daf7c133602bd7ac6
-base: 3152597d45a44e0cadaf775bd313f18489d39d67
-depth: skim
-rationale: One-sentence template prose change with no code or behavior impact; read the new wording against the delegation topic's Rules.
-implementation: Rewords the Description sentence in the address-pr-comments recurring template so it names only preflight, local start, done-signal completion and failure retention, matching coga/recurring/delegation.
-deviations: None.
-limitations: Native Windows and macOS verification deferred to release per coga-dev/testing.
+author_evidence: "The implementation ran in a Claude Code session (claude-opus-5-5)."
+head: 5ed8211f148e84c7aab80efbf5d2704150122a8b
+base: c523cc425f5ec50bbb7b3c40082bab775496a7d3
+depth: deep
+rationale: >-
+  The change is a single template sentence. The Python 3.11 suite has one
+  failure that reproduced on the base, and the Python 3.12 suite passed.
+implementation: >-
+  The Description points to the delegation rules for preflight, local start,
+  completion on the done signal, and retaining the period after failure.
+deviations: "None."
+limitations: "Native Windows and macOS verification is deferred to release."
 files:
-  src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: Replace the leased/published/timed-out wording with the delegation topic's actual rules.
+  src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: >-
+    Align the Description with the delegation topic's Rules.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 5ed8211f148e84c7aab80efbf5d2704150122a8b
+  base: c523cc425f5ec50bbb7b3c40082bab775496a7d3
+  detail: >-
+    Codex reviewed the full rebased diff against the delegation rules and
+    runner paths for preflight, successful completion, and failure. The diff
+    changes only the template description. No findings against the reviewed
+    change. Codex did not participate in the Claude implementation session.
 checks:
-  - command: .venv/bin/python -m pytest -q
+  - command: 'PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q'
     status: passed
-    head: ab683faa053ac2e6dc47677daf7c133602bd7ac6
-    base: 3152597d45a44e0cadaf775bd313f18489d39d67
-    detail: 3303 passed, 29 skipped in 209s (Linux).
+    head: 5ed8211f148e84c7aab80efbf5d2704150122a8b
+    base: c523cc425f5ec50bbb7b3c40082bab775496a7d3
+    detail: "Linux (Pop!_OS 24.04 LTS), Python 3.12.12. 3303 passed, 29 skipped in 328.90s."
+  - command: 'PYTHONPATH="$PWD/src" "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest -q'
+    status: failed
+    head: 5ed8211f148e84c7aab80efbf5d2704150122a8b
+    base: c523cc425f5ec50bbb7b3c40082bab775496a7d3
+    detail: >-
+      Linux (Pop!_OS 24.04 LTS), Python 3.11.15, using a temporary environment
+      from uv sync --locked --python 3.11 --extra test. 3302 passed, 29 skipped,
+      1 failed in 364.82s. The same command scoped to
+      tests/test_config.py::test_layout_context_artifact_symlink_rejected
+      reproduced the failure on the base snapshot (1 failed in 0.51s).
+  - command: coga validate --task drop-the-lease-and-publication-promise-from-the-ad --json
+    status: passed
+    head: 5ed8211f148e84c7aab80efbf5d2704150122a8b
+    base: c523cc425f5ec50bbb7b3c40082bab775496a7d3
+    detail: "One valid ticket, zero issues."
+  - command: git diff --check origin/main HEAD
+    status: passed
+    head: 5ed8211f148e84c7aab80efbf5d2704150122a8b
+    base: c523cc425f5ec50bbb7b3c40082bab775496a7d3
+    detail: "No whitespace errors in the committed diff."
 ```
 
