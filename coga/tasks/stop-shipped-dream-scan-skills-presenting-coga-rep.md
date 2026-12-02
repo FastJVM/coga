@@ -1,6 +1,6 @@
 ---
 title: Stop shipped Dream scan skills presenting Coga repo paths as this repo
-status: blocked
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -35,7 +35,7 @@ Filed by Dream recurring/dream 2026-W49 (run 20261130T173331Z), Phase 2 knowledg
 
 Two shipped skills cite paths that exist only in the Coga source checkout as facts about the reader's repo: src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md l.87-91 and contract-audit/SKILL.md l.54-56. The paths are coga/skills/clarity/ ("the live case") and "In this repo the excluded trees are the google-agents-cli-* packs". Client repos have neither tree. Rewrite these as generic examples (an install-url skill with .coga-source.json and no github-repo key; a GitHub-managed pack), or qualify them as "in the Coga source repo". This is the same defect class that stop-the-shipped-bootstrap-import-skill-presenting fixed for bootstrap/import (PR #1297). That ticket's notes recorded these two passages as an out-of-scope follow-up for the next Dream run.
 
-Overlap: open PR https://github.com/FastJVM/coga/pull/1302 and the unpushed branch of fix-stale-doc-references-left-by-the-plain-git-mig both edit knowledge-scan/SKILL.md, and neither carries this fix. Apply after they land.
+PR #1302 landed first. The owner waived the landing order for `fix-stale-doc-references-left-by-the-plain-git-mig` on 2026-12-02. Its separate edit to the Phase 4 passage remains on its own ticket.
 
 ## Context
 
@@ -128,18 +128,22 @@ ordinary ticket.
 branch: coga/stop-shipped-dream-scan-skills-presenting-coga-r
 base: main
 remote: origin
+reviewed: 3a08f0aaf6c7432aa986417f4e3b653f903ad62a
 
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
 ## Implementation notes
 
-- Overlap check (2026-12-02): PR #1302 merged and is in base. The
-  `fix-stale-doc-references-left-by-the-plain-git-mig` branch is unlanded
-  (ticket blocked), but its knowledge-scan hunk is at l.146-155 (Phase 4 `source: done`
-  wording), disjoint from this edit at l.84-96. Implementation proceeded on
-  that basis. Peer review held advancement under the ticket's landing order.
+- PR #1302 is in the base. The owner waived the landing order for
+  `fix-stale-doc-references-left-by-the-plain-git-mig`, which is blocked on
+  publication of its own base. Its Phase 4 `source: done` hunk is separate
+  from the scan membership examples.
 - Chose the generic-example rewrite over "in the Coga source repo"
   qualification: shipped skills should not carry source-repo anecdotes.
+- Peer review traced `install_url_skill` through staging and confirmed it
+  copies the original `SKILL.md` back into place. The review correction makes
+  both examples conditional on `metadata.github-repo` and describes
+  `local_adaptation_notes` as a place to document any local changes.
 - Out of scope, left as is: `recurring/skill-update/ticket.md` l.92 mentions
   `clarity` as a historical anecdote ("as happened to `clarity`"). This is
   the same class but milder, so a future Dream run can file it if wanted.
@@ -153,77 +157,77 @@ title: Stop shipped Dream scan skills presenting Coga repo paths as this repo
 author: claude
 author_evidence: >-
   Implement session ran as Claude (claude-opus-5-5) under coga launch
-  4897824f-6d15-4d1b-8ab7-bec48ce4bc16.
-head: 5506775bffd8d9c1856f29937d7733facfa6a1bf
-base: aeaa7d91f6ad564a756eb93df35c041d30b3b419
-depth: deep
+  4897824f-6d15-4d1b-8ab7-bec48ce4bc16. Codex wrote the follow-up wording
+  correction during peer review.
+head: 3a08f0aaf6c7432aa986417f4e3b653f903ad62a
+base: 82fafe071b1b7ab179e6663a697898d900ce7a95
+depth: skim
 rationale: >-
-  The rewrite removes the source-checkout examples. The wording still needs
-  to make a URL-installed skill's inclusion conditional on its frontmatter,
-  and the ticket's landing-order requirement is outstanding.
+  The two packaged skill passages now give examples that apply in adopting
+  repos. Review verified the examples against the installer and the existing
+  scan rule. The owner waived the landing order for a separate Phase 4 edit.
 implementation: >-
-  knowledge-scan and contract-audit no longer name coga/skills/clarity/ or the
-  google-agents-cli-* packs as this repo's trees. They describe an install-url
-  skill (.coga-source.json source_type url, no github-repo key) and a
-  GitHub-managed vendor documentation pack generically.
+  Knowledge scan and contract audit illustrate their membership rule with a
+  URL-installed skill whose frontmatter lacks metadata.github-repo and a
+  GitHub-managed vendor documentation pack. They describe local adaptation
+  notes as optional content in the URL provenance record.
 deviations: >-
-  Implementation applied the rewrite before the prerequisite ticket
-  fix-stale-doc-references-left-by-the-plain-git-mig landed because its hunk
-  is disjoint. During review PR #1302 was confirmed merged and in the reviewed
-  base. The prerequisite ticket remained blocked and its branch was absent
-  from origin. Review held advancement to honor the requested order.
+  PR #1302 is in the reviewed base. The owner explicitly waived the landing
+  order for fix-stale-doc-references-left-by-the-plain-git-mig. Its Phase 4
+  hunk is separate and its ticket remains blocked on publication of its base.
 limitations: >-
-  recurring/skill-update/ticket.md still names clarity as a historical
-  anecdote, which is out of scope. Native Windows/macOS verification is
-  deferred to release. Python 3.11 is installed without pytest here, so the
-  peer-review suite used the project environment's Python 3.12.12.
+  The suite used Python 3.12.12 because the installed Python 3.11 lacks pytest.
+  Native Windows and macOS verification is deferred to release.
 files:
   src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/contract-audit/SKILL.md: >-
-    Replace clarity and google-agents-cli-* examples with generic ones.
+    Explain inclusion of a URL skill without the GitHub marker and give a
+    generic example of an excluded documentation pack.
   src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: >-
-    Replace clarity and google-agents-cli-* examples with generic ones.
+    Explain how Dream keeps a URL skill without the GitHub marker in the
+    corpus and excludes GitHub-managed documentation packs.
 review:
   reviewer: codex
   kind: independent
-  status: failed
-  head: 5506775bffd8d9c1856f29937d7733facfa6a1bf
-  base: aeaa7d91f6ad564a756eb93df35c041d30b3b419
+  status: passed
+  head: 3a08f0aaf6c7432aa986417f4e3b653f903ad62a
+  base: 82fafe071b1b7ab179e6663a697898d900ce7a95
   detail: >-
-    Codex reviewed the full recorded-base diff in launch
-    3e55c2b7-b5bb-41b4-976e-989815ac1cf3, separate from the Claude
-    implementation session. Checked Dream's Phase 2 and 3 entry points, the
-    scan membership rule, and the install-url implementation. Both skills
-    present the absence of github-repo as a property of URL installation.
-    install_url_skill preserves the upstream SKILL.md, so a URL install can
-    carry metadata.github-repo and must still be excluded under the existing
-    rule. Describe a URL-installed skill without the marker as the example
-    and make local adaptations optional. Hold the correction and final review
-    until the prerequisite lands or the owner changes the landing order.
+    Codex reviewed Claude's implementation separately. In resumed launch
+    a9334234-1f5c-4fc3-87af-06cb6446dc3d, Codex wrote and rechecked the final
+    wording correction, then reviewed the full rebased diff. Checked Dream's
+    Phase 2 and 3 entry points and their scan membership rule. A local probe
+    with a stubbed gh runner and downloader exercised install_url_skill with
+    and without metadata.github-repo. Both installs preserved the original
+    SKILL.md and the URL provenance, and gh_skill_repo classified each by its
+    frontmatter. The corrected examples match those results. No unresolved
+    review findings.
 checks:
-  - command: python -m pytest -q -p no:cacheprovider
+  - command: git diff --check 82fafe071b1b7ab179e6663a697898d900ce7a95...HEAD
     status: passed
-    head: 5506775bffd8d9c1856f29937d7733facfa6a1bf
-    base: aeaa7d91f6ad564a756eb93df35c041d30b3b419
-    detail: "Linux, Python 3.12: 3303 passed, 29 skipped in 202s."
-  - command: git diff --check aeaa7d91f6ad564a756eb93df35c041d30b3b419...HEAD
-    status: passed
-    head: 5506775bffd8d9c1856f29937d7733facfa6a1bf
-    base: aeaa7d91f6ad564a756eb93df35c041d30b3b419
-    detail: "Codex peer review found no whitespace errors in the recorded-base diff."
+    head: 3a08f0aaf6c7432aa986417f4e3b653f903ad62a
+    base: 82fafe071b1b7ab179e6663a697898d900ce7a95
+    detail: "The diff contains the two packaged skill files and has no whitespace errors."
   - command: >-
-      TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q -p
-      no:cacheprovider --basetemp "$review_tmp/pytest"
+      TMPDIR="$review_tmp" TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python
+      -m pytest -q -p no:cacheprovider
     status: passed
-    head: 5506775bffd8d9c1856f29937d7733facfa6a1bf
-    base: aeaa7d91f6ad564a756eb93df35c041d30b3b419
+    head: 3a08f0aaf6c7432aa986417f4e3b653f903ad62a
+    base: 82fafe071b1b7ab179e6663a697898d900ce7a95
     detail: >-
       Codex peer review on Pop!_OS 24.04 LTS (Linux), Python 3.12.12.
-      3303 passed, 29 skipped, 0 failed in 223.82s. The review_tmp directory
-      was allocated with mktemp -d /tmp/cgr.XXXXXX and cleaned after the run.
+      3303 passed, 29 skipped, 0 failed in 202.22s. The review_tmp directory
+      was created under /tmp with tempfile.TemporaryDirectory and cleaned
+      after the run.
+  - command: coga validate --json --task stop-shipped-dream-scan-skills-presenting-coga-rep
+    status: passed
+    head: 3a08f0aaf6c7432aa986417f4e3b653f903ad62a
+    base: 82fafe071b1b7ab179e6663a697898d900ce7a95
+    detail: "One valid ticket and zero issues."
 ```
 
 ---
 
 ## Blockers
 
-- [ ] [2026-12-02 12:05] [agent:codex] id=20261202T120538 Land `fix-stale-doc-references-left-by-the-plain-git-mig` first, or explicitly waive the landing order so peer review can correct both URL-install examples and verify the resulting head.
+- [x] [2026-12-02 12:05] [agent:codex] id=20261202T120538 Land `fix-stale-doc-references-left-by-the-plain-git-mig` first, or explicitly waive the landing order so peer review can correct both URL-install examples and verify the resulting head.
+  resolved: [2026-12-02 12:41] [human:nicktoper] The owner explicitly waived the landing order. The prerequisite remains blocked on publication of its base, and its Phase 4 hunk is separate. Continue peer review and correct both URL-install examples on this ticket branch.
