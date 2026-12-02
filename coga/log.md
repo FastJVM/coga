@@ -3768,3 +3768,16 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-01 12:56 v1 [recurring/blocker-reminders] [system] script exited with code 0
 2026-12-01 12:58 v1 [v1/microkernel/add-coga-fork-to-find-and-copy-packaged-behavior] [human:nicktoper] created (status=draft)
 2026-12-01 12:58 v1 [v1/close-tickets-whose-pr-merged] [human:nicktoper] created (status=draft)
+2026-12-01 13:21 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] launched as a script (run.py)
+2026-12-01 13:21 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] advanced to step 4 (review) → nicktoper
+2026-12-01 13:21 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [system] script exited with code 0
+2026-12-01 13:23 v1 [report-an-unknown-or-directory-workflow-name-witho] [human:nicktoper] activated (draft → active) — auto on launch
+2026-12-01 13:23 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] started (active → in_progress) via coga launch
+2026-12-01 13:23 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] launched as a script (run.py)
+2026-12-01 13:23 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] advanced to step 2 (implement)
+2026-12-01 13:23 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] script exited with code 0
+2026-12-01 13:23 v1 [report-an-unknown-or-directory-workflow-name-witho] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-01 14:32 v1 [report-an-unknown-or-directory-workflow-name-witho] [agent:claude] task done
+2026-12-01 14:32 v1 [report-an-unknown-or-directory-workflow-name-witho] [system] {"agent":"claude","agent_turns":11,"cache_creation_input_tokens":162661,"cache_read_input_tokens":3952589,"cli":"claude","content_status":"ok","elapsed_seconds":4160.775809,"ended_at":"2026-12-01T22:32:38.401819Z","exit_code":0,"exit_kind":"done","human_turns":0,"input_tokens":92,"model":"claude-opus-5-5","outcome":"Monitor isn't needed, since the background run will notify me when it finishes. Meanwhile I'll check the base so I can reconcile after committing.","outcome_status":"completed","output_tokens":18671,"provider":"anthropic","request":null,"schema":2,"session_id":"77af5bc3-1a3c-44ac-b8ed-4ee334c43482","slug":"report-an-unknown-or-directory-workflow-name-witho","started_at":"2026-12-01T21:23:17.626010Z","step":"implement","title":"Report an unknown or directory workflow name without a traceback","ts":"2026-12-01T22:32:38.401819Z","usage_reason":null,"usage_status":"ok"}
+2026-12-01 14:36 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-01 14:41 v1 [move-launch-temporaries-out-of-hidden-coga-into-a] [human:nicktoper] created (status=draft)
