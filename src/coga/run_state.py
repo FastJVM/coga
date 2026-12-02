@@ -109,6 +109,9 @@ def _ensure_area(cfg: Config) -> Path:
                     shutil.rmtree(staging)
         if not os.access(root, os.W_OK | os.X_OK):
             raise RunStateError(f"Launch work area {root} must be writable.")
+        # Opening the directory checks actual list access, including on Windows.
+        with os.scandir(root):
+            pass
         return root
     except RunStateError:
         raise
@@ -337,6 +340,8 @@ def _tokens(root: Path) -> list[str]:
         names = os.listdir(root)
     except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise RunStateError(f"Cannot list launch work area {root}: {exc}") from exc
     tokens: set[str] = set()
     for name in names:
         stem = name[: -len(".lock")] if name.endswith(".lock") else name

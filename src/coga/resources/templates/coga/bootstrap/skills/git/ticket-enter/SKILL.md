@@ -27,6 +27,9 @@ root with the ticket environment. The script fetches and saves the exact live
 ticket, attachments, and log in Git before clearing the carried changes. After
 rebasing onto `<remote>/<base>` it restores the snapshot, including untracked
 attachments and deletions, then removes only its own recovery ref.
+The restore handles file and directory changes at carried paths. If an
+unrelated file or link blocks a replacement, the restore stops and keeps
+the recovery ref.
 
 If rebase fails, finish or abort it and return to the recorded ticket branch.
 Run `run.py restore <ref>` with the same ticket environment and the exact

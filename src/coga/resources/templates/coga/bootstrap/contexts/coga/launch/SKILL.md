@@ -126,6 +126,8 @@ the first eight hex digits of SHA-256 over the absolute resolved Coga root.
 The private checkout directory contains a plain-text `checkout` record of
 that full path. Linked worktrees use separate areas. Launch and validation
 refuse an area or checkout record that is a link or names another checkout.
+Launch needs read and write access to the area. Validation reports a work
+directory error if it cannot list the area.
 
 `TMPDIR`, `TMP`, and `TEMP` point at the token directory. Nested launches
 create sibling tokens. `COGA_SYSTEM_TMPDIR` preserves the system temp for

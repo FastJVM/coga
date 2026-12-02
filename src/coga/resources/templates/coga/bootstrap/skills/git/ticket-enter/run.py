@@ -186,7 +186,7 @@ def _restore_rebase_snapshot(paths: TicketPaths, commit: str) -> None:
         record = recorded_branch(dev_record(scratch / paths.ticket_rel))
         if record is None or current_branch() != record[0]:
             raise TicketGitError("finish or abort the rebase and return to the recorded ticket branch")
-        restore_carried_files(paths, scratch, tuple(carried), switched=True)
+        restore_carried_files(paths, scratch, tuple(carried), switched=True, exact_paths=True)
 
 
 def restore(recovery_ref: str) -> int:

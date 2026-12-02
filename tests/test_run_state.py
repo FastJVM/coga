@@ -439,6 +439,26 @@ def test_missing_area_is_inspected_without_creating_it(repo: Path) -> None:
     assert not run_state.tmp_root(cfg).exists()
 
 
+@windows_skip("POSIX directory modes allow write and search without listing")
+@pytest.mark.skipif(os.name == "posix" and os.geteuid() == 0, reason="root can list the directory")
+def test_unreadable_area_refuses_launch_and_is_reported_by_validation(repo: Path) -> None:
+    cfg = load_config(repo)
+    root = _area(cfg)
+    orphan = _orphan(root, "aaaaaaaa")
+    root.chmod(0o300)
+    try:
+        with pytest.raises(run_state.RunStateError, match="Cannot prepare launch work directory"):
+            run_state.preflight_work_dir(cfg)
+        for fix in (False, True):
+            report = validate_run(cfg, fix=fix)
+            issue, = [issue for issue in report.issues if issue.kind == "launch-work-dir"]
+            assert f"Cannot list launch work area {root}" in issue.message
+            assert not report.fixes
+        assert (orphan / "left").is_file()
+    finally:
+        root.chmod(0o700)
+
+
 def test_linked_worktrees_have_separate_areas_and_sweeps(tmp_path: Path) -> None:
     primary = tmp_path / "primary"
     _write(primary / "coga" / "coga.toml", "version = 1\n[notification]\nchannels = []\n")

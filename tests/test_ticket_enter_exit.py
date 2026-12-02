@@ -509,8 +509,8 @@ def _rebase_script(repo, ref, *args: str):
     )
 
 
-@pytest.mark.parametrize("conflict", [False, True])
-def test_rebase_git_snapshot_recovers_exact_ticket_state(te, conflict):
+@pytest.mark.parametrize("scenario", ["clean", "rebase-conflict", "nested-ticket"])
+def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     from coga.blackboard import set_dev_fields
     from coga.taskfile import replace_blackboard
 
@@ -531,19 +531,30 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, conflict):
     deleted = ref.path / "deleted.txt"
     untracked = ref.path / "new.bin"
     upstream = ref.path / "upstream.txt"
+    attachment = ref.path / "notes"
+    previous_directory = ref.path / "examples"
     feature = repo.root / "feature.txt"
-    for path in (stable, deleted, feature):
+    previous_directory.mkdir()
+    for path in (stable, deleted, feature, attachment, previous_directory / "sample.txt"):
         path.write_bytes(b"original\n")
     repo.git("add", "-A")
     repo.git("commit", "-qm", "Seed snapshot paths")
     repo.git("switch", "-c", branch)
-    if conflict:
+    if scenario == "rebase-conflict":
         feature.write_bytes(b"branch change\n")
         repo.git("commit", "-qam", "Feature change")
     repo.git("switch", "main")
     stable.write_bytes(b"upstream change\n")
     upstream.write_bytes(b"upstream attachment\n")
-    if conflict:
+    attachment.unlink()
+    (attachment / "nested").mkdir(parents=True)
+    (attachment / "nested" / "upstream.txt").write_bytes(b"upstream attachment\n")
+    (previous_directory / "sample.txt").unlink()
+    previous_directory.rmdir()
+    previous_directory.write_bytes(b"upstream file\n")
+    if scenario == "nested-ticket":
+        (attachment / "ticket.md").write_bytes(b"---\ntitle: Nested ticket\n---\n")
+    if scenario == "rebase-conflict":
         feature.write_bytes(b"upstream feature change\n")
     repo.git("add", "-A")
     repo.git("commit", "-qm", "Update carried paths upstream")
@@ -556,17 +567,27 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, conflict):
     stash = repo.git("stash", "list")
     log = repo.coga_os / "log.md"
     ticket_bytes, log_bytes = ref.ticket_path.read_bytes(), log.read_bytes()
-    if conflict:
+    if scenario == "rebase-conflict":
         deleted.unlink()
         untracked.write_bytes(b"\x00\r\n\xff")
 
     result = _rebase_script(repo, ref, "rebase")
 
-    if conflict:
+    if scenario != "clean":
         assert result.returncode == 1, result.stderr
         recovery = re.search(r"`(refs/coga/rebase/[0-9a-f]{32})`", result.stderr)
         assert recovery is not None, result.stderr
         ref_name = recovery.group(1)
+    if scenario == "nested-ticket":
+        assert "outside the carried files" in result.stderr
+        assert (attachment / "ticket.md").read_bytes() == b"---\ntitle: Nested ticket\n---\n"
+        assert (attachment / "nested" / "upstream.txt").is_file()
+        assert previous_directory.read_bytes() == b"upstream file\n"
+        assert upstream.is_file()
+        assert _show(repo, ref_name, attachment) == "original\n"
+        assert repo.git("stash", "list") == stash
+        return
+    if scenario == "rebase-conflict":
         saved = subprocess.run(
             ["git", "show", f"{ref_name}:{_rel(repo, untracked)}"],
             cwd=repo.root, check=True, capture_output=True,
@@ -580,6 +601,8 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, conflict):
     else:
         assert result.returncode == 0, result.stderr
         assert deleted.read_bytes() == b"original\n"
+    assert attachment.read_bytes() == b"original\n"
+    assert (previous_directory / "sample.txt").read_bytes() == b"original\n"
     assert stable.read_bytes() == b"original\n"
     assert not upstream.exists()
     assert ref.ticket_path.read_bytes() == ticket_bytes and log.read_bytes() == log_bytes
