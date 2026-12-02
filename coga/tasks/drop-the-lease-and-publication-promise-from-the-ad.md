@@ -1,6 +1,6 @@
 ---
 title: Drop the lease and publication promise from the address-pr-comments template
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -122,5 +123,47 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+branch: coga/drop-the-lease-and-publication-promise-from-the-
+base: main
+remote: origin
+
+## Notes
+
+- PR #1298 merged 2026-12-01 and kept the stale sentence, so this applies on
+  top of it. New wording mirrors the Rules of
+  `coga/recurring/delegation` (preflight, local period start, done signal,
+  failure keeps the ticket); "timed out" was also dropped because the topic
+  states no timeout rule.
+- `coga validate --json`: 80 issues, none mention address-pr-comments
+  (pre-existing, unrelated to this one-paragraph edit).
+
+## PR
+
+```yaml
+title: Drop the lease and publication promise from the address-pr-comments template
+author: claude
+author_evidence: Implement step ran in a Claude Code session (claude-opus-5-5).
+head: ab683faa053ac2e6dc47677daf7c133602bd7ac6
+base: 3152597d45a44e0cadaf775bd313f18489d39d67
+depth: skim
+rationale: One-sentence template prose change with no code or behavior impact; read the new wording against the delegation topic's Rules.
+implementation: Rewords the Description sentence in the address-pr-comments recurring template so it names only preflight, local start, done-signal completion and failure retention, matching coga/recurring/delegation.
+deviations: None.
+limitations: Native Windows and macOS verification deferred to release per coga-dev/testing.
+files:
+  src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: Replace the leased/published/timed-out wording with the delegation topic's actual rules.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Review is the next workflow step.
+checks:
+  - command: .venv/bin/python -m pytest -q
+    status: passed
+    head: ab683faa053ac2e6dc47677daf7c133602bd7ac6
+    base: 3152597d45a44e0cadaf775bd313f18489d39d67
+    detail: 3303 passed, 29 skipped in 209s (Linux).
+```
+
