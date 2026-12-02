@@ -3803,3 +3803,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-01 20:11 v1 [move-launch-temporaries-out-of-hidden-coga-into-a] [system] advanced to step 8 (review) → nicktoper
 2026-12-01 20:11 v1 [move-launch-temporaries-out-of-hidden-coga-into-a] [system] script exited with code 0
 2026-12-01 21:09 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-01 21:38 v1 [add-coga-sync-to-run-a-ticket-s-exit-script-manual] [megalaunch] activated (draft → active) via coga megalaunch
+2026-12-01 21:38 v1 [add-coga-sync-to-run-a-ticket-s-exit-script-manual] [megalaunch] launched by megalaunch (agent: claude)
+2026-12-01 21:44 v1 [add-coga-sync-to-run-a-ticket-s-exit-script-manual] [agent:claude] advanced to step 2 (peer-review) → codex — coga sync implemented (dbd0705ed); full suite green

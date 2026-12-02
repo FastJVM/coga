@@ -1,6 +1,6 @@
 ---
 title: Add coga sync to run a ticket's exit script manually
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -119,5 +120,67 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+branch: coga/add-coga-sync-to-run-a-ticket-s-exit-script-manu
+base: main
+remote: origin
+
+
+## Implement notes
+
+- `coga sync` is a built-in (`src/coga/commands/sync.py`, registered in `cli._LAZY_COMMANDS` and `aliases.BUILTIN_COMMANDS`). It calls the new `step_scripts.run_exit_script(after_transition=False)`; `run_exit_after_transition` now delegates to it, so both paths share the failure-record handling.
+- Decision: sync records a failure and clears it on success, same as a step change (the workflows contract says "a successful `exit` clears the failure"). This makes it the recovery path for `step-exit-failed`. Failure message omits "The transition was written locally".
+- Decision: sync ignores status (a done ticket whose final publish was rejected still needs it) and accepts a draft's string workflow ref (`workflow.step_script` loads it).
+- Compat note: `sync` is now a built-in, so a repo `[aliases] sync = ...` becomes a built-in collision.
+- Next (peer-review): independent review of the diff dbd0705ed.
+
+## PR
+
+```yaml
+title: Add coga sync to run a ticket's exit script manually
+author: claude
+author_evidence: Implement step session ran Claude (Opus 5.5) under coga launch def0d994.
+head: dbd0705ed9e1d34827ad1e606a50372615969f40
+base: ab5a82dfe019a3abe6857de3e6969ed44318660c
+depth: skim
+rationale: >-
+  Bounded new command that reuses the existing exit-script runner; no change to
+  lifecycle writes. Read the description for the failure-record decision.
+implementation: >-
+  New built-in `coga sync <ticket>` resolves the ticket, refuses (exit 2) when its
+  workflow names no `exit` script, and otherwise runs it via the new
+  step_scripts.run_exit_script, returning the script's exit code. Success clears
+  the step-exit-failed record; failure writes it.
+deviations: None.
+limitations: >-
+  A repo alias named `sync` now collides with the built-in. No Windows/macOS run
+  (release-only per coga-dev/testing).
+files:
+  src/coga/commands/sync.py: The new command.
+  src/coga/step_scripts.py: Extract run_exit_script with an after_transition flag for the failure message.
+  src/coga/cli.py: Register the lazy `sync` command.
+  src/coga/aliases.py: Add `sync` to BUILTIN_COMMANDS.
+  tests/test_step_scripts.py: Cover sync running exit without a lifecycle write, failure record set/clear, refusal without exit, unknown task.
+  tests/test_ticket_enter_exit.py: End-to-end sync republishing after a rejected publish with real git/ticket-exit.
+  docs/contexts/coga-dev/current-direction/SKILL.md: Record the 2026-11-25 owner amendment reintroducing `coga sync`.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Index the command.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Document the manual publish path.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: Name sync as the exit-failure recovery path.
+review:
+  reviewer: none
+  kind: none
+  status: pending
+  detail: Independent review is the next workflow step (peer-review).
+checks:
+  - command: .venv/bin/python -m pytest
+    status: passed
+    head: dbd0705ed9e1d34827ad1e606a50372615969f40
+    base: ab5a82dfe019a3abe6857de3e6969ed44318660c
+    detail: 3308 passed, 29 skipped in 185.72s (Linux).
+  - command: .venv/bin/python -m coga.cli sync --help
+    status: passed
+    head: dbd0705ed9e1d34827ad1e606a50372615969f40
+    base: ab5a82dfe019a3abe6857de3e6969ed44318660c
+    detail: Help renders; `sync` listed in top-level help.
+```
