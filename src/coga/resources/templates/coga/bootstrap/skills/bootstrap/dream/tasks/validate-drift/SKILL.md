@@ -14,7 +14,7 @@ python -m coga.validate --json
 
 It then classifies every validator issue into one of three buckets:
 
-- `direct-fix` - safe to repair in a small Dream PR without changing task state.
+- `direct-fix` - safe to apply automatically without changing task lifecycle state.
 - `pr-proposal` - a file-backed fix that needs a reviewable PR after reading the target.
 - `human-needed` - lifecycle, ownership, secret, or ambiguous state decision.
 
@@ -25,18 +25,16 @@ It then classifies every validator issue into one of three buckets:
 - Inputs: `coga.toml`, `coga.local.toml`, task directories, workflow refs,
   context refs, skill refs, and optional Slack webhook reachability
 - May change: a missing `<!-- coga:blackboard -->` fence + blackboard region
-  in a task's `ticket.md`, and orphan launch tmp areas under the ignored
-  `.coga/tmp/`, which it deletes. Both happen only when `--fix` is
-  enabled by the worker's default safe-repair pass, which runs repo-wide.
-  Repaired ticket files may be
-  committed and pushed only from a non-main repair branch when
-  `--commit-and-push` is passed manually. The `orphan-tmp` deletions are
-  machine-local and are never committed.
+  in an existing ticket file, and orphan launch tmp areas under the ignored
+  `.coga/tmp/`, which it deletes. The worker runs both repairs repo-wide by
+  default. Repaired ticket files may be committed and pushed when
+  `--commit-and-push` is passed manually. The worker excludes machine-local
+  `orphan-tmp` fixes from commits.
 - Action: `direct-fix`
-- Idempotency: `coga validate --fix` creates no files. It appends a
-  blackboard fence + region only to a `ticket.md` that has none and skips any
-  `ticket.md` that already has a fence. It removes only tmp areas that no live
-  launch holds. Reruns therefore converge on the same repo state.
+- Idempotency: `coga validate --fix` appends a fence and region only to an
+  existing ticket that lacks a fence. It holds the area's lock while
+  removing orphan launch tmp. Reruns leave repaired tickets and removed
+  areas alone.
 - Stop and ask: invalid validator JSON, validator process failure, unsafe push
   branch, lifecycle changes, unknown ownership, or secret access
 - Output: append `## Dream Skill: validate-drift` to the Dream run blackboard
@@ -60,13 +58,13 @@ session there is no blackboard to append to — the worker writes its report to
 stdout instead of into a packaged `bootstrap/<name>/ticket.md`. It never
 advances the Dream task.
 
-The default safe-repair pass runs `coga validate --json --fix` repo-wide and
-applies the same conservative repair set. It appends a missing blackboard fence
-+ region to a `ticket.md` and deletes orphan launch tmp areas, reported as
-`orphan-tmp` fixes. To publish the ticket repairs from a Dream repair branch,
-run the worker manually with `--commit-and-push`. It commits only repaired
-ticket files, skips the machine-local `orphan-tmp` fixes, and pushes the current
-branch, refusing `main`/`master` by default.
+The default safe-repair pass runs `coga validate --json --fix` repo-wide.
+It repairs missing blackboard fences in standalone Markdown tickets and in
+directory-form `ticket.md` files. It reports successful orphan launch tmp
+deletions as `orphan-tmp` fixes and failed deletions as warnings. To publish
+the ticket repairs from a Dream repair branch, run the worker manually with
+`--commit-and-push`. It stages only repaired ticket files and pushes the
+current branch, refusing `main`/`master` by default.
 
 The worker exits `0` when validation completed, even if the validator found
 issues. It exits non-zero only when the validator itself failed or emitted
@@ -81,8 +79,8 @@ The skill appends a concise section to the Dream run blackboard:
 ```
 
 The section includes the exact command, issue counts by bucket, and one
-remediation line per issue. When the default `--fix` pass repairs files, it
-also lists the applied fixes. When `--post-slack` is passed, it posts a
+remediation line per issue. It also lists any fixes the default `--fix` pass
+applies. When `--post-slack` is passed, it posts a
 one-line Slack summary against the active Dream task's `COGA_TASK_SLUG`.
 
 ## Flags

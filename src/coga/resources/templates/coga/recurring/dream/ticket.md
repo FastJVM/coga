@@ -116,16 +116,12 @@ surface as `coga validate --json`, classifies every issue, and appends
 `## Dream Skill: validate-drift` to this task's blackboard.
 
 The skill's default safe-repair pass runs `coga validate --json --fix`
-repo-wide and applies only the deterministic repairs that command supports.
-Two repairs exist. The first appends a missing blackboard fence + rendered
-region to a `ticket.md` that lacks one. The single-file format keeps
-state in `ticket.md`'s blackboard region — there is no sibling `blackboard.md`
-or `log.md`, and retained history goes to the repo-global `coga/log.md`. The
-second deletes orphan launch tmp areas under the ignored `.coga/tmp/` and
-reports each one as an `orphan-tmp` fix. These are machine-local, so the
-worker never commits them. The pass
-does not rewrite existing files, synthesize `ticket.md`, freeze workflows, or
-change lifecycle/assignee state.
+repo-wide. It appends a missing blackboard fence and rendered region to an
+existing ticket, either a standalone Markdown file or a directory's
+`ticket.md`. The repair preserves the ticket's frontmatter and body. It also
+deletes orphan launch tmp areas under the ignored `.coga/tmp/`. The validator
+reports successful deletions as machine-local `orphan-tmp` fixes, which the
+worker excludes from commits. It reports failed deletions as warnings.
 
 The worker's three buckets are inputs to Phase 6, not results. `direct-fix`
 repairs land in the safe-repair pass; Phase 6 routes `pr-proposal` issues to
