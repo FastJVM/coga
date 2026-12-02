@@ -113,9 +113,26 @@ it leaves the rebase and names the saved copies.
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries. A failed `exit` keeps
 the step change written locally and makes the command exit non-zero. To
-recover, finish the Git handoff or rerun the script with the ticket
-environment, then clear the record as described in
-[step scripts](../workflows/SKILL.md#step-scripts).
+recover, fix the cause (pull, resolve the conflict, reconnect), then run
+`coga sync <ticket>`; or finish the Git handoff by hand and clear the record
+as described in [step scripts](../workflows/SKILL.md#step-scripts).
+
+### Manual publish: coga sync
+
+`coga sync <ticket>` runs the ticket workflow's `exit` script now, with the
+same ticket environment the kernel gives it after a step change. Use it
+after a rejected push, after offline work, or to publish blackboard and body
+edits made without a step change. For `code/*` workflows it runs
+`git/ticket-exit`, so the steps above apply unchanged: it commits pending
+code on the ticket branch, switches to the base and publishes the ticket.
+Run `coga launch` (whose `enter` switches back) to resume branch work.
+
+It writes no lifecycle state and no audit line, and it ignores the
+ticket's status. It exits with the script's code. A success clears a
+recorded `exit` failure; a failure records one, as after a step change. A
+ticket whose workflow declares no `exit` script is refused with exit 2.
+Unlike the `coga sync` that v1/03 removed, the kernel performs no Git work
+here; the script does.
 
 ## Recurring step scripts
 

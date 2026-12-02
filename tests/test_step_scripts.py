@@ -470,3 +470,52 @@ def test_first_agent_step_preflights_branch_only_context_after_enter(ss, monkeyp
     monkeypatch.setattr(launch_module, "run_with_done_marker", fake)
     assert launch(ref.id_slug).exit_code == 0
     assert _calls(log) == ["enter 2 (implement) plain", "exit 3 (review) plain"]
+
+
+# --- coga sync -----------------------------------------------------------------
+
+
+def test_sync_runs_exit_without_writing_lifecycle_state(ss):
+    _, ref, log = ss
+    _set_in_progress(ref, "2 (implement)")
+    before = ref.ticket_path.read_bytes()
+    result = CliRunner().invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 0, result.output
+    assert "running exit script 'test/exit'" in result.output
+    assert _calls(log) == ["exit 2 (implement) plain"]
+    assert ref.ticket_path.read_bytes() == before
+
+
+def test_sync_records_a_failure_and_clears_it_on_success(ss, monkeypatch):
+    repo, ref, log = ss
+    _set_in_progress(ref, "2 (implement)")
+    record = run_state.task_data_dir(load_config(repo.coga_os), ref) / EXIT_FAILED_FILE
+    monkeypatch.setenv("exit_EXIT_CODE", "7")
+    runner = CliRunner()
+    result = runner.invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 7
+    assert "exit script 'test/exit' failed (exit 7)" in result.output
+    assert "transition was written" not in result.output
+    assert record.exists()
+    assert read_ticket(ref).step == "2 (implement)"
+
+    monkeypatch.delenv("exit_EXIT_CODE")
+    result = runner.invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 0, result.output
+    assert not record.exists()
+
+
+def test_sync_refuses_a_workflow_without_exit(ss):
+    _, ref, log = ss
+    ticket = read_ticket(ref)
+    del ticket.workflow["exit"]
+    ticket.write(ref.ticket_path)
+    result = CliRunner().invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 2
+    assert "workflow 'ss' declares no `exit` step script" in result.output
+    assert _calls(log) == []
+
+
+def test_sync_refuses_an_unknown_task(ss):
+    result = CliRunner().invoke(app, ["sync", "no-such-ticket"])
+    assert result.exit_code == 2
