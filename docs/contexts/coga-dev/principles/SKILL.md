@@ -55,6 +55,8 @@ to build.
   person or agent, not hidden machinery.
 - **The task outlives the session.** Give substantive work a durable record
   that people can direct and agents can resume.
+- **Coga is stateless.** Keep durable state visible in Git as human-readable,
+  tracked files under the Coga root. Launches hold only disposable scratch.
 
 ## Consequences
 

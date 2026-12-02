@@ -6,17 +6,20 @@ branch, or creates `coga/<slug-part>` from the current HEAD and records
 `branch`/`base`/`remote` under `## Dev`. The live ticket and `coga/log.md`
 bytes cross the switch: the base's copy is the newest one.
 
-`run.py rebase` rebases the ticket branch onto `<remote>/<base>` without
-merging or stashing the ticket. Both stop at the first Git failure and leave
-local state for a person to fix.
+`run.py rebase` rebases the ticket branch onto `<remote>/<base>` with an
+exact backup in Git. `run.py restore <ref>` recovers that backup after a
+failed rebase. Both stop at the first Git failure.
 """
 
 from __future__ import annotations
 
 import os
-import shutil
+import re
+import stat
+import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 from coga.blackboard import read_dev_fields, set_dev_fields
@@ -24,6 +27,7 @@ from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard
 from coga_edge.git_workflow import branch_slug_part, fresh_branch_name
 from coga_edge.ticket_git import (
     TicketGitError,
+    TicketPaths,
     clear_carried_changes,
     current_branch,
     dev_record,
@@ -33,12 +37,12 @@ from coga_edge.ticket_git import (
     require_unstaged_carried_paths,
     restore_carried_files,
     run_op,
-    save_carried_files,
     switch_carrying,
     ticket_paths,
 )
 
 PREFIX = "ticket-enter"
+RECOVERY_PREFIX = "refs/coga/rebase/"
 
 
 def recorded_branch(fields: dict[str, str]) -> tuple[str, str, str] | None:
@@ -118,6 +122,89 @@ def enter() -> int:
     return 0
 
 
+def _git_bytes(*args: str, input: bytes | None = None, env: dict[str, str] | None = None) -> bytes:
+    result = subprocess.run(["git", *args], input=input, env=env, capture_output=True)
+    if result.returncode:
+        detail = result.stderr.decode(errors="replace").strip()
+        raise TicketGitError(f"`git {' '.join(args)}` failed: {detail}")
+    return result.stdout
+
+
+def _save_rebase_snapshot(paths: TicketPaths, carried: tuple[str, ...]) -> tuple[str, str]:
+    entries = []
+    for rel in carried:
+        source = paths.top / rel
+        try:
+            mode = source.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # A missing file is absent from the snapshot tree.
+        if stat.S_ISLNK(mode):
+            blob = _git_bytes("hash-object", "-w", "--stdin", input=os.fsencode(os.readlink(source)))
+            git_mode = b"120000"
+        elif stat.S_ISREG(mode):
+            blob = _git_bytes("hash-object", "-w", "--no-filters", "--", str(source))
+            git_mode = b"100755" if mode & stat.S_IXUSR else b"100644"
+        else:
+            raise TicketGitError(f"cannot snapshot carried path {source}: expected a file or symlink")
+        entries.append(git_mode + b" " + blob.strip() + b"\t" + os.fsencode(rel) + b"\0")
+
+    with tempfile.TemporaryDirectory() as temporary:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(temporary) / "index"))
+        out("read-tree", "--empty", env=env)
+        _git_bytes("update-index", "-z", "--index-info", input=b"".join(entries), env=env)
+        tree = out("write-tree", env=env)
+    slug = os.environ["COGA_TASK_SLUG"]
+    commit = out("commit-tree", tree, "-m", f"{slug}: live files before rebase")
+    recovery_ref = f"{RECOVERY_PREFIX}{uuid.uuid4().hex}"
+    out("update-ref", recovery_ref, commit, "")
+    return recovery_ref, commit
+
+
+def _restore_rebase_snapshot(paths: TicketPaths, commit: str) -> None:
+    with tempfile.TemporaryDirectory() as temporary:
+        scratch = Path(temporary)
+        carried = []
+        entries = _git_bytes("ls-tree", "-rz", commit).split(b"\0")
+        for entry in filter(None, entries):
+            metadata, _, path = entry.partition(b"\t")
+            mode, _, blob = metadata.split()
+            rel = os.fsdecode(path)
+            if rel not in {paths.ticket_rel, paths.log_rel} and not (
+                paths.task_is_dir and rel.startswith(f"{paths.task_rel}/")
+            ):
+                raise TicketGitError(f"snapshot contains a path outside the carried files: {rel}")
+            carried.append(rel)
+            destination = scratch / rel
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            contents = _git_bytes("cat-file", "blob", blob.decode("ascii"))
+            if mode == b"120000":
+                destination.symlink_to(os.fsdecode(contents))
+            else:
+                destination.write_bytes(contents)
+                if mode == b"100755":
+                    destination.chmod(destination.stat().st_mode | stat.S_IXUSR)
+        record = recorded_branch(dev_record(scratch / paths.ticket_rel))
+        if record is None or current_branch() != record[0]:
+            raise TicketGitError("finish or abort the rebase and return to the recorded ticket branch")
+        restore_carried_files(paths, scratch, tuple(carried), switched=True)
+
+
+def restore(recovery_ref: str) -> int:
+    """Restore the carried state after the operator finishes or aborts Git's rebase."""
+    token = recovery_ref.removeprefix(RECOVERY_PREFIX)
+    if recovery_ref == token or not re.fullmatch(r"[0-9a-f]{32}", token):
+        raise TicketGitError(f"expected the printed recovery ref under {RECOVERY_PREFIX}")
+    commit = ref_tip(recovery_ref)
+    if commit is None:
+        raise TicketGitError(f"recovery ref {recovery_ref} does not exist")
+    paths = ticket_paths()
+    require_unstaged_carried_paths(paths)
+    _restore_rebase_snapshot(paths, commit)
+    out("update-ref", "-d", recovery_ref, commit)
+    print(f"{PREFIX}: restored the live files from `{recovery_ref}`", file=sys.stderr)
+    return 0
+
+
 def rebase() -> int:
     """Rebase the ticket branch onto its base, keeping the live ticket."""
     paths = ticket_paths()
@@ -129,29 +216,32 @@ def rebase() -> int:
         raise TicketGitError(f"HEAD is not on the ticket branch `{branch}`")
     require_unstaged_carried_paths(paths)
     run_op(f"git fetch {remote} {base}", "fetch", "--quiet", remote, base)
-    keep = Path(os.environ.get("COGA_TASK_DATA_DIR") or os.environ["TMPDIR"]) / "rebase-saved"
-    keep.mkdir(parents=True, exist_ok=True)
-    backup = Path(tempfile.mkdtemp(dir=keep))
-    carried = save_carried_files(paths, backup)
+    carried = paths.carried
+    recovery_ref, commit = _save_rebase_snapshot(paths, carried)
     try:
         clear_carried_changes(paths, carried)
         run_op(f"git rebase {remote}/{base}", "rebase", f"{remote}/{base}")
-        restore_carried_files(paths, backup, carried, switched=True)
-    except (OSError, TicketGitError) as exc:
+        _restore_rebase_snapshot(paths, commit)
+        out("update-ref", "-d", recovery_ref, commit)
+    except (OSError, TicketGitError, KeyboardInterrupt) as exc:
+        detail = str(exc) or "rebase interrupted"
         raise TicketGitError(
-            f"{exc}. Live files are saved under {backup}. Finish or abort the "
-            "rebase if it started, then restore the saved files."
+            f"{detail}. Live files are saved in Git at `{recovery_ref}`. "
+            f"Finish or abort the rebase, then run `run.py restore {recovery_ref}` "
+            "with the ticket environment."
         ) from exc
-    shutil.rmtree(backup)
     print(f"{PREFIX}: rebased `{branch}` onto `{remote}/{base}`", file=sys.stderr)
     return 0
 
 
 def main(argv: list[str]) -> int:
-    if argv not in ([], ["rebase"]):
-        print("usage: run.py [rebase]", file=sys.stderr)
+    recovering = len(argv) == 2 and argv[0] == "restore"
+    if argv not in ([], ["rebase"]) and not recovering:
+        print("usage: run.py [rebase | restore <ref>]", file=sys.stderr)
         return 2
     try:
+        if recovering:
+            return restore(argv[1])
         return rebase() if argv else enter()
     except TicketGitError as exc:
         print(f"{PREFIX}: {exc}", file=sys.stderr)

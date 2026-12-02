@@ -105,10 +105,10 @@ changes to those paths before creating the branch.
    the base's entries and any unpublished local appends. Edits to existing
    local log entries require reconciliation before a fast-forward.
 
-`run.py rebase` rebases the ticket branch onto `<remote>/<base>`. It saves the
-live ticket files and log under the ticket's data directory, restores the tracked
-copies so Git sees a clean tree, rebases, and writes them back. On a conflict
-it leaves the rebase and names the saved copies.
+`run.py rebase` rebases the ticket branch onto `<remote>/<base>`. It saves
+the live ticket, attachments, and log at a unique local Git ref and removes
+the ref after restoring the files. If a rebase fails, use the ref printed
+in the error to recover. [Ticket-enter skill](../../../skills/git/ticket-enter/SKILL.md)
 
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries. A failed `exit` keeps

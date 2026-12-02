@@ -1,24 +1,14 @@
-"""Coga-managed unversioned state: the durable `data/` and per-launch `tmp/` areas.
+"""Disposable launch scratch, isolated by the resolved checkout path.
 
-The layout lives under the machine-local `.coga/` directory that `coga init`
-already ignores (`coga/launch` "Run state" owns the contract):
-
-    <coga root>/.coga/
-      data/tasks/<id_slug>/    durable, one per task          (COGA_TASK_DATA_DIR)
-      data/bootstrap/<name>/   durable, one per bootstrap target
-      data/_shared/            durable, cross-ticket state
-      tmp/<token>/             one per launch                 (TMPDIR, TMP, TEMP)
-      tmp/<token>.lock         liveness lock held by that launch
-
-`data/` resolves to the primary checkout when the configured root is inside a
-linked Git worktree, so durable state survives `git worktree remove`; `tmp/`
-always belongs to the current checkout. Each owned data directory carries a
-`.coga-owner` record naming its target, which makes attribution independent of
-how task paths nest.
+    <work dir>/coga-<repo name>-<path hash>/
+      checkout             absolute Coga root
+      <token>/             one launch's TMPDIR, TMP and TEMP
+      <token>.lock         liveness lock held by that launch
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -27,21 +17,16 @@ import stat
 import sys
 import tempfile
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 
 from coga.config import Config
 from coga.oscompat import SYSTEM_TMPDIR_ENV, lock_fd, system_tmpdir, unlock_fd
-from coga.tasks import BootstrapRef, TargetRef
+from coga.task_env import host_repo_root
 
-DATA_DIR_ENV = "COGA_DATA_DIR"
-TASK_DATA_DIR_ENV = "COGA_TASK_DATA_DIR"
 TMP_ENV_NAMES = ("TMPDIR", "TMP", "TEMP")
-SHARED = "_shared"
-OWNER_FILE = ".coga-owner"
 SOCKET_WARN_BYTES = 64
 ORPHAN_GRACE_SECONDS = 60.0
 
@@ -51,96 +36,101 @@ _TOKEN_RE = re.compile(r"^[0-9a-f]{8}$")
 # --- layout -------------------------------------------------------------------
 
 
-def state_root(cfg: Config) -> Path:
-    """This checkout's machine-local `.coga/` directory."""
-    return cfg.repo_root / ".coga"
+class RunStateError(OSError):
+    """The configured work directory or checkout area cannot be used safely."""
+
+
+def work_root(cfg: Config) -> Path:
+    return cfg.launch_work_dir or Path(system_tmpdir())
 
 
 def tmp_root(cfg: Config) -> Path:
-    return state_root(cfg) / "tmp"
+    checkout = str(cfg.repo_root.resolve())
+    digest = hashlib.sha256(checkout.encode("utf-8", errors="surrogateescape")).hexdigest()[:8]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", host_repo_root(cfg).name)[:32]
+    return work_root(cfg).resolve() / f"coga-{name}-{digest}"
 
 
-def data_root(cfg: Config) -> Path:
-    """The durable area, in the primary checkout when run from a linked worktree."""
-    return _primary_coga_root(cfg.repo_root.resolve()) / ".coga" / "data"
-
-
-@lru_cache(maxsize=None)
-def _primary_coga_root(repo_root: Path) -> Path:
-    """Map a Coga root in a linked worktree to the same root in the primary checkout.
-
-    Reads Git's on-disk worktree link (`.git` file → `gitdir` → `commondir`)
-    instead of running `git`, so building a launch environment stays a pure
-    filesystem read. Falls back to `repo_root` outside Git, in a submodule or
-    a separate-git-dir checkout, or when the primary checkout has no such
-    directory. Coga works without Git; this only refines where data lives.
-    """
-    for toplevel in (repo_root, *repo_root.parents):
-        marker = toplevel / ".git"
-        if marker.is_dir():
-            return repo_root
-        if marker.is_file():
-            break
-    else:
-        return repo_root
+def _inspect_area(cfg: Config, root: Path) -> bool:
+    """Accept only a real, private directory with this checkout's record."""
     try:
-        line = marker.read_text(encoding="utf-8").strip()
-        if not line.startswith("gitdir:"):
-            return repo_root
-        gitdir = Path(line[len("gitdir:"):].strip())
-        if not gitdir.is_absolute():
-            gitdir = toplevel / gitdir
-        common = (gitdir / "commondir").read_text(encoding="utf-8").strip()
-    except OSError:
-        return repo_root
-    common_dir = Path(common) if Path(common).is_absolute() else gitdir / common
-    common_dir = common_dir.resolve()
-    if common_dir.name != ".git":
-        return repo_root
-    candidate = common_dir.parent / repo_root.relative_to(toplevel)
-    return candidate if candidate.is_dir() else repo_root
+        info = root.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(info.st_mode) or _is_reparse_point(info):
+        raise RunStateError(f"Launch work area {root} must be a directory, without a link.")
+    if os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise RunStateError(f"Launch work area {root} must be private to its owner.")
+    record = root / "checkout"
+    try:
+        info = record.lstat()
+        if not stat.S_ISREG(info.st_mode) or _is_reparse_point(info):
+            raise RunStateError(f"Checkout record {record} must be a regular file, without a link.")
+        owner = record.read_bytes()
+    except (OSError, UnicodeError) as exc:
+        raise RunStateError(f"Cannot verify launch work area {root}: {exc}") from exc
+    checkout = cfg.repo_root.resolve()
+    if owner != _checkout_record(cfg):
+        raise RunStateError(f"Checkout record {record} does not match {checkout}.")
+    return True
 
 
-def task_data_dir(cfg: Config, ref: TargetRef) -> Path:
-    """The durable directory owned by one target; collision-free by kind."""
-    if isinstance(ref, BootstrapRef):
-        return data_root(cfg) / "bootstrap" / ref.name
-    return data_root(cfg) / "tasks" / ref.id_slug
+def _is_reparse_point(info: os.stat_result) -> bool:
+    return bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def _owner_record(ref: TargetRef) -> str:
-    kind = "bootstrap" if isinstance(ref, BootstrapRef) else "task"
-    return f"{kind} {ref.id_slug}\n"
+def _checkout_record(cfg: Config) -> bytes:
+    return f"{cfg.repo_root.resolve()}\n".encode("utf-8", errors="surrogateescape")
 
 
-def ensure_layout(repo_root: Path) -> None:
-    """Create the durable and temporary roots for a Coga root (idempotent).
+def _ensure_area(cfg: Config) -> Path:
+    try:
+        root = tmp_root(cfg)
+        work = root.parent
+        checkout = host_repo_root(cfg).resolve()
+        if work.is_relative_to(checkout):
+            raise RunStateError(f"Launch work directory {work} is inside checkout {checkout}.")
+        if not work.is_dir() or not os.access(work, os.W_OK | os.X_OK):
+            raise RunStateError(f"Launch work directory {work} must exist and be writable.")
+        if not _inspect_area(cfg, root):
+            # Publish a fully initialized private area in one operation. A
+            # concurrent launcher can use the winner's directory immediately.
+            staging = Path(tempfile.mkdtemp(prefix=f"{root.name}-setup-", dir=work))
+            try:
+                (staging / "checkout").write_bytes(_checkout_record(cfg))
+                try:
+                    if not _inspect_area(cfg, root):
+                        staging.rename(root)
+                except OSError:
+                    if not _inspect_area(cfg, root):
+                        raise
+            finally:
+                if staging.exists():
+                    shutil.rmtree(staging)
+        if not os.access(root, os.W_OK | os.X_OK):
+            raise RunStateError(f"Launch work area {root} must be writable.")
+        return root
+    except RunStateError:
+        raise
+    except (OSError, RuntimeError, UnicodeError, ValueError) as exc:
+        raise RunStateError(f"Cannot prepare launch work directory {work_root(cfg)}: {exc}") from exc
 
-    Takes the root rather than a loaded config so `coga init` can call it on
-    the scaffold it is still building.
-    """
-    (_primary_coga_root(repo_root.resolve()) / ".coga" / "data").mkdir(
-        parents=True, exist_ok=True
-    )
-    (repo_root / ".coga" / "tmp").mkdir(parents=True, exist_ok=True)
+
+def preflight_work_dir(cfg: Config) -> None:
+    """Check scratch is available before a caller writes ticket or audit state."""
+    _ensure_area(cfg)
 
 
-def ensure_task_data_dir(cfg: Config, ref: TargetRef) -> Path:
-    """Create a target's durable directory and its ownership record."""
-    path = task_data_dir(cfg, ref)
-    path.mkdir(parents=True, exist_ok=True)
-    record = path / OWNER_FILE
-    if not record.is_file():
-        record.write_text(_owner_record(ref), encoding="utf-8")
-    return path
-
-
-def data_env(cfg: Config, ref: TargetRef | None) -> dict[str, str]:
-    """The data variables for an executor; `ref=None` has no task identity."""
-    env = {DATA_DIR_ENV: str(data_root(cfg))}
-    if ref is not None:
-        env[TASK_DATA_DIR_ENV] = str(task_data_dir(cfg, ref))
-    return env
+def _existing_area(cfg: Config) -> Path | None:
+    try:
+        root = tmp_root(cfg)
+        if root.parent.is_relative_to(host_repo_root(cfg).resolve()) and os.path.lexists(root):
+            raise RunStateError(f"Launch work area {root} is inside the checkout.")
+        return root if _inspect_area(cfg, root) else None
+    except RunStateError:
+        raise
+    except (OSError, RuntimeError, UnicodeError, ValueError) as exc:
+        raise RunStateError(f"Cannot inspect launch work directory {work_root(cfg)}: {exc}") from exc
 
 
 # --- tmp scope ----------------------------------------------------------------
@@ -155,6 +145,9 @@ class TmpScope:
 def apply_tmp_env(env: Mapping[str, str], scope: TmpScope | None) -> dict[str, str]:
     """Return a copy of `env` with the scope's temp redirection applied."""
     updated = dict(env)
+    # An older supervising launch can still export these retired paths.
+    updated.pop("COGA_DATA_DIR", None)
+    updated.pop("COGA_TASK_DATA_DIR", None)
     if scope is not None:
         updated.update(scope.env_overrides)
     return updated
@@ -162,7 +155,7 @@ def apply_tmp_env(env: Mapping[str, str], scope: TmpScope | None) -> dict[str, s
 
 @contextmanager
 def launch_tmp_scope(cfg: Config, *, sweep: bool = True) -> Iterator[TmpScope]:
-    """Own one `tmp/<token>/` for the duration of a launch.
+    """Own one `<token>/` for the duration of a launch.
 
     The original system temp is captured before any override so Coga's own
     temp users keep resolving to it in nested processes. On exit, normal or
@@ -171,17 +164,22 @@ def launch_tmp_scope(cfg: Config, *, sweep: bool = True) -> Iterator[TmpScope]:
     `sweep=False` (read-only dispatch) never removes another launch's state.
     """
     system_tmp = system_tmpdir()
-    root = tmp_root(cfg)
-    root.mkdir(parents=True, exist_ok=True)
+    root = _ensure_area(cfg)
     if sweep:
         for failure in sweep_orphans(cfg).failures:
             _warn(failure)
-    fd, token = _create_locked_token(root)
+    try:
+        fd, token = _create_locked_token(root)
+    except OSError as exc:
+        raise RunStateError(f"Cannot lock launch scratch in {root}: {exc}") from exc
     path = root / token
     lock_path = root / f"{token}.lock"
     created = False
     try:
-        path.mkdir()
+        try:
+            path.mkdir()
+        except OSError as exc:
+            raise RunStateError(f"Cannot create launch scratch {path}: {exc}") from exc
         created = True
         absolute = str(path.resolve())
         if len(absolute.encode()) > SOCKET_WARN_BYTES:
@@ -392,7 +390,9 @@ def _classify(root: Path, token: str, now: float) -> tuple[str, int | None]:
 
 def find_orphans(cfg: Config) -> list[Orphan]:
     """Report unowned tmp areas without removing or creating anything."""
-    root = tmp_root(cfg)
+    root = _existing_area(cfg)
+    if root is None:
+        return []
     now = time.time()
     orphans: list[Orphan] = []
     for token in _tokens(root):
@@ -410,9 +410,11 @@ def find_orphans(cfg: Config) -> list[Orphan]:
 
 def sweep_orphans(cfg: Config) -> SweepResult:
     """Remove every tmp area whose launch is gone, holding its lock throughout."""
-    root = tmp_root(cfg)
-    now = time.time()
     result = SweepResult()
+    root = _existing_area(cfg)
+    if root is None:
+        return result
+    now = time.time()
     for token in _tokens(root):
         verdict, fd = _classify(root, token, now)
         if verdict != "orphan":
@@ -441,149 +443,74 @@ def sweep_orphans(cfg: Config) -> SweepResult:
     return result
 
 
-# --- usage --------------------------------------------------------------------
+# --- retired in-checkout state -------------------------------------------------
 
 
-@dataclass
-class StateEntry:
-    owner: str          # "<id_slug>" | "(shared)" | "(unattributed)" | "(tmp)"
-    path: str
-    bytes: int
-    files: int
-    kind: str           # "data" | "tmp-live" | "tmp-orphan"
-    target: str | None = None  # "task" | "bootstrap" for owned data entries
+LEGACY_EXIT_MARKER = "step-exit-failed"
 
 
-@dataclass
-class StateReport:
-    root: str
-    data_root: str
-    total_bytes: int = 0
-    entries: list[StateEntry] = field(default_factory=list)
+@dataclass(frozen=True)
+class LegacyArea:
+    path: Path
+    size: int
+    exit_markers: tuple[Path, ...]
 
 
-def _walk_files(top: Path) -> Iterator[tuple[Path, int, bool]]:
-    """Yield (path, size, is_dir) for everything under `top`, never following links."""
-    stack = [top]
-    while stack:
-        current = stack.pop()
-        try:
-            with os.scandir(current) as it:
-                items = list(it)
-        except (FileNotFoundError, NotADirectoryError, PermissionError):
+def legacy_state(cfg: Config) -> list[LegacyArea]:
+    """Inventory the retired areas without following links or altering files."""
+    areas = []
+    for name in ("data", "tmp"):
+        root = cfg.repo_root / ".coga" / name
+        if not os.path.lexists(root):
             continue
-        for item in items:
-            path = Path(item.path)
+        size = 0
+        markers = []
+        pending = [root]
+        while pending:
+            path = pending.pop()
             try:
-                info = item.stat(follow_symlinks=False)
+                info = path.lstat()
+                if stat.S_ISDIR(info.st_mode) and not _is_reparse_point(info):
+                    pending.extend(path.iterdir())
+                else:
+                    size += info.st_size
+                    if path.name == LEGACY_EXIT_MARKER:
+                        markers.append(path)
             except OSError:
                 continue
-            if stat.S_ISDIR(info.st_mode):
-                yield path, 0, True
-                stack.append(path)
-            else:
-                yield path, info.st_size, False
+        areas.append(LegacyArea(root, size, tuple(sorted(markers))))
+    return areas
 
 
-def read_owner(directory: Path) -> tuple[str, str] | None:
-    """Return (kind, id_slug) from a `.coga-owner` record, or None."""
-    try:
-        text = (directory / OWNER_FILE).read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeError):
-        return None
-    kind, _, slug = text.partition(" ")
-    if kind not in {"task", "bootstrap"} or not slug:
-        return None
-    return kind, slug
+def legacy_exit_marker(cfg: Config, slug: str) -> Path:
+    """Locate the pre-upgrade gate without creating or changing legacy state."""
+    root = _legacy_primary_root(cfg.repo_root.resolve())
+    return root / ".coga" / "data" / "tasks" / slug / LEGACY_EXIT_MARKER
 
 
-def _data_entries(root: Path) -> list[StateEntry]:
-    if not root.is_dir():
-        return []
-    files: list[tuple[Path, int]] = []
-    owners: dict[Path, tuple[str, str | None]] = {root / SHARED: ("(shared)", None)}
-    for path, size, is_dir in _walk_files(root):
-        if is_dir:
-            record = read_owner(path)
-            if record is not None:
-                owners[path] = (record[1], record[0])
-        elif path.name != OWNER_FILE:
-            files.append((path, size))
-    owner_ancestors = {parent for owner in owners for parent in owner.parents}
-
-    totals: dict[Path, list] = {}
-    for path, size in files:
-        key: Path | None = None
-        for parent in path.parents:
-            if parent in owners:
-                key = parent
-                break
-            if parent == root:
-                break
-        if key is None:
-            # The topmost directory below the root that holds no owner, or the
-            # file itself when it sits beside owned directories.
-            relative = path.relative_to(root)
-            key = path
-            candidate = root
-            for part in relative.parts[:-1]:
-                candidate = candidate / part
-                if candidate not in owner_ancestors:
-                    key = candidate
-                    break
-        bucket = totals.setdefault(key, [0, 0])
-        bucket[0] += size
-        bucket[1] += 1
-
-    entries = []
-    for key, (size, count) in sorted(totals.items(), key=lambda item: str(item[0])):
-        owner, target = owners.get(key, ("(unattributed)", None))
-        entries.append(StateEntry(owner, str(key), size, count, "data", target))
-    return entries
-
-
-def _tmp_entries(cfg: Config) -> list[StateEntry]:
-    root = tmp_root(cfg)
-    orphan_tokens = {o.token for o in find_orphans(cfg)}
-    entries = []
-    for token in _tokens(root):
-        path = root / token
-        if not path.is_dir():
-            continue
-        size = count = 0
-        for _p, s, is_dir in _walk_files(path):
-            if not is_dir:
-                size += s
-                count += 1
-        if count == 0:
-            continue
-        kind = "tmp-orphan" if token in orphan_tokens else "tmp-live"
-        entries.append(StateEntry("(tmp)", str(path), size, count, kind))
-    return entries
-
-
-def usage(cfg: Config, *, ref: TargetRef | None = None) -> StateReport:
-    """Walk managed state read-only; `ref` limits the report to one target's data."""
-    report = StateReport(root=str(state_root(cfg)), data_root=str(data_root(cfg)))
-    entries = _data_entries(data_root(cfg))
-    if ref is not None:
-        own = str(task_data_dir(cfg, ref))
-        entries = [e for e in entries if e.path == own]
+def _legacy_primary_root(repo_root: Path) -> Path:
+    """Find the former marker location for a linked checkout."""
+    for toplevel in (repo_root, *repo_root.parents):
+        marker = toplevel / ".git"
+        if marker.is_dir():
+            return repo_root
+        if marker.is_file():
+            break
     else:
-        entries.extend(_tmp_entries(cfg))
-    report.entries = entries
-    report.total_bytes = sum(e.bytes for e in entries)
-    return report
-
-
-def human_size(size: int) -> str:
-    value = float(size)
-    for unit in ("B", "KB", "MB", "GB"):
-        if value < 1024 or unit == "GB":
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024
-    return f"{size} B"  # pragma: no cover
-
-
-def owned_entries(report: StateReport) -> Iterable[StateEntry]:
-    return (e for e in report.entries if e.kind == "data" and e.target is not None)
+        return repo_root
+    try:
+        line = marker.read_text(encoding="utf-8").strip()
+        if not line.startswith("gitdir:"):
+            return repo_root
+        gitdir = Path(line[len("gitdir:"):].strip())
+        if not gitdir.is_absolute():
+            gitdir = toplevel / gitdir
+        common = (gitdir / "commondir").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return repo_root
+    common_dir = Path(common) if Path(common).is_absolute() else gitdir / common
+    common_dir = common_dir.resolve()
+    if common_dir.name != ".git":
+        return repo_root
+    candidate = common_dir.parent / repo_root.relative_to(toplevel)
+    return candidate if candidate.is_dir() else repo_root

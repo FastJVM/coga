@@ -423,9 +423,11 @@ This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
 A done `recurring/<name>` ticket from this sweep is eligible like any other
-when it records no feature checkout. Before selecting it, check for
-`$COGA_DATA_DIR/tasks/recurring/<name>/step-exit-failed`. When present, leave
-the ticket in place and report the pending handoff. A period with no
+when it records no feature checkout. Before selecting it, resolve the
+period ticket and check it with `coga.step_scripts.exit_failure(cfg, ref)`.
+This reads the blackboard and honors pre-upgrade markers in linked
+checkouts. If it returns a message, leave the ticket in place and report
+the pending handoff. A period with no
 publication step can exist only in Dream's checkout.
 Period tickets often carry only the notification post or PR they already
 produced. Read the blackboard, including `## Gotchas`, before choosing the

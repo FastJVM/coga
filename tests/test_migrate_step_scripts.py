@@ -125,8 +125,11 @@ def test_ticket_at_open_branch_resumes_at_the_next_step(repo):
 
 def test_ticket_past_open_branch_keeps_its_step(repo):
     path = _ticket(repo, "Past open branch", "old", step=3)
+    failure = "\n## Step exit failure\n\nA prior handoff is still pending.\n"
+    replace_blackboard(path, read_blackboard(path) + failure)
     rewrite = migrate.migrate_text(path.read_text(encoding="utf-8"), load_config(repo.coga_os))
     assert Ticket.parse(rewrite.text).step == "2 (review)"
+    assert failure in rewrite.text
 
 
 def test_git_ticket_branch_is_replaced(repo):

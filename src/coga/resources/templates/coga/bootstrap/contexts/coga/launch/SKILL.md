@@ -113,76 +113,54 @@ the migration's name.
 
 ## Run state
 
-A launch provides ignored, repo-local storage for unversioned state under
-`<coga root>/.coga/` (`src/coga/run_state.py`):
+Launches keep disposable scratch outside the checkout. Scratch defaults to
+the system temp directory. Set `[launch].work_dir` to an existing, writable
+absolute directory outside the checkout to use another location.
+`coga.local.toml` takes precedence over `coga.toml`. A launch refuses an
+unusable directory before writing ticket or audit state. [Configuration](../configuration/SKILL.md)
 
-- `data/tasks/<id_slug>/` (a task) or `data/bootstrap/<name>/` (a bootstrap
-  target) is durable and exported as `COGA_TASK_DATA_DIR`. Each carries a
-  `.coga-owner` record naming its target, so attribution never depends on how
-  task paths nest. Files with unreadable ownership metadata are attributed to
-  the nearest readable owner, if one exists. `data/_shared/` holds cross-ticket state; `COGA_DATA_DIR`
-  names `data/`. In a linked Git worktree `data/` resolves to the primary
-  checkout, so durable state survives `git worktree remove`. Nothing deletes
-  durable state automatically.
-- `tmp/<token>/` is one launch's temp area. `TMPDIR`, `TMP` and `TEMP` point
-  at it, so `mktemp`, Python `tempfile` and most tools land there.
-  `COGA_SYSTEM_TMPDIR` keeps the original system temp (inherited if already
-  set), and Coga's own short-lived files (per-user locks, prompt files,
-  `coga-done-*` sentinels, skill scratch) resolve through it via
-  `oscompat.system_tmpdir()`, so locks keep excluding each other across
-  checkouts and nothing live is purged.
+The layout is `<work dir>/coga-<repo name>-<hash8>/<token>/`. The repository
+name uses up to 32 characters, replacing each character outside ASCII
+letters, digits, dot, underscore, or hyphen with an underscore. The hash is
+the first eight hex digits of SHA-256 over the absolute resolved Coga root.
+The private checkout directory contains a plain-text `checkout` record of
+that full path. Linked worktrees use separate areas. Launch and validation
+refuse an area or checkout record that is a link or names another checkout.
 
-Every `_launch` (attended, recurring period, delegated) opens exactly one
-tmp scope once its config is known and holds it for the whole step chain;
-megalaunch opens one per child chain and recurring clone scripts one per
-run. Guided `coga ticket` opens one per interview and creates the durable
-directory for the selected task, or for `bootstrap/ticket` when no target is
-given. A clone script gets `COGA_DATA_DIR` but no task identity. Read-only
-dispatch gets a tmp scope but no data variables, creates no `data/`, and
-never sweeps. `--prompt-report` and parser-only script help create nothing.
-A nested launch creates its own sibling token and never touches its
-parent's.
+`TMPDIR`, `TMP`, and `TEMP` point at the token directory. Nested launches
+create sibling tokens. `COGA_SYSTEM_TMPDIR` preserves the system temp for
+Coga's own per-user locks, prompt files, sentinels, and skill scratch.
+An attended or delegated launch holds one scope through its step chain,
+including the script phase and step-start hooks. Megalaunch opens a scope
+per child chain, recurring clone scripts one per run, and guided
+`coga ticket` one per interview. Exit hooks run with their own scope.
+Read-only dispatch uses one scope and skips sweeping. Prompt reports and
+parser-only script help create no scratch area.
 
-The scope holds an exclusive lock on `tmp/<token>.lock` from before the
-directory exists until after it is deleted. When the launch ends, normally,
-on failure or on interrupt, it removes its own directory while still holding
-the lock, then retires the lock file (POSIX unlinks it while held; Windows
-closes, then unlinks). Launch purge and the sweep below also remove
-read-only content a tool left in the area (a copied package tree, a Go
-module cache): on a permission error they grant the owner write access
-to directories inside the area (and, on Windows, to files), never through a
-symlink and never changing a POSIX file's mode, and retry once. A removal it
-cannot complete warns once per area on stderr, naming the first failure and
-how many more followed, and leaves the rest for the sweep. The launch
-continues. On POSIX a file a background process still holds open is unlinked
-but keeps its disk space until that process exits.
+Coga holds `<token>.lock` from before creating the token directory through
+its removal. It removes its own scratch on normal exit, failure, or
+interrupt, including read-only content that tools leave behind. On a
+permission error it retries once with owner-writable directories, and
+files on Windows. Symlink targets and POSIX file modes stay untouched.
+A failed removal warns once per token and leaves the rest for the next
+sweep. On POSIX an open unlinked file takes disk space until closed.
 
-A launch first sweeps sibling tokens whose lock it can take without blocking,
-including lock files with no directory. It claims a lock before removing a
-lockless directory older than 60 seconds and rechecks the age under the lock.
-On POSIX launch and sweep both verify that the acquired lock still names the
-same file. `coga validate`
-reports the same orphans read-only as `orphan-tmp`. A repo-wide
-`coga validate --fix` removes them and reports one `orphan-tmp` warning
-per area it cannot remove. A linked worktree created under a purged tmp
-area leaves stale metadata that `git worktree prune` clears.
+Launch sweeps only its checkout area. It removes tokens whose lock it can
+take immediately, including stale locks with no directory, and lockless
+directories at least 60 seconds old when checked under a new lock.
+Repo-wide `coga validate` reports the same leftovers as `orphan-tmp` and
+`coga validate --fix` removes them. If purged scratch contained a linked
+worktree, `git worktree prune` clears its stale metadata.
 
-`coga validate` also reports what this storage holds. The report is not an
-issue, so a clean repo still prints `All good`. Text output prints
-`State: <root> <size>`, then one line per entry with owner, kind, size, file
-count and path. `--json` adds a top-level `state` object with `root`,
-`data_root`, `total_bytes` and `entries`. An entry's `owner` is an
-`<id_slug>`, `(shared)`, `(unattributed)` or `(tmp)`, and its `kind` is
-`data`, `tmp-live` or `tmp-orphan`. A `stale-state` warning names a durable
-`data/` directory whose ticket is `done`, `canceled` or no longer resolves.
-Nothing removes that data, `--fix` included, and deleting or retiring the
-ticket leaves it in place, so delete it by hand once it is no longer needed.
+Repo-wide validation reports one `legacy-state` warning for each retired
+`.coga/data` or `.coga/tmp` area present in the Coga root. Each warning gives
+the size and names any pending exit markers. Review the files and finish
+pending handoffs before removing the retired areas by hand.
+[Step scripts](../workflows/SKILL.md#step-scripts)
 
-If the absolute tmp path exceeds 64 bytes, every launch warns once on stderr
-with the path and the ~108-byte Unix socket limit, and still uses it: a
-silent fallback to `/tmp` would break the rule. The prompt rule agents follow
-is in the base prompt's "Unversioned state" section, including the cleanup
-requirement for disposable scratch outside the checkout.
+If the absolute token directory path exceeds 64 bytes, each launch warns
+once on stderr and uses the configured path. Unix socket paths have a
+limit of about 108 bytes.
 
 ## Options and exits
 

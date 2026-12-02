@@ -15,7 +15,8 @@ finishes.
    Age only prompts the check. Keep current decisions and their reasons, open
    blockers, the worklist, and verification evidence the handoff still needs.
    Never delete a section a Coga command or runner wrote (`## Dev`,
-   `## Blockers`, `## Blocker reminders`, `## Recipe Failure`), `## PR`,
+   `## Blockers`, `## Blocker reminders`, `## Step exit failure`,
+   `## Recipe Failure`), `## PR`,
    `## Superseded designs`, an `## Evaluator review` or `## Production notes`
    a gate still reads, or recurring cross-run state. This light pass needs no
    separate review; if unsure, keep the note. `coga/blackboard` ("Stale-note

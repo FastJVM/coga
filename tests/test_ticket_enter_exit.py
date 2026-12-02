@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -433,7 +434,9 @@ def test_rejected_publish_fails_loudly_without_retry(te, monkeypatch):
     result = _invoke("block", "--task", ref.id_slug, "--reason", "Retry later")
     assert result.exit_code == 0, result.output
     assert exit_failure(cfg, ref) is None
-    assert _remote_ticket(repo, ref).status == "blocked"
+    published = _remote_ticket(repo, ref)
+    assert published.status == "blocked"
+    assert "## Step exit failure" not in published.body
 
 
 def test_megalaunch_stops_when_an_entered_step_leaves_the_branch_checked_out(te, monkeypatch):
@@ -494,6 +497,94 @@ def test_rebase_keeps_the_live_ticket(te, monkeypatch):
     assert (repo.root / "upstream.txt").is_file()
     assert ref.ticket_path.read_bytes() == live
     assert _branch(repo) == branch
+
+
+def _rebase_script(repo, ref, *args: str):
+    from coga.task_env import apply_task_env
+
+    env = apply_task_env(os.environ.copy(), load_config(repo.coga_os), ref)
+    return subprocess.run(
+        [sys.executable, str(_SKILLS / "git/ticket-enter/run.py"), *args],
+        cwd=repo.root, env=env, capture_output=True, text=True, check=False,
+    )
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_rebase_git_snapshot_recovers_exact_ticket_state(te, conflict):
+    from coga.blackboard import set_dev_fields
+    from coga.taskfile import replace_blackboard
+
+    repo, _, _ = te
+    cfg = load_config(repo.coga_os)
+    created = create_task(
+        cfg=cfg, title="Snapshot task", workflow_name="te", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name,
+        status="active", force_directory=True,
+    )
+    ref = resolve_task(cfg, created["slug"])
+    branch = "coga/snapshot"
+    region = read_blackboard(ref.ticket_path)
+    replace_blackboard(ref.ticket_path, set_dev_fields(
+        region, branch=branch, base="main", remote="origin",
+    ))
+    stable = ref.path / "stable.txt"
+    deleted = ref.path / "deleted.txt"
+    untracked = ref.path / "new.bin"
+    upstream = ref.path / "upstream.txt"
+    feature = repo.root / "feature.txt"
+    for path in (stable, deleted, feature):
+        path.write_bytes(b"original\n")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Seed snapshot paths")
+    repo.git("switch", "-c", branch)
+    if conflict:
+        feature.write_bytes(b"branch change\n")
+        repo.git("commit", "-qam", "Feature change")
+    repo.git("switch", "main")
+    stable.write_bytes(b"upstream change\n")
+    upstream.write_bytes(b"upstream attachment\n")
+    if conflict:
+        feature.write_bytes(b"upstream feature change\n")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Update carried paths upstream")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", branch)
+
+    # Existing stashes are shared across worktrees, and this rebase owns none.
+    feature.write_bytes(b"user stash\n")
+    repo.git("stash", "push", "-m", "user work")
+    stash = repo.git("stash", "list")
+    log = repo.coga_os / "log.md"
+    ticket_bytes, log_bytes = ref.ticket_path.read_bytes(), log.read_bytes()
+    if conflict:
+        deleted.unlink()
+        untracked.write_bytes(b"\x00\r\n\xff")
+
+    result = _rebase_script(repo, ref, "rebase")
+
+    if conflict:
+        assert result.returncode == 1, result.stderr
+        recovery = re.search(r"`(refs/coga/rebase/[0-9a-f]{32})`", result.stderr)
+        assert recovery is not None, result.stderr
+        ref_name = recovery.group(1)
+        saved = subprocess.run(
+            ["git", "show", f"{ref_name}:{_rel(repo, untracked)}"],
+            cwd=repo.root, check=True, capture_output=True,
+        )
+        assert saved.stdout == b"\x00\r\n\xff"
+        repo.git("rebase", "--abort")
+        restored = _rebase_script(repo, ref, "restore", ref_name)
+        assert restored.returncode == 0, restored.stderr
+        assert not deleted.exists()
+        assert untracked.read_bytes() == saved.stdout
+    else:
+        assert result.returncode == 0, result.stderr
+        assert deleted.read_bytes() == b"original\n"
+    assert stable.read_bytes() == b"original\n"
+    assert not upstream.exists()
+    assert ref.ticket_path.read_bytes() == ticket_bytes and log.read_bytes() == log_bytes
+    assert repo.git("stash", "list") == stash
+    assert not repo.git("for-each-ref", "refs/coga/rebase/")
 
 
 def test_shipped_branch_workflows_declare_enter_and_exit():

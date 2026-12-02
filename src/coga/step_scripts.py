@@ -12,24 +12,24 @@ ticket and tmp environment and no secrets. All Git work lives in the scripts.
 from __future__ import annotations
 
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import typer
 
 from coga import run_state
+from coga.blackboard import update_blackboard
 from coga.config import Config, ConfigError
 from coga.launch_script import prepare_launch_hook, run_launch_hook
 from coga.run_state import TmpScope
+from coga.taskfile import TaskFileError, body_sections, read_blackboard
 from coga.tasks import TaskRef
 from coga.ticket import TicketError
 from coga.workflow import WorkflowError, step_script
 
 
-# A failed `exit` leaves this record in the ticket's durable data dir, so a
-# supervising launch (or megalaunch) stops instead of starting the next step
-# on an unpublished state. A successful `exit` or manual recovery clears it.
-EXIT_FAILED_FILE = "step-exit-failed"
+EXIT_FAILURE_HEADING = "Step exit failure"
 
 
 class StepScriptError(Exception):
@@ -64,8 +64,11 @@ def run_step_script(
     if skill is None:
         return False
     if tmp_scope is None:
-        with run_state.launch_tmp_scope(cfg, sweep=False) as scope:
-            _run(cfg, ref, skill, key, scope)
+        try:
+            with run_state.launch_tmp_scope(cfg, sweep=False) as scope:
+                _run(cfg, ref, skill, key, scope)
+        except run_state.RunStateError as exc:
+            raise StepScriptError(str(exc), code=2) from exc
     else:
         _run(cfg, ref, skill, key, tmp_scope)
     return True
@@ -96,6 +99,15 @@ def run_enter_before_step(
     return run_step_script(cfg, ref, workflow, "enter", tmp_scope)
 
 
+def preflight_exit(cfg: Config, workflow: Any) -> None:
+    """Verify scratch before a lifecycle command with an exit hook writes."""
+    if step_script_ref(cfg, workflow, "exit") is not None:
+        try:
+            run_state.preflight_work_dir(cfg)
+        except run_state.RunStateError as exc:
+            raise StepScriptError(str(exc), code=2) from exc
+
+
 def run_exit_after_transition(cfg: Config, ref: TaskRef, workflow: Any) -> int:
     """Run the `exit` script after a step-changing write; return an exit code.
 
@@ -103,45 +115,94 @@ def run_exit_after_transition(cfg: Config, ref: TaskRef, workflow: Any) -> int:
     rolled back: the command exits non-zero and the checkout stays where the
     script stopped.
     """
-    record = run_state.task_data_dir(cfg, ref) / EXIT_FAILED_FILE
     try:
-        ran = run_step_script(cfg, ref, workflow, "exit")
-    except StepScriptError as exc:
+        if step_script_ref(cfg, workflow, "exit") is None:
+            return 0
+        # Exit hooks publish the live ticket. A retry must publish the cleared
+        # version; any new failure is recorded in the checkout the hook leaves.
+        update_blackboard(ref.ticket_path, _clear_exit_failure)
+        run_step_script(cfg, ref, workflow, "exit")
+    except (StepScriptError, TaskFileError, OSError, UnicodeError, KeyboardInterrupt) as exc:
+        detail = "exit script interrupted" if isinstance(exc, KeyboardInterrupt) else str(exc)
+        detail = " ".join(detail.splitlines())
         message = (
-            f"{ref.id_slug}: {exc}. The transition was written locally; the "
-            "checkout was left where the script stopped."
+            f"{ref.id_slug}: {detail}. The transition was written locally. "
+            "The checkout was left where the script stopped."
         )
+        hint = _exit_recovery_hint(ref.ticket_path)
         typer.secho(message, fg=typer.colors.RED, err=True)
         try:
-            run_state.ensure_task_data_dir(cfg, ref)
-            record.write_text(message + "\n", encoding="utf-8")
-        except OSError as error:
+            update_blackboard(
+                ref.ticket_path,
+                lambda region: _record_exit_failure(region, message, hint),
+            )
+        except (TaskFileError, OSError, UnicodeError) as error:
             typer.secho(f"{ref.id_slug}: cannot record the failure: {error}",
                         fg=typer.colors.RED, err=True)
         else:
-            typer.secho(_exit_recovery_hint(record), err=True)
-        return exc.code or 1
-    if ran:
-        record.unlink(missing_ok=True)
+            typer.secho(hint, err=True)
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        return (exc.code or 1) if isinstance(exc, StepScriptError) else 1
     return 0
+
+
+def _clear_exit_failure(region: str) -> str | None:
+    cleared = region
+    for section in reversed(body_sections(region)):
+        if section.heading == EXIT_FAILURE_HEADING:
+            cleared = cleared[:section.start] + cleared[section.end:]
+    return cleared if cleared != region else None
+
+
+def _record_exit_failure(region: str, message: str, hint: str) -> str:
+    cleared = _clear_exit_failure(region)
+    if cleared is not None:
+        region = cleared
+    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    return (
+        f"{region.rstrip()}\n\n## {EXIT_FAILURE_HEADING}\n\n"
+        f"{timestamp}\n\n{message}\n\n{hint}\n"
+    )
 
 
 def exit_failure(cfg: Config, ref: Any) -> str | None:
     """The recorded failure of this ticket's last `exit` script, if any."""
     if not isinstance(ref, TaskRef):
         return None
-    record = run_state.task_data_dir(cfg, ref) / EXIT_FAILED_FILE
+    ticket_path = ref.ticket_path
+    try:
+        region = read_blackboard(ticket_path, blackboard_required=False)
+    except (OSError, UnicodeError, TaskFileError):
+        region = ""  # Ticket readers and validation report malformed tickets.
+    for section in body_sections(region):
+        if section.heading == EXIT_FAILURE_HEADING:
+            contents = region[section.content_start:section.end].replace("\r\n", "\n").lstrip()
+            details = contents.split("\n\n", maxsplit=2)
+            message = details[1].strip() if len(details) > 1 else contents.strip()
+            message = message or "The exit script failed."
+            return f"{message} {_exit_recovery_hint(ticket_path)}"
+
+    # Honor pending pre-upgrade handoffs, including those stored in the
+    # primary checkout of a linked worktree. Only the operator clears them.
+    record = run_state.legacy_exit_marker(cfg, ref.id_slug)
     try:
         failure = record.read_text(encoding="utf-8").strip() or "The exit script failed."
     except FileNotFoundError:
         return None
     except (OSError, UnicodeError) as exc:
         return f"Cannot read the exit failure record {str(record)!r}: {exc}"
-    return f"{failure} {_exit_recovery_hint(record)}"
+    return (
+        f"{failure} Finish the failed handoff, then remove legacy marker "
+        f"{str(record)!r} by hand before launching again."
+    )
 
 
 def _exit_recovery_hint(record: Path) -> str:
-    return f"Finish the failed handoff, then remove {str(record)!r} before launching again."
+    return (
+        f"Finish the failed handoff and remove the `## {EXIT_FAILURE_HEADING}` "
+        f"section from {str(record)!r} by hand before launching again."
+    )
 
 
 def finish_transition(code: int) -> None:
@@ -152,10 +213,11 @@ def finish_transition(code: int) -> None:
 
 
 __all__ = [
-    "EXIT_FAILED_FILE",
+    "EXIT_FAILURE_HEADING",
     "StepScriptError",
     "exit_failure",
     "finish_transition",
+    "preflight_exit",
     "run_enter_before_step",
     "run_exit_after_transition",
     "run_step_script",

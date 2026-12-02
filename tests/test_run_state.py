@@ -1,8 +1,9 @@
-"""Managed run state: layout, tmp scope, sweep, attribution and temp routing."""
+"""Launch scratch layout, cleanup, and temp routing."""
 
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import subprocess
@@ -18,7 +19,7 @@ from conftest import windows_skip
 from coga import oscompat, run_state
 from coga.compose import write_prompt_file
 from coga.config import load_config
-from coga.tasks import BootstrapRef, TaskRef
+from coga.tasks import TaskRef
 from coga.validate import emit_report, run as validate_run, validate_task
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
@@ -84,8 +85,12 @@ def _age(path: Path, seconds: float) -> None:
 def test_scope_redirects_temp_keeps_system_tmp_and_purges(repo: Path) -> None:
     cfg = load_config(repo)
     system = tempfile.gettempdir()
+    digest = hashlib.sha256(str(repo.resolve()).encode()).hexdigest()[:8]
     with run_state.launch_tmp_scope(cfg) as scope:
-        assert scope.path.parent == (repo / ".coga" / "tmp").resolve()
+        assert scope.path.parent == Path(system).resolve() / f"coga-repo-{digest}"
+        assert (scope.path.parent / "checkout").read_text(encoding="utf-8") == f"{repo.resolve()}\n"
+        if os.name == "posix":
+            assert scope.path.parent.stat().st_mode & 0o777 == 0o700
         assert len(scope.path.name) == 8
         assert (scope.path.parent / f"{scope.path.name}.lock").is_file()
         for name in run_state.TMP_ENV_NAMES:
@@ -93,15 +98,17 @@ def test_scope_redirects_temp_keeps_system_tmp_and_purges(repo: Path) -> None:
         assert scope.env_overrides["COGA_SYSTEM_TMPDIR"] == system
         (scope.path / "junk").write_text("x")
     assert not scope.path.exists()
-    assert list((repo / ".coga" / "tmp").iterdir()) == []
+    assert {path.name for path in run_state.tmp_root(load_config(repo)).iterdir()} == {"checkout"}
 
 
 def test_scope_preserves_an_inherited_system_tmpdir(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    (tmp_path / "outer-system").mkdir()
     monkeypatch.setenv("COGA_SYSTEM_TMPDIR", str(tmp_path / "outer-system"))
     with run_state.launch_tmp_scope(load_config(repo)) as scope:
         assert scope.env_overrides["COGA_SYSTEM_TMPDIR"] == str(tmp_path / "outer-system")
+        assert scope.path.parent.parent == (tmp_path / "outer-system").resolve()
 
 
 @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
@@ -110,15 +117,19 @@ def test_scope_purges_on_exception(repo: Path, error: type[BaseException]) -> No
         with run_state.launch_tmp_scope(load_config(repo)) as scope:
             (scope.path / "f").write_text("x")
             raise error()
-    assert list((repo / ".coga" / "tmp").iterdir()) == []
+    assert {path.name for path in run_state.tmp_root(load_config(repo)).iterdir()} == {"checkout"}
 
 
-def test_nested_scope_never_removes_the_parent(repo: Path) -> None:
+def test_nested_scope_never_removes_the_parent(repo: Path, monkeypatch) -> None:
     cfg = load_config(repo)
     with run_state.launch_tmp_scope(cfg) as outer:
         (outer.path / "keep").write_text("x")
+        for name, value in outer.env_overrides.items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.setattr(tempfile, "tempdir", str(outer.path))
         with run_state.launch_tmp_scope(cfg) as inner:
             assert inner.path != outer.path
+            assert inner.path.parent == outer.path.parent
             assert (outer.path / "keep").is_file()
         assert not inner.path.exists()
         assert (outer.path / "keep").is_file()
@@ -160,7 +171,7 @@ def test_launch_keeps_directory_when_mkdir_fails(
 
     monkeypatch.setattr(run_state.secrets, "token_hex", lambda _: "aaaaaaaa")
     monkeypatch.setattr(Path, "mkdir", already_created)
-    with pytest.raises(FileExistsError):
+    with pytest.raises(run_state.RunStateError, match="Cannot create launch scratch"):
         with run_state.launch_tmp_scope(cfg):
             pytest.fail("launch should not have started")
     assert (path / "keep").is_file()
@@ -206,7 +217,7 @@ def test_sweep_removes_read_only_orphans_without_touching_link_targets(
     outside.mkdir()
     (outside / "kept").write_text("x")
     outside.chmod(0o555)
-    root = repo / ".coga" / "tmp"
+    root = _area(load_config(repo))
     orphan = _orphan(root, "aaaaaaaa")
     pkg = _read_only_tree(orphan)
     pkg.chmod(0o755)
@@ -228,7 +239,7 @@ def test_sweep_removes_read_only_orphans_without_touching_link_targets(
 def test_unremovable_orphan_warns_once_per_area(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = repo / ".coga" / "tmp"
+    root = _area(load_config(repo))
     pkg = _read_only_tree(_orphan(root, "aaaaaaaa"))
     _read_only_tree(_orphan(root, "bbbbbbbb"))
     monkeypatch.setattr(run_state, "_make_owner_writable", lambda _root: None)
@@ -288,6 +299,11 @@ def test_failed_purge_warns_and_leaves_the_rest_for_the_sweep(
 # --- sweep --------------------------------------------------------------------
 
 
+def _area(cfg) -> Path:
+    run_state.preflight_work_dir(cfg)
+    return run_state.tmp_root(cfg)
+
+
 def _orphan(root: Path, token: str, *, lock: bool = True, age: float = 0) -> Path:
     path = root / token
     path.mkdir(parents=True)
@@ -301,7 +317,7 @@ def _orphan(root: Path, token: str, *, lock: bool = True, age: float = 0) -> Pat
 
 def test_sweep_removes_unlocked_orphans_and_spares_live_and_young(repo: Path) -> None:
     cfg = load_config(repo)
-    root = repo / ".coga" / "tmp"
+    root = _area(load_config(repo))
     unlocked = _orphan(root, "aaaaaaaa")
     lockless_old = _orphan(root, "bbbbbbbb", lock=False, age=3600)
     lockless_young = _orphan(root, "cccccccc", lock=False)
@@ -332,7 +348,7 @@ def test_sweep_removes_unlocked_orphans_and_spares_live_and_young(repo: Path) ->
 
 
 def test_launch_scope_sweeps_crashed_siblings(repo: Path) -> None:
-    root = repo / ".coga" / "tmp"
+    root = _area(load_config(repo))
     crashed = _orphan(root, "aaaaaaaa")
     with run_state.launch_tmp_scope(load_config(repo)):
         assert not crashed.exists()
@@ -342,7 +358,7 @@ def test_sweep_claims_old_lockless_directory_through_removal(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cfg = load_config(repo)
-    orphan = _orphan(run_state.tmp_root(cfg), "aaaaaaaa", lock=False, age=3600)
+    orphan = _orphan(_area(cfg), "aaaaaaaa", lock=False, age=3600)
     real_remove = run_state._remove_tree
 
     def check_exclusive(path: Path) -> list[str]:
@@ -356,22 +372,8 @@ def test_sweep_claims_old_lockless_directory_through_removal(
     assert not orphan.with_suffix(".lock").exists()
 
 
-def test_validate_reports_evidence_with_corrupt_owner_record(repo: Path) -> None:
-    cfg = load_config(repo)
-    path = run_state.data_root(cfg) / "tasks" / "broken"
-    path.mkdir(parents=True)
-    (path / run_state.OWNER_FILE).write_bytes(b"\xff")
-    (path / "evidence").write_bytes(b"abc")
-
-    report = validate_run(cfg)
-    assert report.state is not None
-    assert [(entry.owner, entry.bytes) for entry in report.state.entries] == [
-        ("(unattributed)", 3),
-    ]
-
-
 def test_read_only_scope_never_sweeps(repo: Path) -> None:
-    root = repo / ".coga" / "tmp"
+    root = _area(load_config(repo))
     crashed = _orphan(root, "aaaaaaaa")
     with run_state.launch_tmp_scope(load_config(repo), sweep=False):
         pass
@@ -381,7 +383,7 @@ def test_read_only_scope_never_sweeps(repo: Path) -> None:
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX lock retirement order")
 def test_sweeper_holding_a_retired_lock_inode_does_not_delete(repo: Path) -> None:
-    root = repo / ".coga" / "tmp"
+    root = _area(load_config(repo))
     _orphan(root, "aaaaaaaa")
     # A sweeper opened the old lock inode, then the owner retired it and a new
     # lock file appeared at the path: the stale handle must not count.
@@ -396,147 +398,139 @@ def test_sweeper_holding_a_retired_lock_inode_does_not_delete(repo: Path) -> Non
         os.close(fresh)
 
 
-# --- attribution and usage ----------------------------------------------------
-
-
-def test_data_dirs_are_collision_free_and_attributed(repo: Path) -> None:
+def test_configured_area_sanitizes_name_and_keeps_system_temp(
+    repo: Path, tmp_path: Path,
+) -> None:
+    named_repo = tmp_path / "repo $ with spaces and a name that is too long" / "coga"
+    _write(named_repo / "coga.toml", (repo / "coga.toml").read_text(encoding="utf-8"))
+    repo = named_repo
+    work = tmp_path / "scratch"
+    work.mkdir()
+    _write(repo / "coga.local.toml",
+           f'user = "marc"\n[launch]\nwork_dir = {json.dumps(str(work))}\n')
     cfg = load_config(repo)
-    _ticket(repo / "tasks" / "foo.md")
-    _ticket(repo / "tasks" / "foo" / "bar.md")
-    _ticket(repo / "tasks" / "bootstrap" / "status.md")
-    foo, bar, task_status = (_ref(repo, s) for s in ("foo", "foo/bar", "bootstrap/status"))
-    boot_status = BootstrapRef("status", repo / "bootstrap" / "status")
-    dirs = {run_state.task_data_dir(cfg, r) for r in (foo, bar, task_status, boot_status)}
-    assert len(dirs) == 4
-
-    for ref, payload in ((foo, "12345"), (bar, "1"), (task_status, "22"), (boot_status, "333")):
-        path = run_state.ensure_task_data_dir(cfg, ref)
-        (path / "f").write_text(payload)
-    shared = repo / ".coga" / "data" / "_shared"
-    shared.mkdir()
-    (shared / "key").write_text("k")
-    stray = repo / ".coga" / "data" / "stray" / "deep"
-    stray.mkdir(parents=True)
-    (stray / "x").write_text("xx")
-    (repo / ".coga" / "data" / "tasks" / "loose").write_text("l")
-
-    report = run_state.usage(cfg)
-    by_path = {Path(e.path): e for e in report.entries}
-    data = repo / ".coga" / "data"
-    assert by_path[data / "tasks" / "foo"].owner == "foo"
-    assert by_path[data / "tasks" / "foo"].bytes == 5  # excludes nested bar/
-    assert by_path[data / "tasks" / "foo" / "bar"].owner == "foo/bar"
-    assert by_path[data / "tasks" / "bootstrap" / "status"].owner == "bootstrap/status"
-    assert by_path[data / "tasks" / "bootstrap" / "status"].target == "task"
-    assert by_path[data / "bootstrap" / "status"].target == "bootstrap"
-    assert by_path[shared].owner == "(shared)"
-    assert by_path[data / "stray"].owner == "(unattributed)"
-    assert by_path[data / "tasks" / "loose"].owner == "(unattributed)"
-    assert report.total_bytes == 5 + 1 + 2 + 3 + 1 + 2 + 1
-
-    only = run_state.usage(cfg, ref=bar)
-    assert [Path(e.path) for e in only.entries] == [data / "tasks" / "foo" / "bar"]
+    digest = hashlib.sha256(str(repo.resolve()).encode()).hexdigest()[:8]
+    with run_state.launch_tmp_scope(cfg) as scope:
+        assert scope.path.parent == work.resolve() / f"coga-repo___with_spaces_and_a_name_th-{digest}"
+        assert scope.env_overrides["COGA_SYSTEM_TMPDIR"] == tempfile.gettempdir()
+    assert not scope.path.exists()
 
 
-def test_usage_never_follows_symlinks(repo: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("form", ["missing", "file", "inside"])
+def test_scope_refuses_invalid_work_dir(repo: Path, tmp_path: Path, form: str) -> None:
+    work = repo / "scratch" if form == "inside" else tmp_path / "scratch"
+    if form == "inside":
+        work.mkdir()
+    elif form == "file":
+        work.touch()
+    _write(repo / "coga.local.toml",
+           f'user = "marc"\n[launch]\nwork_dir = {json.dumps(str(work))}\n')
     cfg = load_config(repo)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "big").write_bytes(b"x" * 10_000)
-    shared = repo / ".coga" / "data" / "_shared"
-    shared.mkdir(parents=True)
-    (shared / "link").symlink_to(outside, target_is_directory=True)
-    report = run_state.usage(cfg)
-    assert report.total_bytes < 10_000
+    with pytest.raises(run_state.RunStateError, match="Launch work directory"):
+        with run_state.launch_tmp_scope(cfg):
+            pytest.fail("invalid work directory was used")
+    assert not run_state.tmp_root(cfg).exists()
 
 
-def test_linked_worktree_data_lives_in_the_primary_checkout(tmp_path: Path) -> None:
+def test_missing_area_is_inspected_without_creating_it(repo: Path) -> None:
+    cfg = load_config(repo)
+    assert run_state.find_orphans(cfg) == []
+    assert not run_state.sweep_orphans(cfg).removed
+    assert not run_state.tmp_root(cfg).exists()
+
+
+def test_linked_worktrees_have_separate_areas_and_sweeps(tmp_path: Path) -> None:
     primary = tmp_path / "primary"
     _write(primary / "coga" / "coga.toml", "version = 1\n[notification]\nchannels = []\n")
     _write(primary / "coga" / "coga.local.toml", 'user = "marc"\n')
 
-    def git(*args: str, cwd: Path = primary) -> None:
-        subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(primary), *args], check=True, capture_output=True)
 
     git("init", "-b", "main")
     git("add", "coga/coga.toml")
     git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-m", "seed")
-    linked = tmp_path / "linked"
+    linked = tmp_path / "other" / primary.name
+    linked.parent.mkdir()
     git("worktree", "add", str(linked), "-b", "side")
-    _write(linked / "coga" / "coga.local.toml", 'user = "marc"\n')
+    cfg = load_config(primary / "coga")
+    linked_cfg = load_config(linked / "coga", require_user=False)
+    primary_orphan = _orphan(_area(cfg), "aaaaaaaa")
+    linked_orphan = _orphan(_area(linked_cfg), "aaaaaaaa")
+    assert primary_orphan.parent != linked_orphan.parent
+    assert [item.path for item in run_state.sweep_orphans(cfg).removed] == [primary_orphan]
+    assert linked_orphan.exists()
+    marker = primary / "coga/.coga/data/tasks/example/step-exit-failed"
+    _write(marker, "failure")
+    assert run_state.legacy_exit_marker(linked_cfg, "example") == marker
 
-    cfg = load_config(linked / "coga")
-    assert run_state.data_root(cfg) == (primary / "coga" / ".coga" / "data").resolve()
-    assert run_state.tmp_root(cfg) == linked / "coga" / ".coga" / "tmp"
+
+@pytest.mark.parametrize("kind", ["mismatch", "area link", "record link", "unowned"])
+def test_validate_fix_refuses_unverified_area(repo: Path, tmp_path: Path, kind: str) -> None:
+    cfg = load_config(repo)
+    root = run_state.tmp_root(cfg)
+    if kind == "area link":
+        other = tmp_path / "other-area"
+        other.mkdir()
+        root.symlink_to(other, target_is_directory=True)
+    else:
+        root.mkdir(mode=0o700)
+    if kind == "mismatch":
+        (root / "checkout").write_text(str(tmp_path / "other"))
+    elif kind == "record link":
+        record = tmp_path / "other-record"
+        record.write_text(f"{repo.resolve()}\n", encoding="utf-8")
+        (root / "checkout").symlink_to(record)
+    orphan = _orphan(root, "aaaaaaaa")
+    for fix in (False, True):
+        report = validate_run(cfg, fix=fix)
+        assert any(i.kind == "launch-work-dir" for i in report.issues)
+        assert not any(f.kind == "orphan-tmp" for f in report.fixes)
+        assert orphan.is_dir()
+    with pytest.raises(run_state.RunStateError):
+        run_state.preflight_work_dir(cfg)
 
 
-# --- validate -----------------------------------------------------------------
-
-
-def test_validate_reports_state_stale_data_and_fixes_orphans_repo_wide(
-    repo: Path, capsys: pytest.CaptureFixture[str]
+def test_validate_reports_retired_areas_and_only_repairs_new_orphans(
+    repo: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
     cfg = load_config(repo)
     _ticket(repo / "tasks" / "live.md")
-    _ticket(repo / "tasks" / "finished.md", status="done")
-    for slug in ("live", "finished", "deleted"):
-        ref = _ref(repo, slug)
-        (run_state.ensure_task_data_dir(cfg, ref) / "evidence").write_text(slug)
-    orphan = _orphan(repo / ".coga" / "tmp", "aaaaaaaa")
+    marker = repo / ".coga/data/tasks/live/step-exit-failed"
+    _write(marker, "failure")
+    legacy_tmp = repo / ".coga/tmp"
+    _orphan(legacy_tmp, "aaaaaaaa")
+    orphan = _orphan(_area(cfg), "aaaaaaaa")
 
-    report = validate_run(cfg)
-    emit_report(report, json_output=True)
+    emit_report(validate_run(cfg), json_output=True)
     payload = json.loads(capsys.readouterr().out)
-    state = payload["state"]
-    assert state["root"] == str(repo / ".coga")
-    owners = {(e["owner"], e["kind"]) for e in state["entries"]}
-    assert {("live", "data"), ("finished", "data"), ("deleted", "data"),
-            ("(tmp)", "tmp-orphan")} <= owners
-    assert state["total_bytes"] == sum(e["bytes"] for e in state["entries"])
-    kinds = {(i["kind"], i["task"]) for i in payload["issues"]}
-    assert ("stale-state", "finished") in kinds
-    assert ("stale-state", "deleted") in kinds
-    assert ("stale-state", "live") not in kinds
-    assert ("orphan-tmp", "(state)") in kinds
-    assert orphan.is_dir()
+    assert "state" not in payload
+    legacy = [i for i in payload["issues"] if i["kind"] == "legacy-state"]
+    assert len(legacy) == 2
+    assert all(i["severity"] == "warn" for i in legacy)
+    assert str(marker) in legacy[0]["message"] and "7 bytes" in legacy[0]["message"]
+    assert str(legacy_tmp) in legacy[1]["message"] and "6 bytes" in legacy[1]["message"]
+    assert any(i["kind"] == "orphan-tmp" for i in payload["issues"])
 
-    # A scoped repair never sweeps tmp it does not report.
     scoped = validate_task(cfg, "live", fix=True)
     assert orphan.is_dir()
-    assert [e.owner for e in scoped.state.entries] == ["live"]
-    assert not any(i.kind == "orphan-tmp" for i in scoped.issues)
+    assert not any(i.kind in {"orphan-tmp", "legacy-state"} for i in scoped.issues)
 
     fixed = validate_run(cfg, fix=True)
     assert not orphan.exists()
     assert any(f.kind == "orphan-tmp" for f in fixed.fixes)
-    assert not any(i.kind == "orphan-tmp" for i in fixed.issues)
-    # Durable state is never removed automatically.
-    assert (repo / ".coga" / "data" / "tasks" / "finished" / "evidence").is_file()
+    with run_state.launch_tmp_scope(cfg):
+        assert marker.is_file() and (legacy_tmp / "aaaaaaaa").is_dir()
 
 
 def test_validate_fix_removes_read_only_orphans(repo: Path) -> None:
     cfg = load_config(repo)
-    orphan = _orphan(repo / ".coga" / "tmp", "aaaaaaaa")
+    orphan = _orphan(_area(cfg), "aaaaaaaa")
     _read_only_tree(orphan)
     fixed = validate_run(cfg, fix=True)
     assert not orphan.exists()
     assert [f.path for f in fixed.fixes if f.kind == "orphan-tmp"] == [str(orphan)]
     assert not any(i.kind == "orphan-tmp" for i in fixed.issues)
-
-
-def test_validate_text_prints_state_and_still_all_good(
-    repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    cfg = load_config(repo)
-    _ticket(repo / "tasks" / "live.md")
-    ref = _ref(repo, "live")
-    (run_state.ensure_task_data_dir(cfg, ref) / "keep").write_text("abc")
-    report = validate_run(cfg)
-    assert not (repo / ".coga" / "tmp").exists()  # validate creates nothing
-    emit_report(report, json_output=False)
-    out = capsys.readouterr().out
-    assert f"State: {repo / '.coga'} 3 B" in out
-    assert "  live  data  3 B  1 files" in out
 
 
 # --- Coga's own temp users ----------------------------------------------------

@@ -2425,10 +2425,14 @@ def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeyp
     assert Ticket.read(created["path"]).step == "1 (compute)"
 
 
-def test_megalaunch_child_chain_gets_one_tmp_scope_for_script_and_agent(
+def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Megalaunch starts phases outside `_launch`; each child still gets run state."""
+    from coga import run_state
+
+    retired = {"COGA_" + prefix + "DATA_DIR" for prefix in ("", "TASK_")}
+    for key in retired:
+        monkeypatch.setenv(key, "retired")
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title="Scoped child", workflow_name="code", contexts=[],
@@ -2446,11 +2450,8 @@ def test_megalaunch_child_chain_gets_one_tmp_scope_for_script_and_agent(
         tmpdir = Path(env["TMPDIR"])
         seen["tmpdir"] = tmpdir
         seen["tmp_exists"] = tmpdir.is_dir()
-        # Task variables are re-derived inside the real spawn; the directory
-        # they name must already exist.
-        seen["data_exists"] = (
-            repo / ".coga" / "data" / "tasks" / ref_obj.id_slug / ".coga-owner"
-        ).is_file()
+        assert retired.isdisjoint(env)
+        assert env["TMP"] == env["TEMP"] == str(tmpdir)
         seen["system"] = env["COGA_SYSTEM_TMPDIR"]
         updated = Ticket.read(ref_obj.ticket_path)
         updated.frontmatter["status"] = "done"
@@ -2463,10 +2464,10 @@ def test_megalaunch_child_chain_gets_one_tmp_scope_for_script_and_agent(
     run = run_megalaunch(cfg, selection=[created["slug"]])
 
     assert run.counts["completed"] == 1
-    tmp_root = (repo / ".coga" / "tmp").resolve()
+    tmp_root = run_state.tmp_root(cfg)
     assert seen["tmpdir"].parent == tmp_root and seen["tmp_exists"]
-    assert seen["data_exists"]
-    assert list(tmp_root.iterdir()) == []
+    assert {p.name for p in tmp_root.iterdir()} == {"checkout"}
+    assert not (repo / ".coga" / "data").exists()
 
 
 def test_megalaunch_script_phase_receives_the_child_scope(

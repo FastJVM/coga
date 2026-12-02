@@ -153,9 +153,9 @@ _REDIRECTED_TEMPROOT: tuple[Path, Path] | None = None
 def pytest_configure(config: pytest.Config) -> None:
     """Keep every tmp tree of this session outside any checkout.
 
-    `coga launch` points `TMPDIR` inside the Git work tree
-    (`coga/.coga/tmp/<id>/`). Under that root, a test that expects to find
-    no repository finds the real one: on 2026-11-23,
+    Launch scratch is outside its checkout. Guard against an inherited
+    `TMPDIR` or work directory inside any checkout. Under such a root a
+    test that expects no repository can find the real one. On 2026-11-23,
     `test_uninstall_outside_repo_errors` ran `coga uninstall --yes` against
     the live checkout and deleted its `coga/` and `docs/contexts/` files. So
     an in-checkout temp root is moved to the system temp

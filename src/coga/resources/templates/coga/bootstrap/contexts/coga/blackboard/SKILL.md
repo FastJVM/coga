@@ -108,7 +108,8 @@ ticket work. It needs no separate review step, ticket, or approval.
 - **Keep:** current decisions and their reasons, active blockers, the
   worklist, and verification evidence the handoff still needs.
 - **Never delete:** any section a Coga command or runner wrote (the
-  CLI-maintained `## Dev`, `## Blockers` and `## Blocker reminders`, a
+  CLI-maintained `## Dev`, `## Blockers`, `## Blocker reminders` and
+  `## Step exit failure`, a
   runner's `## Recipe Failure`), the `## PR` preparation record, the
   `## Superseded designs` record, an `## Evaluator review` or
   `## Production notes` a live step or gate still reads

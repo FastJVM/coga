@@ -22,10 +22,15 @@ list it as a workflow step. See `coga/git` ("Branch step scripts").
 
 ## Rebase onto the base
 
-On the ticket branch the live ticket is always modified, so a plain rebase
-refuses. Run the local or packaged `git/ticket-enter/run.py rebase` with
-the ticket environment, from the repository root. The script fetches, saves
-the live ticket files and log under `$COGA_TASK_DATA_DIR/rebase-saved/`, and
-restores the tracked copies before rebasing onto `<remote>/<base>`. It
-restores the live files after a successful rebase. On a conflict, finish or
-abort the rebase and restore the files from the path in the error message.
+Run the local or packaged `git/ticket-enter/run.py rebase` from the repository
+root with the ticket environment. The script fetches and saves the exact live
+ticket, attachments, and log in Git before clearing the carried changes. After
+rebasing onto `<remote>/<base>` it restores the snapshot, including untracked
+attachments and deletions, then removes only its own recovery ref.
+
+If rebase fails, finish or abort it and return to the recorded ticket branch.
+Run `run.py restore <ref>` with the same ticket environment and the exact
+`refs/coga/rebase/…` identifier printed in the error. The restore replaces the
+carried files with the saved versions and removes the ref on success. To
+inspect the snapshot first, run `git ls-tree -r <ref>` or
+`git show <ref>:<path>`.

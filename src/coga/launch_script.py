@@ -36,13 +36,7 @@ from coga.repl_supervisor import (
     EXPECTED_TASK_ENV,
     SENTINEL_ENV,
 )
-from coga.run_state import (
-    DATA_DIR_ENV,
-    TASK_DATA_DIR_ENV,
-    TmpScope,
-    apply_tmp_env,
-    ensure_task_data_dir,
-)
+from coga.run_state import TmpScope, apply_tmp_env
 from coga.task_env import TASK_ENV_KEYS, SCRIPT_TASK_ENV, apply_task_env, host_repo_root
 from coga.process_relay import run_foreground_child
 from coga.tasks import (
@@ -210,11 +204,6 @@ def run_script_phase(
     env.pop(EXPECTED_STEP_ENV, None)
     env.pop(EXPECTED_AGENT_ENV, None)
     env[SCRIPT_TASK_ENV] = str(ref.path.resolve())
-    if read_only:
-        env.pop(DATA_DIR_ENV, None)
-        env.pop(TASK_DATA_DIR_ENV, None)
-    elif tmp_scope is not None:
-        ensure_task_data_dir(cfg, ref)
     env = apply_tmp_env(env, tmp_scope)
 
     if stateless and not read_only:
@@ -611,7 +600,7 @@ def run_bootstrap_script_help(task: str, args: Sequence[str]) -> int | None:
     entry = script_entry_point(ref)
     if entry is None:
         return None
-    env = os.environ.copy()
+    env = apply_tmp_env(os.environ, None)
     for key in (*TASK_ENV_KEYS, "COGA_SUPERVISED", SENTINEL_ENV,
                 EXPECTED_TASK_ENV, EXPECTED_STEP_ENV, EXPECTED_AGENT_ENV):
         env.pop(key, None)

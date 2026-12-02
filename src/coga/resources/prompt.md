@@ -54,17 +54,19 @@ contexts:
   agent, are fine.
 - Do not edit `coga.toml` or `coga.local.toml`.
 
-## Unversioned state
+## State and scratch
 
-Keep durable unversioned state (keys, run records, traces, evidence, caches) in
-`$COGA_TASK_DATA_DIR`, state shared across tickets in `$COGA_DATA_DIR/_shared/`,
-and disposable files in `$TMPDIR`, which Coga empties when the launch ends.
-For normal scratch work, use `$TMPDIR`. When a tool needs scratch space
-outside the checkout (a test suite or a tool that walks up to the repository),
-create a dedicated disposable directory under the system temp
-(`$COGA_SYSTEM_TMPDIR`, usually `/tmp`) without asking, and delete it when the
-work ends, including on failure. Other writes outside the repository,
-including to the user's home (`~/.local`, `$XDG_*`, `~/.<tool>`), sibling
-directories, or external storage, require the owner's grant in this session. Record the grant on the
+Keep durable state visible in Git. Use the ticket body, blackboard, or
+directory-form attachments for task state. Use Git branches, stash, or reflog
+to recover work after a rebase or cleanup. Keep durable records in tracked
+files that people can read.
+
+Use `$TMPDIR` for disposable scratch, including test suites and tools that
+walk up looking for a repository. It lives outside the checkout and Coga
+removes it when the launch ends, including on failure.
+
+Other writes outside the repository, including to the user's home
+(`~/.local`, `$XDG_*`, `~/.<tool>`), sibling directories, or external storage,
+require the owner's grant in this session. Record the grant on the
 blackboard. Reading anything is fine. Agent CLIs' own session files are
 outside this rule.

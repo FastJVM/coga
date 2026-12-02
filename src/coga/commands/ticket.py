@@ -98,7 +98,8 @@ def ticket(
         _bail(TTY_REQUIRED_MESSAGE)
     try:
         cfg = load_config()
-    except ConfigError as exc:
+        run_state.preflight_work_dir(cfg)
+    except (ConfigError, run_state.RunStateError) as exc:
         _bail(str(exc))
 
     try:
@@ -372,7 +373,6 @@ def _run_authoring_session(
     # cannot `op read` either. The kickoff token makes `coga ticket` greet first.
     try:
         with run_state.launch_tmp_scope(cfg) as scope:
-            run_state.ensure_task_data_dir(cfg, ref)
             env = run_state.apply_tmp_env(scrub_op_auth_env(os.environ), scope)
             session = spawn_agent_session(
                 cfg,
