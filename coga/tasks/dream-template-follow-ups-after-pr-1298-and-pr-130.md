@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -129,16 +129,20 @@ ordinary ticket.
 branch: coga/dream-template-follow-ups-after-pr-1298-and-pr-1
 base: main
 remote: origin
-
-
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+reviewed: 89cbbc9d0d2d1a85db396ca93d82431607ce8b16
 
 ## Implement notes
 
 - Gate: PR #1298 and #1302 both merged 2026-12-01 and are in origin/main; branch was current with base.
 - F43 citations drifted: the fix call is now `coga.validate` L245-258 (`apply_safe_fixes` emits only `blackboard-fence`; `run_state.sweep_orphans` emits `orphan-tmp`). The worker builds `python -m coga.validate --json --fix` in `coga_edge.validate_drift.build_validate_command`. `MACHINE_LOCAL_FIX_KINDS` and `commit_and_push_fixes` skip committing `orphan-tmp`.
-- The validate-drift skill's "May change", Idempotency and "default safe-repair pass" paragraphs all claimed fence-only. All three were corrected. The `tests/test_dream_worker_templates.py` prefix assertion still holds.
-- Not done: the owner-ticket branch fix-stale-doc-references-left-by-the-plain-git-mig (B14) also edits the Dream template. It may need a trivial rebase over this.
+- The owner-ticket branch `fix-stale-doc-references-left-by-the-plain-git-mig` (B14) also edits the Dream template and may need a rebase.
+- Claude's implementation check at `9530ec64b66a1b608489456231dbd1efcd985927` reported 3303 passed and 29 skipped with `.venv/bin/python -m pytest -q`.
+
+## Peer-review notes
+
+- Codex matched the local deletion rationale to the source ticket's `## Decision` and checked the default worker, validator, orphan sweep and Git publication paths.
+- The branch rebased cleanly onto `origin/main`, which contains both prerequisite merges. Codex committed a wording correction covering standalone Markdown tickets, lock-held orphan cleanup and failed-deletion warnings.
+- A disposable repo probe ran `.venv/bin/python -m coga_edge.validate_drift` twice. The first run repaired both ticket forms without changing their frontmatter or body and removed one orphan. The second reported no fixes.
 
 ## PR
 
@@ -147,42 +151,63 @@ title: Record Dream's untracked-period rationale and the real validate-drift fix
 author: claude
 author_evidence: >-
   Implement step run by Claude Opus 5.5 under coga launch 406e8e68.
-head: 9530ec64b66a1b608489456231dbd1efcd985927
-base: 240b93b50fa888d34462bd50a2c9b07cd3ffded6
+  Codex contributed a wording correction during peer review.
+head: 89cbbc9d0d2d1a85db396ca93d82431607ce8b16
+base: 60e2e3c2b89b6381db8208f7a51cb0991c4651ec
 depth: skim
 rationale: >-
-  Docs-only change to two packaged prompt templates; no code or behavior
-  changes. A reviewer should confirm the wording matches validate.py and the
-  owner's recorded decision.
+  Two prompt-template updates document an owner decision and the live
+  validator's repair scope. Independent source review and the full Linux
+  suite passed. The owner branch also edits the Dream template.
 implementation: >-
   The Dream template's Untracked period tickets section now records the
-  owner's 2026-11-27 reasons for the local deletion route (F2). Phase 1 and the
-  validate-drift skill contract now state that the safe-repair pass runs
-  `coga validate --json --fix` repo-wide, which also deletes orphan launch tmp
-  areas as machine-local `orphan-tmp` fixes that are never committed (F43).
+  owner's 2026-11-27 reasons for the local deletion route (F2). Phase 1 and
+  the validate-drift skill describe the repo-wide
+  `coga validate --json --fix` pass (F43). It repairs missing blackboard
+  fences in both ticket forms and deletes orphan launch tmp areas.
+  Successful deletions are machine-local `orphan-tmp` fixes excluded from
+  commits. Failed deletions produce warnings.
 deviations: >-
   Ticket line citations (validate_drift.py L68-75, validate.py L248-258) had
   drifted; the current code was used instead.
 limitations: >-
   The unpushed B14 owner branch also edits the Dream template and may need a
-  rebase over this change.
+  rebase over this change. Linux review used Python 3.12.12.
+  Native Windows and macOS checks are deferred to release.
 files:
   src/coga/resources/templates/coga/recurring/dream/ticket.md: >-
     F2 rationale under Untracked period tickets; F43 Phase 1 repair scope.
   src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md: >-
     F43 May change, Idempotency and safe-repair text include orphan-tmp.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 89cbbc9d0d2d1a85db396ca93d82431607ce8b16
+  base: 60e2e3c2b89b6381db8208f7a51cb0991c4651ec
   detail: >-
-    No independent review in implement; the workflow's review step owns it.
+    Codex reviewed the complete diff in a separate session from Claude's
+    implementation. Checked the owner decision, the worker entry point,
+    validator repairs for both ticket forms, orphan sweep failure reporting
+    and filtering of machine-local fixes from Git publication. Codex made a
+    follow-up wording correction, then reviewed the resulting diff, exercised
+    the default worker and its rerun in a disposable repo, and ran the full
+    Linux suite. No unresolved findings.
 checks:
-  - command: .venv/bin/python -m pytest -q
+  - command: >-
+      TERM=dumb TMPDIR=/tmp/coga-dream-peer-review.uAOdw6
+      PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+      --basetemp /tmp/coga-dream-peer-review.uAOdw6/pytest
     status: passed
-    head: 9530ec64b66a1b608489456231dbd1efcd985927
-    base: 240b93b50fa888d34462bd50a2c9b07cd3ffded6
+    head: 89cbbc9d0d2d1a85db396ca93d82431607ce8b16
+    base: 60e2e3c2b89b6381db8208f7a51cb0991c4651ec
     detail: >-
-      3303 passed, 29 skipped. Ran on the identical tree just before the
-      commit; the ticket-enter rebase was a no-op.
+      Pop!_OS 24.04 LTS, Python 3.12.12. 3303 passed, 29 skipped,
+      zero failures in 201.80 seconds.
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 89cbbc9d0d2d1a85db396ca93d82431607ce8b16
+    base: 60e2e3c2b89b6381db8208f7a51cb0991c4651ec
+    detail: >-
+      No whitespace errors in the committed diff.
 ```
