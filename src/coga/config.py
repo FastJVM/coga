@@ -491,9 +491,27 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
                 )
     if contexts_dir is not None:
         checkout = find_checkout_root(root)
-        for artifact in contexts_dir.rglob("SKILL.md"):
+        for artifact in _context_artifact_candidates(contexts_dir):
             require_context_artifact(contexts_dir, artifact, checkout=checkout)
     return cfg
+
+
+def _context_artifact_candidates(contexts_dir: Path) -> list[Path]:
+    """List every `SKILL.md` entry beneath the root, dangling links included.
+
+    `Path.rglob("SKILL.md")` drops a dangling `SKILL.md` symlink on Python
+    3.11 (its literal-name selector filters with `exists()`), so admission
+    would miss the link it must reject. `os.walk` lists the entry itself on
+    every supported interpreter and, like `rglob`, does not descend through
+    symlinked directories.
+    """
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(contexts_dir, followlinks=False):
+        dirnames.sort()
+        for name in sorted((*dirnames, *filenames)):
+            if name == "SKILL.md":
+                found.append(Path(dirpath) / name)
+    return found
 
 
 # --- parsing helpers -----------------------------------------------------------
