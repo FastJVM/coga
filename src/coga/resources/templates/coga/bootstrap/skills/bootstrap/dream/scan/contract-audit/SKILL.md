@@ -49,13 +49,12 @@ one `gh skill` and `skill_manager.gh_skill_repo()` apply**: a skill is
 GitHub-managed exactly when its `coga/skills/**/SKILL.md` frontmatter carries
 `metadata.github-repo`. There is no name list — `coga init` installs no packs,
 so which trees exist is whatever operators installed explicitly — and the
-frontmatter key is the only membership fact. A skill that merely records an
-upstream source in `.coga-source.json` is **not** in this class: a `coga skill
-install-url` skill carries no `github-repo` key, is locally adapted, and
-stays in the audit surface. The excluded trees are the GitHub-managed packs,
-such as a vendor's documentation pack, whose upstream prose can be large
-enough to consume whole shard budgets. Exclude them before globbing so the
-budget goes to prose this repo authored.
+frontmatter key is the only membership fact. For example, a skill installed
+with `coga skill install-url` stays in the audit surface if its `SKILL.md`
+lacks `metadata.github-repo`. Its `.coga-source.json` records
+`source_type: url` and can describe local edits in `local_adaptation_notes`.
+Exclude GitHub-managed trees before globbing. A vendor's GitHub-managed
+documentation pack can consume whole shard budgets with upstream prose.
 
 ## Shard partition
 
