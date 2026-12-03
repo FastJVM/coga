@@ -8,7 +8,7 @@ import os
 import random
 import subprocess
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -494,9 +494,24 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
                 )
     if contexts_dir is not None:
         checkout = find_checkout_root(root)
-        for artifact in contexts_dir.rglob("SKILL.md"):
+        for artifact in _context_artifact_candidates(contexts_dir):
             require_context_artifact(contexts_dir, artifact, checkout=checkout)
     return cfg
+
+
+def _context_artifact_candidates(contexts_dir: Path) -> Iterator[Path]:
+    """Find the `SKILL.md` entry in each directory, including dangling links."""
+    for dirpath, dirnames, _ in os.walk(contexts_dir, followlinks=False):
+        dirnames.sort()
+        artifact = Path(dirpath) / "SKILL.md"
+        try:
+            # Honor filesystem casing and inspect the entry without following
+            # links. The literal rglob selector on 3.11 uses exists(), which
+            # skips dangling links before admission can reject them.
+            artifact.lstat()
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
+            continue
+        yield artifact
 
 
 # --- parsing helpers -----------------------------------------------------------

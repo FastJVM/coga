@@ -51,19 +51,21 @@ scripts: launch runs the selected skill's `run.py` the same way it runs a
   `coga block` have written the ticket. A failure keeps that write, makes
   the command exit non-zero and stops both chained steps and new launches.
   The CLI records the failure under `## Step exit failure` in the local
-  blackboard. Before a retry it clears the section so the hook can publish
+  blackboard. Before each run it clears the section so the hook can publish
   the cleared ticket. If the hook fails again, the CLI records the new
   failure locally, including if publication succeeded and a later local
   Git operation failed. A session that ends without a step change runs no
   `exit`.
 
-  For manual recovery, finish the failed handoff and delete the section
-  by hand. When rerunning a publishing script directly, remove the section
-  before the retry so the cleared ticket is published. Restore the section
-  if the retry fails. Pre-upgrade `step-exit-failed` files still block a
-  launch or recurring rerun, including when a linked worktree finds the
-  file in its primary checkout. Finish the handoff and remove the legacy
-  marker at the reported path by hand.
+  To recover, fix the cause and rerun the script with `coga sync <ticket>`,
+  which runs `exit` on demand without writing lifecycle state. Or finish the
+  failed handoff and delete the section by hand. When rerunning a publishing
+  script directly, remove the section before the retry so the cleared ticket
+  is published. Restore the section if the retry fails. Pre-upgrade
+  `step-exit-failed` files still block a launch or recurring rerun,
+  including when a linked worktree finds the file in its primary checkout.
+  Finish the handoff and remove the legacy marker at the reported path by
+  hand.
 
 The kernel only runs the named scripts; the Git work lives in them. The
 shipped `code/*` and `docs/with-review` workflows declare `git/ticket-enter`

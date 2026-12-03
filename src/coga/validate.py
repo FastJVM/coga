@@ -873,6 +873,7 @@ def _check_frontmatter_schema(
                 ))
             out.extend(_check_frozen_git_mode(cfg, task_label, wf))
             out.extend(_check_frozen_step_scripts(cfg, task_label, wf))
+            out.extend(_check_pre_step_script_snapshot(cfg, task_label, ticket, wf))
             steps = wf.get("steps")
             if not isinstance(steps, list) or not steps:
                 out.append(Issue(
@@ -1175,6 +1176,58 @@ def _check_frozen_step_scripts(cfg: Config, task_label: str, wf: dict) -> list[I
                 severity="error",
             ))
     return out
+
+
+MIGRATE_STEP_SCRIPTS_HINT = (
+    "run the step-script migration coga/git describes"
+)
+
+
+def _check_pre_step_script_snapshot(
+    cfg: Config, task_label: str, ticket: Ticket, wf: dict
+) -> list[Issue]:
+    """A live snapshot frozen before `enter`/`exit` existed never publishes.
+
+    It has an `open-branch` step, or its workflow definition now declares step
+    scripts the snapshot has neither of. Either way the ticket's state stays
+    uncommitted in the checkout until someone commits it by hand.
+    """
+    from coga.workflow import STEP_SCRIPT_KEYS
+
+    if ticket.status in TERMINAL_STATUSES:
+        return []
+    if any(key in wf for key in STEP_SCRIPT_KEYS):
+        return []
+    steps = wf.get("steps")
+    if isinstance(steps, list) and any(
+        isinstance(step, dict) and step.get("name") == "open-branch"
+        for step in steps
+    ):
+        reason = "has an `open-branch` step"
+    else:
+        name = wf.get("name")
+        if not isinstance(name, str):
+            return []
+        try:
+            definition = load_workflow(cfg, name)
+        except (ConfigError, OSError, ValueError, WorkflowError):
+            return []
+        declared = [k for k in STEP_SCRIPT_KEYS if getattr(definition, k, None)]
+        if not declared:
+            return []
+        reason = (
+            f"lacks the {', '.join(f'`{k}:`' for k in declared)} "
+            f"that workflow {name!r} now declares"
+        )
+    return [Issue(
+        kind="stale-workflow",
+        task=task_label,
+        message=(
+            f"frozen workflow {reason}, so step changes do not publish ticket "
+            f"state; {MIGRATE_STEP_SCRIPTS_HINT}"
+        ),
+        severity="warn",
+    )]
 
 
 def _check_workflow_runs(cfg: Config, task_label: str, workflow: Workflow) -> list[Issue]:

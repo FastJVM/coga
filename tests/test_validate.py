@@ -2827,3 +2827,56 @@ def test_renamed_step_uses_its_legacy_section(repo: Path, legacy_section: bool) 
     kinds = [issue.kind for issue in run(load_config(repo)).issues]
 
     assert ("missing-step-instructions" in kinds) is not legacy_section
+
+
+def _write_frozen_ticket(
+    repo: Path, slug: str, *, status: str = "active", scripts: bool = False,
+    open_branch: bool = False, workflow: str = "code/design-then-implement",
+) -> None:
+    script_lines = (
+        "  enter: git/ticket-enter\n  exit: git/ticket-exit\n" if scripts else ""
+    )
+    branch_step = (
+        "  - name: open-branch\n    assignee: agent\n    run: git/open-branch\n"
+        if open_branch else ""
+    )
+    (repo / "tasks").mkdir(exist_ok=True)
+    (repo / "tasks" / f"{slug}.md").write_text(
+        "---\n"
+        "title: X\n"
+        f"status: {status}\n"
+        "owner: marc\n"
+        "agent: claude\n"
+        "workflow:\n"
+        f"  name: {workflow}\n"
+        f"{script_lines}"
+        "  steps:\n"
+        f"{branch_step}"
+        "  - name: implement\n"
+        "    assignee: agent\n"
+        f"step: 1 ({'open-branch' if open_branch else 'implement'})\n"
+        "---\n\n## Description\n\nWork.\n\n<!-- coga:blackboard -->\n",
+        encoding="utf-8", newline="\n",
+    )
+
+
+def _stale_workflow(report) -> list[str]:
+    return [i.task for i in report.issues if i.kind == "stale-workflow"]
+
+
+def test_snapshot_missing_definition_step_scripts_warns(repo: Path) -> None:
+    _write_frozen_ticket(repo, "old")
+    _write_frozen_ticket(repo, "new", scripts=True)
+    _write_frozen_ticket(repo, "finished", status="done")
+    issues = [i for i in run(load_config(repo)).issues if i.kind == "stale-workflow"]
+    assert [i.task for i in issues] == ["old"]
+    assert issues[0].severity == "warn"
+    assert "coga/git" in issues[0].message
+
+
+def test_snapshot_with_open_branch_step_warns(repo: Path) -> None:
+    # code/with-review in the fixture declares no step scripts; the
+    # `open-branch` step alone marks the snapshot as pre-step-script.
+    _write_frozen_ticket(repo, "branchy", open_branch=True, workflow="code/with-review")
+    _write_frozen_ticket(repo, "plain", workflow="code/with-review")
+    assert _stale_workflow(run(load_config(repo))) == ["branchy"]

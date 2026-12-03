@@ -439,6 +439,34 @@ def test_rejected_publish_fails_loudly_without_retry(te, monkeypatch):
     assert "## Step exit failure" not in published.body
 
 
+def test_sync_republishes_after_a_rejected_publish_without_a_step_change(te, monkeypatch):
+    from coga.step_scripts import exit_failure
+
+    repo, ref, _ = te
+    hook = repo.origin / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\nwhile read old new name; do\n"
+                    "  [ \"$name\" = refs/heads/main ] && { echo rejected >&2; exit 1; }\n"
+                    "done\nexit 0\n", encoding="utf-8")
+    hook.chmod(0o755)
+    _agent(monkeypatch, lambda env: _invoke("bump", ref.id_slug, env=dict(env)))
+    with pytest.raises(launch_module.LaunchBail):
+        launch(ref.id_slug)
+    cfg = load_config(repo.coga_os)
+    assert exit_failure(cfg, ref) is not None
+    assert _remote_ticket(repo, ref).step != "2 (polish)"
+
+    hook.unlink()
+    log_before = (repo.coga_os / "log.md").read_text(encoding="utf-8")
+    result = _invoke("sync", ref.id_slug)
+    assert result.exit_code == 0, result.output
+    assert exit_failure(cfg, ref) is None
+    assert _remote_ticket(repo, ref).step == "2 (polish)"
+    # No lifecycle write: the local step and the audit log are untouched.
+    assert read_ticket(ref).step == "2 (polish)"
+    assert (repo.coga_os / "log.md").read_text(encoding="utf-8") == log_before
+    assert _branch(repo) == "main"
+
+
 def test_megalaunch_stops_when_an_entered_step_leaves_the_branch_checked_out(te, monkeypatch):
     from coga_edge.megalaunch import run_megalaunch
 

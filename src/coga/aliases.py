@@ -27,6 +27,7 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
         "ticket",
         "validate",
         "secret",
+        "sync",
         "run",
     }
 )

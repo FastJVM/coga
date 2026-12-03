@@ -1,6 +1,6 @@
 ---
 title: Add coga sync to run a ticket's exit script manually
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 4 (review)
+agent: claude
 ---
 
 ## Description
@@ -119,5 +120,103 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+pr: https://github.com/FastJVM/coga/pull/1310
+branch: coga/add-coga-sync-to-run-a-ticket-s-exit-script-manu
+base: main
+remote: origin
+reviewed: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+
+## Implement notes
+
+- `coga sync` is a built-in (`src/coga/commands/sync.py`, registered in `cli._LAZY_COMMANDS` and `aliases.BUILTIN_COMMANDS`). It calls the new `step_scripts.run_exit_script(after_transition=False)`; `run_exit_after_transition` now delegates to it, so both paths share the failure-record handling.
+- Decision: sync records a failure and clears it on success, same as a step change (the workflows contract says "a successful `exit` clears the failure"). This makes it the recovery path for `step-exit-failed`. Failure message omits "The transition was written locally".
+- Decision: sync ignores status (a done ticket whose final publish was rejected still needs it) and accepts a draft's string workflow ref (`workflow.step_script` loads it).
+- Compat note: `sync` is now a built-in, so a repo `[aliases] sync = ...` becomes a built-in collision.
+
+## Review notes
+
+- Rebased onto `origin/main` with `git/ticket-enter`. Git range-diff confirmed Claude's implementation patch stayed identical.
+- Reviewed dispatch, frozen and draft workflow resolution, the shared hook environment, and recovery after a rejected push. Updated exit-failure diagnostics to point to `coga sync` and documented the kernel recovery gate and reserved alias name.
+- Exercised `python -m coga.cli sync` in a disposable fixture on Linux with Python 3.12.12. A done ticket ran its hook, propagated exit 7, then cleared the failure on exit 0. A legacy frozen workflow without `exit` returned 2. Ticket and audit bytes matched throughout, and the hook received no inherited supervisor identity or declared secret.
+- The only Python 3.11 suite failure reproduced on the recorded base. A direct `pathlib` probe showed that Python 3.11.15 omits the broken `SKILL.md` symlink from `rglob("SKILL.md")`, while 3.12.12 includes it.
+
+## PR
+
+```yaml
+title: Add coga sync to run a ticket's exit script manually
+author: claude
+author_evidence: >-
+  Claude Opus 5.5 implemented the command in launch def0d994. Codex added
+  the recovery diagnostics and documentation during peer review.
+head: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+base: 04ddc8a3ddb39a1db07efbcc02ed6e75d8cdea62
+depth: deep
+rationale: >-
+  Recovery after a rejected push passed against a real Git remote. The
+  Python 3.11 full suite has one configuration failure reproduced on the base.
+implementation: >-
+  `coga sync <ticket>` runs the workflow's exit script through the same
+  isolated runner as a step change and returns its exit code. It refuses
+  with exit 2 when the workflow declares no exit script. Success clears the
+  failure record. Failed exits and launches blocked by that record suggest
+  the manual retry command.
+deviations: "None."
+limitations: >-
+  A repo alias named `sync` must be renamed or removed. Native Windows and
+  macOS verification is deferred to release.
+files:
+  src/coga/commands/sync.py: "Resolve the ticket and run its workflow exit script on demand."
+  src/coga/step_scripts.py: "Share the lifecycle exit runner with sync and show the retry command in recovery diagnostics."
+  src/coga/cli.py: "Register the lazy sync command."
+  src/coga/aliases.py: "Reserve the built-in command name."
+  tests/test_step_scripts.py: "Cover sync dispatch, failure record updates, refusals, and recovery diagnostics."
+  tests/test_ticket_enter_exit.py: "Exercise a retry after a rejected push using the packaged exit script and a bare remote."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Record the 2026-11-25 owner amendment restoring coga sync."
+  docs/contexts/coga-dev/microkernel/SKILL.md: "Explain how sync reaches the kernel exit runner while the launch recovery gate is active."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Index the command and explain the alias collision."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Document manual publication."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Document sync as the exit-failure recovery path."
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+  base: 04ddc8a3ddb39a1db07efbcc02ed6e75d8cdea62
+  detail: >-
+    Codex manually reviewed the full diff in peer-review launch 0ba9078a,
+    traced dispatch through the shared exit runner, and exercised refusal and
+    recovery paths. The review session was independent of Claude's implementation
+    session. Codex reviewed its own diagnostic and documentation amendments on
+    the resulting head. No unresolved findings in the change.
+checks:
+  - command: TERM=dumb TMPDIR=/tmp/coga-sync-peer-review.LMiKwg/py312 PYTHONPATH=$PWD/src .venv/bin/python -m pytest
+    status: passed
+    head: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+    base: 04ddc8a3ddb39a1db07efbcc02ed6e75d8cdea62
+    detail: "Pop!_OS 24.04 LTS (Linux), Python 3.12.12. 3308 passed, 29 skipped in 199.92s."
+  - command: TERM=dumb TMPDIR=/tmp/coga-sync-peer-review.LMiKwg PYTHONPATH=$PWD/src .venv/peer-review.wT1qVC/venv/bin/python -m pytest
+    status: failed
+    head: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+    base: 04ddc8a3ddb39a1db07efbcc02ed6e75d8cdea62
+    detail: >-
+      Pop!_OS 24.04 LTS (Linux), Python 3.11.15. 3307 passed, 29 skipped, 1 failed
+      in 199.20s. The unchanged test_layout_context_artifact_symlink_rejected
+      also failed in 0.40s when run in isolation from an export of the recorded base.
+  - command: TERM=dumb TMPDIR=/tmp/coga-sync-peer-review.LMiKwg/config PYTHONPATH=$PWD/src .venv/peer-review.wT1qVC/venv/bin/python -m pytest -q tests/test_step_scripts.py tests/test_ticket_enter_exit.py tests/test_aliases.py
+    status: passed
+    head: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+    base: 04ddc8a3ddb39a1db07efbcc02ed6e75d8cdea62
+    detail: "Pop!_OS 24.04 LTS (Linux), Python 3.11.15. 89 passed in 14.31s."
+  - command: TERM=dumb TMPDIR=/tmp/coga-sync-peer-review.LMiKwg PYTHONPATH=$PWD/src .venv/peer-review.wT1qVC/venv/bin/python -m coga.cli sync --help
+    status: passed
+    head: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+    base: 04ddc8a3ddb39a1db07efbcc02ed6e75d8cdea62
+    detail: "Pop!_OS 24.04 LTS (Linux), Python 3.11.15. Help rendered with the ticket argument and failure-record behavior."
+  - command: TERM=dumb TMPDIR=/tmp/coga-sync-peer-review.LMiKwg PYTHONPATH=$PWD/src .venv/peer-review.wT1qVC/venv/bin/python -m coga.cli validate --task add-coga-sync-to-run-a-ticket-s-exit-script-manual --json
+    status: passed
+    head: 8e31847f7eb24fcd44147713a77c2682bbfe951d
+    base: 04ddc8a3ddb39a1db07efbcc02ed6e75d8cdea62
+    detail: "Pop!_OS 24.04 LTS (Linux), Python 3.11.15. One valid ticket and zero issues."
+```

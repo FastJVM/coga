@@ -2002,6 +2002,20 @@ def test_layout_context_artifact_symlink_rejected(layout_repo: Path) -> None:
         load_config(layout_repo)
 
 
+def test_layout_context_artifact_lookup_uses_filesystem_casing(layout_repo: Path) -> None:
+    contexts = layout_repo / "docs" / "contexts"
+    context = contexts / "team" / "style"
+    (context / "skill.md").mkdir(parents=True)
+    (contexts / ".gitkeep").write_text("", encoding="utf-8", newline="\n")
+    _set_layout_contexts(layout_repo, "docs/contexts")
+
+    if (context / "SKILL.md").is_dir():
+        with pytest.raises(ConfigError, match="not a regular file"):
+            load_config(layout_repo)
+    else:
+        assert load_config(layout_repo).contexts_root == contexts
+
+
 def test_layout_ignored_context_scaffold_remains_allowed(layout_repo: Path) -> None:
     contexts = layout_repo / "docs" / "contexts"
     scaffold = contexts / "_template" / "SKILL.md"

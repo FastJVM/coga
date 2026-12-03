@@ -1,6 +1,6 @@
 ---
 title: Say in coga git that coga tasks deliverables have no PR diff
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 4 (review)
+agent: claude
 ---
 
 ## Description
@@ -124,5 +125,91 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+pr: https://github.com/FastJVM/coga/pull/1311
+branch: coga/say-in-coga-git-that-coga-tasks-deliverables-hav
+base: main
+remote: origin
+reviewed: 0e96a1147e9c4d11d646e2af9035d6ae5ed540dc
+
+## Handoff notes
+
+- #1298 merged in `7ee5a2f62`, clearing the overlap gate.
+- `git/ticket-exit` excludes `<coga root>/tasks/**` from branch commits.
+  `publish_ticket` selects the current ticket and its tracked or non-ignored
+  attachments, excluding nested tickets. The review wording links to that
+  attachment rule. Project files such as `coga/tasks/v1/microkernel/README.md`
+  need a separate commit on the base.
+- This ticket records the source finding, so
+  `refresh-the-v1-microkernel-task-readmes-after-the` can be retired.
+- Python 3.11.15 on Pop!_OS 24.04 reproduced the dangling-symlink test
+  failure on base `115b58965ec91fed55479af15c0d52e0261019f3`.
+  In an exported copy of the base, with its source and the scratch virtual
+  environment on the import and command paths, `python -m pytest -q -p
+  no:cacheprovider tests/test_config.py::test_layout_context_artifact_symlink_rejected`
+  reported 1 failed in 0.45s. `Path.rglob("SKILL.md")` skips a dangling
+  symlink under Python 3.11.15 and yields it under Python 3.12.12.
+
+## PR
+
+```yaml
+title: Say in coga/git that coga/tasks deliverables have no PR diff
+author: claude
+author_evidence: >-
+  Claude Opus 5.5 in Claude Code wrote the original sentence. Codex tightened
+  the wording during review.
+head: 0e96a1147e9c4d11d646e2af9035d6ae5ed540dc
+base: 115b58965ec91fed55479af15c0d52e0261019f3
+depth: deep
+rationale: >-
+  The diff adds one sentence and the full Python 3.12 suite passed. The
+  Python 3.11 suite hit a dangling-symlink failure reproduced on the base.
+implementation: >-
+  Explains in coga/git "Branch to merge" why deliverables confined to
+  coga/tasks/** produce no PR diff, how exit publishes the current ticket and
+  attachments, and when a project file needs a separate commit on the base.
+deviations: >-
+  The requested routing through ticket-state commits applies to the current
+  ticket and eligible attachments. Project files outside that task need a
+  separate commit on the base because exit publishes state for one ticket.
+limitations: >-
+  Native Windows and macOS checks are deferred to release. The Python 3.11
+  failure is a base issue in context discovery.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
+    Document how the branch workflow handles deliverables under coga/tasks/.
+review:
+  reviewer: codex
+  kind: self
+  status: passed
+  head: 0e96a1147e9c4d11d646e2af9035d6ae5ed540dc
+  base: 115b58965ec91fed55479af15c0d52e0261019f3
+  detail: >-
+    Codex independently reviewed Claude's change, then edited the sentence to
+    link to the attachment selection rule. Codex checked the final diff against
+    commit_code, publish_ticket, and the Git integration tests. There were no
+    unresolved findings in the documentation change.
+checks:
+  - command: >-
+      TERM=dumb PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src"
+      .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 0e96a1147e9c4d11d646e2af9035d6ae5ed540dc
+    base: 115b58965ec91fed55479af15c0d52e0261019f3
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12, with TMPDIR in a disposable directory
+      under /tmp. 3303 passed, 29 skipped, 0 failed in 191.71s.
+  - command: >-
+      TERM=dumb PATH="/tmp/coga-peer-review.ujOI6k/venv/bin:$PATH"
+      PYTHONPATH="$PWD/src" /tmp/coga-peer-review.ujOI6k/venv/bin/python
+      -m pytest -q -p no:cacheprovider
+    status: failed
+    head: 0e96a1147e9c4d11d646e2af9035d6ae5ed540dc
+    base: 115b58965ec91fed55479af15c0d52e0261019f3
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.11.15, with TMPDIR in a disposable directory
+      under /tmp. 3302 passed, 29 skipped, 1 failed in 191.32s.
+      test_layout_context_artifact_symlink_rejected also failed against the
+      base revision on the same interpreter.
+```

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import sys
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import typer
@@ -115,21 +114,33 @@ def run_exit_after_transition(cfg: Config, ref: TaskRef, workflow: Any) -> int:
     rolled back: the command exits non-zero and the checkout stays where the
     script stopped.
     """
+    return run_exit_script(cfg, ref, workflow, after_transition=True)
+
+
+def run_exit_script(
+    cfg: Config, ref: TaskRef, workflow: Any, *, after_transition: bool,
+) -> int:
+    """Run the workflow's `exit` script and keep its failure record current.
+
+    The record is the blackboard's `## Step exit failure` section. It is
+    cleared before the run, so the hook publishes the cleared ticket, and a
+    failure records it again in the checkout the hook leaves. `coga sync`
+    calls this with `after_transition=False`: it writes no lifecycle state.
+    """
     try:
         if step_script_ref(cfg, workflow, "exit") is None:
             return 0
-        # Exit hooks publish the live ticket. A retry must publish the cleared
-        # version; any new failure is recorded in the checkout the hook leaves.
         update_blackboard(ref.ticket_path, _clear_exit_failure)
         run_step_script(cfg, ref, workflow, "exit")
     except (StepScriptError, TaskFileError, OSError, UnicodeError, KeyboardInterrupt) as exc:
         detail = "exit script interrupted" if isinstance(exc, KeyboardInterrupt) else str(exc)
         detail = " ".join(detail.splitlines())
+        written = "The transition was written locally. " if after_transition else ""
         message = (
-            f"{ref.id_slug}: {detail}. The transition was written locally. "
+            f"{ref.id_slug}: {detail}. {written}"
             "The checkout was left where the script stopped."
         )
-        hint = _exit_recovery_hint(ref.ticket_path)
+        hint = _exit_recovery_hint(ref)
         typer.secho(message, fg=typer.colors.RED, err=True)
         try:
             update_blackboard(
@@ -181,7 +192,7 @@ def exit_failure(cfg: Config, ref: Any) -> str | None:
             details = contents.split("\n\n", maxsplit=2)
             message = details[1].strip() if len(details) > 1 else contents.strip()
             message = message or "The exit script failed."
-            return f"{message} {_exit_recovery_hint(ticket_path)}"
+            return f"{message} {_exit_recovery_hint(ref)}"
 
     # Honor pending pre-upgrade handoffs, including those stored in the
     # primary checkout of a linked worktree. Only the operator clears them.
@@ -198,10 +209,11 @@ def exit_failure(cfg: Config, ref: Any) -> str | None:
     )
 
 
-def _exit_recovery_hint(record: Path) -> str:
+def _exit_recovery_hint(ref: TaskRef) -> str:
     return (
-        f"Finish the failed handoff and remove the `## {EXIT_FAILURE_HEADING}` "
-        f"section from {str(record)!r} by hand before launching again."
+        f"Fix the cause and run `coga sync {ref.id_slug}`. If you finish the "
+        f"handoff by hand, remove the `## {EXIT_FAILURE_HEADING}` section "
+        f"from {str(ref.ticket_path)!r} before launching again."
     )
 
 
@@ -220,6 +232,7 @@ __all__ = [
     "preflight_exit",
     "run_enter_before_step",
     "run_exit_after_transition",
+    "run_exit_script",
     "run_step_script",
     "step_script_ref",
 ]
