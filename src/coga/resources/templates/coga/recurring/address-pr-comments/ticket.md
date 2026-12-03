@@ -38,9 +38,9 @@ dispatch. The runner launches
 `bootstrap/address-pr-comments` in-process (honouring the sweep's `--agent`
 override and selected queue session conduct), and marks the period task
 `done` after the delegated command emits its scoped completion sentinel.
-How a delegated period is preflighted, leased, published, timed out, and left
-retryable is part of the
-`delegate` contract in the `coga/recurring/delegation` context, shared with
+How a delegated period is preflighted, started locally, completed on the done
+signal, and kept for retry after a failed run is part of the `delegate`
+contract in the `coga/recurring/delegation` context, shared with
 `recurring/resolve-conflicts`.
 
 Because the delegated run is an agent launch, a cron-driven headless
