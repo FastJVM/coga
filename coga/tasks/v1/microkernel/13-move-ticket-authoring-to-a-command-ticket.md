@@ -43,7 +43,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 5 (peer-review)
+step: 6 (open-pr)
 agent: claude
 ---
 
@@ -278,6 +278,7 @@ The topics below are cited in place of attaching their full text.
 branch: coga/v1-microkernel-13-move-ticket-authoring-to-a-com
 base: main
 remote: origin
+reviewed: 4a7ffa76f6eda7559abfe21ae64b38f90efb454b
 
 
 ## Evaluator review
@@ -301,18 +302,43 @@ identity for the launch audit and done sentinel.
 
 The ticket-preserving rebase found the branch current with origin/main. The unrelated blocker-reminders edit was stashed for the rebase and restored. The code commit excludes ticket and audit state.
 
+## Peer-review notes
+
+Reproduced a workspace-selection regression at
+`36e75e7cba7b663bd3d89587a35bd97bbe2202ee` using two configured workspaces,
+one at the host root and one at its `coga/` child. Direct launch from the
+child resolves the child bootstrap, then the authoring script rediscovers
+configuration from the host root and creates the draft in the outer
+workspace. The non-TTY refusal comes after the write. Proposed using the
+launch-selected Coga root in the stock authoring script, starting the
+megalaunch relay there and directing the interviewer to run Coga commands
+there while preserving its host-root startup. The owner approved this
+correction during peer review.
+
+The stock coordinator now loads the workspace selected by script dispatch.
+Megalaunch discovers its picked workspace from that workspace's Coga root,
+and the interview skill uses the same root for Coga commands. Both
+overlapping-workspace regression tests failed before the correction and
+passed after it.
+
+The ticket-preserving rebase restored the live ticket and audit. The
+unrelated blocker-reminders change was autostashed and restored. The
+rebased tree retained the already-published branch tip as a merge parent
+after verifying that its code was already included, so the handoff can
+push without rewriting the remote branch.
+
 ## PR
 
 ```yaml
 title: "Move ticket authoring to a command ticket"
 author: "codex"
-author_evidence: "Codex implemented and verified the change in the attended implement step."
-head: "36e75e7cba7b663bd3d89587a35bd97bbe2202ee"
-base: "8e059d1f744cc3f383c016e09eb13d8d5869961f"
+author_evidence: "Codex implemented and verified the migration. A separate Codex peer-review session committed the owner-approved workspace correction."
+head: "4a7ffa76f6eda7559abfe21ae64b38f90efb454b"
+base: "16268a03be5683a1bf59f2ce5cc84bb45b60a15a"
 depth: "deep"
-rationale: "Review crosses alias dispatch, local override admission, subprocess attribution and credential isolation. Independent code review is the next workflow step."
-implementation: "The package and committed alias reach the forkable bootstrap authoring script. The stock script runs one interview, uses shared draft creation and interviewer precedence, validates local edits and returns the interview status."
-deviations: "No implementation deviations. The checkout already had unrelated task and audit changes. Those changes stayed local during reconciliation."
+rationale: "Review crosses alias dispatch, local override admission, workspace selection, subprocess attribution and credential isolation."
+implementation: "The package and committed alias reach the forkable bootstrap authoring script. The stock script uses the launch-selected workspace for draft creation, one interview, and local validation. Megalaunch relays its exact pick from the selected workspace."
+deviations: "The owner approved pinning workspace selection in the stock coordinator, megalaunch relay, and interview instructions after peer review reproduced a draft write in the outer workspace."
 limitations: "Windows command refusal was exercised through Linux tests. Native Windows and macOS verification is deferred to release."
 files:
   coga/coga.toml: "Declare the ticket alias in the shared repo configuration."
@@ -334,54 +360,57 @@ files:
   src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md: "Document the single-file full authoring fork."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Describe the read-only marker and stock authoring refusal."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: "Document complete bootstrap overrides and the task-scoped read-only marker."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Document dispatch, default overrides, local validation and queue behavior."
-  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md: "Use the bootstrap header when identifying the empty interview."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Document dispatch, workspace selection, default overrides, local validation and queue behavior."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md: "Identify the empty interview by its bootstrap header and run Coga commands in the selected workspace."
   src/coga/resources/templates/coga/bootstrap/ticket/ticket.md: "Describe the dispatch entry and local configuration."
   src/coga/resources/templates/coga/bootstrap/ticket/ticket.py: "Ship the stock command-ticket shim."
   src/coga/task_env.py: "Clear inherited read-only dispatch state at task environment boundaries."
   src/coga/tasks.py: "Refuse a local override missing a readable entry shipped by the package."
-  src/coga_edge/authoring.py: "Run the forkable interview, credential isolation and local validation."
-  src/coga_edge/megalaunch.py: "Invoke direct command-ticket launch with inherited streams and an exact pick."
+  src/coga_edge/authoring.py: "Run the forkable interview, credential isolation and local validation in the launch-selected workspace."
+  src/coga_edge/megalaunch.py: "Invoke direct command-ticket launch from the selected workspace with inherited streams and an exact pick."
   tests/fixtures/authoring_cancellation.py: "Observe the interpreter that owns the interview and derive paths from task metadata."
   tests/required_package_resources.txt: "Pin the shipped authoring shim."
-  tests/test_authoring.py: "Exercise local validation and the megalaunch subprocess boundary."
+  tests/test_authoring.py: "Exercise local validation and the megalaunch subprocess boundary, including overlapping workspaces."
   tests/test_create.py: "Exercise the shared core draft helper."
   tests/test_launch.py: "Retain agent-only bootstrap coverage with the orient ticket."
   tests/test_launch_script.py: "Exercise authoring help in absent and incomplete workspaces and guard a consumed help flag."
   tests/test_megalaunch.py: "Check queue diagnostics for the incomplete authoring override."
   tests/test_packaging.py: "Exercise the stock shim and local full fork against an installed wheel."
-  tests/test_ticket.py: "Cover nested dispatch, readiness, attribution, cancellation, credentials and validation."
+  tests/test_ticket.py: "Cover nested dispatch, overlapping workspaces, readiness, attribution, cancellation, credentials and validation."
 review:
-  reviewer: "none"
-  kind: "none"
-  status: "not-run"
-  detail: "Independent code review is the next workflow step."
+  reviewer: "codex"
+  kind: "self"
+  status: "passed"
+  head: "4a7ffa76f6eda7559abfe21ae64b38f90efb454b"
+  base: "16268a03be5683a1bf59f2ce5cc84bb45b60a15a"
+  detail: "Reviewed the complete base-to-head diff, reproduced the wrong-workspace write and reviewed the correction. The final revision passed the overlapping-workspace regressions, focused checks and full Linux suite. Implementation and review ran in separate sessions using Codex, and the reviewer authored the workspace correction. No unresolved findings."
 checks:
-  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/ticket-authoring-py311/bin/python -m pytest -q tests/test_aliases.py tests/test_authoring.py tests/test_config.py tests/test_create.py tests/test_launch.py tests/test_launch_script.py tests/test_megalaunch.py tests/test_packaging.py tests/test_ticket.py"
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/ticket-authoring-py311/bin/python -m pytest -q tests/test_aliases.py tests/test_authoring.py tests/test_bootstrap_ticket_skill_template.py tests/test_config.py tests/test_create.py tests/test_launch.py tests/test_launch_script.py tests/test_megalaunch.py tests/test_packaging.py tests/test_ticket.py"
     status: "passed"
-    head: "36e75e7cba7b663bd3d89587a35bd97bbe2202ee"
-    base: "8e059d1f744cc3f383c016e09eb13d8d5869961f"
-    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 839 passed, 0 skipped, 0 failed in 64.42 s. Includes the installed-wheel fork and PTY cancellation."
+    head: "4a7ffa76f6eda7559abfe21ae64b38f90efb454b"
+    base: "16268a03be5683a1bf59f2ce5cc84bb45b60a15a"
+    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 849 passed, 0 skipped, 0 failed in 62.54 s. Includes overlapping workspaces, the installed-wheel fork and PTY cancellation."
   - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/ticket-authoring-py311/bin/python -m pytest"
     status: "passed"
-    head: "36e75e7cba7b663bd3d89587a35bd97bbe2202ee"
-    base: "8e059d1f744cc3f383c016e09eb13d8d5869961f"
-    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 3364 passed, 29 skipped, 0 failed in 355.69 s."
-  - command: "TERM=dumb .venv/ticket-authoring-py311/bin/coga --help"
+    head: "4a7ffa76f6eda7559abfe21ae64b38f90efb454b"
+    base: "16268a03be5683a1bf59f2ce5cc84bb45b60a15a"
+    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 3365 passed, 29 skipped, 0 failed in 217.42 s."
+  - command: "TERM=dumb .venv/ticket-authoring-py311/bin/coga --help | rg 'ticket.*Alias'"
     status: "passed"
-    head: "36e75e7cba7b663bd3d89587a35bd97bbe2202ee"
-    base: "8e059d1f744cc3f383c016e09eb13d8d5869961f"
-    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 1 passed, 0 skipped, 0 failed in 0.27 s. The command list shows ticket as the bootstrap alias."
-  - command: "TERM=dumb .venv/ticket-authoring-py311/bin/coga ticket --help"
+    head: "4a7ffa76f6eda7559abfe21ae64b38f90efb454b"
+    base: "16268a03be5683a1bf59f2ce5cc84bb45b60a15a"
+    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 1 passed, 0 skipped, 0 failed in 0.41 s with pipefail. The command list shows ticket as the bootstrap alias."
+  - command: "TERM=dumb .venv/ticket-authoring-py311/bin/coga ticket --help | rg 'Usage|pick-agent'"
     status: "passed"
-    head: "36e75e7cba7b663bd3d89587a35bd97bbe2202ee"
-    base: "8e059d1f744cc3f383c016e09eb13d8d5869961f"
-    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 1 passed, 0 skipped, 0 failed in 0.44 s. The authoring script printed its usage and picker option."
-  - command: "TERM=dumb .venv/ticket-authoring-py311/bin/coga validate --json >/tmp/coga-ticket-authoring-validation.json"
+    head: "4a7ffa76f6eda7559abfe21ae64b38f90efb454b"
+    base: "16268a03be5683a1bf59f2ce5cc84bb45b60a15a"
+    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 1 passed, 0 skipped, 0 failed in 0.77 s with pipefail. The authoring script printed its usage and picker option."
+  - command: >-
+      TERM=dumb .venv/ticket-authoring-py311/bin/coga validate --json | .venv/ticket-authoring-py311/bin/python -c 'from collections import Counter; import json, sys; report=json.load(sys.stdin); print("OK:", report["ok_count"]); print(dict(Counter(issue["severity"] for issue in report["issues"])))'
     status: "passed"
-    head: "36e75e7cba7b663bd3d89587a35bd97bbe2202ee"
-    base: "8e059d1f744cc3f383c016e09eb13d8d5869961f"
-    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 106 OK, 80 warnings, 0 errors, exit 0 in 0.47 s."
+    head: "4a7ffa76f6eda7559abfe21ae64b38f90efb454b"
+    base: "16268a03be5683a1bf59f2ce5cc84bb45b60a15a"
+    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. 106 OK, 80 warnings, 0 errors, exit 0 in 0.75 s with pipefail."
   - command: "Native Windows and macOS full suites"
     status: "not-run"
     detail: "Deferred to release under coga-dev/testing."
