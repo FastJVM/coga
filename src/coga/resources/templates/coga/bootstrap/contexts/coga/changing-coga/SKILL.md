@@ -14,7 +14,8 @@ with its expansion. A repo's own aliases are in `coga/coga.toml` under
 
 Follow the expansion:
 
-- `launch bootstrap/<name>` → the command ticket `bootstrap/<name>/`.
+- `launch bootstrap/<name>` and `launch --read-only bootstrap/<name>` both
+  lead to the command ticket at `coga/bootstrap/<name>/` or its packaged copy.
 - `recurring launch <name>` → the recurring job `recurring/<name>/`, and its
   `delegate:` target if its ticket has one (as
   [address-pr-comments](../../../../recurring/address-pr-comments/ticket.md)
@@ -69,8 +70,8 @@ To change it only in your repo, copy `code/with-review` to
 `assignee: agent`. Fix its relative links, which break after the move. The
 copy applies to newly frozen tickets.
 
-Changing the shipped `code/with-review` changes everyone's default and must
-satisfy
+Changing the shipped `code/with-review` changes the workflow for users who
+select the packaged version and must satisfy
 [`tests/test_bootstrap_workflow_review_sections.py`](https://github.com/FastJVM/coga/blob/main/tests/test_bootstrap_workflow_review_sections.py).
 
 ## How do I add a command?
@@ -105,7 +106,7 @@ To ship it to everyone, in a PR to Coga:
   `src/coga/resources/templates/coga/bootstrap/<name>/`;
 - the alias in `DEFAULT_ALIASES` in
   [`coga/aliases.py`](https://github.com/FastJVM/coga/blob/main/src/coga/aliases.py);
-- both files in
+- `ticket.md` and any sibling `ticket.py` in
   [`tests/required_package_resources.txt`](https://github.com/FastJVM/coga/blob/main/tests/required_package_resources.txt);
 - a row in the [coga/cli](../cli/SKILL.md#aliases-and-recipes) alias list;
 - a case in
