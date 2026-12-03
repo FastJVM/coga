@@ -3863,3 +3863,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-02 12:48 v1 [stop-shipped-dream-scan-skills-presenting-coga-rep] [system] script exited with code 2
 2026-12-02 17:04 v1 [stop-shipped-dream-scan-skills-presenting-coga-rep] [system] launched as a script (run.py)
 2026-12-02 17:04 v1 [stop-shipped-dream-scan-skills-presenting-coga-rep] [system] advanced to step 4 (review) → nicktoper
+2026-12-02 20:49 v1 [v1/microkernel/13-move-ticket-authoring-to-a-command-ticket] [human:nicktoper] ticket authoring launched (interviewer=codex, agent=codex)
+2026-12-02 21:15 v1 [v1/microkernel/13-move-ticket-authoring-to-a-command-ticket] [human:nicktoper] ticket authoring launched (interviewer=codex, agent=codex)
+2026-12-02 21:39 v1 [v1/microkernel/13-move-ticket-authoring-to-a-command-ticket] [human:nicktoper] advanced to step 4 (implement) → claude
