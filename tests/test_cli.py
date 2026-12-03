@@ -167,8 +167,8 @@ def test_usage_runs_without_user(clone: Path) -> None:
 
 
 def test_skill_status_runs_without_user(clone: Path) -> None:
-    result = CliRunner().invoke(app, ["skill", "status"])
-    assert result.exit_code == 0
+    result = report_cli(["skill-status"])
+    assert result.exit_code == 0, result.output
     assert "No `user` set" not in result.output
 
 

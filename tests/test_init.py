@@ -28,6 +28,7 @@ from coga.paths import (
     resolve_workflow_path,
 )
 from coga.ticket import Ticket
+from skill_manage_helpers import STOCK
 
 
 _PACKAGED_COGA_TOML = (
@@ -457,7 +458,7 @@ def _spy_subprocess(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """Record every argv `subprocess.run` sees during a real init.
 
     Patched on the `subprocess` module itself so the spy catches every caller
-    — `commands/init.py`, `skill_manager.py`, and anything they reach — not
+    — `commands/init.py` and anything it reaches — not
     just the one module under test. `git` still runs for real.
     """
     calls: list[list[str]] = []
@@ -533,7 +534,8 @@ def test_fresh_init_installs_nothing(
 
     for name in ("install_github_skill", "install_url_skill"):
         monkeypatch.setattr(
-            f"coga.skill_manager.{name}",
+            STOCK.manager,
+            name,
             lambda *a, **kw: pytest.fail("init must not install skills"),
         )
     calls = _spy_subprocess(monkeypatch)

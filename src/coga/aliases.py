@@ -21,7 +21,6 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
         "unblock",
         "owner",
         "delete",
-        "skill",
         "mark",
         "recurring",
         "ticket",
@@ -56,6 +55,11 @@ ONBOARDING_TASK = "coga-build"
 # ``--agent`` and ``--no-launch`` away from launch's own parser, so they reach
 # the script's argv. ``slack`` fronts the script command ticket
 # ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script.
+# ``skill`` and ``skill-status`` both front ``bootstrap/skill-manage``: ``skill``
+# runs the writers under ordinary launch, while ``skill-status`` launches the
+# same script read-only and prepends the hidden ``--read-status`` operand, which
+# the script uses to route to its reader and refuse writer operands (the child
+# cannot otherwise see that it was dispatched read-only).
 DEFAULT_ALIASES: dict[str, str] = {
     "usage": "launch --read-only bootstrap/usage --",
     "status": "launch --read-only bootstrap/status --",
@@ -71,12 +75,18 @@ DEFAULT_ALIASES: dict[str, str] = {
     "retire": "launch bootstrap/retire --",
     "promote-recurring": "launch bootstrap/recurring-promote --",
     "slack": "launch bootstrap/slack --",
+    "skill": "launch bootstrap/skill-manage --",
+    "skill-status": "launch --read-only bootstrap/skill-manage -- --read-status",
 }
 
 
-# Former built-ins now fronted by a stateless script command ticket of the same
-# name; an alias still targeting one gets the replacement expansion.
-_RETIRED_BUILTINS = frozenset({"megalaunch", "slack"})
+# Former built-ins now fronted by a stateless script command ticket, mapped to
+# that ticket's ref; an alias still targeting one gets the replacement expansion.
+_RETIRED_BUILTINS: dict[str, str] = {
+    "megalaunch": "bootstrap/megalaunch",
+    "slack": "bootstrap/slack",
+    "skill": "bootstrap/skill-manage",
+}
 
 
 def validate_aliases(aliases: dict[str, str]) -> None:
@@ -93,7 +103,7 @@ def validate_aliases(aliases: dict[str, str]) -> None:
         if target in _RETIRED_BUILTINS:
             raise ConfigError(
                 f"alias {name!r} targets retired built-in {target}; "
-                f"use launch bootstrap/{target} -- followed by its arguments"
+                f"use launch {_RETIRED_BUILTINS[target]} -- followed by its arguments"
             )
         if target not in BUILTIN_COMMANDS:
             raise ConfigError(

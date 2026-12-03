@@ -595,3 +595,27 @@ def test_old_megalaunch_alias_names_new_expansion() -> None:
         _validate_aliases({"queue": "megalaunch --pick"})
     assert _DEFAULT_ALIASES["megalaunch"] == "launch bootstrap/megalaunch --"
     assert _DEFAULT_ALIASES["pick"] == "launch bootstrap/megalaunch -- --pick"
+
+
+def test_skill_aliases_front_the_skill_manage_command_ticket() -> None:
+    assert "skill" not in _BUILTIN_COMMANDS
+    assert _DEFAULT_ALIASES["skill"] == "launch bootstrap/skill-manage --"
+    assert (
+        _DEFAULT_ALIASES["skill-status"]
+        == "launch --read-only bootstrap/skill-manage -- --read-status"
+    )
+
+
+def test_old_skill_alias_target_names_new_expansion() -> None:
+    with pytest.raises(ConfigError, match="launch bootstrap/skill-manage --"):
+        _validate_aliases({"sk": "skill status"})
+
+
+def test_top_level_help_lists_both_skill_aliases(repo: Path, monkeypatch) -> None:
+    from report_helpers import report_cli
+
+    monkeypatch.chdir(repo)
+    result = report_cli(["--help"])
+    assert result.exit_code == 0, result.output
+    names = {line.strip("│ ").split(" ", 1)[0] for line in result.stdout.splitlines()}
+    assert {"skill", "skill-status"} <= names

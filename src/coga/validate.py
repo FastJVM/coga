@@ -90,9 +90,10 @@ from coga.paths import (
     resolve_skill_path,
     skill_unresolved,
     load_workflow,
+    bundled_skills_root,
+    skills_root,
 )
 from coga.service_order import leading_number
-from coga.skill_manager import bundled_skills_root, skills_root
 from coga.slack_response import (
     SLACK_TRANSPORT_ERRORS,
     classify_slack_response,

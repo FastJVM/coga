@@ -41,7 +41,7 @@ def _print_version_and_exit(value: bool) -> None:
 #
 # Help lists plain commands, then alias placeholders, then groups — the
 # order eager Typer registration produced.
-_GROUP_COMMANDS = ("skill", "mark", "recurring", "secret")
+_GROUP_COMMANDS = ("mark", "recurring", "secret")
 _LAZY_COMMANDS: dict[str, tuple[str, str, dict[str, object]]] = {
     "init": ("coga.commands.init", "init", {}),
     "uninstall": ("coga.commands.uninstall", "uninstall", {}),
@@ -55,7 +55,6 @@ _LAZY_COMMANDS: dict[str, tuple[str, str, dict[str, object]]] = {
     "delete": ("coga.commands.delete", "delete", {}),
     "validate": ("coga.commands.validate", "validate", {}),
     "sync": ("coga.commands.sync", "sync", {}),
-    "skill": ("coga.commands.skill", "app", {}),
     "mark": ("coga.commands.mark", "app", {}),
     "recurring": ("coga.commands.recurring", "app", {}),
     "secret": ("coga.commands.secret", "app", {}),

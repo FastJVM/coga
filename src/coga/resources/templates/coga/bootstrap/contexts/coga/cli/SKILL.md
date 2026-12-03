@@ -55,7 +55,8 @@ output. State files use UTF-8 and LF.
 | Command | Owner |
 | --- | --- |
 | `run <recipe>` and `[aliases]` | [coga/extension-model](../extension-model/SKILL.md) |
-| `skill` | [coga/skill-management](../skill-management/SKILL.md) |
+| `skill` → `launch bootstrap/skill-manage --` | [command ticket](../../../skill-manage/ticket.md), [coga/skill-management](../skill-management/SKILL.md) |
+| `skill-status` → `launch --read-only bootstrap/skill-manage -- --read-status` | [command ticket](../../../skill-manage/ticket.md) |
 | `slack` → `launch bootstrap/slack --` | [coga/notifications](../notifications/SKILL.md); packaged `bootstrap/slack/ticket.md` |
 | `usage` → `launch --read-only bootstrap/usage --` | [report ticket](../../../usage/ticket.md); [read API](../usage/SKILL.md) |
 

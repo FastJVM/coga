@@ -41,7 +41,7 @@ is rebuilt by init and launch and is not committed to the repository.
   Keep the upstream leaf `name:`.
 - **Bundled**: package-backed under `bootstrap/skills/`; `coga skill` never
   writes into `coga/bootstrap/`. See [coga/context-layout](../context-layout/SKILL.md).
-  A repo copy of a bundled skill shadows it and `coga skill status` reports it
+  A repo copy of a bundled skill shadows it and `coga skill-status` reports it
   as `local-override`. Upgrading `coga` refreshes the package copy, never the
   repo override; an override that exists but is unusable fails rather than
   falling back to the package. Agent discovery uses the same override check;
@@ -50,8 +50,12 @@ is rebuilt by init and launch and is not committed to the repository.
 
 ## `coga skill` commands
 
-The subcommands are `install`, `install-url`, `install-local`, `update`,
-`remove` (exact name, a normal Git delete), and `status`; flags are in
+`coga skill` and `coga skill-status` are default aliases over one editable
+stateless command ticket, [bootstrap/skill-manage](../../../skill-manage/ticket.md),
+which owns the command contract: subcommands, exit codes, `--json` output,
+the `--pr` guards and how to fork it. The writer subcommands are `install`,
+`install-url`, `install-local`, `update` and `remove` (exact name, a normal
+Git delete); `coga skill-status` is the read-only report. Flags are in
 `coga skill <subcommand> --help`.
 
 - `coga skill` wraps GitHub CLI `gh skill` (public preview, **gh 2.90.0+**);
@@ -75,28 +79,17 @@ The subcommands are `install`, `install-url`, `install-local`, `update`,
 - An explicit `update <bundled-ref>` without managed provenance still reports
   `skipped-bundled`: a local override is maintained in the repo, while an
   uninstalled ref is refreshed by upgrading the Coga package.
-- `python -m coga_edge.skill_update_pr` updates managed skills and opens or
-  updates a draft PR. It accepts `--base` and `--remote` and runs
-  `coga validate --json` before opening the PR.
-  The worker reuses a shared branch protected by the
-  [coga/git](../git/SKILL.md).
-  Before applying any update it refuses, listing each path, when the switch
-  to that branch would fail or sweep up local work: unmerged paths, local
-  edits or untracked files at paths that differ on the base branch, any
-  local edit under the skills tree, or a skills tree that differs from the
-  base branch. Staged and unstaged edits are checked separately. Commit
-  or stash the listed local work (for a skills-tree difference, run from the
-  base branch), then retry. Harmless edits outside the skills tree,
-  including staged edits, stay in place through the PR checkout and return;
-  only the skills tree is committed.
-  After those local checks, and still before writing any skill file, it
-  refuses when that branch's open PR carries hand-pushed commits (see Rules
-  for managed packs).
-  When the branch exists, its push URLs must name one github.com repository;
-  other mappings are refused. The guard's PR lookup uses that explicit host
-  and repository even when `GH_HOST` or gh's default repository points elsewhere.
-- `status` reports bundled skills as `package-backed` and a same-ref local
-  skill as `local-override`. `status --check` uses the update vocabulary.
+- `coga skill update --all --json --pr` updates managed skills and opens or
+  updates a draft PR on the shared `coga/skill-update` branch
+  ([coga/git](../git/SKILL.md)), after `coga validate --json`. Before writing
+  any skill file it refuses local work the branch switch would fail on or
+  sweep up, and hand-pushed commits on the branch's open PR (see Rules for
+  managed packs). Only the skills tree is committed; harmless edits elsewhere
+  stay in place. The command ticket lists each guard.
+- `coga skill-status` reports bundled skills as `package-backed` and a
+  same-ref local skill as `local-override`. `--check` uses the update
+  vocabulary. A `status` operand to `coga skill`, the retired reader
+  spelling, exits 2 naming `coga skill-status`.
 
 ## URL-backed provenance rules
 
@@ -116,7 +109,7 @@ The subcommands are `install`, `install-url`, `install-local`, `update`,
   only on the tree's bytes.
 - **Older digests remain verifiable.** Provenance recorded by an older Coga
   still verifies; `update` migrates it to the current digests, and that
-  metadata-only repair shows as a change in the `coga_edge.skill_update_pr` flow without touching
+  metadata-only repair shows as a change in the `coga skill update --pr` flow without touching
   skill files. A legacy mismatch is still an adaptation or upstream change.
 - **`include` makes pruning reproducible.** Install and update prune the
   fetched tree to the listed repo-relative paths before landing it (no
@@ -142,7 +135,7 @@ The subcommands are `install`, `install-url`, `install-local`, `update`,
   replaces it and its PR shows the upstream change, not the lost edit. Fix
   upstream, or convert to a hand-vendored namespaced copy.
 - **Refresh only through `coga skill update`.** The weekly
-  `recurring/skill-update` job runs `python -m coga_edge.skill_update_pr`. Ignore a
+  `recurring/skill-update` job runs `coga skill update --all --json --pr`. Ignore a
   pack's own bootstrap instructions (for example a skill telling the agent
   to run the pack's setup command); following them installs an unmanaged
   second copy.
