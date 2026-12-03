@@ -1,7 +1,7 @@
 ---
 title: Record the Python 3.11 artifact symlink test failure as a known suite failure
   and fix it
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -26,7 +26,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 4 (review)
+agent: claude
 ---
 
 ## Description
@@ -123,5 +124,99 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+pr: https://github.com/FastJVM/coga/pull/1314
+branch: coga/record-the-python-3-11-artifact-symlink-test-fai
+base: main
+remote: origin
+reviewed: a069131f6833142431a385332ca871e9dc6e267a
+
+## Review handoff
+
+- Codex reproduced `DID NOT RAISE ConfigError` in 0.53s with Python 3.11.15
+  on archived base `5c8a1231ecd2798e9230bb843b67e28cf030d69b`, running
+  `python -m pytest -q -p no:cacheprovider tests/test_config.py::test_layout_context_artifact_symlink_rejected`
+  with the archived `src` on `PYTHONPATH`. The literal-name selector's
+  `exists()` check misses dangling symlinks before admission can reject them.
+- The review found that comparing names as exact strings would miss entries
+  accessible as `SKILL.md` on a case-insensitive filesystem. Codex committed
+  the `lstat()` lookup and the filesystem-casing regression test, and reviewed
+  the complete resulting diff against the recorded merge base.
+- `origin/main` advanced to `1cbae3a5c608739bf9684771cf4b92e282122ab4`
+  through this ticket's state publication. The advance touches only this
+  ticket and `coga/log.md`. The effective code base is identical, so the
+  branch retains its published implementation commit and can push by
+  fast-forward. An unrelated recurring ticket has local edits.
+
+## PR
+
+```yaml
+title: List dangling SKILL.md links in context admission on Python 3.11
+author: claude
+author_evidence: >-
+  Claude Opus 5.5 implemented 465977024f8109643e3d99b73aa767a1b7903e02
+  under coga launch. Codex authored the follow-up correction during peer review.
+head: a069131f6833142431a385332ca871e9dc6e267a
+base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+depth: skim
+rationale: >-
+  Config admission uses the filesystem's spelling rules while checking
+  for dangling links. The targeted failure was reproduced on the base,
+  and the full suite passed on both Python 3.11 and 3.12 at the reviewed head.
+implementation: >-
+  Walk the configured contexts directory without following directory symlinks.
+  Use lstat on SKILL.md in each directory and pass entries to the existing
+  admission check. Add a case-variant regression test and document the
+  Python 3.11 failure on older bases.
+deviations: >-
+  The known-failure entry applies to bases that predate the fix.
+limitations: >-
+  Native Windows and macOS verification is deferred to release. Linux
+  exercised the case-sensitive branch of the filesystem-casing test.
+files:
+  src/coga/config.py: >-
+    Find dangling SKILL.md links on Python 3.11 using filesystem lookup.
+  tests/test_config.py: >-
+    Check admission for a case-variant artifact on the current filesystem.
+  docs/contexts/coga-dev/testing/SKILL.md: >-
+    Document the admission lookup and the historical Python 3.11 failure.
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: a069131f6833142431a385332ca871e9dc6e267a
+  base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+  detail: >-
+    Codex had no overlap with Claude's implementation session. Codex reviewed
+    the full diff, traced load_config and context resolution, reproduced the
+    base failure, and authored and reviewed the filesystem-casing correction.
+    The completed review found no unresolved issues.
+checks:
+  - command: 'TMPDIR="$review_tmp" PYTHONPATH="$PWD/src" .venv/peer-review.wT1qVC/venv/bin/python -m pytest -q -p no:cacheprovider'
+    status: passed
+    head: a069131f6833142431a385332ca871e9dc6e267a
+    base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+    detail: >-
+      Pop!_OS 24.04 LTS x86_64, Python 3.11.15. 3304 passed, 29 skipped
+      in 225.72s. TMPDIR was a dedicated disposable directory under /tmp.
+  - command: 'TMPDIR="$review_tmp" PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q -p no:cacheprovider'
+    status: passed
+    head: a069131f6833142431a385332ca871e9dc6e267a
+    base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+    detail: >-
+      Pop!_OS 24.04 LTS x86_64, Python 3.12.12. 3304 passed, 29 skipped
+      in 230.15s. TMPDIR was a dedicated disposable directory under /tmp.
+  - command: 'PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate --json'
+    status: passed
+    head: a069131f6833142431a385332ca871e9dc6e267a
+    base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+    detail: >-
+      Pop!_OS 24.04 LTS x86_64, Python 3.12.12. No errors and 80 warnings.
+  - command: 'git diff --check origin/main...HEAD'
+    status: passed
+    head: a069131f6833142431a385332ca871e9dc6e267a
+    base: 5c8a1231ecd2798e9230bb843b67e28cf030d69b
+    detail: >-
+      No whitespace errors in the complete reviewed diff.
+```

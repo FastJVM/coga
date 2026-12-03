@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -128,6 +128,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1308
 branch: coga/correct-three-stale-doc-claims-that-pr-1279-also-abb6b6
 base: coga/v1-no-weird-state-in-personal-dir-d9bd4b
 remote: origin

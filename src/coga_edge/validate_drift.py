@@ -157,6 +157,19 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             remediation="Review obsolete configuration locally. Leave frozen workflow snapshots intact.",
         )
 
+    if kind == "stale-workflow":
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=(
+                "A live ticket's frozen workflow predates step scripts, so its "
+                "state is never published. Ask the owner to review "
+                "`python -m coga_edge.migrate_step_scripts` and rerun it with "
+                "`--apply`; the migration pushes to the base and can rewrite "
+                "a code branch, so Dream does not run it."
+            ),
+        )
+
     if kind == "blackboard-fence":
         # v2 single-file: `coga validate --fix` appends a missing
         # `<!-- coga:blackboard -->` fence + a fresh blackboard region.

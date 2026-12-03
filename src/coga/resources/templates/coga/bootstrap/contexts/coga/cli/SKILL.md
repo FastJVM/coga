@@ -32,6 +32,7 @@ output. State files use UTF-8 and LF.
 | `status` → `launch --read-only bootstrap/status --` | [report ticket](../../../status/ticket.md) |
 | `owner` | [coga/tickets](../tickets/SKILL.md#owner-and-relationships) |
 | `mark`, `bump`, `block`, `unblock` | [coga/lifecycle](../lifecycle/SKILL.md), [coga/workflows](../workflows/SKILL.md) |
+| `sync` (rerun the ticket workflow's `exit` script) | [coga/git](../git/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
 | `delete` | [coga/tickets/discovery](../tickets/discovery/SKILL.md#deleting-a-task) |
 | `promote-recurring` → `launch bootstrap/recurring-promote --` | packaged `bootstrap/recurring-promote/ticket.md` |
 | `retire` → `launch bootstrap/retire --` | packaged `bootstrap/retire/ticket.md` |
@@ -80,6 +81,9 @@ consumed. `coga slack --help` prints the script's usage.
 This section owns both lists. Default aliases (the `→` rows above) are argv
 rewrites that dispatch even when `coga.toml` omits them; a repo adds or
 overrides them in `[aliases]`.
+
+`sync` is reserved for the built-in. Rename or remove an existing `[aliases]`
+entry named `sync` before running commands in that checkout.
 
 `coga run` accepts `recurring-scan`, `autofix-analyze`, and `delete-task`.
 How both mechanisms behave, and why a new command usually

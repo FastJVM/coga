@@ -103,12 +103,25 @@ def run_exit_after_transition(cfg: Config, ref: TaskRef, workflow: Any) -> int:
     rolled back: the command exits non-zero and the checkout stays where the
     script stopped.
     """
+    return run_exit_script(cfg, ref, workflow, after_transition=True)
+
+
+def run_exit_script(
+    cfg: Config, ref: TaskRef, workflow: Any, *, after_transition: bool,
+) -> int:
+    """Run the workflow's `exit` script and keep its failure record current.
+
+    A failure writes the `step-exit-failed` record and returns the script's
+    code; a run that succeeds clears it. `coga sync` calls this with
+    `after_transition=False`: it writes no lifecycle state of its own.
+    """
     record = run_state.task_data_dir(cfg, ref) / EXIT_FAILED_FILE
     try:
         ran = run_step_script(cfg, ref, workflow, "exit")
     except StepScriptError as exc:
+        written = "The transition was written locally; the " if after_transition else "The "
         message = (
-            f"{ref.id_slug}: {exc}. The transition was written locally; the "
+            f"{ref.id_slug}: {exc}. {written}"
             "checkout was left where the script stopped."
         )
         typer.secho(message, fg=typer.colors.RED, err=True)
@@ -119,7 +132,7 @@ def run_exit_after_transition(cfg: Config, ref: TaskRef, workflow: Any) -> int:
             typer.secho(f"{ref.id_slug}: cannot record the failure: {error}",
                         fg=typer.colors.RED, err=True)
         else:
-            typer.secho(_exit_recovery_hint(record), err=True)
+            typer.secho(_exit_recovery_hint(ref, record), err=True)
         return exc.code or 1
     if ran:
         record.unlink(missing_ok=True)
@@ -137,11 +150,14 @@ def exit_failure(cfg: Config, ref: Any) -> str | None:
         return None
     except (OSError, UnicodeError) as exc:
         return f"Cannot read the exit failure record {str(record)!r}: {exc}"
-    return f"{failure} {_exit_recovery_hint(record)}"
+    return f"{failure} {_exit_recovery_hint(ref, record)}"
 
 
-def _exit_recovery_hint(record: Path) -> str:
-    return f"Finish the failed handoff, then remove {str(record)!r} before launching again."
+def _exit_recovery_hint(ref: TaskRef, record: Path) -> str:
+    return (
+        f"Fix the cause and run `coga sync {ref.id_slug}`. If you finish the "
+        f"handoff by hand, remove {str(record)!r} before launching again."
+    )
 
 
 def finish_transition(code: int) -> None:
@@ -158,6 +174,7 @@ __all__ = [
     "finish_transition",
     "run_enter_before_step",
     "run_exit_after_transition",
+    "run_exit_script",
     "run_step_script",
     "step_script_ref",
 ]

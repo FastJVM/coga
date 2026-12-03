@@ -39,6 +39,13 @@ is `coga status` and the ticket bodies; stage posture is
   script. Design:
   [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the.md);
   contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#branch-step-scripts).
+  **Amended 2026-11-25 (owner):** `coga sync <ticket>` returns as the
+  manual publish path, a thin caller of the ticket workflow's `exit` script
+  (for example after a rejected push or offline work). It writes no
+  lifecycle state and refuses a workflow with no `exit`. This reverses
+  v1/03's removal of the name only; the kernel still does no Git work. Design:
+  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual.md);
+  contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#manual-publish-coga-sync).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The
   [filesystem policy](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md#keep-work-visible)

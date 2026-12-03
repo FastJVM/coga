@@ -50,9 +50,11 @@ scripts: launch runs the selected skill's `run.py` the same way it runs a
 - `exit` runs once after `coga bump`, `coga mark done|canceled` and
   `coga block` have written the ticket. A failure keeps that write, makes
   the command exit non-zero and stops both chained steps and new launches.
-  A successful `exit` clears the failure. To recover by hand, finish the
-  failed handoff, then remove the `step-exit-failed` record at the path in
-  the error. A session that ends without a step change runs no `exit`.
+  A successful `exit` clears the failure. To recover, fix the cause and
+  rerun the script with `coga sync <ticket>`, which runs `exit` on demand
+  without writing lifecycle state; or finish the failed handoff by hand,
+  then remove the `step-exit-failed` record at the path in the error. A
+  session that ends without a step change runs no `exit`.
 
 The kernel only runs the named scripts; the Git work lives in them. The
 shipped `code/*` and `docs/with-review` workflows declare `git/ticket-enter`
