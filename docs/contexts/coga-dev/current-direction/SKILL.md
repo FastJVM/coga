@@ -180,10 +180,11 @@ is `coga status` and the ticket bodies; stage posture is
 - **No branch freshness guard at bump (2026-10-06).** The proposed
   branch/worktree freshness check predates ordinary tickets' move to the
   launch checkout; branch existence cannot tell a wrong old branch from a
-  legitimate resumed one, and `open-pr` already checks existence and commits
-  ahead of the base. Revisit on a concrete wrong-branch handoff under the
-  current ordinary-ticket workflow.
-  Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
+  legitimate resumed one, and `git/push-and-open-pr` already refuses a
+  checkout whose current branch disagrees with the recorded `branch:`.
+  Revisit on a concrete wrong-branch handoff under the current
+  ordinary-ticket workflow; recurring worktrees are outside it.
+  See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
 - **The code review step stays a human gate (2026-09-13).** Rather than
   auto-launching `code/address-pr-comments` or blocking merges on unresolved
   threads, `autoclose-merged` reports unanswered threads after the merge.

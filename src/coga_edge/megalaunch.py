@@ -61,6 +61,7 @@ import os
 import signal
 import sys
 import time
+import tomllib
 
 if os.name == "posix":
     import select
@@ -1313,9 +1314,11 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
     notes = []
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
+        # A symlink attachment (dangling, or to a directory) is live state
+        # too: back it up as a link, and never mistake it for a deletion.
         live = [rel for rel in dict.fromkeys((*changed, *untracked, *committed))
-                if (top / rel).is_file()]
-        deleted = [rel for rel in changed if not (top / rel).exists()]
+                if (top / rel).is_symlink() or (top / rel).is_file()]
+        deleted = [rel for rel in changed if not os.path.lexists(top / rel)]
         for rel in live:
             target = backup / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -1490,15 +1493,32 @@ def _launch_chain(
         try:
             entered = run_enter_before_step(cfg, ref, ticket.workflow, tmp_scope)
             if entered:
+                # Enter may have switched to a ticket branch whose coga.toml
+                # differs from the base: compose with that checkout's config.
+                cfg = load_config(cfg.repo_root)
                 ticket = read_ticket(ref)
                 if prior in {"draft", "paused"}:
                     prepared = _prepare_for_launch(cfg, ref, ticket)
                     if isinstance(prepared, MegalaunchResult):
                         return replace(prepared, launched=launched, stops_run=True)
                     ticket = prepared
-        except (StepScriptError, TicketError, OSError) as exc:
+        except (StepScriptError, TicketError, OSError, ConfigError,
+                tomllib.TOMLDecodeError) as exc:
             return _result(ref, "failed", f"enter script: {exc}", launch_agent,
                            launched=launched, stops_run=True)
+        if entered:
+            # Recompute routing from the entered checkout's config and ticket.
+            try:
+                operator = resolve_operator(cfg, ref, ticket)
+                entry = script_entry_point(ref, ticket, cfg=cfg)
+            except (OperatorResolutionError, OSError, ConfigError, ValueError) as exc:
+                return _result(ref, "failed", str(exc), launch_agent,
+                               launched=launched, stops_run=True)
+            if operator is None or operator.is_human:
+                who = "no operator" if operator is None else operator.name
+                return _result(ref, "completed", f"handed off to {who}",
+                               launched=launched, stops_run=True)
+            launch_agent = (agent_override or operator.name) if step_count == 0 else operator.name
 
         if entry is not None:
             before_step = ticket.step
