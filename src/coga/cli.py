@@ -54,6 +54,7 @@ _LAZY_COMMANDS: dict[str, tuple[str, str, dict[str, object]]] = {
     "owner": ("coga.commands.owner", "owner", {}),
     "delete": ("coga.commands.delete", "delete", {}),
     "validate": ("coga.commands.validate", "validate", {}),
+    "sync": ("coga.commands.sync", "sync", {}),
     "skill": ("coga.commands.skill", "app", {}),
     "mark": ("coga.commands.mark", "app", {}),
     "recurring": ("coga.commands.recurring", "app", {}),
