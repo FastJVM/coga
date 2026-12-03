@@ -43,7 +43,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 6 (open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -275,6 +275,7 @@ The topics below are cited in place of attaching their full text.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1317
 branch: coga/v1-microkernel-13-move-ticket-authoring-to-a-com
 base: main
 remote: origin
