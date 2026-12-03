@@ -74,9 +74,10 @@ is their hand-run counterpart: a first-time user installs on a fresh
   repository walk up and act on the real checkout: they stop testing the
   no-repo case (observed 2026-11-04), and `coga uninstall --yes` once
   deleted the live checkout's `coga/` and `docs/contexts/` files (observed
-  2026-11-23). `coga launch` sets exactly such a `TMPDIR`
-  (`coga/.coga/tmp/<id>/`), so `tests/conftest.py::pytest_configure`
-  enforces the rule: when the temp root is inside a directory holding a
+  2026-11-23). Launch scratch now lives outside its checkout.
+  `tests/conftest.py::pytest_configure` still guards against a `TMPDIR` or
+  work directory inside any fixture or real checkout. When the temp root
+  is inside a directory holding a
   Git checkout marker (a `.git` file, or a `.git` directory with `HEAD`), a
   `coga.toml` or a `coga/coga.toml`, it moves the root to
   `$COGA_SYSTEM_TMPDIR` (else `/tmp`) and says so in the report header, and
@@ -206,6 +207,12 @@ is their hand-run counterpart: a first-time user installs on a fresh
   subsequent symlink traversal check. Tests must require rejection while
   accepting either diagnostic, as `test_layout_contexts_cyclic_root_rejected`
   does.
+- **Use `lstat()` for artifact admission.** On Python 3.11, `rglob` with a
+  literal final segment filters with `exists()`, so it drops dangling
+  symlinks. Configuration admission walks the contexts tree without
+  following directory symlinks and uses `lstat()` on each `SKILL.md` path.
+  This finds dangling links and uses the filesystem's casing rules for
+  the filename, just as context resolution does.
 - `hatchling` is a tracked test extra, not a runtime dependency, because
   `tests/test_packaging.py::test_wheel_includes_bootstrap_batteries` builds
   with `--no-build-isolation` and fails (not skips) without it; see
@@ -239,6 +246,13 @@ Rule these out before blaming the change under test.
   window under load, but the cause is unconfirmed and no fix or ticket
   exists. Rerun it in isolation before blaming an unrelated change; a
   repeatable failure is a real backstop regression.
+- **`tests/test_config.py::test_layout_context_artifact_symlink_rejected`
+  fails on Python 3.11 on bases before its fix** with `DID NOT RAISE
+  ConfigError`, and passes on 3.12. Configuration admission listed context
+  artifacts with `rglob("SKILL.md")`, which drops a dangling `SKILL.md`
+  symlink on 3.11 (see the `lstat()` rule above). Check whether the base
+  already uses `lstat()` to enumerate context artifacts before attributing
+  the failure to the change under test.
 
 ## Verification tiers and receipts
 

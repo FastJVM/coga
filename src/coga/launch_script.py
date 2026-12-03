@@ -24,6 +24,7 @@ from coga.config import (
     build_launch_env,
     find_repo_root,
     load_config,
+    parse_inline_secrets,
     step_script_env,
 )
 from coga.logfile import append_log
@@ -36,13 +37,7 @@ from coga.repl_supervisor import (
     EXPECTED_TASK_ENV,
     SENTINEL_ENV,
 )
-from coga.run_state import (
-    DATA_DIR_ENV,
-    TASK_DATA_DIR_ENV,
-    TmpScope,
-    apply_tmp_env,
-    ensure_task_data_dir,
-)
+from coga.run_state import TmpScope, apply_tmp_env
 from coga.task_env import TASK_ENV_KEYS, SCRIPT_TASK_ENV, apply_task_env, host_repo_root
 from coga.process_relay import run_foreground_child
 from coga.tasks import (
@@ -68,6 +63,9 @@ class ScriptPhaseResult:
     ran: bool = True
     cfg: Config | None = None
     ref: TargetRef | None = None
+    # Last non-empty stderr line of a failed child, for the audit line and
+    # callers' failure summaries; the full stream still reaches the terminal.
+    stderr_tail: str | None = None
 
 
 class ScriptChainResult(NamedTuple):
@@ -143,6 +141,62 @@ def _normalize_exit_code(returncode: int) -> int:
     return 128 - returncode if returncode < 0 else returncode
 
 
+_STDERR_TAIL_LIMIT = 300
+
+
+def _redact_secret_values(text: str, secret_values: Sequence[str]) -> str:
+    """Replace each declared secret value so the tail is safe to persist."""
+    # Longest first, so a value that contains another is replaced whole.
+    for value in sorted({v for v in secret_values if v}, key=len, reverse=True):
+        text = text.replace(value, "[redacted]")
+    return text
+
+
+def _run_teeing_stderr(
+    argv: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    secret_values: Sequence[str] = (),
+) -> tuple[int, str | None]:
+    """Run `argv`, relaying its stderr live while keeping the last line.
+
+    A failing step script usually explains itself in one final stderr line
+    (`push-and-open-pr: ...`). Without a copy, that reason scrolls away in a
+    megalaunch run and the log keeps only the exit code. The kept line goes
+    to the tracked audit log and a notification, so the ticket's resolved
+    secret values are redacted from it before truncation; the live relay to
+    the terminal is unchanged.
+    """
+    last: str | None = None
+    # Relay to fd 2, the stream the child would have inherited, not to a
+    # possibly swapped `sys.stderr`.
+    try:
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    with subprocess.Popen(argv, cwd=cwd, env=env, stderr=subprocess.PIPE) as process:
+        assert process.stderr is not None
+        try:
+            for raw in iter(process.stderr.readline, b""):
+                view = memoryview(raw)
+                while view:
+                    view = view[os.write(2, view):]
+                text = raw.decode("utf-8", "replace")
+                if text.strip():
+                    last = text.strip()
+        except BaseException:
+            # As `subprocess.run` does: never leave the child running.
+            process.kill()
+            raise
+        returncode = process.wait()
+    if last is not None:
+        last = _redact_secret_values(last, secret_values)
+    if last is not None and len(last) > _STDERR_TAIL_LIMIT:
+        last = last[: _STDERR_TAIL_LIMIT - 1] + "…"
+    return _normalize_exit_code(returncode), last
+
+
 def run_script_phase(
     cfg: Config,
     ref: TargetRef,
@@ -184,6 +238,11 @@ def run_script_phase(
         )
 
     env = build_launch_env(cfg, ticket.secrets)
+    # The scoped names now hold the resolved values; keep them to redact the
+    # stderr tail before it reaches the audit log or a notification.
+    secret_values = tuple(
+        env[name] for name, _ in parse_inline_secrets(ticket.secrets) if env.get(name)
+    )
 
     if not stateless and not isinstance(ref, TaskRef):
         raise ValueError(
@@ -210,30 +269,34 @@ def run_script_phase(
     env.pop(EXPECTED_STEP_ENV, None)
     env.pop(EXPECTED_AGENT_ENV, None)
     env[SCRIPT_TASK_ENV] = str(ref.path.resolve())
-    if read_only:
-        env.pop(DATA_DIR_ENV, None)
-        env.pop(TASK_DATA_DIR_ENV, None)
-    elif tmp_scope is not None:
-        ensure_task_data_dir(cfg, ref)
     env = apply_tmp_env(env, tmp_scope)
 
+    stderr_tail: str | None = None
     if stateless and not read_only:
         exit_code, _ = run_foreground_child(
             [sys.executable, str(entry), *args], cwd=host_repo_root(cfg),
             env=env, defer_interrupt=True,
         )
     else:
-        completed = subprocess.run(
-            [sys.executable, str(entry), *args], cwd=host_repo_root(cfg),
-            env=env, check=False,
-        )
-        # Normalize before any return so every consumer (the shell, the
+        # Normalized before any return so every consumer (the shell, the
         # audit line, the failure notice, LaunchBail) sees one status.
-        exit_code = _normalize_exit_code(completed.returncode)
+        argv = [sys.executable, str(entry), *args]
+        if read_only:
+            # Reports write no audit line, so nothing needs the stderr tail.
+            completed = subprocess.run(argv, cwd=host_repo_root(cfg), env=env, check=False)
+            exit_code = _normalize_exit_code(completed.returncode)
+        else:
+            exit_code, stderr_tail = _run_teeing_stderr(
+                argv, cwd=host_repo_root(cfg), env=env, secret_values=secret_values,
+            )
+            if exit_code == 0:
+                stderr_tail = None
 
     if read_only:
         # No teardown reload, lifecycle inspection, notification or agent fallback.
-        return ScriptPhaseResult(exit_code=exit_code, ticket=ticket, cfg=cfg, ref=ref)
+        return ScriptPhaseResult(
+            exit_code=exit_code, ticket=ticket, cfg=cfg, ref=ref, stderr_tail=stderr_tail,
+        )
 
     after: Ticket | None = None
     ticket_read_error: Exception | None = None
@@ -251,7 +314,8 @@ def run_script_phase(
             cfg,
             ref.id_slug,
             "system",
-            f"script exited with code {exit_code}",
+            f"script exited with code {exit_code}"
+            + (f": {stderr_tail}" if stderr_tail else ""),
         )
 
     if exit_code != 0 and not stateless:
@@ -265,7 +329,8 @@ def run_script_phase(
         post(
             cfg,
             f"💥 script failed on *{ref.id_slug}* "
-            f"\"{observed.title}\": exit {exit_code}{where}",
+            f"\"{observed.title}\": exit {exit_code}{where}"
+            + (f" — {stderr_tail}" if stderr_tail else ""),
             task_path=ref.path,
             owner=observed.owner or cfg.current_user,
             important=failure_important,
@@ -297,6 +362,7 @@ def run_script_phase(
         ticket=after,
         cfg=cfg,
         ref=ref,
+        stderr_tail=stderr_tail,
     )
 
 
@@ -611,7 +677,7 @@ def run_bootstrap_script_help(task: str, args: Sequence[str]) -> int | None:
     entry = script_entry_point(ref)
     if entry is None:
         return None
-    env = os.environ.copy()
+    env = apply_tmp_env(os.environ, None)
     for key in (*TASK_ENV_KEYS, "COGA_SUPERVISED", SENTINEL_ENV,
                 EXPECTED_TASK_ENV, EXPECTED_STEP_ENV, EXPECTED_AGENT_ENV):
         env.pop(key, None)

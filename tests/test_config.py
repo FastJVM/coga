@@ -549,6 +549,34 @@ def test_launch_worktree_key_rejected(repo: Path) -> None:
         load_config(repo)
 
 
+def test_launch_work_dir_is_shape_checked_and_local_wins(repo: Path, tmp_path: Path) -> None:
+    with (repo / "coga.toml").open("a", encoding="utf-8") as shared:
+        shared.write(f"\n[launch]\nwork_dir = '{tmp_path / 'absent'}'\nidle_timeout = 12\n")
+    assert load_config(repo).launch_work_dir == tmp_path / "absent"
+    with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write('\n[launch]\nwork_dir = "~/scratch"\n')
+    cfg = load_config(repo)
+    assert cfg.launch_work_dir == Path.home() / "scratch"
+    assert cfg.launch_idle_timeout == 12
+
+
+@pytest.mark.parametrize("filename", ["coga.toml", "coga.local.toml"])
+@pytest.mark.parametrize("value", ['"relative/path"', '""', "false", "7"])
+def test_launch_work_dir_rejects_invalid_values(repo: Path, filename: str, value: str) -> None:
+    with (repo / filename).open("a", encoding="utf-8") as stream:
+        stream.write(f"\n[launch]\nwork_dir = {value}\n")
+    with pytest.raises(ConfigError, match=rf"{filename}.*work_dir.*absolute path string"):
+        load_config(repo)
+
+
+@pytest.mark.parametrize("key", ["idle_timeout", "max_session"])
+def test_launch_limits_are_shared_policy(repo: Path, key: str) -> None:
+    with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(f"\n[launch]\n{key} = 5\n")
+    with pytest.raises(ConfigError, match=rf"{key} is team policy; set it in coga.toml"):
+        load_config(repo)
+
+
 def test_authoring_agent_defaults_to_empty(repo: Path) -> None:
     assert load_config(repo).authoring_agent == ""
 
@@ -1972,6 +2000,20 @@ def test_layout_context_artifact_symlink_rejected(layout_repo: Path) -> None:
 
     with pytest.raises(ConfigError, match="symlink"):
         load_config(layout_repo)
+
+
+def test_layout_context_artifact_lookup_uses_filesystem_casing(layout_repo: Path) -> None:
+    contexts = layout_repo / "docs" / "contexts"
+    context = contexts / "team" / "style"
+    (context / "skill.md").mkdir(parents=True)
+    (contexts / ".gitkeep").write_text("", encoding="utf-8", newline="\n")
+    _set_layout_contexts(layout_repo, "docs/contexts")
+
+    if (context / "SKILL.md").is_dir():
+        with pytest.raises(ConfigError, match="not a regular file"):
+            load_config(layout_repo)
+    else:
+        assert load_config(layout_repo).contexts_root == contexts
 
 
 def test_layout_ignored_context_scaffold_remains_allowed(layout_repo: Path) -> None:

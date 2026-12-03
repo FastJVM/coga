@@ -61,6 +61,7 @@ import os
 import signal
 import sys
 import time
+import tomllib
 
 if os.name == "posix":
     import select
@@ -256,6 +257,7 @@ def run_megalaunch(
             "(stdin and stdout must both be terminals). Run it from a real "
             "shell."
         )
+    run_state.preflight_work_dir(cfg)
     # Start from a base branch, synced, and come back to it after every
     # ticket: the next ticket's `enter` branches from whatever is checked out.
     try:
@@ -1313,9 +1315,11 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
     notes = []
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
+        # A symlink attachment (dangling, or to a directory) is live state
+        # too: back it up as a link, and never mistake it for a deletion.
         live = [rel for rel in dict.fromkeys((*changed, *untracked, *committed))
-                if (top / rel).is_file()]
-        deleted = [rel for rel in changed if not (top / rel).exists()]
+                if (top / rel).is_symlink() or (top / rel).is_file()]
+        deleted = [rel for rel in changed if not os.path.lexists(top / rel)]
         for rel in live:
             target = backup / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -1490,15 +1494,32 @@ def _launch_chain(
         try:
             entered = run_enter_before_step(cfg, ref, ticket.workflow, tmp_scope)
             if entered:
+                # Enter may have switched to a ticket branch whose coga.toml
+                # differs from the base: compose with that checkout's config.
+                cfg = load_config(cfg.repo_root)
                 ticket = read_ticket(ref)
                 if prior in {"draft", "paused"}:
                     prepared = _prepare_for_launch(cfg, ref, ticket)
                     if isinstance(prepared, MegalaunchResult):
                         return replace(prepared, launched=launched, stops_run=True)
                     ticket = prepared
-        except (StepScriptError, TicketError, OSError) as exc:
+        except (StepScriptError, TicketError, OSError, ConfigError,
+                tomllib.TOMLDecodeError) as exc:
             return _result(ref, "failed", f"enter script: {exc}", launch_agent,
                            launched=launched, stops_run=True)
+        if entered:
+            # Recompute routing from the entered checkout's config and ticket.
+            try:
+                operator = resolve_operator(cfg, ref, ticket)
+                entry = script_entry_point(ref, ticket, cfg=cfg)
+            except (OperatorResolutionError, OSError, ConfigError, ValueError) as exc:
+                return _result(ref, "failed", str(exc), launch_agent,
+                               launched=launched, stops_run=True)
+            if operator is None or operator.is_human:
+                who = "no operator" if operator is None else operator.name
+                return _result(ref, "completed", f"handed off to {who}",
+                               launched=launched, stops_run=True)
+            launch_agent = (agent_override or operator.name) if step_count == 0 else operator.name
 
         if entry is not None:
             before_step = ticket.step
@@ -1517,7 +1538,10 @@ def _launch_chain(
                                launched=launched, stops_run=entered)
             launched = launched or phase.ran
             if phase.exit_code:
-                return _result(ref, "failed", f"script exited with code {phase.exit_code}",
+                detail = f"script exited with code {phase.exit_code}"
+                if phase.stderr_tail:
+                    detail += f": {phase.stderr_tail}"
+                return _result(ref, "failed", detail,
                                launch_agent, launched=launched, stops_run=entered)
             if phase.ticket is None:
                 return _result(ref, "completed", "task removed by script", launch_agent,
@@ -1545,7 +1569,6 @@ def _launch_chain(
             elif ticket.status == "active":
                 assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
             before = (ticket.status, ticket.step)
-            run_state.ensure_task_data_dir(cfg, ref)
             session = spawn_agent_session(
                 cfg, ref, ticket, prepared_agent.agent,
                 env=run_state.apply_tmp_env(prepared_agent.env, tmp_scope),
@@ -2008,7 +2031,7 @@ def megalaunch(
             owner=owner,
             all_owners=all_owners,
         )
-    except (MegalaunchError, UnknownDirectoryError, ConfigError) as exc:
+    except (MegalaunchError, UnknownDirectoryError, ConfigError, run_state.RunStateError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
     if selection is not None and not selection:
@@ -2034,7 +2057,7 @@ def megalaunch(
             owner=owner if selection is None else None,
             all_owners=all_owners if selection is None else False,
         )
-    except (MegalaunchError, UnknownDirectoryError) as exc:
+    except (MegalaunchError, UnknownDirectoryError, run_state.RunStateError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
     # Local outcome to stdout before the notification post, so a Slack crash
@@ -2137,6 +2160,7 @@ def _resolve_selection(
         return []
     selection = _pick_selection(candidates)
     if selection:
+        run_state.preflight_work_dir(cfg)
         save_selection(cfg, selection)
         typer.echo(f"Picked: {', '.join(selection)}")
     else:

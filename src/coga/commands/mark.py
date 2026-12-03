@@ -35,7 +35,7 @@ from coga.mark import mark_canceled as _mark_canceled
 from coga.mark import mark_done as _mark_done
 from coga.mark import mark_paused as _mark_paused
 from coga.repl_supervisor import emit_done_marker
-from coga.step_scripts import finish_transition, run_exit_after_transition
+from coga.step_scripts import StepScriptError, finish_transition, preflight_exit, run_exit_after_transition
 from coga.paths import RepoResourceUnreadable
 from coga.notification import preflight_post
 from coga.tasks import TaskNotFoundError, TaskRef, read_ticket, resolve_task
@@ -190,6 +190,7 @@ def done(
     )
 
     try:
+        preflight_exit(cfg, ticket.workflow)
         _mark_done(
             cfg, ref, ticket,
             actor=actor,
@@ -199,7 +200,7 @@ def done(
             echo=f"{ref.id_slug}: done",
             force=force,
         )
-    except TaskValidationError as exc:
+    except (StepScriptError, TaskValidationError) as exc:
         _bail(str(exc))
 
     # `mark done` is a session-end transition; tell a supervising
@@ -234,6 +235,7 @@ def canceled(
     canceler = assist.agent if assist is not None else cfg.current_user
 
     try:
+        preflight_exit(cfg, ticket.workflow)
         _mark_canceled(
             cfg,
             ref,
@@ -247,7 +249,7 @@ def canceled(
             image_url=cfg.gif_for("canceled"),
             echo=f"{ref.id_slug}: canceled — {reason}",
         )
-    except (CancellationError, TaskValidationError) as exc:
+    except (CancellationError, StepScriptError, TaskValidationError) as exc:
         _bail(str(exc))
 
     # Cancellation is terminal and can happen from inside a launched agent

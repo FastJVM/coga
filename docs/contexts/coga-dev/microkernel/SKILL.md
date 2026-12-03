@@ -58,7 +58,7 @@ effects, or calling shared infrastructure does not settle their placement.
 | --- | --- | --- |
 | `ticket` | Whether the authoring coordinator requires co-versioning or can live at the edge | `13-move-ticket-authoring-to-a-command-ticket` |
 | `skill *` | Explicit tooling classification; excluded from the current migration push, without a ratified permanent package-home proof | `14-move-skill-management-to-command-tickets` |
-| `owner` | Placement of the ticket-owner reassignment head (a `mark`-shaped local write of `owner:`) | `lifecycle-verbs-to-ticket-operations` |
+| `owner` | Placement of the ticket-owner reassignment head (a `mark`-shaped local write of `owner:`) | `15-lifecycle-verbs-to-ticket-operations` |
 
 These tickets live under `coga/tasks/v1/microkernel/`; the owner's
 2026-11-12 decision in [current direction](../current-direction/SKILL.md)
@@ -156,6 +156,15 @@ recovery launcher.
   `commands.uninstall` owns its installer detection, package name and managed
   gitignore removal; marker constants remain shared with init's writer in
   `commands.update`, and the guide template remains shared with init.
+
+The owner restored [`coga sync`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#manual-publish-coga-sync)
+on 2026-11-25. The command uses the same isolated exit-script runner as a
+step transition. A retry must reach that runner while the exit-failure
+record blocks ordinary launch. The kernel clears its recovery gate after
+the runner succeeds. An alias through `coga launch` cannot provide that
+admission path through the stable CLI, and an edge command would have to
+manage the kernel's recovery record and reproduce the hook environment.
+The workflow's exit script owns publication.
 
 Launch-adjacent checks retain independent core justifications:
 `launch._preflight_push_auth` is used by launch and recurring admission;

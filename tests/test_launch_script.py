@@ -1225,6 +1225,8 @@ def read_only_repo(script_repo: Path) -> Path:
 def test_read_only_script_preserves_streams_argv_authority_and_dirty_checkout(
     read_only_repo: Path, alias: bool, exit_code: int,
 ) -> None:
+    from coga import run_state
+
     script = read_only_repo / "bootstrap" / "inspect" / "ticket.py"
     _write(
         script,
@@ -1865,15 +1867,13 @@ from pathlib import Path
 
 fd, name = tempfile.mkstemp()
 os.close(fd)
-data = Path(os.environ["COGA_TASK_DATA_DIR"])
-(data / "keep.txt").write_text("evidence")
+data_keys = ["COGA_" + prefix + "DATA_DIR" for prefix in ("", "TASK_")]
 Path({observed!r}).write_text(json.dumps({{
     "tmpdir": os.environ["TMPDIR"],
     "tmp": os.environ["TMP"],
     "temp": os.environ["TEMP"],
     "system": os.environ["COGA_SYSTEM_TMPDIR"],
-    "data": os.environ["COGA_DATA_DIR"],
-    "task_data": str(data),
+    "retired": [key for key in data_keys if key in os.environ],
     "mkstemp": name,
 }}))
 raise SystemExit({code})
@@ -1887,25 +1887,37 @@ def _patch_agent_spawn(monkeypatch: pytest.MonkeyPatch, fake_repl) -> None:  # t
     monkeypatch.setattr(launch_module, "_refresh_agent_skills_for_launch", lambda coga_os: None)
 
 
-def test_launch_gives_script_and_agent_one_purged_tmp_and_durable_data(
+@pytest.mark.parametrize("custom", [False, True])
+def test_launch_gives_script_and_agent_one_purged_tmp_scope(
     script_repo: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    custom: bool,
 ) -> None:
-    from coga.validate import emit_report, run as validate_run
+    from coga import run_state
 
+    for prefix in ("", "TASK_"):
+        monkeypatch.setenv("COGA_" + prefix + "DATA_DIR", str(script_repo / "retired"))
     observed = script_repo.parent / "observed.json"
     ref = _create_script_task(
         script_repo, _RUN_STATE_SCRIPT.format(observed=str(observed), code=0),
     )
     system = os.environ["TMPDIR"]
+    work_dir = Path(system)
+    if custom:
+        work_dir = script_repo.parent.parent / "custom-work"
+        work_dir.mkdir()
+        with (script_repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+            local.write(f"\n[launch]\nwork_dir = '{work_dir}'\n")
     agent_seen: dict[str, object] = {}
 
     def fake_repl(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
         tmpdir = Path(env["TMPDIR"])
         agent_seen.update(
             tmpdir=tmpdir, exists=tmpdir.is_dir(),
-            task_data=env["COGA_TASK_DATA_DIR"], system=env["COGA_SYSTEM_TMPDIR"],
+            retired=[key for key in env if key in {
+                "COGA_" + prefix + "DATA_DIR" for prefix in ("", "TASK_")
+            }],
+            system=env["COGA_SYSTEM_TMPDIR"],
         )
         (tmpdir / "agent-scratch").write_text("x")
         return ReplOutcome(exit_code=0, kind="natural")
@@ -1916,34 +1928,18 @@ def test_launch_gives_script_and_agent_one_purged_tmp_and_durable_data(
 
     assert result.exit_code == 0, result.output
     seen = json.loads(observed.read_text(encoding="utf-8"))
-    tmp_root = (script_repo / ".coga" / "tmp").resolve()
+    tmp_root = run_state.tmp_root(load_config(script_repo))
+    assert tmp_root.parent == work_dir.resolve()
     tmpdir = Path(seen["tmpdir"])
     assert tmpdir.parent == tmp_root
     assert seen["tmp"] == seen["temp"] == seen["tmpdir"]
     assert Path(seen["mkstemp"]).parent == tmpdir
     assert seen["system"] == system
-    data_root = (script_repo / ".coga" / "data").resolve()
-    assert seen["data"] == str(data_root)
-    assert seen["task_data"] == str(data_root / "tasks" / ref.id_slug)
-    # The agent session shares the launch's one scope.
-    assert agent_seen == {
-        "tmpdir": tmpdir, "exists": True,
-        "task_data": seen["task_data"], "system": system,
-    }
-    # Temporaries are purged; durable data survives and is reported.
+    assert seen["retired"] == []
+    assert agent_seen == {"tmpdir": tmpdir, "exists": True, "retired": [], "system": system}
     assert not tmpdir.exists()
-    assert list(tmp_root.iterdir()) == []
-    keep = data_root / "tasks" / ref.id_slug / "keep.txt"
-    assert keep.read_text() == "evidence"
-
-    capsys.readouterr()
-    emit_report(validate_run(load_config(script_repo)), json_output=True)
-    state = json.loads(capsys.readouterr().out)["state"]
-    entries = [e for e in state["entries"] if e["owner"] == ref.id_slug]
-    assert entries == [{
-        "owner": ref.id_slug, "path": str(keep.parent), "bytes": len("evidence"),
-        "files": 1, "kind": "data",
-    }]
+    assert {path.name for path in tmp_root.iterdir()} == {"checkout"}
+    assert not (script_repo / ".coga").exists()
 
 
 def test_failing_script_launch_still_purges_its_tmp(
@@ -1960,8 +1956,21 @@ def test_failing_script_launch_still_purges_its_tmp(
     assert result.exit_code == 3, result.output
     seen = json.loads(observed.read_text(encoding="utf-8"))
     assert not Path(seen["tmpdir"]).exists()
-    assert list((script_repo / ".coga" / "tmp").iterdir()) == []
-    assert Path(seen["task_data"], "keep.txt").is_file()
+    assert not (script_repo / ".coga").exists()
+    assert seen["retired"] == []
+
+
+def test_launch_refuses_unavailable_scratch_before_audit_or_script(script_repo):
+    ref = _create_script_task(script_repo, 'raise AssertionError("script started")\n')
+    work = script_repo.parent.parent / "not-a-directory"
+    work.touch()
+    with (script_repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(f"\n[launch]\nwork_dir = '{work}'\n")
+    log = script_repo / "log.md"
+    before = ref.ticket_path.read_bytes(), log.read_bytes()
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+    assert result.exit_code == 2 and "Launch work directory" in result.output
+    assert (ref.ticket_path.read_bytes(), log.read_bytes()) == before
 
 
 def test_launch_raising_in_the_agent_phase_still_purges_its_tmp(
@@ -1981,7 +1990,7 @@ def test_launch_raising_in_the_agent_phase_still_purges_its_tmp(
 
     assert result.exit_code != 0
     assert created and not created[0].exists()
-    assert list((script_repo / ".coga" / "tmp").iterdir()) == []
+    assert not (script_repo / ".coga").exists()
 
 
 def test_prompt_report_creates_no_run_state(script_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1997,6 +2006,8 @@ def test_prompt_report_creates_no_run_state(script_repo: Path, monkeypatch: pyte
 
 
 def test_read_only_dispatch_gets_tmp_but_no_data_and_never_sweeps(read_only_repo: Path) -> None:
+    from coga import run_state
+
     script = read_only_repo / "bootstrap" / "inspect" / "ticket.py"
     _write(
         script,
@@ -2006,27 +2017,88 @@ def test_read_only_dispatch_gets_tmp_but_no_data_and_never_sweeps(read_only_repo
         os.close(fd)
         print(json.dumps({
             "tmpdir": os.environ.get("TMPDIR"),
-            "data": os.environ.get("COGA_DATA_DIR"),
-            "task_data": os.environ.get("COGA_TASK_DATA_DIR"),
+            "retired": [p for p in ("", "TASK_") if "COGA_" + p + "DATA_DIR" in os.environ],
             "mkstemp": name,
         }))
         ''',
     )
-    crashed = read_only_repo / ".coga" / "tmp" / "aaaaaaaa"
-    crashed.mkdir(parents=True)
+    cfg = load_config(read_only_repo, require_user=False)
+    run_state.preflight_work_dir(cfg)
+    root = run_state.tmp_root(cfg)
+    crashed = root / "aaaaaaaa"
+    crashed.mkdir()
     (crashed / "left").write_text("x")
     (crashed.parent / "aaaaaaaa.lock").write_text("")
     env = os.environ.copy()
     env.update({"PYTHONPATH": str(_SOURCE_ROOT / "src"), "PATH": "/agents-absent"})
+    env.update({"COGA_" + p + "DATA_DIR": "retired" for p in ("", "TASK_")})
     result = subprocess.run(
         [sys.executable, "-m", "coga.cli", "launch", "--read-only", "bootstrap/inspect"],
         cwd=read_only_repo, env=env, capture_output=True, check=False, text=True,
     )
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
-    assert Path(seen["tmpdir"]).parent == (read_only_repo / ".coga" / "tmp").resolve()
+    assert Path(seen["tmpdir"]).parent == root
     assert Path(seen["mkstemp"]).parent == Path(seen["tmpdir"])
     assert not Path(seen["tmpdir"]).exists()
-    assert seen["data"] is None and seen["task_data"] is None
+    assert seen["retired"] == []
     assert not (read_only_repo / ".coga" / "data").exists()
     assert (crashed / "left").is_file()
+
+
+def test_failed_script_records_its_last_stderr_line(
+    script_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ref = _create_script_task(
+        script_repo,
+        "import sys\nprint('detail', file=sys.stderr)\n"
+        "print('step: the reason', file=sys.stderr)\nraise SystemExit(2)\n",
+    )
+    notifications: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        "coga.launch_script.post",
+        lambda *args, **kwargs: notifications.append((args, kwargs)),
+    )
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("agent spawned"))
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: False)
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 2
+    log = (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 2: step: the reason" in log
+    (args, _), = notifications
+    assert "step: the reason" in str(args[1])
+
+
+def test_failed_script_redacts_declared_secrets_from_its_stderr_tail(
+    script_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "s3cr3t-token-value"
+    monkeypatch.setenv("SCRIPT_TOKEN_SOURCE", secret)
+    ref = _create_script_task(
+        script_repo,
+        "import os, sys\n"
+        "print('GET https://x:' + os.environ['SCRIPT_TOKEN'] + '@host failed',"
+        " file=sys.stderr)\nraise SystemExit(2)\n",
+        secrets=[{"SCRIPT_TOKEN": "env:SCRIPT_TOKEN_SOURCE"}],
+    )
+    notifications: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        "coga.launch_script.post",
+        lambda *args, **kwargs: notifications.append((args, kwargs)),
+    )
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("agent spawned"))
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: False)
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 2
+    log = (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 2: GET https://x:[redacted]@host failed" in log
+    assert secret not in log
+    (args, _), = notifications
+    assert "[redacted]" in str(args[1])
+    assert secret not in str(args[1])

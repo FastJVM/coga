@@ -50,6 +50,11 @@ on the base. Commit implementation and review changes without
 `coga/tasks/**` or `coga/log.md`, so a PR carries no ticket state and another
 ticket's edits never block it. The `exit` script publishes the ticket at every
 step change, so `coga status` on a fresh clone of the base shows it current.
+When all deliverables live under `coga/tasks/**`, the workflow produces no
+PR diff because `exit` excludes them from branch commits, publishes the
+current ticket and its [attachments](#branch-step-scripts) to the base, and
+leaves files outside that task, such as a project `README.md`, for a separate
+commit on the base.
 
 The PR script pushes the branch, opens or updates the PR, records the URL and
 bumps as its last action. The owner reviews and merges the PR; the final bump
@@ -105,17 +110,34 @@ changes to those paths before creating the branch.
    the base's entries and any unpublished local appends. Edits to existing
    local log entries require reconciliation before a fast-forward.
 
-`run.py rebase` rebases the ticket branch onto `<remote>/<base>`. It saves the
-live ticket files and log under the ticket's data directory, restores the tracked
-copies so Git sees a clean tree, rebases, and writes them back. On a conflict
-it leaves the rebase and names the saved copies.
+`run.py rebase` rebases the ticket branch onto `<remote>/<base>`. It saves
+the live ticket, attachments, and log at a unique local Git ref and removes
+the ref after restoring the files. If a rebase fails, use the ref printed
+in the error to recover. [Ticket-enter skill](../../../skills/git/ticket-enter/SKILL.md)
 
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries. A failed `exit` keeps
 the step change written locally and makes the command exit non-zero. To
-recover, finish the Git handoff or rerun the script with the ticket
-environment, then clear the record as described in
-[step scripts](../workflows/SKILL.md#step-scripts).
+recover, fix the cause (pull, resolve the conflict, reconnect), then run
+`coga sync <ticket>`; or finish the Git handoff by hand and clear the record
+as described in [step scripts](../workflows/SKILL.md#step-scripts).
+
+### Manual publish: coga sync
+
+`coga sync <ticket>` runs the ticket workflow's `exit` script now, with the
+same ticket environment the kernel gives it after a step change. Use it
+after a rejected push, after offline work, or to publish blackboard and body
+edits made without a step change. For `code/*` workflows it runs
+`git/ticket-exit`, so the steps above apply unchanged: it commits pending
+code on the ticket branch, switches to the base and publishes the ticket.
+Run `coga launch` (whose `enter` switches back) to resume branch work.
+
+It writes no lifecycle state and no audit line, and it ignores the
+ticket's status. It exits with the script's code. A success clears a
+recorded `exit` failure; a failure records one, as after a step change. A
+ticket whose workflow declares no `exit` script is refused with exit 2.
+Unlike the `coga sync` that v1/03 removed, the kernel performs no Git work
+here; the script does.
 
 ## Recurring step scripts
 

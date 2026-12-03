@@ -20,7 +20,7 @@ from coga.bump import (
 )
 from coga.config import ConfigError, load_config
 from coga.mark import mark_done
-from coga.step_scripts import finish_transition, run_exit_after_transition
+from coga.step_scripts import StepScriptError, finish_transition, preflight_exit, run_exit_after_transition
 from coga.notification import preflight_post
 from coga.paths import load_workflow
 from coga.step_gate import gate_unmet_reason
@@ -185,6 +185,11 @@ def bump(
             reason = gate_unmet_reason(requires, blackboard, slug=ref.id_slug)
             if reason:
                 _bail(reason)
+
+    try:
+        preflight_exit(cfg, ticket.workflow)
+    except StepScriptError as exc:
+        _bail(str(exc))
 
     # Every bump that will post live — the terminal outcome, or a step advance
     # carrying --message — validates the notification configuration *before*

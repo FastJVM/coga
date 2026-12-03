@@ -13,8 +13,9 @@ durable-file model (`coga/architecture`).
 ## Rules of thumb for a new composition
 
 - **Keep work visible.** Follow the [Coga filesystem policy](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md#keep-work-visible)
-  for product and development files. Keep shared durable state under the
+  for product and development files. Keep durable state under the
   Coga root in human-readable, Git-tracked files that people can open mid-run.
+  [Coga's design principles](../principles/SKILL.md#principles) explain why.
 - **No hidden queue.** Prefer posting or recording an event the moment it
   happens. Coga once batched outcomes into a daily digest spool and removed
   it (#786): at Coga's volume a queue only added a consumer, a drain step,

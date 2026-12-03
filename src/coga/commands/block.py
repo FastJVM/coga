@@ -12,7 +12,7 @@ from coga.commands.common import current_operator
 from coga.config import ConfigError, load_config
 from coga.mark import mark_blocked
 from coga.repl_supervisor import emit_done_marker
-from coga.step_scripts import finish_transition, run_exit_after_transition
+from coga.step_scripts import StepScriptError, finish_transition, preflight_exit, run_exit_after_transition
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import TaskNotFoundError, read_ticket, resolve_task
 from coga.validate import TaskValidationError
@@ -63,6 +63,7 @@ def block(
     blocker = effective_agent or cfg.current_user
 
     try:
+        preflight_exit(cfg, ticket.workflow)
         # Keep the ask and the status change in one write.
         region = split_body(ticket.body)[1] or ""
         ticket.body = with_blackboard(ticket.body, append_blocker_text(region, actor, reason)[0])
@@ -79,7 +80,7 @@ def block(
             image_url=cfg.gif_for("block") or cfg.gif_for("panic"),
             echo=f"{ref.id_slug}: blocked (owner {owner} needs to answer)",
         )
-    except (TaskFileError, TaskValidationError) as exc:
+    except (StepScriptError, TaskFileError, TaskValidationError) as exc:
         _bail(str(exc))
 
     # `id_slug` (not the resolved path) scopes the signal so it matches the

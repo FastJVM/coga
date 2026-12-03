@@ -1831,12 +1831,12 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
 
     captured: dict[str, object] = {}
 
-    def fake_subprocess_run(command, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_run_teeing_stderr(command, **kwargs):  # type: ignore[no-untyped-def]
         captured["command"] = command
         captured.update(kwargs)
-        return SimpleNamespace(returncode=script_code)
+        return script_code, ("period: why it failed" if script_code else None)
 
-    monkeypatch.setattr(launch_script.subprocess, "run", fake_subprocess_run)
+    monkeypatch.setattr(launch_script, "_run_teeing_stderr", fake_run_teeing_stderr)
     monkeypatch.setattr(launch_script, "append_log", lambda *a, **k: None)
 
     deliveries: list[tuple[str, str]] = []
@@ -1864,7 +1864,6 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
     assert Ticket.read(ref.ticket_path).status == expected_status
     assert captured["command"] == [launch_script.sys.executable, str(copied)]
     assert captured["cwd"] == repo.parent
-    assert captured["check"] is False
     env = captured["env"]
     assert env["JOB_TOKEN"] == "source-secret"
     assert "SCRIPT_SOURCE_TOKEN" not in env
@@ -1885,6 +1884,7 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
     )
     if script_code != 0:
         assert f"exit {script_code}" in failures[0][1]
+        assert "period: why it failed" in failures[0][1]
 
 
 def _write_delegating_template(company: Path, name: str) -> None:
@@ -2302,14 +2302,15 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
 def test_delegated_period_with_a_failed_exit_record_does_not_start(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from coga import run_state
-    from coga.step_scripts import EXIT_FAILED_FILE
+    from coga.taskfile import read_blackboard, replace_blackboard
 
     _write_delegating_template(repo, "delegate-check")
     cfg = load_config(repo)
     outcome = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0))
-    record = run_state.ensure_task_data_dir(cfg, outcome.ref) / EXIT_FAILED_FILE
-    record.write_text("recurring-exit failed\n", encoding="utf-8")
+    path = outcome.ref.ticket_path
+    replace_blackboard(
+        path, read_blackboard(path) + "\n## Step exit failure\n\nrecurring-exit failed\n",
+    )
     launched: list[str] = []
     monkeypatch.setattr(
         "coga.launch.launch_with_before_spawn",

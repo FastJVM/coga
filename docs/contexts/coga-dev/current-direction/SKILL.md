@@ -39,6 +39,13 @@ is `coga status` and the ticket bodies; stage posture is
   script. Design:
   [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the.md);
   contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#branch-step-scripts).
+  **Amended 2026-11-25 (owner):** `coga sync <ticket>` returns as the
+  manual publish path, a thin caller of the ticket workflow's `exit` script
+  (for example after a rejected push or offline work). It writes no
+  lifecycle state and refuses a workflow with no `exit`. This reverses
+  v1/03's removal of the name only; the kernel still does no Git work. Design:
+  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual.md);
+  contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#manual-publish-coga-sync).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The
   [filesystem policy](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md#keep-work-visible)
@@ -173,10 +180,11 @@ is `coga status` and the ticket bodies; stage posture is
 - **No branch freshness guard at bump (2026-10-06).** The proposed
   branch/worktree freshness check predates ordinary tickets' move to the
   launch checkout; branch existence cannot tell a wrong old branch from a
-  legitimate resumed one, and `open-pr` already checks existence and commits
-  ahead of the base. Revisit on a concrete wrong-branch handoff under the
-  current ordinary-ticket workflow.
-  Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
+  legitimate resumed one, and `git/push-and-open-pr` already refuses a
+  checkout whose current branch disagrees with the recorded `branch:`.
+  Revisit on a concrete wrong-branch handoff under the current
+  ordinary-ticket workflow; recurring worktrees are outside it.
+  See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
 - **The code review step stays a human gate (2026-09-13).** Rather than
   auto-launching `code/address-pr-comments` or blocking merges on unresolved
   threads, `autoclose-merged` reports unanswered threads after the merge.

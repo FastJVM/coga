@@ -132,7 +132,7 @@ def _launch_error_boundary() -> Iterator[None]:
     """Translate signals and exit-shaped failures after internal cleanup."""
     try:
         yield
-    except TaskValidationError as exc:
+    except (TaskValidationError, run_state.RunStateError) as exc:
         raise LaunchBail(2, str(exc)) from exc
     except (SystemExit, NotificationExit) as exc:
         code = exc.code if isinstance(exc, SystemExit) else exc.exit_code
@@ -209,7 +209,7 @@ def launch(
                 _bail("--read-only requires a bootstrap target with an exact ticket.py entry.")
             ticket = read_ticket(ref)
             # Read-only dispatch may create only its own tmp area: it never
-            # sweeps other launches' state or creates the durable layout.
+            # sweeps other launches' scratch.
             with run_state.launch_tmp_scope(cfg, sweep=False) as scope:
                 result = run_script_phase(
                     cfg, ref, ticket, stateless=True, read_only=True, args=args or (),
@@ -1076,7 +1076,6 @@ class _LaunchInvocation:
                 agent=step_agent or self.launch_agent,
             )
             if self.tmp_scope is not None:
-                run_state.ensure_task_data_dir(self.cfg, self.ref)
                 step_env = run_state.apply_tmp_env(step_env, self.tmp_scope)
 
             try:

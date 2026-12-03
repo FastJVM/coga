@@ -195,23 +195,85 @@ def clear_carried_changes(paths: TicketPaths, carried: tuple[str, ...]) -> None:
 
 
 def restore_carried_files(
-    paths: TicketPaths, backup: Path, carried: tuple[str, ...], *, switched: bool,
+    paths: TicketPaths, backup: Path, carried: tuple[str, ...], *,
+    switched: bool, exact_paths: bool = False,
 ) -> None:
+    """Restore live files. Exact mode requires a backup that survives refusal."""
     # Include attachments present only on the destination. The live copy's
     # absence of those attachments is a deletion, including across a rebase.
-    candidates = set(carried)
+    candidates = {Path(rel) for rel in carried}
     if switched:
-        candidates.update(paths.carried)
+        candidates.update(map(Path, paths.carried))
+    sources = {
+        Path(rel): source for rel in carried
+        if (source := backup / rel).is_symlink() or source.is_file()
+    }
+    if exact_paths:
+        _clear_exact_restore_destinations(paths.top, candidates, set(sources))
+    else:
+        for rel in sorted(candidates):
+            target = paths.top / rel
+            if target.is_symlink() or target.is_file():
+                target.unlink()
+    for rel, source in sources.items():
+        target = paths.top / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if exact_paths:
+            # copy2 treats a directory at target as a request to copy inside it.
+            shutil.copyfile(source, target, follow_symlinks=False)
+            shutil.copystat(source, target, follow_symlinks=False)
+        else:
+            shutil.copy2(source, target, follow_symlinks=False)
+
+
+def _clear_exact_restore_destinations(
+    top: Path, candidates: set[Path], replacements: set[Path],
+) -> None:
+    """Prepare an exact restore whose original files remain recoverable on failure."""
+    files_to_remove: set[Path] = set()
+    directories_to_remove: list[Path] = []
+    # Plan the replacements before unlinking anything. A base can replace a
+    # carried file with a directory, or a carried directory with a file.
     for rel in sorted(candidates):
-        file = paths.top / rel
-        if file.is_symlink() or file.is_file():
-            file.unlink()
-    for rel in carried:
-        source = backup / rel
-        if source.is_symlink() or source.is_file():
-            file = paths.top / rel
-            file.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, file, follow_symlinks=False)
+        if any(parent in files_to_remove for parent in rel.parents):
+            continue  # The parent itself will be removed. Never traverse a link.
+        for parent in reversed(rel.parents):
+            path = top / parent
+            if path.is_symlink() or (
+                path.exists() and (not path.is_dir() or path.resolve() != path)
+            ):
+                raise TicketGitError(f"cannot restore carried files through {path}")
+        target = top / rel
+        if target.is_symlink() or target.is_file():
+            files_to_remove.add(rel)
+        elif rel in replacements and target.is_dir():
+            directories_to_remove.extend(_carried_directories(top, target, candidates))
+        elif rel in replacements and target.exists():
+            raise TicketGitError(f"cannot replace {target} with a carried file")
+
+    for rel in sorted(files_to_remove):
+        (top / rel).unlink()
+    for directory in reversed(directories_to_remove):
+        directory.rmdir()
+
+
+def _carried_directories(top: Path, root: Path, candidates: set[Path]) -> list[Path]:
+    """Check a directory can be replaced by removing only carried entries."""
+    directories = []
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        if directory.resolve() != directory:
+            raise TicketGitError(f"cannot replace {root}: {directory} is a linked directory")
+        directories.append(directory)
+        for child in directory.iterdir():
+            if not child.is_symlink() and child.is_dir():
+                pending.append(child)
+            elif child.relative_to(top) not in candidates or not (
+                child.is_symlink() or child.is_file()
+            ):
+                raise TicketGitError(f"cannot replace {root}: {child} is outside the carried files")
+    return directories
 
 
 # --- publishing the ticket to the base ---------------------------------------------

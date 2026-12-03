@@ -115,13 +115,13 @@ Read `bootstrap/dream/tasks/validate-drift`, then run
 surface as `coga validate --json`, classifies every issue, and appends
 `## Dream Skill: validate-drift` to this task's blackboard.
 
-The skill's default safe-repair pass applies only deterministic repairs
-currently supported by `coga validate --fix`: append a missing blackboard fence
-+ rendered region to a `ticket.md` that lacks one. The single-file format keeps
-state in `ticket.md`'s blackboard region — there is no sibling `blackboard.md`
-or `log.md`, and retained history goes to the repo-global `coga/log.md`. It
-does not rewrite existing files, synthesize `ticket.md`, freeze workflows, or
-change lifecycle/assignee state.
+The skill's default safe-repair pass runs `coga validate --json --fix`
+repo-wide. It appends a missing blackboard fence and rendered region to an
+existing ticket, either a standalone Markdown file or a directory's
+`ticket.md`. The repair preserves the ticket's frontmatter and body. It also
+deletes orphan launch tmp areas under the ignored `.coga/tmp/`. The validator
+reports successful deletions as machine-local `orphan-tmp` fixes, which the
+worker excludes from commits. It reports failed deletions as warnings.
 
 The worker's three buckets are inputs to Phase 6, not results. `direct-fix`
 repairs land in the safe-repair pass; Phase 6 routes `pr-proposal` issues to
@@ -423,9 +423,11 @@ This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
 A done `recurring/<name>` ticket from this sweep is eligible like any other
-when it records no feature checkout. Before selecting it, check for
-`$COGA_DATA_DIR/tasks/recurring/<name>/step-exit-failed`. When present, leave
-the ticket in place and report the pending handoff. A period with no
+when it records no feature checkout. Before selecting it, resolve the
+period ticket and check it with `coga.step_scripts.exit_failure(cfg, ref)`.
+This reads the blackboard and honors pre-upgrade markers in linked
+checkouts. If it returns a message, leave the ticket in place and report
+the pending handoff. A period with no
 publication step can exist only in Dream's checkout.
 Period tickets often carry only the notification post or PR they already
 produced. Read the blackboard, including `## Gotchas`, before choosing the
@@ -450,6 +452,12 @@ Defer a period ticket present in the index or `HEAD` but absent from the base
 to the recurring scanner. Report an ordinary ticket missing from the base as
 `human-needed`, naming the slug and path that need reconciliation. Leave both
 in place and omit them from the delegation.
+
+The owner chose this local route on 2026-11-27 and rejected two alternatives.
+Leaving untracked period tickets to the recurring scanner's prior-period
+fallback would delete them without Retro and lose any `## Gotchas`. Having
+the sweep commit period tickets would make every sweep a Git writer on the
+operator's branch.
 
 Snapshot untracked period tickets with the other eligible tickets. Pass their
 slugs to Retro in the same run, listed separately in the delegation message as

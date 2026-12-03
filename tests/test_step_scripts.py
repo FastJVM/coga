@@ -9,13 +9,13 @@ import pytest
 from typer.testing import CliRunner
 
 import coga.launch as launch_module
-from coga import run_state
 from coga.cli import app
 from coga.config import build_launch_env, load_config
 from coga.create import create_task
 from coga.launch import AgentSessionResult, launch
 from coga.repl_supervisor import ReplOutcome
-from coga.step_scripts import EXIT_FAILED_FILE
+from coga.step_scripts import EXIT_FAILURE_HEADING
+from coga.taskfile import read_blackboard, replace_blackboard
 from coga.tasks import read_ticket, resolve_task
 from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError, step_script
 
@@ -240,6 +240,7 @@ def test_failed_exit_keeps_the_write_and_fails_the_command(ss, monkeypatch):
     result = CliRunner().invoke(app, ["bump", ref.id_slug])
     assert result.exit_code == 7
     assert "exit script 'test/exit' failed (exit 7)" in result.output
+    assert f"run `coga sync {ref.id_slug}`" in result.output
     assert read_ticket(ref).step == "3 (review)"
 
 
@@ -258,22 +259,23 @@ def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, exe
     result = runner.invoke(app, ["bump", ref.id_slug])
     assert result.exit_code == 7
     cfg = load_config(repo.coga_os)
-    record = run_state.task_data_dir(cfg, ref) / EXIT_FAILED_FILE
+    heading = f"## {EXIT_FAILURE_HEADING}"
     before = ref.ticket_path.read_bytes()
     monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
 
     result = runner.invoke(app, ["launch", ref.id_slug])
     assert result.exit_code == 1, result.output
-    assert str(record) in result.output
+    assert heading in result.output
+    assert f"run `coga sync {ref.id_slug}`" in result.output
     run = run_megalaunch(cfg, selection=[ref.id_slug])
     assert run.counts["failed"] == 1, run.results
-    assert str(record) in run.results[0].detail
+    assert heading in run.results[0].detail
     assert ref.ticket_path.read_bytes() == before
     assert _calls(log) == ["exit 2 (implement) plain"]
 
     # Simulate the operator finishing the handoff and clearing the marker.
     monkeypatch.delenv("exit_EXIT_CODE")
-    record.unlink()
+    replace_blackboard(ref.ticket_path, read_blackboard(ref.ticket_path).split(heading)[0])
 
     def advance(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
         bump = runner.invoke(app, ["bump", ref.id_slug], env=dict(env))
@@ -283,6 +285,47 @@ def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, exe
     monkeypatch.setattr(launch_module, "run_with_done_marker", advance)
     assert launch(ref.id_slug).exit_code == 0
     assert read_ticket(ref).step == "3 (review)"
+
+
+@pytest.mark.parametrize("command", ["bump", "done", "canceled", "block"])
+def test_lifecycle_refuses_invalid_exit_scratch_before_writing(ss, command):
+    repo, ref, _ = ss
+    _set_in_progress(ref)
+    work = repo.root.parent / "not-a-directory"
+    work.touch()
+    with (repo.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(f"\n[launch]\nwork_dir = '{work}'\n")
+    audit = repo.coga_os / "log.md"
+    before = ref.ticket_path.read_bytes(), audit.read_bytes()
+    args = {
+        "bump": ["bump", ref.id_slug],
+        "done": ["mark", "done", ref.id_slug],
+        "canceled": ["mark", "canceled", ref.id_slug, "--message", "Stop"],
+        "block": ["block", "--task", ref.id_slug, "--reason", "Need input"],
+    }
+
+    result = CliRunner().invoke(app, args[command])
+
+    assert result.exit_code == 2, result.output
+    assert "Launch work directory" in result.output
+    assert (ref.ticket_path.read_bytes(), audit.read_bytes()) == before
+
+
+def test_exit_records_scratch_failure_if_directory_disappears_after_transition(ss, monkeypatch):
+    from coga import run_state
+
+    _, ref, _ = ss
+    _set_in_progress(ref)
+
+    def fail(cfg, *, sweep=True):
+        raise run_state.RunStateError("scratch disappeared")
+
+    monkeypatch.setattr(run_state, "launch_tmp_scope", fail)
+    result = CliRunner().invoke(app, ["bump", ref.id_slug])
+    assert result.exit_code == 2, result.output
+    assert read_ticket(ref).step == "2 (implement)"
+    region = read_blackboard(ref.ticket_path)
+    assert "## Step exit failure" in region and "scratch disappeared" in region
 
 
 def test_exit_scrubs_credentials_inherited_from_an_existing_launch(ss, monkeypatch):
@@ -470,3 +513,52 @@ def test_first_agent_step_preflights_branch_only_context_after_enter(ss, monkeyp
     monkeypatch.setattr(launch_module, "run_with_done_marker", fake)
     assert launch(ref.id_slug).exit_code == 0
     assert _calls(log) == ["enter 2 (implement) plain", "exit 3 (review) plain"]
+
+
+# --- coga sync -----------------------------------------------------------------
+
+
+def test_sync_runs_exit_without_writing_lifecycle_state(ss):
+    _, ref, log = ss
+    _set_in_progress(ref, "2 (implement)")
+    before = ref.ticket_path.read_bytes()
+    result = CliRunner().invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 0, result.output
+    assert "running exit script 'test/exit'" in result.output
+    assert _calls(log) == ["exit 2 (implement) plain"]
+    assert ref.ticket_path.read_bytes() == before
+
+
+def test_sync_records_a_failure_and_clears_it_on_success(ss, monkeypatch):
+    repo, ref, log = ss
+    _set_in_progress(ref, "2 (implement)")
+    heading = f"## {EXIT_FAILURE_HEADING}"
+    monkeypatch.setenv("exit_EXIT_CODE", "7")
+    runner = CliRunner()
+    result = runner.invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 7
+    assert "exit script 'test/exit' failed (exit 7)" in result.output
+    assert "transition was written" not in result.output
+    assert heading in read_blackboard(ref.ticket_path)
+    assert read_ticket(ref).step == "2 (implement)"
+
+    monkeypatch.delenv("exit_EXIT_CODE")
+    result = runner.invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 0, result.output
+    assert heading not in read_blackboard(ref.ticket_path)
+
+
+def test_sync_refuses_a_workflow_without_exit(ss):
+    _, ref, log = ss
+    ticket = read_ticket(ref)
+    del ticket.workflow["exit"]
+    ticket.write(ref.ticket_path)
+    result = CliRunner().invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 2
+    assert "workflow 'ss' declares no `exit` step script" in result.output
+    assert _calls(log) == []
+
+
+def test_sync_refuses_an_unknown_task(ss):
+    result = CliRunner().invoke(app, ["sync", "no-such-ticket"])
+    assert result.exit_code == 2
