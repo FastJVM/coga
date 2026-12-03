@@ -1,0 +1,117 @@
+---
+name: coga/changing-coga
+description: Find the files behind a Coga command, workflow or skill, change them with a PR to Coga, and add a new command (alias + command ticket).
+---
+
+# Changing Coga
+
+## Which files control this command?
+
+Start without running the command. `coga --help` lists every effective alias
+with its expansion. A repo's own aliases are in `coga/coga.toml` under
+`[aliases]`; an entry there silently replaces a default of the same name.
+`coga/recurring/jobs.toml` `[jobs]` says which recurring jobs are on.
+
+Follow the expansion:
+
+- `launch bootstrap/<name>` → the command ticket `bootstrap/<name>/`.
+- `recurring launch <name>` → the recurring job `recurring/<name>/`, and its
+  `delegate:` target if its ticket has one (as
+  [address-pr-comments](../../../../recurring/address-pr-comments/ticket.md)
+  does).
+- `launch <slug>` → a task (`build` → `coga-build`).
+- Any other built-in → core code in `src/coga/`. Some built-ins still run
+  packaged tickets: `coga ticket` runs
+  [bootstrap/ticket](../../../ticket/ticket.md), and `coga recurring list`
+  runs [bootstrap/recurring-list](../../../recurring-list/ticket.md).
+
+From a ticket, follow its `workflow`, `skills` and `contexts`, and a sibling
+`ticket.py` if there is one. From a workflow, follow each step's `skills` and
+its step scripts: `enter`, `exit` and `run:` name skills that carry a `run.py`.
+In a `ticket.py` or `run.py`, `from coga_edge.X import` means the code is in
+`src/coga_edge/X.py`; `from coga.X import` means core code in
+`src/coga/X.py`.
+
+## Where are they in Coga's source?
+
+- Definitions:
+  [`src/coga/resources/templates/coga/bootstrap/`](../../../)
+  holds [`workflows/`](../../../workflows/), [`skills/`](../../../skills/),
+  [`contexts/`](../../) and one directory per command ticket;
+  [`.../coga/recurring/`](../../../../recurring/) holds recurring jobs.
+- Scripts that tickets import:
+  [`src/coga_edge/`](https://github.com/FastJVM/coga/blob/main/src/coga_edge/).
+- Core:
+  [`src/coga/`](https://github.com/FastJVM/coga/blob/main/src/coga/).
+
+## How do I change it?
+
+First check whether something already ships that does what you want: list
+[`workflows/`](../../../workflows/) and [`skills/`](../../../skills/), and
+read the command tickets. Otherwise edit the file in Coga's source and send a
+PR to Coga; see
+[CONTRIBUTING.md](https://github.com/FastJVM/coga/blob/main/CONTRIBUTING.md).
+
+A file at the same path in your own repo overrides the packaged one
+([coga/context-layout](../context-layout/SKILL.md#local-first-then-bundled)).
+
+## Example: peer review with one agent
+
+[`code/with-review`](../../../workflows/code/with-review.md) runs
+[`code/peer-review`](../../../skills/code/peer-review/SKILL.md) in its
+`peer-review` step as `assignee: other-agent`.
+[`code/with-self-review`](../../../workflows/code/with-self-review.md)
+already uses one agent: its `self-qa` step is `assignee: agent`. Select it
+instead of `code/with-review`.
+
+To change it only in your repo, copy `code/with-review` to
+`coga/workflows/code/with-review.md` and set the `peer-review` step's
+`assignee: agent`. Fix its relative links, which break after the move. The
+copy applies to newly frozen tickets.
+
+Changing the shipped `code/with-review` changes everyone's default and must
+satisfy
+[`tests/test_bootstrap_workflow_review_sections.py`](https://github.com/FastJVM/coga/blob/main/tests/test_bootstrap_workflow_review_sections.py).
+
+## How do I add a command?
+
+A command is an alias plus a command ticket.
+
+1. Write `coga/bootstrap/<name>/ticket.md`, with no `status:` or `workflow:`.
+   - **Agent prompt:** the body is the prompt, like
+     [bootstrap/orient](../../../orient/ticket.md). Run unattended, it ends
+     with `coga mark done bootstrap/<name>`
+     ([coga/cli](../cli/SKILL.md#stateless-command-completion)).
+   - **Script:** add a sibling `ticket.py`, like
+     [bootstrap/retire](../../../retire/ticket.py). It gets the arguments
+     after `--`. In its command body, after argument parsing has handled
+     `--help`, it exits 2 before any effect when `COGA_SCRIPT_HELP=1` is set
+     ([coga/script-tickets](../script-tickets/SKILL.md#stateless-command-help-and-interrupts)).
+     A `--read-only` alias passes `--help` straight to the script without
+     the marker. It never imports another command ticket's script.
+2. Add under `[aliases]` in `coga/coga.toml`:
+   `<name> = "launch bootstrap/<name> --"`, or
+   `<name> = "launch --read-only bootstrap/<name> --"` for a script that
+   writes nothing (`--read-only` needs a `ticket.py`). The name must not be a
+   built-in and the expansion must start with one. A bad alias stops the CLI
+   at startup; `coga validate` does not check aliases.
+3. Check: `coga --help` lists the alias. For a script, run
+   `coga <name> --help`. For an agent prompt, run `coga show bootstrap/<name>`;
+   `coga <name> --help` would start a session.
+
+To ship it to everyone, in a PR to Coga:
+
+- the ticket under
+  `src/coga/resources/templates/coga/bootstrap/<name>/`;
+- the alias in `DEFAULT_ALIASES` in
+  [`coga/aliases.py`](https://github.com/FastJVM/coga/blob/main/src/coga/aliases.py);
+- both files in
+  [`tests/required_package_resources.txt`](https://github.com/FastJVM/coga/blob/main/tests/required_package_resources.txt);
+- a row in the [coga/cli](../cli/SKILL.md#aliases-and-recipes) alias list;
+- a case in
+  [`tests/test_aliases.py`](https://github.com/FastJVM/coga/blob/main/tests/test_aliases.py).
+
+Something that should run on a schedule is a recurring job instead
+([coga/recurring/templates](../recurring/templates/SKILL.md)). The full rules
+are in [coga/extension-model](../extension-model/SKILL.md) ("Aliases",
+"Choosing a home") and [coga/script-tickets](../script-tickets/SKILL.md).
