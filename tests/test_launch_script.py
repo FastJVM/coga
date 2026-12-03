@@ -2044,3 +2044,29 @@ def test_read_only_dispatch_gets_tmp_but_no_data_and_never_sweeps(read_only_repo
     assert seen["retired"] == []
     assert not (read_only_repo / ".coga" / "data").exists()
     assert (crashed / "left").is_file()
+
+
+def test_failed_script_records_its_last_stderr_line(
+    script_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ref = _create_script_task(
+        script_repo,
+        "import sys\nprint('detail', file=sys.stderr)\n"
+        "print('step: the reason', file=sys.stderr)\nraise SystemExit(2)\n",
+    )
+    notifications: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        "coga.launch_script.post",
+        lambda *args, **kwargs: notifications.append((args, kwargs)),
+    )
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("agent spawned"))
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: False)
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 2
+    log = (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 2: step: the reason" in log
+    (args, _), = notifications
+    assert "step: the reason" in str(args[1])

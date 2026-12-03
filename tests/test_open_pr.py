@@ -449,3 +449,16 @@ def test_merge_script_merges_the_reviewed_head_then_finishes(git_ticket, monkeyp
     # The final bump (which runs the workflow's exit script) comes last.
     assert calls == ["view", "checks", "method", "merge", "bump"]
     assert read_ticket(ref).status == "done"
+
+
+def test_pr_preparation_ignores_a_trailing_section_separator():
+    """`coga block` appends `## Blockers` after `## PR` with a `---` rule."""
+    from coga.blackboard import append_to_section_text
+
+    region = "## PR\n\n```yaml\ntitle: Fix it\nauthor: claude\n```\n"
+    region = append_to_section_text(region, "Blockers", "- [ ] ask")
+    assert "```\n\n---\n\n## Blockers" in region
+
+    data = _script("git/push-and-open-pr")._preparation(region, "")
+
+    assert data == {"title": "Fix it", "author": "claude"}

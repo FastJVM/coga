@@ -1831,12 +1831,12 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
 
     captured: dict[str, object] = {}
 
-    def fake_subprocess_run(command, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_run_teeing_stderr(command, **kwargs):  # type: ignore[no-untyped-def]
         captured["command"] = command
         captured.update(kwargs)
-        return SimpleNamespace(returncode=script_code)
+        return script_code, ("period: why it failed" if script_code else None)
 
-    monkeypatch.setattr(launch_script.subprocess, "run", fake_subprocess_run)
+    monkeypatch.setattr(launch_script, "_run_teeing_stderr", fake_run_teeing_stderr)
     monkeypatch.setattr(launch_script, "append_log", lambda *a, **k: None)
 
     deliveries: list[tuple[str, str]] = []
@@ -1864,7 +1864,6 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
     assert Ticket.read(ref.ticket_path).status == expected_status
     assert captured["command"] == [launch_script.sys.executable, str(copied)]
     assert captured["cwd"] == repo.parent
-    assert captured["check"] is False
     env = captured["env"]
     assert env["JOB_TOKEN"] == "source-secret"
     assert "SCRIPT_SOURCE_TOKEN" not in env
@@ -1885,6 +1884,7 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
     )
     if script_code != 0:
         assert f"exit {script_code}" in failures[0][1]
+        assert "period: why it failed" in failures[0][1]
 
 
 def _write_delegating_template(company: Path, name: str) -> None:
