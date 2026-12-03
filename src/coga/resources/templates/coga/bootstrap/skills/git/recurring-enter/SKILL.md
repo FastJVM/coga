@@ -12,8 +12,8 @@ shipped recurring workflows declare it; do not list it as a workflow step.
   the base of the checkout the operator prepared, never on a ticket branch.
 - On the first step it records `base:` (the current branch) and `remote:`
   (its upstream remote, or `origin`), but only when the current branch is the
-  base: `<remote>`'s default branch when the clone records `<remote>/HEAD`,
-  otherwise any branch except a `coga/` ticket branch. On later steps it
+  [expected base](../../../contexts/coga/git/SKILL.md#recurring-step-scripts).
+  On later steps it
   refuses a `HEAD` that is not back on `base:`.
 - It fetches the base and refuses a local base that has diverged from
   `<remote>/<base>`. A local base that is only behind gets a warning. The

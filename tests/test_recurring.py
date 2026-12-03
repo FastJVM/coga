@@ -2329,6 +2329,7 @@ def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
 
     assert code == 2
     assert launched == []
+    assert Ticket.read(outcome.ref.ticket_path).status == "paused"
     [task_outcome] = record.outcomes
     assert task_outcome.result == "failed" and task_outcome.exit_code == 2
     assert task_outcome.detail.startswith(f"Cannot start {outcome.ref.id_slug} step 1")

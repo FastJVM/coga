@@ -150,8 +150,13 @@ switch a branch.
 - `git/recurring-enter` refuses a detached `HEAD` and a recorded `branch:`.
   On the first step it records `base:` (the current branch) and `remote:`
   (its upstream remote or `origin`), but only when the current branch is the
-  base: `<remote>`'s default branch when the clone records `<remote>/HEAD`,
-  otherwise any branch except a `coga/` ticket branch. On later steps it
+  base. The local `<remote>/HEAD` selects it when set. Otherwise Coga asks
+  the remote for its default branch and refuses if it cannot determine one.
+  To select a different publication base for this checkout, run
+  `git remote set-head <remote> <base>` after fetching the branch.
+  With no publication remote, the expected branch is Git's configured
+  `init.defaultBranch`, falling back to `main`. A `coga/` ticket branch
+  always refuses. On later steps it
   requires `HEAD` back on `base:`. It fetches the base and refuses a local
   base that has diverged from `<remote>/<base>`.
 - `git/recurring-exit` publishes the period the same way `git/ticket-exit`
@@ -171,8 +176,8 @@ create any period task or delete a prior period's: the same base-branch rule
 as the first `enter`, then a fetch of `<remote>/<base>`. A detached `HEAD`, a
 ticket branch, or a base that is ahead or diverged refuses the whole run with
 one message, and nothing is created. Push the base, or run from a fresh
-checkout or worktree of it. Outside a Git work tree, or with no remote, the
-check passes. `coga.recurring_checkout` holds the checks both use.
+checkout or worktree of it. Outside a Git work tree the check passes. With
+no publication remote, only the branch check applies.
 
 The recurring runner completes a delegated period itself, so it runs the
 period's `enter` before the delegate starts and its `exit` after marking the

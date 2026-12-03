@@ -937,13 +937,15 @@ def _prepare_forced_launch(cfg: Config, task: DueTask) -> None:
         _record_forced_period_locally(cfg, task)
 
 
-def _stop_if_unfinished_after_launch(cfg: Config, ref: TaskRef, *, timed_out: bool) -> None:
+def _stop_if_unfinished_after_launch(
+    cfg: Config, ref: TaskRef, *, timed_out: bool = False, reason: str = SWEEP_PAUSE_SUFFIX,
+) -> None:
     if not ref.ticket_path.is_file():
         return
     ticket = read_ticket(ref)
     if ticket.status != "active":
         return
-    suffix = "liveness watchdog: REPL timed out before signalling done" if timed_out else SWEEP_PAUSE_SUFFIX
+    suffix = "liveness watchdog: REPL timed out before signalling done" if timed_out else reason
     mark_paused(
         cfg, ref, ticket, actor=WATCHDOG_ACTOR if timed_out else SWEEP_ACTOR,
         log_message=f"paused ({ticket.status} → paused) — {suffix}",
@@ -982,10 +984,12 @@ def _run_delegated_task(
             if run_enter_before_step(cfg, ref, ticket.workflow, None):
                 ticket = read_ticket(ref)
         except StepScriptError as exc:
-            raise RecurringError(
-                f"Cannot start {ref.id_slug} step {ticket.step}: {exc}; the "
-                "delegate did not start."
-            ) from exc
+            refusal = f"Cannot start {ref.id_slug} step {ticket.step}: {exc}; the delegate did not start."
+            try:
+                _stop_if_unfinished_after_launch(cfg, ref, reason="Delegated period enter failed")
+            except (OSError, TicketError, TaskValidationError) as pause_error:
+                refusal += f" Could not pause the period: {pause_error}"
+            raise RecurringError(refusal) from exc
 
         def start_period() -> None:
             if ticket.status in {"draft", "paused"}:

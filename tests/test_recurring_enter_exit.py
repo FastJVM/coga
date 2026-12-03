@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,8 @@ from coga.cli import app
 from coga.config import load_config
 from coga.create import create_task
 from coga.launch import launch
+from coga.recurring import create_named
+from coga.recurring_checkout import sweep_preflight
 from coga.repl_supervisor import ReplOutcome
 from coga.step_scripts import exit_failure, run_exit_after_transition
 from coga.taskfile import read_blackboard, replace_blackboard
@@ -132,11 +135,7 @@ def test_enter_refuses_a_head_off_the_recorded_base(rec):
 
 def test_enter_refuses_a_diverged_base(rec):
     repo, ref, _ = rec
-    clone = repo.root.parent / "other-clone"
-    subprocess.run(["git", "clone", "-q", "-b", "main", str(repo.root.parent / "origin.git"), str(clone)], check=True)
-    for args in (("config", "user.email", "t@example.com"), ("config", "user.name", "T"),
-                 ("commit", "--allow-empty", "-qm", "remote side"), ("push", "-q", "origin", "main")):
-        subprocess.run(["git", "-C", str(clone), *args], check=True)
+    _push_from_other_clone(repo)
     repo.git("commit", "--allow-empty", "-m", "local side")
     result = _script("recurring-enter", repo, ref)
     assert result.returncode == 1
@@ -320,7 +319,6 @@ def _enable_jobs(repo, *names: str) -> None:
     (recurring / "jobs.toml").write_text(f"[jobs]\n{jobs}", encoding="utf-8")
 
 
-
 def _push_from_other_clone(repo) -> None:
     clone = repo.root.parent / "other-clone"
     subprocess.run(["git", "clone", "-q", "-b", "main", str(repo.root.parent / "origin.git"), str(clone)], check=True)
@@ -335,14 +333,14 @@ def _sweep_creates_nothing(repo, monkeypatch, *jobs: str):
     _enable_jobs(repo, *jobs)
     log = repo.coga_os / "log.md"
     audit = log.read_bytes() if log.exists() else None
-    remote_tip = repo.git("rev-parse", "origin/main")
+    remote_tip = repo.git("rev-parse", "refs/heads/main", cwd=repo.origin)
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
     assert "Recurring sweep refused" in result.output
     assert "No period task was created" in result.output
     assert not (repo.coga_os / "tasks" / "recurring").exists()
     assert (log.read_bytes() if log.exists() else None) == audit
-    assert repo.git("rev-parse", "origin/main") == remote_tip
+    assert repo.git("rev-parse", "refs/heads/main", cwd=repo.origin) == remote_tip
     return result
 
 
@@ -389,7 +387,6 @@ def test_sweep_on_a_diverged_base_creates_nothing(rec, monkeypatch):
     repo, _, _ = rec
     _push_from_other_clone(repo)
     repo.git("commit", "--allow-empty", "-m", "local side")
-    repo.git("fetch", "-q", "origin")
     result = _sweep_creates_nothing(repo, monkeypatch, "blackboard-size", "trim-log")
     assert "has diverged from `origin/main` (1 ahead, 1 behind)" in result.output
 
@@ -431,3 +428,71 @@ def test_sweep_on_a_base_behind_its_remote_runs(rec, monkeypatch):
     assert result.exit_code == 0, result.output
     cfg = load_config(repo.coga_os)
     assert read_ticket(resolve_task(cfg, "recurring/blackboard-size")).status == "done"
+
+
+@pytest.mark.parametrize("args", [["recurring"], ["recurring", "launch", "trim-log"]])
+def test_off_base_without_local_remote_head_preserves_prior_period(rec, args):
+    repo, ref, _ = rec
+    _enable_jobs(repo, "trim-log")
+    cfg = load_config(repo.coga_os)
+    previous = create_named(cfg, "trim-log", now=datetime(2025, 1, 1, 12)).ref
+    done = read_ticket(previous)
+    done.frontmatter["status"] = "done"
+    done.frontmatter.pop("step", None)
+    done.write(previous.ticket_path)
+    before = previous.ticket_path.read_bytes()
+    log = repo.coga_os / "log.md"
+    audit = log.read_bytes()
+
+    repo.git("switch", "-c", "release-candidate")
+    repo.git("push", "-u", "origin", "release-candidate")
+    # Use the advertised HEAD on Git versions that cache it during push.
+    repo.git("remote", "set-head", "origin", "--delete")
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2, result.output
+    assert "not the base `main`" in result.output
+    assert previous.ticket_path.read_bytes() == before
+    assert log.read_bytes() == audit
+    enter = _script("recurring-enter", repo, ref)
+    assert enter.returncode == 1 and "not the base `main`" in enter.stderr
+
+
+def test_sweep_fetches_the_base_outside_the_default_refspec(rec):
+    repo, _, _ = rec
+    repo.git("config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other")
+    _push_from_other_clone(repo)
+    repo.git("commit", "--allow-empty", "-m", "local side")
+    _enable_jobs(repo, "trim-log")
+    result = CliRunner().invoke(app, ["recurring"])
+    assert result.exit_code == 2, result.output
+    assert "has diverged from `origin/main` (1 ahead, 1 behind)" in result.output
+    assert not (repo.coga_os / "tasks" / "recurring").exists()
+
+
+def test_sweep_on_detached_head_creates_nothing(rec, monkeypatch):
+    repo, _, _ = rec
+    repo.git("switch", "--detach")
+    result = _sweep_creates_nothing(repo, monkeypatch, "trim-log")
+    assert "HEAD is detached" in result.output
+
+
+def test_enter_uses_the_advertised_non_main_base_or_refuses_an_unknown_base(rec):
+    repo, ref, _ = rec
+    repo.git("switch", "-c", "stable")
+    repo.git("push", "-u", "origin", "stable")
+    repo.git("remote", "set-head", "origin", "--delete")
+    repo.git("symbolic-ref", "HEAD", "refs/heads/missing", cwd=repo.origin)
+    refused = _script("recurring-enter", repo, ref)
+    assert refused.returncode == 1 and "cannot determine the base" in refused.stderr
+    assert read_dev_fields(read_blackboard(ref.ticket_path)) == {}
+
+    repo.git("symbolic-ref", "HEAD", "refs/heads/stable", cwd=repo.origin)
+    entered = _script("recurring-enter", repo, ref)
+    assert entered.returncode == 0, entered.stderr
+    assert read_dev_fields(read_blackboard(ref.ticket_path)) == {"base": "stable", "remote": "origin"}
+
+
+def test_sweep_refuses_an_unreadable_git_checkout(tmp_path):
+    (tmp_path / ".git").write_text("gitdir: missing\n", encoding="utf-8")
+    refusal = sweep_preflight(tmp_path)
+    assert refusal is not None and "No period task was created" in refusal

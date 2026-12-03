@@ -36,20 +36,17 @@ def _out(cwd: Path | None, *args: str) -> str:
     return completed.stdout.strip()
 
 
-def _tip(cwd: Path | None, ref: str) -> str | None:
-    return _git(cwd, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").stdout.strip() or None
-
-
-def _count(cwd: Path | None, revs: str) -> int:
-    return int(_out(cwd, "rev-list", "--count", revs) or 0)
-
-
 def inside_work_tree(cwd: Path | None = None) -> bool:
     try:
         completed = _git(cwd, "rev-parse", "--is-inside-work-tree")
     except FileNotFoundError:  # no `git` executable
         return False
-    return completed.returncode == 0 and completed.stdout.strip() == "true"
+    if completed.returncode == 0:
+        return completed.stdout.strip() == "true"
+    directory = (cwd or Path.cwd()).resolve()
+    if any((parent / ".git").exists() for parent in (directory, *directory.parents)):
+        raise RecurringCheckoutError(completed.stderr.strip() or "cannot inspect Git checkout")
+    return False
 
 
 def current_branch(cwd: Path | None = None) -> str:
@@ -64,47 +61,53 @@ def base_remote(branch: str, cwd: Path | None = None) -> str | None:
     return "origin" if "origin" in _out(cwd, "remote").split() else None
 
 
-def remote_default_branch(remote: str, cwd: Path | None = None) -> str | None:
-    """The branch `refs/remotes/<remote>/HEAD` names, when the clone knows it."""
-    target = _git(cwd, "symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD").stdout.strip()
+def _expected_base(remote: str | None, cwd: Path | None) -> str:
+    if remote is None:
+        # A local-only repository has no remote HEAD to consult.
+        configured = _git(cwd, "config", "--get", "init.defaultBranch")
+        return configured.stdout.strip() or "main"
     prefix = f"refs/remotes/{remote}/"
-    return target[len(prefix):] if target.startswith(prefix) else None
+    target = _git(cwd, "symbolic-ref", "--quiet", f"{prefix}HEAD").stdout.strip()
+    if target.startswith(prefix):
+        return target.removeprefix(prefix)
+    # Repositories connected with `git remote add` may lack the local symref.
+    for line in _out(cwd, "ls-remote", "--symref", remote, "HEAD").splitlines():
+        ref, _, name = line.partition("\t")
+        if name == "HEAD" and ref.startswith("ref: refs/heads/"):
+            return ref.removeprefix("ref: refs/heads/")
+    raise RecurringCheckoutError(
+        f"cannot determine the base branch for `{remote}`; set it with "
+        f"`git remote set-head {remote} <base>`"
+    )
 
 
 def require_base_branch(start: str, remote: str | None, cwd: Path | None = None) -> None:
-    """Refuse a current branch that is not the repository's base.
-
-    The base is `<remote>`'s default branch when the clone records it
-    (`git remote set-head <remote> --auto`); otherwise any branch except a
-    `coga/` ticket branch. A first step adopts the branch this accepts.
-    """
+    """Require the repository's base before adopting it for a new period."""
     if not start:
         raise RecurringCheckoutError(
             "HEAD is detached; check out the base branch in the recurring checkout"
         )
-    default = remote_default_branch(remote, cwd) if remote else None
-    if default and start != default:
-        raise RecurringCheckoutError(
-            f"HEAD is on `{start}`, not the base `{default}` (`{remote}/HEAD`); run "
-            "recurring work from a checkout of the base branch"
-        )
-    if not default and start.startswith(TICKET_BRANCH_PREFIX):
+    if start.startswith(TICKET_BRANCH_PREFIX):
         raise RecurringCheckoutError(
             f"HEAD is on the ticket branch `{start}`; run recurring work from a "
-            "checkout of the base branch (usually `main`)"
+            "checkout of the base branch"
+        )
+    base = _expected_base(remote, cwd)
+    if start != base:
+        raise RecurringCheckoutError(
+            f"HEAD is on `{start}`, not the base `{base}`; run recurring work "
+            "from a checkout of the base branch"
         )
 
 
 def fetch_and_compare(base: str, remote: str, cwd: Path | None = None) -> tuple[int, int]:
-    """Fetch `<remote>/<base>`; return (ahead, behind) of local `base` against it."""
-    _out(cwd, "fetch", "--quiet", remote, base)
-    tracking = _tip(cwd, f"refs/remotes/{remote}/{base}")
-    if tracking is None:
-        raise RecurringCheckoutError(f"`{remote}/{base}` does not exist after fetch")
-    local = _tip(cwd, f"refs/heads/{base}")
-    if local is None or local == tracking:
-        return 0, 0
-    return (_count(cwd, f"{tracking}..{local}"), _count(cwd, f"{local}..{tracking}"))
+    """Fetch the exact branch even when the remote has a narrow fetch refspec."""
+    local = f"refs/heads/{base}"
+    tracking = f"refs/remotes/{remote}/{base}"
+    _out(cwd, "fetch", "--quiet", remote, f"+{local}:{tracking}")
+    counts = _out(cwd, "rev-list", "--left-right", "--count", f"{local}...{tracking}")
+    ahead, behind = counts.split()
+    return int(ahead), int(behind)
 
 
 def sweep_preflight(cwd: Path) -> str | None:

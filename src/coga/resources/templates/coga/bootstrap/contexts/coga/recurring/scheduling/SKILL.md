@@ -88,8 +88,8 @@ A checkout that periods cannot publish from (off the base branch, or a base
 ahead of or diverged from its remote) refuses the whole sweep or named launch
 before anything is created. It exits 2, sends one alert, and runs no autofix
 ([checkout check](../../git/SKILL.md#recurring-step-scripts)). A delegated
-period whose `enter` fails records the script's refusal as its run-record
-note, the same way an ordinary period does.
+period whose `enter` fails after creation records the refusal in the run
+record. The runner pauses the active period so a later sweep can retry it.
 
 One template's failure never cancels the rest: the sweep records it, runs every
 later due template, names all failures, and exits with the first failing code.

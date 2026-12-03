@@ -34,13 +34,12 @@ operation is covered here and in [coga/secrets](../secrets/SKILL.md)
 
 Run recurring work from a disposable clone or linked Git worktree in a visible,
 run-specific directory under `/tmp`. Verify that it has the intended branch
-and revision before launching jobs. The sweep checks this itself before it
-creates anything: it refuses a checkout that is not on the base branch, and a
-local base that is ahead of or diverged from `<remote>/<base>`. Local base must
-equal `<remote>/<base>` or be behind it, because every period publish builds
-on the remote tip ([recurring step
-scripts](../git/SKILL.md#recurring-step-scripts)). Run every job and child step in that
-checkout, including Dream and Retro when the recurring run invokes them.
+and revision before launching jobs. Before creating a period, the sweep checks
+that the checkout is on the expected base. Each period publishes onto the
+remote tip, so the local base must equal `<remote>/<base>` or be behind it.
+[Recurring step scripts](../git/SKILL.md#recurring-step-scripts) describes how
+Coga identifies the base. Run every job and child step in that checkout,
+including Dream and Retro when the recurring run invokes them.
 Switch branches there when a job needs another branch.
 
 Each period's step changes publish its ticket and serviced-period ledger
