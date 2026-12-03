@@ -657,3 +657,56 @@ def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
     assert "switch refused" in result.detail
     assert run.counts["failed"] == 1
     assert read_ticket(other).status == "active"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+@pytest.mark.parametrize("switch", [False, True])
+def test_return_to_start_branch_keeps_untracked_symlink_attachments(te, switch):
+    from coga_edge.megalaunch import return_to_start_branch
+
+    repo, ref, _ = te
+    if switch:
+        repo.git("switch", "-q", "-c", "coga/side")
+    folder = ref.ticket_path.parent
+    (repo.root / "shared-dir").mkdir()
+    dangling = folder / "dangling-link"
+    to_dir = folder / "dir-link"
+    dangling.symlink_to("missing-target")
+    to_dir.symlink_to(repo.root / "shared-dir", target_is_directory=True)
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == "main"
+    assert dangling.is_symlink() and os.readlink(dangling) == "missing-target"
+    assert to_dir.is_symlink() and to_dir.resolve() == (repo.root / "shared-dir").resolve()
+
+
+def test_megalaunch_reloads_config_after_enter_switches_checkouts(te, monkeypatch):
+    import coga_edge.megalaunch as megalaunch_module
+    from coga_edge.megalaunch import run_megalaunch
+
+    repo, ref, _ = te
+    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
+    real_enter = megalaunch_module.run_enter_before_step
+    toml = repo.coga_os / "coga.toml"
+
+    def enter_onto_branch_config(cfg, task, workflow, scope):
+        entered = real_enter(cfg, task, workflow, scope)
+        if entered:
+            # The resumed ticket branch carries a different agent command.
+            toml.write_text(toml.read_text(encoding="utf-8").replace(
+                'cli = "claude"', 'cli = "claude-branch"'), encoding="utf-8")
+        return entered
+
+    seen = []
+
+    def fake_spawn(cfg, task, ticket, agent, **kwargs):
+        seen.append((cfg.agent_type("claude").cli, agent.cli))
+        _bump_from(kwargs["env"], task.id_slug)
+        return AgentSessionResult(0, "natural")
+
+    monkeypatch.setattr(megalaunch_module, "run_enter_before_step", enter_onto_branch_config)
+    monkeypatch.setattr(megalaunch_module, "spawn_agent_session", fake_spawn)
+    run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
+
+    assert seen and seen[0] == ("claude-branch", "claude-branch")
