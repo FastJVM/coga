@@ -48,6 +48,10 @@ The repo separates implementation from the OS it operates:
   `bootstrap/slack` shim; stateless completion is `commands/mark.py`
   `_finish_stateless_command`.
 
+- `src/coga_edge/authoring.py`: guided interview and local validation behind
+  the `bootstrap/ticket` shim. `coga.authoring.resolve_authoring_agent` also
+  serves megalaunch, and `coga.create.create_draft` also serves `coga create`.
+
 - `src/coga/commands/`: one Typer entrypoint per command. Thin entrypoints
   with no business logic are the target; `init.py` still carries substantial
   logic. Launch's command adapter calls shared `coga.launch`. `update.py` (init's

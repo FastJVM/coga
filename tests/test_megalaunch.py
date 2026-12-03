@@ -915,9 +915,9 @@ def test_megalaunch_selection_draft_unready_after_authoring_is_reported(
     assert "no workflow" in run.results[0].detail
 
 
-def test_author_draft_without_bootstrap_is_noop(repo: Path) -> None:
-    """`_author_draft` returns quietly when there is no bootstrap/ticket to
-    run — the draft is left untouched for the activate phase to judge."""
+def test_author_draft_reports_incomplete_bootstrap_override(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     from coga_edge.megalaunch import _author_draft
     from coga.tasks import resolve_task
 
@@ -933,9 +933,17 @@ def test_author_draft_without_bootstrap_is_noop(repo: Path) -> None:
     )
     ref = resolve_task(cfg, draft["slug"])
     before = Ticket.read(draft["path"]).frontmatter
+    local = repo / "bootstrap/ticket"
+    local.mkdir(parents=True)
+    (local / "ticket.md").write_text("---\ntitle: Authoring override\n---\n", encoding="utf-8")
 
-    _author_draft(cfg, ref, Ticket.read(draft["path"]))  # must not raise
+    def unexpected_interview(*args, **kwargs):
+        pytest.fail("incomplete override launched the authoring child")
 
+    monkeypatch.setattr("coga_edge.megalaunch.invoke_ticket_authoring", unexpected_interview)
+    _author_draft(cfg, ref, Ticket.read(draft["path"]))
+
+    assert "Restore the packaged script entry" in capsys.readouterr().err
     assert Ticket.read(draft["path"]).frontmatter == before
 
 

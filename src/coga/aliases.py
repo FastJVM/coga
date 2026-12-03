@@ -23,7 +23,6 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
         "delete",
         "mark",
         "recurring",
-        "ticket",
         "validate",
         "secret",
         "sync",
@@ -61,6 +60,7 @@ ONBOARDING_TASK = "coga-build"
 # the script uses to route to its reader and refuse writer operands (the child
 # cannot otherwise see that it was dispatched read-only).
 DEFAULT_ALIASES: dict[str, str] = {
+    "ticket": "launch bootstrap/ticket --",
     "usage": "launch --read-only bootstrap/usage --",
     "status": "launch --read-only bootstrap/status --",
     "show": "launch --read-only bootstrap/show --",
@@ -86,6 +86,7 @@ _RETIRED_BUILTINS: dict[str, str] = {
     "megalaunch": "bootstrap/megalaunch",
     "slack": "bootstrap/slack",
     "skill": "bootstrap/skill-manage",
+    "ticket": "bootstrap/ticket",
 }
 
 

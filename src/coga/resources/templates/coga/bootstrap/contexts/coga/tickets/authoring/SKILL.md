@@ -18,10 +18,14 @@ syntax authority for every flag.
   contain a `##` heading outside a closed code fence or an own-line blackboard
   fence anywhere. A blank description is meant only for parked captures, and
   `coga validate` warns `empty-description` on non-terminal tickets.
-- `coga ticket [title|ref]` runs the guided `bootstrap/ticket` interview on a
-  new draft or an existing ticket at any status. It chooses workflow, contexts
-  and main agent with the human, repairs an out-of-vocabulary status, and
-  validates afterwards: a draft left without a workflow is rejected there.
+- `coga ticket [title|ref]` expands to `coga launch bootstrap/ticket -- [title|ref]`.
+  Both run one guided interview from the host repository root, using the
+  Coga workspace selected from the invocation directory. Omit the operand
+  for an empty interview. A qualified ref or unique bare leaf edits
+  an existing ticket at any status. A new title can include a group path.
+  Ambiguous refs and parked targets refuse.
+  The interviewer chooses workflow, contexts and main agent with the human
+  and can repair an out-of-vocabulary status.
   On native Windows an agent command no transport can represent refuses
   before a new draft is created, including after `--pick-agent`
   ([coga/launch](../../launch/SKILL.md#options-and-exits)).
@@ -51,11 +55,24 @@ The interview preserves the ticket's guide comment and supplies only the
 authoring process and its metadata-edit exception; readers need no separate
 editing skill.
 
-Megalaunch invokes the same public `ticket <ref> --agent <name>` command with
-inherited streams and a preselected interviewer. Its command adapter clears
-outer task/supervisor identity, keeps ordinary CLI finalization, and returns
-the child's exit code. An interview failure leaves the draft for the queue's
-validation phase. The adapter
-requires an exact match for the picked ticket's qualified slug. A missing
-slug ends the interview attempt before any draft is opened or created. The
-adapter adds no alternate authoring executor or public flag.
+Use `coga launch bootstrap/ticket -- --agent <name>` to pass an interviewer
+override through direct launch. A configured alias targeting the former
+built-in must use `launch bootstrap/ticket --` followed by its arguments.
+To change the repository's default interviewer, copy the packaged
+`bootstrap/ticket/` directory into the repository's Coga root and edit
+`agent:` in its `ticket.md`. Keep the packaged `ticket.py` beside it to
+use the installed procedure. [Forking ticket authoring](../../edge-code/SKILL.md#forking-ticket-authoring)
+covers changing the procedure itself.
+
+After the interviewer exits successfully, the command validates new and
+changed local tickets and resolves the named target again to validate it
+even when unchanged or promoted to directory form. A draft left without a
+workflow fails validation. Validation failures exit 2 and retain edits.
+A failed interview returns its process status and skips validation. Drafts,
+edits and the interview audit stay local for the operator's Git workflow.
+
+Megalaunch runs the same command with inherited streams and a preselected
+interviewer. The child clears outer task and supervisor identity and passes
+`COGA_AUTHORING_EXISTING_TARGET=1`. The stock script consumes that marker
+before the interview and requires the picked qualified slug to match
+exactly. An interview failure leaves the draft for the queue's check phase.

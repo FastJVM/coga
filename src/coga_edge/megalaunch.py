@@ -74,7 +74,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 from coga import notification, run_state
-from coga.authoring import invoke_ticket_authoring, resolve_authoring_agent
+from coga.authoring import resolve_authoring_agent
 from coga.blackboard import (
     Blocker,
     open_blockers,
@@ -104,12 +104,22 @@ from coga.mark import (
     prepare_active,
 )
 from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
-from coga.repl_supervisor import build_supervised_step_env, unsignalled_advance_warning
+from coga.process_relay import run_foreground_child
+from coga.repl_supervisor import (
+    EXPECTED_AGENT_ENV,
+    EXPECTED_STEP_ENV,
+    EXPECTED_TASK_ENV,
+    SENTINEL_ENV,
+    build_supervised_step_env,
+    unsignalled_advance_warning,
+)
+from coga.task_env import TASK_ENV_KEYS
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard, split_body, with_blackboard
 from coga.service_order import service_order
 from coga.tasks import (
+    BootstrapOverrideError,
     TaskNotFoundError,
     TaskRef,
     filter_tasks_under,
@@ -976,6 +986,21 @@ def _run_selection(
     return results
 
 
+def invoke_ticket_authoring(cfg: Config, ref: TaskRef, *, agent_name: str) -> int:
+    """Run the command ticket with attached streams and an exact picked slug."""
+    env = os.environ.copy()
+    for key in (*TASK_ENV_KEYS, "COGA_SUPERVISED", SENTINEL_ENV,
+                EXPECTED_TASK_ENV, EXPECTED_STEP_ENV, EXPECTED_AGENT_ENV):
+        env.pop(key, None)
+    env["COGA_AUTHORING_EXISTING_TARGET"] = "1"
+    code, _ = run_foreground_child(
+        [sys.executable, "-m", "coga.cli", "launch", "bootstrap/ticket", "--",
+         ref.id_slug, "--agent", agent_name],
+        cwd=cfg.repo_root, env=env, defer_interrupt=True,
+    )
+    return code
+
+
 def _author_draft(
     cfg: Config,
     ref: TaskRef,
@@ -992,6 +1017,13 @@ def _author_draft(
     """
     try:
         bootstrap_ref = resolve_bootstrap(cfg, "ticket")
+    except BootstrapOverrideError as exc:
+        typer.secho(
+            f"{ref.id_slug}: skipping guided authoring: {exc}",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
+        return
     except TaskNotFoundError:
         return
     bootstrap_ticket = read_ticket(bootstrap_ref)

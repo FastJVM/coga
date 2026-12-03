@@ -142,6 +142,7 @@ zach = "U0AG5LKCK8E"
 # Aliases forward positional args after the alias name to the expanded form.
 
 [aliases]
+ticket = "launch bootstrap/ticket --"
 chat = "launch bootstrap/orient"
 # `build` launches the packaged `coga-build` onboarding ticket — the same path
 # `coga launch coga-build` takes. Requires an already-init'd repo.

@@ -56,7 +56,6 @@ effects, or calling shared infrastructure does not settle their placement.
 
 | Command surface | Open decision | Cleanup ticket |
 | --- | --- | --- |
-| `ticket` | Whether the authoring coordinator requires co-versioning or can live at the edge | `13-move-ticket-authoring-to-a-command-ticket` |
 | `owner` | Placement of the ticket-owner reassignment head (a `mark`-shaped local write of `owner:`) | `15-lifecycle-verbs-to-ticket-operations` |
 
 These tickets live under `coga/tasks/v1/microkernel/`; the owner's
@@ -125,11 +124,12 @@ module, reached through direct launch aliases. Core never imports its policy.
 The queue uses the shared step-script resolver and agent executor. It owns
 selection, ordering, budgets and stop classification. `session_limits` shares
 environment and config parsing between recurring and megalaunch.
-`authoring.invoke_ticket_authoring` uses CLI arguments and the
-`existing_target_only` entry point so a vanished pick cannot scaffold a new
-ticket.
-`13-move-ticket-authoring-to-a-command-ticket` still owns the authoring
-coordinator's eventual placement.
+
+Guided authoring lives at the edge in `coga_edge.authoring`, behind
+`bootstrap/ticket/ticket.py`. Megalaunch invokes that same command ticket in
+a child process. Core shares the interviewer precedence in
+`authoring.resolve_authoring_agent` and the raw draft path in
+`create.create_draft`.
 
 Slack is settled by separating completion from notification (owner decision,
 2026-11-17, `move-slack-fyis-to-a-command-ticket`). The former head joined

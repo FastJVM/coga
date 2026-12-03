@@ -46,7 +46,6 @@ _LAZY_COMMANDS: dict[str, tuple[str, str, dict[str, object]]] = {
     "init": ("coga.commands.init", "init", {}),
     "uninstall": ("coga.commands.uninstall", "uninstall", {}),
     "create": ("coga.commands.create", "create", {}),
-    "ticket": ("coga.commands.ticket", "ticket", {}),
     "launch": ("coga.commands.launch", "launch", {}),
     "bump": ("coga.commands.bump", "bump", {}),
     "block": ("coga.commands.block", "block", {}),
@@ -194,7 +193,7 @@ def _restore_default_sigpipe() -> None:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
 
-def main(*, existing_target_only: bool = False) -> None:
+def main() -> None:
     """Console-script entry point. Loads config, registers aliases, dispatches."""
     if os.name == "nt":
         # Windows console I/O already supports Unicode, but pipes otherwise
@@ -319,19 +318,7 @@ def main(*, existing_target_only: bool = False) -> None:
     from coga.repl_supervisor import deferred_done_marker
 
     with deferred_done_marker():
-        adapter_tokens = []
-        if existing_target_only:
-            from coga import authoring
-
-            adapter_tokens = [
-                (authoring.existing_target_only,
-                 authoring.existing_target_only.set(existing_target_only)),
-            ]
-        try:
-            app()
-        finally:
-            for var, token in reversed(adapter_tokens):
-                var.reset(token)
+        app()
 
 
 if __name__ == "__main__":

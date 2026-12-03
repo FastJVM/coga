@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import importlib
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -23,13 +23,23 @@ def record(name: str, value: object = True) -> None:
 
 
 if role == "agent":
-    sibling = Path("tasks/sibling.md")
+    coga_root = Path(os.environ["COGA_COGA_OS_ROOT"])
+    record("agent.json", {
+        "cwd": str(Path.cwd()),
+        "slug": os.environ["COGA_TASK_SLUG"],
+        "outer_keys": sorted(set(os.environ) & {
+            "COGA_SUPERVISED", "COGA_EXPECTED_TASK", "COGA_SCRIPT_TASK",
+            "COGA_ASSIST_AGENT", "COGA_AUTHORING_EXISTING_TARGET",
+            "COGA_LAUNCH_SECRET_NAMES", "SCOPED_SECRET", "OP_SERVICE_ACCOUNT_TOKEN",
+        }),
+    })
+    sibling = coga_root / "tasks/sibling.md"
     ticket = Ticket.read(sibling)
     ticket.body += "\nSibling handoff.\n"
     if settings["failure"] == "validation":
         ticket.frontmatter["contexts"] = ["missing/context"]
     ticket.write(sibling)
-    support = Path("contexts/team/SKILL.md")
+    support = coga_root / "contexts/team/SKILL.md"
     support.parent.mkdir(parents=True)
     support.write_text(
         "---\nname: team\ndescription: Team knowledge.\n---\nHandoff context.\n",
@@ -45,7 +55,12 @@ elif role == "cancel":
     cli.main()
 
 elif role == "outer":
-    command = importlib.import_module("coga.commands.ticket")
+    sys.argv = ["coga", "ticket", "duplicate", "--agent", "claude"]
+    cli.main()
+
+elif role == "interview":
+    from coga_edge import authoring as command
+
     command.interactive_stdio_has_tty = lambda: True
     sys.stdout.isatty = lambda: True
     signals_done = repl_supervisor._sentinel_signals_done
@@ -66,8 +81,11 @@ elif role == "outer":
         return outcome
 
     launch.run_with_done_marker = run_with_watchdog
-    sys.argv = ["coga", "ticket", "duplicate", "--agent", "claude"]
-    cli.main()
+    def capture_usage(**fields):
+        record("usage.json", {"slug": fields["slug"], "step": fields["step"]})
+
+    launch.usage_tracking.capture_session = capture_usage
+    raise SystemExit(command.main(sys.argv[3:]))
 
 else:
     raise AssertionError(role)

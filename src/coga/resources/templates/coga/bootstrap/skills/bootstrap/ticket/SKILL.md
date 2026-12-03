@@ -13,6 +13,9 @@ the interview short — 4–6 questions, not a survey.
 
 ## Before the interview
 
+Use `COGA_COGA_OS_ROOT` to locate the selected Coga workspace. Run Coga
+commands with that directory as their working directory.
+
 New tickets carry a field guide in an HTML comment under `## Context`: the
 frontmatter keys, the frozen workflow shape, and the `## Dev` / `## PR`
 blackboard records. Launch prompts omit HTML comments, so read the guide in
@@ -70,9 +73,8 @@ can. Only if the token is somehow absent, fall back to the header/body cues in
 the shapes below:
 
 - **Empty interview** — kickoff bare `Begin`; the header id-slug is
-`bootstrap/ticket`, there is **no `Status:` line**, and the Description is the
-"Persistent launch target" text. You're inside the stateless bootstrap ticket
-with no target. Open with:
+`bootstrap/ticket` and there is **no `Status:` line**. You're inside the
+stateless bootstrap ticket with no target. Open with:
 > "You ran `coga ticket` without naming a ticket, so: are you starting a
 > **new** ticket, or editing an **existing** one?"
 Keep the greeting command-light: refer to it as `coga ticket`, not the

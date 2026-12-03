@@ -163,7 +163,7 @@ def _report(message: str, *, fg: str | None = None, err: bool = False,
     _REPORTER.get()(message, fg=fg, err=err, bold=bold)
 
 
-DISCUSSION_BOOTSTRAP_TICKETS = frozenset({"bootstrap/orient", "bootstrap/ticket"})
+DISCUSSION_BOOTSTRAP_TICKETS = frozenset({"bootstrap/orient"})
 DEFAULT_DISCUSSION_TEMPLATES = {
     "claude": "--append-system-prompt {prompt}",
     "codex": "-c developer_instructions={prompt}",
@@ -855,7 +855,6 @@ class _LaunchInvocation:
                 launch_context=self.launch_context,
                 defer_prompt=True,
                 discussion=_is_discussion_bootstrap(self.ref),
-                kickoff=_bootstrap_kickoff(self.ref),
             )
         except AgentPreparationError as exc:
             _bail(str(exc))
@@ -1089,7 +1088,6 @@ class _LaunchInvocation:
                     log_message=log_message,
                     name=self.ticket.title or "",
                     discussion=_is_discussion_bootstrap(self.ref),
-                    kickoff=_bootstrap_kickoff(self.ref),
                     prompt_suffix=_agent_args_prompt_suffix(self.launch_args),
                     launch_context=self.launch_context,
                     idle_timeout=self.idle_timeout,
@@ -2144,12 +2142,6 @@ def _terminal_status_probe(
 
 def _is_discussion_bootstrap(ref: TaskRef | BootstrapRef) -> bool:
     return isinstance(ref, BootstrapRef) and ref.id_slug in DISCUSSION_BOOTSTRAP_TICKETS
-
-
-def _bootstrap_kickoff(ref: TaskRef | BootstrapRef) -> str | None:
-    if isinstance(ref, BootstrapRef) and ref.id_slug == "bootstrap/ticket":
-        return "Begin"
-    return None
 
 
 def _configured_secret_values(

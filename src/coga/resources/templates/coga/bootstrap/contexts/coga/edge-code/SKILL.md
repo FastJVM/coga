@@ -124,3 +124,14 @@ format or route selection there. The fork must keep the help-marker refusal
 ([coga/script-tickets](../script-tickets/SKILL.md#stateless-command-help-and-interrupts)).
 A forked FYI cannot complete a session: script isolation clears the done
 sentinel, and stateless completion stays `coga mark done bootstrap/<name>`.
+
+## Forking ticket authoring
+
+For the default-agent override, keep the stock shim as described in
+[coga/tickets/authoring](../tickets/authoring/SKILL.md).
+To fork the authoring procedure, copy packaged `bootstrap/ticket/ticket.md`
+and the installed `coga_edge.authoring` module (from `coga_edge.authoring.__file__`)
+into the local `bootstrap/ticket/` directory as `ticket.md` and `ticket.py`.
+The module imports shared core and can run as a standalone script. Keep the
+help and read-only guards and the exact-pick behavior if the fork still serves
+megalaunch. Restoring the shim selects the installed procedure again.

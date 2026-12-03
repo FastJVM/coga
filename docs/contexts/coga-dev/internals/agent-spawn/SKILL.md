@@ -275,8 +275,8 @@ works from the unsigned code. An untouched child is `natural` with its raw
 code. A stopped one reports 0 or 124. An NTSTATUS error (≥ 0xC0000000)
 other than STATUS_CONTROL_C_EXIT is a `crash` with its raw code either way.
 `ReplOutcome`, `AgentSessionResult` and launch errors keep unsigned codes, and
-the CLI adapters (`commands/launch.py`, `commands/ticket.py`) convert through
-`oscompat.process_exit_status` only at their final exit. Idle-timeout is not
+the launch CLI and the `coga_edge.authoring` script convert through
+`oscompat.process_exit_status` at their process exits. Idle-timeout is not
 measurable without the agent's output: an armed value prints one
 `[coga watcher]` warning and is ignored, and `coga launch --idle-timeout`
 refuses ([coga/launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#options-and-exits)).

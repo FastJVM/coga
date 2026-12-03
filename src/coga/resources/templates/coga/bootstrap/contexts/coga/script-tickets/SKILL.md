@@ -26,6 +26,12 @@ requires an agent-held role. A step without `run:` uses its task's
 `ticket.py` when the task has a companion directory. Stateless bootstrap
 targets continue to use `ticket.py`.
 
+Bootstrap definitions are selected as a directory. When the package ships
+`ticket.py`, a local override needs its own readable `ticket.py`. Restore
+the packaged script entry beside the local `ticket.md` or remove the
+override to use the packaged directory. Launch and help report incomplete
+overrides when resolving the workspace.
+
 ## One deterministic phase
 
 The script runs with the current Python interpreter and ticket environment.
@@ -105,7 +111,8 @@ The namespace is exactly `COGA_TASK_SLUG`,
 `COGA_TASK_DIR`, `COGA_TASK_TICKET`, `COGA_TASK_BLACKBOARD`,
 `COGA_TASK_STEP`, `COGA_COGA_OS_ROOT`, `COGA_REPO_ROOT`,
 `COGA_SCRIPT_TASK`, `COGA_ASSIST_AGENT`, and the
-parser-only `COGA_SCRIPT_HELP`. There is no
+parser-only `COGA_SCRIPT_HELP` and read-only dispatch's
+`COGA_SCRIPT_READ_ONLY`. There is no
 `COGA_TASK_LOG`. Each launch clears every key, then sets the slug, task directory, ticket path, Coga root, and host repo root,
 plus, for tasks under `tasks/` only, `COGA_TASK_BLACKBOARD` and, when a step
 exists, `COGA_TASK_STEP` (`<index> (<name>)`). `TMPDIR`, `TMP`, and `TEMP`

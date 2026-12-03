@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 from textwrap import dedent
@@ -9,7 +10,7 @@ import pytest
 from conftest import windows_skip
 
 from conftest import seed_direct_body_workflow
-from coga.authoring import (
+from coga_edge.authoring import (
     AuthoringError,
     finalize_authored,
     snapshot_authoring_state,
@@ -73,6 +74,11 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
         Persistent launch target.
         """,
+    )
+    from coga.paths import packaged_template_path
+    shutil.copyfile(
+        packaged_template_path("bootstrap", "ticket", "ticket.py"),
+        coga_os / "bootstrap" / "ticket" / "ticket.py",
     )
     seed_direct_body_workflow(coga_os)
     monkeypatch.chdir(coga_os)
@@ -172,7 +178,6 @@ def test_finalize_authored_preserves_local_changes(
 @pytest.mark.parametrize("bootstrap", [False, True])
 @pytest.mark.parametrize("change", ["promotion", "deletion", "attachment_deletion"])
 def test_finalize_authored_keeps_sibling_moves_and_removals_local(git_repo, bootstrap, change):
-    import shutil
 
     cfg = load_config(git_repo.coga_os)
     target = _create_task(git_repo.coga_os, "Target")
@@ -215,7 +220,7 @@ def test_finalize_authored_keeps_sibling_moves_and_removals_local(git_repo, boot
 
 
 def test_public_authoring_invocation_keeps_cli_argv_and_isolates_outer_session(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from coga.authoring import invoke_ticket_authoring
+    from coga_edge.megalaunch import invoke_ticket_authoring
     from coga.task_env import TASK_ENV_KEYS
     import sys
 
@@ -227,18 +232,22 @@ def test_public_authoring_invocation_keeps_cli_argv_and_isolates_outer_session(r
     monkeypatch.setenv("COGA_SUPERVISED", "1")
     monkeypatch.setenv("COGA_DONE_SENTINEL", "outer")
     def run(argv, *, cwd, env, defer_interrupt):
-        assert argv == [sys.executable, "-c", "from coga.cli import main; main(existing_target_only=True)", "ticket", ref.id_slug, "--agent", "claude"]
-        assert cwd == repo.parent and defer_interrupt
+        assert argv == [sys.executable, "-m", "coga.cli", "launch", "bootstrap/ticket",
+                        "--", ref.id_slug, "--agent", "claude"]
+        assert env["COGA_AUTHORING_EXISTING_TARGET"] == "1"
+        assert cwd == repo and defer_interrupt
         assert not any(key in env for key in TASK_ENV_KEYS)
         assert "COGA_SUPERVISED" not in env and "COGA_DONE_SENTINEL" not in env
         return 75, False
-    monkeypatch.setattr("coga.process_relay.run_foreground_child", run)
+    monkeypatch.setattr("coga_edge.megalaunch.run_foreground_child", run)
     assert invoke_ticket_authoring(cfg, ref, agent_name="claude") == 75
 
 
-def test_authoring_invocation_refuses_a_vanished_pick_without_creating(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_authoring_invocation_refuses_a_vanished_pick_without_creating(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str],
+) -> None:
     """The queue's adapter never scaffolds a draft for a ref that moved away."""
-    from coga.authoring import invoke_ticket_authoring
+    from coga_edge.megalaunch import invoke_ticket_authoring
     from coga.tasks import list_tasks
 
     cfg = load_config(repo)
@@ -246,7 +255,14 @@ def test_authoring_invocation_refuses_a_vanished_pick_without_creating(repo: Pat
     ref = resolve_task(cfg, created["slug"])
     ref.ticket_path.unlink()
     before = sorted(t.id_slug for t in list_tasks(cfg))
+    # A separate host-root workspace must not intercept the launch relay.
+    _write(repo.parent / "coga.toml", (repo / "coga.toml").read_text(encoding="utf-8"))
+    _write(repo.parent / "coga.local.toml", 'user = "outer"\n')
+    _write(repo.parent / "bootstrap/ticket/ticket.md", "---\ntitle: Outer authoring\n---\n")
+    _write(repo.parent / "bootstrap/ticket/ticket.py", "raise SystemExit(83)\n")
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
     assert invoke_ticket_authoring(cfg, ref, agent_name="claude") == 2
+    assert "No exact match for picked ticket 'vanishing-pick'" in capfd.readouterr().err
     assert sorted(t.id_slug for t in list_tasks(load_config(repo))) == before
     assert not ref.ticket_path.exists()
+    assert not (repo.parent / "tasks").exists()

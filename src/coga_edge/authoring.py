@@ -5,22 +5,19 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-
-from typing import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
 
 import typer
 
 from coga import run_state
-from coga.authoring import (
-    AUTHORING_AGENT_ENV,
-    AuthoringError,
-    existing_target_only,
-    finalize_authored,
-    resolve_authoring_agent,
-    snapshot_authoring_state,
-)
-from coga.commands.create import _split_create_path, create_draft
-from coga.create import is_parked_dir
+from coga.authoring import AUTHORING_AGENT_ENV, resolve_authoring_agent
+from coga.compose import ComposeError
+from coga.config import Config, ConfigError, load_config, step_script_env
+from coga.create import create_draft, is_parked_dir, split_create_path
+from coga.dependencies import agent_cli_missing_message
 from coga.launch import (
     LaunchBail,
     interactive_stdio_has_tty,
@@ -29,12 +26,12 @@ from coga.launch import (
     spawn_agent_session,
 )
 from coga.oscompat import process_exit_status
-from coga.compose import ComposeError
+from coga.paths import RepoResourceUnreadable, symlink_component
 from coga.repl_supervisor import AgentCliNotFound
-from coga.config import Config, ConfigError, load_config, scrub_op_auth_env
-from coga.dependencies import agent_cli_missing_message
+from coga.task_env import SCRIPT_READ_ONLY_ENV, SCRIPT_TASK_ENV
 from coga.tasks import (
     BootstrapRef,
+    DuplicateTaskSlugError,
     TaskNotFoundError,
     TaskRef,
     list_tasks,
@@ -43,10 +40,12 @@ from coga.tasks import (
     resolve_task,
 )
 from coga.ticket import Ticket
-from coga.validate import TaskValidationError
+from coga.validate import TaskValidationError, assert_task_valid
+from coga.workflow import WorkflowError
 
 
 AUTHORING_SKILL = "bootstrap/ticket"
+EXISTING_TARGET_ENV = "COGA_AUTHORING_EXISTING_TARGET"
 
 # Kickoff tokens — the authoring session's first user turn, which the
 # `bootstrap/ticket` skill reads to greet the human as the right launch shape.
@@ -90,14 +89,27 @@ def ticket(
     ),
 ) -> None:
     """Run the bootstrap/ticket authoring skill."""
+    if os.environ.get("COGA_SCRIPT_HELP") == "1":
+        _bail("--help must be passed as an option, not as an option value.")
+    if os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
+        _bail("Guided ticket authoring is unavailable under --read-only.")
+    exact_pick = os.environ.pop(EXISTING_TARGET_ENV, None) == "1"
     if pick_agent and agent_override:
         _bail("Pass --agent or --pick-agent, not both.")
     # Checked before any target is scaffolded, so a non-TTY `--pick-agent`
     # never leaves a fresh draft behind or blocks on a prompt.
     if pick_agent and not interactive_stdio_has_tty():
         _bail(TTY_REQUIRED_MESSAGE)
+    # Script dispatch starts from the host root, which may have its own
+    # coga.toml. Use the workspace selected before the directory change.
+    workspace = None
+    if (
+        os.environ.get(SCRIPT_TASK_ENV)
+        and os.environ.get("COGA_TASK_SLUG") == AUTHORING_SKILL
+    ):
+        workspace = os.environ.get("COGA_COGA_OS_ROOT")
     try:
-        cfg = load_config()
+        cfg = load_config(Path(workspace) if workspace else None)
         run_state.preflight_work_dir(cfg)
     except (ConfigError, run_state.RunStateError) as exc:
         _bail(str(exc))
@@ -144,7 +156,7 @@ def ticket(
         kickoff = AUTHORING_KICKOFF
     else:
         ref, source_ticket, created = _resolve_or_create_target(
-            cfg, target, before_create=before_create
+            cfg, target, before_create=before_create, exact_pick=exact_pick
         )
         kickoff = AUTHORING_KICKOFF_NEW if created else AUTHORING_KICKOFF_EDIT
 
@@ -180,7 +192,7 @@ def ticket(
 def _preflight_authoring_command(
     cfg: Config, ref: TaskRef | BootstrapRef, launch_agent: str, *, kickoff: str
 ) -> None:
-    """Refuse an unrepresentable Windows agent command (exit 2, no sweep)."""
+    """Refuse an unrepresentable Windows agent command (exit 2)."""
     try:
         agent = cfg.agent_type(launch_agent)
     except ConfigError:
@@ -188,7 +200,7 @@ def _preflight_authoring_command(
     try:
         require_representable_agent_command(
             agent,
-            env=scrub_op_auth_env(os.environ),
+            env=step_script_env(None),
             ref=ref,
             discussion=True,
             kickoff=kickoff,
@@ -256,6 +268,7 @@ def _resolve_or_create_target(
     target: str,
     *,
     before_create: Callable[[], None] | None = None,
+    exact_pick: bool = False,
 ) -> tuple[TaskRef, Ticket, bool]:
     """Resolve `target` to an existing task to edit, or scaffold a new draft.
 
@@ -265,7 +278,7 @@ def _resolve_or_create_target(
     knows; it flows into the authoring kickoff token so the skill greets off it
     instead of guessing from body-emptiness.
     """
-    if existing_target_only.get():
+    if exact_pick:
         for picked in list_tasks(cfg):
             if picked.id_slug == target:
                 return _resolve_existing(picked)
@@ -293,7 +306,7 @@ def _resolve_or_create_target(
                 f"Ambiguous task ref {target!r}: matches {slugs}. "
                 "Re-run with the qualified `<dir>/<slug>` to disambiguate."
             )
-        directory, _ = _split_create_path(target)
+        directory, _ = split_create_path(target)
         if is_parked_dir(directory):
             # Discovery skips parked directories, so the draft could not be
             # resolved back for the interview. Capture with `coga create`.
@@ -304,7 +317,11 @@ def _resolve_or_create_target(
             )
         if before_create is not None:
             before_create()
-        result = create_draft(title=target)
+        try:
+            result = create_draft(cfg=cfg, title=target)
+        except (TaskValidationError, ValueError, RepoResourceUnreadable, WorkflowError) as exc:
+            _bail(str(exc))
+        typer.echo(f"{result['slug']}: created (draft)")
         # Re-resolve through discovery so the TaskRef carries the correct shape
         # (file-form vs directory-form) — create may land a bare `<slug>.md`.
         ref = resolve_task(cfg, str(result["slug"]))
@@ -368,12 +385,11 @@ def _run_authoring_session(
 
     # Ticket authoring routes through the shared single-shot spawn without the
     # launch supervisor chain. It runs no task work, so it receives no Coga
-    # secret injection; secrets flow through the `coga launch` chokepoint only
-    # (least privilege), and 1Password CLI auth is scrubbed so the interviewer
-    # cannot `op read` either. The kickoff token makes `coga ticket` greet first.
+    # secret injection. Scrub ambient 1Password auth and inherited scoped
+    # aliases without inspecting the target's declarations.
     try:
         with run_state.launch_tmp_scope(cfg) as scope:
-            env = run_state.apply_tmp_env(scrub_op_auth_env(os.environ), scope)
+            env = run_state.apply_tmp_env(step_script_env(None), scope)
             session = spawn_agent_session(
                 cfg,
                 ref,
@@ -388,10 +404,6 @@ def _run_authoring_session(
                 discussion=True,
                 kickoff=kickoff,
                 label="Ticket",
-                # Publish the start line now, as `coga chat` and launch do, rather
-                # than leave the log dirty for the whole attended session; the
-                # teardown sync still carries the usage record.
-                commit_log=True,
                 secrets_are_scoped=False,
                 stateless_identity=(AUTHORING_SKILL, bootstrap_title),
                 include_blocker_preamble=False,
@@ -422,3 +434,174 @@ def _run_authoring_session(
 def _bail(msg: str) -> None:
     typer.secho(msg, fg=typer.colors.RED, err=True)
     sys.exit(2)
+
+
+def _authoring_roots(cfg: Config) -> tuple[Path, ...]:
+    """The workspace and any external contexts it owns."""
+    root = cfg.repo_root.resolve()
+    contexts = cfg.contexts_root.resolve()
+    return (root,) if contexts.is_relative_to(root) else (root, contexts)
+
+
+class AuthoringError(Exception):
+    """Raised when post-interview validation fails."""
+
+
+@dataclass(frozen=True)
+class AuthoringSnapshot:
+    """The pre-session state needed to finalize a guided authoring run."""
+
+    tasks: frozenset[str]
+    files: Mapping[Path, str]
+
+
+def snapshot_authoring_state(cfg: Config) -> AuthoringSnapshot:
+    """Capture task ids and authoring-owned file digests before the session."""
+    return AuthoringSnapshot(
+        tasks=frozenset(task_ref.id_slug for task_ref in list_tasks(cfg)),
+        files=snapshot_authoring_files(cfg),
+    )
+
+
+def snapshot_authoring_files(cfg: Config) -> dict[Path, str]:
+    """Fingerprint files the authoring interview is allowed to create or modify.
+
+    Each entry includes the Git file mode and a content hash so mode-only
+    edits are detected too.
+    """
+    snapshot: dict[Path, str] = {}
+    for path in _authoring_files(cfg):
+        # Avoid reading files outside the authoring roots through links.
+        if symlink_component(path) is None and path.is_file():
+            mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+            digest = sha256(path.read_bytes()).hexdigest()
+            snapshot[path.absolute()] = f"{mode}:{digest}"
+    return snapshot
+
+
+def _authoring_files(cfg: Config) -> list[Path]:
+    """Walk user-authored files under the configured roots."""
+    paths: list[Path] = []
+    for root in _authoring_roots(cfg):
+        for parent, dirs, names in os.walk(root):
+            dirs[:] = sorted(name for name in dirs if not name.startswith(".") and name != "__pycache__")
+            paths.extend(Path(parent) / name for name in sorted(names) if name != "coga.local.toml")
+    return paths
+
+
+def changed_authoring_paths(
+    before: Mapping[Path, str],
+    cfg: Config,
+) -> set[Path]:
+    """Return created, changed, and deleted authoring-owned paths."""
+    after = snapshot_authoring_files(cfg)
+    changed = {path for path, digest in after.items() if before.get(path) != digest}
+    # Disappearing from the eligible inventory is not always a deletion: an
+    # existing regular file may now be ignored or outside relocated roots.
+    # Keep link replacements visible so finalization refuses their targets.
+    changed.update(
+        path for path in before if path not in after
+        and (symlink_component(path) is not None or not path.is_file())
+    )
+    return changed
+
+
+def authored_task_refs(
+    cfg: Config,
+    changed_paths: set[Path],
+    before_tasks: set[str] | frozenset[str],
+) -> list[TaskRef]:
+    """Resolve changed/new task paths to task refs without assuming depth."""
+    refs: dict[str, TaskRef] = {}
+    tasks = list_tasks(cfg)
+    resolved = [path.resolve(strict=False) for path in changed_paths]
+    for task_ref in tasks:
+        task_root = task_ref.path.resolve(strict=False)
+        if any(path == task_root or task_root in path.parents for path in resolved):
+            refs[task_ref.id_slug] = task_ref
+
+    for task_ref in tasks:
+        if task_ref.id_slug not in before_tasks:
+            refs.setdefault(task_ref.id_slug, task_ref)
+    return [refs[slug] for slug in sorted(refs)]
+
+
+def validate_authored_task(cfg: Config, ref: TaskRef) -> None:
+    """Validate an authored task and gate workflow-less drafts."""
+    assert_task_valid(cfg, ref, action="ticket authoring")
+
+    # Guided authoring of a draft must land on a workflow. A workflow-less
+    # draft can't be activated (`coga mark active` refuses it), so handing
+    # one back would strand the human. Catch it here, at the terminal,
+    # rather than later at activation. Only drafts are gated: an already
+    # `active` ticket edited here may be a workflow-less recurring/retire
+    # task, which is legitimate.
+    authored = read_ticket(ref)
+    if authored.status == "draft" and not authored.workflow:
+        raise AuthoringError(
+            f"Ticket authoring left {ref.id_slug} with no workflow. "
+            "Every ticket needs one to be activated — relaunch "
+            f"`coga ticket {ref.id_slug}` and pick a workflow "
+            "(see coga/workflows/)."
+        )
+
+
+def finalize_authored(
+    cfg: Config,
+    *,
+    before_snapshot: AuthoringSnapshot,
+    ref: TaskRef | BootstrapRef,
+) -> None:
+    """Validate the local files edited during a completed interview."""
+    try:
+        cfg = load_config(cfg.repo_root, require_user=False)
+    except ConfigError as exc:
+        raise AuthoringError(f"Authored configuration is invalid: {exc}") from exc
+    changed_paths = changed_authoring_paths(before_snapshot.files, cfg)
+    for path in sorted(changed_paths):
+        if symlink_component(path) is not None:
+            raise AuthoringError(
+                f"Authored path {path} is a symlink or has a symlinked ancestor; "
+                "replace it with regular files before sharing the authoring edits."
+            )
+    try:
+        authored_refs = authored_task_refs(cfg, changed_paths, before_snapshot.tasks)
+    except DuplicateTaskSlugError as exc:
+        # Discovery is part of validation: an incomplete promotion must not
+        # escape the command's refusal handler.
+        raise AuthoringError(f"Authored ticket discovery failed: {exc}") from exc
+    if isinstance(ref, TaskRef):
+        # The interview may promote a flat task to directory form so it can
+        # carry attachments. Re-resolve by the shape-independent id_slug:
+        # the TaskRef captured before the session still points at the removed
+        # `<slug>.md` and would otherwise look like an intentional deletion.
+        try:
+            authored_ref = resolve_task(cfg, ref.id_slug)
+        except TaskNotFoundError:
+            # Deleted tickets have no body to validate.
+            pass
+        else:
+            # Keep validating the named target even when unchanged, once only.
+            authored_refs = [authored_ref, *(
+                sibling for sibling in authored_refs
+                if sibling.id_slug != authored_ref.id_slug
+            )]
+
+    for authored_ref in authored_refs:
+        validate_authored_task(cfg, authored_ref)
+
+
+app = typer.Typer(add_completion=False)
+app.command()(ticket)
+
+
+def main(argv: list[str]) -> int:
+    try:
+        app(args=argv, prog_name="coga ticket")
+    except SystemExit as exc:
+        return int(exc.code or 0)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
