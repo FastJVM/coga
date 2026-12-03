@@ -50,6 +50,11 @@ on the base. Commit implementation and review changes without
 `coga/tasks/**` or `coga/log.md`, so a PR carries no ticket state and another
 ticket's edits never block it. The `exit` script publishes the ticket at every
 step change, so `coga status` on a fresh clone of the base shows it current.
+When all deliverables live under `coga/tasks/**`, the workflow produces no
+PR diff because `exit` excludes them from branch commits, publishes the
+current ticket and its [attachments](#branch-step-scripts) to the base, and
+leaves files outside that task, such as a project `README.md`, for a separate
+commit on the base.
 
 The PR script pushes the branch, opens or updates the PR, records the URL and
 bumps as its last action. The owner reviews and merges the PR; the final bump
