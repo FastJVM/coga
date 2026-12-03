@@ -1,11 +1,12 @@
 ---
-title: Add coga fork to find and copy packaged behavior
+title: Write a context on finding, changing and adding Coga behavior
 status: active
 owner: nicktoper
 contexts:
 - coga-dev/microkernel/objectives
 - coga-dev/principles
-- coga/edge-code
+- coga/extension-model
+- coga/script-tickets
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -40,177 +41,161 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 3 (review-design)
+step: 4 (implement)
 agent: claude
 ---
 
 ## Description
 
-A user, or their agent, should be able to go from a Coga command to the files
-that define its behavior and change it, from a fresh installed repo, without
-maintainer help. The expected route is an upstream PR to Coga; a local
-override in the user's repo is the alternative when they need the change
-before or instead of upstream (owner, 2026-12-03).
+A user, or their agent, wants to change how Coga behaves, or add a command.
+The objectives' first case is a contributor who wanted peer review done by
+one agent and got lost. They need to know which files control a command,
+where those files are in Coga's source, how to change them, and how to add a
+new command. The expected route is a PR to Coga (owner, 2026-12-03).
 
-Today the knowledge is scattered: `coga/context-layout` explains
-local-then-package resolution in general; `coga/edge-code` carries separate
-manual copy snippets for megalaunch and slack and a placeholder saying a
-discover/copy command "is being delivered separately"; nothing maps a command
-to its source path in the Coga repository for a PR. The first acceptance case
-in `coga-dev/microkernel/objectives` (a contributor got lost changing peer
-review) is this gap.
-
-**Decision (owner, 2026-12-03): doc only.** No `coga fork` / `coga fork-copy`
-command, no new code. An agent can follow one written procedure; that keeps
-the kernel small. This replaces the command shape carried over from the
-canceled v1/microkernel/12 (PR #1239).
-
-### Objectives advanced
-
-Hackability: one page that takes a reader from a command to the effective
-files, to the place to change them (upstream source or local override), and
-back to stock. Simplification: per-capability copy snippets collapse into one
-procedure; no code added.
+**Deliverable (owner, 2026-12-03): one context block, nothing else.** No
+command, no code, no injection into `coga chat`, no edits to other contexts.
+Agents attach it when writing a ticket. The ticket-authoring skill lists
+contexts by directory name (`ls <package-bootstrap>/contexts/*/`), so the
+name itself must say what the context is for: `coga/changing-coga`.
 
 ### Acceptance criteria
 
-- [ ] A new package-owned context `coga/customizing` (a context block that
-      launch injects into the prompt of any ticket listing it)
-      (`src/coga/resources/templates/coga/bootstrap/contexts/coga/customizing/SKILL.md`)
-      covers, in this order:
-  - [ ] **Trace a command.** `coga <name>` → alias expansion
-        (`coga.aliases.DEFAULT_ALIASES` merged with repo `[aliases]`; launch
-        prints the expansion on stderr) → the bootstrap ticket, recurring job
-        or task it launches → that ticket's `workflow`, `skills`, `contexts`
-        and sibling `ticket.py` → the workflow's step `skills`, `enter`,
-        `exit` and step `run:` step-script skills (`run.py`). Built-in
-        commands (`coga.aliases.BUILTIN_COMMANDS`) and `coga run <recipe>`
-        are kernel code, changed only upstream.
-  - [ ] **Find the files.** Which copy is in effect (a local file at the
-        override path wins; otherwise the package). One-liners, run with the
-        CLI's interpreter, that print the packaged location without running
-        anything: `coga.paths.packaged_template_path(...)` for definitions and
-        `coga_edge.<module>.__file__` for implementations. How to recognize
-        an edge shim (`ticket.py` that only imports `main` from
-        `coga_edge.<module>`): the behavior is in that module, not the shim.
-  - [ ] **Route A — change Coga upstream (preferred).** Map from a shipped
-        ref to its path in the Coga repository: definitions under
-        `src/coga/resources/templates/coga/bootstrap/` (workflows, skills,
-        contexts, command tickets) and `.../coga/recurring/`; implementations
-        under `src/coga_edge/`; kernel under `src/coga/`. Link
-        `CONTRIBUTING.md` for setup, tests and the PR process.
-  - [ ] **Route B — local override.** Table of override paths per kind
-        (workflow → `coga/workflows/<ref>.md`; skill →
-        `coga/skills/<ref>/`; context → `<contexts root>/<ref>/`; command
-        ticket → `coga/bootstrap/<name>/`; recurring job →
-        `coga/recurring/<name>/`), copy the whole artifact, commit it. For an
-        edge shim, copy the module source over `ticket.py`. For a step-script
-        `run.py` that imports `coga_edge` helpers, copy each helper beside it
-        and change the import to the sibling (`from coga_edge.ticket_git
-        import …` → `from ticket_git import …`); this works because launch
-        copies the whole skill directory before running `run.py`. Recurring
-        jobs: link `coga/recurring/templates` for state carriers and selection
-        (a local definition with no `jobs.toml` entry is enabled). A local
-        copy stops receiving package updates; compatibility is not promised.
-  - [ ] **Return to stock.** Delete the local file or directory; for a
-        recurring job restore the state carrier per `coga/recurring/templates`.
-        Live tickets keep their frozen workflow steps; a workflow edit applies
-        to tickets activated afterwards.
-  - [ ] **Worked example:** peer review with a single agent — trace
-        `code/with-review`, copy the workflow and the `code/peer-review`
-        skill, set the `peer-review` step `assignee: agent`, edit the skill;
-        and the same change as an upstream PR.
-- [ ] Injected where users start (owner, 2026-12-03): `bootstrap/orient`'s
-      `contexts:` lists `coga/customizing`, so `coga chat` composes it as a
-      `## Context — coga/customizing` block. A user's ticket for a
-      customization attaches it the same way. Also linked from
-      `coga/architecture`'s topic map, `coga/context-layout` "Local first,
-      then bundled", and `CONTRIBUTING.md`. Keep it short: it is composed
-      into every `coga chat` prompt.
-- [ ] `coga/edge-code`: "Forking the megalaunch command" and "Forking the
-      slack command" shrink to their command-specific constraints (slack's
-      help-marker refusal and FYI completion rule) plus a link; the "being
-      delivered separately" sentence and the manual Python copy snippet are
-      removed. "Explicit local forks" links the new topic for the procedure
-      and keeps its contract text. `edge-code-upgrades.md` keeps its tested
-      `migration:*` passages unchanged.
-- [ ] Every command in the topic is correct on current main: the locate
-      one-liners print existing paths in an installed-wheel repo, and the
-      override paths match `coga.paths` (`workflow_path`, `skill_dir`,
-      `context_path`, `local_bootstrap_path`) and
-      `coga.recurring_state.active_parent_dir`. A test in
-      `tests/test_edge_distribution.py` (or a new focused test) runs the
-      topic's locate one-liners against the installed wheel.
-- [ ] `tests/required_package_resources.txt` lists the new `SKILL.md`;
-      `tests/test_packaging.py` stays green; `coga validate` clean.
-- [ ] Manual acceptance receipt on the blackboard: in a fresh `coga init`
-      repo using an installed wheel, `coga chat` shows the
-      `coga/customizing` block in its prompt, and an agent given only that and the
-      goal "make peer review use a single agent" reaches the right files via
-      the topic and produces a working local override (a ticket created with
-      the edited workflow freezes `peer-review` as `assignee: agent`).
-- [ ] Evidence per `coga-dev/microkernel/objectives`: lines added and removed
-      in docs, no production code changed.
-
-### Proposed shape
-
-1. Write `coga/customizing/SKILL.md` (frontmatter like sibling topics:
-   `name`, `description`). Aim for a page an agent reads in one pass; link
-   rather than restate `coga/context-layout`, `coga/recurring/templates`,
-   `coga/edge-code`, `coga/script-tickets`.
-2. Add `coga/customizing` to
-   `src/coga/resources/templates/coga/bootstrap/orient/ticket.md`
-   `contexts:`. Add links: `coga/architecture` ("Extend and ship code" bullet),
-   `coga/context-layout` ("Local first, then bundled"), `CONTRIBUTING.md`.
-3. Trim `coga/edge-code` megalaunch/slack/explicit-fork sections to link it.
-4. Add the resource to `tests/required_package_resources.txt`; add the
-   locate-snippet test.
-5. Run the manual acceptance case and record it on the blackboard.
+- [ ] New packaged context
+      `src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md`,
+      at most 120 lines, frontmatter like its siblings:
+      `name: coga/changing-coga`; `description`: "Find the files behind a
+      Coga command, workflow or skill, change them with a PR to Coga, and add
+      a new command (alias + command ticket)."
+- [ ] Every existing file or context in the Coga repo that it cites is a
+      Markdown link, so `test_context_navigation_has_no_broken_links` checks
+      it: relative links for packaged files and contexts,
+      `https://github.com/FastJVM/coga/blob/main/...` for `CONTRIBUTING.md`
+      and anything under `src/coga_edge/` or `src/coga/` outside the package
+      resources. Placeholders and user-repo paths (`coga/bootstrap/<name>/`,
+      `coga/workflows/...`, `src/coga_edge/X.py`, `coga/coga.toml`) stay in
+      code spans. No `coga-dev/` refs
+      (`test_shipped_guidance_never_requires_local_development_refs`).
+- [ ] The body answers, in order:
+  - [ ] **Which files control this command?** `coga --help` lists every
+        effective alias with its expansion; `coga/coga.toml` `[aliases]` holds
+        the repo's own aliases, which silently replace a default of the same
+        name; `coga/recurring/jobs.toml` `[jobs]` says which recurring jobs
+        are on. Follow the expansion:
+        `launch bootstrap/<name>` → that command ticket;
+        `recurring launch <name>` → the recurring job (and its `delegate:`
+        target, if any); `launch <slug>` → a task (e.g. `build` →
+        `coga-build`); another built-in → core code in `src/coga/`, except
+        that some built-ins run packaged tickets (`coga ticket` runs
+        `bootstrap/ticket`, `coga recurring list` runs
+        `bootstrap/recurring-list`). From a ticket: its `workflow`, `skills`,
+        `contexts`, sibling `ticket.py`; from a workflow: step `skills` and
+        `enter`/`exit`/`run:` step scripts (skills with a `run.py`). Any
+        `from coga_edge.X import` in a `ticket.py` or `run.py` means the code
+        is in `src/coga_edge/X.py`; `from coga.X import` points to core code
+        in `src/coga/X.py`.
+  - [ ] **Where are they in Coga's source?** Definitions under
+        `src/coga/resources/templates/coga/bootstrap/` (`workflows/`,
+        `skills/`, `contexts/`, command tickets) and `.../coga/recurring/`;
+        scripts under `src/coga_edge/`; core under `src/coga/`.
+  - [ ] **How do I change it?** Check whether something already ships
+        first. Edit in Coga's source and send a PR (link `CONTRIBUTING.md`).
+        One sentence: a file at the same path in your own repo overrides the
+        package (link `coga/context-layout`).
+  - [ ] **Example: peer review with one agent.** `code/with-self-review`
+        already does this (step `self-qa`, `assignee: agent`): select it
+        instead of `code/with-review`. To change it only in your repo, copy
+        `code/with-review` to `coga/workflows/code/with-review.md` and set
+        the `peer-review` step's `assignee: agent`; this applies to newly
+        frozen tickets (fix its relative links, which break after the move).
+        Changing the shipped `code/with-review` changes
+        everyone's default and must satisfy
+        `tests/test_bootstrap_workflow_review_sections.py`.
+  - [ ] **How do I add a command?** An alias plus a command ticket:
+        1. Write `coga/bootstrap/<name>/ticket.md` (no `status:` or
+           `workflow:`): an agent prompt like `bootstrap/orient`, or, with a
+           sibling `ticket.py`, a script like `bootstrap/retire`. A script
+           gets the arguments after `--`; in its command body, after
+           argument parsing has handled `--help`, it exits 2 before any
+           effect when `COGA_SCRIPT_HELP=1` is set (as `bootstrap/retire`
+           does; `coga/script-tickets` "Stateless command help and
+           interrupts"); a `--read-only` alias passes `--help` straight to
+           the script without the marker. It never imports another command
+           ticket's script. An agent prompt command run unattended ends with
+           `coga mark done bootstrap/<name>` (`coga/cli`, "Stateless command
+           completion").
+        2. Add under `[aliases]` in `coga/coga.toml`:
+           `<name> = "launch bootstrap/<name> --"`, or
+           `"launch --read-only bootstrap/<name> --"` for a script that
+           writes nothing (read-only needs a `ticket.py`). The name must not
+           be a built-in and the expansion must start with one; a bad alias
+           stops the CLI at startup (`coga validate` does not check aliases).
+        3. Check: `coga --help` lists the alias; for a script,
+           `coga <name> --help`; for an agent prompt, `coga show
+           bootstrap/<name>` (`coga <name> --help` would start a session).
+        Shipping it to everyone: ticket under
+        `src/coga/resources/templates/coga/bootstrap/<name>/`, alias in
+        `coga.aliases.DEFAULT_ALIASES`, both files in
+        `tests/required_package_resources.txt`, a row in the `coga/cli`
+        alias list, a case in `tests/test_aliases.py`. A scheduled job is a
+        recurring job instead (link `coga/recurring/templates`). Link
+        `coga/extension-model` ("Aliases", "Choosing a home") and
+        `coga/script-tickets` for the full rules.
+- [ ] Packaging: the file in `tests/required_package_resources.txt`;
+      `coga/changing-coga` in `REQUIRED_BOOTSTRAP_CONTEXT_REFS`
+      (`tests/test_packaging.py`, checked by
+      `test_context_distribution_is_complete`).
+- [ ] Walk-through recorded on the blackboard, following only the context
+      on this branch: (a) trace `coga show` to
+      `bootstrap/show/ticket.md` and `ticket.py`; (b) trace peer review to
+      `code/with-review`, `code/peer-review`, and find
+      `code/with-self-review`; (c) add a throwaway local script command and
+      a throwaway prompt command in a scratch repo and run the check step
+      for each.
+- [ ] `pytest tests/test_packaging.py` and the context link tests green;
+      `coga validate` clean.
 
 ### Out of scope
 
-- Any `coga fork` / `fork-copy` command or helper script (owner,
-  2026-12-03).
-- Prompt layers and templates (`paths.RESOURCE_NAMES`): kernel source,
-  edited upstream; removing their override path is
+- Any `coga fork` / copy command or script; local-override procedures
+  beyond the one sentence and the peer-review example (owner, 2026-12-03).
+- Adding the context to `bootstrap/orient` or editing other contexts,
+  including pointers from `coga/extension-model` or `coga/cli` (owner
+  accepts the discoverability risk; the directory name carries it).
+- Prompt layers/templates (`paths.RESOURCE_NAMES`): see draft
   `v1/microkernel/remove-the-repo-resource-override-path`.
-- Automating vendoring of `coga_edge` helpers, rewriting `python -m
-  coga_edge.<m>` subprocess calls, or keeping forks compatible with updates.
-- Changing resolution rules, the legacy migration procedure in
-  `edge-code-upgrades.md`, or frozen/period tasks.
 
 ## Context
 
-User topics live under
-`src/coga/resources/templates/coga/bootstrap/contexts/coga/`; relevant
-owners: `context-layout`, `edge-code` (+ `edge-code-upgrades.md`),
-`recurring/templates`, `script-tickets`, `workflows`, `architecture`.
-Read `coga-dev/packaging` and `coga-dev/testing` for the packaging list and
-installed-wheel tests.
-
-### Code facts the doc relies on
-
-- Override paths: `src/coga/paths.py` `workflow_path()`
-  (`<coga root>/workflows/<ref>.md`), `skill_dir()`, `context_path()` (at
-  `cfg.contexts_root`, honours `[layout] contexts`), `local_bootstrap_path()`;
-  `src/coga/recurring_state.py` `active_parent_dir()`. Packaged root:
-  `paths.packaged_template_path()`. A partial local override (siblings
-  without the definition file) is rejected by `paths.local_definition_entry()`
-  rather than falling back.
-- Step scripts: `src/coga/launch_script.py` `resolve_step_script()` picks the
-  local `skill_dir` when it exists, else the packaged one, and requires
-  `run.py`; `prepare_launch_hook()` copies the whole skill directory into the
-  launch tmp scope before running it, so sibling helper modules import.
-- Packaged step-script skills importing `coga_edge.ticket_git` and/or
-  `coga_edge.git_workflow`: `git/ticket-enter`, `git/ticket-exit`,
-  `git/recurring-enter`, `git/recurring-exit`, `git/open-branch`,
-  `git/push-and-open-pr`, `code/merge-pr`. Both helpers import no other
-  `coga_edge` module.
-- Edge shims: recurring `trim-log`, `phone-home`, `blackboard-size`,
-  `blocker-reminders`, `skill-update`; bootstrap `megalaunch`, `slack`.
-  `coga_edge.skill_update` still runs `python -m coga_edge.skill_update_pr`.
-- Recurring: `recurring._source_for()` enables a local definition with no
-  `jobs.toml` entry; period creation copies only `ticket.py`.
+- Sibling contexts for format: `coga/edge-code`, `coga/context-layout`
+  under `src/coga/resources/templates/coga/bootstrap/contexts/coga/`.
+- Aliases: `coga.aliases.DEFAULT_ALIASES` merged with repo `[aliases]`;
+  `cli._register_alias_placeholder()` lists them in `coga --help`;
+  `aliases.validate_aliases()` enforces the name/head rules and `cli.main`
+  exits 2 on a bad alias.
+- Command tickets: `tasks.resolve_bootstrap()` picks a local
+  `coga/bootstrap/<name>/` first. `launch.launch` requires a `ticket.py` for
+  `--read-only`. `launch_script.run_bootstrap_script_help()` handles
+  `--help` only for scripts (returns `None` without one, and launch then
+  starts an agent session). `bootstrap/retire/ticket.py` and
+  `coga_edge.slack` check `COGA_SCRIPT_HELP`; `bootstrap/show/ticket.py`
+  does not.
+- Built-ins that run packaged tickets: `coga ticket`
+  (`launch.DISCUSSION_BOOTSTRAP_TICKETS`, `authoring.py`); `coga recurring
+  list` (`commands/recurring.py` launches `bootstrap/recurring-list`
+  read-only).
+- Job selection lives in `coga/recurring/jobs.toml` (`recurring.JOBS_FILE`,
+  `read_job_selection()`), not `coga.toml`.
+- Link checking: `_context_link_problems` maps `REPO_BLOB_URL` links onto
+  the repo root, resolves relative links from the file, skips `context:`
+  links; any other path written as a link must exist.
+- Edge wrappers: `recurring/{trim-log,phone-home,blackboard-size,
+  blocker-reminders,skill-update}/ticket.py`, `bootstrap/{megalaunch,slack}/ticket.py`;
+  `git/*` step-script `run.py` files import `coga_edge.ticket_git` /
+  `coga_edge.git_workflow`.
+- Peer review: `bootstrap/workflows/code/with-review.md` (`peer-review`,
+  `other-agent`, `code/peer-review`); `code/with-self-review.md` (`self-qa`,
+  `agent`). `[agents.<type>].peer` cannot name itself (`config.py`).
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -304,17 +289,16 @@ remote: origin
 
 ## Design notes (2026-12-03, attended, owner present)
 
-Owner decisions this session:
-- The guide is a context block (`coga/customizing`) injected into
-  `coga chat` via `bootstrap/orient` `contexts:`.
-- Doc only, no `coga fork` command: an agent can follow one written
-  procedure; most users will ship an upstream PR, which is the goal.
-- Self-contained local copies (vendor `coga_edge` helpers next to step
-  scripts); forks need not stay compatible with package updates.
-- Prompt layers/templates are kernel source, not user-forkable; removal of
-  the resource override path is draft
+Owner decisions:
+- Deliverable is one context block, `coga/changing-coga`; agents attach it
+  when authoring a ticket, so its name must say what it is for. No
+  command, no orient injection, no other doc edits.
+- The goal is a PR to Coga; local overrides get one sentence.
+- The context also explains how to add a command (alias + command ticket).
+- Prompt layers are kernel source: draft
   `v1/microkernel/remove-the-repo-resource-override-path`.
-- Ticket title ("Add coga fork …") is stale; frontmatter is owner-edited.
+- Title renamed at owner's request (2026-12-03); the slug keeps the old
+  wording.
 
 ## Evaluator review
 
@@ -395,7 +379,41 @@ copy of `coga_edge.blackboard_size` as `ticket.py` in scratch exited 0 with
 empty stdout and stderr. The guide and its acceptance walk are implementation
 deliverables.
 
+## Evaluator follow-up (2026-12-03, review-design, owner present)
+
+The review targeted the earlier guide-plus-local-copy spec. After the owner
+narrowed scope to one context block for upstream PRs, items 1-2 (recurring
+carriers, module copies) and 4 (orient) no longer apply; 3 is reduced to
+`coga --help` + `coga.toml`; 5 (packaging) is kept.
+
+## Second evaluation (2026-12-03, in-session Claude reviewer)
+
+Verdict revise; all applied to the spec: agent-prompt commands are checked
+with `coga show`, not `--help`; peer-review example leads with
+`code/with-self-review`; trace covers built-ins that run packaged tickets and
+task aliases; paths as checked links, 120-line cap, named walk-through;
+wrapper rule generalized; `bootstrap/retire` as the script model; upstream
+checklist adds `coga/cli` and `tests/test_aliases.py`; context renamed to
+`coga/changing-coga` because authoring lists contexts by directory name.
+
+## Third evaluation (2026-12-03, fresh in-session Claude reviewer)
+
+Verdict revise, all three must-fixes applied: `[jobs]` is in
+`coga/recurring/jobs.toml`, not `coga.toml`; the `COGA_SCRIPT_HELP` check
+goes in the command body after parsing (and read-only aliases skip the
+marker); only existing repo files are links, placeholders stay in code
+spans. Optional items applied: `coga mark done bootstrap/<name>` for
+unattended prompt commands, `from coga.X` → `src/coga/X.py`, repo alias
+overriding a default, `coga recurring list` example, "on this branch",
+copied workflow's relative links. Skipped: "move large script logic to
+`coga_edge`" (outside the narrow scope). Reviewer verified the other claims
+and judged the 120-line cap feasible.
+
 ## Superseded designs
+
+- 2026-12-03: guide with a full local-override route (recurring carriers,
+  module copies, vendored helpers) injected into `coga chat`. Narrowed to one
+  context block for upstream PRs.
 
 - 2026-12-03: `bootstrap/fork` script command with `fork` / `fork-copy`
   aliases (#1239 shape, re-checked against main `bbade323d`). Dropped for
