@@ -149,9 +149,11 @@ switch a branch.
 
 - `git/recurring-enter` refuses a detached `HEAD` and a recorded `branch:`.
   On the first step it records `base:` (the current branch) and `remote:`
-  (its upstream remote or `origin`). On later steps it requires `HEAD` back on
-  `base:`. It fetches the base and refuses a local base that has diverged from
-  `<remote>/<base>`.
+  (its upstream remote or `origin`), but only when the current branch is the
+  base: `<remote>`'s default branch when the clone records `<remote>/HEAD`,
+  otherwise any branch except a `coga/` ticket branch. On later steps it
+  requires `HEAD` back on `base:`. It fetches the base and refuses a local
+  base that has diverged from `<remote>/<base>`.
 - `git/recurring-exit` publishes the period the same way `git/ticket-exit`
   publishes a ticket: one commit on `<remote>/<base>` with only the period's
   task files and its own `coga/log.md` lines, which include the
@@ -159,6 +161,18 @@ switch a branch.
   If another worktree has the base checked out, fast-forward it from there.
   It never commits or pushes code. A job that changes code opens its own
   branch and pull request.
+
+Every period publish builds on the remote tip, so a sweep requires local
+`<base>` to equal `<remote>/<base>` or be behind it. A local base that is
+ahead stops fast-forwarding after the first period publishes, and every later
+period then finds a diverged base. `coga recurring` and
+`coga recurring launch <name>` therefore check the checkout once, before they
+create any period task or delete a prior period's: the same base-branch rule
+as the first `enter`, then a fetch of `<remote>/<base>`. A detached `HEAD`, a
+ticket branch, or a base that is ahead or diverged refuses the whole run with
+one message, and nothing is created. Push the base, or run from a fresh
+checkout or worktree of it. Outside a Git work tree, or with no remote, the
+check passes. `coga.recurring_checkout` holds the checks both use.
 
 The recurring runner completes a delegated period itself, so it runs the
 period's `enter` before the delegate starts and its `exit` after marking the

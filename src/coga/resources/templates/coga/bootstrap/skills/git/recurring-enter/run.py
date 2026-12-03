@@ -6,7 +6,8 @@ linked worktree that the operator prepared on the base (`coga/recurring`
 "Checkout policy"), so this script never creates or switches a branch. It
 checks that the checkout is on the period's base and has not diverged from
 `<remote>/<base>`, and records `base:`/`remote:` under `## Dev` on the first
-step. Outside a Git work tree, or with no remote to publish to, it only says
+step, which must start on the repository's base branch, never on a ticket
+branch (`coga.recurring_checkout.require_base_branch`). Outside a Git work tree, or with no remote to publish to, it only says
 so. It stops at the first refusal or Git failure with local state intact.
 """
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 import sys
 
 from coga.blackboard import set_dev_fields
+from coga.recurring_checkout import RecurringCheckoutError, require_base_branch
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard
 from coga_edge.ticket_git import (
     TicketGitError,
@@ -54,7 +56,10 @@ def enter() -> int:
             f"HEAD is on `{start}`, not the period's base `{base}`; switch back "
             "to the base before the next step"
         )
-    base = base or start
+    if not base:
+        # First step: adopt HEAD as the base only when it is the base branch.
+        require_base_branch(start, fields.get("remote") or branch_remote(start))
+        base = start
     remote = fields.get("remote") or branch_remote(base)
     if remote is None:
         print(f"{PREFIX}: `{base}` has no remote; this period will not be published",
@@ -87,7 +92,7 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         return enter()
-    except TicketGitError as exc:
+    except (TicketGitError, RecurringCheckoutError) as exc:
         print(f"{PREFIX}: {exc}", file=sys.stderr)
         return 1
     except (OSError, KeyError, ValueError, TaskFileError) as exc:

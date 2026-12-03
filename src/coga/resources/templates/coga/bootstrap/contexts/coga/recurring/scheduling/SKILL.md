@@ -84,6 +84,13 @@ a blocker stays blocked until it is answered.
 
 ## Failures and exit code
 
+A checkout that periods cannot publish from (off the base branch, or a base
+ahead of or diverged from its remote) refuses the whole sweep or named launch
+before anything is created. It exits 2, sends one alert, and runs no autofix
+([checkout check](../../git/SKILL.md#recurring-step-scripts)). A delegated
+period whose `enter` fails records the script's refusal as its run-record
+note, the same way an ordinary period does.
+
 One template's failure never cancels the rest: the sweep records it, runs every
 later due template, names all failures, and exits with the first failing code.
 A resume that cannot activate its frozen agent or workflow is a per-period
