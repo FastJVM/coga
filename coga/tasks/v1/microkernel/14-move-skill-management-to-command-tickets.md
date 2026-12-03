@@ -43,7 +43,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 6 (open-pr)
+step: 7 (review)
 agent: claude
 contexts:
 - coga-dev/microkernel
@@ -396,6 +396,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1318
 branch: coga/v1-microkernel-14-move-skill-management-to-comma
 base: main
 remote: origin
