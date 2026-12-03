@@ -26,7 +26,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 ---
 
 ## Description
@@ -179,6 +179,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1321
 reviewed: 75844b9877d7a8ccb5d3e78030eadd004ad3066b
 branch: coga/autofix-preflight-the-sweep-checkout-before-crea
 base: main
