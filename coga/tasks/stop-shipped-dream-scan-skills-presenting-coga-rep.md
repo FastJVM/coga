@@ -1,6 +1,6 @@
 ---
 title: Stop shipped Dream scan skills presenting Coga repo paths as this repo
-status: blocked
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -226,4 +226,5 @@ checks:
 
 ## Blockers
 
-- [ ] [2026-12-02 12:05] [agent:codex] id=20261202T120538 Land `fix-stale-doc-references-left-by-the-plain-git-mig` first, or explicitly waive the landing order so peer review can correct both URL-install examples and verify the resulting head.
+- [x] [2026-12-02 12:05] [agent:codex] id=20261202T120538 Land `fix-stale-doc-references-left-by-the-plain-git-mig` first, or explicitly waive the landing order so peer review can correct both URL-install examples and verify the resulting head.
+  resolved: [2026-12-03 12:24] [human:nicktoper] Owner waived the landing order on 2026-12-02 (recorded in the ticket Description); proceed with peer review on the current head.
