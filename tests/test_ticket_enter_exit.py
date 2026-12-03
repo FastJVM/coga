@@ -638,6 +638,49 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     assert not repo.git("for-each-ref", "refs/coga/rebase/")
 
 
+def test_rebase_carries_a_tracked_attachment_replaced_by_a_directory(te):
+    from coga.blackboard import set_dev_fields
+    from coga.taskfile import replace_blackboard
+
+    repo, _, _ = te
+    cfg = load_config(repo.coga_os)
+    created = create_task(
+        cfg=cfg, title="Restructured task", workflow_name="te", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name,
+        status="active", force_directory=True,
+    )
+    ref = resolve_task(cfg, created["slug"])
+    branch = "coga/restructured"
+    replace_blackboard(ref.ticket_path, set_dev_fields(
+        read_blackboard(ref.ticket_path), branch=branch, base="main", remote="origin",
+    ))
+    attachment = ref.path / "notes"
+    attachment.write_bytes(b"original\n")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Seed a file attachment")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", "-c", branch)
+    repo.git("switch", "main")
+    (repo.root / "upstream.txt").write_bytes(b"upstream\n")
+    repo.git("add", "upstream.txt")
+    repo.git("commit", "-qm", "Upstream change")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", branch)
+    # The live ticket turns the tracked attachment file into a directory.
+    attachment.unlink()
+    attachment.mkdir()
+    (attachment / "part.txt").write_bytes(b"split\n")
+
+    result = _rebase_script(repo, ref, "rebase")
+
+    assert result.returncode == 0, result.stderr
+    assert (repo.root / "upstream.txt").is_file()
+    assert (attachment / "part.txt").read_bytes() == b"split\n"
+    assert sorted(path.name for path in attachment.iterdir()) == ["part.txt"]
+    assert _branch(repo) == branch
+    assert not repo.git("for-each-ref", "refs/coga/rebase/")
+
+
 def test_shipped_branch_workflows_declare_enter_and_exit():
     from coga.workflow import Workflow
 

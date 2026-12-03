@@ -138,6 +138,10 @@ def _save_rebase_snapshot(paths: TicketPaths, carried: tuple[str, ...]) -> tuple
             mode = source.lstat().st_mode
         except (FileNotFoundError, NotADirectoryError):
             continue  # A missing file is absent from the snapshot tree.
+        if stat.S_ISDIR(mode):
+            # A tracked file replaced by a directory is absent; its selected
+            # children are carried as their own paths.
+            continue
         if stat.S_ISLNK(mode):
             blob = _git_bytes("hash-object", "-w", "--stdin", input=os.fsencode(os.readlink(source)))
             git_mode = b"120000"
