@@ -3905,3 +3905,5 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-03 13:09 v1 [recurring/address-pr-comments] [megalaunch] launched by megalaunch (agent: claude)
 2026-12-03 13:10 v1 [recurring/address-pr-comments] [agent:claude] slack: address-pr-comments 2026-12-03: 4 open PRs — 3 no-comments (#1319 #1318 #1317), 1 conflicting (#1315); 0 pushes, 0 replies, none need human
 2026-12-03 13:11 v1 [recurring/address-pr-comments] [agent:claude] task done — Sweep: 3 no-comments, 1 conflicting (#1315); no pushes or replies
+2026-12-03 13:11 v1 [v1/04-script-or-agent-one-executor-model-and-one-launch] [megalaunch] launched by megalaunch (agent: codex)
+2026-12-03 13:16 v1 [v1/04-script-or-agent-one-executor-model-and-one-launch] [agent:codex] blocked: Please confirm that evaluate-design may use the ticket branch entered from current main at 5f7d07e35 with existing task, log, reminder and autofix changes, or provide the clean checkout requested earlier. The README branch still exists and git cherry confirms main contains the patch from 258ca14c7.
