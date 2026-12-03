@@ -47,6 +47,11 @@ def _preparation(blackboard: str, above: str) -> dict:
     content = ""
     for text in (blackboard, above):
         content = _sections(text).get("pr", "").partition("\n")[2].strip()
+        # Appending a new blackboard section (e.g. `## Blockers` from
+        # `coga block`) leaves a `---` separator at the end of the section
+        # before it; that rule is layout, not part of the PR mapping.
+        while content.endswith("\n---"):
+            content = content[: -len("---")].rstrip()
         if content:
             break
     if not content:

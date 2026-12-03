@@ -2044,3 +2044,61 @@ def test_read_only_dispatch_gets_tmp_but_no_data_and_never_sweeps(read_only_repo
     assert seen["retired"] == []
     assert not (read_only_repo / ".coga" / "data").exists()
     assert (crashed / "left").is_file()
+
+
+def test_failed_script_records_its_last_stderr_line(
+    script_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ref = _create_script_task(
+        script_repo,
+        "import sys\nprint('detail', file=sys.stderr)\n"
+        "print('step: the reason', file=sys.stderr)\nraise SystemExit(2)\n",
+    )
+    notifications: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        "coga.launch_script.post",
+        lambda *args, **kwargs: notifications.append((args, kwargs)),
+    )
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("agent spawned"))
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: False)
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 2
+    log = (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 2: step: the reason" in log
+    (args, _), = notifications
+    assert "step: the reason" in str(args[1])
+
+
+def test_failed_script_redacts_declared_secrets_from_its_stderr_tail(
+    script_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "s3cr3t-token-value"
+    monkeypatch.setenv("SCRIPT_TOKEN_SOURCE", secret)
+    ref = _create_script_task(
+        script_repo,
+        "import os, sys\n"
+        "print('GET https://x:' + os.environ['SCRIPT_TOKEN'] + '@host failed',"
+        " file=sys.stderr)\nraise SystemExit(2)\n",
+        secrets=[{"SCRIPT_TOKEN": "env:SCRIPT_TOKEN_SOURCE"}],
+    )
+    notifications: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        "coga.launch_script.post",
+        lambda *args, **kwargs: notifications.append((args, kwargs)),
+    )
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("agent spawned"))
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: False)
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 2
+    log = (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 2: GET https://x:[redacted]@host failed" in log
+    assert secret not in log
+    (args, _), = notifications
+    assert "[redacted]" in str(args[1])
+    assert secret not in str(args[1])
