@@ -28,7 +28,7 @@ from coga.launch import (
 from coga.oscompat import process_exit_status
 from coga.paths import RepoResourceUnreadable, symlink_component
 from coga.repl_supervisor import AgentCliNotFound
-from coga.task_env import SCRIPT_READ_ONLY_ENV
+from coga.task_env import SCRIPT_READ_ONLY_ENV, SCRIPT_TASK_ENV
 from coga.tasks import (
     BootstrapRef,
     DuplicateTaskSlugError,
@@ -100,8 +100,16 @@ def ticket(
     # never leaves a fresh draft behind or blocks on a prompt.
     if pick_agent and not interactive_stdio_has_tty():
         _bail(TTY_REQUIRED_MESSAGE)
+    # Script dispatch starts from the host root, which may have its own
+    # coga.toml. Use the workspace selected before the directory change.
+    workspace = None
+    if (
+        os.environ.get(SCRIPT_TASK_ENV)
+        and os.environ.get("COGA_TASK_SLUG") == AUTHORING_SKILL
+    ):
+        workspace = os.environ.get("COGA_COGA_OS_ROOT")
     try:
-        cfg = load_config()
+        cfg = load_config(Path(workspace) if workspace else None)
         run_state.preflight_work_dir(cfg)
     except (ConfigError, run_state.RunStateError) as exc:
         _bail(str(exc))

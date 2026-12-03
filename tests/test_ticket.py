@@ -483,7 +483,7 @@ def _ticket_cli(repo: Path, argv: list[str], *, env_updates=None):
 
 @pytest.mark.parametrize(("mode", "exit_code"), [
     ("default", 0), ("explicit", 0), ("direct", 0), ("local-default", 0),
-    ("direct-override", 0), ("failure", 75),
+    ("direct-override", 0), ("failure", 75), ("overlapping-workspaces", 0),
 ])
 def test_authoring_subprocess_dispatch_from_nested_directory(
     repo: Path, tmp_path: Path, mode: str, exit_code: int,
@@ -498,6 +498,9 @@ def test_authoring_subprocess_dispatch_from_nested_directory(
         assert committed.aliases["ticket"] == "launch bootstrap/ticket --"
         config += f'\n[aliases]\nticket = {json.dumps(committed.aliases["ticket"])}\n'
     _write(repo / "coga.toml", config)
+    if mode == "overlapping-workspaces":
+        _write(repo.parent / "coga.toml", config)
+        _write(repo.parent / "coga.local.toml", 'user = "outer"\n')
     local = repo / "bootstrap/ticket"
     if mode == "local-default":
         ticket = Ticket.read(local / "ticket.md")
@@ -538,6 +541,8 @@ def test_authoring_subprocess_dispatch_from_nested_directory(
         argv = ["launch", "bootstrap/ticket", "--", "--agent", "codex"]
     elif mode == "local-default":
         argv = ["ticket"]
+    elif mode == "overlapping-workspaces":
+        argv = ["launch", "bootstrap/ticket", "--", "group/Build the flow"]
     else:
         argv = ["ticket", "group/Build the flow"]
     env = {"PYTHONPATH": os.pathsep.join((str(hooks), str(Path(__file__).resolve().parents[1] / "src")))}
@@ -552,6 +557,8 @@ def test_authoring_subprocess_dispatch_from_nested_directory(
         draft = Ticket.read(repo / "tasks" / f"{ref}.md")
         assert draft.status == "draft" and draft.agent is None
         assert draft.workflow == (None if exit_code else "direct/body")
+        assert draft.owner == "marc"
+        assert not (repo.parent / "tasks").exists()
     assert [json.loads(line) for line in observation.read_text().splitlines()] == [
         [str(repo.parent.resolve()), ref, agent, kickoff, "bootstrap/ticket"]
     ]

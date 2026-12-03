@@ -113,7 +113,7 @@ from coga.repl_supervisor import (
     build_supervised_step_env,
     unsignalled_advance_warning,
 )
-from coga.task_env import TASK_ENV_KEYS, host_repo_root
+from coga.task_env import TASK_ENV_KEYS
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard, split_body, with_blackboard
@@ -996,7 +996,7 @@ def invoke_ticket_authoring(cfg: Config, ref: TaskRef, *, agent_name: str) -> in
     code, _ = run_foreground_child(
         [sys.executable, "-m", "coga.cli", "launch", "bootstrap/ticket", "--",
          ref.id_slug, "--agent", agent_name],
-        cwd=host_repo_root(cfg), env=env, defer_interrupt=True,
+        cwd=cfg.repo_root, env=env, defer_interrupt=True,
     )
     return code
 

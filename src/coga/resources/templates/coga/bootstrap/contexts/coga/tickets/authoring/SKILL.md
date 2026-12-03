@@ -19,8 +19,9 @@ syntax authority for every flag.
   fence anywhere. A blank description is meant only for parked captures, and
   `coga validate` warns `empty-description` on non-terminal tickets.
 - `coga ticket [title|ref]` expands to `coga launch bootstrap/ticket -- [title|ref]`.
-  Both run one guided interview from the host repository root. Omit the
-  operand for an empty interview. A qualified ref or unique bare leaf edits
+  Both run one guided interview from the host repository root, using the
+  Coga workspace selected from the invocation directory. Omit the operand
+  for an empty interview. A qualified ref or unique bare leaf edits
   an existing ticket at any status. A new title can include a group path.
   Ambiguous refs and parked targets refuse.
   The interviewer chooses workflow, contexts and main agent with the human

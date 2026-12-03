@@ -13,6 +13,9 @@ the interview short — 4–6 questions, not a survey.
 
 ## Before the interview
 
+Use `COGA_COGA_OS_ROOT` to locate the selected Coga workspace. Run Coga
+commands with that directory as their working directory.
+
 New tickets carry a field guide in an HTML comment under `## Context`: the
 frontmatter keys, the frozen workflow shape, and the `## Dev` / `## PR`
 blackboard records. Launch prompts omit HTML comments, so read the guide in
