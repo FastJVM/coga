@@ -41,7 +41,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -283,6 +283,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1319
 branch: coga/v1-microkernel-add-coga-fork-to-find-and-copy-pa
 base: main
 remote: origin
