@@ -21,8 +21,8 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   validates that copy, writes it, and audits it. `coga_edge.megalaunch` imports
   `mark.PREPARE_ACTIVE_ERRORS`, which
   encodes the division: `WorkflowMissing`, `WorkflowError`,
-  `RequiredExtensionMissing`, `BlackboardNeedsSynthesis`,
-  `MainAgentUnavailable`, and `RepoResourceUnreadable` refuse before any
+  `RequiredExtensionMissing`, `BlackboardNeedsSynthesis`, and
+  `MainAgentUnavailable` refuse before any
   byte is written;
   `TaskValidationError` comes from `mark_active`'s `assert_task_valid`, which
   checks the prospective ticket before anything is written.

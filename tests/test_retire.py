@@ -104,38 +104,20 @@ def _seed_finished_task(
     return task_dir
 
 
-def test_retire_uses_repo_retire_template_override(
+def test_retire_body_uses_packaged_template(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(repo)
     _seed_finished_task(repo, "fix-retry-logic")
+    # A leftover override directory is not read; validate reports it.
     _write(repo / "resources" / "retire.md", "Repo retire pass for `{slug}`.\n")
 
     result = CliRunner().invoke(retire_cmd.app, ["fix-retry-logic", "--no-launch"])
 
     assert result.exit_code == 0, result.output
     body = Ticket.read(repo / "tasks" / "retire-fix-retry-logic.md").body
-    assert "Repo retire pass for `fix-retry-logic`." in body
-    assert "Retire the canceled ticket" not in body
-
-
-@pytest.mark.parametrize(
-    "placeholder", ["{json: true}", "{slug.missing}", "{slug[foo]}", "{"],
-)
-def test_retire_override_with_stray_brace_names_the_file(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, placeholder: str,
-) -> None:
-    monkeypatch.chdir(repo)
-    _seed_finished_task(repo, "fix-retry-logic")
-    override = repo / "resources" / "retire.md"
-    _write(override, "Retire {slug} using " + placeholder + ".\n")
-
-    result = CliRunner().invoke(retire_cmd.app, ["fix-retry-logic", "--no-launch"])
-
-    assert result.exit_code == 2
-    assert str(override) in result.output
-    assert "Traceback" not in result.output
-    assert not (repo / "tasks" / "retire-fix-retry-logic.md").exists()
+    assert "Review the canceled ticket `fix-retry-logic`" in body
+    assert "Repo retire pass" not in body
 
 
 def test_retire_defaults_to_the_default_agent_key(

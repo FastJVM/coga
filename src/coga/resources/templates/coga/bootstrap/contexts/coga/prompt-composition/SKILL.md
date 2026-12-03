@@ -1,6 +1,6 @@
 ---
 name: coga/prompt-composition
-description: How `coga launch` builds an agent prompt — the exact layer order, how the one session-conduct resource is selected, what each layer reads (including repo overrides of the fixed text resources), the three-region ticket extract, the blocker preamble and authoring projection, failure on missing refs, what never composes, `--prompt-report`, and that the current assembler is retained.
+description: How `coga launch` builds an agent prompt — the exact layer order, how the one session-conduct resource is selected, what each layer reads (packaged fixed text, never a repo override), the three-region ticket extract, the blocker preamble and authoring projection, failure on missing refs, what never composes, `--prompt-report`, and that the current assembler is retained.
 ---
 
 # Prompt composition
@@ -21,9 +21,7 @@ on the next launch. There is no follow-up loading.
    **Ticket loop** (resource `prompt-ticket.md`) follows it for a task ticket
    only: the blackboard, `bump`, and `block` loop. A stateless
    `bootstrap/<name>` target omits it, since it has no lifecycle; its own
-   ticket says how it finishes. A repo whose older `resources/prompt.md`
-   override still carries those sections composes them twice until it drops
-   them.
+   ticket says how it finishes.
 3. **Session conduct**: exactly one resource chosen by launch context
    ([below](#session-conduct)).
 4. **Blocker preamble** (`prompt-blocker-resolution.md`), only when the
@@ -57,29 +55,22 @@ requires is the resource text itself.
 
 It is never ticket frontmatter, config, or a user flag on an ordinary launch.
 An unknown context or missing resource refuses the launch like any missing
-layer. A repo may replace any of the three resources by name (below);
-selection is unchanged, and an override replaces only its own context's text.
-The blocker preamble and `## Launch arguments` are task state and invocation
+layer. The blocker preamble and `## Launch arguments` are task state and invocation
 input, not conduct, and never change which resource is selected.
 
 ## What each layer reads
 
-- The fixed text layers read top-level resources, repo override first:
-  `<coga root>/resources/<name>` (`coga/resources/` by default) wholly
-  replaces the packaged copy. The overridable names are `prompt.md`,
-  `prompt-ticket.md`, the three conduct resources, `prompt-blocker-resolution.md`, and three
-  non-prompt resources rendered by other commands: `blackboard.md` (the stock
-  placeholder `coga create` writes; [coga/blackboard](../blackboard/SKILL.md)),
-  `ticket.md` (the ordinary `coga create` body; one literal `{description}`
-  is replaced) and `retire.md` (the `coga retire` task body, where a literal
-  brace is doubled). Bootstrap launches use the same overrides. Override is
-  **replace-only**: there is no append or patch mode, so an overridden file
-  stops receiving upstream edits until someone merges them by hand.
-  `templates/` is not part of this rule
-  ([coga/context-layout](../context-layout/SKILL.md)). An override that
-  exists but cannot be read or rendered refuses, naming the repo file, never
-  a silent fallback; `coga validate` flags an unreadable override and a file
-  in `resources/` that matches no name.
+- The fixed text layers (`prompt.md`, `prompt-ticket.md`, the three conduct
+  resources and `prompt-blocker-resolution.md`) are kernel source read from
+  the installed package, as are three templates other commands render:
+  `blackboard.md` (the stock placeholder `coga create` writes;
+  [coga/blackboard](../blackboard/SKILL.md)), `ticket.md` (the ordinary
+  `coga create` body; one literal `{description}` is replaced) and
+  `retire.md` (the `coga retire` task body). Changing one is a source edit to
+  Coga, not a repo customization: there is no repo override. `coga validate`
+  reports a leftover `<coga root>/resources/` entry as an error
+  (`retired-resource-overrides`) because it no longer changes anything; put
+  repo-specific wording in `context.md`, a context, or a skill.
 - Contexts and skills resolve local-first, then the package bootstrap copy.
 - Every layer except the generated header is
   **normalized** before it composes: a leading YAML frontmatter block of a
@@ -116,8 +107,7 @@ section above the fence is uncomposed: it reaches no layer, but launch and
 [coga/tickets](../tickets/SKILL.md) (Body regions). The exact
 `## Superseded designs` content is replaced by a short pointer to the ticket
 file and archive heading; the stored ticket is unchanged. The stock
-blackboard placeholder (packaged `blackboard.md`, the repo override, or that
-override rendered with the ticket title) is dropped wherever it stands as a
+blackboard placeholder (packaged `blackboard.md`) is dropped wherever it stands as a
 block of whole lines outside a fence, before the archive pointer is added. A
 blackboard region left empty composes as `*No state recorded yet.*`.
 
@@ -155,8 +145,7 @@ to read the guide in the ticket file, which it must read to edit anyway.
 bytes, `approx_tokens` = ceil(chars/4)) and the total, all measured on the
 normalized text; the `session_conduct`
 line names the selected resource, the ticket's regions stay separate lines so
-an oversized blackboard is visible, and layers read from a repo override are
-listed under `Repo resource overrides:`. It works on drafts. A prompt too large for
+an oversized blackboard is visible. It works on drafts. A prompt too large for
 one argv argument is delivered as a pointer to the prompt file;
 such a size usually means context bloat.
 

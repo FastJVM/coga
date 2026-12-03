@@ -15,7 +15,7 @@ import typer
 from coga.config import Config, ConfigError, load_config
 from coga.create import create_task
 from coga.delete_task import DeleteTaskError, run_delete_task
-from coga.paths import RepoResourceUnreadable, load_resource
+from coga.paths import read_packaged_resource
 from coga.slugify import slugify
 from coga.tasks import (
     TaskNotFoundError,
@@ -109,12 +109,10 @@ def retire(
             agent=main_agent,
             status="active",
             slug_override=slug_override,
-            description=_retire_body(cfg, ref.id_slug),
+            description=_retire_body(ref.id_slug),
             created_by="retire",
         )
-    except (
-        ConfigError, TaskValidationError, ValueError, RepoResourceUnreadable,
-    ) as exc:
+    except (ConfigError, TaskValidationError, ValueError) as exc:
         _bail(str(exc))
 
     slug = result["slug"]
@@ -152,24 +150,8 @@ def _default_agent(cfg: Config) -> str:
     return default.name
 
 
-def _retire_body(
-    cfg: Config,
-    target_slug: str,
-) -> str:
-    template, override = load_resource(cfg, "retire.md")
-    try:
-        body = template.format(slug=target_slug).strip()
-    except (KeyError, IndexError, ValueError, AttributeError, TypeError) as exc:
-        if override is None:
-            raise
-        # `retire.md` renders with `str.format`, so a stray brace in a repo
-        # override must name the file rather than surface as a bare KeyError.
-        raise RepoResourceUnreadable(
-            f"repo resource override {override} is not a valid `retire.md` "
-            f"template ({type(exc).__name__}: {exc}); only `{{slug}}` is "
-            "substituted — double any literal brace as `{{` / `}}`"
-        ) from exc
-    return body
+def _retire_body(target_slug: str) -> str:
+    return read_packaged_resource("retire.md").format(slug=target_slug).strip()
 
 
 def _bail(msg: str) -> None:
