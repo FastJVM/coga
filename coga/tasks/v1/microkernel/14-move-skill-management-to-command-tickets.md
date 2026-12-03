@@ -43,7 +43,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 contexts:
 - coga-dev/microkernel
@@ -394,6 +394,12 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/v1-microkernel-14-move-skill-management-to-comma
+base: main
+remote: origin
+
 
 ## Re-scope — 2026-12-02
 
@@ -404,6 +410,160 @@ ticket directory; the weekly job calls the public CLI. Body rewritten against
 main `03305abf1`. Cold evaluator run the same day;
 its must-fix items (reader operand, relative paths, retired `skill` alias)
 are folded into shape steps 3–4 and differences 5–6.
+
+## Implement — 2026-12-02 (claude, attended)
+
+Plan confirmed by the owner ("ok"). Implemented per shape steps 1–8.
+Decisions made while implementing:
+
+- `ticket.main(argv)` routes before Typer: `--read-status` anywhere → reader
+  (only `--check`/`--json`/`--help` allowed, else exit 2 pre-config); first
+  positional `status` → exit 2 with the pointer; no args → writer help, exit 2.
+  A skill literally named `status` stays removable (`remove status` has
+  `remove` as first positional).
+- `--pr` flow entry is `skill_update_pr.run_pr_update(cfg, title, base,
+  remote)` (preflight → claim → update → flow); the old argparse `main` is
+  gone. `--pr-title/--base/--remote` without `--pr` and `--pr` with a skill
+  argument exit 2 (new refusals; previously those flags did not exist on
+  `coga skill update`). PR-mode JSON is now indented like plain `--json`
+  (was one line); the job's `json.loads` accepts both.
+- `ticket.py` must not import `click` directly: the launched interpreter's
+  env had typer but not a top-level `click` (smoke failure); help for the
+  no-arg case runs the Typer app with `--help`.
+- Tests share one module identity via `tests/skill_manage_helpers.py`
+  (`STOCK`, `fork_modules`).
+
+Line counts (physical, `wc -l`):
+
+| Area | main `03305abf1` | `a5762a5c7` |
+| --- | --- | --- |
+| core skill code | `commands/skill.py` 167 + `skill_manager.py` 1,516 = 1,683 | 0 (+10 lines of roots in `paths.py`) |
+| edge | `coga_edge/skill_update_pr.py` 696 | 0 |
+| ticket Python | — | `skill_manager.py` 1,508 + `skill_update_pr.py` 696 + `ticket.py` 275 = 2,479 |
+| ticket contract | — | `ticket.md` 88 |
+| tests | `test_skill_manager.py` 3,067 | 3,058 + `test_skill_manage.py` 378 + helper 73 |
+| docs | `coga/skill-management` 169 | 162 |
+
+Handoff for review:
+
+- Reconcile: `ticket-enter/run.py rebase` refused on an unrelated pre-existing
+  dirty `coga/tasks/recurring/blocker-reminders/ticket.md` (not this task's);
+  live files were restored from its saved ref. `origin/main` (`f537040e0`)
+  is the merge base and has no newer commits, so no rebase was needed. The
+  blocker-reminders edit was left untouched for its owner.
+- Not done here: native Windows/macOS (release-only); no independent review
+  yet (the review step owns it).
+- Review focus: `ticket.main` routing/refusals, `run_pr_update` ordering,
+  the `_RETIRED_BUILTINS` name→ref map, and `tests/skill_manage_helpers.py`
+  module identity (bare `skill_manager`/`skill_update_pr` in `sys.modules`).
+
+## PR
+
+```yaml
+title: Move coga skill into the bootstrap/skill-manage command ticket
+author: claude
+author_evidence: >-
+  Attended implement session run by Claude Code (claude-opus-5-5), launch
+  5f08da4c-e972-434e-a4d1-0ae1cc6c5721; owner approved the plan in session.
+head: a5762a5c72e3eba65564dd49798b659e06a971ab
+base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+depth: deep
+rationale: >-
+  Moves 2,379 lines of command code out of core and the edge into a stateless
+  command ticket, changes two user-visible spellings, the weekly job's argv
+  and alias validation; no independent review has run yet.
+implementation: >-
+  skill_manager.py and skill_update_pr.py move (git mv) into
+  bootstrap/skill-manage beside a new ticket.py (Typer, main(argv), reader
+  routing on the hidden --read-status operand, retired status refusal,
+  update --pr/--pr-title/--base/--remote via skill_update_pr.run_pr_update)
+  and ticket.md (command contract). Default aliases skill and skill-status;
+  skill leaves BUILTIN_COMMANDS and the lazy CLI table; retired-builtin
+  aliases now map name to ref. paths.skills_root/bundled_skills_root serve
+  validate and the ticket. coga_edge.skill_update calls coga skill update
+  --all --json [--pr --pr-title T].
+deviations: >-
+  New exit-2 refusals for --pr-title/--base/--remote without --pr and for --pr
+  with a skill argument (these flags are new on coga skill update). PR-mode
+  JSON is indented like plain --json instead of one line; the job's parser
+  accepts both. Otherwise the deliberate differences listed in the ticket.
+limitations: >-
+  Native Windows and macOS verification deferred to release. The known
+  stateful-job dirty-log preflight issue
+  (_v2/skill-update-aborts-on-uncommitted-log-file) is unchanged and not masked.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: Describe the command ticket and drop the core skill_manager entry.
+  docs/contexts/coga-dev/microkernel/SKILL.md: Close the skill open placement with the settled boundary.
+  docs/contexts/coga-dev/packaging/SKILL.md: Note the shipped skill-manage implementation and its wheel fork test.
+  src/coga/aliases.py: Add skill and skill-status aliases, drop the built-in, map retired built-ins to refs.
+  src/coga/cli.py: Remove the skill head and group entries.
+  src/coga/commands/skill.py: Deleted; replaced by bootstrap/skill-manage/ticket.py.
+  src/coga/config.py: Name skill-status among the user-optional read surfaces.
+  src/coga/paths.py: Host skills_root and bundled_skills_root for validate and the ticket.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Replace the skill row with the two aliases.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: Name skill-status as the mixed-procedure read-only case.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md: New spellings, link the command contract, summarize the --pr guards.
+  src/coga/skill_manager.py: Moved to the command ticket (old path).
+  src/coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py: Moved manager, roots imported from coga.paths.
+  src/coga_edge/skill_update_pr.py: Moved to the command ticket (old path).
+  src/coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py: Moved --pr flow with sibling import and run_pr_update entry.
+  src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.md: Command contract for both aliases, subcommands, --pr flow and forking.
+  src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.py: Entry point routing reader, writers and --pr.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/contract-audit/SKILL.md: Point gh_skill_repo at its new home.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: Point gh_skill_repo at its new home.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/import/SKILL.md: Use coga skill-status.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/skill-update/SKILL.md: Use coga skill update --all --json --pr.
+  src/coga/resources/templates/coga/bootstrap/workflows/skill-update/run.md: Use coga skill update --all --json --pr.
+  src/coga/resources/templates/coga/recurring/skill-update/ticket.md: New command spelling and fork note.
+  src/coga/validate.py: Import the skill roots from coga.paths.
+  src/coga_edge/skill_update.py: Build the public CLI argv for plain and PR modes.
+  tests/required_package_resources.txt: Pin the four skill-manage resources.
+  tests/skill_manage_helpers.py: Shared module identity and fork loader for the ticket modules.
+  tests/test_aliases.py: Cover the new aliases, retired skill target and help listing.
+  tests/test_cli.py: Run skill-status without a user through the real alias.
+  tests/test_init.py: Patch the moved manager instead of coga.skill_manager.
+  tests/test_packaging.py: Wheel resources, navigation import, installed-wheel fork of skill-manage.
+  tests/test_run_state.py: Point the temp-dir audit at the moved modules.
+  tests/test_skill_manage.py: Routing, alias subprocess guards, weekly job plain/PR/refusal, fork isolation.
+  tests/test_skill_manager.py: Run existing manager and --pr tests against the moved code via ticket.main.
+  tests/test_skill_update.py: New argv and doc wording assertions.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    Implement step; independent review belongs to the workflow's review step.
+checks:
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: a5762a5c72e3eba65564dd49798b659e06a971ab
+    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+    detail: >-
+      3371 passed, 29 skipped in 316.80s; Pop!_OS 24.04 (Linux 7.2.15),
+      Python 3.12.12. Tree identical to the commit outside coga/tasks and
+      coga/log.md.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.validate --json
+    status: passed
+    head: a5762a5c72e3eba65564dd49798b659e06a971ab
+    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+    detail: "0 errors; 80 non-error issues (baseline not compared)."
+  - command: coga validate --task v1/microkernel/14-move-skill-management-to-command-tickets --json
+    status: passed
+    head: a5762a5c72e3eba65564dd49798b659e06a971ab
+    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+    detail: "7 warnings, 0 errors."
+  - command: coga skill-status --json; coga skill status; coga skill-status update --all; coga skill update --pr; coga --help
+    status: passed
+    head: a5762a5c72e3eba65564dd49798b659e06a971ab
+    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+    detail: >-
+      CLI smoke: JSON-only stdout exit 0; retired spelling exit 2 with
+      pointer; read-only writer refusal exit 2; --pr without --all exit 2;
+      help lists skill and skill-status.
+  - command: Windows and macOS full suite
+    status: not-run
+    detail: "Native checks are release-only (coga-dev/testing)."
+```
 
 ## Superseded designs
 
