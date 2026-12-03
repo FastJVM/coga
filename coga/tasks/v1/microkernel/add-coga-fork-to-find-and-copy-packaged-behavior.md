@@ -41,7 +41,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -61,13 +61,13 @@ name itself must say what the context is for: `coga/changing-coga`.
 
 ### Acceptance criteria
 
-- [ ] New packaged context
+- [x] New packaged context
       `src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md`,
       at most 120 lines, frontmatter like its siblings:
       `name: coga/changing-coga`; `description`: "Find the files behind a
       Coga command, workflow or skill, change them with a PR to Coga, and add
       a new command (alias + command ticket)."
-- [ ] Every existing file or context in the Coga repo that it cites is a
+- [x] Every existing file or context in the Coga repo that it cites is a
       Markdown link, so `test_context_navigation_has_no_broken_links` checks
       it: relative links for packaged files and contexts,
       `https://github.com/FastJVM/coga/blob/main/...` for `CONTRIBUTING.md`
@@ -76,8 +76,8 @@ name itself must say what the context is for: `coga/changing-coga`.
       `coga/workflows/...`, `src/coga_edge/X.py`, `coga/coga.toml`) stay in
       code spans. No `coga-dev/` refs
       (`test_shipped_guidance_never_requires_local_development_refs`).
-- [ ] The body answers, in order:
-  - [ ] **Which files control this command?** `coga --help` lists every
+- [x] The body answers, in order:
+  - [x] **Which files control this command?** `coga --help` lists every
         effective alias with its expansion; `coga/coga.toml` `[aliases]` holds
         the repo's own aliases, which silently replace a default of the same
         name; `coga/recurring/jobs.toml` `[jobs]` says which recurring jobs
@@ -94,15 +94,15 @@ name itself must say what the context is for: `coga/changing-coga`.
         `from coga_edge.X import` in a `ticket.py` or `run.py` means the code
         is in `src/coga_edge/X.py`; `from coga.X import` points to core code
         in `src/coga/X.py`.
-  - [ ] **Where are they in Coga's source?** Definitions under
+  - [x] **Where are they in Coga's source?** Definitions under
         `src/coga/resources/templates/coga/bootstrap/` (`workflows/`,
         `skills/`, `contexts/`, command tickets) and `.../coga/recurring/`;
         scripts under `src/coga_edge/`; core under `src/coga/`.
-  - [ ] **How do I change it?** Check whether something already ships
+  - [x] **How do I change it?** Check whether something already ships
         first. Edit in Coga's source and send a PR (link `CONTRIBUTING.md`).
         One sentence: a file at the same path in your own repo overrides the
         package (link `coga/context-layout`).
-  - [ ] **Example: peer review with one agent.** `code/with-self-review`
+  - [x] **Example: peer review with one agent.** `code/with-self-review`
         already does this (step `self-qa`, `assignee: agent`): select it
         instead of `code/with-review`. To change it only in your repo, copy
         `code/with-review` to `coga/workflows/code/with-review.md` and set
@@ -111,7 +111,7 @@ name itself must say what the context is for: `coga/changing-coga`.
         Changing the shipped `code/with-review` changes
         everyone's default and must satisfy
         `tests/test_bootstrap_workflow_review_sections.py`.
-  - [ ] **How do I add a command?** An alias plus a command ticket:
+  - [x] **How do I add a command?** An alias plus a command ticket:
         1. Write `coga/bootstrap/<name>/ticket.md` (no `status:` or
            `workflow:`): an agent prompt like `bootstrap/orient`, or, with a
            sibling `ticket.py`, a script like `bootstrap/retire`. A script
@@ -141,18 +141,18 @@ name itself must say what the context is for: `coga/changing-coga`.
         recurring job instead (link `coga/recurring/templates`). Link
         `coga/extension-model` ("Aliases", "Choosing a home") and
         `coga/script-tickets` for the full rules.
-- [ ] Packaging: the file in `tests/required_package_resources.txt`;
+- [x] Packaging: the file in `tests/required_package_resources.txt`;
       `coga/changing-coga` in `REQUIRED_BOOTSTRAP_CONTEXT_REFS`
       (`tests/test_packaging.py`, checked by
       `test_context_distribution_is_complete`).
-- [ ] Walk-through recorded on the blackboard, following only the context
+- [x] Walk-through recorded on the blackboard, following only the context
       on this branch: (a) trace `coga show` to
       `bootstrap/show/ticket.md` and `ticket.py`; (b) trace peer review to
       `code/with-review`, `code/peer-review`, and find
       `code/with-self-review`; (c) add a throwaway local script command and
       a throwaway prompt command in a scratch repo and run the check step
       for each.
-- [ ] `pytest tests/test_packaging.py` and the context link tests green;
+- [x] `pytest tests/test_packaging.py` and the context link tests green;
       `coga validate` clean.
 
 ### Out of scope
@@ -408,6 +408,73 @@ overriding a default, `coga recurring list` example, "on this branch",
 copied workflow's relative links. Skipped: "move large script logic to
 `coga_edge`" (outside the narrow scope). Reviewer verified the other claims
 and judged the 120-line cap feasible.
+
+## Implement handoff (2026-12-03, attended)
+
+Implemented as specified: 117-line context, manifest and
+`REQUIRED_BOOTSTRAP_CONTEXT_REFS` updated. No deviations.
+
+Walk-through, following only the new context on this branch:
+- (a) `coga --help` shows `show → launch --read-only bootstrap/show --` →
+  `bootstrap/show/ticket.md` + `ticket.py`; its `from coga.config`,
+  `coga.tasks`, ... imports point to `src/coga/*.py`.
+- (b) `code/with-review` → `peer-review` step (`other-agent`) →
+  `code/peer-review` skill; `code/with-self-review` found under
+  `workflows/code/` (`self-qa`, `agent`).
+- (c) Scratch repo (`coga init` in `$TMPDIR`): script `hello`
+  (`ticket.md` + typer `ticket.py` with the `COGA_SCRIPT_HELP` check) and
+  prompt `greet`. `coga --help` listed both aliases; `coga hello --help`
+  printed usage, exit 0, under both the read-only and writer alias;
+  `coga hello Nick` printed `hello Nick`; `coga show bootstrap/greet`
+  showed the prompt; scratch `coga validate` exit 0.
+- Env note: the operator's shell exports a bare `SLACK_WEBHOOK_URL`, which
+  makes every `coga` command in a fresh repo exit 2; walk ran with it unset.
+
+Rebase: `ticket-enter rebase` first refused because another ticket's live
+file (`coga/tasks/recurring/blocker-reminders/ticket.md`) was dirty; live
+ticket restored from its ref, that one file stashed, rebase succeeded, stash
+popped. Base moved only in ticket files; src/tests identical to the
+suite-tested commit bf91a763611501ffdfa533c78e2b3ea48b2140c7.
+
+## PR
+
+```yaml
+title: Add coga/changing-coga context for finding, changing and adding Coga behavior
+author: claude
+author_evidence: Implement session ran in Claude Code (claude-opus-5-5), attended launch 5302da32.
+head: 26593797e81f41c9bc3a8af45e832bc9b9b90a3a
+base: e41b6ff488418eec4ec1e4abcc40aa52ed8671c5
+depth: skim
+rationale: Documentation-only packaged context plus two packaging-list lines; read the context text for accuracy of the traced paths.
+implementation: Adds a 117-line packaged context that traces a command from its alias to tickets, workflows, skills and code, locates them in Coga's source, routes changes through a PR, works the one-agent peer-review example, and explains adding a command.
+deviations: None.
+limitations: Not attached to bootstrap/orient or linked from other contexts by owner decision; discoverability rests on the directory name. Native Windows and macOS verification deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: The new context.
+  tests/required_package_resources.txt: Ship the new context file.
+  tests/test_packaging.py: Register coga/changing-coga in REQUIRED_BOOTSTRAP_CONTEXT_REFS.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Implement step; the workflow's review step follows.
+checks:
+  - command: python -m pytest
+    status: passed
+    head: bf91a763611501ffdfa533c78e2b3ea48b2140c7
+    base: bbade323d0123ba1f3565e0e88935894246aff11
+    detail: 3344 passed, 29 skipped on Linux; src and tests unchanged by the rebase onto e41b6ff488418eec4ec1e4abcc40aa52ed8671c5.
+  - command: python -m pytest tests/test_packaging.py tests/test_aliases.py
+    status: passed
+    head: 26593797e81f41c9bc3a8af45e832bc9b9b90a3a
+    base: e41b6ff488418eec4ec1e4abcc40aa52ed8671c5
+    detail: 79 passed, including context link, distribution and local-dev-ref checks.
+  - command: coga validate
+    status: passed
+    head: 26593797e81f41c9bc3a8af45e832bc9b9b90a3a
+    base: e41b6ff488418eec4ec1e4abcc40aa52ed8671c5
+    detail: Exit 0; warnings only for unrelated legacy state and another ticket's legacy key.
+```
 
 ## Superseded designs
 
