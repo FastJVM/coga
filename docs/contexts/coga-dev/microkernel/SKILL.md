@@ -57,7 +57,6 @@ effects, or calling shared infrastructure does not settle their placement.
 | Command surface | Open decision | Cleanup ticket |
 | --- | --- | --- |
 | `ticket` | Whether the authoring coordinator requires co-versioning or can live at the edge | `13-move-ticket-authoring-to-a-command-ticket` |
-| `skill *` | Explicit tooling classification; excluded from the current migration push, without a ratified permanent package-home proof | `14-move-skill-management-to-command-tickets` |
 | `owner` | Placement of the ticket-owner reassignment head (a `mark`-shaped local write of `owner:`) | `15-lifecycle-verbs-to-ticket-operations` |
 
 These tickets live under `coga/tasks/v1/microkernel/`; the owner's
@@ -71,6 +70,22 @@ user-facing heads that call them.
 
 The `owner` command reads the local ticket, validates the proposed owner
 and writes the change atomically. Its placement remains open.
+
+## Settled skill management placement
+
+Owner direction (2026-12-02, `14-move-skill-management-to-command-tickets`):
+"everything in a ticket (and libs in the core)". The whole `coga skill`
+procedure (writers, reader and the `--pr` flow) lives in the stateless
+command ticket `bootstrap/skill-manage/` (`ticket.py`, `skill_manager.py`,
+`skill_update_pr.py`), fronted by the default aliases `skill` and
+`skill-status`. The read-only alias passes a hidden `--read-status` operand
+because the child cannot see its dispatch policy; with it present the script
+refuses writer operands. No `coga` or `coga_edge` module imports the ticket's
+modules. Core keeps only `paths.skills_root` and `bundled_skills_root`,
+shared by `validate` and the ticket. The weekly `coga_edge.skill_update` job
+calls the public `coga skill update --all --json [--pr]`, so a repo fork of
+the directory governs it too. `skill` is a retired built-in: an alias
+targeting it names `launch bootstrap/skill-manage --`.
 
 ## Settled read/report placements
 
@@ -265,7 +280,7 @@ import rule. Each exposes `main`, which runs `runner.run_entry` with its own
 root resolver: skill-update passes `target_root`, and blocker-reminders uses
 the invoking root. Their packaged shims call `main([], scheduled=True)`, and a copy of the
 module over `ticket.py` is a complete fork. Their recipe names left
-`runner.RECIPES`. `skill_manager` and `coga skill update` stay in core for
-their own consumers; only the reporting job moved.
+`runner.RECIPES`. The skill-update job imports nothing from the
+`bootstrap/skill-manage` command ticket it drives through the CLI.
 
 Size exception: placement rules, open decisions and retained proofs stay together so reviewers can assess each command against the same kernel boundary.

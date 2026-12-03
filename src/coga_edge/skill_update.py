@@ -1,13 +1,14 @@
-"""The skill-update job: reports on `python -m coga_edge.skill_update_pr`.
+"""The skill-update job: reports on `coga skill update --all --json [--pr]`.
 
 Wheel-owned edge code (`coga/edge-code`). The packaged recurring
 `skill-update/ticket.py` shim runs `main`, as does
 `python -m coga_edge.skill_update` by hand. It imports only the standard
 library and shared `coga` infrastructure, so a copy of this single file over a
-recurring `ticket.py` is a complete local fork. The updater itself
-(`coga skill update`, `coga.skill_manager`) stays in core for its own callers.
+recurring `ticket.py` is a complete local fork. The updater itself lives in
+the `bootstrap/skill-manage` command ticket; this job reaches it only through
+the public CLI, so a local fork of that directory governs what the job runs.
 
-Wraps `python -m coga_edge.skill_update_pr`: publishes the clean results emitted by
+Wraps `coga skill update --all --json --pr`: publishes the clean results emitted by
 the GitHub- and URL-backed updater paths in one reviewable PR, and groups their
 reported conflicts, URL local adaptations, or fetch failures as follow-up work
 on the task blackboard. Every installed GitHub-backed skill gets its own
@@ -115,9 +116,10 @@ def classify_status(status: str) -> str:
 
 def build_update_command(*, pr: bool, pr_title: str) -> list[str]:
     """Return the exact `coga skill update` command this skill runs."""
+    cmd = [sys.executable, "-m", "coga.cli", "skill", "update", "--all", "--json"]
     if pr:
-        return [sys.executable, "-m", "coga_edge.skill_update_pr", "--pr-title", pr_title]
-    return [sys.executable, "-m", "coga.cli", "skill", "update", "--all", "--json"]
+        cmd += ["--pr", "--pr-title", pr_title]
+    return cmd
 
 
 def run_update_json(

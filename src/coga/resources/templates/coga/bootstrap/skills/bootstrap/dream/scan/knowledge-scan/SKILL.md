@@ -75,7 +75,7 @@ Installer-managed skills are **outside the corpus**. `coga/skills/` mixes
 repo-authored skills with upstream trees that `coga skill install` and
 `coga skill update` place and refresh wholesale. **The `metadata.github-repo`
 key in a skill's `SKILL.md` frontmatter is the whole test** — the same
-predicate `gh skill update` and `skill_manager.gh_skill_repo()` apply. There
+predicate `gh skill update` and `gh_skill_repo()` (in `bootstrap/skill-manage/skill_manager.py`) apply. There
 is no name list to consult: `coga init` installs no packs, so the set is
 whatever operators installed explicitly. Exclude every tree that carries the
 key before globbing.

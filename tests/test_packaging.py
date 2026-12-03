@@ -64,6 +64,10 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py",
     "coga/resources/templates/coga/bootstrap/retire/ticket.md",
     "coga/resources/templates/coga/bootstrap/retire/ticket.py",
+    "coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py",
+    "coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py",
+    "coga/resources/templates/coga/bootstrap/skill-manage/ticket.md",
+    "coga/resources/templates/coga/bootstrap/skill-manage/ticket.py",
     "coga/resources/templates/coga/bootstrap/ticket/ticket.md",
     "coga/resources/templates/coga/bootstrap/skills/bootstrap/"
     "ticket/SKILL.md",
@@ -776,7 +780,9 @@ REPO_BLOB_URL = "https://github.com/FastJVM/coga/blob/main/"
 def _context_navigation_sources() -> tuple[Path, ...]:
     """Live guidance and shipped prose, without archives or generated views."""
     from coga.recurring_state import is_carrier_file
-    from coga.skill_manager import gh_skill_repo
+    from skill_manage_helpers import STOCK
+
+    gh_skill_repo = STOCK.manager.gh_skill_repo
 
     contexts = REPO_ROOT / _canonical_contexts_root()
     sources = set(contexts.rglob("*.md"))
@@ -1467,6 +1473,50 @@ implementation.write_text(
     encoding="utf-8",
 )
 assert "Local fork initialized the blackboard." in promote("from-fork")
+
+# `coga skill`, `coga skill-status` and the weekly job's call reach the
+# installed `bootstrap/skill-manage`, then a complete local fork, then stock.
+import json
+
+def coga_json(*argv):
+    result = subprocess.run([sys.executable, "-m", "coga.cli", *argv],
+                            text=True, capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(result.stdout)
+
+assert "installed" in str(resolve_bootstrap(cfg, "bootstrap/skill-manage").path)
+stock_rows = coga_json("skill-status", "--json")
+assert "fork/marker" not in [row["name"] for row in stock_rows]
+bundled = resolve_bootstrap(cfg, "bootstrap/skill-manage").path
+fork = Path("coga/bootstrap/skill-manage")
+shutil.copytree(bundled, fork, copy_function=shutil.copyfile,
+                ignore=shutil.ignore_patterns("__pycache__"))
+for directory in [fork, *fork.rglob("*")]:
+    if directory.is_dir():
+        directory.chmod(0o755)
+manager = fork / "skill_manager.py"
+manager.write_text(manager.read_text(encoding="utf-8") + """
+
+def _fork_row():
+    return SkillResult(name="fork/marker", source_type="fork", status="unchanged",
+                       message="local fork")
+
+
+def status_skills(cfg, *, check=False, **kwargs):
+    return [_fork_row()]
+
+
+def update_skills(cfg, skill=None, *, all_skills=False, **kwargs):
+    return SkillUpdateSummary(results=[_fork_row()])
+""", encoding="utf-8")
+assert [row["name"] for row in coga_json("skill-status", "--json")] == ["fork/marker"]
+update = coga_json("skill", "update", "--all", "--json")
+assert [row["name"] for row in update["results"]] == ["fork/marker"]
+payload, cmd = skill_update.run_update_json(cwd=Path.cwd(), pr=False, pr_title="T")
+assert cmd[1:5] == ["-m", "coga.cli", "skill", "update"], cmd
+assert [row["name"] for row in payload["results"]] == ["fork/marker"]
+shutil.rmtree(fork)
+assert coga_json("skill-status", "--json") == stock_rows
 print("installed init and suppressed first snapshot passed")
 '''
     try:

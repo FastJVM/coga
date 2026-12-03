@@ -582,8 +582,8 @@ def test_coga_temp_users_resolve_to_system_tmpdir(
 _ROUTED_TEMP_USERS = {
     "coga/repl_supervisor.py": 1,
     "coga/repl_supervisor_nt.py": 1,
-    "coga/skill_manager.py": 3,
-    "coga_edge/skill_update_pr.py": 1,
+    "coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py": 3,
+    "coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py": 1,
     "coga/compose.py": 1,
 }
 

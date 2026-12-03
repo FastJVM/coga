@@ -45,7 +45,7 @@ Installer-managed skills are not contract surface either. The upstream trees
 that `coga skill install` and `coga skill update` place and refresh wholesale
 are not Coga's explanation of itself, and Coga cannot durably edit them: a
 `drift` finding against one is reverted by the next refresh. **The test is the
-one `gh skill` and `skill_manager.gh_skill_repo()` apply**: a skill is
+one `gh skill` and `gh_skill_repo()` (in `bootstrap/skill-manage/skill_manager.py`) apply**: a skill is
 GitHub-managed exactly when its `coga/skills/**/SKILL.md` frontmatter carries
 `metadata.github-repo`. There is no name list — `coga init` installs no packs,
 so which trees exist is whatever operators installed explicitly — and the

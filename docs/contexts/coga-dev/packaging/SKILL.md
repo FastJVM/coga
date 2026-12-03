@@ -26,6 +26,9 @@ The four report command directories (`show`, `status`, `usage`,
 `recurring-list`) ship both `ticket.md` and their full `ticket.py`
 implementations. The required-resource manifest pins these owners; wheel
 verification exercises local overrides without a live repository mirror.
+`bootstrap/skill-manage` likewise ships `ticket.py` with its sibling
+`skill_manager.py` and `skill_update_pr.py`; the wheel test forks it and
+checks that the fork governs both aliases and the weekly job.
 
 ## Distribution states for a context
 

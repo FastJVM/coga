@@ -11,7 +11,7 @@ That means the reusable playbook you need has often *already been written*.
 Before you hand-write a skill from scratch, check whether an external one fits.
 
 This skill is the decision process for that. It does **not** replace
-`coga skill` — the CLI (`install-url`, `status`, `update`) is the *mechanism*
+`coga skill` — the CLI (`install-url`, `update`, and `coga skill-status`) is the *mechanism*
 that copies files and records provenance. This is the *judgment* layer that
 sits on top: should you import at all, and which way.
 
@@ -76,7 +76,7 @@ beside its `SKILL.md`. That file is the provenance record. Its fields:
   `source_url` plus the digests.
 - `installed_at` / `updated_at` — import and last-update dates.
 - `source_digest` / `source_tree_digest` / `installed_tree_digest` — content
-  hashes that let `coga skill status` and `coga skill update` tell a clean
+  hashes that let `coga skill-status` and `coga skill update` tell a clean
   import from a local adaptation and detect upstream changes.
 - `include` — **hand-edit this when you prune.** An optional allowlist of the
   upstream paths this repo keeps; `coga/skill-management` owns its rules.
@@ -98,7 +98,7 @@ it actually behaves, none of them obvious from the field list above:
 
 - **`coga skill install` is not an import path.** The sibling command
   (`install_github_skill`) only shells out to `gh skill install … --dir
-  coga/skills`. It writes no `.coga-source.json`, so `coga skill status` reports
+  coga/skills`. It writes no `.coga-source.json`, so `coga skill-status` reports
   the result as `delegated (github) — managed by gh skill metadata`: no digests,
   and therefore no dirty detection and nothing for `coga skill update` to
   compare. A pack of skills installed from a GitHub repository this way is

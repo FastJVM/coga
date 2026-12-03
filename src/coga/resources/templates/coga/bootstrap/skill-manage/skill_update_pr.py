@@ -1,23 +1,27 @@
-"""Git operations owned by the skill-update recurring script."""
+"""The `coga skill update --all --json --pr` flow: branch, commit, push, draft PR.
+
+Sibling of `skill_manager.py` in the `bootstrap/skill-manage` command ticket;
+`ticket.py` imports both by bare name, so a local copy of the directory forks
+the writers, the reader and this flow together.
+"""
 
 from __future__ import annotations
 
-import argparse
-import json
 import shlex
 import subprocess
-import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from coga.config import Config, load_config
-from coga.oscompat import system_tmpdir
-from coga.skill_manager import (
-    Runner, SkillManagerError, SkillUpdateSummary, VerificationResult,
-    render_update_pr_body, run_subprocess, skills_root, update_skills,
-)
+from coga.config import Config
 from coga.github_source import github_owner_repo
+from coga.oscompat import system_tmpdir
+from coga.paths import skills_root
+
+from skill_manager import (
+    Runner, SkillManagerError, SkillUpdateSummary, VerificationResult,
+    render_update_pr_body, run_subprocess, update_skills,
+)
 
 
 # Dedicated branch the `--pr` flow commits skill updates onto. The flow is
@@ -669,28 +673,24 @@ def open_or_update_pr(
         Path(body_file).unlink(missing_ok=True)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pr-title", default=SKILL_UPDATE_COMMIT_SUBJECT)
-    parser.add_argument("--base", help="Base branch, defaulting to the current branch")
-    parser.add_argument("--remote", default="origin")
-    args = parser.parse_args()
-    try:
-        cfg = load_config()
-        assert_skill_update_pr_preflight(cfg, base=args.base)
-        expected_remote_oid = assert_skill_update_branch_unclaimed(cfg, base=args.base, remote=args.remote)
-        summary = update_skills(cfg, all_skills=True)
-        run_skill_update_pr_flow(
-            cfg, summary, title=args.pr_title, verification_commands=["coga validate --json"],
-            base=args.base, remote=args.remote,
-            expected_remote_oid=expected_remote_oid,
-        )
-    except (SkillManagerError, OSError, ValueError) as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
-    print(json.dumps(summary.to_dict()))
-    return 0
+def run_pr_update(
+    cfg: Config,
+    *,
+    title: str = SKILL_UPDATE_COMMIT_SUBJECT,
+    base: str | None = None,
+    remote: str = "origin",
+) -> SkillUpdateSummary:
+    """Run the whole `--pr` flow; raise `SkillManagerError` before any write it refuses.
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    Order matters: the local preflight and the open-PR branch-claim guard both
+    run before `update_skills` touches a skill file.
+    """
+    assert_skill_update_pr_preflight(cfg, base=base)
+    expected_remote_oid = assert_skill_update_branch_unclaimed(cfg, base=base, remote=remote)
+    summary = update_skills(cfg, all_skills=True)
+    run_skill_update_pr_flow(
+        cfg, summary, title=title, verification_commands=["coga validate --json"],
+        base=base, remote=remote,
+        expected_remote_oid=expected_remote_oid,
+    )
+    return summary

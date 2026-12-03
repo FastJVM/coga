@@ -425,8 +425,8 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     # unattended sweep a wrong `me` fails silently. So a missing/empty `user`
     # is a hard error on every command that acts *as* someone. Read-only
     # surfaces that never read `current_user` (the eager load behind `--help`;
-    # `status`, `show`, `validate`, and `usage`; plus the `skill status`,
-    # `recurring list`, and `secret get` group views) pass `require_user=False`
+    # `status`, `show`, `validate`, `usage` and `skill-status`; plus the
+    # `recurring list` and `secret get` group views) pass `require_user=False`
     # and get `current_user = ""` instead, so
     # a teammate on a fresh clone — where the gitignored `coga.local.toml`
     # does not exist yet — can look around before setting a name. Fresh repos
