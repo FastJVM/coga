@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -125,6 +125,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1315
 branch: coga/stop-shipped-dream-scan-skills-presenting-coga-r
 base: main
 remote: origin
@@ -224,8 +225,6 @@ checks:
     base: 82fafe071b1b7ab179e6663a697898d900ce7a95
     detail: "One valid ticket and zero issues."
 ```
-
----
 
 ## Blockers
 
