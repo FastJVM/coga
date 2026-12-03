@@ -9,6 +9,7 @@ script ask the same questions here; neither ever moves a branch.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -38,15 +39,19 @@ def _out(cwd: Path | None, *args: str) -> str:
 
 def inside_work_tree(cwd: Path | None = None) -> bool:
     try:
-        completed = _git(cwd, "rev-parse", "--is-inside-work-tree")
+        completed = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"], cwd=cwd,
+            env={**os.environ, "LC_ALL": "C"}, text=True, capture_output=True,
+        )
     except FileNotFoundError:  # no `git` executable
         return False
     if completed.returncode == 0:
         return completed.stdout.strip() == "true"
-    directory = (cwd or Path.cwd()).resolve()
-    if any((parent / ".git").exists() for parent in (directory, *directory.parents)):
-        raise RecurringCheckoutError(completed.stderr.strip() or "cannot inspect Git checkout")
-    return False
+    # Git distinguishes normal repository discovery from a broken gitfile,
+    # unsafe ownership and other failures that must stop the sweep.
+    if completed.stderr.startswith("fatal: not a git repository (or any "):
+        return False
+    raise RecurringCheckoutError(completed.stderr.strip() or "cannot inspect Git checkout")
 
 
 def current_branch(cwd: Path | None = None) -> str:
