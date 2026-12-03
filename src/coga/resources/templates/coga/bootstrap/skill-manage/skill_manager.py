@@ -24,7 +24,7 @@ import yaml
 from coga.oscompat import system_tmpdir
 from coga.config import Config
 from coga.github_source import github_owner_repo
-from coga.paths import packaged_template_path
+from coga.paths import bundled_skills_root, skills_root
 from coga.skill import Skill
 from coga.text import strip_ansi
 
@@ -90,14 +90,6 @@ class MaterializedSkill:
     skill_ref: str
     source_digest: str
     source_tree_digest: str
-
-
-def skills_root(cfg: Config) -> Path:
-    return cfg.repo_root / "skills"
-
-
-def bundled_skills_root(cfg: Config) -> Path:
-    return packaged_template_path("bootstrap", "skills")
 
 
 def install_github_skill(
@@ -998,7 +990,7 @@ def _bundled_status_result(ref: str) -> SkillResult:
 
 
 def _bundled_update_result(ref: str, *, installed: bool) -> SkillResult:
-    # An installed twin shadows the packaged copy (`coga skill status` calls it
+    # An installed twin shadows the packaged copy (`coga skill-status` calls it
     # `local-override`), so a package upgrade would not change the directory
     # this row names; only an uninstalled bundled ref is updated that way.
     if installed:

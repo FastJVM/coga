@@ -59,6 +59,10 @@ behavior under this mode.
 
 The shipped report aliases and the `recurring list` adapter use this same
 boundary; their owning command tickets define selection and presentation.
+`coga skill-status` is the mixed-procedure case: it launches the writer
+ticket [bootstrap/skill-manage](../../../skill-manage/ticket.md) read-only with
+a hidden reader operand, which the script routes on and which makes it refuse
+every writer operand.
 Use `--` before script flags so `--help` reaches the report parser. Report
 help therefore describes the effective, possibly local, script and needs the
 same valid repo configuration: outside a repository, or with a broken

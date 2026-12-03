@@ -1,6 +1,6 @@
 ---
 title: Move skill management to command tickets
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -43,7 +43,6 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 3 (review-design)
 agent: claude
 contexts:
 - coga-dev/microkernel
@@ -55,303 +54,258 @@ contexts:
 
 ## Description
 
-Move the whole `coga skill` command family out of core into one editable
-stateless command ticket, so a repo can change how skills are installed,
-updated and reported by editing that ticket. Today the procedure lives in
-`src/coga/commands/skill.py` (211 lines, six Typer subcommands) and
-`src/coga/skill_manager.py` (2,123 lines). Only three small pieces have a
-second core consumer. This is the skill increment split out of
-`v1/microkernel/08-residual-command-surfaces`; its "Skill increment" section is
-reference material, and this ticket supersedes it where they differ.
+Move the whole `coga skill` procedure out of core and out of `coga_edge` into
+one editable stateless command ticket, `bootstrap/skill-manage/`, so a repo can
+change how skills are installed, updated, reported and proposed as a PR by
+copying that one directory. Core keeps only libraries that have a real second
+consumer.
+
+Owner direction (2026-12-02): "we want everything in a ticket (and libs in the
+core)". At main `03305abf1` the procedure is split across three places:
+`src/coga/commands/skill.py` (167 lines, six Typer subcommands),
+`src/coga/skill_manager.py` (1,516) and `src/coga_edge/skill_update_pr.py`
+(696, the `--pr` flow the weekly job runs). All three move into the ticket
+directory.
 
 Done means: `coga skill install|install-local|install-url|update|remove` and
-`coga skill-status` run from `bootstrap/skill-manage/`, with unchanged
-results apart from the deliberate differences listed below. The weekly
-`skill-update` reporting job still drives the real public updater. Core keeps
-only the shared roots, the protected branch contract and the patch-ID helper.
+`coga skill-status` run from `bootstrap/skill-manage/`. `coga skill update
+--all --json --pr` replaces `python -m coga_edge.skill_update_pr`. The weekly
+`skill-update` job reaches both modes only through the public CLI, so a local
+fork of the directory governs what the job runs. Results are unchanged apart
+from the deliberate differences below.
 
-### Owner decisions (2026-11-17, attended design session)
+### Owner decisions
 
-- **Read spelling: `coga skill-status`.** This follows the `fork`/`fork-copy`
-  pattern (PR #1239): one bootstrap directory, two default aliases, and each
-  alias fixes its dispatch policy and first operand. `coga skill status` is
-  retired; no core `skill` adapter is kept.
-- **Ref: `bootstrap/skill-manage`.** The name stays distinct from the
+- 2026-11-17: the read spelling is `coga skill-status`, one bootstrap directory
+  with two default aliases (the `usage`/`status`/`show` read-only alias
+  pattern). `coga skill status` is retired, with no core adapter.
+- 2026-11-17: the ref is `bootstrap/skill-manage`, distinct from the
   `bootstrap/skills/` library and from `coga/skills/`.
-- **Shared fork behavior (follows from the above).** Status and the writers
-  live in the same directory and share the same `skill_manager.py`. Copying
-  that one directory forks both, and a local fork can never pair stock status
-  with forked update classification. No cross-ticket resolution, read-entry
-  discovery or fallback to stock code is needed. The 08 design's separate
-  `bootstrap/skill-status` ticket and its "resolve the effective writer
-  directory" mechanism are dropped.
+- 2026-12-02: everything skill-specific lives in the ticket, including the
+  `--pr` flow. A local copy of the directory forks the writers, the reader and
+  the PR flow together. Nothing in core or `coga_edge` imports the moved code.
 
 ### Proposed shape
 
 Package paths are relative to `src/coga/resources/templates/coga/`.
 
-1. **Extract shared core first (no behavior change):**
-   - Move `skill_manager.skills_root` and `bundled_skills_root` to
-     `src/coga/paths.py`. `validate._check_shebang_executables` imports them
-     from there (it lists both roots in its scan), and the moved manager does
-     the same.
-   - Move `skill_manager.SKILL_UPDATE_BRANCH` into `src/coga/branchsweep.py`,
-     which already protects it in candidate classification and ref handling.
-     Rename `branchsweep._verbatim_patch_ids` to public `verbatim_patch_ids`
-     and update its two branchsweep callers. Delete the lazy-import wrapper
-     `skill_manager._verbatim_patch_ids`, whose comment explains it was only
-     there to break the branchsweep↔skill_manager cycle. With the manager gone
-     from core, the cycle disappears.
-   - Expose `git._git_env` publicly (for example `git.git_env`, keeping the
-     private name as an alias or updating its core callers). The edge manager
-     must not import a private core symbol (`skill_manager.run_subprocess`
-     uses it for git child processes).
+1. **Core libraries (no behavior change).** Move
+   `skill_manager.skills_root` and `bundled_skills_root` to `coga.paths`;
+   `validate._check_shebang_executables` and the moved manager both import
+   them from there. Keep the existing shared libraries the manager already
+   uses (`coga.config`, `coga.github_source`, `coga.oscompat`,
+   `coga.skill.Skill`, `coga.text`, `coga.paths`). Do not promote any other
+   manager helper into core unless this change gives it a second real
+   consumer (`coga-dev/microkernel` rule 1).
 2. **Create `bootstrap/skill-manage/`:**
-   - `skill_manager.py`: the current `skill_manager.py`, minus the extracted
-     symbols, importing them from shared core. It imports only stdlib,
-     third-party dependencies already declared by the package, and `coga.*`;
-     never `coga.commands.*`, `coga_edge.*` or relative imports.
-   - `ticket.py`: entry point with `main(argv)` and a `__main__` guard. It
-     imports its sibling as `from skill_manager import ...`, as
-     `recurring-promote/ticket.py` imports `promotion`. Six subcommands carry
-     today's arguments, options, help and messages from `commands/skill.py`:
-     `install`, `install-local`, `install-url`, `update` and `remove` (writers)
-     and `status` (reader). Writers load config with `require_user=True` and
-     the reader with `require_user=False`, as today. `SkillManagerError` still
-     prints red on stderr and exits 2. For the exit-75 change, see
-     "Deliberate differences".
-   - `ticket.md`: the command contract owner. It covers the two aliases and
-     why there are two, every subcommand and its exit codes, `--json`
-     stdout-only output, the publication behavior of writers versus the
-     reader, and the deliberate differences. It also explains customization:
-     copy the whole directory (`ticket.md`, `ticket.py`, `skill_manager.py`)
-     to `coga/bootstrap/skill-manage/`. That fork governs both aliases and is
-     not updated by wheel upgrades; deleting it returns to stock. It names the
-     `skill-update` job as a consumer of `skill update --all --json [--pr]`.
-3. **Wire the default aliases in `src/coga/aliases.py`:**
-   - `"skill": "launch bootstrap/skill-manage --"`
-   - `"skill-status": "launch --read-only bootstrap/skill-manage -- status"`
-
-   Remove `"skill"` from `BUILTIN_COMMANDS`, and extend the alias comment the
-   way the `fork`/`fork-copy` comment does.
-4. **Delete the core head:**
-   - `src/coga/commands/skill.py`;
-   - the `skill` entries in `cli._LAZY_COMMANDS` and `cli._GROUP_COMMANDS`;
-   - `cli._SWEEPING_SKILL_SUBCOMMANDS` and the `command == "skill"` branch in
-     `cli._should_sweep_coga_state`. Writers are now `launch` invocations and
-     sweep as launch does; `--read-only` launch never sweeps.
-   - `src/coga/skill_manager.py`.
-
-   Leave no forwarding stub.
-5. **Writer guard on `status`.** The writer path (ordinary launch) refuses
-   `status` before loading config, exiting 2 with
-   `use \`coga skill-status\``. Status run under ordinary launch would need a
-   user and would sweep and audit, which breaks the read contract. The reader
-   operand is reachable only through the `skill-status` alias or an explicit
-   `launch --read-only bootstrap/skill-manage -- status`. The read-only alias
-   fixes `status` as the first operand, so writer operands cannot reach a
-   read-only invocation through the default spelling. A user who
-   hand-types `launch --read-only bootstrap/skill-manage -- install ...` gets
-   an unpublished local write. That is the cooperative contract of the launch
-   topic's "Read-only command dispatch", the same as for `fork`, and
-   `ticket.md` states it. `ticket.py` cannot detect its dispatch policy.
-   Do not add an environment signal for it in this ticket.
-6. **Exit 75 for the branch-claim refusal.** Today `commands.skill.update`
-   sets `git.state_sweep_withheld` in-process when
-   `assert_skill_update_branch_unclaimed` refuses. A ContextVar cannot cross
-   the launch→script process boundary, so `ticket.py` must exit
-   `git.RETRY_WITHOUT_SWEEP_EXIT_CODE` (75) for that refusal. Launch then
-   skips teardown refresh and the end-of-command sweep. The local-dirt
-   preflight `assert_skill_update_pr_preflight` and other
-   `SkillManagerError`s stay at exit 2 with the ordinary sweep, as today.
-7. **Reporting job (`src/coga/skill_update.py`, `runner.RECIPES["skill-update"]`)
-   stays in core.** Its migration belongs to
-   `v1/microkernel/04b-move-blocker-reminders-and-skill-update-to-the`.
-   `build_update_command` keeps the same argv,
-   `[sys.executable, "-m", "coga.cli", "skill", "update", "--all", "--json", ...]`,
-   which now expands through the `skill` alias into a nested ordinary
-   `coga launch bootstrap/skill-manage` inside the period's script phase.
-   No core module imports or path-loads the moved code. An inner exit 75
-   (branch-claim refusal) stays an ordinary failure under
-   `run_update_json`'s non-zero rule. The refusal precedes every mutation, so
-   no local state is retained, and the period's failure report should still
-   publish. Keep the job's 0/1/2 contract and structured failures.
-8. **Docs, in the same PR.** In the package user topic
-   `coga/skill-management`, change the command section to the new spellings,
-   link `bootstrap/skill-manage/ticket.md` as the owner of the command
-   contract, and summarize rather than restate it. In the `coga/cli` index,
-   replace the `skill` row with the two aliases. Fix every other live
-   `coga skill status` reference: the bundled skills
+   - `skill_manager.py`: today's `coga/skill_manager.py`, minus the moved
+     roots.
+   - `skill_update_pr.py`: today's `coga_edge/skill_update_pr.py`, importing
+     its sibling as `from skill_manager import ...`. Its `SKILL_UPDATE_BRANCH`,
+     job commit subject and patch-ID helper move with it.
+   - `ticket.py`: the entry point, with `main(argv)`, a `__main__` guard and a
+     `COGA_SCRIPT_HELP` check, importing siblings by bare name (as
+     `recurring-promote/ticket.py` imports `promotion`). Subcommands carry
+     today's arguments, help and messages: `install`, `install-local`,
+     `install-url`, `update` and `remove` (writers), and `status` (reader).
+     `update` gains `--pr`, `--pr-title`, `--base` and `--remote`, with
+     today's `skill_update_pr.main` semantics: `--pr` requires `--all`; it
+     runs the local preflight, then the branch-claim check, then
+     `update_skills`, then the PR flow with `coga validate --json`
+     verification, and prints the summary JSON on success. Writers load
+     config with `require_user=True`, the reader with `require_user=False`.
+     `SkillManagerError` prints on stderr and exits 2.
+   - Sibling modules import only stdlib, declared third-party dependencies
+     and public `coga.*`; never `coga.commands.*`, `coga_edge.*`, relative
+     imports or `_`-prefixed core symbols.
+   - `ticket.md`: the command contract owner. It covers both aliases and why
+     there are two, every subcommand with its exit codes, `--json`
+     stdout-only output, the `--pr` flow and its guards (moved from
+     `coga/skill-management`), and the deliberate differences. Customization:
+     copy the whole directory to `coga/bootstrap/skill-manage/`; that fork
+     governs both aliases and the weekly job, is not updated by wheel
+     upgrades, and deleting it returns to stock.
+3. **Aliases in `src/coga/aliases.py`:**
+   `"skill": "launch bootstrap/skill-manage --"` and
+   `"skill-status": "launch --read-only bootstrap/skill-manage -- --read-status"`.
+   Remove `skill` from `BUILTIN_COMMANDS` and document the pair in the alias
+   comment. Retire `skill` the way `megalaunch`/`slack` were: a user alias
+   whose target is `skill` gets a `ConfigError` naming
+   `launch bootstrap/skill-manage --`, not "unknown command". The current
+   `_RETIRED_BUILTINS` message assumes `bootstrap/<same name>`, so give it a
+   name→ref mapping.
+4. **Reader entry and guards (decided 2026-12-02).** The child cannot see
+   its dispatch policy, so the read-only alias passes a hidden reader operand,
+   `--read-status`, and `ticket.py` routes on it:
+   - `--read-status [--check] [--json]` runs the reader. With
+     `--read-status` first, any writer subcommand or other operand exits 2
+     before the script loads config. That satisfies `coga/launch` "Read-only command
+     dispatch": a read-only entry rejects write operands. (The alias appends
+     user argv, so `coga skill-status update --all` arrives as
+     `--read-status update --all` and must be refused.)
+   - A literal `status` operand always exits 2 with
+     `use \`coga skill-status\``, before loading config.
+   - `coga skill --read-status` runs the reader under ordinary launch. That
+     is harmless (stateless, no sweep, no audit) and accepted.
+   - `coga skill` with no arguments prints help and exits 2. `--help`
+     follows the `COGA_SCRIPT_HELP` contract in `coga/script-tickets`.
+   Do not add a launch environment signal.
+5. **Delete** `src/coga/commands/skill.py`, `src/coga/skill_manager.py`,
+   `src/coga_edge/skill_update_pr.py`, and the `skill` entries in
+   `cli._LAZY_COMMANDS` and `cli._GROUP_COMMANDS`. Leave no forwarding stub.
+6. **Weekly job (`coga_edge.skill_update`) stays at the edge.**
+   `build_update_command` becomes
+   `[sys.executable, "-m", "coga.cli", "skill", "update", "--all", "--json"]`
+   plus `["--pr", "--pr-title", title]` in PR mode. Keep its 0/1/2 contract,
+   structured failures and non-zero-is-failure rule. It imports nothing from
+   the ticket directory.
+7. **Docs, same PR.** `coga/skill-management`: new spellings, link
+   `bootstrap/skill-manage/ticket.md` as the command-contract owner, and
+   summarize rather than restate the `--pr` guards. `coga/cli`: replace the
+   `skill` row with the two aliases. Fix every live `coga skill status` and
+   `python -m coga_edge.skill_update_pr` reference: bundled
    `bootstrap/skills/bootstrap/{skill-update,import,dream/scan/contract-audit,dream/scan/knowledge-scan}`,
-   `bootstrap/workflows/skill-update/run.md` and
-   `recurring/skill-update/ticket.md`, plus local
-   `docs/contexts/coga-dev/codebase/SKILL.md`,
-   `docs/contexts/coga-dev/codebase/gotchas/SKILL.md` and
-   `docs/contexts/coga-dev/packaging/SKILL.md` as they apply. In local
-   `coga-dev/microkernel`, close the `skill *` row of "Open command
-   placements" with the receipt. Do not edit `docs/archive/**`.
-9. **Tests and packaging.**
-   - Add the three resources to `tests/required_package_resources.txt`. Add
-     no live local copy to this repo.
-   - Carry `tests/test_skill_manager.py` forward. Load the moved manager under
-     one module identity that the in-process `ticket.py` entry also uses, so
-     the existing roughly 200 monkeypatches still apply. For example, a
-     fixture can register the sibling directory on `sys.path` and import
-     `skill_manager`, then load `ticket.py` with
-     `importlib.util.spec_from_file_location` under a unique name. Compare
-     `tests/report_helpers.py` on the PR #1240 branch.
-   - Replace in-process `CliRunner(app, ["skill", ...])` calls with the
-     loaded `main(argv)`, keeping a handful of real subprocess alias-path
-     tests.
-   - Update `tests/test_cli.py`, which invokes `["skill", "status"]`, and
-     `tests/test_branchsweep.py`, `tests/test_validate.py` and
-     `tests/test_aliases.py` for the moved symbols, aliases and built-ins.
+   `bootstrap/workflows/skill-update/run.md`, `recurring/skill-update/ticket.md`,
+   the comment in `coga.config` that names `skill status`, and local
+   `docs/contexts/coga-dev/codebase/SKILL.md`. Task tickets such as
+   `coga/tasks/recurring/dream/ticket.md` are retained history; leave them.
+   The fork docs warn that an uncommitted local fork at a path tracked on
+   the base branch trips the `--pr` dirty-tree preflight. In `coga-dev/microkernel`, close the `skill *` row of
+   "Open command placements" with the receipt and update the edge packaging
+   paragraph that says `skill_manager` stays in core. Do not edit
+   `docs/archive/**`.
+8. **Tests and packaging.**
+   - Add the four resources to `tests/required_package_resources.txt`; add no
+     live local copy to this repo.
+   - Carry `tests/test_skill_manager.py` and the `skill_update_pr` tests
+     forward under one module identity shared with the in-process `ticket.py`
+     (register the sibling directory on `sys.path`, import `skill_manager`
+     and `skill_update_pr`, load `ticket.py` via `spec_from_file_location`),
+     so existing monkeypatches still apply. Isolate `sys.modules` between
+     stock and fork loads as the recurring-promote tests do. Replace in-process
+     `CliRunner(app, ["skill", ...])` calls with `main(argv)`, keeping a few
+     real alias subprocess tests.
+   - Update `tests/test_cli.py`, `tests/test_validate.py`,
+     `tests/test_aliases.py`, `tests/test_skill_update.py` (new argv),
+     `tests/test_init.py` (obsolete `coga.skill_manager.*` patches),
+     `tests/test_run_state.py` (its per-file table names both moved modules)
+     and `tests/test_packaging.py` (`_context_navigation_sources` imports
+     `gh_skill_repo`; it must still work against the control tree).
 
 ### Deliberate user-visible differences
 
 1. `coga skill status [--check] [--json]` becomes `coga skill-status
-   [--check] [--json]`. `coga skill status` exits 2 and names the new
-   spelling. Status output, JSON fields and exit codes are otherwise
-   unchanged.
-2. Each writer invocation is an ordinary bootstrap-script launch. It
-   publishes the `launched as a script (ticket.py)` and `script exited with
-   code N` audit lines in `coga/log.md`, and stderr carries the
-   `→ coga launch bootstrap/skill-manage -- ...` alias framing. The same
-   applies to the weekly reporting job's nested call.
-3. The `--pr` branch-claim refusal exits 75 instead of 2. Its sweep is
-   still withheld.
-4. A global `--agent` given before `skill` reaches generic launch handling
-   for a script target, as for `retire` and `promote-recurring`. There is no
-   skill-specific refusal.
+   [--check] [--json]`; `coga skill status` exits 2 naming the new spelling.
+   Output, JSON fields and exit codes are otherwise unchanged.
+2. `python -m coga_edge.skill_update_pr [...]` becomes `coga skill update
+   --all --json --pr [...]`, with the same guards, output and exit codes.
+3. Writers are stateless bootstrap-script launches: stderr carries the
+   `→ coga launch bootstrap/skill-manage -- ...` alias framing. Stateless
+   script launches write no audit lines (`launch_script.run_script_phase`
+   guards both with `not stateless`), so `coga/log.md` is unchanged.
+4. An explicit `coga launch --agent <agent> bootstrap/skill-manage -- ...`
+   uses the standard launch handling for script targets.
+5. The script child runs from the host repo root, so a relative
+   `install-local <path>` now resolves against the repo root rather than the
+   caller's cwd. `ticket.md` says so; a test pins it.
+6. A user alias that targets `skill` now fails config validation with a
+   pointer to `launch bootstrap/skill-manage --`.
 
 ### Acceptance criteria
 
-- [ ] `src/coga/commands/skill.py` and `src/coga/skill_manager.py` are gone.
-      No core module imports, path-loads or forwards to
-      `bootstrap/skill-manage`. `cli.py` has no `skill` head, group entry or
-      skill-specific sweep rule, and `aliases.BUILTIN_COMMANDS` has no
+- [ ] `src/coga/commands/skill.py`, `src/coga/skill_manager.py` and
+      `src/coga_edge/skill_update_pr.py` are gone. No `coga` or `coga_edge`
+      module imports, path-loads or forwards to `bootstrap/skill-manage`.
+      `cli.py` has no `skill` head or group entry; `BUILTIN_COMMANDS` has no
       `skill`.
-- [ ] `paths.skills_root`/`bundled_skills_root`,
-      `branchsweep.SKILL_UPDATE_BRANCH`, `branchsweep.verbatim_patch_ids` and a
-      public git environment helper each have both their core consumer and the
-      edge manager as callers. The edge files import no private (`_`-prefixed)
-      `coga` symbol.
-- [ ] The default aliases are `skill` → `launch bootstrap/skill-manage --` and
-      `skill-status` → `launch --read-only bootstrap/skill-manage -- status`;
-      `coga --help` lists both.
-- [ ] Every existing `test_skill_manager` behavior still passes against the
-      moved code: GitHub, URL, local and unmanaged/bundled outcomes; the
-      include allowlist and pruning; source and installed digests and legacy
-      repair; local adaptation and conflict classification; `--force`;
-      notes; metadata-only changes; exact refs and namespace collisions; the
-      gh capability preflight before writes; refusal of nested GitHub refs;
-      and every JSON field and status meaning for both update and status.
-- [ ] `--pr` guards keep their tests: local staged, unstaged and untracked
-      preflight; a clean skills baseline; hand-pushed open-PR commit
-      protection against the real push destination with ancestry and
-      whitespace-sensitive patch checks; the observed remote head carried into
-      the push lease; skills-only commit; original branch restored in
-      `finally`; verification capture; and draft PR create/update.
-- [ ] Through the real alias and launch subprocess path: (a) `coga
-      skill-status --json` with no configured user, no agent and no TTY, on a
-      dirty tree, prints only JSON on stdout. It leaves `git status`,
-      `coga/log.md` and HEAD unchanged. (b) `coga skill status` exits 2 with
-      the pointer and writes nothing. (c) One writer (`remove` or
-      `install-local`) publishes its change under ordinary launch. (d) A
-      branch-claim refusal exits 75 and leaves pre-existing dirt unpublished.
-- [ ] The `skill-update` recurring job's `run_update_json`, run against the
-      real alias path in a temp repo, gets stdout JSON its parser accepts. The
-      expected launch audit lines appear in the log, and an inner refusal maps
-      to the job's existing failure result.
+- [ ] `paths.skills_root`/`bundled_skills_root` are called by both
+      `validate` and the ticket's manager. The ticket's Python imports no
+      `_`-prefixed `coga` symbol and nothing from `coga_edge`.
+- [ ] Default aliases `skill` and `skill-status` exist as in shape step 3,
+      and `coga --help` lists both. A user alias targeting `skill` fails
+      with the retired-builtin pointer (`tests/test_aliases.py`).
+- [ ] Every existing `test_skill_manager` behavior passes against the moved
+      code (GitHub, URL, local and bundled outcomes; include/pruning;
+      digests and legacy repair; adaptation and conflict; `--force`; notes;
+      metadata-only changes; exact refs and namespace collisions; gh
+      preflight before writes; nested GitHub refs; every update and status
+      JSON field).
+- [ ] Every existing `--pr` guard test passes against
+      `coga skill update --all --json --pr`: staged/unstaged/untracked
+      preflight, clean skills baseline, hand-pushed open-PR commit protection
+      (ancestry and patch checks against the real push destination), the
+      observed remote head in the push lease, skills-only commit, original
+      branch restored, verification capture, draft PR create/update.
+- [ ] Through the real alias subprocess path: (a) `coga skill-status --json`
+      with no configured user, agent or TTY, on a dirty tree, prints only
+      JSON on stdout and leaves `git status`, `coga/log.md` and HEAD
+      unchanged; (b) `coga skill status` exits 2 with the pointer and writes
+      nothing; (b2) `coga skill-status update --all` exits 2 and writes
+      nothing; (c) `coga skill remove` or `install-local` changes the skills
+      tree.
+- [ ] `coga_edge.skill_update.run_update_json`, run against the real alias
+      path in a temp repo in both plain and PR modes (PR mode with faked
+      `gh`), gets stdout JSON its parser accepts; an inner refusal maps to
+      the job's existing failure result. Do not mask the known stateful-job
+      dirty-log preflight issue (`_v2/skill-update-aborts-on-uncommitted-log-file`);
+      it is out of scope here.
 - [ ] Local fork: an edited complete copy at `coga/bootstrap/skill-manage/`
-      governs both `coga skill` and `coga skill-status` from an installed
-      wheel with package resources read-only. Removing it returns to stock.
-      Extend `tests/test_packaging.py` the way the promotion and report
-      tickets did.
-- [ ] Docs are updated as in "Proposed shape" step 8. No live
-      `coga skill status` remains outside `docs/archive/**`. `coga validate
-      --json` is clean.
-- [ ] Verification follows `coga-dev/testing`: affected tests, the full Linux
-      suite, a CLI smoke check and task validation. Receipts give the full
-      revision, OS/Python, command, counts and runtime. Windows and macOS are
-      deferred to release.
-- [ ] The blackboard records before/after physical line counts (core, ticket
-      Python, tests, docs) at named revisions. Baseline: main `00fb27186`,
-      `commands/skill.py` 211 + `skill_manager.py` 2,123 = 2,334 core lines
-      in scope; `skill_update.py` (434) is not counted.
+      governs `coga skill`, `coga skill-status` and the weekly job's call
+      from an installed wheel with read-only package resources; removing it
+      returns to stock. Extend `tests/test_packaging.py` as the promotion
+      and report tickets did.
+- [ ] Docs updated per shape step 7. No live `coga skill status` or
+      `coga_edge.skill_update_pr` reference remains outside
+      `docs/archive/**`, retained history and the refusal test.
+      `coga validate --json` is clean.
+- [ ] Verification follows `coga-dev/testing`: affected tests, full Linux
+      suite, CLI smoke and task validation, with full receipts; Windows and
+      macOS deferred to release.
+- [ ] The blackboard records before/after physical line counts (core, edge,
+      ticket Python, tests, docs) at named revisions. Baseline: main
+      `03305abf1`, core `commands/skill.py` 167 + `skill_manager.py` 1,516 =
+      1,683; edge `skill_update_pr.py` 696.
 
 ### Out of scope
 
-- Moving the reporting job (`skill_update.py`, the `skill-update` recipe):
-  owned by `04b`.
-- New skill sources, changes to `gh skill` overwrite policy, a plugin system,
-  nested alias machinery, and an environment signal for read-only dispatch.
-- A core `skill` adapter that keeps the old spelling.
-- `coga fork`/`fork-copy` implementation (owned by
-  `v1/microkernel/12-make-packaged-behavior-discoverable-and-editable`), and
-  authoring (`v1/microkernel/13-move-ticket-authoring-to-a-command-ticket`).
-- Compatibility heads for `skill status`.
+- Moving the weekly reporting job `coga_edge.skill_update` (it stays at the
+  edge and only changes its argv).
+- New skill sources, `gh skill` overwrite policy, plugin systems, nested
+  alias machinery, a launch environment signal for read-only dispatch.
+- A core `skill` adapter or compatibility head for `skill status`.
+- `coga fork`/`fork-copy` and ticket authoring (tickets 12 and 13).
 
 ## Context
 
-### Dependencies
+### Current code relationships (main `03305abf1`)
 
-- `v1/microkernel/03-launch-decomposition` (PR #1233, at review, not on
-  main) supplies `coga launch --read-only`. `skill-status` cannot ship before
-  it merges. Start implementation from main after that merge, and check the
-  landed contract in `coga/launch` "Read-only command dispatch".
-- `v1/microkernel/12-make-packaged-behavior-discoverable-and-editable`
-  (PR #1239) set the precedent of two aliases into one bootstrap directory.
-  This ticket does not need it to merge, but if it lands first, check that
-  `coga fork bootstrap/skill-manage` reports the full script as completely
-  forkable.
-- `v1/microkernel/06-read-report-commands-as-ticket-workflows` (PR #1240) and
-  `v1/microkernel/08-residual-command-surfaces` (PR #1248) also edit
-  `aliases.BUILTIN_COMMANDS`, `DEFAULT_ALIASES`, `cli.py` sweep tables,
-  `coga/cli` and `coga-dev/microkernel`. Rebase over whichever lands first.
-- `v1/microkernel/04b-move-blocker-reminders-and-skill-update-to-the`
-  (blocked on 04) moves the reporting job. Its body says to "keep the
-  distinct public skill updater ... in core". This ticket moves that updater
-  to the edge, and the job keeps calling it through the public CLI, which is
-  compatible. Owner, please reconcile that sentence in 04b.
-
-### Verified code relationships (main `00fb27186`)
-
-- Core consumers of `skill_manager` outside `commands/skill.py`:
-  `validate.py` (imports `skills_root`, `bundled_skills_root`) and
-  `branchsweep.py` (imports `SKILL_UPDATE_BRANCH` for candidate protection
-  and ref handling). `skill_update.py` imports nothing from it.
-- `skill_manager._verbatim_patch_ids` lazily imports
-  `branchsweep._verbatim_patch_ids` because `branchsweep` imports
-  `skill_manager`. `_drop_patches_on_control` is its only caller.
-- `skill_manager` imports private `coga.git._git_env` for `run_subprocess`.
-- `status_skills` and `_status_url_skill` write only to temporary
-  directories (`--check` downloads into `tempfile.TemporaryDirectory`), so
-  they are safe under read-only dispatch.
-- `commands.skill.update` runs `assert_skill_update_pr_preflight`, then
-  `assert_skill_update_branch_unclaimed` (setting `git.state_sweep_withheld`
-  on refusal), then `update_skills` and `run_skill_update_pr_flow`.
-- `skill_update.build_update_command` and `run_update_json` run that public
-  command through `subprocess.run(capture_output=True)` and treat any
-  non-zero exit as a `RuntimeError` failure. `recurring/skill-update/ticket.py`
-  reaches it through `runner.run_recipe(cfg, "skill-update", [])`.
-- Bootstrap script launches other than `bootstrap/orient` are exempt from
-  checkout preparation (`coga/checkouts/launch-boundary`). Launch logs a
-  `launched as a script` line before user code. Exit 75 skips teardown
-  refresh and the sweep (`coga/script-tickets` "One deterministic phase").
-- Precedents: `bootstrap/recurring-promote/{ticket.py,promotion.py}` on PR
-  #1248 (sibling import, alias with trailing `--`); `bootstrap/fork`
-  aliases on PR #1239; `tests/report_helpers.py` on PR #1240 (loading a
-  script module for unit tests and running real alias subprocesses).
+- `branchsweep.py` no longer exists (plain-Git migration). The `--pr` flow,
+  `SKILL_UPDATE_BRANCH` and its patch-ID helper already live in
+  `coga_edge.skill_update_pr`, which imports `Runner`, `SkillManagerError`,
+  `SkillUpdateSummary`, `VerificationResult`, `render_update_pr_body`,
+  `run_subprocess`, `skills_root` and `update_skills` from
+  `coga.skill_manager`.
+- `skill_manager` no longer imports `git._git_env`.
+- Outside `commands/skill.py` and `coga_edge.skill_update_pr`, the only core
+  consumer of `skill_manager` is `validate.py` (`skills_root`,
+  `bundled_skills_root`).
+- `coga_edge.skill_update.build_update_command` runs
+  `coga_edge.skill_update_pr --pr-title T` in PR mode and
+  `coga.cli skill update --all --json` otherwise; `run_update_json` treats
+  any non-zero exit as failure.
+- Read-only launch exists (`coga launch --read-only`; aliases `usage`,
+  `status`, `show`). Stateless script launches write no audit lines and
+  nothing sweeps state; read-only dispatch skips teardown entirely.
+- Precedents: `bootstrap/recurring-promote/{ticket.py,promotion.py}`
+  (sibling import, alias with trailing `--`); the `show`/`status`/`usage`
+  report tickets and their test helpers.
 
 ### Required reads
 
 Package user topics under `src/coga/resources/templates/coga/bootstrap/contexts/`:
-`coga/skill-management`, `coga/script-tickets`, `coga/launch`,
-`coga/edge-code`, `coga/state-publication`, `coga/cli`. Local:
-`docs/contexts/coga-dev/microkernel/SKILL.md`,
-`docs/contexts/coga-dev/packaging/SKILL.md`,
-`docs/contexts/coga-dev/testing/SKILL.md`.
+`coga/launch` ("Read-only command dispatch"), `coga/edge-code`, `coga/cli`.
+Attached: `coga/skill-management`, `coga/script-tickets` and the local
+`coga-dev/{microkernel,packaging,testing}` topics.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -439,105 +393,243 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-## Design handoff — 2026-11-17
+pr: https://github.com/FastJVM/coga/pull/1318
+branch: coga/v1-microkernel-14-move-skill-management-to-comma
+base: main
+remote: origin
+reviewed: 72ee1d453753759ecb22892e506af5aca12a55c3
 
-Investigated main `00fb27186` and the open sibling branches: 03 (#1233,
-`--read-only` launch), 05 (#1239, `fork`/`fork-copy`), 06 (#1240, report
-tickets and `recurring list` adapter), 04 (#1245) and 08 (#1248, promotion).
-This step edited only this ticket; it created no branch, code or PR.
 
-The owner settled the read spelling (`skill-status` alias; no core adapter)
-and the ref (`bootstrap/skill-manage`) during this attended session. Shared
-fork behavior is resolved by keeping the reader and writers in one directory,
-which replaces 08's two-ticket read-entry design.
+## Re-scope — 2026-12-02
 
-Notes for implement:
+Owner, attended: Q1/Q2 answered "yes", both moot now (no exit 75 from
+`coga skill update`; 04b already moved the job to `coga_edge`). Direction:
+"everything in a ticket (and libs in the core)" — the `--pr` flow joins the
+ticket directory; the weekly job calls the public CLI. Body rewritten against
+main `03305abf1`. Cold evaluator run the same day;
+its must-fix items (reader operand, relative paths, retired `skill` alias)
+are folded into shape steps 3–4 and differences 5–6.
 
-- Wait for 03 to merge.
-- Exit 75 for the branch-claim refusal is a deliberate change. A ContextVar
-  cannot cross the process boundary.
-- The reporting job's nested launch needs a real-path test.
+## Implement — 2026-12-02 (claude, attended)
 
-## Open Questions
+Plan confirmed by the owner ("ok"). Implemented per shape steps 1–8.
+Decisions made while implementing:
 
-For evaluate-design / review-design:
+- `ticket.main(argv)` routes before Typer: `--read-status` anywhere → reader
+  (only `--check`/`--json`/`--help` allowed, else exit 2 pre-config); first
+  positional `status` → exit 2 with the pointer; no args → writer help, exit 2.
+  A skill literally named `status` stays removable (`remove status` has
+  `remove` as first positional).
+- `--pr` flow entry is `skill_update_pr.run_pr_update(cfg, title, base,
+  remote)` (preflight → claim → update → flow); the old argparse `main` is
+  gone. `--pr-title/--base/--remote` without `--pr` and `--pr` with a skill
+  argument exit 2 (new refusals; previously those flags did not exist on
+  `coga skill update`). PR-mode JSON is now indented like plain `--json`
+  (was one line); the job's `json.loads` accepts both.
+- `ticket.py` must not import `click` directly: the launched interpreter's
+  env had typer but not a top-level `click` (smoke failure); help for the
+  no-arg case runs the Typer app with `--help`.
+- Tests share one module identity via `tests/skill_manage_helpers.py`
+  (`STOCK`, `fork_modules`).
 
-1. Confirm that an inner exit 75 from `skill update --pr` (branch-claim
-   refusal, before any mutation) stays an ordinary failure in the
-   `skill-update` job, so the period's failure report still publishes. The
-   alternative is propagating 75 to withhold the period's publication, which
-   would hide the failure report although nothing was retained.
-2. Owner to reconcile `04b`'s "keep the public skill updater in core"
-   sentence with this move. They are compatible because the job calls the
-   public CLI, but the wording is now stale.
+Line counts (physical, `wc -l`):
 
-## Evaluator review
+| Area | main `03305abf1` | `a5762a5c7` |
+| --- | --- | --- |
+| core skill code | `commands/skill.py` 167 + `skill_manager.py` 1,516 = 1,683 | 0 (+10 lines of roots in `paths.py`) |
+| edge | `coga_edge/skill_update_pr.py` 696 | 0 |
+| ticket Python | — | `skill_manager.py` 1,508 + `skill_update_pr.py` 696 + `ticket.py` 275 = 2,479 |
+| ticket contract | — | `ticket.md` 88 |
+| tests | `test_skill_manager.py` 3,067 | 3,058 + `test_skill_manage.py` 378 + helper 73 |
+| docs | `coga/skill-management` 169 | 162 |
 
-**Verdict:** Revise before implementation. The shared manager and local-first
-fork fit the microkernel boundary. The specified launch behavior cannot
-satisfy the dispatch and audit criteria as written. Reviewed on main
-`e0e2a20fc8d1cb26e8f653d082a6cd4eaf43891f` and the open #1233 head
-`0bf44d2a1ff5e5e846f29007f707c6d461cdee9e`.
+Handoff for review:
 
-### Must resolve before implementation
+- Reconcile: `ticket-enter/run.py rebase` refused on an unrelated pre-existing
+  dirty `coga/tasks/recurring/blocker-reminders/ticket.md` (not this task's);
+  live files were restored from its saved ref. `origin/main` (`f537040e0`)
+  is the merge base and has no newer commits, so no rebase was needed. The
+  blocker-reminders edit was left untouched for its owner.
+- Not done here: native Windows/macOS (release-only); no independent review
+  yet (the review step owns it).
+- Review focus: `ticket.main` routing/refusals, `run_pr_update` ordering,
+  the `_RETIRED_BUILTINS` name→ref map, and `tests/skill_manage_helpers.py`
+  module identity (bare `skill_manager`/`skill_update_pr` in `sys.modules`).
 
-1. **Give the status entry a distinguishable route and settle refusal
-   effects.** `cli.main` expands the two aliases before dispatch and
-   `launch_script.run_script_phase` invokes the same child with the same
-   `status` argv and script metadata. The child cannot accept one spelling
-   and refuse the other with the proposed aliases. Even a child-side exit 2
-   leaves the ordinary launch exit sweep eligible to publish pre-existing
-   dirt (`cli._sweep_coga_state` and the nonzero exit branch in `cli.main`).
-   Specify where the old spelling is refused and how the no-write guarantee
-   is achieved, including in a dirty Git-enabled repo. A distinct reader
-   operand could differentiate the two public argv paths, but would not
-   establish the child's launch policy. Settle explicit invocation behavior
-   as well. #1233's `coga/launch` “Read-only command dispatch” says a read-only
-   entry rejects write operands, while Proposed Shape 5 deliberately allows
-   an explicit read-only install to write locally.
-2. **Align audit requirements with stateless launch.** On main and #1233,
-   `launch_script.run_script_phase` wraps both script lifecycle audit lines
-   and the initial `git.sync_log` in `if not stateless`. A nested
-   `bootstrap/skill-manage` therefore emits neither line. Revise Deliberate
-   Difference 2 and the recurring acceptance test to reflect existing
-   behavior, or explicitly scope and justify an audit change and define its
-   interaction with exit 75. Keep the stateful period's own audit distinct
-   from the inner bootstrap invocation.
-3. **Specify the publication guarantee for writers.** `cli._sweep_coga_state`
-   is best effort and `git._publishes_from_feature` holds skills for merge
-   off control (see `coga/state-publication`). The writer publication test
-   should name a Git-enabled control checkout with a reachable test remote
-   and verify the expected remote diff. Document that the ordinary sweep
-   also considers other eligible dirt and that feature-branch skill edits
-   stay local. The updater's dedicated `--pr` path has its own publication
-   contract.
+## Peer review — Codex
 
-### Confirmed and follow-up
+Independent review of Claude's implementation at
+`a5762a5c72e3eba65564dd49798b659e06a971ab` against merge base
+`f537040e0010bcb4433511fb65e2a2b36ccc3b64`. Launch
+`3f0ae130-d7a5-4727-a0cb-b0d66e989d93`, with no implementation-session overlap.
 
-- Keep inner 75 as a recipe failure. `skill_update.run_update_json` raises
-  for any nonzero result and `skill_update.run_skill_update_recipe`'s failure path writes the
-  report and returns 2. The recurring `skill-update/ticket.py` returns that
-  failure before bumping. The refusal protects the inner invocation from
-  sweeping. The outer period still uses its ordinary publication policy.
-  The owner should specify whether any pre-existing dirt must remain
-  unpublished across the *outer* invocation as well. Verify the report on
-  control through the actual period failure path, since a parser-only test
-  cannot establish its publication.
-- The library extractions match the production callers. The test migration
-  also needs `test_init.py`'s obsolete installer monkeypatches and
-  `test_packaging.py::_context_navigation_sources`'s
-  `gh_skill_repo` import. The latter must still work in tests executed
-  against the control tree's imports.
-- Reconcile the job's “keep ... in core” instruction in 04b with the agreed
-  public CLI dependency. Clarify that the old-spelling cleanup covers
-  current guidance, with exceptions for the migration/refusal test and
-  retained history such as the audit log. The frozen workflow routes this
-  review to the owner next, and the implementation criteria are under the
-  composed Description and Context sections.
+- `coga skill update --all --json --pr --pr-title --read-status` returned
+  the reader-only diagnostic because routing matched the token inside an
+  option value. The published alias always prefixes the marker.
+- `--remote ''` silently falls back to `origin` before the PR guard. The
+  former entry passed the explicit value to Git. `--pr-title ''` similarly
+  falls back to the default title.
+- `coga --agent codex skill --help` exits 2 with `No such option: --agent`.
+  The option belongs to explicit `coga launch`, so the command contract
+  needs a correction.
+- Affected tests under Python 3.12.12 on Pop!_OS 24.04 LTS (Linux
+  7.2.15-76070215-generic) passed at the implementation head. Command
+  `PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_skill_manage.py tests/test_skill_manager.py tests/test_skill_update.py tests/test_aliases.py tests/test_cli.py tests/test_init.py tests/test_validate.py tests/test_run_state.py tests/test_packaging.py`
+  returned 594 passed in 42.97s.
+- Fresh fetch confirmed `origin/main` advanced to
+  `4b21160b65ecbb5a36820c1946510ac2abfb11fb` by a ticket-state-only commit.
+  The owner confirmed the fixes and lease-protected branch update.
+- Codex restricted reader selection to the leading marker and preserved
+  explicitly supplied PR titles and remotes. Added regression cases and
+  exercised the fork's PR entry point from the installed wheel. Corrected
+  the documented `--agent` invocation.
+- `git/ticket-enter/run.py rebase` reconciled the two commits onto `origin/main`.
+  Git's temporary autostash preserved the unrelated blocker-reminders edit,
+  whose working file had the same hash before and after. `git range-diff`
+  matched the implementation patch and showed one added review correction.
+- At `72ee1d453`, the implementation and contract still total 2,479 ticket
+  Python lines and 88 contract lines. `test_skill_manage.py` grew from 378
+  to 385 lines and `test_packaging.py` grew by 10 lines from `a5762a5c7`.
+  Core, edge and the other docs have the same counts recorded above.
+- The initial full Linux run at `a5762a5c7` on Python 3.11.15 returned
+  3,371 passed and 29 skipped in 470.38s. The final-head receipts below
+  cover the review corrections.
 
-## Superseded in part by plain-Git (2026-11-19)
+## PR
 
-Owner re-evaluation against `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`.
-Still valid: the move itself. Superseded: placing SKILL_UPDATE_BRANCH and the patch-ID helper in branchsweep, which is expected to be deleted (decision 1).
-Do not implement the superseded part; re-scope after that design lands.
+```yaml
+title: Move coga skill into the bootstrap/skill-manage command ticket
+author: claude
+author_evidence: >-
+  Attended implement session run by Claude Code (claude-opus-5-5), launch
+  5f08da4c-e972-434e-a4d1-0ae1cc6c5721. Codex authored the follow-up
+  review corrections in a separate launch. The owner approved both plans.
+head: 72ee1d453753759ecb22892e506af5aca12a55c3
+base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+depth: deep
+rationale: >-
+  Moves 2,379 lines of command code out of core and the edge into a stateless
+  command ticket, changes two user-visible spellings, the weekly job's argv
+  and alias validation. Review corrected how the parser recognizes the
+  reader marker and preserves explicit PR option values.
+implementation: >-
+  skill_manager.py and skill_update_pr.py move (git mv) into
+  bootstrap/skill-manage beside a new ticket.py (Typer, main(argv), reader
+  routing on the leading --read-status operand, retired status refusal,
+  update --pr/--pr-title/--base/--remote via skill_update_pr.run_pr_update)
+  and ticket.md (command contract). Default aliases skill and skill-status;
+  skill leaves BUILTIN_COMMANDS and the lazy CLI table; retired-builtin
+  aliases now map name to ref. paths.skills_root/bundled_skills_root serve
+  validate and the ticket. coga_edge.skill_update calls coga skill update
+  --all --json [--pr --pr-title T].
+deviations: >-
+  New exit-2 refusals for --pr-title/--base/--remote without --pr and for --pr
+  with a skill argument (these flags are new on coga skill update). PR-mode
+  JSON is indented like plain --json instead of one line; the job's parser
+  accepts both. Otherwise the deliberate differences listed in the ticket.
+limitations: >-
+  Native Windows and macOS verification deferred to release. The known
+  stateful-job dirty-log preflight issue
+  (_v2/skill-update-aborts-on-uncommitted-log-file) remains out of scope.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: Describe the command ticket and drop the core skill_manager entry.
+  docs/contexts/coga-dev/microkernel/SKILL.md: Close the skill open placement with the settled boundary.
+  docs/contexts/coga-dev/packaging/SKILL.md: Note the shipped skill-manage implementation and its wheel fork test.
+  src/coga/aliases.py: Add skill and skill-status aliases, drop the built-in, map retired built-ins to refs.
+  src/coga/cli.py: Remove the skill head and group entries.
+  src/coga/commands/skill.py: Deleted; replaced by bootstrap/skill-manage/ticket.py.
+  src/coga/config.py: Name skill-status among the user-optional read surfaces.
+  src/coga/paths.py: Host skills_root and bundled_skills_root for validate and the ticket.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Replace the skill row with the two aliases.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: Name skill-status as the mixed-procedure read-only case.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md: New spellings, link the command contract, summarize the --pr guards.
+  src/coga/skill_manager.py: Moved to the command ticket (old path).
+  src/coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py: Moved manager, roots imported from coga.paths.
+  src/coga_edge/skill_update_pr.py: Moved to the command ticket (old path).
+  src/coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py: Moved --pr flow with sibling import and run_pr_update entry.
+  src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.md: Command contract for both aliases, subcommands, --pr flow and forking.
+  src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.py: Entry point routing reader, writers and --pr.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/contract-audit/SKILL.md: Point gh_skill_repo at its new home.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: Point gh_skill_repo at its new home.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/import/SKILL.md: Use coga skill-status.
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/skill-update/SKILL.md: Use coga skill update --all --json --pr.
+  src/coga/resources/templates/coga/bootstrap/workflows/skill-update/run.md: Use coga skill update --all --json --pr.
+  src/coga/resources/templates/coga/recurring/skill-update/ticket.md: New command spelling and fork note.
+  src/coga/validate.py: Import the skill roots from coga.paths.
+  src/coga_edge/skill_update.py: Build the public CLI argv for plain and PR modes.
+  tests/required_package_resources.txt: Pin the four skill-manage resources.
+  tests/skill_manage_helpers.py: Shared module identity and fork loader for the ticket modules.
+  tests/test_aliases.py: Cover the new aliases, retired skill target and help listing.
+  tests/test_cli.py: Run skill-status without a user through the real alias.
+  tests/test_init.py: Patch the moved manager instead of coga.skill_manager.
+  tests/test_packaging.py: Wheel resources, navigation import, installed-wheel fork of skill-manage.
+  tests/test_run_state.py: Point the temp-dir audit at the moved modules.
+  tests/test_skill_manage.py: Routing, alias subprocess guards, weekly job plain/PR/refusal, fork isolation.
+  tests/test_skill_manager.py: Run existing manager and --pr tests against the moved code via ticket.main.
+  tests/test_skill_update.py: New argv and doc wording assertions.
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 72ee1d453753759ecb22892e506af5aca12a55c3
+  base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+  detail: >-
+    Codex manually reviewed the full committed diff and exercised the public
+    alias paths in launch 3f0ae130-d7a5-4727-a0cb-b0d66e989d93, separate from
+    Claude's implementation session. Codex authored and verified the
+    follow-up operand corrections. The rebased implementation patch matched
+    the original in git range-diff. The final review covered the reader
+    refusal, help path, provenance compatibility, PR guard order, lease,
+    skills-only publication and local forks. No open findings.
+checks:
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: >-
+      Pop!_OS 24.04 LTS (Linux 7.2.15-76070215-generic), Python 3.12.12.
+      3374 passed, 29 skipped in 396.91s. Live changes were confined to
+      coga/tasks and coga/log.md.
+  - command: PYTHONPATH=$PWD/src TERM=dumb "$TMPDIR/skill-review-python311/bin/python" -m pytest -q -p no:cacheprovider tests/test_skill_manage.py tests/test_skill_manager.py tests/test_skill_update.py tests/test_aliases.py tests/test_cli.py tests/test_init.py tests/test_validate.py tests/test_run_state.py tests/test_packaging.py
+    status: passed
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: >-
+      Pop!_OS 24.04 LTS (Linux 7.2.15-76070215-generic), Python 3.11.15.
+      597 passed in 55.95s, including the wheel fork in both job modes.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.validate --json
+    status: passed
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: "Repository validation under Python 3.12.12. 0 errors, 80 warnings."
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m coga.cli validate --task v1/microkernel/14-move-skill-management-to-command-tickets --json
+    status: passed
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: "Task validation under Python 3.12.12. 0 errors, 7 warnings."
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -
+    status: passed
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: >-
+      Subprocess smoke using python -m coga.cli. skill-status --json
+      emitted JSON-only stdout, the retired reader and reader-with-writer
+      operands returned 2, update --pr without --all returned 2 through
+      both the alias and explicit launch --agent, top-level help listed
+      skill-status, and writer help worked outside the repository. A help
+      token consumed by --pr-title refused before ordinary launch.
+  - command: Windows and macOS full suite
+    status: not-run
+    detail: "Native checks are release-only (coga-dev/testing)."
+```
+
+## Superseded designs
+
+### 2026-11-17 design (superseded 2026-12-02)
+
+Extracted `SKILL_UPDATE_BRANCH`/`verbatim_patch_ids` into `branchsweep` and a
+public `git.git_env`; exit 75 for the `--pr` branch-claim refusal; reporting
+job in core. Superseded because the plain-Git migration deleted `branchsweep`,
+moved the `--pr` flow and the job to `coga_edge`, and removed the sweep.

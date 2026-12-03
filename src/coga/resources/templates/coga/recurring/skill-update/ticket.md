@@ -27,7 +27,9 @@ installs a pack that is absent. Once a week this ticket fires on its schedule
 and its `ticket.py` runs the installed `coga_edge.skill_update` job (by hand,
 `python -m coga_edge.skill_update`; a full local fork is that one module copied
 over `ticket.py`, see [coga/edge-code](context:coga/edge-code)). The job runs
-`python -m coga_edge.skill_update_pr`, which:
+`coga skill update --all --json --pr` (the
+[`bootstrap/skill-manage`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.md)
+command ticket; a local fork of that directory governs this call), which:
 
 1. walks every installed skill under `coga/skills/`: a skill whose
    `SKILL.md` frontmatter carries `gh skill`'s `metadata.github-repo` is
@@ -83,7 +85,7 @@ at `f458cee3`); that directory is not part of the package, so it exists only
 where an operator vendored it.
 Bundled (package-backed) skills are not touched here — they refresh when the
 coga package is upgraded. An unmanaged repo twin shadows the package copy and
-is maintained in the repo; `coga skill status` still inventories it.
+is maintained in the repo; `coga skill-status` still inventories it.
 
 Another shape the allowlist protection does not cover is a URL skill whose
 `.coga-source.json` carries **no** `include` key while its

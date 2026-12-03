@@ -1570,7 +1570,10 @@ def _launch_chain(
                                launched=launched, stops_run=entered)
             launched = launched or phase.ran
             if phase.exit_code:
-                return _result(ref, "failed", f"script exited with code {phase.exit_code}",
+                detail = f"script exited with code {phase.exit_code}"
+                if phase.stderr_tail:
+                    detail += f": {phase.stderr_tail}"
+                return _result(ref, "failed", detail,
                                launch_agent, launched=launched, stops_run=entered)
             if phase.ticket is None:
                 return _result(ref, "completed", "task removed by script", launch_agent,

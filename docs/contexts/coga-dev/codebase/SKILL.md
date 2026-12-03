@@ -30,7 +30,19 @@ The repo separates implementation from the OS it operates:
   `ticket.py` shims call `main`, which runs `runner.run_entry`. The packaged
   [blocker-reminders](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
   and [skill-update](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/skill-update/ticket.md)
-  tickets own their contracts.
+  tickets own their contracts. `skill_update` reaches the updater only
+  through `coga skill update --all --json [--pr]`.
+
+- `src/coga/resources/templates/coga/bootstrap/skill-manage/`: the `coga skill`
+  and `coga skill-status` command ticket. `ticket.py` routes argv (the
+  read-only alias adds `--read-status`); `skill_manager.py` installs, updates
+  and reports (`gh_skill_repo` decides GitHub-backed membership,
+  `classify_gh_update_output` maps `gh` output to outcomes; a legacy digest
+  that includes machine-local directories may still prove a tree unchanged,
+  and status reuses update's comparisons without writing);
+  `skill_update_pr.py` runs the `--pr` flow. The siblings import each other by
+  bare name; nothing in `coga` or `coga_edge` imports them. `paths.skills_root`
+  and `bundled_skills_root` stay in core for `validate`.
 
 - `src/coga_edge/slack.py`: the `coga slack` FYI behind the
   `bootstrap/slack` shim; stateless completion is `commands/mark.py`
@@ -94,11 +106,7 @@ The repo separates implementation from the OS it operates:
   `bootstrap/recurring-promote` command ticket.
 - `dependencies.py` (supporting-tool install manifest, supported agent CLI
   scan order, and the shared missing-agent requirement).
-- `skill_manager.py` (`coga skill`; `gh_skill_repo` decides GitHub-backed
-  membership, `classify_gh_update_output` maps `gh` output to outcomes; a
-  legacy digest that includes machine-local directories may still prove a
-  tree unchanged, and status reuses update's comparisons without writing),
-  `notification/`,
+- `notification/`,
   `text.py` (shared ANSI stripper), `reminders.py` (sweep harness for
   downstream scripts).
 - `resources/`: prompt resources and the packaged Coga OS under

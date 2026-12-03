@@ -264,6 +264,16 @@ def load_workflow(cfg: Config, name: str) -> Workflow:
         raise WorkflowNotFoundError(message.replace("\r", r"\r").replace("\n", r"\n")) from exc
 
 
+def skills_root(cfg: Config) -> Path:
+    """The project-local skills tree, ``<coga root>/skills``."""
+    return cfg.repo_root / "skills"
+
+
+def bundled_skills_root(cfg: Config) -> Path:
+    """The package's bundled skills tree, ``bootstrap/skills``."""
+    return packaged_template_path("bootstrap", "skills")
+
+
 def skill_path(cfg: Config, ref: str) -> Path:
     return cfg.repo_root / "skills" / ref / "SKILL.md"
 

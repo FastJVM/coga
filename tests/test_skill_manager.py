@@ -11,14 +11,15 @@ from pathlib import Path
 from textwrap import dedent
 
 import pytest
-from typer.testing import CliRunner
-
-import coga.skill_manager as skill_manager
-from coga.cli import app
 from coga.config import load_config
 from coga.github_source import github_owner_repo
 from coga.skill import Skill
-from coga.skill_manager import (
+from skill_manage_helpers import STOCK
+
+skill_manager = STOCK.manager
+skill_update_pr = STOCK.pr
+skill_ticket = STOCK.ticket
+from skill_manager import (
     GH_SKILL_REQUIRED,
     SOURCE_SCHEMA,
     GhSkillUnavailableError,
@@ -38,13 +39,14 @@ from coga.skill_manager import (
     update_skills,
     write_source_metadata,
 )
-
-
-from coga_edge import skill_update_pr
-from coga_edge.skill_update_pr import (
+from skill_update_pr import (
     assert_skill_update_branch_unclaimed, assert_skill_update_pr_preflight,
     open_or_update_pr, run_skill_update_pr_flow,
 )
+
+
+# `coga skill update --all --json --pr --base main`, as the weekly job runs it.
+_PR_ARGV = ["update", "--all", "--json", "--pr", "--base", "main"]
 
 
 def _write(path: Path, text: str) -> None:
@@ -2152,9 +2154,8 @@ def test_update_cli_pr_refuses_before_any_update_is_applied(
     def fake_update_skills(*_args, **_kwargs):
         raise AssertionError("update_skills must not run after a refused preflight")
 
-    monkeypatch.setattr("coga_edge.skill_update_pr.update_skills", fake_update_skills)
-    monkeypatch.setattr("sys.argv", ["skill_update_pr", "--base", "main"])
-    code = skill_update_pr.main()
+    monkeypatch.setattr("skill_update_pr.update_skills", fake_update_skills)
+    code = skill_ticket.main(_PR_ARGV)
 
     assert code != 0
     stderr = capsys.readouterr().err
@@ -2164,7 +2165,7 @@ def test_update_cli_pr_refuses_before_any_update_is_applied(
 
 
 def test_update_cli_emits_json_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     cfg = load_config(_repo(tmp_path, monkeypatch))
     _write(cfg.repo_root / "skills" / "tools" / "example" / "SKILL.md", "---\nname: tools/example\n---\n")
@@ -2182,16 +2183,16 @@ def test_update_cli_emits_json_summary(
             ]
         )
 
-    monkeypatch.setattr("coga.commands.skill.update_skills", fake_update_skills)
-    result = CliRunner().invoke(app, ["skill", "update", "tools/example", "--json"])
+    monkeypatch.setattr(skill_ticket, "update_skills", fake_update_skills)
+    code = skill_ticket.main(["update", "tools/example", "--json"])
 
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.output)
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
     assert payload["counts"] == {"unchanged": 1}
 
 
 def test_install_url_cli_passes_force(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     cfg = load_config(_repo(tmp_path, monkeypatch))
 
@@ -2213,20 +2214,13 @@ def test_install_url_cli_passes_force(
             message="installed tools/example from URL",
         )
 
-    monkeypatch.setattr("coga.commands.skill.install_url_skill", fake_install_url_skill)
-    result = CliRunner().invoke(
-        app,
-        [
-            "skill",
-            "install-url",
-            "https://example.test/skill.zip",
-            "tools/example",
-            "--force",
-        ],
+    monkeypatch.setattr(skill_ticket, "install_url_skill", fake_install_url_skill)
+    code = skill_ticket.main(
+        ["install-url", "https://example.test/skill.zip", "tools/example", "--force"]
     )
 
-    assert result.exit_code == 0, result.output
-    assert "installed tools/example from URL" in result.output
+    assert code == 0
+    assert "installed tools/example from URL" in capsys.readouterr().out
 
 
 def test_pr_body_lists_skipped_local_adaptations() -> None:
@@ -3006,11 +3000,10 @@ def test_update_cli_refuses_before_update_skills_when_guard_refuses(
         raise AssertionError("update_skills must not run after a guard refusal")
 
     # The local preflight runs first; this test isolates the remote guard.
-    monkeypatch.setattr("coga_edge.skill_update_pr.assert_skill_update_pr_preflight", lambda cfg, **kwargs: None)
-    monkeypatch.setattr("coga_edge.skill_update_pr.assert_skill_update_branch_unclaimed", refuse)
-    monkeypatch.setattr("coga_edge.skill_update_pr.update_skills", sentinel)
-    monkeypatch.setattr("sys.argv", ["skill_update_pr", "--base", "main"])
-    code = skill_update_pr.main()
+    monkeypatch.setattr("skill_update_pr.assert_skill_update_pr_preflight", lambda cfg, **kwargs: None)
+    monkeypatch.setattr("skill_update_pr.assert_skill_update_branch_unclaimed", refuse)
+    monkeypatch.setattr("skill_update_pr.update_skills", sentinel)
+    code = skill_ticket.main(_PR_ARGV)
 
     assert code == 2
     assert "Refusing to rebuild coga/skill-update" in capsys.readouterr().err
@@ -3027,17 +3020,16 @@ def test_update_cli_passes_guarded_oid_to_the_pr_flow(
         seen.update(kwargs)
         return summary
 
-    monkeypatch.setattr("coga_edge.skill_update_pr.assert_skill_update_pr_preflight", lambda cfg, **kwargs: None)
+    monkeypatch.setattr("skill_update_pr.assert_skill_update_pr_preflight", lambda cfg, **kwargs: None)
     monkeypatch.setattr(
-        "coga_edge.skill_update_pr.assert_skill_update_branch_unclaimed", lambda cfg, **kwargs: "4" * 40
+        "skill_update_pr.assert_skill_update_branch_unclaimed", lambda cfg, **kwargs: "4" * 40
     )
     monkeypatch.setattr(
-        "coga_edge.skill_update_pr.update_skills",
+        "skill_update_pr.update_skills",
         lambda *a, **k: SkillUpdateSummary(results=[]),
     )
-    monkeypatch.setattr("coga_edge.skill_update_pr.run_skill_update_pr_flow", fake_flow)
-    monkeypatch.setattr("sys.argv", ["skill_update_pr", "--base", "main"])
-    code = skill_update_pr.main()
+    monkeypatch.setattr("skill_update_pr.run_skill_update_pr_flow", fake_flow)
+    code = skill_ticket.main(_PR_ARGV)
 
     assert code == 0
     assert seen["expected_remote_oid"] == "4" * 40
@@ -3058,10 +3050,9 @@ def test_update_entrypoint_refusal_publishes_nothing(git_repo, monkeypatch) -> N
     def sentinel(*args, **kwargs):
         raise AssertionError("update_skills must not run after a guard refusal")
 
-    monkeypatch.setattr("coga_edge.skill_update_pr.assert_skill_update_branch_unclaimed", refuse)
-    monkeypatch.setattr("coga_edge.skill_update_pr.update_skills", sentinel)
-    monkeypatch.setattr("sys.argv", ["skill_update_pr", "--base", "main"])
-    assert skill_update_pr.main() == 2
+    monkeypatch.setattr("skill_update_pr.assert_skill_update_branch_unclaimed", refuse)
+    monkeypatch.setattr("skill_update_pr.update_skills", sentinel)
+    assert skill_ticket.main(_PR_ARGV) == 2
     assert git_repo.git("rev-parse", "HEAD") == head
     assert git_repo.git("rev-parse", "main", cwd=git_repo.origin) == origin_main
     assert "?? coga/context.md" in git_repo.git("status", "--porcelain")
