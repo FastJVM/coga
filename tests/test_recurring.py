@@ -6750,39 +6750,6 @@ def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pyte
     assert capsys.readouterr().err.count("Recurring activity unknown") == 1
 
 
-def test_scan_bad_blackboard_keeps_existing_period_and_allows_retry(repo: Path) -> None:
-    cfg = load_config(repo)
-    now = datetime(2026, 4, 22, 10, 0, 0)
-    first = scan_due(cfg, now=now)
-    assert [task.template for task in first.due] == ['weekly-check']
-    _write_recurring(repo, 'new-job', '''
-        ---
-        schedule: "0 9 * * 1"
-        title: New job
-        owner: marc
-        ---
-
-        ## Description
-
-        Do the work.
-    ''')
-    override = repo / 'resources' / 'blackboard.md'
-    override.parent.mkdir()
-    override.write_bytes(b'\xff')
-
-    failed = scan_due(cfg, now=now)
-
-    assert [name for name, _ in failed.errors] == ['new-job']
-    assert str(override) in failed.errors[0][1]
-    assert [task.template for task in failed.due] == ['weekly-check']
-    assert not (repo / 'tasks' / 'recurring' / 'new-job').exists()
-
-    override.write_text('Fresh notes.\n', encoding="utf-8", newline="\n")
-    retried = scan_due(cfg, now=now)
-    assert retried.errors == []
-    assert {task.template for task in retried.due} == {'new-job', 'weekly-check'}
-
-
 @pytest.mark.parametrize("marker", ["", "v1 "])
 def test_watchdog_pause_reader_accepts_both_header_formats(repo: Path, marker: str) -> None:
     from coga.recurring import _pause_origins

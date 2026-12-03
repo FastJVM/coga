@@ -13,7 +13,7 @@ from coga.launch import LaunchResult
 from coga.create import create_task
 from coga.config import load_config
 from coga.logfile import task_log_lines
-from coga.paths import RepoResourceUnreadable, log_path
+from coga.paths import log_path, read_packaged_resource
 from coga.taskfile import BLACKBOARD_FENCE, fence_count, read_blackboard
 from coga.tasks import list_tasks
 from coga.ticket import Ticket
@@ -1320,50 +1320,32 @@ def test_create_task_unclosed_fence_keeps_a_real_context_section(
     assert [s.key for s in body_sections(above)] == ["description", "context"]
 
 
-@pytest.mark.parametrize("resource_name", ["blackboard.md", "ticket.md"])
-def test_create_unreadable_resource_names_override(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, resource_name: str,
-) -> None:
-    monkeypatch.chdir(repo)
-    override = repo / 'resources' / resource_name
-    override.parent.mkdir()
-    override.write_bytes(b'\xff')
-
-    result = CliRunner().invoke(app, ['create', 'Broken override'])
-
-    assert result.exit_code == 2
-    assert str(override) in result.output
-    assert not (repo / 'tasks' / 'broken-override.md').exists()
+def test_packaged_ticket_template_has_one_description_placeholder() -> None:
+    """Create replaces exactly one `{description}`: none would drop the
+    intent, two would repeat it."""
+    assert read_packaged_resource("ticket.md").count("{description}") == 1
 
 
-def test_create_uses_body_template_override_without_reinterpreting_description(
+def test_create_does_not_reinterpret_description(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(repo)
-    _write(repo / "resources" / "ticket.md", """
-        ## Description
-
-        {description}
-
-        ## Context
-
-        <!-- Local ticket guide. -->
-    """)
+    # A leftover override directory is not read; validate reports it.
+    _write(repo / "resources" / "ticket.md", "<!-- Local ticket guide. -->")
     result = create_task(
-        cfg=load_config(repo), title="Local template", workflow_name=None,
+        cfg=load_config(repo), title="Literal text", workflow_name=None,
         contexts=[], owner=None, status=None, description="Keep {description} literally.",
     )
     text = result["path"].read_text(encoding="utf-8")
     assert "Keep {description} literally." in text
-    assert "<!-- Local ticket guide. -->" in text
-    assert "<!-- Ticket guide" not in text
+    assert "<!-- Ticket guide" in text
+    assert "Local ticket guide" not in text
 
 
 def test_create_explicit_body_does_not_inject_ordinary_template(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(repo)
-    _write(repo / "resources" / "ticket.md", "<!-- Local ticket guide. -->")
     result = create_task(
         cfg=load_config(repo), title="Template-owned work", workflow_name=None,
         contexts=[], owner=None, status=None,
@@ -1372,39 +1354,7 @@ def test_create_explicit_body_does_not_inject_ordinary_template(
     text = result["path"].read_text(encoding="utf-8")
     assert "Recurring task intent." in text
     assert "Template context." in text
-    assert "Local ticket guide" not in text
-
-
-@pytest.mark.parametrize("template", ["## Description\n", "{description} {description}"])
-def test_create_rejects_template_that_would_lose_or_repeat_intent(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, template: str,
-) -> None:
-    monkeypatch.chdir(repo)
-    _write(repo / "resources" / "ticket.md", template)
-    with pytest.raises(RepoResourceUnreadable, match="exactly one"):
-        create_task(
-            cfg=load_config(repo), title="Keep intent", workflow_name=None,
-            contexts=[], owner=None, status=None, description="Do this work.",
-            force_directory=True,
-        )
-    assert not (repo / "tasks" / "keep-intent").exists()
-
-
-def test_validate_reports_ticket_template_override_without_one_placeholder(
-    repo: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from coga.validate import run as validate_run
-
-    monkeypatch.chdir(repo)
-    override = repo / "resources" / "ticket.md"
-    _write(override, "## Description\n\n## Context\n")
-    issues = [
-        issue for issue in validate_run(load_config(repo)).issues
-        if issue.kind == "unreadable-resource-override"
-    ]
-    assert len(issues) == 1
-    assert str(override) in issues[0].message
-    assert "exactly one {description}" in issues[0].message
+    assert "Ticket guide" not in text
 
 
 def test_new_ticket_body_does_not_contain_the_extension_marker(

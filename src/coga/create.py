@@ -13,7 +13,7 @@ from coga.lifecycle import MAIN_AGENT_REQUIRED_STATUSES, TERMINAL_STATUSES
 from coga.logfile import append_log
 from coga.paths import (
     missing_skill_message,
-    read_ticket_template,
+    read_packaged_resource,
     resolve_context_path,
     resolve_skill_path,
     skill_unresolved,
@@ -248,10 +248,8 @@ def create_task(
         n += 1
 
     base_dir = tasks_dir(cfg) if directory is None else tasks_dir(cfg) / directory
-    # Resolve user-controlled text before allocating a directory. A failed
-    # override must not strand a fixed recurring slug and prevent its retry.
-    blackboard = render_blackboard(title, cfg=cfg)
-    ticket_template = read_ticket_template(cfg) if body is None else None
+    blackboard = render_blackboard(title)
+    ticket_template = read_packaged_resource("ticket.md") if body is None else None
 
     # A task is a single `tasks/<slug>.md` file unless a caller explicitly
     # needs siblings (recurring period tasks carry a `.state-snapshot.json`).

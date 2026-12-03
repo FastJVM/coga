@@ -78,14 +78,9 @@ from coga.taskfile import (
 )
 from coga.period_state import read_snapshot, stale_keys
 from coga.paths import (
-    RESOURCE_NAMES,
-    RepoResourceUnreadable,
     context_resolution_paths,
-    load_resource,
     missing_skill_message,
-    read_ticket_template,
     recurring_dir,
-    repo_resources_dir,
     resolve_context_path,
     resolve_skill_path,
     skill_unresolved,
@@ -258,7 +253,7 @@ def run(
     report.issues.extend(_check_task_numbering(refs))
     report.issues.extend(_check_recurring_templates(cfg))
     report.issues.extend(_check_shebang_executables(cfg))
-    report.issues.extend(_check_repo_resources(cfg))
+    report.issues.extend(_check_retired_resources_dir(cfg))
     _check_run_state(cfg, report, fix=fix)
 
     report.ok_count = _ok_count(refs, report.issues)
@@ -489,22 +484,9 @@ def _check_one_task(
     out.extend(_check_workflow_shape(cfg, task_label, ticket))
 
     if ticket.status == "draft" and fences == 1:
-        try:
-            reason = prelaunch_blackboard_synthesis_reason(
-                ref.ticket_path,
-                blackboard_required=False,
-                cfg=cfg,
-            )
-        except RepoResourceUnreadable as exc:
-            # Task-scoped validation must not report success when readiness
-            # could not be checked (it does not run the repo-wide checks).
-            out.append(Issue(
-                kind="unreadable-resource-override",
-                task=task_label,
-                message=str(exc),
-                severity="error",
-            ))
-            reason = None
+        reason = prelaunch_blackboard_synthesis_reason(
+            ref.ticket_path, blackboard_required=False
+        )
         if reason is not None:
             out.append(Issue(
                 kind="unsynthesized-draft-blackboard",
@@ -1368,58 +1350,27 @@ def _check_task_numbering(refs: list[TaskRef]) -> list[Issue]:
     return out
 
 
-def _check_repo_resources(cfg: Config) -> list[Issue]:
-    """Check `<coga root>/resources/` overrides of the packaged fixed text.
+def _check_retired_resources_dir(cfg: Config) -> list[Issue]:
+    """Refuse a leftover `<coga root>/resources/` override directory.
 
-    A file whose name matches no packaged resource is a warning, not an
-    error: it changes nothing, so a typo would otherwise silently do nothing.
-    `README.md` and dotfiles are ignored. An override that exists but can't be
-    read is an error — compose and create refuse rather than fall back.
+    Coga once read `resources/<name>` in place of its packaged prompt layers
+    and ticket templates. Those are now kernel source, always read from the
+    package, so a surviving directory would silently stop changing anything.
     """
-    root = repo_resources_dir(cfg)
-    try:
-        try:
-            root.lstat()
-        except FileNotFoundError:
-            return []
-        paths = sorted(root.iterdir())
-    except OSError as exc:
-        return [Issue(
-            kind="unreadable-resource-override",
-            task="(resources)",
-            message=f"repo resource directory {root} could not be inspected ({exc})",
-            severity="error",
-        )]
-    out: list[Issue] = []
-    known = ", ".join(sorted(RESOURCE_NAMES))
-    for path in paths:
-        name = path.name
-        if name.startswith(".") or name == "README.md":
-            continue
-        if name not in RESOURCE_NAMES:
-            out.append(Issue(
-                kind="unknown-resource-override",
-                task="(resources)",
-                message=(
-                    f"{path} matches no packaged resource and is ignored; "
-                    f"overridable names: {known}"
-                ),
-                severity="warn",
-            ))
-            continue
-        try:
-            if name == "ticket.md":
-                read_ticket_template(cfg)
-            else:
-                load_resource(cfg, name)
-        except RepoResourceUnreadable as exc:
-            out.append(Issue(
-                kind="unreadable-resource-override",
-                task="(resources)",
-                message=str(exc),
-                severity="error",
-            ))
-    return out
+    root = cfg.repo_root / "resources"
+    if not os.path.lexists(root):
+        return []
+    return [Issue(
+        kind="retired-resource-overrides",
+        task="(resources)",
+        message=(
+            f"{root} is no longer read: prompt layers and ticket templates "
+            "always come from the installed Coga package. Move wording you "
+            "still need into `context.md`, a context, or a skill, then "
+            "delete the directory"
+        ),
+        severity="error",
+    )]
 
 
 def _check_recurring_templates(cfg: Config) -> list[Issue]:
@@ -1960,12 +1911,7 @@ def apply_safe_fixes(cfg: Config, only: list[TaskRef] | None = None) -> list[Fix
             title = Ticket.read(ticket_path).title or ref.id_slug
         except (TicketError, FileNotFoundError):
             pass
-        try:
-            blackboard = render_blackboard(title, cfg=cfg)
-        except RepoResourceUnreadable:
-            # Leave the missing fence for validation to report; an
-            # unavailable template cannot safely repair this ticket.
-            continue
+        blackboard = render_blackboard(title)
         new = (
             text.rstrip("\n")
             + "\n\n"
