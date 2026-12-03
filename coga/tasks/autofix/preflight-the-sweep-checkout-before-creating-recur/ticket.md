@@ -26,7 +26,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -179,100 +179,100 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+reviewed: 75844b9877d7a8ccb5d3e78030eadd004ad3066b
 branch: coga/autofix-preflight-the-sweep-checkout-before-crea
 base: main
 remote: origin
 
-## Implementation notes
+## Peer review notes
 
-Confirmed against `run-log.md`: both failures are the enter refusal; the
-delegated one lost its reason because `_run_delegated_task` returned
-`DelegatedRunResult(2, "refused")` with no detail.
-
-- New `src/coga/recurring_checkout.py`: `require_base_branch` (base =
-  `<remote>/HEAD` target when the clone records it, else any branch except a
-  `coga/` ticket branch; detached refused), `fetch_and_compare` (ahead,
-  behind), `sweep_preflight(cwd)` returning one refusal message or None.
-  Decision: no config key for the base. `[git]` in coga.toml is obsolete
-  (`config.obsolete_git_config`) and `coga.toml` is out of bounds for this
-  agent; `<remote>/HEAD` is the existing repo-level signal. A repo whose
-  recurring base is not the remote default would be refused; none known.
-- `recurring_runner._refuse_unpublishable_checkout` runs the preflight in
-  `run_recurring_scan` (not `clone_only`) before `scan_due`, and in
-  `run_recurring_named` after the clone-scope branch, before `create_named`.
-  A refusal echoes, sends one `recurring-error` alert, returns 2, and runs
-  no autofix (no run record exists yet). Clone-scope templates in the same
-  sweep are skipped too: the whole sweep stops, as the ticket asks.
-- `recurring-enter` step 1 calls `require_base_branch` before adopting HEAD
-  as `base:`. Enter still only refuses divergence (not ahead); "ahead" is the
-  preflight's job, per the owner decision.
-- `DelegatedRunResult.detail` carries the refusal into the run-record note;
-  enter failure reads `Cannot start <slug> step <n>: enter script … failed
-  (exit 1); the delegate did not start.`
-- Optional defense-in-depth (record `fast_forward_base` False from
-  `recurring-exit` in the run record) NOT done: script stderr does not reach
-  the run record today, and the preflight removes the trigger. Left for a
-  follow-up if wanted.
-- Test change: `test_recurring_rerun_honors_primary_checkout_legacy_marker`
-  used a detached linked worktree; it now detaches the primary and gives
-  `main` to the linked worktree, since the preflight correctly refuses a
-  detached HEAD first.
-
+The run log confirms two active periods, with an enter-failure note only on
+the ordinary period. The initial implementation passed 315 focused tests
+but accepted arbitrary feature branches whenever the clone lacked a cached
+remote HEAD. Review corrections ask the remote for its default in that
+case, explicitly fetch the branch into its tracking ref, and share the Git
+checks with recurring-enter. A later delegated enter failure pauses the
+already materialized period for retry and records the refusal. Reconciled
+the branch with origin/main and retained the previously published feature
+commit as an ancestor for fast-forward handoff.
 
 ## PR
 
 ```yaml
-title: Preflight the sweep checkout before creating recurring period tasks
+title: >-
+  Preflight the sweep checkout before creating recurring period tasks
 author: claude
-author_evidence: Implement session ran on Claude Opus 5.5 (claude-opus-5-5) under coga launch.
-head: 50c2d160f29f4c6ab2d419133e26370d30f7e5e8
-base: 78729d066797089c307bb0b4ea72001c8dfd34cd
+author_evidence: >-
+  Claude Opus 5.5 implemented the initial branch in a separate launch. Codex GPT-6 applied the
+  review corrections.
+head: 75844b9877d7a8ccb5d3e78030eadd004ad3066b
+base: 547060d42636c7dd84738d71a5805be660a7395c
 depth: deep
 rationale: >-
-  Changes when recurring sweeps and named launches refuse to run, and what
-  recurring-enter accepts as a period's base. The base-branch rule
-  (`<remote>/HEAD`, else non-`coga/`) is a judgment call with no config key.
-  No independent review yet.
+  This changes admission and recovery for unattended sweeps. Review the base selection rule and
+  the pause on delegated enter failure.
 implementation: >-
-  New coga.recurring_checkout holds the shared checks. The runner's
-  _refuse_unpublishable_checkout runs sweep_preflight before scan_due in a
-  sweep and before create_named in a named launch, and refuses with one
-  message and one alert when the checkout is detached, on a ticket branch or
-  off `<remote>/HEAD`, or has a base ahead of or diverged from the remote.
-  recurring-enter step 1 now calls require_base_branch. DelegatedRunResult
-  gains a detail field that reaches the run-record note.
+  Before creating or replacing any period, the sweep checks the expected branch and fetches its
+  remote tip. An ahead or diverged base refuses the run. First-step recurring-enter checks the
+  same base. A delegated enter failure after creation records the reason and pauses the period
+  for retry.
 deviations: >-
-  The preflight also guards `coga recurring launch <name>` (it creates and
-  deletes period tasks the same way). There is no config setting for the base;
-  `<remote>/HEAD` is used instead because `[git]` in coga.toml is obsolete.
+  Named repo-scoped launches share the check because they can replace completed periods. The local
+  remote HEAD selects the publication base when set. Otherwise the remote supplies its default.
+  With no publication remote, Git's init.defaultBranch or main supplies the local base.
 limitations: >-
-  The optional fast_forward_base run-record note in recurring-exit was not
-  done. A delegated period whose enter fails for some other reason after the
-  preflight still stays active, as an ordinary period does.
+  The checkout check runs at sweep start. An enter script can still fail after a ticket exists,
+  in which case its delegated period is retained for retry. The optional recurring-exit fast-forward
+  run-record note was omitted. Native Windows and macOS verification is deferred to release.
 files:
-  src/coga/recurring_checkout.py: Shared base-branch and ahead/behind checks plus the sweep preflight message.
-  src/coga/recurring_runner.py: Run the preflight before creation; carry delegated refusal detail into the run record.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Document the base rule and the local-base-not-ahead requirement.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Checkout policy states the sweep's own check.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: Failures section covers the up-front refusal and delegated notes.
-  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/SKILL.md: Describe the step-1 base-branch refusal.
-  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/run.py: Refuse adopting a non-base branch on step 1.
-  tests/test_recurring.py: Delegated enter-failure note test; DelegatedRunResult comparisons account for detail.
-  tests/test_recurring_enter_exit.py: Sweep refusals (ticket branch, delegated, diverged, ahead), the ahead-regression control, behind still runs, enter step-1 refusals; legacy-marker test uses an attached worktree.
+  src/coga/recurring_checkout.py: >-
+    Shared base-branch and ahead/behind checks plus the sweep preflight message.
+  src/coga/recurring_runner.py: >-
+    Guard period creation, pause an active delegated period if its enter fails, and include the
+    refusal in its outcome.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
+    Document the base rule and the local-base-not-ahead requirement.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: >-
+    Checkout policy states the sweep's own check.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: >-
+    Failures section covers the up-front refusal and delegated notes.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/SKILL.md: >-
+    Describe the step-1 base-branch refusal.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/run.py: >-
+    Refuse adopting a non-base branch on step 1.
+  tests/conftest.py: >-
+    Set the fixture remote's default branch to the main branch it serves.
+  tests/test_recurring.py: >-
+    Verify the delegated exit code, run-record reason, paused status and absence of a delegate
+    launch.
+  tests/test_recurring_enter_exit.py: >-
+    Exercise sweep and named refusal before replacement, missing or non-main remote HEAD, narrow
+    fetch mappings, damaged and detached checkouts, and equal, behind, ahead and diverged histories.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: No independent reviewer ran in this implement session; a later review step owns it.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 75844b9877d7a8ccb5d3e78030eadd004ad3066b
+  base: 547060d42636c7dd84738d71a5805be660a7395c
+  detail: >-
+    Codex GPT-6 independently reviewed Claude's base-to-head diff against the run log. This reviewer
+    authored and self-checked the corrections for missing remote HEAD, stale tracking refs, Git
+    discovery errors and delegated pause. Re-read the resulting diff, verified prior-period preservation
+    and ran the focused and full Linux suites. No outstanding finding.
 checks:
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider -x
-    status: passed
-    head: 50c2d160f29f4c6ab2d419133e26370d30f7e5e8
-    base: 78729d066797089c307bb0b4ea72001c8dfd34cd
-    detail: 3407 passed, 29 skipped in 315s (run on the identical working tree just before the commit).
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_recurring_enter_exit.py tests/test_recurring.py -p no:cacheprovider
-    status: passed
-    head: 50c2d160f29f4c6ab2d419133e26370d30f7e5e8
-    base: 78729d066797089c307bb0b4ea72001c8dfd34cd
-    detail: Focused recurring suites green, including the 8 new git-backed tests.
+- command: >-
+    PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+  status: passed
+  head: 75844b9877d7a8ccb5d3e78030eadd004ad3066b
+  base: 547060d42636c7dd84738d71a5805be660a7395c
+  detail: >-
+    Pop!_OS 24.04 LTS, Python 3.12.12. 3413 passed, 29 skipped in 357.57s (0:05:57).
+- command: >-
+    PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_recurring_enter_exit.py
+    tests/test_recurring.py
+  status: passed
+  head: 75844b9877d7a8ccb5d3e78030eadd004ad3066b
+  base: 547060d42636c7dd84738d71a5805be660a7395c
+  detail: >-
+    Pop!_OS 24.04 LTS, Python 3.12.12. 321 passed in 36.11s.
 ```
