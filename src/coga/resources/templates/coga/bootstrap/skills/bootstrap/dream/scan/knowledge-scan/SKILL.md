@@ -80,19 +80,15 @@ is no name list to consult: `coga init` installs no packs, so the set is
 whatever operators installed explicitly. Exclude every tree that carries the
 key before globbing.
 
-Do *not* widen that to "any skill whose recorded metadata names a non-local
-source". Provenance is not management: a skill installed with
-`coga skill install-url` also carries a `.coga-source.json` naming an upstream
-source, but it is an ordinary project-local skill that the repo adapts and that
-Coga can durably edit. `coga/skills/clarity/` is the live case — `source_type:
-url`, no `github-repo` key, and carrying real `local_adaptation_notes`.
-Excluding it would drop repo-specific knowledge from the corpus for no reason
-beyond it having once been downloaded. In this repo the excluded trees are the
-`google-agents-cli-*` packs: upstream GCP/ADK documentation large enough to
-consume whole shard budgets, carrying no Coga repo reality, and Coga cannot
-durably edit it — a `stale` finding against it is reverted by the next refresh,
-and no `extract` can ever target it. Spend the budget on knowledge this repo
-authored.
+Use the frontmatter test even when `.coga-source.json` records an upstream
+source. For example, a skill installed with `coga skill install-url` stays in
+the corpus if its `SKILL.md` lacks `metadata.github-repo`. Its
+`.coga-source.json` records `source_type: url` and can describe local edits in
+`local_adaptation_notes`. The repo can durably edit that skill and keep its
+local knowledge in the corpus. A GitHub-managed vendor documentation pack
+can consume whole shard budgets with upstream prose. A refresh can overwrite
+edits to that pack, so exclude it from both `stale` findings and `extract`
+targets. Spend the budget on knowledge this repo authored.
 
 Each corpus file has one owning shard, but a relevant knowledge or ticket file
 may be duplicated as evidence in another area's assignment. Keep a task
