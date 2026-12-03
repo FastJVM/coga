@@ -41,7 +41,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -286,6 +286,7 @@ ordinary ticket.
 branch: coga/v1-microkernel-add-coga-fork-to-find-and-copy-pa
 base: main
 remote: origin
+reviewed: e6bb4fafac4a722eec59ef403e581a5fbe10c865
 
 ## Design notes (2026-12-03, attended, owner present)
 
@@ -436,44 +437,87 @@ ticket restored from its ref, that one file stashed, rebase succeeded, stash
 popped. Base moved only in ticket files; src/tests identical to the
 suite-tested commit bf91a763611501ffdfa533c78e2b3ea48b2140c7.
 
+## Peer-review handoff (2026-12-03, attended)
+
+Codex reviewed the full diff from Claude's implementation session. The guide
+now includes the `launch --read-only bootstrap/<name>` form exposed by
+`coga show`, scopes changes to the shipped workflow to users who select it,
+and lists the manifest entries for both prompt and script command tickets.
+
+The scratch walkthrough verified both script aliases and `coga show` for
+a prompt-only command. A writer whose option consumed `--help` exited 2
+before effects. The local `code/with-review` override routed newly frozen
+tickets to `agent`. The previously frozen ticket kept `other-agent`, and
+the shipped `code/with-self-review` routed `self-qa` to `agent`.
+
+Rebased with `git/ticket-enter` onto `09f9e0b5691addaff21803765e8a12c462789cf6`.
+The base advance carried only this ticket's state and audit log. Git replayed
+both commits unchanged and restored the unrelated blocker-reminders edit
+byte for byte.
+
+The owner approved publishing the rebased branch. The exact-lease push
+replaced `26593797e81f41c9bc3a8af45e832bc9b9b90a3a` with the reviewed head.
+
 ## PR
 
 ```yaml
 title: Add coga/changing-coga context for finding, changing and adding Coga behavior
 author: claude
-author_evidence: Implement session ran in Claude Code (claude-opus-5-5), attended launch 5302da32.
-head: 26593797e81f41c9bc3a8af45e832bc9b9b90a3a
-base: e41b6ff488418eec4ec1e4abcc40aa52ed8671c5
+author_evidence: >-
+  Claude Code (claude-opus-5-5) implemented the context in attended launch
+  5302da32. Codex made three wording corrections during peer review.
+head: e6bb4fafac4a722eec59ef403e581a5fbe10c865
+base: 09f9e0b5691addaff21803765e8a12c462789cf6
 depth: skim
-rationale: Documentation-only packaged context plus two packaging-list lines; read the context text for accuracy of the traced paths.
-implementation: Adds a 117-line packaged context that traces a command from its alias to tickets, workflows, skills and code, locates them in Coga's source, routes changes through a PR, works the one-agent peer-review example, and explains adding a command.
-deviations: None.
-limitations: Not attached to bootstrap/orient or linked from other contexts by owner decision; discoverability rests on the directory name. Native Windows and macOS verification deferred to release.
+rationale: >-
+  The packaged guide and its two inventory entries passed review, the Linux
+  suite and a walkthrough of the documented command and workflow paths.
+implementation: >-
+  Adds a 118-line packaged context that follows commands to their tickets,
+  workflows, skills and code. It describes the upstream PR path, shows how to
+  use one-agent review, and explains how to add a command ticket and alias.
+deviations: "None."
+limitations: >-
+  The owner chose to rely on the context directory name for discovery.
+  Native Windows and macOS verification is deferred to release.
 files:
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: The new context.
-  tests/required_package_resources.txt: Ship the new context file.
-  tests/test_packaging.py: Register coga/changing-coga in REQUIRED_BOOTSTRAP_CONTEXT_REFS.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: "The new context."
+  tests/required_package_resources.txt: "Require the context in the packaged resource manifest."
+  tests/test_packaging.py: "Require the coga/changing-coga ref in context distribution checks."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; the workflow's review step follows.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: e6bb4fafac4a722eec59ef403e581a5fbe10c865
+  base: 09f9e0b5691addaff21803765e8a12c462789cf6
+  detail: >-
+    Codex independently reviewed Claude's diff in attended launch f4bad74b,
+    checked the documented paths against the source, and repeated the
+    walkthrough. There was no overlap with the implementation session.
+    Codex authored and verified the three review corrections. All findings
+    are resolved on the reviewed head.
 checks:
-  - command: python -m pytest
+  - command: 'PYTHONPATH="$PWD/src" .venv/bin/python -m pytest'
     status: passed
-    head: bf91a763611501ffdfa533c78e2b3ea48b2140c7
-    base: bbade323d0123ba1f3565e0e88935894246aff11
-    detail: 3344 passed, 29 skipped on Linux; src and tests unchanged by the rebase onto e41b6ff488418eec4ec1e4abcc40aa52ed8671c5.
-  - command: python -m pytest tests/test_packaging.py tests/test_aliases.py
+    head: e6bb4fafac4a722eec59ef403e581a5fbe10c865
+    base: 09f9e0b5691addaff21803765e8a12c462789cf6
+    detail: >-
+      Pop!_OS 24.04 LTS (Linux), Python 3.12.12. 3344 passed, 29 skipped,
+      0 failed in 426.03 seconds. Includes the package manifest, context
+      distribution, context links and shipped guidance checks.
+  - command: 'PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate'
     status: passed
-    head: 26593797e81f41c9bc3a8af45e832bc9b9b90a3a
-    base: e41b6ff488418eec4ec1e4abcc40aa52ed8671c5
-    detail: 79 passed, including context link, distribution and local-dev-ref checks.
-  - command: coga validate
+    head: e6bb4fafac4a722eec59ef403e581a5fbe10c865
+    base: 09f9e0b5691addaff21803765e8a12c462789cf6
+    detail: "Exit 0 with unrelated legacy state and ticket warnings. Ticket-scoped validation was clean."
+  - command: 'PYTHONPATH="$PWD/src" .venv/bin/python -'
     status: passed
-    head: 26593797e81f41c9bc3a8af45e832bc9b9b90a3a
-    base: e41b6ff488418eec4ec1e4abcc40aa52ed8671c5
-    detail: Exit 0; warnings only for unrelated legacy state and another ticket's legacy key.
+    head: e6bb4fafac4a722eec59ef403e581a5fbe10c865
+    base: 09f9e0b5691addaff21803765e8a12c462789cf6
+    detail: >-
+      Scratch walkthrough verified the show trace, both peer-review workflow
+      routes, writer and read-only script help, a prompt-only ticket viewed
+      with coga show, and refusal of an invalid alias.
 ```
 
 ## Superseded designs
