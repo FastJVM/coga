@@ -479,9 +479,13 @@ def _frozen_datetime() -> type[datetime]:
     return Frozen
 
 
-def test_clone_script_gets_shared_data_and_a_purged_tmp_scope_without_task_identity(
-    repo: Path,
+def test_clone_script_gets_a_purged_tmp_scope_without_task_identity(
+    repo: Path, monkeypatch,
 ) -> None:
+    from coga import run_state
+
+    for prefix in ("", "TASK_"):
+        monkeypatch.setenv("COGA_" + prefix + "DATA_DIR", "retired")
     observed = repo / "observed.json"
     script = repo / "observe.py"
     script.write_text(
@@ -489,8 +493,8 @@ def test_clone_script_gets_shared_data_and_a_purged_tmp_scope_without_task_ident
         "fd, name = tempfile.mkstemp()\nos.close(fd)\n"
         f"Path({str(observed)!r}).write_text(json.dumps({{\n"
         "    'tmpdir': os.environ.get('TMPDIR'), 'mkstemp': name,\n"
-        "    'data': os.environ.get('COGA_DATA_DIR'),\n"
-        "    'task_data': os.environ.get('COGA_TASK_DATA_DIR'),\n"
+        "    'retired': [p for p in ('', 'TASK_') if 'COGA_' + p + 'DATA_DIR' in os.environ],\n"
+        "    'task': os.environ.get('COGA_TASK_SLUG'),\n"
         "    'system': os.environ.get('COGA_SYSTEM_TMPDIR'),\n"
         "}))\n",
         encoding="utf-8", newline="\n",
@@ -499,11 +503,10 @@ def test_clone_script_gets_shared_data_and_a_purged_tmp_scope_without_task_ident
     result = run_clone_template(cfg, "observe", script, "today", timeout=10)
     assert result.exit_code == 0, result.output
     seen = json.loads(observed.read_text(encoding="utf-8"))
-    tmp_root = (repo / ".coga" / "tmp").resolve()
+    tmp_root = run_state.tmp_root(cfg)
     assert Path(seen["tmpdir"]).parent == tmp_root
     assert Path(seen["mkstemp"]).parent == Path(seen["tmpdir"])
     assert not Path(seen["mkstemp"]).exists()
-    assert seen["data"] == str((repo / ".coga" / "data").resolve())
-    assert seen["task_data"] is None
+    assert seen["retired"] == [] and seen["task"] is None
     assert seen["system"]
-    assert list(tmp_root.iterdir()) == []
+    assert {p.name for p in tmp_root.iterdir()} == {"checkout"}

@@ -18,7 +18,7 @@ from coga.config import load_config
 from coga.create import create_task
 from coga.launch import launch
 from coga.repl_supervisor import ReplOutcome
-from coga.step_scripts import exit_failure
+from coga.step_scripts import exit_failure, run_exit_after_transition
 from coga.taskfile import read_blackboard, replace_blackboard
 from coga.tasks import read_ticket, resolve_task
 from coga.ticket import Ticket
@@ -229,15 +229,72 @@ def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkey
     ref = resolve_task(cfg, "recurring/blackboard-size")
     assert read_ticket(ref).status == "done"
     failure = exit_failure(cfg, ref)
-    assert failure is not None and "step-exit-failed" in failure
+    assert failure is not None and "## Step exit failure" in failure
     done_bytes = ref.ticket_path.read_bytes()
     ref.ticket_path.with_name("result.txt").write_text("keep this evidence\n", encoding="utf-8")
     for args in (named, [*named, "--rerun"], ["recurring"], ["recurring", "--force"]):
         result = runner.invoke(app, args)
         assert result.exit_code == 2, result.output
-        assert "step-exit-failed" in result.output
+        assert "## Step exit failure" in result.output
         assert ref.ticket_path.read_bytes() == done_bytes
         assert ref.ticket_path.with_name("result.txt").is_file()
+
+    assert run_exit_after_transition(cfg, ref, read_ticket(ref).workflow) != 0
+    assert exit_failure(cfg, ref) is not None
+    repo.git("config", "--unset", "remote.origin.pushurl")
+    assert run_exit_after_transition(cfg, ref, read_ticket(ref).workflow) == 0
+    assert exit_failure(cfg, ref) is None
+    assert "## Step exit failure" not in _remote_ticket(repo, ref).body
+
+
+def test_recurring_rerun_honors_primary_checkout_legacy_marker(rec, monkeypatch):
+    repo, _, _ = rec
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    recurring = repo.coga_os / "recurring"
+    recurring.mkdir(exist_ok=True)
+    (recurring / "jobs.toml").write_text("[jobs]\nblackboard-size = true\n", encoding="utf-8")
+    runner = CliRunner()
+    named = ["recurring", "launch", "blackboard-size"]
+    initial = runner.invoke(app, named)
+    assert initial.exit_code == 0, initial.output
+
+    cfg = load_config(repo.coga_os)
+    ref = resolve_task(cfg, "recurring/blackboard-size")
+    marker = repo.coga_os / ".coga/data/tasks/recurring/blackboard-size/step-exit-failed"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("pending legacy handoff\n", encoding="utf-8")
+    before = ref.ticket_path.read_bytes()
+    result = runner.invoke(app, [*named, "--rerun"])
+    assert result.exit_code == 2 and str(marker) in result.output
+    assert ref.ticket_path.read_bytes() == before
+
+    linked = repo.root.parent / "legacy-linked"
+    repo.git("worktree", "add", "--detach", str(linked), "origin/main")
+    linked_root = linked / "coga"
+    (linked_root / "coga.local.toml").write_bytes((repo.coga_os / "coga.local.toml").read_bytes())
+    (linked_root / "recurring").mkdir(exist_ok=True)
+    (linked_root / "recurring/jobs.toml").write_bytes((recurring / "jobs.toml").read_bytes())
+    linked_ref = resolve_task(load_config(linked_root), ref.id_slug)
+    linked_before = linked_ref.ticket_path.read_bytes()
+    monkeypatch.chdir(linked)
+    result = runner.invoke(app, [*named, "--rerun"])
+    assert result.exit_code == 2 and str(marker) in result.output
+    assert linked_ref.ticket_path.read_bytes() == linked_before
+    assert marker.read_text(encoding="utf-8") == "pending legacy handoff\n"
+
+
+@pytest.mark.parametrize("args", [[], ["launch", "blackboard-size"]])
+def test_recurring_refuses_bad_work_dir_before_materializing_period(rec, args):
+    repo, _, _ = rec
+    with (repo.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(f"\n[launch]\nwork_dir = '{repo.root.parent / 'missing-work'}'\n")
+    before = repo.git("status", "--porcelain", "--untracked-files=all")
+    log = repo.coga_os / "log.md"
+    audit = log.read_bytes()
+    result = CliRunner().invoke(app, ["recurring", *args])
+    assert result.exit_code == 2 and "Launch work directory" in result.output
+    assert log.read_bytes() == audit
+    assert repo.git("status", "--porcelain", "--untracked-files=all") == before
 
 
 def test_shipped_recurring_workflows_declare_the_recurring_pair():

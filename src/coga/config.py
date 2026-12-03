@@ -137,6 +137,7 @@ class Config:
     launch_idle_timeout: float | None = None
     launch_idle_timeout_present: bool = False
     launch_max_session: float | None = None
+    launch_work_dir: Path | None = None
     # Shared recurring policy; zero disables the control-history idle gate.
     recurring_idle_days: int = 14
     log_retention_days: int = 30
@@ -411,7 +412,8 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         launch_idle_timeout,
         launch_idle_timeout_present,
         launch_max_session,
-    ) = _parse_launch(shared.get("launch"))
+        launch_work_dir,
+    ) = _parse_launch(shared.get("launch"), local.get("launch"))
     contexts_dir = _parse_layout(shared.get("layout"), root)
     upstream_checkouts = _parse_upstream(local.get("upstream"))
     autofix_agent, autofix_contexts = _parse_autofix(shared.get("autofix"), agents)
@@ -464,6 +466,7 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         recurring_idle_days=_parse_recurring(shared.get("recurring")),
         log_retention_days=_parse_log(shared.get("log")),
         launch_max_session=launch_max_session,
+        launch_work_dir=launch_work_dir,
         owner=owner,
         contexts_dir=contexts_dir,
         upstream_checkouts=upstream_checkouts,
@@ -583,6 +586,7 @@ _ALLOWED_LOCAL_SECTIONS: frozenset[str] = frozenset({
     "telemetry",
     "upstream",
     "authoring",
+    "launch",
 })
 _ALLOWED_AGENT_KEYS: frozenset[str] = frozenset({
     "cli",
@@ -613,9 +617,9 @@ _ALLOWED_SHARED_GIT_KEYS: frozenset[str] = frozenset({
 # `worktrees_ticket_owned` are shared repo policy and `_parse_git`
 # intentionally reads them only from coga.toml.
 _ALLOWED_LOCAL_GIT_KEYS: frozenset[str] = frozenset({"enabled"})
-_ALLOWED_LAUNCH_KEYS: frozenset[str] = frozenset(
-    {"idle_timeout", "max_session"}
-)
+_LAUNCH_LIMIT_KEYS = frozenset({"idle_timeout", "max_session"})
+_ALLOWED_LOCAL_LAUNCH_KEYS = frozenset({"work_dir"})
+_ALLOWED_LAUNCH_KEYS = _LAUNCH_LIMIT_KEYS | _ALLOWED_LOCAL_LAUNCH_KEYS
 _ALLOWED_TICKET_KEYS: frozenset[str] = frozenset({"fields"})
 # `[layout]` is shared repo policy — where this repo keeps hand-edited prose —
 # so it is deliberately absent from `_ALLOWED_LOCAL_SECTIONS`: one clone must
@@ -1490,9 +1494,9 @@ def _parse_recurring(shared: object) -> int:
 
 
 def _parse_launch(
-    shared: dict | None,
-) -> tuple[float | None, bool, float | None]:
-    """Parse `[launch]` for the recurring sweep's liveness limits.
+    shared: object, local: object,
+) -> tuple[float | None, bool, float | None, Path | None]:
+    """Parse launch scratch settings and the recurring sweep's liveness limits.
 
     `idle_timeout` / `max_session` are seconds (int or float). A `<= 0` or
     non-finite value disarms that limit (returns None), matching the env-var
@@ -1501,11 +1505,33 @@ def _parse_launch(
     recurring default; omitted keys are None/False. These are defaults for the
     *unattended* sweep only — attended `coga launch` never reads them.
     """
-    if shared is None:
-        return None, False, None
-    if not isinstance(shared, dict):
-        raise ConfigError(f"[launch] must be a table (got {type(shared).__name__})")
+    shared = {} if shared is None else shared
+    local = {} if local is None else local
+    for table, source in ((shared, "coga.toml"), (local, "coga.local.toml")):
+        if not isinstance(table, dict):
+            raise ConfigError(f"{source} [launch] must be a table (got {type(table).__name__})")
+    for key in sorted(_LAUNCH_LIMIT_KEYS & local.keys()):
+        raise ConfigError(f"coga.local.toml [launch].{key} is team policy; set it in coga.toml")
     _reject_unknown_keys(shared, _ALLOWED_LAUNCH_KEYS, "[launch]")
+    _reject_unknown_keys(local, _ALLOWED_LOCAL_LAUNCH_KEYS, "coga.local.toml [launch]")
+
+    def _work_dir(table: dict, source: str) -> Path | None:
+        if "work_dir" not in table:
+            return None
+        value = table["work_dir"]
+        message = f"{source} [launch].work_dir must be an absolute path string (got {value!r})"
+        if not isinstance(value, str):
+            raise ConfigError(message)
+        try:
+            path = Path(value).expanduser()
+        except RuntimeError as exc:
+            raise ConfigError(message) from exc
+        if not path.is_absolute() or "\0" in value:
+            raise ConfigError(message)
+        return path
+
+    shared_work_dir = _work_dir(shared, "coga.toml")
+    local_work_dir = _work_dir(local, "coga.local.toml")
 
     def _seconds(key: str) -> float | None:
         if key not in shared:
@@ -1522,6 +1548,7 @@ def _parse_launch(
         _seconds("idle_timeout"),
         "idle_timeout" in shared,
         _seconds("max_session"),
+        local_work_dir or shared_work_dir,
     )
 
 

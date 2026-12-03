@@ -74,9 +74,10 @@ is their hand-run counterpart: a first-time user installs on a fresh
   repository walk up and act on the real checkout: they stop testing the
   no-repo case (observed 2026-11-04), and `coga uninstall --yes` once
   deleted the live checkout's `coga/` and `docs/contexts/` files (observed
-  2026-11-23). `coga launch` sets exactly such a `TMPDIR`
-  (`coga/.coga/tmp/<id>/`), so `tests/conftest.py::pytest_configure`
-  enforces the rule: when the temp root is inside a directory holding a
+  2026-11-23). Launch scratch now lives outside its checkout.
+  `tests/conftest.py::pytest_configure` still guards against a `TMPDIR` or
+  work directory inside any fixture or real checkout. When the temp root
+  is inside a directory holding a
   Git checkout marker (a `.git` file, or a `.git` directory with `HEAD`), a
   `coga.toml` or a `coga/coga.toml`, it moves the root to
   `$COGA_SYSTEM_TMPDIR` (else `/tmp`) and says so in the report header, and

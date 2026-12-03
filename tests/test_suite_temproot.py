@@ -1,6 +1,6 @@
 """The conftest guard that keeps the suite's tmp trees outside every checkout.
 
-`coga launch` points `TMPDIR` inside the Git work tree. On 2026-11-23 a run
+In-checkout `TMPDIR` used to be the launch default. On 2026-11-23 a run
 under that `TMPDIR` let `test_uninstall_outside_repo_errors` discover the live
 checkout from its "empty" tmp dir and run `coga uninstall --yes` against it,
 deleting tracked files. `conftest.py::pytest_configure` moves such a temp root
@@ -48,7 +48,7 @@ def test_enclosing_checkout_recognizes_each_marker(tmp_path: Path) -> None:
     assert enclosing_checkout(worktree / "a") == worktree
     assert enclosing_checkout(empty_git / "a") is None
     assert enclosing_checkout(root_layout / "a") == root_layout
-    assert enclosing_checkout(nested / "coga" / ".coga" / "tmp" / "x") == nested / "coga"
+    assert enclosing_checkout(nested / "coga" / "scratch" / "x") == nested / "coga"
     assert enclosing_checkout(tmp_path / "plain") is None
 
 
@@ -61,7 +61,7 @@ def _seed_host(tmp_path: Path) -> tuple[Path, Path]:
     (host / "coga" / "coga.toml").write_text("[repo]\n", encoding="utf-8")
     (host / "docs" / "contexts").mkdir(parents=True)
     (host / "docs" / "contexts" / "keep.md").write_text("keep\n", encoding="utf-8")
-    launch_tmp = host / "coga" / ".coga" / "tmp" / "launch"
+    launch_tmp = host / "coga" / "scratch" / "launch"
     launch_tmp.mkdir(parents=True)
     return host, launch_tmp
 

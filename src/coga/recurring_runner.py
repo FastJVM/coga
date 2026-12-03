@@ -40,6 +40,7 @@ from coga.recurring_autofix import (
 )
 from coga.recurring_clone import run_clone_template
 from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
+from coga.run_state import RunStateError, preflight_work_dir
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
 from coga.step_scripts import (
     StepScriptError,
@@ -791,6 +792,11 @@ def run_recurring_scan(
     """Read due work and execute it sequentially in this checkout."""
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
+    try:
+        preflight_work_dir(cfg)
+    except RunStateError as exc:
+        typer.echo(str(exc), err=True)
+        return 2
     today = datetime.now().date()
     activity = RepoActivity() if force else check_activity(cfg, today)
     if activity.error:
@@ -944,6 +950,7 @@ def _run_delegated_task(
         failed_exit = exit_failure(cfg, ref)
         if failed_exit is not None:
             raise RecurringError(failed_exit)
+        preflight_work_dir(cfg)
         try:
             if run_enter_before_step(cfg, ref, ticket.workflow, None):
                 ticket = read_ticket(ref)
@@ -995,7 +1002,7 @@ def _run_delegated_task(
     except LaunchBail as exc:
         typer.echo(exc.reason or str(exc), err=True)
         return DelegatedRunResult(exc.code, "refused")
-    except (ConfigError, RecurringError, TicketError, TaskValidationError, *PREPARE_ACTIVE_ERRORS) as exc:
+    except (ConfigError, RecurringError, TicketError, TaskValidationError, RunStateError, *PREPARE_ACTIVE_ERRORS) as exc:
         typer.echo(str(exc), err=True)
         return DelegatedRunResult(2, "refused")
 
@@ -1057,6 +1064,11 @@ def run_recurring_named(
 ) -> int:
     """Run a named template on demand, with the current checkout's state."""
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
+        return 2
+    try:
+        preflight_work_dir(cfg)
+    except RunStateError as exc:
+        typer.echo(str(exc), err=True)
         return 2
     record = RunRecord(
         started=datetime.now(), repo=cfg.repo_root.name, on_demand=name,

@@ -459,20 +459,29 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             issue=issue,
             action=ACTION_HUMAN_NEEDED,
             remediation=(
-                "A launch's tmp area under the ignored `.coga/tmp/` outlived "
+                "A tmp area under the checkout's configured work root outlived "
                 "its launch. It is machine-local: the next launch or a local "
                 "`coga validate --fix` removes it. Nothing to commit."
             ),
         )
 
-    if kind == "stale-state":
+    if kind == "legacy-state":
         return ClassifiedIssue(
             issue=issue,
             action=ACTION_HUMAN_NEEDED,
             remediation=(
-                "Durable state under the ignored `.coga/data/` belongs to a "
-                "done, canceled or missing ticket. Ask the owner whether to "
-                "keep or delete it; Coga never deletes it automatically."
+                "Ask the owner to review the retired state and finish any pending "
+                "handoff before removing the files by hand."
+            ),
+        )
+
+    if kind == "launch-work-dir":
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=(
+                "Ask the operator to verify the work directory and its checkout "
+                "record. Coga leaves an unverified area untouched."
             ),
         )
 

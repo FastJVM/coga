@@ -163,7 +163,7 @@ step transition. A retry must reach that runner while the exit-failure
 record blocks ordinary launch. The kernel clears its recovery gate after
 the runner succeeds. An alias through `coga launch` cannot provide that
 admission path through the stable CLI, and an edge command would have to
-manage the kernel's private recovery record and reproduce the hook environment.
+manage the kernel's recovery record and reproduce the hook environment.
 The workflow's exit script owns publication.
 
 Launch-adjacent checks retain independent core justifications:

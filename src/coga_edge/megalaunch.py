@@ -257,6 +257,7 @@ def run_megalaunch(
             "(stdin and stdout must both be terminals). Run it from a real "
             "shell."
         )
+    run_state.preflight_work_dir(cfg)
     # Start from a base branch, synced, and come back to it after every
     # ticket: the next ticket's `enter` branches from whatever is checked out.
     try:
@@ -1565,7 +1566,6 @@ def _launch_chain(
             elif ticket.status == "active":
                 assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
             before = (ticket.status, ticket.step)
-            run_state.ensure_task_data_dir(cfg, ref)
             session = spawn_agent_session(
                 cfg, ref, ticket, prepared_agent.agent,
                 env=run_state.apply_tmp_env(prepared_agent.env, tmp_scope),
@@ -2028,7 +2028,7 @@ def megalaunch(
             owner=owner,
             all_owners=all_owners,
         )
-    except (MegalaunchError, UnknownDirectoryError, ConfigError) as exc:
+    except (MegalaunchError, UnknownDirectoryError, ConfigError, run_state.RunStateError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
     if selection is not None and not selection:
@@ -2054,7 +2054,7 @@ def megalaunch(
             owner=owner if selection is None else None,
             all_owners=all_owners if selection is None else False,
         )
-    except (MegalaunchError, UnknownDirectoryError) as exc:
+    except (MegalaunchError, UnknownDirectoryError, run_state.RunStateError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
     # Local outcome to stdout before the notification post, so a Slack crash
@@ -2157,6 +2157,7 @@ def _resolve_selection(
         return []
     selection = _pick_selection(candidates)
     if selection:
+        run_state.preflight_work_dir(cfg)
         save_selection(cfg, selection)
         typer.echo(f"Picked: {', '.join(selection)}")
     else:

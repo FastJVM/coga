@@ -248,18 +248,20 @@ def test_ticket_authoring_scrubs_1password_auth(
 
 @pytest.mark.parametrize("target", [None, "investigate-retries"])
 @pytest.mark.parametrize("exit_code", [0, 17])
-def test_ticket_authoring_manages_run_state(
+def test_ticket_authoring_purges_scratch(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
     target: str | None,
     exit_code: int,
 ) -> None:
-    data_root = repo / ".coga" / "data"
-    tmp_root = repo / ".coga" / "tmp"
+    from coga import run_state
+
+    retired = {"COGA_" + prefix + "DATA_DIR" for prefix in ("", "TASK_")}
+    for key in retired:
+        monkeypatch.setenv(key, "retired")
+    tmp_root = run_state.tmp_root(load_config(repo))
     args = ["ticket"]
-    if target is None:
-        task_data = data_root / "bootstrap" / "ticket"
-    else:
+    if target is not None:
         create_task(
             cfg=load_config(repo),
             title="Investigate retries",
@@ -270,7 +272,6 @@ def test_ticket_authoring_manages_run_state(
             status="active",
         )
         args.append(target)
-        task_data = data_root / "tasks" / target
 
     class Result:
         returncode = exit_code
@@ -280,10 +281,8 @@ def test_ticket_authoring_manages_run_state(
         assert scratch.parent == tmp_root
         assert env["TMP"] == env["TEMP"] == str(scratch)
         assert (tmp_root / f"{scratch.name}.lock").is_file()
-        assert Path(env["COGA_DATA_DIR"]) == data_root
-        assert Path(env["COGA_TASK_DATA_DIR"]) == task_data
+        assert retired.isdisjoint(env)
         (scratch / "scratch.txt").touch()
-        (task_data / "keep.txt").touch()
         return Result()
 
     monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
@@ -292,8 +291,21 @@ def test_ticket_authoring_manages_run_state(
 
     result = CliRunner().invoke(app, args)
     assert result.exit_code == exit_code, result.output
-    assert list(tmp_root.iterdir()) == []
-    assert (task_data / "keep.txt").is_file()
+    assert {p.name for p in tmp_root.iterdir()} == {"checkout"}
+    assert not (repo / ".coga").exists()
+
+
+def test_bad_work_dir_refuses_guided_authoring_without_creating_a_draft(repo):
+    work = repo / "scratch"
+    work.mkdir()
+    with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(f"\n[launch]\nwork_dir = '{work}'\n")
+    before = {path.relative_to(repo): path.read_bytes()
+              for path in repo.rglob("*") if path.is_file()}
+    result = CliRunner().invoke(app, ["ticket", "Draft that must not be created"])
+    assert result.exit_code == 2 and "inside checkout" in result.output
+    assert {path.relative_to(repo): path.read_bytes()
+            for path in repo.rglob("*") if path.is_file()} == before
 
 
 def test_ticket_uses_discussion_template_when_agent_configures_one(

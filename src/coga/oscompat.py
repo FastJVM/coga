@@ -21,7 +21,7 @@ else:
     import msvcrt
 
 
-# A launch redirects TMPDIR/TMP/TEMP into the repo-local run-state area and
+# A launch redirects TMPDIR/TMP/TEMP into per-launch scratch and
 # keeps the original here, so nested Coga processes still find the system temp.
 SYSTEM_TMPDIR_ENV = "COGA_SYSTEM_TMPDIR"
 

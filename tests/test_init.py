@@ -1881,31 +1881,41 @@ def test_init_writes_host_gitignore_block_in_git_repo(
     assert ".gitignore" not in tracked
 
 
-def test_init_creates_ignored_run_state_areas(
-    tmp_path: Path, fake_vendor, monkeypatch: pytest.MonkeyPatch
+def test_fresh_init_and_script_launch_leave_no_in_checkout_scratch(
+    tmp_path: Path, fake_vendor, monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
     target = tmp_path / "company"
     target.mkdir()
     subprocess.run(["git", "init", "-q", str(target)], check=True)
-    monkeypatch.setenv("PATH", os.environ["PATH"])
-
-    result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
+    runner = CliRunner()
+    result = runner.invoke(app, ["init", str(target), "--user", "tester"])
     assert result.exit_code == 0, result.output
 
-    state = target / "coga" / ".coga"
-    assert (state / "data").is_dir()
-    assert (state / "tmp").is_dir()
-    # Both areas sit under the already-ignored `.coga/`.
-    (state / "data" / "probe").write_text("x", encoding="utf-8")
-    (state / "tmp" / "probe").write_text("x", encoding="utf-8")
-    untracked = subprocess.run(
-        ["git", "-C", str(target), "status", "--porcelain", "--untracked-files=all"],
-        capture_output=True, text=True, encoding="utf-8", check=True,
-    ).stdout
-    assert ".coga/" not in untracked
-    for gitignore in (target / ".gitignore", target / "coga" / ".gitignore"):
-        text = gitignore.read_text(encoding="utf-8")
-        assert "`.coga/data/`" in text and "`.coga/tmp/`" in text
+    coga_root = target / "coga"
+    assert not (coga_root / ".coga").exists()
+    entry = coga_root / "bootstrap" / "inspect"
+    entry.mkdir(parents=True)
+    (entry / "ticket.md").write_text("---\ntitle: Inspect\n---\n", encoding="utf-8")
+    (entry / "ticket.py").write_text(
+        'import os, tempfile\nfrom pathlib import Path\n'
+        'scratch = Path(tempfile.gettempdir())\n'
+        'assert scratch == Path(os.environ["TMPDIR"])\n'
+        'assert scratch.parent.name.startswith("coga-company-")\n'
+        'print(scratch)\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(target)
+    capfd.readouterr()
+    result = runner.invoke(app, ["launch", "--read-only", "bootstrap/inspect"])
+    assert result.exit_code == 0, result.output
+    output = capfd.readouterr().out.strip()
+    assert output
+    scratch = Path(output)
+    assert not scratch.exists()
+    assert not (coga_root / ".coga").exists()
+    for gitignore in (target / ".gitignore", coga_root / ".gitignore"):
+        assert ".coga/" in gitignore.read_text(encoding="utf-8").splitlines()
 
 
 def test_init_appends_to_existing_host_gitignore(

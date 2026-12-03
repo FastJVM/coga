@@ -73,7 +73,7 @@ with either one agent or a peer reviewer.
 `extensions`, `layout`, `autofix`, `telemetry`, `recurring`, `log`.
 
 `coga.local.toml` top level: `user`, `default_agent`, `agents`,
-`notification`, `git`, `upstream`, `telemetry`, `authoring`.
+`notification`, `git`, `upstream`, `telemetry`, `authoring`, `launch`.
 
 `[git]` is obsolete in both files. Its keys are still shape-checked, but Coga
 no longer reads them, and `coga validate` warns `obsolete-key`. Delete the
@@ -91,13 +91,18 @@ explained beside the key in the shipped `coga.toml`.
 | `[notification.slack]` | `webhook`, `important_webhook`, `enabled`, `gifs`, `users` | both; local wins ([coga/notifications](../notifications/SKILL.md)) |
 | `[log]` | `retention_days` (non-negative integer, default `30`; `0` disables trimming) | shared only |
 | `[recurring]` | `idle_days` (non-negative integer, default `14`; `0` disables inactivity gating) | shared only |
-| `[launch]` | `idle_timeout`, `max_session` | shared |
+| `[launch]` | `idle_timeout`, `max_session` | shared only |
+| `[launch]` | `work_dir` | both, local wins ([coga/launch](../launch/SKILL.md#run-state)) |
 | `[ticket]` / `[ticket.fields.<name>]` | `fields` / `description`, `values`, `default`, `required` | shared ([coga/tickets](../tickets/SKILL.md)) |
 | `[layout]` | `contexts` | shared only ([coga/context-layout](../context-layout/SKILL.md)) |
 | `[autofix]` | `agent`, `contexts` | shared only ([coga/recurring/autofix](../recurring/autofix/SKILL.md)) |
 | `[upstream]` | `checkouts` | local only |
 | `[authoring]` | `agent` | local only ([coga/tickets/authoring](../tickets/authoring/SKILL.md)) |
 | `[telemetry]` | `enabled` (boolean only) | both; local overrides shared, including local true over shared false |
+
+`[launch].work_dir` is an absolute path string with `~` expanded at
+config load. Both files are checked for shape. Launch checks whether the
+effective directory exists and can be used.
 
 The split is deliberate. `[layout]` and `[autofix]` are team policy: one
 clone must not resolve a context ref somewhere another clone does not.

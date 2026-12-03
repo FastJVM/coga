@@ -115,6 +115,9 @@ launch_args = "--no-daemon"
 #   [launch]
 #   idle_timeout = 900
 #   max_session = 7200
+# Launch scratch defaults to system temp. To override it, set an existing
+# absolute directory outside the checkout, usually in coga.local.toml.
+#   work_dir = "/path"
 #
 # The agent type that analyzes a finished sweep and files fix tickets
 # (autofix). Unset, it's `default_agent`; `--agent` overrides it per run.

@@ -105,6 +105,7 @@ states the rule, and tests cover it.
 ### Design decisions
 
 - **Location: inside the existing `.coga/`, not a new top-level directory.**
+  **Superseded 2026-12-01 by `move-launch-temporaries-out-of-hidden-coga-into-a`.** Launch scratch moved outside the checkout, and durable state belongs in Git.
   The managed tree is `<coga root>/.coga/`, where `<coga root>` is
   `cfg.repo_root` (`coga/` in the nested layout, the checkout root in the root
   layout), which is where `.coga/` already lives (`recurring-runs/`,
@@ -192,6 +193,8 @@ including command aliases (owner reconfirmed during implement); keep
 `data/_shared/`; purge, warn and leave the rest for the sweep.
 
 ### Acceptance criteria
+
+**Superseded 2026-12-01 by `move-launch-temporaries-out-of-hidden-coga-into-a`.** Launch scratch moved outside the checkout, and durable state belongs in Git.
 
 - [ ] New shared module `src/coga/run_state.py` owns the layout, the tmp
       scope, the sweep and the size walk. `launch.py`, `launch_script.py`,
