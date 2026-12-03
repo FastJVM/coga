@@ -32,7 +32,7 @@ import sys
 import typer
 
 from coga.config import ConfigError, load_config
-from coga.create import create_task, description_structure_problem
+from coga.create import create_draft
 from coga.paths import RepoResourceUnreadable
 from coga.validate import TaskValidationError
 from coga.workflow import WorkflowError
@@ -79,96 +79,16 @@ def create(
     ),
 ) -> None:
     """Create a new raw draft ticket."""
-    create_draft(
-        title=title,
-        workflow=workflow,
-        description=description,
-        owner=owner,
-    )
-
-
-def create_draft(
-    *,
-    title: str,
-    workflow: str | None = None,
-    description: str | None = None,
-    owner: str | None = None,
-) -> dict[str, object]:
-    """Create a raw draft ticket from a (possibly path-qualified) title.
-
-    Does not post to Slack — it just writes the ticket and git-syncs it.
-
-    The `title` is split on `/` into an optional sub-directory path and the
-    title leaf (see `_split_create_path`), so `"v2/Build the flow"` drafts the
-    ticket at `tasks/v2/build-the-flow`. This is shared by `coga create` and
-    `coga ticket`'s new-draft branch, so both place tickets the same way.
-
-    `workflow` is optional. A workflow-less draft is a valid authoring
-    intermediate — `coga mark active` is the gate that refuses to activate
-    a ticket with no workflow, since a workflow-less ticket can never be
-    `coga bump`ed.
-
-    `description` (optional) becomes the `## Description` text; `None` or empty
-    leaves the section blank. `owner` (optional) is stripped and must not be
-    empty; `None` keeps the local `user`. Both are checked before anything is
-    written, so a rejected create leaves nothing on disk.
-    """
-    directory, leaf_title = _split_create_path(title)
-    if not leaf_title.strip():
-        _bail("title cannot be empty")
-    if owner is not None:
-        owner = owner.strip()
-        if not owner:
-            _bail("owner cannot be empty")
-    if description is not None:
-        # Check exactly what `create_task` writes: it strips the description,
-        # which would turn an indented first line into a real heading or fence.
-        description = description.strip()
-        problem = description_structure_problem(description)
-        if problem:
-            _bail(problem)
-
     try:
         cfg = load_config()
-    except ConfigError as exc:
-        _bail(str(exc))
-
-    try:
-        result = create_task(
-            cfg=cfg,
-            title=leaf_title,
-            workflow_name=workflow,
-            contexts=[],
-            owner=owner,
-            status="draft",
-            directory=directory,
-            description=description,
+        result = create_draft(
+            cfg=cfg, title=title, workflow=workflow, description=description, owner=owner
         )
     except (
-        TaskValidationError, ValueError, RepoResourceUnreadable, WorkflowError,
+        ConfigError, TaskValidationError, ValueError, RepoResourceUnreadable, WorkflowError,
     ) as exc:
         _bail(str(exc))
-
-    slug = result["slug"]
-    typer.echo(f"{slug}: created (draft)")
-    return result
-
-
-def _split_create_path(positional: str) -> tuple[str | None, str]:
-    """Split a `coga create` positional into (sub-directory, title).
-
-    A `/` separates an optional sub-directory path from the title leaf, so the
-    positional reads like the task ref it becomes: `v2/Build the flow` →
-    ("v2", "Build the flow"), `marketing/social/relaunch` →
-    ("marketing/social", "relaunch"). No slash means a top-level create. The
-    leaf is the human title (create slugifies it for the slug); the prefix is
-    the sub-directory under tasks/, validated downstream in `create_task`.
-    """
-    head, sep, leaf = positional.rpartition("/")
-    if not sep:
-        return None, positional
-    directory = head.strip().strip("/")
-    return (directory or None), leaf
+    typer.echo(f"{result['slug']}: created (draft)")
 
 
 def _bail(msg: str) -> None:

@@ -50,6 +50,7 @@ class DuplicateTaskSlugError(Exception):
 
 
 _BOOTSTRAP_PREFIX = "bootstrap/"
+SCRIPT_ENTRY_POINT = "ticket.py"
 
 
 @dataclass(frozen=True)
@@ -331,6 +332,20 @@ def resolve_bootstrap(cfg: Config, name: str) -> BootstrapRef:
         if local_definition_entry(
             local / "ticket.md", kind="bootstrap ticket", owner=local,
         ):
+            packaged_script = bundled / SCRIPT_ENTRY_POINT
+            if packaged_script.is_file():
+                local_script = local / SCRIPT_ENTRY_POINT
+                try:
+                    if not local_script.is_file():
+                        raise FileNotFoundError(local_script)
+                    with local_script.open("rb"):
+                        pass
+                except OSError as exc:
+                    raise BootstrapOverrideError(
+                        f"Local bootstrap override {local} requires a readable "
+                        f"{SCRIPT_ENTRY_POINT}. Restore the packaged script entry "
+                        f"from {packaged_script} or remove the override."
+                    ) from exc
             return BootstrapRef(name=name, path=local)
     except LocalOverrideError as exc:
         raise BootstrapOverrideError(str(exc)) from exc

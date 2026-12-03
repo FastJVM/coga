@@ -52,6 +52,11 @@ argv-parsing adapter calling the same launch API. A read-only entry rejects
 write operands; a child cannot upgrade its dispatch policy. Ordinary launch
 remains the default and retains its completion boundary.
 
+The read-only child receives `COGA_SCRIPT_READ_ONLY=1` for that dispatch.
+The stock `bootstrap/ticket` script refuses with exit 2 before starting an
+interview, writing a draft or recording audit. Local scripts own their
+behavior under this mode.
+
 The shipped report aliases and the `recurring list` adapter use this same
 boundary; their owning command tickets define selection and presentation.
 Use `--` before script flags so `--help` reaches the report parser. Report

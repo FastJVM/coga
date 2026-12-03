@@ -37,10 +37,18 @@ from coga.repl_supervisor import (
     SENTINEL_ENV,
 )
 from coga.run_state import TmpScope, apply_tmp_env
-from coga.task_env import TASK_ENV_KEYS, SCRIPT_TASK_ENV, apply_task_env, host_repo_root
+from coga.task_env import (
+    SCRIPT_READ_ONLY_ENV,
+    SCRIPT_TASK_ENV,
+    TASK_ENV_KEYS,
+    apply_task_env,
+    host_repo_root,
+)
 from coga.process_relay import run_foreground_child
 from coga.tasks import (
     BootstrapRef,
+    BootstrapOverrideError,
+    SCRIPT_ENTRY_POINT,
     TargetRef,
     TaskNotFoundError,
     TaskRef,
@@ -48,9 +56,6 @@ from coga.tasks import (
     resolve_target,
 )
 from coga.ticket import Ticket, TicketError
-
-
-SCRIPT_ENTRY_POINT = "ticket.py"
 
 
 @dataclass(frozen=True)
@@ -196,8 +201,9 @@ def run_script_phase(
         assert_task_valid(cfg, ref, action="launch script", ticket_override=ticket)
         append_log(cfg, ref.id_slug, "system", f"launched as a script ({entry.name})")
 
-    env.pop("COGA_SCRIPT_HELP", None)
     env = apply_task_env(env, cfg, ref, ticket)
+    if read_only:
+        env[SCRIPT_READ_ONLY_ENV] = "1"
     env.pop("COGA_SUPERVISED", None)
     env[SENTINEL_ENV] = ""
     env.pop(EXPECTED_TASK_ENV, None)
@@ -591,9 +597,11 @@ def run_bootstrap_script_help(task: str, args: Sequence[str]) -> int | None:
         else:
             try:
                 ref = resolve_bootstrap(cfg, name)
+            except BootstrapOverrideError as exc:
+                typer.echo(str(exc), err=True)
+                return 2
             except TaskNotFoundError:
-                # Unknown target or broken override (`BootstrapOverrideError`):
-                # ordinary launch reports it with its usual message.
+                # Ordinary launch reports an unknown target.
                 return None
     else:
         ref = BootstrapRef(name, packaged_template_path("bootstrap", name))

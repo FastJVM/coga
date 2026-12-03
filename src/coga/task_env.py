@@ -17,6 +17,7 @@ from coga.ticket import Ticket
 # Attribution for the deterministic phase only; never an ownership witness or
 # a publication capability. Its value is the launched target's absolute path.
 SCRIPT_TASK_ENV = "COGA_SCRIPT_TASK"
+SCRIPT_READ_ONLY_ENV = "COGA_SCRIPT_READ_ONLY"
 
 # Every task-scoped variable `apply_task_env` owns. The metadata members are
 # rebuilt by `build_task_env`; script attribution and narrower launch
@@ -32,6 +33,7 @@ TASK_ENV_KEYS = (
     "COGA_REPO_ROOT",
     SCRIPT_TASK_ENV,
     "COGA_SCRIPT_HELP",
+    SCRIPT_READ_ONLY_ENV,
     "COGA_ASSIST_AGENT",
 )
 

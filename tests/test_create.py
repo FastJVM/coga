@@ -590,19 +590,19 @@ def test_create_dir_rejects_nesting_inside_task(repo: Path) -> None:
         create_task(title="Child", **_dir_kwargs(cfg, directory="parent"))
 
 
-def test_split_create_path() -> None:
-    from coga.commands.create import _split_create_path
+def testsplit_create_path() -> None:
+    from coga.create import split_create_path
 
-    assert _split_create_path("Plain title") == (None, "Plain title")
-    assert _split_create_path("v2/Build the flow") == ("v2", "Build the flow")
-    assert _split_create_path("marketing/social/relaunch") == (
+    assert split_create_path("Plain title") == (None, "Plain title")
+    assert split_create_path("v2/Build the flow") == ("v2", "Build the flow")
+    assert split_create_path("marketing/social/relaunch") == (
         "marketing/social",
         "relaunch",
     )
     # A leading slash has no directory; a trailing slash has an empty leaf
     # (which `create_draft` then rejects as an empty title).
-    assert _split_create_path("/leading") == (None, "leading")
-    assert _split_create_path("trailing/") == ("trailing", "")
+    assert split_create_path("/leading") == (None, "leading")
+    assert split_create_path("trailing/") == ("trailing", "")
 
 
 def test_cli_create_path_syntax(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1128,14 +1128,14 @@ def test_create_draft_without_workflow(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`create_draft` with no workflow produces a workflow-less draft."""
-    from coga.commands.create import create_draft
+    from coga.create import create_draft
 
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
         "requests.post",
         lambda *a, **kw: type("R", (), {"status_code": 200, "text": "ok"})(),
     )
-    result = create_draft(title="Interview start")
+    result = create_draft(cfg=load_config(repo), title="Interview start")
     t = Ticket.read(result["path"])
     assert t.workflow is None
 
@@ -1144,14 +1144,14 @@ def test_create_draft_path_syntax_places_in_subdir(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`create_draft` parses the `<dir>/<leaf>` title — shared by create + ticket."""
-    from coga.commands.create import create_draft
+    from coga.create import create_draft
 
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
         "requests.post",
         lambda *a, **kw: type("R", (), {"status_code": 200, "text": "ok"})(),
     )
-    result = create_draft(title="v2/Build the flow")
+    result = create_draft(cfg=load_config(repo), title="v2/Build the flow")
     assert result["slug"] == "v2/build-the-flow"
     assert result["path"] == repo / "tasks" / "v2" / "build-the-flow.md"
     t = Ticket.read(result["path"])
@@ -1162,14 +1162,14 @@ def test_create_draft_parked_capture_is_kept_but_not_listed(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`coga create "_v2/<title>"` with no description: the parked capture."""
-    from coga.commands.create import create_draft
+    from coga.create import create_draft
 
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
         "requests.post",
         lambda *a, **kw: type("R", (), {"status_code": 200, "text": "ok"})(),
     )
-    result = create_draft(title="_v2/Some wish")
+    result = create_draft(cfg=load_config(repo), title="_v2/Some wish")
     assert result["slug"] == "_v2/some-wish"
     assert result["path"] == repo / "tasks" / "_v2" / "some-wish.md"
     assert Ticket.read(result["path"]).title == "Some wish"

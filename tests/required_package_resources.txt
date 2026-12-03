@@ -95,6 +95,7 @@ src/coga/resources/templates/coga/bootstrap/skills/coga/ticket/finalize/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/direct/body/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/retro/done-ticket/SKILL.md
 src/coga/resources/templates/coga/bootstrap/ticket/ticket.md
+src/coga/resources/templates/coga/bootstrap/ticket/ticket.py
 src/coga/resources/templates/coga/bootstrap/workflows/blocker-reminders/run.md
 src/coga/resources/templates/coga/bootstrap/workflows/blackboard-size/run.md
 src/coga/resources/templates/coga/bootstrap/workflows/brief-for-human.md

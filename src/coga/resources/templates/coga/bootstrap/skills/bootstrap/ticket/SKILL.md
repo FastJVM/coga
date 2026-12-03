@@ -70,9 +70,8 @@ can. Only if the token is somehow absent, fall back to the header/body cues in
 the shapes below:
 
 - **Empty interview** — kickoff bare `Begin`; the header id-slug is
-`bootstrap/ticket`, there is **no `Status:` line**, and the Description is the
-"Persistent launch target" text. You're inside the stateless bootstrap ticket
-with no target. Open with:
+`bootstrap/ticket` and there is **no `Status:` line**. You're inside the
+stateless bootstrap ticket with no target. Open with:
 > "You ran `coga ticket` without naming a ticket, so: are you starting a
 > **new** ticket, or editing an **existing** one?"
 Keep the greeting command-light: refer to it as `coga ticket`, not the

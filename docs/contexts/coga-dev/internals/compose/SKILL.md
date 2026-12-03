@@ -125,8 +125,9 @@ promoting, clamped at 6. `drop_title` is true for fixed resources,
 the ticket regions and the blackboard, whose first heading is content. The
 conduct layer's title is `_leading_heading` of its resource.
 
-Guided `coga ticket` authoring composes `commands/ticket.py`
-`_authoring_ticket`: `skills:` becomes only `bootstrap/ticket`, `step:` is
+Guided `coga ticket` authoring composes the projection from
+`coga_edge.authoring._authoring_ticket`: `skills:` becomes only
+`bootstrap/ticket`, `step:` is
 removed, and `include_blocker_preamble=False`.
 
 Known limits, left out of scope by the 2026-11-15 defect fix and not tracked

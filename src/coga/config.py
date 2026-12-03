@@ -373,7 +373,8 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         raise ConfigError(
             "[authoring] is machine-local and belongs in coga.local.toml, not "
             "coga.toml. To change the authoring default for the whole install, "
-            "set `agent:` on a local coga/bootstrap/ticket/ticket.md instead."
+            "copy the packaged bootstrap/ticket directory (including ticket.py) "
+            "to coga/bootstrap/ticket/ and set `agent:` in its ticket.md."
         )
     for source, table in (("coga.toml", shared), ("coga.local.toml", local)):
         if "slack" in table:
