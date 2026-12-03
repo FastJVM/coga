@@ -146,9 +146,9 @@ def update(
         if pr:
             summary = run_pr_update(
                 cfg,
-                title=pr_title or SKILL_UPDATE_COMMIT_SUBJECT,
+                title=SKILL_UPDATE_COMMIT_SUBJECT if pr_title is None else pr_title,
                 base=base,
-                remote=remote or "origin",
+                remote="origin" if remote is None else remote,
             )
         else:
             summary = update_skills(cfg, skill, all_skills=all_skills)
@@ -218,8 +218,8 @@ def status(
 def main(argv: Sequence[str] | None = None) -> int:
     """Route argv to the reader or the writers; return the exit code."""
     args = list(sys.argv[1:] if argv is None else argv)
-    if READ_STATUS in args:
-        rest = [arg for arg in args if arg != READ_STATUS]
+    if args[:1] == [READ_STATUS]:
+        rest = args[1:]
         extra = [arg for arg in rest if arg not in READER_OPTIONS]
         if extra:
             return _refuse(

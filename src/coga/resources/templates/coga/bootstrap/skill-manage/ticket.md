@@ -18,7 +18,7 @@ provenance rules and the rules for managed packs belong to
 - `coga skill-status` is the default alias
   `launch --read-only bootstrap/skill-manage -- --read-status`. A script
   child cannot see whether it was dispatched read-only, so the alias passes
-  the hidden reader operand `--read-status`. With that operand present the
+  `--read-status` as the first script operand. With that operand first the
   script accepts only `--check`, `--json` and `--help`; any writer
   subcommand or other operand exits 2 before configuration loads. The alias
   appends user argv, so `coga skill-status update --all` is refused.
@@ -53,9 +53,9 @@ follow-up; 2 for argument, configuration and skill-management errors
 `--remote` require `--pr`.
 
 Stderr carries the alias framing (`→ coga launch bootstrap/skill-manage -- ...`).
-A stateless script launch writes no audit line, so `coga/log.md` is
-unchanged. A global `--agent` before `skill` reaches launch's generic
-handling for a script target.
+A stateless script launch writes no audit line. An explicit `coga launch
+--agent <agent> bootstrap/skill-manage -- ...` uses the standard launch
+handling for script targets.
 
 ### The `--pr` flow
 

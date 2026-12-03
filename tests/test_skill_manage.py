@@ -58,7 +58,7 @@ def test_retired_status_spelling_refuses_before_config(
         ["--read-status", "update", "--all"],
         ["--read-status", "remove", "x"],
         ["--read-status", "--force"],
-        ["update", "--read-status"],
+        ["--read-status", "--read-status"],
     ],
 )
 def test_reader_operand_refuses_writer_operands_before_config(
@@ -67,6 +67,12 @@ def test_reader_operand_refuses_writer_operands_before_config(
     _forbid_config(monkeypatch)
     assert ticket.main(argv) == 2
     assert "read-only" in capsys.readouterr().err
+
+
+def test_reader_marker_is_not_a_writer_option(monkeypatch, capsys) -> None:
+    _forbid_config(monkeypatch)
+    assert ticket.main(["update", "--read-status"]) == 2
+    assert "No such option: --read-status" in capsys.readouterr().err
 
 
 def test_no_arguments_print_help_and_exit_2(monkeypatch, capsys) -> None:
@@ -104,8 +110,9 @@ def test_help_marker_exits_2_before_effects(argv, monkeypatch) -> None:
     assert ticket.main(argv) == 2
 
 
-def test_pr_mode_runs_the_pr_flow_and_prints_summary_json(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+@pytest.mark.parametrize(("title", "remote"), [("T", "up"), ("--read-status", ""), ("", "up")])
+def test_pr_mode_passes_explicit_values_and_prints_summary_json(
+    title: str, remote: str, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     seen: dict[str, object] = {}
 
@@ -116,11 +123,11 @@ def test_pr_mode_runs_the_pr_flow_and_prints_summary_json(
     monkeypatch.setattr(ticket, "load_config", lambda **kwargs: object())
     monkeypatch.setattr(ticket, "run_pr_update", fake_run_pr_update)
     code = ticket.main(
-        ["update", "--all", "--json", "--pr", "--pr-title", "T", "--base", "main",
-         "--remote", "up"]
+        ["update", "--all", "--json", "--pr", "--pr-title", title, "--base", "main",
+         "--remote", remote]
     )
     assert code == 0
-    assert seen == {"title": "T", "base": "main", "remote": "up"}
+    assert seen == {"title": title, "base": "main", "remote": remote}
     assert json.loads(capsys.readouterr().out)["pr_url"] == "https://example.test/pr/1"
 
 

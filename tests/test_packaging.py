@@ -1515,6 +1515,16 @@ assert [row["name"] for row in update["results"]] == ["fork/marker"]
 payload, cmd = skill_update.run_update_json(cwd=Path.cwd(), pr=False, pr_title="T")
 assert cmd[1:5] == ["-m", "coga.cli", "skill", "update"], cmd
 assert [row["name"] for row in payload["results"]] == ["fork/marker"]
+pr = fork / "skill_update_pr.py"
+pr.write_text(pr.read_text(encoding="utf-8") + """
+
+def run_pr_update(cfg, *, title, base, remote):
+    assert title == "Fork PR"
+    return SkillUpdateSummary(pr_url="https://example.test/fork-pr")
+""", encoding="utf-8")
+payload, cmd = skill_update.run_update_json(cwd=Path.cwd(), pr=True, pr_title="Fork PR")
+assert cmd[-3:] == ["--pr", "--pr-title", "Fork PR"], cmd
+assert payload["pr_url"] == "https://example.test/fork-pr"
 shutil.rmtree(fork)
 assert coga_json("skill-status", "--json") == stock_rows
 print("installed init and suppressed first snapshot passed")
