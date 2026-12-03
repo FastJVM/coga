@@ -3855,3 +3855,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-02 11:59 v1 [stop-shipped-dream-scan-skills-presenting-coga-rep] [megalaunch] launched by megalaunch (agent: codex)
 2026-12-02 12:05 v1 [stop-shipped-dream-scan-skills-presenting-coga-rep] [agent:codex] blocked: Land `fix-stale-doc-references-left-by-the-plain-git-mig` first, or explicitly waive the landing order so peer review can correct both URL-install examples and verify the resulting head.
 2026-12-03 12:24 v1 [stop-shipped-dream-scan-skills-presenting-coga-rep] [human:nicktoper] unblocked (blocked → active): Owner waived the landing order on 2026-12-02 (recorded in the ticket Description); proceed with peer review on the current head.
+2026-12-03 13:21 v1 [stop-shipped-dream-scan-skills-presenting-coga-rep] [human:nicktoper] task done — Independent Codex review passed (PR #1315); owner approved merge.
