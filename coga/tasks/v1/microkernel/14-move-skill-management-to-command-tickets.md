@@ -43,7 +43,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 5 (peer-review)
+step: 6 (open-pr)
 agent: claude
 contexts:
 - coga-dev/microkernel
@@ -139,8 +139,8 @@ Package paths are relative to `src/coga/resources/templates/coga/`.
    its dispatch policy, so the read-only alias passes a hidden reader operand,
    `--read-status`, and `ticket.py` routes on it:
    - `--read-status [--check] [--json]` runs the reader. With
-     `--read-status` present, any writer subcommand or other operand exits 2
-     before loading config. That satisfies `coga/launch` "Read-only command
+     `--read-status` first, any writer subcommand or other operand exits 2
+     before the script loads config. That satisfies `coga/launch` "Read-only command
      dispatch": a read-only entry rejects write operands. (The alias appends
      user argv, so `coga skill-status update --all` arrives as
      `--read-status update --all` and must be refused.)
@@ -204,8 +204,8 @@ Package paths are relative to `src/coga/resources/templates/coga/`.
    `→ coga launch bootstrap/skill-manage -- ...` alias framing. Stateless
    script launches write no audit lines (`launch_script.run_script_phase`
    guards both with `not stateless`), so `coga/log.md` is unchanged.
-4. A global `--agent` before `skill` reaches generic launch handling for a
-   script target, as for `retire` and `promote-recurring`.
+4. An explicit `coga launch --agent <agent> bootstrap/skill-manage -- ...`
+   uses the standard launch handling for script targets.
 5. The script child runs from the host repo root, so a relative
    `install-local <path>` now resolves against the repo root rather than the
    caller's cwd. `ticket.md` says so; a test pins it.
@@ -399,6 +399,7 @@ ordinary ticket.
 branch: coga/v1-microkernel-14-move-skill-management-to-comma
 base: main
 remote: origin
+reviewed: 72ee1d453753759ecb22892e506af5aca12a55c3
 
 
 ## Re-scope — 2026-12-02
@@ -457,6 +458,45 @@ Handoff for review:
   the `_RETIRED_BUILTINS` name→ref map, and `tests/skill_manage_helpers.py`
   module identity (bare `skill_manager`/`skill_update_pr` in `sys.modules`).
 
+## Peer review — Codex
+
+Independent review of Claude's implementation at
+`a5762a5c72e3eba65564dd49798b659e06a971ab` against merge base
+`f537040e0010bcb4433511fb65e2a2b36ccc3b64`. Launch
+`3f0ae130-d7a5-4727-a0cb-b0d66e989d93`, with no implementation-session overlap.
+
+- `coga skill update --all --json --pr --pr-title --read-status` returned
+  the reader-only diagnostic because routing matched the token inside an
+  option value. The published alias always prefixes the marker.
+- `--remote ''` silently falls back to `origin` before the PR guard. The
+  former entry passed the explicit value to Git. `--pr-title ''` similarly
+  falls back to the default title.
+- `coga --agent codex skill --help` exits 2 with `No such option: --agent`.
+  The option belongs to explicit `coga launch`, so the command contract
+  needs a correction.
+- Affected tests under Python 3.12.12 on Pop!_OS 24.04 LTS (Linux
+  7.2.15-76070215-generic) passed at the implementation head. Command
+  `PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_skill_manage.py tests/test_skill_manager.py tests/test_skill_update.py tests/test_aliases.py tests/test_cli.py tests/test_init.py tests/test_validate.py tests/test_run_state.py tests/test_packaging.py`
+  returned 594 passed in 42.97s.
+- Fresh fetch confirmed `origin/main` advanced to
+  `4b21160b65ecbb5a36820c1946510ac2abfb11fb` by a ticket-state-only commit.
+  The owner confirmed the fixes and lease-protected branch update.
+- Codex restricted reader selection to the leading marker and preserved
+  explicitly supplied PR titles and remotes. Added regression cases and
+  exercised the fork's PR entry point from the installed wheel. Corrected
+  the documented `--agent` invocation.
+- `git/ticket-enter/run.py rebase` reconciled the two commits onto `origin/main`.
+  Git's temporary autostash preserved the unrelated blocker-reminders edit,
+  whose working file had the same hash before and after. `git range-diff`
+  matched the implementation patch and showed one added review correction.
+- At `72ee1d453`, the implementation and contract still total 2,479 ticket
+  Python lines and 88 contract lines. `test_skill_manage.py` grew from 378
+  to 385 lines and `test_packaging.py` grew by 10 lines from `a5762a5c7`.
+  Core, edge and the other docs have the same counts recorded above.
+- The initial full Linux run at `a5762a5c7` on Python 3.11.15 returned
+  3,371 passed and 29 skipped in 470.38s. The final-head receipts below
+  cover the review corrections.
+
 ## PR
 
 ```yaml
@@ -464,18 +504,20 @@ title: Move coga skill into the bootstrap/skill-manage command ticket
 author: claude
 author_evidence: >-
   Attended implement session run by Claude Code (claude-opus-5-5), launch
-  5f08da4c-e972-434e-a4d1-0ae1cc6c5721; owner approved the plan in session.
-head: a5762a5c72e3eba65564dd49798b659e06a971ab
-base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+  5f08da4c-e972-434e-a4d1-0ae1cc6c5721. Codex authored the follow-up
+  review corrections in a separate launch. The owner approved both plans.
+head: 72ee1d453753759ecb22892e506af5aca12a55c3
+base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
 depth: deep
 rationale: >-
   Moves 2,379 lines of command code out of core and the edge into a stateless
   command ticket, changes two user-visible spellings, the weekly job's argv
-  and alias validation; no independent review has run yet.
+  and alias validation. Review corrected how the parser recognizes the
+  reader marker and preserves explicit PR option values.
 implementation: >-
   skill_manager.py and skill_update_pr.py move (git mv) into
   bootstrap/skill-manage beside a new ticket.py (Typer, main(argv), reader
-  routing on the hidden --read-status operand, retired status refusal,
+  routing on the leading --read-status operand, retired status refusal,
   update --pr/--pr-title/--base/--remote via skill_update_pr.run_pr_update)
   and ticket.md (command contract). Default aliases skill and skill-status;
   skill leaves BUILTIN_COMMANDS and the lazy CLI table; retired-builtin
@@ -490,7 +532,7 @@ deviations: >-
 limitations: >-
   Native Windows and macOS verification deferred to release. The known
   stateful-job dirty-log preflight issue
-  (_v2/skill-update-aborts-on-uncommitted-log-file) is unchanged and not masked.
+  (_v2/skill-update-aborts-on-uncommitted-log-file) remains out of scope.
 files:
   docs/contexts/coga-dev/codebase/SKILL.md: Describe the command ticket and drop the core skill_manager entry.
   docs/contexts/coga-dev/microkernel/SKILL.md: Close the skill open placement with the settled boundary.
@@ -528,38 +570,56 @@ files:
   tests/test_skill_manager.py: Run existing manager and --pr tests against the moved code via ticket.main.
   tests/test_skill_update.py: New argv and doc wording assertions.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 72ee1d453753759ecb22892e506af5aca12a55c3
+  base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
   detail: >-
-    Implement step; independent review belongs to the workflow's review step.
+    Codex manually reviewed the full committed diff and exercised the public
+    alias paths in launch 3f0ae130-d7a5-4727-a0cb-b0d66e989d93, separate from
+    Claude's implementation session. Codex authored and verified the
+    follow-up operand corrections. The rebased implementation patch matched
+    the original in git range-diff. The final review covered the reader
+    refusal, help path, provenance compatibility, PR guard order, lease,
+    skills-only publication and local forks. No open findings.
 checks:
   - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: a5762a5c72e3eba65564dd49798b659e06a971ab
-    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
     detail: >-
-      3371 passed, 29 skipped in 316.80s; Pop!_OS 24.04 (Linux 7.2.15),
-      Python 3.12.12. Tree identical to the commit outside coga/tasks and
-      coga/log.md.
+      Pop!_OS 24.04 LTS (Linux 7.2.15-76070215-generic), Python 3.12.12.
+      3374 passed, 29 skipped in 396.91s. Live changes were confined to
+      coga/tasks and coga/log.md.
+  - command: PYTHONPATH=$PWD/src TERM=dumb "$TMPDIR/skill-review-python311/bin/python" -m pytest -q -p no:cacheprovider tests/test_skill_manage.py tests/test_skill_manager.py tests/test_skill_update.py tests/test_aliases.py tests/test_cli.py tests/test_init.py tests/test_validate.py tests/test_run_state.py tests/test_packaging.py
+    status: passed
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: >-
+      Pop!_OS 24.04 LTS (Linux 7.2.15-76070215-generic), Python 3.11.15.
+      597 passed in 55.95s, including the wheel fork in both job modes.
   - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.validate --json
     status: passed
-    head: a5762a5c72e3eba65564dd49798b659e06a971ab
-    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
-    detail: "0 errors; 80 non-error issues (baseline not compared)."
-  - command: coga validate --task v1/microkernel/14-move-skill-management-to-command-tickets --json
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: "Repository validation under Python 3.12.12. 0 errors, 80 warnings."
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m coga.cli validate --task v1/microkernel/14-move-skill-management-to-command-tickets --json
     status: passed
-    head: a5762a5c72e3eba65564dd49798b659e06a971ab
-    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
-    detail: "7 warnings, 0 errors."
-  - command: coga skill-status --json; coga skill status; coga skill-status update --all; coga skill update --pr; coga --help
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
+    detail: "Task validation under Python 3.12.12. 0 errors, 7 warnings."
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -
     status: passed
-    head: a5762a5c72e3eba65564dd49798b659e06a971ab
-    base: f537040e0010bcb4433511fb65e2a2b36ccc3b64
+    head: 72ee1d453753759ecb22892e506af5aca12a55c3
+    base: 4b21160b65ecbb5a36820c1946510ac2abfb11fb
     detail: >-
-      CLI smoke: JSON-only stdout exit 0; retired spelling exit 2 with
-      pointer; read-only writer refusal exit 2; --pr without --all exit 2;
-      help lists skill and skill-status.
+      Subprocess smoke using python -m coga.cli. skill-status --json
+      emitted JSON-only stdout, the retired reader and reader-with-writer
+      operands returned 2, update --pr without --all returned 2 through
+      both the alias and explicit launch --agent, top-level help listed
+      skill-status, and writer help worked outside the repository. A help
+      token consumed by --pr-title refused before ordinary launch.
   - command: Windows and macOS full suite
     status: not-run
     detail: "Native checks are release-only (coga-dev/testing)."
