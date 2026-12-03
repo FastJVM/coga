@@ -1,6 +1,6 @@
 ---
 title: Wire agent skills on Windows without symlink privilege
-status: blocked
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -36,7 +36,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -388,6 +388,12 @@ ordinary ticket.
   this finding as "the known Windows symlink finding" and does not fix it.
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/v1-07-wire-agent-skills-on-windows-without-symli
+base: main
+remote: origin
+
 
 ## Design notes
 
@@ -432,9 +438,27 @@ ordinary ticket.
 
 ---
 
+## Evaluator review
+
+Reviewed against `982c5b386`. Revise the acceptance criteria before implementation. The ticket body composes correctly, and sharing the link operations between view refresh, init and uninstall fits one PR. The frozen workflow puts the owner decision before implementation.
+
+### Must fix before implementation
+
+1. **Prove discovery in both agents.** The walk reads files in two directories, but the attended check opens only Claude. Coga's `commands/init.py::_AGENT_SKILL_DIRS` wires Codex under `.codex/skills`. OpenAI documents `.agents/skills` as its repo search root. Claude documents a project skill directly under `.claude/skills/<skill-name>/SKILL.md`, whereas the proposed check reads three directories deeper than the skills root. Require the supported versions of both CLIs to list a named skill from the walked repo and record its source. Check the current layout first to establish whether a discovery-path change belongs in scope. Also have the non-admin walk record the junction type at each outer link and a representative inner link. File reads alone pass with ordinary symlinks as well. [Codex skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code skill locations](https://code.claude.com/docs/en/skills)
+2. **Carry inner failures through init.** `commands/init.py::_link_skills_for_agents` consumes only `refresh_agent_skill_view(coga_os).view_dir`. If an inner link fails while both outer links succeed, the proposed callers can still announce success and save the clone user against an incomplete view. Specify a fresh-init warning with the affected ref and cause, and a clone failure that preserves the prior local config for retry. Cover an inner-only failure and a successful retry through both init paths where applicable. Qualify “every ref in linked” to exclude deliberate ancestor skips, as required by `agent_skills.py::_has_symlink_parent`.
+3. **Define retry after partial junction creation.** CPython 3.11's `_winapi_CreateJunction_impl` creates the destination directory before setting the reparse point. A later error can leave an ordinary directory there. On retry, init treats that as an operator-owned obstruction. Require failed creation to leave the final path retryable while preserving any pre-existing or concurrently created directory. Test a primitive that creates the directory and then raises, alongside the existing occupied-path case. [CPython 3.11 implementation](https://github.com/python/cpython/blob/3.11/Modules/_winapi.c#L604-L632)
+4. **Scope the uninstall guarantee to unlinking.** `commands/uninstall.py::_execute_plan` removes the entire `coga/` tree before calling `_remove_skill_link`. That deletes the generated view and local skills by design, and leaves the outer junction dangling at removal time. Test that unlinking a junction alone preserves its target. For full uninstall, assert the dangling outer junction disappears and a sentinel in an external skill target survives. The shipped `coga/uninstall` topic already specifies whole-tree removal.
+5. **Run the real-junction tests on Windows.** `tests/conftest.py::windows_skip` skips when `os.name == "nt"`. The proposed gate therefore suppresses the native checks on the only platform that can run them. Use the `skipif(os.name != "nt", ...)` pattern in `tests/test_windows_clean_install.py` and require a passing native test receipt alongside the walk.
+
+### Optional recommendations
+
+- Refresh the documentation pointers. Packaged `coga/init/SKILL.md` now covers both init paths in its introduction and “The operator's name”. Both require `--user NAME`. Put the absolute-target limitation for moved repos in `coga/skill-management` if repair stays out of scope. The Windows AWS runbook owns the walk's user and platform details.
+- Distinguish a regular directory occupying `skills/coga` from a non-directory agent marker in the diagnostic tests. Both enter `blocked` today, but “isn't a directory” is misleading for the former.
+
 ## Blockers
 
-- [ ] [2026-11-20 17:25] [agent:codex] id=20261120T172513 Relaunch evaluate-design from a clean, current main checkout. The supplied checkout is on refresh-v1-microkernel-readmes-after-retro, holding unmerged commit 258ca14c7 for refresh-the-v1-microkernel-task-readmes-after-the (in progress, no linked PR). All four unstaged ticket and log files matched fetched origin/main before blocking. Preserve the implementation branch and its commit when returning to main.
+- [x] [2026-11-20 17:25] [agent:codex] id=20261120T172513 Relaunch evaluate-design from a clean, current main checkout. The supplied checkout is on refresh-v1-microkernel-readmes-after-retro, holding unmerged commit 258ca14c7 for refresh-the-v1-microkernel-task-readmes-after-the (in progress, no linked PR). All four unstaged ticket and log files matched fetched origin/main before blocking. Preserve the implementation branch and its commit when returning to main.
+  resolved: [2026-12-03 13:37] [human:nicktoper] Owner approved reviewing on the current ticket branch at 982c5b386, which matches live main. The previous README branch still exists and git cherry confirms the patch from 258ca14c7 reached main. Preserve the local ticket and log state.
 
 ---
 
