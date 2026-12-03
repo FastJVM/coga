@@ -27,7 +27,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -128,6 +128,7 @@ ordinary ticket.
 branch: coga/v1-microkernel-remove-the-repo-resource-override
 base: main
 remote: origin
+reviewed: 8e26cb22e1cde5fce0af39ab2917134156ab566b
 
 ## Decisions
 
@@ -151,14 +152,11 @@ remote: origin
 
 ## Size evidence (coga-dev/microkernel/objectives)
 
-Counting method: `git diff --numstat d2aa46f12 1aa73284d` over production
-Python (core `src/coga`, edge `src/coga_edge`, ticket script
-`bootstrap/retire/ticket.py`); tests/docs reported separately. All deletion,
-no relocation.
+Counted with `git diff --numstat c0aa3bbbc 8e26cb22e` over the final
+feature diff. No implementation moved into another directory.
 
-- Production: 14 files, +101 / -379 (net -278). paths.py -104, blackboard.py
-  -58 net, validate.py -54 net, compose.py -17 net, retire/ticket.py -18 net,
-  launch.py -13 net.
+- Production Python: 14 files, +101 / -379 (net -278), including the wheel's
+  retire ticket script (+5 / -23). No additional packaged script copies.
 - Removed entrypoints: `paths.RESOURCE_NAMES`, `RepoResourceUnreadable`,
   `repo_resources_dir`, `resource_override_path`, `resolve_resource_path`,
   `load_resource`, `read_resource`, `read_ticket_template`;
@@ -171,88 +169,104 @@ no relocation.
   blackboard readiness.
 - Tests: 7 files, +54 / -490 (override tests removed; replaced by
   packaged-only, leftover-dir validate error, and template-placeholder tests).
-- Docs: 6 files, +44 / -70, plus 18-line release note.
+- Documentation: 6 repository files, +47 / -39 (including the release
+  note), and 4 packaged topic files, +27 / -35.
 
 ## Checks
 
-- Targeted: `.venv/bin/python -m pytest -q tests/test_compose.py
-  tests/test_validate.py tests/test_create.py tests/test_retire.py
-  tests/test_blackboard.py tests/test_launch.py tests/test_mark.py` -> 606 passed.
-- First full run (pre-commit tree): 2 failed (validate_drift classifier still
-  listed old kinds; test_recurring override-retry test) -> both fixed, the
-  two files then passed (338 passed). Full suite on committed head
-  1aa73284d: 3369 passed, 29 skipped.
-- pyflakes on all touched production files: no new warnings vs HEAD.
-- `.venv/bin/coga validate` on this repo: no resources issue (warnings only,
-  pre-existing).
+- Implementation full suite at 1aa73284d: 3369 passed, 29 skipped.
+- Codex found the repository instructions and packaged migration runbook
+  still presented repo prompt files as overrides. Commit 8e26cb22e corrects
+  those instructions and covers older ticket blackboards in the upgrade note.
+- A seeded-repo upgrade check ignored legacy files during creation and all
+  three prompt composition modes, preserved existing notes byte-for-byte,
+  and returned validation status 1 with the retired path and 0 after moving it.
+- Repo-wide validation: 80 warnings, no errors. Final Linux suite at
+  8e26cb22e: 3369 passed, 29 skipped. Native checks are deferred to release.
 
 ## PR
 
 ```yaml
 title: Remove the repo resource override path
 author: claude
-author_evidence: Implement session ran on Claude Opus 5.5 (claude-opus-5-5) under coga launch.
-head: 1aa73284d67a51ce70d0a303dddba97b77d4dd01
-base: d2aa46f127156048534055375f5c510215af5512
+author_evidence: >-
+  Claude Opus 5.5 implemented the runtime change. Codex corrected upgrade
+  guidance during peer review.
+head: 8e26cb22e1cde5fce0af39ab2917134156ab566b
+base: c0aa3bbbc036dc56b09aa9b28c6f55c4e251dee5
 depth: deep
 rationale: >-
-  User-visible removal of a customization path plus a new validate error and
-  signature changes across blackboard/compose/mark; no independent review yet.
+  Existing adopters lose a customization path. Review the migration guidance
+  and the choice to report a repository-wide validation error.
 implementation: >-
-  Readers always use the packaged prompt layers and templates. The override
-  helpers, RepoResourceUnreadable and its catch sites, the prompt-report
-  override block, and the cfg plumbing for override-aware blackboard stock
-  detection are deleted. coga validate errors on any leftover resources entry.
+  Compose, create and retire read the installed prompt layers and templates.
+  Validation reports any file, directory or dangling symlink at the former
+  override path. Dream leaves migration to the owner.
 deviations: >-
-  Kept render_blackboard's {task_title} substitution and the conduct-heading
-  fallback, both now only reachable by a source edit.
+  Preserved task-title substitution in the blackboard template and the
+  session-conduct heading fallback.
 limitations: >-
-  Linux only. Existing repos with a resources directory now fail validate
-  until they delete it (intended, documented in the release note).
+  Native Windows and macOS verification is deferred to release. Custom stubs
+  already stored in tickets count as ordinary blackboard content after upgrade.
 files:
-  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: Drop RepoResourceUnreadable from the prepare-active error list.
-  docs/contexts/coga-dev/internals/blackboard-io/SKILL.md: Describe packaged-only stock blackboard and ticket template.
-  docs/contexts/coga-dev/internals/compose/SKILL.md: Replace Resource overrides with Packaged resources and the retired-override check.
-  docs/release-notes/resource-overrides.md: Upgrade note for the removal and the new validate error.
-  src/coga/blackboard.py: Packaged-only stock placeholder; drop cfg parameters.
-  src/coga/commands/create.py: Drop RepoResourceUnreadable catch.
-  src/coga/commands/mark.py: Drop RepoResourceUnreadable catch.
-  src/coga/compose.py: Read fixed layers from the package only; drop override paths.
-  src/coga/create.py: Read packaged blackboard and ticket template.
-  src/coga/launch.py: Drop Repo resource overrides report block and catch.
-  src/coga/mark.py: Drop cfg from readiness refusal and RepoResourceUnreadable from errors.
-  src/coga/paths.py: Delete override helpers, RESOURCE_NAMES and RepoResourceUnreadable.
-  src/coga/recurring.py: Drop RepoResourceUnreadable catch.
-  src/coga/recurring_runner.py: Drop RepoResourceUnreadable catch.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: Stock placeholder is packaged only.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: Remove resources/<name> from the layout.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: Fixed layers are packaged kernel source; document the validate error.
-  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: Render the packaged retire.md directly.
-  src/coga/validate.py: Replace override checks with retired-resource-overrides error.
-  src/coga_edge/authoring.py: Drop RepoResourceUnreadable catch.
-  src/coga_edge/validate_drift.py: Classify retired-resource-overrides as human-needed.
-  tests/test_blackboard.py: Remove override tests; update projection calls.
-  tests/test_compose.py: Assert packaged-only composition; monkeypatch heading fallback.
-  tests/test_create.py: Pin one description placeholder; leftover override ignored.
-  tests/test_launch.py: Remove prompt-report override test.
-  tests/test_recurring.py: Remove override-retry test.
-  tests/test_retire.py: Assert packaged retire body even with a leftover override.
-  tests/test_validate.py: Leftover resources entry is an error; absent is clean.
+  AGENTS.md: "Limit local-first lookup guidance to definitions that support overrides."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Drop RepoResourceUnreadable from the prepare-active error list."
+  docs/contexts/coga-dev/internals/blackboard-io/SKILL.md: "Describe packaged-only stock blackboard and ticket template."
+  docs/contexts/coga-dev/internals/compose/SKILL.md: "Replace Resource overrides with Packaged resources and the retired-override check."
+  docs/contexts/coga-dev/packaging/SKILL.md: "Identify the checked prompt paths as legacy copies."
+  docs/release-notes/resource-overrides.md: "Explain the validation error and how to handle stubs copied into existing tickets."
+  src/coga/blackboard.py: "Packaged-only stock placeholder; drop cfg parameters."
+  src/coga/commands/create.py: "Drop RepoResourceUnreadable catch."
+  src/coga/commands/mark.py: "Drop RepoResourceUnreadable catch."
+  src/coga/compose.py: "Read fixed layers from the package only; drop override paths."
+  src/coga/create.py: "Read packaged blackboard and ticket template."
+  src/coga/launch.py: "Drop Repo resource overrides report block and catch."
+  src/coga/mark.py: "Drop cfg from readiness refusal and RepoResourceUnreadable from errors."
+  src/coga/paths.py: "Delete override helpers, RESOURCE_NAMES and RepoResourceUnreadable."
+  src/coga/recurring.py: "Drop RepoResourceUnreadable catch."
+  src/coga/recurring_runner.py: "Drop RepoResourceUnreadable catch."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: "Stock placeholder is packaged only."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: "Remove resources/<name> from the layout."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: "Fixed layers are packaged kernel source; document the validate error."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Point owners of old prompt overrides to the upgrade guidance."
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: "Render the packaged retire.md directly."
+  src/coga/validate.py: "Replace override checks with retired-resource-overrides error."
+  src/coga_edge/authoring.py: "Drop RepoResourceUnreadable catch."
+  src/coga_edge/validate_drift.py: "Classify retired-resource-overrides as human-needed."
+  tests/test_blackboard.py: "Remove override tests; update projection calls."
+  tests/test_compose.py: "Assert packaged-only composition; monkeypatch heading fallback."
+  tests/test_create.py: "Pin one description placeholder; leftover override ignored."
+  tests/test_launch.py: "Remove prompt-report override test."
+  tests/test_recurring.py: "Remove override-retry test."
+  tests/test_retire.py: "Assert packaged retire body even with a leftover override."
+  tests/test_validate.py: "Leftover resources entry is an error; absent is clean."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 8e26cb22e1cde5fce0af39ab2917134156ab566b
+  base: c0aa3bbbc036dc56b09aa9b28c6f55c4e251dee5
+  detail: >-
+    Codex independently traced the packaged readers, validator, Dream
+    classification, launch report, and removed error paths. No implementation
+    session overlap. Codex wrote and rechecked the documentation corrections
+    at 8e26cb22e. A seeded upgrade exercised creation, all three prompt
+    modes and validation with and without the legacy directory. Approved with
+    no unresolved findings.
 checks:
-  - command: .venv/bin/python -m pytest -q tests/test_compose.py tests/test_validate.py tests/test_create.py tests/test_retire.py tests/test_blackboard.py tests/test_launch.py tests/test_mark.py
+  - command: PYTHONPATH=$PWD/src .venv/bin/coga validate --json
     status: passed
-    head: 1aa73284d67a51ce70d0a303dddba97b77d4dd01
-    base: d2aa46f127156048534055375f5c510215af5512
-    detail: 606 passed.
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    head: 8e26cb22e1cde5fce0af39ab2917134156ab566b
+    base: c0aa3bbbc036dc56b09aa9b28c6f55c4e251dee5
+    detail: "Exit 0 with 80 warnings and zero errors."
+  - command: git diff --check origin/main...HEAD
     status: passed
-    head: 1aa73284d67a51ce70d0a303dddba97b77d4dd01
-    base: d2aa46f127156048534055375f5c510215af5512
-    detail: 3369 passed, 29 skipped in 362s.
+    head: 8e26cb22e1cde5fce0af39ab2917134156ab566b
+    base: c0aa3bbbc036dc56b09aa9b28c6f55c4e251dee5
+    detail: "No whitespace errors."
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 8e26cb22e1cde5fce0af39ab2917134156ab566b
+    base: c0aa3bbbc036dc56b09aa9b28c6f55c4e251dee5
+    detail: "3369 passed, 29 skipped in 376.39 seconds on Linux."
 ```
-
