@@ -40,7 +40,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -316,6 +316,85 @@ Owner decisions this session:
   `v1/microkernel/remove-the-repo-resource-override-path`.
 - Ticket title ("Add coga fork …") is stale; frontmatter is owner-edited.
 
+## Evaluator review
+
+Revise before implementation. A single packaged guide fits the doc-only scope,
+and the requirements sit in the ticket sections that reach the implementer.
+
+### Must fix before implementation
+
+1. **Preserve recurring state in both directions.** Route B says to copy the
+   whole artifact over a directory that may already contain a live carrier.
+   `recurring_state.ensure_parent_state()` creates that carrier at the same
+   `ticket.md` path and retains its blackboard even when empty. The templates
+   topic's “Selection and state” also identifies `retires.md` as runtime state.
+   Require preserving the current below-fence bytes and `retires.md` when
+   converting a carrier to a definition and when converting back. Explain that
+   removing an override can also change selection (`recurring._source_for()`
+   enables a local definition with no entry but leaves the package unselected).
+
+2. **Qualify the module-copy recipe.** The bundled
+   `recurring/blackboard-size/ticket.py` calls `main()`, while
+   `src/coga_edge/blackboard_size.py` defines `main()` without a script entry
+   point. A byte-for-byte copy over `ticket.py` exits successfully without
+   reporting or completing the step. The guide should have readers preserve
+   the shim's call and arguments where the module lacks an equivalent entry
+   point. It should also say to trace any remaining worker call to its own
+   source. `coga_edge.skill_update.build_update_command()` still dispatches
+   `coga_edge.skill_update_pr` after its wrapper has been copied. That gives
+   readers the upstream path to change the worker within the stated scope.
+
+3. **Give the reader a trace that starts without launching the behavior.**
+   `coga --help` already shows effective aliases, including repo overrides,
+   through `cli._register_alias_placeholder()`. `cli.main()` prints the stderr
+   expansion before dispatch. `aliases.validate_aliases()` also permits aliases
+   to other built-ins, so the trace cannot assume every alias leads to a ticket.
+   A recurring definition can hand off via `delegate:` to a bootstrap target,
+   as `recurring/address-pr-comments/ticket.md` does. Include that branch, and
+   give a concrete way to find the CLI's Python in the README's `uv tool`
+   install. `edge-code-upgrades.md` already has a tested POSIX interpreter
+   lookup. For a path-only Python example, `importlib.util.find_spec(...).origin`
+   avoids importing the target module to obtain its `__file__`.
+
+4. **Define where the `coga chat` acceptance applies.** The bundled
+   `bootstrap/orient/ticket.md` pins `agent: claude`. A Codex-only fresh init can
+   configure only Codex (`test_init_declares_the_agents_the_scan_found`,
+   `only-codex`), and `launch._target_operator()` resolves the pinned agent
+   before applying an override. Scope the plain `coga chat` receipt to a
+   configured Claude install and ensure the guide is findable outside chat.
+   If plain `coga chat` must expose the guide on Codex-only repos too, specify
+   whether this ticket may change orient's agent selection.
+
+5. **Name both required packaging updates.** The file manifest is necessary.
+   `tests/test_packaging.py::test_context_distribution_is_complete` also
+   rejects a new bundled topic absent from `REQUIRED_BOOTSTRAP_CONTEXT_REFS`.
+   Add `coga/customizing` to both in the proposed shape.
+
+### Optional improvements
+
+- Have the peer-review receipt check a recognizable local skill edit in the
+  composed review prompt and inspect the frozen `enter` and `exit` refs. The
+  role in the snapshot proves the routing change, while `coga/workflows`'s
+  “Frozen snapshot, live content” explains why the shared skill edit also
+  reaches older tickets and other workflows that reference that skill. Use
+  “newly frozen tickets” in the guide because creation with `--workflow` can
+  freeze steps before a ticket is active.
+- Clarify whether the upstream example explains how to propose a variant or
+  actually changes the shipped default. For an upstream change to
+  `code/with-review`, `test_bootstrap_workflow_review_sections.py` requires a
+  rationale for a workflow without an `other-agent` code review and keeps
+  `code/agent-merge` aligned with `code/with-review` before the final step.
+
+### Verification
+
+Reviewed source at `bbade323d`. The relevant production, test, and docs trees
+matched `origin/main` at `7fba77ce6`. Existing alias and context-distribution
+checks passed (38), installed-wheel interpreter and recurring fork checks
+passed (4), and shipped workflow review checks passed (28). Running an exact
+copy of `coga_edge.blackboard_size` as `ticket.py` in scratch exited 0 with
+empty stdout and stderr. The guide and its acceptance walk are implementation
+deliverables.
+
 ## Superseded designs
 
 - 2026-12-03: `bootstrap/fork` script command with `fork` / `fork-copy`
@@ -323,7 +402,3 @@ Owner decisions this session:
   doc only (above). Original spec: canceled
   `v1/microkernel/12-make-packaged-behavior-discoverable-and-editable`;
   code on `origin/coga/v1-microkernel-05-make-packaged-behavior-discove-156f8c`.
-
-## Open Questions
-
-None open.
