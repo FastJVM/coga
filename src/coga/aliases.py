@@ -24,7 +24,6 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
         "skill",
         "mark",
         "recurring",
-        "ticket",
         "validate",
         "secret",
         "sync",
@@ -57,6 +56,7 @@ ONBOARDING_TASK = "coga-build"
 # the script's argv. ``slack`` fronts the script command ticket
 # ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script.
 DEFAULT_ALIASES: dict[str, str] = {
+    "ticket": "launch bootstrap/ticket --",
     "usage": "launch --read-only bootstrap/usage --",
     "status": "launch --read-only bootstrap/status --",
     "show": "launch --read-only bootstrap/show --",
@@ -76,7 +76,7 @@ DEFAULT_ALIASES: dict[str, str] = {
 
 # Former built-ins now fronted by a stateless script command ticket of the same
 # name; an alias still targeting one gets the replacement expansion.
-_RETIRED_BUILTINS = frozenset({"megalaunch", "slack"})
+_RETIRED_BUILTINS = frozenset({"megalaunch", "slack", "ticket"})
 
 
 def validate_aliases(aliases: dict[str, str]) -> None:

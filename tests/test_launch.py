@@ -3104,7 +3104,7 @@ def test_resolve_conflicts_bootstrap_launch_is_stateless_and_receives_pr_arg(
 
 @pytest.fixture
 def bootstrap_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A coga/ with a bootstrap/ticket launch target and a stub skill, no tasks."""
+    """A coga/ with a bootstrap/orient launch target and a stub skill, no tasks."""
     company = tmp_path / "coga"
     _write(
         company / "coga.toml",
@@ -3123,24 +3123,24 @@ def bootstrap_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     _write(company / "coga.local.toml", 'user = "marc"\n')
     _write(
-        company / "bootstrap" / "ticket" / "ticket.md",
+        company / "bootstrap" / "orient" / "ticket.md",
         """
         ---
         title: Create a new ticket
         skills:
-          - bootstrap/ticket
+          - bootstrap/orient
         ---
 
         ## Description
 
-        Persistent launch target for the bootstrap/ticket skill.
+        Persistent launch target for the bootstrap/orient skill.
         """,
     )
     _write(
-        company / "skills" / "bootstrap" / "ticket" / "SKILL.md",
+        company / "skills" / "bootstrap" / "orient" / "SKILL.md",
         """
         ---
-        name: bootstrap/ticket
+        name: bootstrap/orient
         description: Author a Coga task.
         ---
 
@@ -3184,7 +3184,7 @@ def test_launch_returns_spawned_bootstrap_termination_kind(
     )
 
     kind = launch_module.launch(
-        "bootstrap/ticket",
+        "bootstrap/orient",
         args=[],
         agent_override=None,
         prompt_report=False,
@@ -3221,7 +3221,7 @@ def test_launch_before_spawn_callback_runs_at_bootstrap_spawn_boundary(
     )
 
     kind = launch_module.launch_with_before_spawn(
-        "bootstrap/ticket",
+        "bootstrap/orient",
         agent_override=None,
         idle_timeout=900.0,
         max_session=None,
@@ -3247,7 +3247,7 @@ def test_python_launch_uses_ordinary_defaults(
         assert kwargs["max_session"] is None
         return ReplOutcome(0, "natural")
     monkeypatch.setattr(launch_module, "run_with_done_marker", supervisor)
-    result = launch_module.launch("bootstrap/ticket")
+    result = launch_module.launch("bootstrap/orient")
     assert result == launch_module.LaunchResult()
     assert len(calls) == 1
 
@@ -3287,7 +3287,7 @@ def test_python_launch_translates_signal_after_unwinding_library_handlers(
     monkeypatch.setattr(launch_module, "run_with_done_marker", supervisor)
     monkeypatch.setattr(launch_module.usage_tracking, "capture_session", lambda **kwargs: None)
     with pytest.raises(launch_module.LaunchBail) as caught:
-        launch_module.launch("bootstrap/ticket")
+        launch_module.launch("bootstrap/orient")
     assert caught.value.code == 128 + signum
     assert isinstance(caught.value, Exception)
 
@@ -3313,10 +3313,10 @@ def test_successive_launches_keep_arguments_and_refusal_state_separate(
         return ReplOutcome(0, "natural")
     monkeypatch.setattr(launch_module, "run_with_done_marker", supervisor)
 
-    launch_module.launch("bootstrap/ticket", args=["first invocation"])
+    launch_module.launch("bootstrap/orient", args=["first invocation"])
     with pytest.raises(launch_module.LaunchBail):
-        launch_module.launch("bootstrap/ticket", agent_override="missing-agent")
-    launch_module.launch("bootstrap/ticket", args=["second invocation"])
+        launch_module.launch("bootstrap/orient", agent_override="missing-agent")
+    launch_module.launch("bootstrap/orient", args=["second invocation"])
 
     assert len(prompts) == 2
     assert '["first invocation"]' in prompts[0]
@@ -3334,7 +3334,7 @@ def test_launch_before_spawn_callback_skipped_on_preflight_refusal(
 
     with pytest.raises(launch_module.LaunchBail) as excinfo:
         launch_module.launch_with_before_spawn(
-            "bootstrap/ticket",
+            "bootstrap/orient",
             agent_override=None,
             idle_timeout=900.0,
             max_session=None,
@@ -3471,7 +3471,7 @@ def test_launch_bare_bootstrap_does_not_post_to_slack(
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
 
     runner = CliRunner()
-    result = runner.invoke(app, ["launch", "bootstrap/ticket"])
+    result = runner.invoke(app, ["launch", "bootstrap/orient"])
     assert result.exit_code == 0, result.output
     assert posts == []
 
@@ -3494,7 +3494,7 @@ def test_launch_bootstrap_skips_status_and_lock(
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
 
     runner = CliRunner()
-    result = runner.invoke(app, ["launch", "bootstrap/ticket"])
+    result = runner.invoke(app, ["launch", "bootstrap/orient"])
     assert result.exit_code == 0, result.output
 
     # No lock file left behind; in fact none was ever written.
@@ -3502,10 +3502,10 @@ def test_launch_bootstrap_skips_status_and_lock(
     # Skill body composed into the prompt.
     prompt = captured["prompt"]
     assert isinstance(prompt, str)
-    assert "Skill: bootstrap/ticket" in prompt
+    assert "Skill: bootstrap/orient" in prompt
     assert "Interview, create, fill in the ticket." in prompt
     # Header still uses the bootstrap/<name> id_slug.
-    assert "bootstrap/ticket" in prompt
+    assert "bootstrap/orient" in prompt
 
     # The repo-global log recorded the launch.
     log = _read_log(bootstrap_repo)
@@ -3549,15 +3549,15 @@ def test_launch_discussion_bootstrap_uses_discussion_template(
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
 
     runner = CliRunner()
-    result = runner.invoke(app, ["launch", "bootstrap/ticket"])
+    result = runner.invoke(app, ["launch", "bootstrap/orient"])
     assert result.exit_code == 0, result.output
 
     cmd = captured["cmd"]
     # Argv: [cli, --append-system-prompt, <prompt>]
     assert cmd[0] == "claude"
     assert cmd[1] == "--append-system-prompt"
-    assert "Skill: bootstrap/ticket" in cmd[2]
-    assert cmd[3] == "Begin"
+    assert "Skill: bootstrap/orient" in cmd[2]
+    assert len(cmd) == 3
 
 
 def test_launch_orient_bootstrap_stays_silent(
@@ -3652,15 +3652,15 @@ def test_launch_bootstrap_agent_override_uses_requested_agent(
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
 
     runner = CliRunner()
-    result = runner.invoke(app, ["launch", "bootstrap/ticket", "--agent", "codex"])
+    result = runner.invoke(app, ["launch", "bootstrap/orient", "--agent", "codex"])
     assert result.exit_code == 0, result.output
 
     cmd = captured["cmd"]
     assert isinstance(cmd, list)
     assert cmd[0] == "codex"
     assert cmd[1] == "-c"
-    assert "Skill: bootstrap/ticket" in _prompt_arg(cmd)
-    assert cmd[-1] == "Begin"
+    assert "Skill: bootstrap/orient" in _prompt_arg(cmd)
+    assert cmd[-1] != "Begin"
 
     log = _read_log(bootstrap_repo)
     # A stateless bootstrap target's own agent is its operator, so an override

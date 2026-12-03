@@ -27,7 +27,8 @@ output. State files use UTF-8 and LF.
 
 | Command | Owner |
 | --- | --- |
-| `create`, `ticket` | [coga/tickets/authoring](../tickets/authoring/SKILL.md) |
+| `create` | [coga/tickets/authoring](../tickets/authoring/SKILL.md) |
+| `ticket` → `launch bootstrap/ticket --` | [coga/tickets/authoring](../tickets/authoring/SKILL.md) |
 | `show` → `launch --read-only bootstrap/show --` | [report ticket](../../../show/ticket.md) |
 | `status` → `launch --read-only bootstrap/status --` | [report ticket](../../../status/ticket.md) |
 | `owner` | [coga/tickets](../tickets/SKILL.md#owner-and-relationships) |

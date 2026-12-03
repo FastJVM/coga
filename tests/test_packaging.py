@@ -65,6 +65,7 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/retire/ticket.md",
     "coga/resources/templates/coga/bootstrap/retire/ticket.py",
     "coga/resources/templates/coga/bootstrap/ticket/ticket.md",
+    "coga/resources/templates/coga/bootstrap/ticket/ticket.py",
     "coga/resources/templates/coga/bootstrap/skills/bootstrap/"
     "ticket/SKILL.md",
     "coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/"
@@ -1526,6 +1527,50 @@ def test_installed_megalaunch_complete_fork_survives_wheel_reinstall(tmp_path: P
     assert run("megalaunch", "--fork-proof").returncode == 2
     assert run("megalaunch", "--help").returncode == 0
     assert not (coga_os / "tasks").exists()
+
+
+def test_installed_authoring_uses_local_shim_and_full_fork(tmp_path: Path) -> None:
+    wheel = _build_wheel(tmp_path)
+    installed = tmp_path / "installed"
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--no-deps", "--target", str(installed), str(wheel)],
+        capture_output=True, check=True,
+    )
+    host = tmp_path / "project"
+    coga_os = host / "coga"
+    local = coga_os / "bootstrap/ticket"
+    local.mkdir(parents=True)
+    (coga_os / "coga.toml").write_text("version = 1\n", encoding="utf-8")
+    (coga_os / "coga.local.toml").write_text('user = "tester"\n', encoding="utf-8")
+    env = dict(os.environ, PYTHONPATH=str(installed), PYTHONDONTWRITEBYTECODE="1", TERM="dumb")
+
+    def run(*args: str):
+        return subprocess.run(
+            [sys.executable, "-m", "coga.cli", *args], cwd=host, env=env,
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+
+    assert run("ticket", "--help").returncode == 0
+    resources = installed / "coga/resources/templates/coga/bootstrap/ticket"
+    shutil.copyfile(resources / "ticket.md", local / "ticket.md")
+    shutil.copyfile(resources / "ticket.py", local / "ticket.py")
+    result = run("ticket", "--help")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "--pick-agent" in result.stdout
+
+    implementation = installed / "coga_edge/authoring.py"
+    fork = implementation.read_text(encoding="utf-8").replace(
+        "Guided ticket authoring is unavailable under --read-only.",
+        "Authoring is disabled for read-only launches in this project.",
+    )
+    (local / "ticket.py").write_text(fork, encoding="utf-8")
+    implementation.rename(implementation.with_suffix(".disabled"))
+    result = run("launch", "--read-only", "bootstrap/ticket", "--", "A new task")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Authoring is disabled for read-only launches in this project." in result.stderr
+    assert run("ticket", "--help").returncode == 0
+    assert not (coga_os / "tasks").exists()
+    assert not (coga_os / "log.md").exists()
 
 
 # Capture the full path, including a directory placeholder's trailing slash.

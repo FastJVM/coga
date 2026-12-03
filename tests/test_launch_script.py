@@ -1508,7 +1508,7 @@ def test_report_dispatch_uses_read_executor_without_writer_effects(
     assert "COGA_SUPERVISED" not in calls[0][1]["env"]
 
 
-@pytest.mark.parametrize("command", ["megalaunch", "pick", "retire", "slack"])
+@pytest.mark.parametrize("command", ["megalaunch", "pick", "retire", "slack", "ticket"])
 @pytest.mark.parametrize("workspace", ["absent", "no-user", "invalid-config"])
 def test_command_script_help_without_setup(tmp_path: Path, command: str, workspace: str) -> None:
     cwd = tmp_path / "help"
@@ -1525,7 +1525,10 @@ def test_command_script_help_without_setup(tmp_path: Path, command: str, workspa
     assert {p.name: p.read_bytes() for p in cwd.iterdir()} == before
 
 
-@pytest.mark.parametrize("argv", [["megalaunch", "--agent", "--help"], ["retire", "1", "--agent", "--help"], ["slack", "--task", "x", "--message", "--help"]])
+@pytest.mark.parametrize("argv", [
+    ["megalaunch", "--agent", "--help"], ["retire", "1", "--agent", "--help"],
+    ["slack", "--task", "x", "--message", "--help"], ["ticket", "--agent", "--help"],
+])
 def test_command_script_help_consumed_as_value_fails_closed(tmp_path: Path, argv: list[str]) -> None:
     result = subprocess.run(
         [sys.executable, "-m", "coga.cli", *argv], cwd=tmp_path,

@@ -1,20 +1,23 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
+from shutil import copyfile
 from textwrap import dedent
 
 import pytest
-
-
-
 from typer.testing import CliRunner
 
 from conftest import seed_direct_body_workflow, windows_skip, write_executable
 from coga.blackboard import append_blocker
-from coga.cli import app
+from coga_edge.authoring import app
 from coga.config import load_config
 from coga.create import create_task
 from coga.logfile import task_log_lines
+from coga.paths import packaged_template_path
 from coga.ticket import Ticket
 
 
@@ -76,6 +79,10 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         Interview and fill the ticket.
         """,
     )
+    copyfile(
+        packaged_template_path("bootstrap", "ticket", "ticket.py"),
+        coga_os / "bootstrap" / "ticket" / "ticket.py",
+    )
     seed_direct_body_workflow(coga_os)
     monkeypatch.chdir(coga_os)
     return coga_os
@@ -96,8 +103,8 @@ def _allow_ticket_launch(
             on_run()
         return _Result()
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
 
@@ -118,7 +125,7 @@ def test_ticket_title_creates_draft_and_launches_authoring(
 
     _allow_ticket_launch(monkeypatch, prompts, on_run=author_workflow)
 
-    result = CliRunner().invoke(app, ["ticket", "Investigate retries"])
+    result = CliRunner().invoke(app, ["Investigate retries"])
     assert result.exit_code == 0, result.output
 
     ticket = Ticket.read(ticket_path)
@@ -149,7 +156,7 @@ def test_ticket_path_title_drafts_in_subdirectory(
 
     _allow_ticket_launch(monkeypatch, prompts, on_run=author_workflow)
 
-    result = CliRunner().invoke(app, ["ticket", "v2/Build the flow"])
+    result = CliRunner().invoke(app, ["v2/Build the flow"])
     assert result.exit_code == 0, result.output
 
     assert ticket_path.is_file()
@@ -169,7 +176,7 @@ def test_ticket_refuses_a_parked_directory(
     prompts: list[str] = []
     _allow_ticket_launch(monkeypatch, prompts)
 
-    result = CliRunner().invoke(app, ["ticket", "_v2/Some wish"])
+    result = CliRunner().invoke(app, ["_v2/Some wish"])
     assert result.exit_code != 0
     assert "parked directory" in result.output + (result.stderr or "")
     assert "coga create" in result.output + (result.stderr or "")
@@ -186,7 +193,17 @@ def test_ticket_authoring_does_not_inject_coga_secrets(
     # declares no `secrets:`, so it must never gain a scoped Coga secret alias
     # in its env — even when a source env var the operator exported is present.
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live")
-    ticket_path = repo / "tasks" / "investigate-retries.md"
+    created = create_task(
+        cfg=load_config(repo), title="Investigate retries", workflow_name="direct/body",
+        contexts=[], owner="marc", agent="claude", status="draft",
+    )
+    ticket_path = Path(created["path"])
+    ticket = Ticket.read(ticket_path)
+    ticket.frontmatter["secrets"] = [
+        {"STRIPE_KEY": "env:STRIPE_SECRET_KEY"},
+        {"OP_KEY": "op://unavailable/demo/credential"},
+    ]
+    ticket.write(ticket_path)
     captured_env: dict[str, str] = {}
 
     class _Result:
@@ -194,20 +211,16 @@ def test_ticket_authoring_does_not_inject_coga_secrets(
 
     def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
         captured_env.update(env or {})
-        t = Ticket.read(ticket_path)
-        t.frontmatter["workflow"] = "code/with-review"
-        t.write(ticket_path)
         return _Result()
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
-    result = CliRunner().invoke(app, ["ticket", "Investigate retries"])
+    result = CliRunner().invoke(app, ["investigate-retries"])
     assert result.exit_code == 0, result.output
-    # No ticket-scoped secret alias is injected into the authoring session.
-    assert "STRIPE_KEY" not in captured_env
-    assert "stripe_key" not in captured_env
+    assert captured_env["STRIPE_SECRET_KEY"] == "sk_live"
+    assert {"STRIPE_KEY", "OP_KEY"}.isdisjoint(captured_env)
 
 
 def test_ticket_authoring_scrubs_1password_auth(
@@ -236,11 +249,11 @@ def test_ticket_authoring_scrubs_1password_auth(
         t.write(ticket_path)
         return _Result()
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
-    result = CliRunner().invoke(app, ["ticket", "Investigate retries"])
+    result = CliRunner().invoke(app, ["Investigate retries"])
     assert result.exit_code == 0, result.output
     assert captured_env.get("UNRELATED_VAR") == "kept"
     assert not [key for key in captured_env if key in op_auth]
@@ -260,7 +273,7 @@ def test_ticket_authoring_purges_scratch(
     for key in retired:
         monkeypatch.setenv(key, "retired")
     tmp_root = run_state.tmp_root(load_config(repo))
-    args = ["ticket"]
+    args = []
     if target is not None:
         create_task(
             cfg=load_config(repo),
@@ -285,8 +298,8 @@ def test_ticket_authoring_purges_scratch(
         (scratch / "scratch.txt").touch()
         return Result()
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, args)
@@ -302,7 +315,7 @@ def test_bad_work_dir_refuses_guided_authoring_without_creating_a_draft(repo):
         local.write(f"\n[launch]\nwork_dir = '{work}'\n")
     before = {path.relative_to(repo): path.read_bytes()
               for path in repo.rglob("*") if path.is_file()}
-    result = CliRunner().invoke(app, ["ticket", "Draft that must not be created"])
+    result = CliRunner().invoke(app, ["Draft that must not be created"])
     assert result.exit_code == 2 and "inside checkout" in result.output
     assert {path.relative_to(repo): path.read_bytes()
             for path in repo.rglob("*") if path.is_file()} == before
@@ -341,11 +354,11 @@ def test_ticket_uses_discussion_template_when_agent_configures_one(
         t.write(ticket_path)
         return _Result()
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
-    result = CliRunner().invoke(app, ["ticket", "Investigate retries"])
+    result = CliRunner().invoke(app, ["Investigate retries"])
     assert result.exit_code == 0, result.output
 
     cmd = captured["cmd"]
@@ -393,12 +406,12 @@ def test_ticket_agent_override_codex_gets_kickoff(
         t.write(ticket_path)
         return _Result()
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(
-        app, ["ticket", "Investigate retries", "--agent", "codex"]
+        app, ["Investigate retries", "--agent", "codex"]
     )
     assert result.exit_code == 0, result.output
 
@@ -411,9 +424,11 @@ def test_ticket_agent_override_codex_gets_kickoff(
     assert cmd[-1] == "Begin (new ticket)"
 
 
+@pytest.mark.parametrize("existing", [False, True])
 def test_ticket_refuses_draft_left_without_workflow(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
+    existing: bool,
 ) -> None:
     """If guided authoring hands back a draft with no workflow, `coga ticket`
     hard-refuses — a workflow-less draft can't be activated."""
@@ -421,7 +436,12 @@ def test_ticket_refuses_draft_left_without_workflow(
     # No `on_run`: the fake agent session leaves the draft workflow-less.
     _allow_ticket_launch(monkeypatch, prompts)
 
-    result = CliRunner().invoke(app, ["ticket", "Investigate retries"])
+    if existing:
+        create_task(
+            cfg=load_config(repo), title="Investigate retries", workflow_name=None,
+            contexts=[], owner="marc", status="draft",
+        )
+    result = CliRunner().invoke(app, ["investigate-retries" if existing else "Investigate retries"])
     assert result.exit_code == 2, result.output
     assert "no workflow" in result.output
 
@@ -445,11 +465,132 @@ def test_ticket_reports_post_exit_validation_errors(
 
     _allow_ticket_launch(monkeypatch, prompts, on_run=author_broken_ticket)
 
-    result = CliRunner().invoke(app, ["ticket", "Investigate retries"])
+    result = CliRunner().invoke(app, ["Investigate retries"])
     assert result.exit_code == 2, result.output
     combined = result.output + (result.stderr or "")
     assert "task validation failed after ticket authoring" in combined
     assert "email/ghost" in combined
+
+
+def _ticket_cli(repo: Path, argv: list[str], *, env_updates=None):
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+    env.update(env_updates or {})
+    return subprocess.run(
+        [sys.executable, "-m", "coga.cli", *argv], cwd=repo,
+        env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+
+
+@pytest.mark.parametrize(("mode", "exit_code"), [
+    ("default", 0), ("explicit", 0), ("direct", 0), ("local-default", 0),
+    ("direct-override", 0), ("failure", 75),
+])
+def test_authoring_subprocess_dispatch_from_nested_directory(
+    repo: Path, tmp_path: Path, mode: str, exit_code: int,
+) -> None:
+    # Observe the stock coordinator in the script process. The PTY test
+    # separately exercises the real shared spawn and cancellation.
+    config = _TWO_AGENT_TOML.replace('"claude"', json.dumps(sys.executable)).replace(
+        '"codex"', json.dumps(sys.executable)
+    )
+    if mode == "explicit":
+        committed = load_config(Path(__file__).resolve().parents[1] / "coga", require_user=False)
+        assert committed.aliases["ticket"] == "launch bootstrap/ticket --"
+        config += f'\n[aliases]\nticket = {json.dumps(committed.aliases["ticket"])}\n'
+    _write(repo / "coga.toml", config)
+    local = repo / "bootstrap/ticket"
+    if mode == "local-default":
+        ticket = Ticket.read(local / "ticket.md")
+        ticket.frontmatter["agent"] = "codex"
+        ticket.write(local / "ticket.md")
+    else:
+        (local / "ticket.md").unlink()
+        (local / "ticket.py").unlink()
+    observation = tmp_path / "observation.json"
+    hooks = tmp_path / "hooks"
+    _write(hooks / "sitecustomize.py", f"""
+        import json
+        from pathlib import Path
+        from coga.launch import AgentSessionResult
+        from coga_edge import authoring
+
+        authoring.interactive_stdio_has_tty = lambda: True
+
+        def observe(cfg, ref, projected, agent, *, kickoff, stateless_identity, **kwargs):
+            with Path({str(observation)!r}).open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps([
+                    str(Path.cwd()), ref.id_slug, agent.name, kickoff, stateless_identity[0]
+                ]) + "\\n")
+            if ref.id_slug == "group/build-the-flow" and not {exit_code}:
+                ticket = authoring.read_ticket(ref)
+                ticket.frontmatter["workflow"] = "direct/body"
+                ticket.write(ref.ticket_path)
+            return AgentSessionResult({exit_code}, "natural")
+
+        authoring.spawn_agent_session = observe
+    """)
+
+    nested = repo / "nested"
+    nested.mkdir()
+    if mode == "direct":
+        argv = ["launch", "bootstrap/ticket", "--agent", "outer-option-is-ignored"]
+    elif mode == "direct-override":
+        argv = ["launch", "bootstrap/ticket", "--", "--agent", "codex"]
+    elif mode == "local-default":
+        argv = ["ticket"]
+    else:
+        argv = ["ticket", "group/Build the flow"]
+    env = {"PYTHONPATH": os.pathsep.join((str(hooks), str(Path(__file__).resolve().parents[1] / "src")))}
+    result = _ticket_cli(nested, argv, env_updates=env)
+    assert result.returncode == exit_code, result.stdout + result.stderr
+    agent = "codex" if mode in {"direct-override", "local-default"} else "claude"
+    if mode in {"direct", "direct-override", "local-default"}:
+        ref, kickoff = "bootstrap/ticket", "Begin"
+        assert not (repo / "tasks").exists()
+    else:
+        ref, kickoff = "group/build-the-flow", "Begin (new ticket)"
+        draft = Ticket.read(repo / "tasks" / f"{ref}.md")
+        assert draft.status == "draft" and draft.agent is None
+        assert draft.workflow == (None if exit_code else "direct/body")
+    assert [json.loads(line) for line in observation.read_text().splitlines()] == [
+        [str(repo.parent.resolve()), ref, agent, kickoff, "bootstrap/ticket"]
+    ]
+    if exit_code:
+        assert "Agent exited with code 75" in result.stderr
+        assert "no workflow" not in result.stderr
+
+
+@pytest.mark.parametrize("operands", [[], ["--", "Draft under read-only"]])
+def test_authoring_refuses_read_only_dispatch(repo: Path, operands: list[str]) -> None:
+    result = _ticket_cli(repo, ["launch", "--read-only", "bootstrap/ticket", *operands])
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Guided ticket authoring is unavailable under --read-only." in result.stderr
+    assert not (repo / "tasks").exists()
+    assert not (repo / "log.md").exists()
+
+
+@pytest.mark.parametrize("argv", [
+    ["ticket"], ["ticket", "--help"], ["launch", "bootstrap/ticket", "--", "--help"],
+])
+def test_authoring_legacy_override_reports_shim_remedy(repo: Path, argv: list[str]) -> None:
+    (repo / "bootstrap/ticket/ticket.py").unlink()
+    if "--help" in argv:
+        (repo / "coga.local.toml").unlink()
+    result = _ticket_cli(repo, argv)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "requires a readable ticket.py" in result.stderr
+    assert "Restore the packaged script entry" in result.stderr
+    assert "or remove the override" in result.stderr
+
+
+def test_authoring_retired_alias_reports_replacement(repo: Path) -> None:
+    path = repo / "coga.toml"
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write('\n[aliases]\nauthor = "ticket --agent claude"\n')
+    result = _ticket_cli(repo, ["author"])
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "targets retired built-in ticket" in result.stderr
+    assert "use launch bootstrap/ticket -- followed by its arguments" in result.stderr
 
 
 @windows_skip(
@@ -460,11 +601,6 @@ def test_ticket_reports_post_exit_validation_errors(
 def test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state(
     git_repo, monkeypatch, tmp_path, failure,
 ):
-    import json
-    import os
-    import subprocess
-    import sys
-
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
     fixture = Path(__file__).parent / "fixtures" / "authoring_cancellation.py"
     state = tmp_path / "synchronization"
@@ -509,14 +645,29 @@ def test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state(
         Owner reviews the design.
     """)
     sibling_frontmatter = dict(ticket.frontmatter)
+    bootstrap = git_repo.coga_os / "bootstrap/ticket"
+    bootstrap.mkdir(parents=True)
+    copyfile(packaged_template_path("bootstrap", "ticket", "ticket.md"), bootstrap / "ticket.md")
+    _write(bootstrap / "ticket.py", f"""
+        import runpy, sys
+        sys.argv = [{str(fixture)!r}, 'interview', {str(state)!r}, *sys.argv[1:]]
+        runpy.run_path({str(fixture)!r}, run_name='__main__')
+    """)
     git_repo.git("add", "coga")
     git_repo.git("commit", "-m", "seed authoring cancellation")
     git_repo.git("push", "origin", "main")
     env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
     env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+    env.update({
+        "COGA_SUPERVISED": "1", "COGA_EXPECTED_TASK": "outer",
+        "COGA_DONE_SENTINEL": str(state / "outer.done"), "COGA_ASSIST_AGENT": "outer",
+        "COGA_AUTHORING_EXISTING_TARGET": "1",
+        "COGA_LAUNCH_SECRET_NAMES": json.dumps(["SCOPED_SECRET"]),
+        "SCOPED_SECRET": "inherited", "OP_SERVICE_ACCOUNT_TOKEN": "inherited",
+    })
 
     result = subprocess.run(
-        [sys.executable, str(fixture), "outer", str(state)], cwd=git_repo.coga_os,
+        [sys.executable, str(fixture), "outer", str(state)], cwd=git_repo.coga_os / "tasks",
         env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
         encoding="utf-8", timeout=40,
     )
@@ -528,6 +679,13 @@ def test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state(
     assert result.returncode == (2 if failure else 0), output
     assert receipt("outcome.json") == {"kind": "done", "exit_code": 0, "done_signalled": True}
     assert receipt("cancel-exit.json") == 0
+    assert receipt("agent.json") == {
+        "cwd": str(git_repo.coga_os.parent.resolve()), "slug": "duplicate", "outer_keys": [],
+    }
+    assert not (state / "outer.done").exists()
+    assert receipt("usage.json") == {"slug": "bootstrap/ticket", "step": None}
+    assert any("ticket authoring launched" in line
+               for line in task_log_lines(cfg, "duplicate"))
     if failure:
         assert "Authoring edits are retained" in output
         assert "missing/context" in output
@@ -557,10 +715,10 @@ def test_ticket_requires_tty_before_spawning(
         nonlocal called
         called = True
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: False)
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: False)
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
-    result = CliRunner().invoke(app, ["ticket"])
+    result = CliRunner().invoke(app, [])
     assert result.exit_code == 2
     assert "requires a TTY" in (result.output + (result.stderr or ""))
     assert called is False
@@ -583,7 +741,7 @@ def test_ticket_existing_active_task_is_editable_without_status_change(
     prompts: list[str] = []
     _allow_ticket_launch(monkeypatch, prompts)
 
-    result = CliRunner().invoke(app, ["ticket", "queued-work"])
+    result = CliRunner().invoke(app, ["queued-work"])
     assert result.exit_code == 0, result.output
 
     ticket = Ticket.read(Path(ref["path"]))
@@ -618,11 +776,11 @@ def test_ticket_reports_compose_error_for_broken_editable_task(
         nonlocal called
         called = True
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
-    result = CliRunner().invoke(app, ["ticket", "broken-context"])
+    result = CliRunner().invoke(app, ["broken-context"])
     assert result.exit_code == 2
     combined = result.output + (result.stderr or "")
     assert "email/ghost" in combined
@@ -648,7 +806,7 @@ def test_ticket_edits_active_task(
     prompts: list[str] = []
     _allow_ticket_launch(monkeypatch, prompts)
 
-    result = CliRunner().invoke(app, ["ticket", "running-work"])
+    result = CliRunner().invoke(app, ["running-work"])
     assert result.exit_code == 0, result.output
     assert Ticket.read(ref["path"]).status == "active"
     assert len(prompts) == 1
@@ -678,7 +836,7 @@ def test_ticket_edits_blocked_task_without_unblocking(
     prompts: list[str] = []
     _allow_ticket_launch(monkeypatch, prompts)
 
-    result = CliRunner().invoke(app, ["ticket", "waiting-work"])
+    result = CliRunner().invoke(app, ["waiting-work"])
 
     assert result.exit_code == 0, result.output
     authored = Ticket.read(ref["path"])
@@ -723,7 +881,7 @@ def test_ticket_repairs_invalid_status_with_terminal_shape(
         on_run=repair_lifecycle_shape,
     )
 
-    result = CliRunner().invoke(app, ["ticket", "typoed-lifecycle"])
+    result = CliRunner().invoke(app, ["typoed-lifecycle"])
 
     assert result.exit_code == 0, result.output
     authored = Ticket.read(ref["path"])
@@ -749,7 +907,7 @@ def test_ticket_can_edit_canceled_task_without_reopening(
     prompts: list[str] = []
     _allow_ticket_launch(monkeypatch, prompts)
 
-    result = CliRunner().invoke(app, ["ticket", "declined-work"])
+    result = CliRunner().invoke(app, ["declined-work"])
 
     assert result.exit_code == 0, result.output
     assert Ticket.read(ref["path"]).status == "canceled"
@@ -774,8 +932,8 @@ def _capture_ticket_launch(
             on_run()
         return _Result()
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
 
@@ -786,7 +944,7 @@ def test_ticket_without_target_launches_bootstrap_interview(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket"])
+    result = CliRunner().invoke(app, [])
     assert result.exit_code == 0, result.output
 
     prompt = _prompt_arg(captured["cmd"])
@@ -818,7 +976,7 @@ def test_ticket_existing_draft_greets_as_edit_not_create(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", "batch-draft"])
+    result = CliRunner().invoke(app, ["batch-draft"])
     assert result.exit_code == 0, result.output
     assert captured["cmd"][-1] == "Begin (editing existing ticket)"
 
@@ -829,8 +987,7 @@ def test_ticket_existing_draft_greets_as_edit_not_create(
 def test_picked_ticket_requires_exact_slug(
     repo: Path, capsys: pytest.CaptureFixture[str], title: str, directory: str | None,
 ) -> None:
-    from coga.authoring import existing_target_only
-    from coga.commands.ticket import _resolve_or_create_target
+    from coga_edge.authoring import _resolve_or_create_target
 
     cfg = load_config(repo)
     created = create_task(
@@ -838,18 +995,14 @@ def test_picked_ticket_requires_exact_slug(
         owner="marc", agent="claude", status="draft", directory=directory,
     )
 
-    token = existing_target_only.set(True)
-    try:
-        with pytest.raises(SystemExit) as exc:
-            _resolve_or_create_target(cfg, "retry")
-        assert exc.value.code == 2
-        assert "No exact match for picked ticket 'retry'" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc:
+        _resolve_or_create_target(cfg, "retry", exact_pick=True)
+    assert exc.value.code == 2
+    assert "No exact match for picked ticket 'retry'" in capsys.readouterr().err
 
-        ref, _, scaffolded = _resolve_or_create_target(cfg, created["slug"])
-        assert ref.id_slug == created["slug"]
-        assert not scaffolded
-    finally:
-        existing_target_only.reset(token)
+    ref, _, scaffolded = _resolve_or_create_target(cfg, created["slug"], exact_pick=True)
+    assert ref.id_slug == created["slug"]
+    assert not scaffolded
 
 
 def test_ticket_nested_bare_leaf_edits_existing_not_duplicate(
@@ -874,7 +1027,7 @@ def test_ticket_nested_bare_leaf_edits_existing_not_duplicate(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", "relaunch"])
+    result = CliRunner().invoke(app, ["relaunch"])
     assert result.exit_code == 0, result.output
 
     # Greeted as an edit of the existing nested ticket...
@@ -910,11 +1063,11 @@ def test_ticket_ambiguous_bare_leaf_bails_without_launching(
         nonlocal called
         called = True
 
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga.commands.ticket.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
-    result = CliRunner().invoke(app, ["ticket", "relaunch"])
+    result = CliRunner().invoke(app, ["relaunch"])
     assert result.exit_code == 2
     combined = result.output + (result.stderr or "")
     assert "growth/relaunch" in combined
@@ -990,7 +1143,7 @@ def test_ticket_target_agent_beats_bootstrap_agent(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", slug])
+    result = CliRunner().invoke(app, [slug])
     assert result.exit_code == 0, result.output
     assert captured["cmd"][0] == "codex"
 
@@ -1005,7 +1158,7 @@ def test_ticket_bare_interview_uses_bootstrap_agent(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket"])
+    result = CliRunner().invoke(app, [])
     assert result.exit_code == 0, result.output
     assert captured["cmd"][0] == "codex"
 
@@ -1026,7 +1179,7 @@ def test_ticket_bare_interview_falls_back_to_the_default_agent_key(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket"])
+    result = CliRunner().invoke(app, [])
     assert result.exit_code == 0, result.output
     assert captured["cmd"][0] == "codex"
 
@@ -1057,7 +1210,7 @@ def test_ticket_authoring_agent_precedence(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", slug, *args])
+    result = CliRunner().invoke(app, [slug, *args])
     assert result.exit_code == 0, result.output
     assert captured["cmd"][0] == expected
     # The choice selects the interviewer only; the ticket keeps its agent.
@@ -1084,7 +1237,7 @@ def test_ticket_unknown_authoring_agent_names_its_source(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket"])
+    result = CliRunner().invoke(app, [])
     assert result.exit_code == 2
     combined = result.output + (result.stderr or "")
     assert "'ghost' is not defined in [agents]" in combined
@@ -1102,7 +1255,7 @@ def test_ticket_rejects_agent_with_pick_agent(
     _capture_ticket_launch(monkeypatch, captured)
 
     result = CliRunner().invoke(
-        app, ["ticket", "--agent", "codex", "--pick-agent"]
+        app, ["--agent", "codex", "--pick-agent"]
     )
     assert result.exit_code == 2
     assert "not both" in result.output + (result.stderr or "")
@@ -1114,12 +1267,27 @@ def test_ticket_pick_agent_requires_tty_before_scaffolding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _authoring_setup(repo)
-    monkeypatch.setattr("coga.commands.ticket.interactive_stdio_has_tty", lambda: False)
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: False)
 
-    result = CliRunner().invoke(app, ["ticket", "Picked title", "--pick-agent"])
+    result = CliRunner().invoke(app, ["Picked title", "--pick-agent"])
     assert result.exit_code == 2
     assert "requires a TTY" in result.output + (result.stderr or "")
     assert not (repo / "tasks" / "picked-title.md").exists()
+
+
+@pytest.mark.parametrize("args", [[], ["--pick-agent"]])
+def test_ticket_preflights_new_interviewer_before_writing_draft(repo, monkeypatch, args):
+    from coga.launch import LaunchBail
+
+    def refuse(*args, **kwargs):
+        raise LaunchBail(2, "Windows cannot represent this agent command")
+
+    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga_edge.authoring.require_representable_agent_command", refuse)
+    result = CliRunner().invoke(app, ["New draft", *args])
+    assert result.exit_code == 2, result.output
+    assert "Windows cannot represent this agent command" in result.output
+    assert not (repo / "tasks" / "new-draft.md").exists()
 
 
 def test_ticket_pick_agent_lists_marks_and_uses_answer(
@@ -1133,7 +1301,7 @@ def test_ticket_pick_agent_lists_marks_and_uses_answer(
 
     # An out-of-range number and an unknown name re-prompt; then "2" picks.
     result = CliRunner().invoke(
-        app, ["ticket", "--pick-agent"], input="9\nnope\n2\n"
+        app, ["--pick-agent"], input="9\nnope\n2\n"
     )
     assert result.exit_code == 0, result.output
     assert captured["cmd"][0] == "codex"
@@ -1156,7 +1324,7 @@ def test_ticket_pick_agent_enter_keeps_marked_default(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", "--pick-agent"], input="\n")
+    result = CliRunner().invoke(app, ["--pick-agent"], input="\n")
     assert result.exit_code == 0, result.output
     assert "2. codex  (default)" in result.output
     assert captured["cmd"][0] == "codex"
@@ -1171,7 +1339,7 @@ def test_ticket_pick_agent_without_valid_default_reprompts_on_enter(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", "--pick-agent"], input="\n1\n")
+    result = CliRunner().invoke(app, ["--pick-agent"], input="\n1\n")
     assert result.exit_code == 0, result.output
     assert "(default)" not in result.output
     assert "No default agent" in result.output + (result.stderr or "")
@@ -1189,7 +1357,7 @@ def test_ticket_pick_agent_single_agent_skips_prompt(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", "--pick-agent"], input="")
+    result = CliRunner().invoke(app, ["--pick-agent"], input="")
     assert result.exit_code == 0, result.output
     assert "using claude" in result.output
     assert "Pick a number or name" not in result.output
@@ -1210,7 +1378,7 @@ def test_ticket_pick_agent_with_no_agents_fails_loud(
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["ticket", "--pick-agent"], input="")
+    result = CliRunner().invoke(app, ["--pick-agent"], input="")
     assert result.exit_code == 2
     assert "No agent types are configured" in result.output + (result.stderr or "")
     assert "cmd" not in captured
