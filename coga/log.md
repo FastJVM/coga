@@ -3914,3 +3914,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-03 13:34 v1 [v1/07-wire-agent-skills-on-windows-without-symlink-pr] [megalaunch] launched by megalaunch (agent: codex)
 2026-12-03 13:37 v1 [v1/07-wire-agent-skills-on-windows-without-symlink-pr] [human:nicktoper] unblocked (blocked → active): Owner approved reviewing on the current ticket branch at 982c5b386, which matches live main. The previous README branch still exists and git cherry confirms the patch from 258ca14c7 reached main. Preserve the local ticket and log state.
 2026-12-03 13:39 v1 [v1/07-wire-agent-skills-on-windows-without-symlink-pr] [agent:codex] advanced to step 3 (review-design) → nicktoper
+2026-12-03 10:42 v1 [v1/microkernel/remove-the-repo-resource-override-path] [human:nicktoper] created (status=draft)
+2026-12-03 13:39 v1 [v1/microkernel/remove-the-repo-resource-override-path] [megalaunch] activated (draft → active) via coga megalaunch
+2026-12-03 13:39 v1 [v1/microkernel/remove-the-repo-resource-override-path] [megalaunch] launched by megalaunch (agent: claude)
+2026-12-03 13:58 v1 [v1/microkernel/remove-the-repo-resource-override-path] [agent:claude] advanced to step 2 (peer-review) → codex — Override path removed; leftover resources/ is now a validate error. Net -278 production lines; full suite green.
