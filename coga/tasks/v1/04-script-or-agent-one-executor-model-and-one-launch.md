@@ -640,6 +640,12 @@ over `src/coga/resources docs/contexts`, because v1/03 rewrites some of these
 files.
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/v1-04-script-or-agent-one-executor-model-and-one
+base: main
+remote: origin
+
 
 ## Open Questions
 
@@ -693,6 +699,9 @@ Design step, 2026-11-20. Recommendations first; the owner decides in review-desi
 ## Blockers
 
 - [ ] [2026-11-20 17:18] [agent:codex] id=20261120T171827 Relaunch evaluate-design from a clean, current main checkout. The supplied checkout is on refresh-v1-microkernel-readmes-after-retro, with an unmerged implementation commit for refresh-the-v1-microkernel-task-readmes-after-the still in progress. Its ticket and log modifications already match fetched origin/main. Preserve that branch and its commit when returning the checkout to main.
+
+- [ ] [2026-12-03 13:16] [agent:codex] id=20261203T131624 Please confirm that evaluate-design may use the ticket branch entered from current main at 5f7d07e35 with existing task, log, reminder and autofix changes, or provide the clean checkout requested earlier. The README branch still exists and git cherry confirms main contains the patch from 258ca14c7.
+
 
 ---
 
