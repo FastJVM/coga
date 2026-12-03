@@ -24,6 +24,7 @@ from coga.config import (
     build_launch_env,
     find_repo_root,
     load_config,
+    parse_inline_secrets,
     step_script_env,
 )
 from coga.logfile import append_log
@@ -143,12 +144,29 @@ def _normalize_exit_code(returncode: int) -> int:
 _STDERR_TAIL_LIMIT = 300
 
 
-def _run_teeing_stderr(argv: list[str], *, cwd: Path, env: dict[str, str]) -> tuple[int, str | None]:
+def _redact_secret_values(text: str, secret_values: Sequence[str]) -> str:
+    """Replace each declared secret value so the tail is safe to persist."""
+    # Longest first, so a value that contains another is replaced whole.
+    for value in sorted({v for v in secret_values if v}, key=len, reverse=True):
+        text = text.replace(value, "[redacted]")
+    return text
+
+
+def _run_teeing_stderr(
+    argv: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    secret_values: Sequence[str] = (),
+) -> tuple[int, str | None]:
     """Run `argv`, relaying its stderr live while keeping the last line.
 
     A failing step script usually explains itself in one final stderr line
     (`push-and-open-pr: ...`). Without a copy, that reason scrolls away in a
-    megalaunch run and the log keeps only the exit code.
+    megalaunch run and the log keeps only the exit code. The kept line goes
+    to the tracked audit log and a notification, so the ticket's resolved
+    secret values are redacted from it before truncation; the live relay to
+    the terminal is unchanged.
     """
     last: str | None = None
     # Relay to fd 2, the stream the child would have inherited, not to a
@@ -172,6 +190,8 @@ def _run_teeing_stderr(argv: list[str], *, cwd: Path, env: dict[str, str]) -> tu
             process.kill()
             raise
         returncode = process.wait()
+    if last is not None:
+        last = _redact_secret_values(last, secret_values)
     if last is not None and len(last) > _STDERR_TAIL_LIMIT:
         last = last[: _STDERR_TAIL_LIMIT - 1] + "…"
     return _normalize_exit_code(returncode), last
@@ -218,6 +238,11 @@ def run_script_phase(
         )
 
     env = build_launch_env(cfg, ticket.secrets)
+    # The scoped names now hold the resolved values; keep them to redact the
+    # stderr tail before it reaches the audit log or a notification.
+    secret_values = tuple(
+        env[name] for name, _ in parse_inline_secrets(ticket.secrets) if env.get(name)
+    )
 
     if not stateless and not isinstance(ref, TaskRef):
         raise ValueError(
@@ -261,7 +286,9 @@ def run_script_phase(
             completed = subprocess.run(argv, cwd=host_repo_root(cfg), env=env, check=False)
             exit_code = _normalize_exit_code(completed.returncode)
         else:
-            exit_code, stderr_tail = _run_teeing_stderr(argv, cwd=host_repo_root(cfg), env=env)
+            exit_code, stderr_tail = _run_teeing_stderr(
+                argv, cwd=host_repo_root(cfg), env=env, secret_values=secret_values,
+            )
             if exit_code == 0:
                 stderr_tail = None
 
