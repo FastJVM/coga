@@ -45,7 +45,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 5 (peer-review)
+step: 6 (open-pr)
 agent: claude
 ---
 
@@ -92,35 +92,35 @@ Done when the replay runs outside core with unchanged behavior,
 
 ### Acceptance criteria
 
-- [ ] `runner.RECIPES` has no `autofix-analyze` entry, and `runner.py` no
+- [x] `runner.RECIPES` has no `autofix-analyze` entry, and `runner.py` no
       longer imports `run_autofix_analyze_recipe`. `coga run autofix-analyze`
       exits 2 through the existing `UnknownRecipeError` path, with no stub or
       forwarding entry. `tests/test_runner.py::EXPECTED_RECIPES` is updated.
-- [ ] Packaged `bootstrap/autofix-analyze/ticket.md` is the command contract
+- [x] Packaged `bootstrap/autofix-analyze/ticket.md` is the command contract
       and `ticket.py` beside it holds the whole adapter: the parser
       (`prog="coga autofix-analyze"`, same operands, help and defaults), the
       run-log selection (newest `.coga/recurring-runs/*.md` by filename) and
       the ok/duplicate/dry-run/create branches with identical worker
       messages and exits (0/1/2). It imports only core.
-- [ ] Default alias `autofix-analyze = "launch bootstrap/autofix-analyze --"`
+- [x] Default alias `autofix-analyze = "launch bootstrap/autofix-analyze --"`
       provides `coga autofix-analyze [<run-log.md>] [--agent X] [--dry-run]`.
       Help, invalid operands, success and analysis failure are exercised
       through the public alias.
-- [ ] A relative run-log path given from a subdirectory resolves against the
+- [x] A relative run-log path given from a subdirectory resolves against the
       caller's directory (`COGA_INVOCATION_CWD`), tested through the alias.
-- [ ] `recurring_autofix.run_autofix_analyze_recipe`, `_resolve_run_log` and
+- [x] `recurring_autofix.run_autofix_analyze_recipe`, `_resolve_run_log` and
       the recipe banner are deleted from core, plus `argparse` if unused. The
       module docstring no longer calls the replay a recipe.
-- [ ] Every symbol `ticket.py` imports from core is public and has another
+- [x] Every symbol `ticket.py` imports from core is public and has another
       production consumer, or is a reviewed shared entry point. The audit is
       on the blackboard and in the PR.
-- [ ] Old callers (markdown or Python naming `coga run autofix-analyze` or
+- [x] Old callers (markdown or Python naming `coga run autofix-analyze` or
       `run_recipe(..., "autofix-analyze", ...)`) are covered by the
       `coga/edge-code/edge-code-upgrades.md` removed-names list and callers
       inventory, with a fixture test.
-- [ ] Docs and packaging updated (see Context). Packaging tests require the
+- [x] Docs and packaging updated (see Context). Packaging tests require the
       new package files.
-- [ ] The replay tests in `tests/test_recurring_autofix.py` pass against the
+- [x] The replay tests in `tests/test_recurring_autofix.py` pass against the
       moved code. Report before/after production line counts (`wc -l`)
       against pre-change main, separating moved from deleted code. Run the
       per-change Linux receipt from `coga-dev/testing`.
@@ -260,9 +260,7 @@ ordinary ticket.
 branch: coga/v1-microkernel-16-second-pass-move-branch-sweep-
 base: main
 remote: origin
-
-
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+reviewed: 27db1423e2f886e340b210f85ed07066a7796662
 
 ## Re-scope (2026-12-03)
 
@@ -322,46 +320,116 @@ Verification (Linux, at `56855677b`):
   exit 2 with the old message; `coga autofix-analyze --help` → argparse usage
   under the new prog; `coga run autofix-analyze` → unknown recipe, exit 2.
 
+## Peer review (2026-12-03)
+
+Codex independently reviewed Claude's implementation at `56855677b` against
+`ff6136cde`. A nested-workspace alias reproduction read the parent's log.
+A failed Slack notification printed a traceback after its remedy. Invalid
+workspace configuration exited 2 although the command ticket documented 1.
+The original head passed 3414 Linux tests (29 skipped) in 368.97s.
+
+With the owner's approval Codex corrected all three findings in `9743900d1`.
+The new workspace and webhook assertions failed before the fixes. The regression
+suite also checks the retained run log after notification failure. Codex reviewed
+its own corrective delta. The final branch includes main's ticket-state commit.
+Its tree matches the packaged rebase result, and the published implementation
+commit remains an ancestor.
+
 ## PR
 
 ```yaml
 title: Move autofix-analyze replay to the bootstrap/autofix-analyze command ticket
 author: claude
-author_evidence: Attended implement session run by Claude (claude-opus-5-5), launch efcc488a-93ea-4de3-8581-293df00770ee.
-head: 56855677bceb005db392de2cba05e7171f6bd8fb
-base: ff6136cde3beb2080a7493f31817edcf90d7454b
+author_evidence: >-
+  Claude (claude-opus-5-5) implemented the change in attended launch
+  efcc488a-93ea-4de3-8581-293df00770ee. Codex wrote the review fixes at 9743900d1.
+head: 27db1423e2f886e340b210f85ed07066a7796662
+base: 3eb3f1464750df685c317ae9c95a3594ed4303a5
 depth: skim
-rationale: Bounded relocation of a single-consumer adapter, plus one generic launch env key (COGA_INVOCATION_CWD); read the description for the dropped failure floor and the env-contract addition.
-implementation: Removes autofix-analyze from runner.RECIPES; the parser, run-log selection and verdict handling move to the packaged bootstrap/autofix-analyze ticket.py behind the default alias `autofix-analyze = "launch bootstrap/autofix-analyze --"`. Stateless script launches receive COGA_INVOCATION_CWD so relative paths resolve against the caller's directory.
-deviations: Branch-sweep half and the announce_autofix_ticket helper dropped by owner re-scope (2026-12-03); branchsweep.py was already deleted by the plain-Git migration.
-limitations: The Recipe Failure blackboard floor no longer applies to calls from inside a task; launch adds stderr framing around the unchanged worker messages; native Windows/macOS deferred to release.
+rationale: >-
+  The public alias and wheel tests cover workspace selection, relative paths,
+  notification failure and local overrides. Review the changed failure-reporting
+  behavior when calling the replay from a task.
+implementation: >-
+  The default alias runs the packaged bootstrap/autofix-analyze command ticket.
+  Its adapter parses operands, selects a run log and handles the verdict.
+  Ordinary stateless script launches pass COGA_INVOCATION_CWD for relative operands.
+  The core imports are public. Live sweep analysis also calls analyze_record and
+  create_autofix_ticket. AutofixUnavailable is the error raised by analyze_record.
+  Config, ConfigError, load_config and notification.post have multiple callers.
+  The script uses the workspace selected by launch and preserves the webhook failure exit.
+  From 3eb3f1464 to 27db1423e, wc -l across the five changed core files fell by 77.
+  The single packaged adapter adds 125 lines, for a net increase of 48 production lines.
+  Separately, git diff --numstat shows +314/-29 in tests and packaging assertions
+  and +52/-10 in documentation. The package owns the sole shipped copy.
+deviations: >-
+  The owner removed branch-sweep from scope after its deletion on main and
+  dropped the proposed notification helper.
+limitations: >-
+  Stateless launch adds stderr framing and clears the parent task's blackboard,
+  so a failed replay no longer writes its Recipe Failure section there.
+  Native Windows and macOS checks are deferred to release.
 files:
-  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md: New command contract.
-  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py: The moved replay adapter.
-  src/coga/recurring_autofix.py: Delete the recipe and run-log resolver; docstring.
-  src/coga/runner.py: Drop the registry entry and import.
-  src/coga/aliases.py: Add the autofix-analyze default alias.
-  src/coga/launch_script.py: Pass COGA_INVOCATION_CWD to stateless scripts.
-  src/coga/task_env.py: Declare and clear COGA_INVOCATION_CWD.
-  src/coga/resources/templates/coga/bootstrap/contexts: cli, extension-model, recurring/autofix, recurring/templates, script-tickets and edge-code-upgrades (removed name and callers inventory).
-  docs/contexts/coga-dev: microkernel placement note and notifications producer list.
-  tests: Replay tests against the script, alias end-to-end tests, invocation-cwd launch test, exit-2 test, callers-inventory fixture, packaging lists.
+  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md: "Document replay operands, results and exits."
+  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py: "Own the replay adapter beside its command ticket."
+  src/coga/recurring_autofix.py: "Remove the recipe and resolver from live analysis."
+  src/coga/runner.py: "Remove the registry entry and import."
+  src/coga/aliases.py: "Route the replay alias to the packaged command ticket."
+  src/coga/launch_script.py: "Pass the invocation directory to stateless scripts."
+  src/coga/task_env.py: "Clear an inherited invocation directory at launch."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Index the alias and remaining recipes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: "Inventory and migrate old replay callers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md: "Remove replay from registered recipe guidance."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md: "Link operators to the new command."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Identify the remaining registered recipes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: "Define the invocation directory in the script environment."
+  docs/contexts/coga-dev/microkernel/SKILL.md: "Record ownership of the replay adapter."
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: "Point to the replay notification producer."
+  tests/required_package_resources.txt: "Require both packaged ticket files."
+  tests/test_aliases.py: "Pin the alias expansion and argument separator."
+  tests/test_edge_distribution.py: "Exercise the upgrade runbook against old callers."
+  tests/test_launch_script.py: "Check the invocation directory and help dispatch."
+  tests/test_packaging.py: "Check both files are in the distribution."
+  tests/test_recurring_autofix.py: "Exercise replay verdicts and public alias behavior."
+  tests/test_runner.py: "Assert the remaining recipe names and the removed recipe refusal."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 27db1423e2f886e340b210f85ed07066a7796662
+  base: 3eb3f1464750df685c317ae9c95a3594ed4303a5
+  detail: >-
+    Codex reviewed the full diff against main independently of Claude's implementation.
+    Codex authored and reviewed the three owner-approved corrections. The public alias
+    now uses the launch-selected workspace, keeps the created ticket on notification
+    failure and prints the existing webhook remedy. Invalid workspace configuration exits 2.
+    The final full diff and wheel execution have no outstanding review findings.
 checks:
   - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
     status: passed
-    head: 56855677bceb005db392de2cba05e7171f6bd8fb
-    base: ff6136cde3beb2080a7493f31817edcf90d7454b
-    detail: 3414 passed, 29 skipped in 337.73s.
-  - command: coga init + coga validate in a disposable $TMPDIR fixture
+    head: 27db1423e2f886e340b210f85ed07066a7796662
+    base: 3eb3f1464750df685c317ae9c95a3594ed4303a5
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12. 3416 passed, 29 skipped, 0 failed in 257.25s."
+  - command: >-
+      env -u SLACK_WEBHOOK_URL -u COGA_IMPORTANT_WEBHOOK_URL
+      PYTHONPATH=/home/n/Code/coga/src /home/n/Code/coga/.venv/bin/python -m coga.cli validate --json
     status: passed
-    head: 56855677bceb005db392de2cba05e7171f6bd8fb
-    base: ff6136cde3beb2080a7493f31817edcf90d7454b
-    detail: All good (0 tasks checked); autofix-analyze exits 2 with no log; `coga run autofix-analyze` exits 2 as unknown.
+    head: 27db1423e2f886e340b210f85ed07066a7796662
+    base: 3eb3f1464750df685c317ae9c95a3594ed4303a5
+    detail: >-
+      Ran in tests/fixtures/seeded-repo/coga. Five tasks checked, zero errors.
+      The auto/triage-inbound-email fixture retains its frozen-workflow warning.
+  - command: >-
+      python -m pip install --no-index --no-build-isolation --no-deps --quiet
+      --target <scratch-package> <source-from-git-archive-HEAD>
+    status: passed
+    head: 27db1423e2f886e340b210f85ed07066a7796662
+    base: 3eb3f1464750df685c317ae9c95a3594ed4303a5
+    detail: >-
+      Invoked the installed CLI in disposable nested workspaces with a fake analyst.
+      Help and dry-run succeeded, the removed recipe exited 2, and notification failure
+      exited 1 with the correct workspace and caller's log preserved in the ticket.
+      A local fork changed the output through the same alias.
 ```
 
 ## Evaluator review
