@@ -3934,3 +3934,5 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-03 14:31 v1 [autofix/preflight-the-sweep-checkout-before-creating-recur] [system] launched as a script (run.py)
 2026-12-03 14:31 v1 [autofix/preflight-the-sweep-checkout-before-creating-recur] [system] advanced to step 4 (review) → nicktoper
 2026-12-03 15:24 v1 [v1/microkernel/15-lifecycle-verbs-to-ticket-operations] [human:nicktoper] advanced to step 4 (implement) → codex
+2026-12-03 15:25 v1 [v1/microkernel/15-lifecycle-verbs-to-ticket-operations] [human:nicktoper] launched (operator=codex, agent=codex)
+2026-12-03 16:21 v1 [v1/microkernel/15-lifecycle-verbs-to-ticket-operations] [agent:codex] advanced to step 5 (peer-review) → claude

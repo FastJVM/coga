@@ -45,164 +45,184 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 ---
 
 ## Description
 
-Make the blocker-resolution procedure editable in adopting repositories.
-Today single-ticket resolution and the interactive batch are both in
-`src/coga/commands/unblock.py`. They already converge on one prepared write.
-Moving that procedure into a command ticket exposes the selection, prompts,
-and answer handling while keeping fresh-control reconciliation and publication
-in the shared machinery. The owner accepted the parent scope on November 12.
-This design goes through the child's own review before implementation.
-
-### Proposed shape
-
-1. Ship `bootstrap/unblock/ticket.md` and a sibling `ticket.py` with the
-   complete procedure. Replace the built-in `unblock` registration in
-   `src/coga/cli.py` and `src/coga/aliases.py` with a default rewrite to
-   `launch bootstrap/unblock --`, using the existing script dispatch. Preserve
-   the single-ticket, explicit answer, and interactive batch forms. Keep
-   argument handling, selection, prompts, per-ticket failure reporting, and
-   the operation that applies an answer together in the ticket. A local copy
-   must expose the editable implementation. Require deterministic dispatch
-   for this command. Verify the generic no-agent-fallback behavior before
-   cutting over, including when a local definition is missing its script.
-   Coordinate any missing generic dispatch support with the launch sibling.
-2. Carry over the shared preparation used by `prepare_lifecycle_ticket()`
-   and `reconcile_lifecycle_ticket()` in `src/coga/commands/common.py`, and
-   use the same prepared ticket for the write and its publication. Keep
-   `src/coga/commands/unblock.py`'s `_apply_unblock()` semantics. Its blocked
-   path calls `src/coga/mark.py`'s `mark_active()` to preserve activation
-   validation and workflow freezing. Its resolve-only paths call
-   `src/coga/git.py`'s `write_ticket()` and `sync_task_state()` and keep
-   status and step. Combine the two resolve-only paths into one write, one
-   audit append, and one sync call, varying the status text and existing
-   recurring-resume hint. Reuse preparation's existing Git fallback and
-   review-conflict handling in both entry paths. Remove redundant local
-   fallback handling only after confirming equivalent behavior for the
-   call paths retained. The single and bulk procedures can call the same
-   function inside the ticket. There is no need for a new recipe or kernel
-   wrapper around it.
-3. Keep `block`, `owner`, `mark` and `bump` direct. In
-   `src/coga/commands/block.py`, `block()` prepares and appends the ask,
-   passes the same ticket and preparation to `src/coga/mark.py`'s
-   `mark_blocked()`, and then calls `emit_done_marker()` with the target
-   slug. That path preserves recorded-assist or operator attribution and
-   stops the matching session after saving. In `src/coga/commands/owner.py`,
-   `owner()` keeps preparation, eligibility, prospective validation,
-   local-byte comparison, write, audit and strict expected-control publication
-   together under `git.state_lock()`. It rejects terminal and claimed
-   tickets, its own supervised session, and an in-progress agent step.
-   An in-progress owner gate requires `--assist-stopped`. Preserve the
-   distinction between a definite failure (restore owned bytes and retract
-   audit), uncertain publication (keep evidence), and Git soft-skip.
-   This transaction justifies a co-versioned operation. A second command
-   adapter would duplicate the argument boundary without giving the user an
-   editable procedure of consequence.
-4. Record the reviewed placement in
-   `docs/contexts/coga-dev/microkernel/SKILL.md`. Update the packaged
-   `coga/cli` and the owning user topics for changed dispatch or
-   customization guidance. Keep the command contract beside the packaged
-   implementation and update the required-resource inventory.
+Move the complete single-ticket and batch unblock procedure from the built-in
+head to the editable packaged command ticket `bootstrap/unblock`. The default
+alias expands to `launch bootstrap/unblock --`. Preserve the local lifecycle
+adopted on main. Keep block, owner, mark and bump direct.
 
 ### Acceptance criteria
 
-- [ ] From an installed checkout, `coga unblock --help`,
-      `coga unblock <slug> --answer "…"`, interactive single-ticket use, and
-      `coga unblock --all` work through the command ticket. A repo-local
-      copy wins and a change to its prompt or selection is observable.
-      Run the installed and local-override cases without a configured agent
-      or checkout switch. Keep script framing off stdout. A missing script
-      fails visibly before an agent can start.
-- [ ] Resolve all open asks in one prepared write. Blocked becomes active
-      under existing activation rules. An in-progress ticket or paused
-      recurring period with open asks resolves in place. Preserve pause
-      provenance, frozen step, user attribution, audit and notifications.
-      Cover invalid statuses, missing asks, invalid activation, and legacy
-      blocker text through the existing command and blocker tests.
-- [ ] Neither single nor batch prompts hold the state lock. Before writing,
-      reprepare and recheck after prompting. Batch selection still walks
-      blocked tickets, supports blank skips, reports per-ticket failures and
-      continues. An unreconcilable or changed ticket remains untouched and
-      returns 75 without the generic sweep, including when another batch item
-      succeeded. Cover ordinary Git fallback, merged review adoption, and
-      the refusal path from a feature checkout.
-- [ ] Exercise the real CLI under supervision. Resolving a current
-      in-progress ticket lets its session continue. Direct `block` still
-      stops only the matching session and preserves attribution. Retained
-      `owner`, `mark`, and `bump` preserve their existing gate, conflict,
-      publication, and completion behavior. Verify the owner operation's
-      definite failure, uncertainty and soft-skip cases.
-- [ ] Report before/after physical production lines (including comments and
-      blanks) at named revisions. Include core, edge and executable ticket
-      code for the changed path, including any touched dispatch code. Count
-      relocation separately from removed duplication and list removed
-      registrations or dependencies. Report tests, docs and package resource
-      inventory separately. Run the full Linux suite per
-      `coga-dev/testing`. Native Windows and macOS checks are deferred to
-      release.
-
-### Out of scope
-
-Checkout and queue orchestration, new lifecycle states or flags, a generic
-mutation language, and a new supervisor protocol belong outside this change.
-Future movement of `block` requires a launch-owned completion seam with
-tested identity, attribution and termination. Future movement of `owner`
-requires preserving its supervised self-reassignment refusal across the
-boundary. Keep those placement constraints in the microkernel topic.
+- Exercise installed help, explicit and prompted single-ticket answers and the
+  interactive batch. A complete local copy can change the prompt. A missing
+  override script fails before agent startup. Dispatch requires no configured
+  agent, keeps the checkout and sends launch framing to stderr.
+- Resolve every open ask in one local ticket write and one human-attributed
+  audit entry. Validate activation and freeze a workflow when returning blocked
+  to active. Preserve the step, active status and recurring pause provenance
+  when resolving in place. Cover missing asks, invalid status or activation
+  and legacy blocker text.
+- Read and recheck the local ticket after a prompt. Preserve batch selection,
+  blank skips, per-ticket failure reporting and continuation. Exercise
+  supervised resolution without completing the outer session. Retain the
+  current identity checks and completion behavior for the direct commands.
+- Update the CLI index, lifecycle guidance, package inventory and microkernel
+  placement rationale. Report physical production lines at named revisions,
+  distinguishing relocation, duplication, tests, docs and resource inventory.
+  Run the full Linux suite. Windows and macOS verification is due at release.
 
 ## Context
 
-- `src/coga/commands/common.py`'s `prepare_lifecycle_ticket()` adapts
-  `reconcile_lifecycle_ticket()` for callers that exit on refusal.
-  `_unblock_all()` in `src/coga/commands/unblock.py` uses
-  `_apply_unblock()`, which can prepare afresh and raise a per-ticket
-  error so the batch continues.
-- `src/coga/commands/mark.py`'s `done()` and `canceled()` and
-  `src/coga/commands/bump.py`'s `bump()` couple their guards and writes to
-  the done marker. `src/coga/launch_script.py`'s `run_script_phase()`
-  runs scripts with fresh task metadata and strips outer supervisor and
-  expected-task/step authority. Ordinary bootstrap exit 75 reaches
-  `src/coga/launch.py`'s `_LaunchInvocation` script handling, which
-  withholds refresh and the sweep. Preserve this isolation.
-- The packaged user topics `coga/lifecycle`, `coga/tickets`,
-  `coga/state-publication`, and `coga/notifications/producers` own the
-  operation contracts. The local microkernel topic owns placement.
-- Baseline at `0eafc938304a1c3aef0e6e6173fa09b1922668c2` using `wc -l`
-  on the named production modules. Under `src/coga/commands/`,
-  `unblock.py` is 293 lines, `block.py` 106, `owner.py` 148,
-  `common.py` 190, `mark.py` 329, and `bump.py` 523.
-  Take the baseline for any additional touched production files at the same
-  revision. The prior two-write blocker inventory predates prepared writes.
+- `coga.tasks.resolve_bootstrap` selects one complete local or packaged
+  definition and refuses an incomplete local override of a packaged script.
+- `coga.mark.prepare_active` prepares a blocked ticket for validated
+  activation. The unblock procedure owns the single local write and audit.
+  Dispatch's agent independence leaves target activation rules intact.
+- `coga.commands.owner.owner` checks supervised identity before changing
+  the owner. `coga.commands.block.block` attributes the ask and signals
+  only its matching session after saving. A script child loses that outer
+  identity. The current lifecycle has no `in_progress` status.
 
 <!-- coga:blackboard -->
+## Dev
 
-## Refresh handoff — 2026-11-12
+branch: coga/v1-microkernel-15-lifecycle-verbs-to-ticket-oper
+base: main
+remote: origin
 
-The body now carries the current-main inventory and proposed boundary.
-The parent refresh owns scope approval; this ticket's existing role,
-status and workflow step are unchanged. No implementation was resumed.
-The earlier design and review evidence remain below for deliberate reading.
 
-## Design handoff — 2026-11-17
+## Implementation handoff
 
-Checked the prepared-write paths and the parent scope acceptance against
-current main. The proposed change moves the complete unblock procedure and
-targets duplicated resolve-only effects. Block and owner stay direct for
-distinct supervisor constraints. The launch sibling is the coordination
-point for generic deterministic dispatch if the required fallback guard is
-still missing at implementation.
+2026-12-03: Owner confirmed moving both forms and revising the acceptance
+criteria to the current local lifecycle. Pre-cutover generic dispatch checks
+passed (four cases covering missing override scripts and no-agent dispatch).
+The implementation baseline is `b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9`.
 
-## Open Questions
+The owner-approved branch now routes both forms through the complete script.
+The wheel acceptance test covers help and both interactive forms from a
+feature checkout, human audit/legacy answers, a customized prompt without
+configured agents, refusal of an incomplete override and consumed help.
+Blocked-to-active still validates the target's agent. Batch reports an
+invalid activation and proceeds to the next target. Prompted writes refuse
+if the displayed asks changed while the human answered.
 
-Should the owner approve moving both unblock forms behind the default alias
-with launch framing on stderr, or limit the first migration to the
-interactive batch if preserving the direct command experience is more
-important? The proposed full move keeps one local implementation and avoids a
-new public primitive or an operand-aware dispatch rule.
+### Size and ownership evidence
+
+Physical lines, including comments and blanks, counted as LF bytes in
+`git show <rev>:<path>`. Each file is counted once, whether shipped in a
+wheel or loaded from source. Implementation base is
+`b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9`. Tested feature head is
+`737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2`.
+
+| Changed production file or group | Base | Head |
+| --- | ---: | ---: |
+| Core CLI registration (`src/coga/cli.py`) | 325 | 324 |
+| Core alias table and validation (`src/coga/aliases.py`) | 113 | 114 |
+| Built-in head (`src/coga/commands/unblock.py`) | 209 | 0 |
+| Wheel edge modules (`src/coga_edge`, changed path) | 0 | 0 |
+| Executable command ticket (`bootstrap/unblock/ticket.py`) | 0 | 218 |
+| Total changed production paths | 647 | 656 |
+
+Core is 209 lines smaller. Net production grew by nine lines. Git's
+rename-aware numstat counts 172 retained lines, 37 removed and 46 added in
+the procedure. One local validation/write/audit path already served both
+forms at the base. This removes the redundant explicit-answer precheck and
+the optional prepared-ticket parameter. Session isolation, complete-override
+admission and help dispatch already existed. The built-in name and lazy
+import are gone. The alias adds a diagnostic for old expansions. The
+shared activation dependency remains. No new kernel wrapper or recipe.
+
+For comparison, the old design baseline
+`0eafc938304a1c3aef0e6e6173fa09b1922668c2` had 672 CLI, 95 aliases and
+293 built-in unblock lines. Plain-Git simplification before this branch is
+excluded from the implementation delta. The other command modules named
+in the design were unchanged on this branch (block 96, owner 77, common
+83, mark 360 and bump 387). Seven test/helper files have +194/-58 lines
+(including two wheel-content assertions in the packaging test); the separate
+required-resource inventory adds two paths. Five Markdown files have +42/-21
+lines, including the 20-line packaged contract. The executable and contract
+each ship once. No repo copy is committed.
+
+## PR
+
+```yaml
+"title": "Move unblock into an editable command ticket"
+"author": "codex"
+"author_evidence": "Codex implemented this change in the attended implement session and ran the recorded checks."
+"head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+"base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+"depth": "deep"
+"rationale": "This moves a lifecycle writer across the launch boundary. Independent review is the next workflow step."
+"implementation": "Both forms dispatch to the same replaceable script. The real CLI, installed wheel, modified local prompt\
+  \ and incomplete override were exercised. Core is 209 lines smaller. Across the changed production paths the net increase\
+  \ is nine lines."
+"deviations": "Owner approved the current plain-Git lifecycle and both forms. Historical control publication, locks and in_progress\
+  \ behavior were superseded before this implementation."
+"limitations": "A blocked target must pass normal activation validation, including its selected agent. Native Windows and\
+  \ macOS verification is deferred to release."
+"files":
+  "docs/contexts/coga-dev/microkernel/SKILL.md": "Settle the lifecycle placements and explain the supervision invariants."
+  "docs/release-notes/command-tickets.md": "Document the new alias and upgrade behavior."
+  "src/coga/aliases.py": "Replace the built-in name with a default rewrite and a diagnostic for old expansion targets."
+  "src/coga/cli.py": "Remove the lazy import and Typer registration."
+  "src/coga/commands/unblock.py": "Move the former single and batch procedure out of core."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md": "Link the alias to its command contract."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md": "Point users to the local customization\
+    \ procedure."
+  "src/coga/resources/templates/coga/bootstrap/unblock/ticket.md": "Own the public contract and local fork instructions."
+  "src/coga/resources/templates/coga/bootstrap/unblock/ticket.py": "Ship the complete procedure, guard help-only calls, recheck\
+    \ prompted asks and reuse shared activation validation."
+  "tests/report_helpers.py": "Share a subprocess invocation that accepts input and retains separate output streams."
+  "tests/required_package_resources.txt": "Require both packaged files."
+  "tests/test_commands.py": "Exercise both forms, multi-ask resolution, changed prompts and batch continuation."
+  "tests/test_launch.py": "Run the real alias inside the modeled supervised session and check the completion marker."
+  "tests/test_launch_script.py": "Exercise the alias in local and non-Git lifecycle tests."
+  "tests/test_mark.py": "Exercise the alias while checking ticket metadata through its lifecycle."
+  "tests/test_packaging.py": "Pin wheel contents and exercise installed and customized dispatch on a feature checkout."
+  "tests/test_recurring.py": "Verify that the real alias preserves a recurring pause and its later resumption."
+"review":
+  "reviewer": "none"
+  "kind": "none"
+  "status": "not-run"
+  "detail": "Independent review belongs to the next step."
+"checks":
+- "command": "TMPDIR=\"$TMPDIR/final-suite\" PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest"
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Pop!_OS 24.04 LTS x86_64, Python 3.12.12. 3402 passed, 29 skipped in 426.13s (0:07:06). Zero failures."
+- "command": "PYTHONPATH=$PWD/src TERM=dumb \"$TMPDIR/unblock-py311/bin/python\" -m pytest -q tests/test_commands.py -k unblock\
+    \ tests/test_packaging.py::test_installed_unblock_and_local_override tests/test_launch.py::test_launch_blocked_session_records_resolution_in_flight"
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Pop!_OS 24.04 LTS x86_64, Python 3.11.15. 16 passed, 123 deselected in 22.26s. The selector covers the unblock\
+    \ cases and installed wheel. The supervised launch test ran in the full suite."
+- "command": "PYTHONPATH=$PWD/src \"$TMPDIR/unblock-py311/bin/python\" \"$TMPDIR/verify-unblock-supervision.py\""
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Disposable real CLI check on Pop!_OS 24.04 LTS, Python 3.11.15, 1 passed in 2.58s. Seeded a supervised active\
+    \ ticket with an open ask. Confirmed unblock and owner self-refusal left its sentinel absent, then direct block wrote\
+    \ its matching slug. Audit credited the answering human and the blocking agent."
+- "command": "PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json"
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Pop!_OS 24.04 LTS, Python 3.12.12. Exit 0 in 0.95s. 107 OK, 80 warnings, zero errors. No issues for this ticket."
+- "command": "git diff --check origin/main...HEAD"
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Passed without whitespace findings."
+- "command": "Windows and macOS native suites"
+  "status": "not-run"
+  "detail": "Native full suites are due at release under coga-dev/testing."
+```
 
 ## Evaluator review
 
@@ -305,6 +325,140 @@ the more common single-ticket path, including the agent's mid-session call,
 behind whatever missing-script behavior is chosen.
 
 ## Superseded designs
+
+### Pre-plain-Git implementation specification
+
+#### Description
+
+Make the blocker-resolution procedure editable in adopting repositories.
+Today single-ticket resolution and the interactive batch are both in
+`src/coga/commands/unblock.py`. They already converge on one prepared write.
+Moving that procedure into a command ticket exposes the selection, prompts,
+and answer handling while keeping fresh-control reconciliation and publication
+in the shared machinery. The owner accepted the parent scope on November 12.
+This design goes through the child's own review before implementation.
+
+##### Proposed shape
+
+1. Ship `bootstrap/unblock/ticket.md` and a sibling `ticket.py` with the
+   complete procedure. Replace the built-in `unblock` registration in
+   `src/coga/cli.py` and `src/coga/aliases.py` with a default rewrite to
+   `launch bootstrap/unblock --`, using the existing script dispatch. Preserve
+   the single-ticket, explicit answer, and interactive batch forms. Keep
+   argument handling, selection, prompts, per-ticket failure reporting, and
+   the operation that applies an answer together in the ticket. A local copy
+   must expose the editable implementation. Require deterministic dispatch
+   for this command. Verify the generic no-agent-fallback behavior before
+   cutting over, including when a local definition is missing its script.
+   Coordinate any missing generic dispatch support with the launch sibling.
+2. Carry over the shared preparation used by `prepare_lifecycle_ticket()`
+   and `reconcile_lifecycle_ticket()` in `src/coga/commands/common.py`, and
+   use the same prepared ticket for the write and its publication. Keep
+   `src/coga/commands/unblock.py`'s `_apply_unblock()` semantics. Its blocked
+   path calls `src/coga/mark.py`'s `mark_active()` to preserve activation
+   validation and workflow freezing. Its resolve-only paths call
+   `src/coga/git.py`'s `write_ticket()` and `sync_task_state()` and keep
+   status and step. Combine the two resolve-only paths into one write, one
+   audit append, and one sync call, varying the status text and existing
+   recurring-resume hint. Reuse preparation's existing Git fallback and
+   review-conflict handling in both entry paths. Remove redundant local
+   fallback handling only after confirming equivalent behavior for the
+   call paths retained. The single and bulk procedures can call the same
+   function inside the ticket. There is no need for a new recipe or kernel
+   wrapper around it.
+3. Keep `block`, `owner`, `mark` and `bump` direct. In
+   `src/coga/commands/block.py`, `block()` prepares and appends the ask,
+   passes the same ticket and preparation to `src/coga/mark.py`'s
+   `mark_blocked()`, and then calls `emit_done_marker()` with the target
+   slug. That path preserves recorded-assist or operator attribution and
+   stops the matching session after saving. In `src/coga/commands/owner.py`,
+   `owner()` keeps preparation, eligibility, prospective validation,
+   local-byte comparison, write, audit and strict expected-control publication
+   together under `git.state_lock()`. It rejects terminal and claimed
+   tickets, its own supervised session, and an in-progress agent step.
+   An in-progress owner gate requires `--assist-stopped`. Preserve the
+   distinction between a definite failure (restore owned bytes and retract
+   audit), uncertain publication (keep evidence), and Git soft-skip.
+   This transaction justifies a co-versioned operation. A second command
+   adapter would duplicate the argument boundary without giving the user an
+   editable procedure of consequence.
+4. Record the reviewed placement in
+   `docs/contexts/coga-dev/microkernel/SKILL.md`. Update the packaged
+   `coga/cli` and the owning user topics for changed dispatch or
+   customization guidance. Keep the command contract beside the packaged
+   implementation and update the required-resource inventory.
+
+##### Acceptance criteria
+
+- [ ] From an installed checkout, `coga unblock --help`,
+      `coga unblock <slug> --answer "…"`, interactive single-ticket use, and
+      `coga unblock --all` work through the command ticket. A repo-local
+      copy wins and a change to its prompt or selection is observable.
+      Run the installed and local-override cases without a configured agent
+      or checkout switch. Keep script framing off stdout. A missing script
+      fails visibly before an agent can start.
+- [ ] Resolve all open asks in one prepared write. Blocked becomes active
+      under existing activation rules. An in-progress ticket or paused
+      recurring period with open asks resolves in place. Preserve pause
+      provenance, frozen step, user attribution, audit and notifications.
+      Cover invalid statuses, missing asks, invalid activation, and legacy
+      blocker text through the existing command and blocker tests.
+- [ ] Neither single nor batch prompts hold the state lock. Before writing,
+      reprepare and recheck after prompting. Batch selection still walks
+      blocked tickets, supports blank skips, reports per-ticket failures and
+      continues. An unreconcilable or changed ticket remains untouched and
+      returns 75 without the generic sweep, including when another batch item
+      succeeded. Cover ordinary Git fallback, merged review adoption, and
+      the refusal path from a feature checkout.
+- [ ] Exercise the real CLI under supervision. Resolving a current
+      in-progress ticket lets its session continue. Direct `block` still
+      stops only the matching session and preserves attribution. Retained
+      `owner`, `mark`, and `bump` preserve their existing gate, conflict,
+      publication, and completion behavior. Verify the owner operation's
+      definite failure, uncertainty and soft-skip cases.
+- [ ] Report before/after physical production lines (including comments and
+      blanks) at named revisions. Include core, edge and executable ticket
+      code for the changed path, including any touched dispatch code. Count
+      relocation separately from removed duplication and list removed
+      registrations or dependencies. Report tests, docs and package resource
+      inventory separately. Run the full Linux suite per
+      `coga-dev/testing`. Native Windows and macOS checks are deferred to
+      release.
+
+##### Out of scope
+
+Checkout and queue orchestration, new lifecycle states or flags, a generic
+mutation language, and a new supervisor protocol belong outside this change.
+Future movement of `block` requires a launch-owned completion seam with
+tested identity, attribution and termination. Future movement of `owner`
+requires preserving its supervised self-reassignment refusal across the
+boundary. Keep those placement constraints in the microkernel topic.
+
+#### Context
+
+- `src/coga/commands/common.py`'s `prepare_lifecycle_ticket()` adapts
+  `reconcile_lifecycle_ticket()` for callers that exit on refusal.
+  `_unblock_all()` in `src/coga/commands/unblock.py` uses
+  `_apply_unblock()`, which can prepare afresh and raise a per-ticket
+  error so the batch continues.
+- `src/coga/commands/mark.py`'s `done()` and `canceled()` and
+  `src/coga/commands/bump.py`'s `bump()` couple their guards and writes to
+  the done marker. `src/coga/launch_script.py`'s `run_script_phase()`
+  runs scripts with fresh task metadata and strips outer supervisor and
+  expected-task/step authority. Ordinary bootstrap exit 75 reaches
+  `src/coga/launch.py`'s `_LaunchInvocation` script handling, which
+  withholds refresh and the sweep. Preserve this isolation.
+- The packaged user topics `coga/lifecycle`, `coga/tickets`,
+  `coga/state-publication`, and `coga/notifications/producers` own the
+  operation contracts. The local microkernel topic owns placement.
+- Baseline at `0eafc938304a1c3aef0e6e6173fa09b1922668c2` using `wc -l`
+  on the named production modules. Under `src/coga/commands/`,
+  `unblock.py` is 293 lines, `block.py` 106, `owner.py` 148,
+  `common.py` 190, `mark.py` 329, and `bump.py` 523.
+  Take the baseline for any additional touched production files at the same
+  revision. The prior two-write blocker inventory predates prepared writes.
+
+
 
 ### 2026-11-12 — Design before the current-main refresh
 
