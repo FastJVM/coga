@@ -68,10 +68,13 @@ Design how Coga handles Git for its own ticket and log state, so the small recur
   `bootstrap/orient`) append to `coga/log.md` and leave it modified in the
   working tree with no step that commits it. Related existing ticket:
   `v1/05-launch-on-a-stale-feature-branch-leaves-projected` (projected
-  ticket and log.md left dirty).
+  ticket and log.md left dirty). Split out to
+  `simplify/9-stop-leaving-the-audit-log-uncommitted` (2026-12-04).
 - **Tickets created outside a workflow stay untracked.** `coga create`
   writes the file but nothing commits or publishes it; the chat session had
   to commit and push by hand before megalaunch could see them on the remote.
+  Owned by `simplify/9-stop-leaving-the-audit-log-uncommitted` (owner rule
+  2026-12-04: push all `coga/` to main at session end).
 
 ### Other issues
 
