@@ -4008,3 +4008,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 10:47 v1 [recurring/blocker-reminders] [system] created recurring/blocker-reminders for 2026-12-04
 2026-12-04 10:50 v1 [recurring/blocker-reminders] [system] launched as a script (ticket.py)
 2026-12-04 10:50 v1 [recurring/blocker-reminders] [system] task done
+2026-12-04 11:00 v1 [remove-the-retired-per-repo-coga-install-from-coga] [human:nicktoper] created (status=draft)
