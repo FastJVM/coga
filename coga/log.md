@@ -4018,3 +4018,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 11:04 v1 [fix-stale-doc-references-left-by-the-plain-git-mig] [system] advanced to step 4 (review) → nicktoper
 2026-12-04 11:06 v1 [v1/microkernel/add-coga-fork-to-find-and-copy-packaged-behavior] [human:nicktoper] task done
 2026-12-04 11:06 v1 [v1/microkernel/remove-the-repo-resource-override-path] [human:nicktoper] task done
+2026-12-04 11:07 v1 [autofix/preflight-the-sweep-checkout-before-creating-recur] [human:nicktoper] task done
