@@ -1,6 +1,6 @@
 ---
 title: 4-design-git-handling-of-ticket-state
-status: blocked
+status: canceled
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -39,7 +39,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
 agent: claude
 ---
 
