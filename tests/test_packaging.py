@@ -1207,6 +1207,10 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
     wheel = _build_wheel(tmp_path)
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
+        retired = re.compile(rb"\b(?:skill-update|skill-status|install-url)\b|\.coga-source\.json")
+        for name in names:
+            if name.endswith((".md", ".py", ".toml")):
+                assert not retired.search(archive.read(name)), name
     # One packaged definition per logical ref: a Hatch walk/force-include
     # collision would ship a path twice.
     assert len(names) == len(set(names))

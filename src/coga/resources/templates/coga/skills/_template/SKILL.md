@@ -11,17 +11,10 @@ skill: same file shape, same sections, no proprietary *structure*, so
 Anthropic's `skill-creator` (and any other tool that speaks SKILL.md) can
 author and edit these files.
 
-There is exactly one place Coga extends the standard, and it is the `name:`
-field. **Coga never reads it to resolve a reference** — a skill's reference is
-derived from its directory path, both for `skills:` refs and for the generated
-`coga/.agent-skills` view (`agent_skills.py`). The one reader is the URL
-installer: `coga skill install-url` (`skill_manager.py`, `materialize_url_skill`
-→ `_validated_url_skill_ref`) validates the downloaded file's `name:` against
-the Agent Skills grammar (or a slash-separated namespace of such parts) and
-uses it to choose the install directory under `coga/skills/`; `coga/skills/
-clarity/.coga-source.json` (`"installed_ref": "clarity"`) is that path's
-artifact. Once installed, resolution is by path like every other skill. That
-leaves you a real choice, with a real cost either way:
+Use the directory path as the reference on tickets and workflow steps. For
+example, `coga/skills/team/review/SKILL.md` is attached as `team/review`.
+The generated agent view uses the same path. Choose a frontmatter `name:`
+that fits the tools you use to author the skill.
 
 - `name: <namespace>/<your-skill>` — Coga's documented slash extension,
   matching the directory you copied this into. This is what most
@@ -36,7 +29,7 @@ leaves you a real choice, with a real cost either way:
   portable grammar or round-trip through `skill-creator`. Coga resolves it to
   the same namespaced ref from the path, so nothing about the skill's
   addressing changes. `clarity` is the checked-in example, and
-  vendored or installer-managed imports keep their upstream leaf `name:` for
+  vendored skills can keep their upstream leaf `name:` for
   the same reason.
 
 Skills are process knowledge. They attach to a workflow step and inline
