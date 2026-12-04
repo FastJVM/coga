@@ -3981,3 +3981,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 10:47 v1 [recurring/trim-log] [system] created recurring/trim-log for 2026-W49
 2026-12-04 10:47 v1 [recurring/trim-log] [system] launched as a script (ticket.py)
 2026-12-04 10:47 v1 [recurring/trim-log] [system] task done
+2026-12-04 10:47 v1 [recurring/phone-home] [system] created (status=active)
+2026-12-04 10:47 v1 [recurring/phone-home] [system] created recurring/phone-home for 2026-W49
+2026-12-04 10:47 v1 [recurring/phone-home] [system] launched as a script (ticket.py)
+2026-12-04 10:47 v1 [recurring/phone-home] [system] task done
