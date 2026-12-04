@@ -40,51 +40,309 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 agent: claude
 ---
 
 ## Description
 
-Remove src/coga_edge/. Every edge implementation moves beside its single owner (a packaged ticket or skill, shipped in the wheel under resources/templates/) or, if it is genuinely shared infrastructure, into the microkernel. Recurring tickets gain a bundled fallback so wheel upgrades still deliver their logic.
+`src/coga_edge/` is a second Python package whose modules each have exactly
+one owner: a packaged ticket or skill that reaches them through a 3-line
+import shim. Shims make every owner read in two places, need their own
+distribution, fork and upgrade rules (`coga/edge-code` and its upgrade
+procedure), and add a third placement tier to the microkernel rule. This
+ticket removes the package. Each module moves into its owner under
+`src/coga/resources/templates/coga/`, so the code sits where the ticket or
+skill that runs it is defined and forks by the same full-copy route as every
+other packaged definition. Genuinely shared code stays in `src/coga/`. After
+the change, the placement rule has two tiers: beside the owner, or in the
+microkernel.
+
+Recurring jobs already resolve their definition from the package unless the
+repo holds a full local definition, and each period copies the selected
+definition's `ticket.py` when it is created. Once the packaged `ticket.py`
+is the full implementation, wheel upgrades reach the next period through that
+existing copy. No launch-time fallback is added (see the design decision in
+*Proposed shape*).
+
+### Acceptance criteria
+
+Removal and placement
+- [ ] `src/coga_edge/` does not exist; `pyproject.toml`
+      `[tool.hatch.build.targets.wheel] packages` is `["src/coga"]`; a built
+      wheel contains no `coga_edge/` entry.
+- [ ] `rg -n coga_edge src/ tests/ AGENTS.md docs/contexts docs/release-notes`
+      finds only (a) the new release note, (b) the historical/migration
+      passages in `coga/edge-code/edge-code-upgrades.md`, and (c) test
+      assertions about removal. Shipped contexts, skills, workflows,
+      ticket bodies and runtime code do not mention it.
+- [ ] Each module lives at its owner, and the owner's file is the complete
+      implementation, not a shim:
+      | Old module | New home |
+      | --- | --- |
+      | `authoring` | `bootstrap/ticket/ticket.py` |
+      | `megalaunch` | `bootstrap/megalaunch/ticket.py` |
+      | `slack` | `bootstrap/slack/ticket.py` |
+      | `phone_home` | `recurring/phone-home/ticket.py` |
+      | `trim_log` | `recurring/trim-log/ticket.py` |
+      | `blocker_reminders` | `recurring/blocker-reminders/ticket.py` |
+      | `blackboard_size` | `recurring/blackboard-size/ticket.py` |
+      | `validate_drift` | `bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py` |
+      | `cleanup_orphan_markers` | `bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py` |
+      | `ticket_git`, `git_workflow` | `bootstrap/skills/git/_lib/ticket_git.py`, `.../git/_lib/git_workflow.py` |
+      | `migrate_step_scripts` | `bootstrap/migrate-step-scripts/{ticket.md,ticket.py}` |
+      | `migrate_in_progress` | `bootstrap/migrate-in-progress/{ticket.md,ticket.py}` |
+      (paths relative to `src/coga/resources/templates/coga/`).
+- [ ] Behavior is unchanged for every moved entry point: the same argv,
+      exit codes, blackboard sections, notifications, `run_entry` /
+      `run_reported` sequencing (report then bump, or report only), help
+      and read-only guards. Each moved test still asserts the same failure
+      behavior against the new location.
+- [ ] No production module under `src/coga/` imports or path-loads any
+      `.py` under `resources/templates/`. Core may still return their paths
+      to run them as subprocesses, which `launch_script` and
+      `step_scripts` already do. A guard test asserts this, replacing the
+      `coga_edge` import guard.
+- [ ] Every packaged `.py` under `resources/templates/` imports only the
+      stdlib, Coga's runtime dependencies and shared `coga.*`. The one
+      exception is a `git/*` or `code/merge-pr` script or a
+      `bootstrap/migrate-step-scripts` ticket, which may import the git
+      `_lib` modules after putting the directory from
+      `coga.paths.resolve_skill_library` on `sys.path`. A guard test
+      parses each file's imports.
+
+Git skill library
+- [ ] `coga.paths.resolve_skill_library(coga_os: Path, ref: str) -> Path`
+      returns `<coga_os>/skills/<ref>` when that exists (or is a symlink),
+      else the packaged `bootstrap/skills/<ref>`, and raises
+      `FileNotFoundError` if the chosen directory is missing. It uses the
+      same local-first choice as `launch_script.resolve_step_script`, which
+      is refactored to call it. A local `_lib` therefore overrides the
+      packaged one as a whole directory, never file by file.
+- [ ] `git/ticket-enter`, `git/ticket-exit`, `git/recurring-enter`,
+      `git/recurring-exit`, `git/push-and-open-pr`, `git/open-branch` and
+      `code/merge-pr` `run.py` load `ticket_git` / `git_workflow` through
+      that resolver (`ref="git/_lib"`). `code/merge-pr` keeps its ref,
+      because frozen workflows name `run: code/merge-pr`.
+- [ ] `git/_lib/` has no `SKILL.md`, so it is not a skill ref: it does not
+      appear in `coga/.agent-skills/`, composition, or skill validation.
+      The wheel still ships it, through the `bootstrap/` force-include.
+
+Recurring jobs (bundled unless forked)
+- [ ] A package-backed recurring job, where `coga/recurring/<name>/` is a
+      state-only carrier or absent, materializes periods whose `ticket.py`
+      is a byte copy of the installed packaged `ticket.py`. After a wheel
+      upgrade, the next period runs the new implementation, and existing
+      periods keep their frozen copy. `recurring._create_at_slug` already
+      does this; there is no new code here, only test coverage.
+- [ ] A fork remains exactly what `recurring_state.inspect_parent_dir`
+      already classifies. A full local definition (kind `definition`) owns
+      its `ticket.py`, and its periods copy that file. A `ticket.py` beside
+      a carrier is `incomplete` and refused. A period's own `ticket.py` is
+      a frozen copy, not a fork. `coga/edge-code` states this, and tests
+      cover a package-backed period, a full local fork's period, and the
+      incomplete case.
+- [ ] trim-log's phone-home compatibility check
+      (`_phone_compatible`, which compares a local or period phone-home
+      `ticket.py` with the packaged bytes) keeps working now that the
+      packaged bytes are the full implementation.
+- [ ] Phone-home still runs its private `--worker` by re-executing
+      `Path(__file__)`, which is now the period's or the fork's
+      `ticket.py`. Its development-tree suppression and self-containment
+      tests pass against the new file.
+
+Dream workers
+- [ ] The packaged Dream body (`recurring/dream/ticket.md` Phases 1 and 5,
+      plus the dispatch paragraph) and the two worker skills' `SKILL.md`
+      run `python "$COGA_COGA_OS_ROOT/.agent-skills/bootstrap/dream/tasks/<name>/run.py"`
+      with the interpreter that runs `coga`. Through the generated skill
+      view, that path is a local skill override when present and the
+      packaged skill otherwise. The text still says an unimportable or
+      missing worker is a failed phase.
+- [ ] `validate_drift`'s `stale-workflow` remediation names the new
+      migration command (below). It imports nothing from the migration.
+
+Migrations
+- [ ] `coga launch bootstrap/migrate-step-scripts -- [--apply | --path <ticket>]`
+      and `coga launch bootstrap/migrate-in-progress -- [--apply] [--path <ticket>]`
+      behave as `python -m coga_edge.<module>` did, with the same report,
+      apply and exit codes. No aliases are added. The `ticket.md` files
+      state the one-shot purpose and safety notes now in the module
+      docstrings. `coga/lifecycle`, `coga/git`, and the four workflow
+      definitions that cite `migrate_step_scripts` point at the new
+      command.
+
+Docs, fixtures, migration of existing copies
+- [ ] Rewritten to the two-tier rule: `AGENTS.md`, `coga-dev/microkernel`
+      (the microkernel rule, settled placements, "Edge packaging
+      invariants" becomes "Packaged code invariants"), `coga-dev/codebase`
+      (source map), `coga-dev/codebase/gotchas`, `coga-dev/packaging`,
+      `coga-dev/internals/{agent-spawn,notifications,spool-merge,compose}`,
+      `coga/edge-code` (kept at the same ref and retitled "Packaged ticket
+      and skill code": placement, forks, upgrades), `coga/changing-coga`,
+      `coga/first-task`, `coga/megalaunch`, `coga/recurring/templates`,
+      `coga/blockers/remind`, and every shipped ticket body in the
+      inventory above. Each fact keeps one owner.
+- [ ] `coga/edge-code/edge-code-upgrades.md` gains a "Dissolving
+      `coga_edge`" section. It gives the guarded `cmp && cp` replacement,
+      with `OLD_SOURCE` set to each shipped shim generation and `NEW_SHIM`
+      set to the new packaged `ticket.py`, for three cases: a full local
+      definition's stock shim, an outstanding or parked period's stock
+      shim, and the Dream Phase 1/5 passages (old `python -m coga_edge.*`,
+      then the new skill path, then the fork path). Its fork-copy snippets
+      copy packaged files with `packaged_template_path(...)`, not
+      `module.__file__`. Older sections that describe a historical release
+      may keep their `coga_edge` text, marked as historical.
+- [ ] `tests/test_edge_distribution.py` executes the new section's commands
+      against stock and edited legacy copies, as it does for the existing
+      sections.
+- [ ] This repo's own live copies are reconciled with that procedure in the
+      same PR: the outstanding Dream period `coga/tasks/recurring/dream/`
+      body and the seeded fixture's
+      `tests/fixtures/seeded-repo/coga/recurring/trim-log/{ticket.py,ticket.md,operations.md}`.
+- [ ] A release note at `docs/release-notes/dissolve-coga-edge.md` covers
+      the removal, the new homes, the migration commands, and the breaking
+      `python -m coga_edge.*` spellings.
+- [ ] `uv run pytest` passes, with the exact count recorded per
+      `coga-dev/testing`. `coga validate` is clean on this repo.
+
+### Proposed shape
+
+Design decision: copy, not resolve at launch. "Bundled unless forked"
+already holds for the recurring *definition*:
+`recurring.template_source_for_selection` picks a local `definition`
+directory, else the packaged one. `_create_at_slug` copies that definition's
+`ticket.py` into each period. The shims existed so that a frozen period
+copy would still pick up the installed logic. With full implementations,
+the copy is taken from the current packaged file at every creation, so
+upgrades reach the next period. The only behavior that changes is that a
+period materialized before an upgrade finishes on its old frozen code. That
+matches the existing rule that a period freezes its dispatch
+(`create_task(delegate=...)` comment) and needs no core change. We
+considered resolving the template's `ticket.py` at launch with
+`launch_script.script_entry_point`. That needs recurring catalog knowledge
+in launch (an import cycle with `recurring.py`), a new env var for Dream
+attachments, and a new rule for whether period copies win. It is listed as
+an open question rather than chosen.
+
+Order of work (keep the suite green at each step):
+
+1. **Resolver + git lib.** Add `paths.resolve_skill_library`; refactor
+   `launch_script.resolve_step_script` onto it. `git mv` `ticket_git.py` and
+   `git_workflow.py` to `bootstrap/skills/git/_lib/`. In each consumer
+   `run.py` replace `from coga_edge.X import ...` with a short prelude:
+   ```python
+   from coga.paths import resolve_skill_library
+   from coga.task_env import discover_coga_os_root
+   sys.path.insert(0, str(resolve_skill_library(discover_coga_os_root(), "git/_lib")))
+   from ticket_git import ...  # noqa: E402
+   ```
+   (verify `discover_coga_os_root()`'s signature and fallback; if a script
+   already receives `COGA_COGA_OS_ROOT`, prefer it). Point
+   `tests/test_ticket_enter_exit.py`, `test_step_scripts.py`,
+   `test_open_pr.py`, and the merge-pr tests at the moved modules through a
+   path loader.
+2. **Command tickets.** Replace `bootstrap/{ticket,megalaunch,slack}/ticket.py`
+   with the module bodies (`git mv` the module over the shim to keep
+   history; keep the shim's `__main__` call shape, `raise SystemExit(main(...))`).
+   Add `tests/packaged_code.py::load_packaged_module(*parts, name=...)`,
+   generalizing `tests/report_helpers.py`. It loads by path and registers
+   in `sys.modules` under a stable name so `monkeypatch.setattr(module, ...)`
+   keeps working. Switch `test_megalaunch.py`, `test_ticket.py`,
+   `test_authoring.py`, `test_commands.py`, `test_notification_messages.py`,
+   `tests/fixtures/authoring_cancellation.py` and the slack tests to it.
+3. **Recurring jobs.** Same move for phone-home, trim-log,
+   blocker-reminders and blackboard-size. Update `tests/conftest.py`
+   `load_phone_home`, `test_trim_log.py`, `test_blocker_reminders.py`,
+   `test_blackboard_size.py`, `test_telemetry.py`, and
+   `test_recurring_state.py`. Rewrite `tests/test_recurring_shims.py` as
+   `test_recurring_scripts.py`. It checks that each packaged recurring
+   `ticket.py` is a full implementation with no `coga_edge`, that a period
+   created headless runs it and closes its own step, and that a full local
+   fork's period runs the fork.
+4. **Dream workers.** Move the two modules to their skills' `run.py`.
+   Update the Dream body, the two `SKILL.md` files,
+   `test_dream_validate_drift.py`, `test_dream_worker_templates.py`, and
+   `test_dream_skill_scripts.py`. Fix the `stale-workflow` remediation
+   string.
+5. **Migrations.** Create the two bootstrap command tickets from the
+   modules. `migrate-step-scripts` imports `ticket_git` through the
+   resolver. Update `test_migrate_step_scripts.py`,
+   `test_migrate_in_progress.py`, and the doc pointers.
+6. **Package removal.** Delete `src/coga_edge/`, fix `pyproject.toml`,
+   update `test_packaging.py` (wheel contents) and `test_smoke.py`. Replace
+   the edge guard in `test_edge_distribution.py` with the two guard tests
+   from the criteria.
+7. **Docs, upgrade procedure, release note, reconcile live copies.**
+
+### Out of scope
+
+- Resolving recurring `ticket.py` at launch instead of copying it (Open
+  Question 2), and any change to which siblings recurring creation copies.
+- Simplify/1's recurring rebuild. This ticket keeps `_create_at_slug`'s
+  copy behavior as is, and simplify/1's design also says "copied as today".
+- Renaming `code/merge-pr`, adding aliases for the migrations, or deleting
+  them.
+- A `coga validate` check for leftover `coga_edge` shims (Open Question 4).
+  A stale shim already fails loudly with `ModuleNotFoundError`.
+- Reducing megalaunch's or authoring's import cost, or splitting
+  megalaunch's 2.5k-line module.
+- Renaming the `coga/edge-code` ref.
 
 ## Context
 
-### Placement rule (replaces the coga_edge rule)
+### Code facts the spec rests on
 
-Code lives beside its owner: a packaged ticket (`ticket.py` or attachments)
-or a packaged skill (`run.py` plus helpers). Only genuinely shared
-infrastructure or a reviewed co-versioned command contract goes in
-`src/coga/` (microkernel). `src/coga_edge/` is removed. Everything ships in
-the wheel under `src/coga/resources/templates/`.
-
-### Module placement
-
-- Tickets (single consumer):
-  - `authoring` -> `bootstrap/ticket`
-  - `megalaunch` -> `bootstrap/megalaunch`
-  - `slack` -> `bootstrap/slack`
-  - `phone_home`, `trim_log`, `blocker_reminders`, `blackboard_size` -> their recurring tickets
-  - `validate_drift`, `cleanup_orphan_markers` -> the Dream ticket's attachments (replace `python -m coga_edge.<worker>`)
-  - `migrate_step_scripts`, `migrate_in_progress` -> bootstrap command tickets, or delete if no frozen ticket still needs them (verify first)
-- Skill-owned: `ticket_git`, `git_workflow` become a skill-side library
-  under the `git/` skills (e.g. `skills/git/_lib/`), loaded by sibling
-  `git/*` `run.py`. Resolve `code/merge-pr`'s cross-namespace import (move
-  under `git/` or another route). `migrate_step_scripts` currently imports
-  `ticket_git` and `validate_drift` imports `migrate_step_scripts`; untangle.
-
-### Constraints / decisions already made
-
-- Keep `enter:`/`exit:` step scripts per workflow. No repo-wide default hook;
-  Git policy stays swappable by choosing skills, not kernel logic.
-- Recurring tickets must resolve from the bundled package unless the repo has
-  a local fork, so wheel upgrades still deliver logic once shims go away.
-  Define what counts as a fork and how existing shim copies migrate.
-- Core still never imports ticket/skill implementations.
-- Update docs that own the old rule: `AGENTS.md`, `coga-dev/microkernel`,
-  `coga-dev/codebase` (+ gotchas), `coga/edge-code` (+ upgrades), release
-  notes, packaging (`pyproject.toml` packages), and tests
-  (`test_edge_distribution`, `test_packaging`, `test_recurring_shims`, ...).
+- Recurring definition selection: `src/coga/recurring.py`
+  `template_source_for_selection()` checks the active and parked parent
+  dirs (`recurring_state.inspect_parent_dir`) and uses the packaged
+  `packaged_recurring_dir()/<name>` only when no local `definition`
+  exists. `Template.script_entry_point` is that definition's `ticket.py`.
+  `_create_at_slug()` copies it with `shutil.copyfile` into the period's
+  task dir ("Only the reserved name").
+- `recurring_state.py` module docstring and `RUNTIME_STATE_FILES` define
+  the state-only carrier. A `ticket.py` beside it is `INCOMPLETE`.
+- Period identity is `TaskRef.directory == "recurring"`
+  (`recurring.frozen_task_delegate`, `_live_task_for_template`).
+- `launch_script.resolve_step_script()` holds the local-or-packaged skill
+  choice (`skill_dir` vs `paths.bootstrap_skill_dir`) that
+  `resolve_skill_library` factors out. `launch_script.script_entry_point()`
+  runs a task's own `ticket.py` when no step `run:` applies.
+- `agent_skills.refresh_agent_skill_view()` builds
+  `<coga_os>/.agent-skills/<ref>` symlinks, local over packaged, keyed by
+  directories that contain `SKILL.md`, so `git/_lib` stays invisible.
+  Ordinary launch refreshes it. The `git/ticket-enter` `SKILL.md`
+  ("Run the local or packaged `git/ticket-enter/run.py rebase`") is the
+  precedent for agents running a skill's `run.py`.
+- `task_env.build_task_env()` exports `COGA_COGA_OS_ROOT`, and
+  `task_env.discover_coga_os_root()` is already used by `validate_drift`.
+- Every `coga_edge` module is a single file importing only stdlib, runtime
+  dependencies and `coga.*`. The one exception is `migrate_step_scripts`,
+  which imports `coga_edge.ticket_git`. `validate_drift` mentions
+  `migrate_step_scripts` only in a remediation string, not an import.
+- `blocker_reminders` imports the private `coga.recurring._pause_origins`,
+  which simplify/1 plans to delete. Whichever ticket lands second must
+  reconcile it.
+- trim-log's `_phone_compatible()` compares phone-home `ticket.py` bytes
+  (local and period) to `packaged_template_path("recurring", "phone-home",
+  "ticket.py")`. `install()` there copies `_LEGACY_INSTALL_FILES`,
+  including `recurring/trim-log/ticket.py`.
+- Phone-home's worker re-executes `Path(__file__).resolve()` with
+  `--worker`. `_development_tree()` walks the file's parents for a Coga
+  source checkout.
+- `pyproject.toml` `[tool.hatch.build.targets.wheel]` ships `src/coga`;
+  `bootstrap/` is excluded from the walk and force-included wholesale. So
+  `bootstrap/skills/git/_lib/*.py` and `bootstrap/<cmd>/ticket.py` ship.
+  `recurring/<name>/ticket.py` ships through the `src/coga` walk.
+- Both migrations are recent (`09205d5e2`, 2026-11-26; `de2b1eb53`,
+  2026-11-29), and `validate.py` still emits `stale-workflow` and
+  `invalid-status` pointing at them, so they stay.
+- This repo's `coga/recurring/*` parents are state-only carriers except
+  `upstream-coga` and `usage-report`, which are repo-own jobs that don't use
+  `coga_edge`. The only outstanding period is `coga/tasks/recurring/dream/`,
+  which has no `ticket.py` but a body naming `coga_edge` workers.
+- Current `coga_edge` mentions outside tasks (for the inventory):
+  `rg -n coga_edge src tests AGENTS.md docs`.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -170,6 +428,12 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/simplify-2-dissolve-coga-edge-into-ticket-and-sk
+base: main
+remote: origin
+
 
 ## Origin
 
@@ -180,3 +444,42 @@ Decided with the owner in a `coga chat` session (2026-12-04):
   per-workflow hooks).
 - Open for design: bundled-fallback mechanics for recurring tickets; skill
   library loading mechanism; fate of the migration modules.
+
+## Open Questions
+
+1. **Dream workers as skill `run.py`, not Dream ticket attachments.** The
+   Origin placement said "the Dream ticket's attachments". The spec instead
+   puts them beside the skills that already own their contracts
+   (`bootstrap/dream/tasks/{validate-drift,cleanup-orphan-markers}`). An agent
+   cannot locate a packaged Dream attachment: it lives in site-packages, and
+   recurring creation copies only `ticket.py` into the period. A skill
+   `run.py` is reachable local-first through `coga/.agent-skills/`.
+   Choosing attachments would need either a new env var exporting the
+   template's definition dir or copying more siblings into periods. Confirm
+   the skill placement.
+2. **Copy-at-creation vs resolve-at-launch for recurring `ticket.py`.** The
+   spec keeps today's copy, now of the full implementation, so a wheel
+   upgrade reaches the *next* period and an in-flight period keeps its frozen
+   code. The alternative stops copying and has launch resolve the template's
+   effective `ticket.py` for `recurring/<name>` tasks, so even in-flight
+   periods get new code. That costs core changes in `launch_script` plus a
+   migration of existing copies. It matters more under simplify/1, where a
+   broken run stays `blocked` and holds the template until a human clears
+   it. Is copy acceptable?
+3. **`git/_lib` override granularity.** The spec resolves `git/_lib`
+   local-first as a whole directory (`coga/skills/git/_lib/` replaces the
+   packaged lib for every git script, packaged or local). A local override
+   of a single `git/*` skill keeps using the packaged lib, as it uses
+   `coga_edge` today. OK, or should a local `_lib` apply only to local
+   scripts?
+4. **Validate check for stale shims.** Should `coga validate` warn on any
+   task/template `ticket.py` that still imports `coga_edge`, so a stale shim
+   is caught before its period fails? It is currently out of scope; the
+   failure is already loud at run time.
+5. **Ordering with simplify/1.** Simplify/1 (at review-design) plans a new
+   `python -m coga_edge.migrate_recurring_state` and deletes
+   `recurring._pause_origins`, which `blocker_reminders` imports. If this
+   ticket lands first, simplify/1 should ship its migration as
+   `bootstrap/migrate-recurring-state` and drop the `blocker_reminders`
+   dependency. If simplify/1 lands first, this ticket moves its module
+   too. Which order?
