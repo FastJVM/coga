@@ -42,7 +42,7 @@ from coga.validate import _check_recurring_templates
 NOW = datetime(2026, 4, 22, 10, 0, 0)
 BUNDLED = (
     "address-pr-comments", "blackboard-size", "blocker-reminders",
-    "dream", "phone-home", "resolve-conflicts", "skill-update", "trim-log",
+    "dream", "phone-home", "resolve-conflicts", "trim-log",
 )
 
 
@@ -139,8 +139,8 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
     from report_helpers import report_module
     _print_templates_table = report_module("recurring-list")._print_templates_table
 
-    _jobs(repo, "[jobs]\nbranch-sweep = true\nphone-home = true\ndream = false\nskill-update = true\n")
-    _write(repo / "recurring/_skill-update/ticket.md", render_carrier("cursor: 1\n"))
+    _jobs(repo, "[jobs]\nbranch-sweep = true\nphone-home = true\ndream = false\ntrim-log = true\n")
+    _write(repo / "recurring/_trim-log/ticket.md", render_carrier("\ncursor: 1\n"))
     output = StringIO()
     _print_templates_table(
         Console(file=output, width=width, color_system=None),
@@ -148,14 +148,38 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
     )
     text = output.getvalue()
     table = text.split("Recurring templates", 1)[1].split("dream:", 1)[0]
-    for name in ("branch-sweep", "phone-home", "dream", "skill-update"):
+    for name in ("branch-sweep", "phone-home", "dream", "trim-log"):
         assert name in table
     assert "0 7 * * 1" in table
     assert "disabled" in table and "parked" in table
     assert "…" not in table
     # The note names an absolute tmp path, which Rich may wrap mid-word.
     flat = text.replace("\n", "")
-    assert "jobs.toml" in flat and "_skill-update" in flat
+    assert "jobs.toml" in flat and "_trim-log" in flat
+
+
+def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
+    with (repo / "coga.toml").open("a", encoding="utf-8") as stream:
+        stream.write('[aliases]\nweekly = "recurring launch --rerun skill-update"\n')
+    cfg = load_config(repo)
+    issues = _check_recurring_templates(cfg)
+    stale_alias = next(issue for issue in issues if issue.kind == "broken-recurring-alias")
+    assert all(term in stale_alias.message for term in ("coga.toml", "weekly", "skill-update"))
+
+    _jobs(repo, "[jobs]\nskill-update = true\n")
+    _write(repo / "recurring/skill-update/ticket.md", render_carrier("\nsaved report\n"))
+    [(name, diagnostic)] = scan_due(cfg, now=NOW).errors
+    assert name == "skill-update"
+    assert "jobs.toml" in diagnostic and "Remove the stale entry" in diagnostic
+    assert any(issue.message == diagnostic for issue in _check_recurring_templates(cfg))
+
+    _jobs(repo, "[jobs]\nskill-update = false\n")
+    assert any(issue.kind == "stale-recurring-selection" for issue in _check_recurring_templates(cfg))
+
+    # A repo-owned definition with the old name still resolves.
+    _jobs(repo, "[jobs]\nskill-update = true\n")
+    _write(repo / "recurring/skill-update/ticket.md", LOCAL_JOB)
+    assert not _check_recurring_templates(cfg)
 
 
 def test_local_override_wins_and_owns_its_state(repo: Path) -> None:
@@ -182,7 +206,7 @@ def test_a_newly_bundled_job_needs_explicit_selection(repo: Path) -> None:
     _jobs(repo, "[jobs]\ndream = true\n")
     cfg = load_config(repo)
     with pytest.raises(RecurringError, match="not selected"):
-        create_named(cfg, "skill-update")
+        create_named(cfg, "trim-log")
 
 
 def test_parked_jobs_stay_parked_and_keep_their_state(repo: Path) -> None:

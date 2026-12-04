@@ -66,13 +66,13 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   `task_env.blackboard_from_env(coga_os_root)`; it refuses a blackboard
   outside that root's `tasks/` tree and fails closed to stdout.
 - **Shipped recurring `ticket.py` shims call `coga_edge` modules.**
-  Each imports its module's `main` and calls it. `blackboard-size`,
-  `blocker-reminders` and `skill-update` reach `runner.run_entry`, which records
+  Each imports its module's `main` and calls it. `blackboard-size` and
+  `blocker-reminders` reach `runner.run_entry`, which records
   failures and bumps a launched script task once on success. `phone-home` and
   `trim-log` call `runner.run_reported` and bump their own step. The placement
   rule is in [coga/edge-code](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md#wheel-owned-edge-implementations).
   `tests/test_recurring_shims.py` pins the import-and-call shape only for the
-  templates in `EDGE_SHIMMED_TEMPLATES` (blocker-reminders and skill-update)
+  templates in `EDGE_SHIMMED_TEMPLATES` (blocker-reminders)
   and tests phone-home's failure report separately.
 - **`reminders.py` is only `run()` plus `SweepResult`** for downstream sweep
   scripts: it parses `--today` / `--tasks-dir` / `--dry-run`, prints the

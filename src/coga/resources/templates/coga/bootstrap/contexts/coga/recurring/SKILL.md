@@ -53,7 +53,12 @@ if cleanup fails so an operator can inspect it.
 
 `coga recurring` sweeps due templates; `coga recurring launch <name>` (and
 default aliases such as `coga dream`) fires one now; `coga recurring list`
-inspects templates and `coga promote-recurring` creates one from a task. What each spelling does is in
+inspects templates. If an enabled job has no local or packaged definition,
+the scan and `coga validate` identify its entry in `recurring/jobs.toml`.
+Remove that entry to stop selecting it. Validation also identifies unused
+disabled entries and repo aliases that still launch a missing job.
+
+`coga promote-recurring` creates a template from a task. What each spelling does is in
 [scheduling](scheduling/SKILL.md#variants); flags are `coga recurring --help`'s.
 
 ## Where each part is specified

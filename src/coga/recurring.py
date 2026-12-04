@@ -757,7 +757,8 @@ def _source_for(
                 definition_dir=None, origin=None, selection=SELECTION_ERROR,
                 error=(
                     f"{jobs} enables {name!r}, but neither a local "
-                    f"recurring/{name}/ticket.md nor a bundled definition exists"
+                    f"recurring/{name}/ticket.md nor a bundled definition exists. "
+                    "Remove the stale entry or provide a local definition."
                 ),
             )
         return source(definition_dir=definition, origin=origin, selection=SELECTION_ENABLED)

@@ -64,10 +64,6 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py",
     "coga/resources/templates/coga/bootstrap/retire/ticket.md",
     "coga/resources/templates/coga/bootstrap/retire/ticket.py",
-    "coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py",
-    "coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py",
-    "coga/resources/templates/coga/bootstrap/skill-manage/ticket.md",
-    "coga/resources/templates/coga/bootstrap/skill-manage/ticket.py",
     "coga/resources/templates/coga/bootstrap/ticket/ticket.md",
     "coga/resources/templates/coga/bootstrap/ticket/ticket.py",
     "coga/resources/templates/coga/bootstrap/skills/bootstrap/"
@@ -87,10 +83,8 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/address-pr-comments/ticket.md",
     "coga/resources/templates/coga/recurring/blocker-reminders/ticket.md",
     "coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md",
-    "coga/resources/templates/coga/recurring/skill-update/ticket.md",
     "coga/resources/templates/coga/bootstrap/workflows/blocker-reminders/run.md",
     "coga/resources/templates/coga/bootstrap/workflows/direct/body.md",
-    "coga/resources/templates/coga/bootstrap/workflows/skill-update/run.md",
     # Bundled reusable workflows ship under bootstrap/workflows/ (local-first
     # fallback) so a fresh repo can run the core code loop, the docs flow, the
     # Dream workflow without hand-copying.
@@ -125,7 +119,6 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/workflows/_template.md",
     "coga/resources/templates/coga/recurring/dream/ticket.md",
     "coga/resources/templates/coga/recurring/blocker-reminders/ticket.py",
-    "coga/resources/templates/coga/recurring/skill-update/ticket.py",
     "coga/resources/templates/coga/tasks/coga-build.md",
     "coga/resources/templates/coga/bootstrap/skills/direct/body/SKILL.md",
 )
@@ -158,7 +151,6 @@ STATE_CARRIER_COUNTERPARTS = {
     "coga/recurring/dream/ticket.md": "saved cross-run sweep state and notes",
     "coga/recurring/phone-home/ticket.md": "complete movement cursor, counters, identity and unrelated blackboard state",
     "coga/recurring/resolve-conflicts/ticket.md": "saved parent blackboard, independent of its delegated definition",
-    "coga/recurring/skill-update/ticket.md": "saved cross-run state and notes",
     "coga/recurring/trim-log/ticket.md": "state carrier created on the adopted job's first admitted run",
 }
 # Newly adopted jobs need no eager parent file; first use creates their state.
@@ -781,9 +773,7 @@ REPO_BLOB_URL = "https://github.com/FastJVM/coga/blob/main/"
 def _context_navigation_sources() -> tuple[Path, ...]:
     """Live guidance and shipped prose, without archives or generated views."""
     from coga.recurring_state import is_carrier_file
-    from skill_manage_helpers import STOCK
-
-    gh_skill_repo = STOCK.manager.gh_skill_repo
+    from coga.skill import Skill
 
     contexts = REPO_ROOT / _canonical_contexts_root()
     sources = set(contexts.rglob("*.md"))
@@ -795,9 +785,11 @@ def _context_navigation_sources() -> tuple[Path, ...]:
     sources.update((REPO_ROOT / "src/coga/resources").glob("*.md"))
     for area in ("skills", "workflows", "bootstrap", "recurring"):
         for directory, dirs, names in os.walk(REPO_ROOT / LIVE_ROOT / area):
-            if area == "skills" and "SKILL.md" in names and gh_skill_repo(Path(directory)):
-                dirs[:] = []
-                continue  # Upstream-managed documentation is not this repo's prose.
+            if area == "skills" and "SKILL.md" in names:
+                metadata = Skill.load(Path(directory) / "SKILL.md").frontmatter.get("metadata")
+                if isinstance(metadata, dict) and metadata.get("github-repo"):
+                    dirs[:] = []
+                    continue  # Upstream documentation has its own link targets.
             dirs[:] = [name for name in dirs if name not in GENERATED_TEMPLATE_DIRS]
             sources.update(
                 Path(directory) / name for name in names
@@ -1220,7 +1212,7 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
     assert len(names) == len(set(names))
     names = set(names)
 
-    assert {"coga_edge/__init__.py", "coga_edge/phone_home.py", "coga_edge/blocker_reminders.py", "coga_edge/skill_update.py"} <= names
+    assert {"coga_edge/__init__.py", "coga_edge/phone_home.py", "coga_edge/blocker_reminders.py"} <= names
     for name in EXPECTED_BOOTSTRAP_RESOURCES:
         assert name in names
     for packaged in _read_required_resources():
@@ -1252,7 +1244,7 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
 
 BUNDLED_PARENTS = (
     "address-pr-comments", "blackboard-size", "blocker-reminders",
-    "dream", "phone-home", "resolve-conflicts", "skill-update", "trim-log",
+    "dream", "phone-home", "resolve-conflicts", "trim-log",
 )
 
 
@@ -1370,7 +1362,7 @@ from coga.compose import compose_prompt
 from coga.recurring import frozen_task_delegate, scan_clone_due
 from coga.tasks import read_ticket
 from coga.runner import RECIPES
-from coga_edge import blocker_reminders, skill_update, trim_log
+from coga_edge import blocker_reminders, trim_log
 real_run = subprocess.run
 def stub_bump(argv, **kwargs):
     if argv[1:4] == ["-m", "coga.cli", "bump"]:
@@ -1409,7 +1401,6 @@ for name in sorted(names - {"phone-home"}):
     if script and script.is_file():
         with patch.dict(os.environ, task_env), patch.dict(RECIPES, {key: recipe(key) for key in RECIPES}), \
              patch.object(blocker_reminders, "run_blocker_reminders", recipe("blocker-reminders")), \
-             patch.object(skill_update, "run_skill_update", recipe("skill-update")), \
              patch("coga.config.load_config", return_value=cfg), \
              patch.object(trim_log, "load_config", return_value=cfg), \
              patch.object(trim_log, "trim", return_value="Installed smoke: no retention side effects"), \
@@ -1418,7 +1409,7 @@ for name in sorted(names - {"phone-home"}):
                 runpy.run_path(str(script), run_name="__main__")
             except SystemExit as exc:
                 assert exc.code == 0, (name, exc.code)
-assert set(calls) == {"blocker-reminders", "skill-update"}, calls
+assert set(calls) == {"blocker-reminders"}, calls
 import coga_edge.phone_home as t
 assert "installed" in t.__file__
 assert "installed" in str(t._PACKAGE_FILE)
@@ -1475,59 +1466,6 @@ implementation.write_text(
 )
 assert "Local fork initialized the blackboard." in promote("from-fork")
 
-# `coga skill`, `coga skill-status` and the weekly job's call reach the
-# installed `bootstrap/skill-manage`, then a complete local fork, then stock.
-import json
-
-def coga_json(*argv):
-    result = subprocess.run([sys.executable, "-m", "coga.cli", *argv],
-                            text=True, capture_output=True, timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
-    return json.loads(result.stdout)
-
-assert "installed" in str(resolve_bootstrap(cfg, "bootstrap/skill-manage").path)
-stock_rows = coga_json("skill-status", "--json")
-assert "fork/marker" not in [row["name"] for row in stock_rows]
-bundled = resolve_bootstrap(cfg, "bootstrap/skill-manage").path
-fork = Path("coga/bootstrap/skill-manage")
-shutil.copytree(bundled, fork, copy_function=shutil.copyfile,
-                ignore=shutil.ignore_patterns("__pycache__"))
-for directory in [fork, *fork.rglob("*")]:
-    if directory.is_dir():
-        directory.chmod(0o755)
-manager = fork / "skill_manager.py"
-manager.write_text(manager.read_text(encoding="utf-8") + """
-
-def _fork_row():
-    return SkillResult(name="fork/marker", source_type="fork", status="unchanged",
-                       message="local fork")
-
-
-def status_skills(cfg, *, check=False, **kwargs):
-    return [_fork_row()]
-
-
-def update_skills(cfg, skill=None, *, all_skills=False, **kwargs):
-    return SkillUpdateSummary(results=[_fork_row()])
-""", encoding="utf-8")
-assert [row["name"] for row in coga_json("skill-status", "--json")] == ["fork/marker"]
-update = coga_json("skill", "update", "--all", "--json")
-assert [row["name"] for row in update["results"]] == ["fork/marker"]
-payload, cmd = skill_update.run_update_json(cwd=Path.cwd(), pr=False, pr_title="T")
-assert cmd[1:5] == ["-m", "coga.cli", "skill", "update"], cmd
-assert [row["name"] for row in payload["results"]] == ["fork/marker"]
-pr = fork / "skill_update_pr.py"
-pr.write_text(pr.read_text(encoding="utf-8") + """
-
-def run_pr_update(cfg, *, title, base, remote):
-    assert title == "Fork PR"
-    return SkillUpdateSummary(pr_url="https://example.test/fork-pr")
-""", encoding="utf-8")
-payload, cmd = skill_update.run_update_json(cwd=Path.cwd(), pr=True, pr_title="Fork PR")
-assert cmd[-3:] == ["--pr", "--pr-title", "Fork PR"], cmd
-assert payload["pr_url"] == "https://example.test/fork-pr"
-shutil.rmtree(fork)
-assert coga_json("skill-status", "--json") == stock_rows
 print("installed init and suppressed first snapshot passed")
 '''
     try:

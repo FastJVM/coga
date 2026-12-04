@@ -179,19 +179,6 @@ def test_default_build_alias_dispatches_without_user_aliases_section(
     assert captured["argv"] == ["coga", "launch", "coga-build"]
 
 
-def test_recurring_launch_aliases_are_defaults() -> None:
-    """`skill-update` and `autoclose` are default recurring-launch aliases, not
-    built-in commands."""
-    assert _DEFAULT_ALIASES["skill-update"] == "recurring launch skill-update"
-    assert "autoclose" not in _DEFAULT_ALIASES
-    assert "skill-update" not in _BUILTIN_COMMANDS
-    assert "autoclose" not in _BUILTIN_COMMANDS
-
-
-
-
-
-
 def test_resolve_conflicts_is_default_alias_for_agent_command_ticket() -> None:
     """`resolve-conflicts` fronts the stateless agent command ticket."""
     assert _DEFAULT_ALIASES["resolve-conflicts"] == (
@@ -324,7 +311,6 @@ def test_default_address_pr_comments_alias_carries_optional_pr(
 @pytest.mark.parametrize(
     ("alias", "expanded"),
     [
-        ("skill-update", ["recurring", "launch", "skill-update"]),
     ],
 )
 def test_default_recurring_alias_dispatches_without_user_aliases_section(
@@ -597,25 +583,14 @@ def test_old_megalaunch_alias_names_new_expansion() -> None:
     assert _DEFAULT_ALIASES["pick"] == "launch bootstrap/megalaunch -- --pick"
 
 
-def test_skill_aliases_front_the_skill_manage_command_ticket() -> None:
-    assert "skill" not in _BUILTIN_COMMANDS
-    assert _DEFAULT_ALIASES["skill"] == "launch bootstrap/skill-manage --"
-    assert (
-        _DEFAULT_ALIASES["skill-status"]
-        == "launch --read-only bootstrap/skill-manage -- --read-status"
-    )
-
-
-def test_old_skill_alias_target_names_new_expansion() -> None:
-    with pytest.raises(ConfigError, match="launch bootstrap/skill-manage --"):
-        _validate_aliases({"sk": "skill status"})
-
-
-def test_top_level_help_lists_both_skill_aliases(repo: Path, monkeypatch) -> None:
+def test_removed_skill_commands_are_absent(repo: Path, monkeypatch) -> None:
     from report_helpers import report_cli
 
     monkeypatch.chdir(repo)
     result = report_cli(["--help"])
     assert result.exit_code == 0, result.output
     names = {line.strip("│ ").split(" ", 1)[0] for line in result.stdout.splitlines()}
-    assert {"skill", "skill-status"} <= names
+    removed = {"skill", "skill-status", "skill-update"}
+    assert removed.isdisjoint(names)
+    assert removed.isdisjoint(_DEFAULT_ALIASES)
+    assert removed.isdisjoint(_BUILTIN_COMMANDS)

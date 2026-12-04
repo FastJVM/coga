@@ -6,8 +6,7 @@ description: The post-sweep autofix loop — the built run record, the one-shot 
 # Recurring autofix loop
 
 Under cron nobody reads the sweep's console, so every `coga recurring` sweep —
-and every `coga recurring launch <name>` (hence `coga dream`,
-`coga skill-update`) — ends with one analysis of what happened. It runs after a sweep with nothing due and
+and every `coga recurring launch <name>` (including `coga dream`) — ends with one analysis of what happened. It runs after a sweep with nothing due and
 after one that died partway. A gate that refused to launch (closed or parked
 template) is not a run and is not analyzed.
 Neither is a sweep on an inactive repo that launched nothing; the
