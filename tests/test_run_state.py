@@ -19,6 +19,7 @@ from conftest import windows_skip
 from coga import oscompat, run_state
 from coga.compose import write_prompt_file
 from coga.config import load_config
+from coga.step_scripts import exit_failure
 from coga.tasks import TaskRef
 from coga.validate import emit_report, run as validate_run, validate_task
 
@@ -523,7 +524,8 @@ def test_validate_ignores_retired_areas_and_only_repairs_new_orphans(
     emit_report(validate_run(cfg), json_output=True)
     payload = json.loads(capsys.readouterr().out)
     assert "state" not in payload
-    assert not any(".coga" in i["message"] for i in payload["issues"])
+    assert not any(i["kind"] == "legacy-state" for i in payload["issues"])
+    assert exit_failure(cfg, _ref(repo, "live")) is None
     assert any(i["kind"] == "orphan-tmp" for i in payload["issues"])
 
     scoped = validate_task(cfg, "live", fix=True)

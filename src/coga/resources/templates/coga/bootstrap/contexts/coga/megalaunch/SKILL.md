@@ -70,8 +70,9 @@ the scan is skipped without a row.
 default) with no launchability filter, displayed like default `coga status` (last updated first), with
 nothing checked. The confirmed set is not saved. For a repeatable batch, put
 its tasks in one `tasks/` sub-directory, numbered for [order](#order), and run
-`coga megalaunch <dir>`; the batch is then tracked, visible text. A selection
-runs in three stages:
+`coga megalaunch <dir>`. This applies the [bare sweep](#bare-sweep) rules to
+that directory. Use `--pick <dir>` to include drafts or paused tasks.
+A picker run has three stages:
 
 1. **Prepare** — if the pick has drafts, one `[Y/n]` prompt offers the guided
    `coga ticket` interview for each; an authoring failure leaves the draft.
@@ -129,7 +130,7 @@ exit 2.
 ## Editable implementation
 
 The packaged `bootstrap/megalaunch/ticket.md` and sibling `ticket.py` select
-`coga_edge.megalaunch`. The complete module owns picker, persistence, filters,
+`coga_edge.megalaunch`. The complete module owns the picker, filters,
 service-order selection, dependency policy, budgets, stop classification and
 summary. It is a stateless script invocation, creating no tracking task or
 agent for itself. Its child steps may run a script or an agent.

@@ -290,7 +290,6 @@ def _check_run_state(cfg: Config, report: Report, *, fix: bool) -> None:
         report.issues.append(Issue(kind="launch-work-dir", task="(state)", message=str(exc)))
 
 
-
 def validate_task(
     cfg: Config,
     slug: str,

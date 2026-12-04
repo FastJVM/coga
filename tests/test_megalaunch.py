@@ -513,7 +513,7 @@ older
     assert "Keep this." in trimmed
 
 
-# --- explicit selection (picker / slug list / --relaunch) --------------------
+# --- explicit selection (picker / slug list) --------------------
 
 
 def _done_on_spawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
