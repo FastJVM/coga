@@ -505,6 +505,7 @@ REQUIRED_BOOTSTRAP_CONTEXT_REFS = frozenset(
     {
         "coga/architecture",
         "coga/blackboard",
+        "coga/changing-coga",
         "coga/cli",
         "coga/configuration",
         "coga/context-layout",
