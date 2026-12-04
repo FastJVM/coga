@@ -65,23 +65,3 @@ remote: origin
 
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
-
-## Run 2026-12-03
-
-Megalaunch launched this period as an agent session, not through the
-`delegate:` runner. A nested `coga launch` is not allowed, so the agent ran the
-`bootstrap/address-pr-comments` spec inline.
-
-- PR #1319 coga/v1-microkernel-add-coga-fork-to-find-and-copy-pa — no-comments — only Codex review-summary status (no findings)
-- PR #1318 coga/v1-microkernel-14-move-skill-management-to-comma — no-comments — only Codex review-summary status (no findings)
-- PR #1317 coga/v1-microkernel-13-move-ticket-authoring-to-a-com — no-comments — only Codex review-summary status (no findings)
-- PR #1315 coga/stop-shipped-dream-scan-skills-presenting-coga-r — conflicting — left to resolve-conflicts
-
-There were no unresolved threads and no review summaries with a body. The
-agent made no pushes and posted no replies.
-
-## Gotchas
-
-- When megalaunch starts a `delegate:` period, it can start a plain agent
-  session on the period ticket instead of letting the runner execute the
-  delegate. Bypassing the delegate was observed on 2026-12-03.

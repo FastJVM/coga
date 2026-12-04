@@ -3967,3 +3967,8 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-03 22:45 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [human:nicktoper] activated (draft → active) — auto on launch
 2026-12-03 22:45 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [human:nicktoper] launched (operator=claude, launch_agent=codex, agent=codex)
 2026-12-03 23:07 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [agent:codex] advanced to step 2 (peer-review) → codex
+2026-12-04 10:45 v1 [recurring/address-pr-comments] [system] created (status=active)
+2026-12-04 10:45 v1 [recurring/address-pr-comments] [system] deleted completed prior-period task before 2026-12-04
+2026-12-04 10:45 v1 [recurring/address-pr-comments] [system] created recurring/address-pr-comments for 2026-12-04
+2026-12-04 10:45 v1 [recurring/address-pr-comments] [system] started delegate bootstrap/address-pr-comments
+2026-12-04 10:46 v1 [recurring/address-pr-comments] [system] task done (via bootstrap/address-pr-comments)
