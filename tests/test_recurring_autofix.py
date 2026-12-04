@@ -1528,7 +1528,7 @@ def replay(cfg_repo, monkeypatch: pytest.MonkeyPatch):
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "load_config", lambda: cfg_repo)
+    monkeypatch.setenv("COGA_COGA_OS_ROOT", str(cfg_repo.repo_root))
     monkeypatch.delenv("COGA_INVOCATION_CWD", raising=False)
     monkeypatch.delenv("COGA_SCRIPT_HELP", raising=False)
     return module
@@ -1698,7 +1698,14 @@ def test_alias_replays_a_relative_log_from_a_subdirectory(repo: Path, tmp_path: 
 
 
 @pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX fake agent CLI")
-def test_alias_reports_ok_for_the_newest_log(repo: Path, tmp_path: Path) -> None:
+def test_alias_replays_the_newest_log_in_the_selected_workspace(repo: Path, tmp_path: Path) -> None:
+    # Both directories are valid Coga workspaces. Launch selects the inner
+    # workspace, then starts the script with the outer one as its cwd.
+    for name in ("coga.toml", "coga.local.toml"):
+        (repo.parent / name).write_bytes((repo / name).read_bytes())
+    outer_runs = repo.parent / ".coga" / "recurring-runs"
+    outer_runs.mkdir(parents=True)
+    (outer_runs / "outer.md").write_text("outer run\n", encoding="utf-8")
     runs = repo / ".coga" / "recurring-runs"
     runs.mkdir(parents=True)
     (runs / "20260824T090000.md").write_text("run\n", encoding="utf-8", newline="\n")
@@ -1707,6 +1714,27 @@ def test_alias_reports_ok_for_the_newest_log(repo: Path, tmp_path: Path) -> None
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "20260824T090000.md: no problem found.\n" in result.stdout
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX fake agent CLI")
+def test_alias_keeps_ticket_and_reports_webhook_failure(repo: Path, tmp_path: Path) -> None:
+    log = repo / "run.md"
+    log.write_text("failed run\n", encoding="utf-8")
+    result = _coga(repo, "autofix-analyze", str(log),
+                   agent_reply="VERDICT: problem\nTITLE: Fix it\n---\nBody.\n", tmp=tmp_path)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Slack is selected" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert (repo / "tasks/autofix/fix-it/run-log.md").read_bytes() == log.read_bytes()
+
+
+def test_alias_refuses_invalid_workspace_configuration(repo: Path, tmp_path: Path) -> None:
+    (repo / "coga.toml").write_text("version = 10\n", encoding="utf-8")
+    result = _coga(repo, "autofix-analyze", tmp=tmp_path)
+
+    assert result.returncode == 2
+    assert "Unsupported coga.toml version" in result.stderr
 
 
 def test_alias_exit_codes_for_help_bad_operands_missing_log_and_failed_analysis(

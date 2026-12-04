@@ -49,7 +49,7 @@ def main(argv: list[str]) -> int:
         return 2
 
     try:
-        cfg = load_config()
+        cfg = load_config(Path(os.environ["COGA_COGA_OS_ROOT"]))
     except ConfigError as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         return 2
@@ -89,12 +89,15 @@ def main(argv: list[str]) -> int:
 
     slug, task_dir = create_autofix_ticket(cfg, analysis, run_log=record_text)
     typer.echo(f"{path.name}: created {slug} — {analysis.title}")
-    post(
-        cfg,
-        f"🩹 autofix created *{slug}* \"{analysis.title}\" from {path.name}",
-        task_path=task_dir,
-        owner=cfg.current_user,
-    )
+    try:
+        post(
+            cfg,
+            f"🩹 autofix created *{slug}* \"{analysis.title}\" from {path.name}",
+            task_path=task_dir,
+            owner=cfg.current_user,
+        )
+    except typer.Exit as exc:
+        return exc.exit_code
     return 0
 
 

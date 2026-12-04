@@ -17,8 +17,9 @@ directory you run the command from. With no path, it reads the newest
   nothing.
 - `--agent` picks the analyst agent; the default follows `[autofix] agent`,
   then `Config.default_agent()`.
-- With no record to read it exits 2. An unavailable analyst or invalid
-  configuration exits 1.
+- A missing run log or invalid workspace configuration exits 2. A failed
+  analysis exits 1. If notification fails after ticket creation, the command
+  reports the failure and exits 1. The created ticket retains the run log.
 
 The command runs as a stateless script: it creates no task for itself, and
 `ticket.py` beside this file holds the whole adapter. The analysis and ticket
