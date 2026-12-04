@@ -74,7 +74,8 @@ an answer. A blocked script requires an answer before launch.
 
 `coga unblock <id> --answer "<answer>"` records the answer and returns a
 blocked ticket to `active`. A paused recurring period's existing pause is
-preserved when its asks are resolved.
+preserved when its asks are resolved. The [unblock command ticket](../../../unblock/ticket.md)
+owns the interactive prompts, batch selection and instructions for customizing them.
 
 ## Step: where in the workflow
 

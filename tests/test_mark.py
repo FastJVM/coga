@@ -11,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from coga.blackboard import append_blocker, open_blockers
+from report_helpers import command_cli
 from conftest import derived_operator, hold_by_agent, hold_by_owner
 from coga.cli import app
 from coga.config import load_config
@@ -1288,7 +1289,15 @@ def test_no_transition_restores_removed_metadata(repo: Path) -> None:
     for label, command in (
         ("bump", ["bump", slug]),
         ("block", ["block", "--task", slug, "--reason", "which ceiling?"]),
-        ("unblock", ["unblock", slug, "--answer", "the default one"]),
+    ):
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, f"{label}: {result.output}"
+        assert_clean(label)
+
+    answered = command_cli(["unblock", slug, "--answer", "the default one"])
+    assert answered.returncode == 0, answered.stderr
+    assert_clean("unblock")
+    for label, command in (
         ("mark paused", ["mark", "paused", slug, "--message", "hold"]),
         ("mark active again", ["mark", "active", slug]),
         ("mark done", ["mark", "done", slug]),

@@ -21,7 +21,6 @@ from coga.cli import app
 from coga.blackboard import append_blocker
 from coga.commands import block as block_module
 from coga import launch as launch_module
-from coga.commands import unblock as unblock_module
 from coga.create import create_task
 from coga import launch as launch_cmd
 from coga.launch import (
@@ -2429,8 +2428,7 @@ def test_launch_blocked_session_records_resolution_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The one-session loop: the launched agent resolves the asks with
-    `coga unblock --answer` mid-step, without a status flip or a second
-    launch."""
+    `coga unblock --answer` mid-step and continues the same session."""
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
     _allow_slack(monkeypatch)
@@ -2439,17 +2437,23 @@ def test_launch_blocked_session_records_resolution_in_flight(
 
     calls: list[list[str]] = []
 
+    real_run = subprocess.run
+
     class _Result:
         returncode = 0
 
     def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
         calls.append(cmd)
-        with monkeypatch.context() as child:
-            child.setenv("COGA_TASK_TICKET", env["COGA_TASK_TICKET"])
-            result = CliRunner().invoke(
-                app, ["unblock", slug, "--answer", "cap at 5 minutes"]
-            )
-        assert result.exit_code == 0, result.output
+        # The fixture models the supervisor's child without allocating a PTY.
+        sentinel = active_task.parent / "outer-done"
+        assert env["COGA_SUPERVISED"] == "1"
+        result = real_run(
+            [sys.executable, "-m", "coga.cli", "unblock", slug, "--answer", "cap at 5 minutes"],
+            env={**env, SENTINEL_ENV: str(sentinel)}, cwd=cwd, capture_output=True,
+            text=True, encoding="utf-8",
+        )
+        assert result.returncode == 0, result.stderr
+        assert not sentinel.exists()
         return _Result()
 
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)

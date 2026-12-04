@@ -28,15 +28,22 @@ def report_module(name: str) -> ModuleType:
 RUN_STATE_PATH_WARNING = "Warning: run-state tmp path is "
 
 
-def report_cli(args: list[str], *, env: dict[str, str] | None = None) -> SimpleNamespace:
-    """Run a fresh CLI and its report child, retaining separate stderr."""
+def command_cli(
+    args: list[str], *, input_text: str | None = None, env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Invoke the real CLI so alias expansion, child streams and exits are exercised."""
     child_env = dict(os.environ)
     child_env.update(PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"), TERM="dumb")
     child_env.update(env or {})
-    result = subprocess.run(
-        [sys.executable, "-m", "coga.cli", *args], env=child_env,
-        capture_output=True, text=True,
+    return subprocess.run(
+        [sys.executable, "-m", "coga.cli", *args], env=child_env, input=input_text,
+        capture_output=True, text=True, encoding="utf-8",
     )
+
+
+def report_cli(args: list[str], *, env: dict[str, str] | None = None) -> SimpleNamespace:
+    """Run a fresh CLI and its report child, retaining separate stderr."""
+    result = command_cli(args, env=env)
     return SimpleNamespace(exit_code=result.returncode, stdout=result.stdout,
                            stderr=result.stderr, output=result.stdout + "\n".join(
                                line for line in result.stderr.splitlines()

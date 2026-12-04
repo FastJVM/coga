@@ -32,7 +32,8 @@ output. State files use UTF-8 and LF.
 | `show` → `launch --read-only bootstrap/show --` | [report ticket](../../../show/ticket.md) |
 | `status` → `launch --read-only bootstrap/status --` | [report ticket](../../../status/ticket.md) |
 | `owner` | [coga/tickets](../tickets/SKILL.md#owner-and-relationships) |
-| `mark`, `bump`, `block`, `unblock` | [coga/lifecycle](../lifecycle/SKILL.md), [coga/workflows](../workflows/SKILL.md) |
+| `mark`, `bump`, `block` | [coga/lifecycle](../lifecycle/SKILL.md), [coga/workflows](../workflows/SKILL.md) |
+| `unblock` → `launch bootstrap/unblock --` | [command ticket](../../../unblock/ticket.md) |
 | `sync` (rerun the ticket workflow's `exit` script) | [coga/git](../git/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
 | `delete` | [coga/tickets/discovery](../tickets/discovery/SKILL.md#deleting-a-task) |
 | `promote-recurring` → `launch bootstrap/recurring-promote --` | packaged `bootstrap/recurring-promote/ticket.md` |

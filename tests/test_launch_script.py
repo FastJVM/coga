@@ -11,7 +11,7 @@ from textwrap import dedent
 import pytest
 from typer.testing import CliRunner
 
-from report_helpers import RUN_STATE_PATH_WARNING
+from report_helpers import RUN_STATE_PATH_WARNING, command_cli
 from conftest import windows_skip, derived_operator, hold_by_agent, hold_by_owner, seed_direct_body_workflow
 from coga import compose as compose_module
 from coga.blackboard import append_blocker
@@ -1839,7 +1839,8 @@ def test_cli_lifecycle_in_a_directory_without_git(tmp_path, monkeypatch):
     assert Ticket.read(path).step == "3 (finish)"
     cli("block", "--task", slug, "--reason", "Choose a timeout")
     assert Ticket.read(path).status == "blocked"
-    cli("unblock", slug, "--answer", "Five minutes")
+    answered = command_cli(["unblock", slug, "--answer", "Five minutes"])
+    assert answered.returncode == 0, answered.stderr
     assert Ticket.read(path).status == "active"
     assert not (tmp_path / ".git").exists()
 
@@ -1852,8 +1853,8 @@ def test_local_unblock_returns_to_active_in_or_out_of_session(script_repo, monke
     assert blocked.exit_code == 0, blocked.output
     if in_session:
         monkeypatch.setenv("COGA_TASK_TICKET", str(ref.ticket_path))
-    answered = runner.invoke(app, ["unblock", ref.id_slug, "--answer", "Five minutes"])
-    assert answered.exit_code == 0, answered.output
+    answered = command_cli(["unblock", ref.id_slug, "--answer", "Five minutes"])
+    assert answered.returncode == 0, answered.stderr
     assert Ticket.read(ref.ticket_path).status == "active"
     assert "Five minutes" in read_blackboard(ref.ticket_path)
 
