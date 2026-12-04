@@ -472,16 +472,6 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             ),
         )
 
-    if kind == "legacy-state":
-        return ClassifiedIssue(
-            issue=issue,
-            action=ACTION_HUMAN_NEEDED,
-            remediation=(
-                "Ask the owner to review the retired state and finish any pending "
-                "handoff before removing the files by hand."
-            ),
-        )
-
     if kind == "launch-work-dir":
         return ClassifiedIssue(
             issue=issue,
@@ -731,7 +721,7 @@ def commit_and_push_fixes(
     remote: str = "origin",
     allow_main_push: bool = False,
 ) -> str | None:
-    # Machine-local repairs (orphan launch tmp under the ignored `.coga/`)
+    # Machine-local repairs (orphan launch tmp in the out-of-checkout work root)
     # have nothing to commit.
     fixes = [f for f in fixes if f.kind not in MACHINE_LOCAL_FIX_KINDS]
     if not fixes:

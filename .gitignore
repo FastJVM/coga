@@ -45,6 +45,7 @@ uv.lock
 # agent CLIs (Claude Code, Codex) can discover Coga's generated skill view.
 .claude/skills/coga
 .codex/skills/coga
-# Machine-local Coga artifacts, including recurring run records and megalaunch selection.
+# Retired machine-local Coga state. Kept ignored so leftovers, which may hold
+# unique work, stay out of commits; review them before deleting by hand.
 .coga/
 # <<< coga-managed <<<

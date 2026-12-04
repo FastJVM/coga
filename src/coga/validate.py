@@ -289,15 +289,6 @@ def _check_run_state(cfg: Config, report: Report, *, fix: bool) -> None:
     except run_state.RunStateError as exc:
         report.issues.append(Issue(kind="launch-work-dir", task="(state)", message=str(exc)))
 
-    for area in run_state.legacy_state(cfg):
-        message = f"{area.path} ({area.size} bytes) remains from a previous Coga version."
-        if area.exit_markers:
-            markers = ", ".join(str(path) for path in area.exit_markers)
-            message += f" Finish pending handoffs before removing these markers: {markers}."
-        report.issues.append(Issue(
-            kind="legacy-state", task="(state)",
-            message=f"{message} Review it before deleting it by hand.", severity="warn",
-        ))
 
 
 def validate_task(
