@@ -40,7 +40,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -483,3 +483,30 @@ Decided with the owner in a `coga chat` session (2026-12-04):
    `bootstrap/migrate-recurring-state` and drop the `blocker_reminders`
    dependency. If simplify/1 lands first, this ticket moves its module
    too. Which order?
+
+## Evaluator review
+
+**Verdict. Revise before implementation.** The proposed homes fit one PR. `recurring.template_source_for_selection`, `_create_at_slug`, and `recurring_state.inspect_parent_dir` support the proposed copy and fork rules without a new launch mechanism. The body sections compose correctly and the frozen workflow has the intended owner gate.
+
+### Must fix before implementation
+
+1. **Include command and Git skill overrides in the upgrade.** The existing `coga/edge-code/edge-code-upgrades.md` inventory searches recurring definitions and tasks. `coga/tickets/authoring` explicitly tells users to copy `bootstrap/ticket/` and change just `agent:`. On upgrade that user's stock local shim still wins and its import fails, including when megalaunch interviews a draft. Local copies of the Slack and megalaunch commands and Git step scripts can fail the same way, including during ticket publication. Inventory the configured local bootstrap and skill trees, offer guarded replacements for stock files, and identify edited imports for manual porting. Test that an authoring override retains its chosen interviewer and that a copied Git hook works after upgrade. Explain that a local full script now freezes its implementation on subsequent upgrades.
+
+2. **Decide trim-log's behavior across two full-script wheels.** `src/coga_edge/trim_log.py::_phone_compatible` compares the existing phone-home period to the *currently installed* bytes, without checking its status. After a routine wheel upgrade that changes phone-home, even a completed, unedited period from wheel A makes trim-log on wheel B refuse. Migrating legacy shims once cannot address subsequent upgrades. Specify whether to retain that refusal and how the operator safely resumes, or how compatibility is established while protecting unread movement. Exercise A → B with an older stock period and with a customized period, checking the audit log and cursor on refusal.
+
+3. **Specify migration behavior at the public launch boundary.** Both migration modules' `main` functions accept a repository without a configured user and resolve relative `--path` from the caller. Ordinary `launch._prepare_target` requires a user, and `launch_script.run_script_phase` changes cwd to the host root and exports `COGA_INVOCATION_CWD`. The step-script migration also accepts `--remote` and `--base`, rewrites immediately on `--path`, and fetches even during its default report. Define the supported userless invocation or accept the compatibility change. Require subprocess checks from a subdirectory for both path operands, help outside a repo, and refusal before writes or fetch under inappropriate read-only dispatch. `run_bootstrap_script_help` clears task-root variables, and `discover_coga_os_root(cwd)` requires an argument and can return `None`. The Git library must be available for the migration without making parser help depend on a checkout.
+
+4. **Preserve the two documented manual operations.** `coga/blockers/remind` promises a hand run that never bumps, even with inherited valid script attribution (`tests/test_blocker_reminders.py::test_main_runs_from_the_edge_and_bumps_only_a_launched_script_task`). The existing shim calls `main([], scheduled=True)`, and the module's standalone dispatch selects scheduled mode by the filename `ticket.py`. Simply renaming the module loses the distinction. Name and test the manual invocation as well as the scheduled one. Give `recurring/trim-log/operations.md` an executable replacement for its standalone `--install` command and test it from a repo that has yet to enable the job.
+
+5. **Resolve Dream's worker from the selected skill when discovery links are unavailable.** `agent_skills.refresh_agent_skill_view` skips a link on `OSError` or under a linked ancestor. Launch warns and continues. I forced symlink creation to raise `OSError` in scratch and confirmed the packaged validate-drift skill existed while its view entry was absent. Both Dream phases would then fail on a supported installation. Specify a path derived from the effective skill (for example via `paths.resolve_skill_path`), and test packaged and locally overridden workers with the view unavailable. A missing worker in the selected skill should still fail its phase.
+
+6. **Narrow the import guard to the code whose dependencies this PR changes.** `bootstrap/recurring-promote/ticket.py` imports its own `promotion.py`, and `bootstrap/skills/coga/{gmail,google-calendar}/` have their own `requirements.txt` for Google client imports. The all-template rule would reject shipped behavior unrelated to the move. Keep the kernel-to-template guard on kernel sources, excluding the resource tree itself. Scope the second guard to the moved files and Git consumers, or account explicitly for owner-local siblings and optional skill dependencies.
+
+7. **Remove the completed Dream period from the same-PR requirement.** The tracked `coga/tasks/recurring/dream/ticket.md` has `status: done`. The frozen workflow's `git/ticket-exit/run.py::commit_code` excludes the tasks tree from the PR, and its publication step carries only this simplify ticket. Leave the completed period as history and exercise the guarded reconciliation on a resumable fixture. If a live period actually needs migration at rollout, handle it on the base through its own state publication.
+
+### Recommendations for the owner
+
+- Record the landing order with `simplify/1-simplify-recurring-around-copied-run-tickets` in the implementation scope. Its current design adds a migration under the retiring package and removes `_pause_origins`, used by blocker reminders.
+- Let the removal search distinguish current operator instructions from dated release records. `docs/release-notes/audit-retention.md` and `package-definitions.md` already name the historical install command. Point readers to its replacement without rewriting which command those releases shipped.
+
+**Verification.** Nine existing cases passed across the trim-log incompatible-cursor, blocker-reminder manual/scheduled, step-script migration path, and in-progress migration path tests. Those tests establish the current baseline. The cross-wheel and public CLI cases above are acceptance work for the implementation.
