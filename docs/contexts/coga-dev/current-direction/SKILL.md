@@ -24,8 +24,13 @@ is `coga status` and the ticket bodies; stage posture is
   locks or `coga sync`; the owner is a ticket's single writer; unclean
   operations stop rather than recover; `git.py` goes. This reverses the
   publication and claim guarantees that the microkernel work preserved, and
-  cancels the `git-sync/` group. The change landed in #1279. Design and decisions:
-  [`v1/03-use-git-like-everyone-remove-coga-s-publication-ab`](../../../../coga/tasks/v1/03-use-git-like-everyone-remove-coga-s-publication-ab.md).
+  cancels the `git-sync/` group. Two consequences are accepted, not gaps to
+  fix: there is no one-session-per-checkout guard (two sessions in one
+  checkout are the human's business, like two editors on one repo), and with
+  no lock or mutex of any kind, two local commands racing on one ticket can
+  lose an update. The change landed in #1279. The design ticket was
+  `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`, since deleted
+  ([last revision](https://github.com/FastJVM/coga/blob/2120cf207ba4b27557db10ed2370ec6ece4b8bdc/coga/tasks/v1/03-use-git-like-everyone-remove-coga-s-publication-ab.md)).
   **Amended 2026-11-25 (owner):** a workflow may declare `enter:` / `exit:`
   step scripts. The kernel stays Git-agnostic: it runs the named skill's
   `run.py` before each step starts and once after each step change (`coga
