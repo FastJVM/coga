@@ -43,78 +43,349 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 agent: claude
 ---
 
 ## Description
 
-Redesign recurring so a run is a disposable copy of its template ticket, cross-run state (last serviced period plus job cursors) lives only in the template blackboard, one owner host runs it, clone scope is dropped, and autofix becomes an ordinary recurring job. Removes recurring's use of coga/.coga/.
+Recurring has grown a period ledger in `coga/log.md` with its own retention
+rules, resume/replace/orphan rules for live period tasks, a second execution
+path for `scope: clone`, a pause taxonomy (watchdog vs sweep vs human), and a
+post-sweep one-shot analyst that writes `.coga/recurring-runs/`. Most of that
+exists to tolerate several machines sweeping the same repo and periods that
+outlive their firing. The owner has decided recurring runs on one host (the
+configured recurring owner) and that a run is a disposable copy of its
+template ticket. This ticket rebuilds recurring on that model so it fits in
+one head, and removes recurring's use of `.coga/`.
+
+Model, in one paragraph: when a template is due and no run of it is open,
+the sweep records the period in the template's blackboard (`## Recurring`),
+copies the template into a run ticket at `coga/tasks/recurring/<name>/`, and
+launches it. A run that finishes is deleted at completion and its deletion
+published. A run that does not finish is left `blocked` with the reason on
+its blackboard; that ticket is the failure record. While any run is open the
+template is skipped with a notification. Each job appends one outcome line to
+`coga/log.md`; an ordinary `autofix` job, ordered last, turns new `failed`
+lines into a reviewed autofix ticket.
+
+### Acceptance criteria
+
+Run lifecycle
+
+- [ ] A due template with no open run gets exactly one run ticket at
+      `coga/tasks/recurring/<name>/`, created `active` through the existing
+      creator (`create_template` path), with `coga/period-task` attached and
+      the reserved `ticket.py` and `state_keys` snapshot copied as today.
+- [ ] A run whose final transition is `done` no longer exists in the working
+      tree or on `<remote>/<base>` after its `exit` script succeeds, whether
+      it was finished by the sweep, by `coga recurring launch`, or by a human
+      after `coga unblock` + `coga launch`. If the publish fails the run
+      directory stays on disk with its `## Step exit failure` record.
+- [ ] After a launch returns, any run still present and not `done` /
+      `blocked` (active after a timeout, an unfinished agent session, a
+      non-zero `ticket.py`, a launch refusal) is moved to `blocked` by the
+      runner via `mark_blocked` with actor `system:recurring` and a specific
+      reason (`timed out after <n>s`, `ticket.py exited <code>`,
+      `agent session ended with the step open`, the refusal text). No
+      recurring code path calls `mark_paused` any more.
+- [ ] When the sweep finds any existing run ticket for a template (any status
+      other than a `done` leftover, see next item), it does not create,
+      resume, replace, or launch: it notifies once (`kind="recurring-error"`),
+      prints a row `open run (<status>)`, and logs a `skipped` outcome.
+      `--force` does not override this.
+- [ ] A `done` run found at sweep time (a completion whose deletion did not
+      happen, e.g. a workflow with no `exit`) is deleted and then treated as
+      absent, unless it carries a `## Step exit failure` record, in which
+      case it is an open run (pending handoff) and skipped as above.
+- [ ] Removed: resume of `paused` periods, `PAUSE_WATCHDOG` /
+      `PAUSE_SWEEP` provenance, prior-period-`done` replacement in
+      `create_template`, the "Dream last so Retro sees this sweep's period
+      tasks" rationale, and Dream's Retro handling of period tickets.
+
+Cross-run state
+
+- [ ] The serviced period lives only in the template blackboard (local
+      definition's `ticket.md`, or the package-backed carrier from
+      `recurring_state.ensure_parent_state`) as:
+
+      ```
+      ## Recurring
+
+      period: 2026-W49
+      ```
+
+      One key, the latest period. Written by the sweep at run creation
+      (before launch), under the existing parent-state lock, via a shared
+      section-fields helper (see Proposed shape).
+- [ ] The scan's "already serviced" test reads that value with
+      `period_key_at_least` semantics; nothing reads `created|reused ... for
+      <period>` lines from `coga/log.md` any more. A missing section means
+      "never serviced" (first firing is retroactive, as today). A malformed
+      `period:` is a template error reported by the sweep, `coga recurring
+      list`, `coga status` and `coga validate`, never "serviced".
+- [ ] The runner snapshots `## Recurring` before launch and, if the run
+      changed or removed it, restores the snapshot and records a note in the
+      outcome line reason (`recurring state rewritten by run; restored`).
+- [ ] `git/recurring-exit` publishes, in its one commit: the run's task files
+      (or their removal when the run is `done`), the template state file
+      `coga/recurring/<name>/ticket.md`, and the run's `coga/log.md` lines.
+      It still never publishes code or other tickets.
+- [ ] Ledger retention is gone from `log_retention.select` (no
+      `_LedgerAccumulator` import, no per-ref greatest-period preservation);
+      trim-log treats `recurring/<name>` lines like any other history.
+- [ ] Job cursors (`state_keys`, `period_state` snapshot, `mark done`'s
+      stale-key warning) behave exactly as today.
+
+Hosts, checkout and `--all`
+
+- [ ] `coga recurring` and `coga recurring launch <name>` start by bringing
+      the checkout to the remote base: on the base branch (same rule as
+      `recurring_checkout.require_base_branch`), `git fetch <remote> <base>`,
+      then `git merge --ff-only <remote>/<base>`. Detached HEAD, a non-base
+      branch, a base ahead of or diverged from the remote, or a failed
+      fast-forward refuses with exit 2 before anything is created, as the
+      current preflight does. No remote: branch check only.
+- [ ] `coga recurring --all <path>` computes a repo identity per discovered
+      checkout and sweeps each identity at most once per invocation. A
+      checkout whose preflight refuses is skipped with its reason and the
+      next checkout of the same identity is tried; an identity with no
+      usable checkout is reported as failed. The summary counts identities,
+      not checkouts.
+- [ ] The recurring-owner gate (`recurring_owner_refusal`) is unchanged and
+      remains the only "one host" mechanism; its docstring no longer claims
+      to guard the period ledger.
+
+Clone scope
+
+- [ ] `src/coga/recurring_clone.py`, `scan_clone_due`, `CloneDue`,
+      `CloneScan`, `_declares_clone_scope`, `_run_clone_scoped`, the
+      `--clone-only` recipe flag, `.coga/recurring-clone/` and the
+      `COGA_RECURRING_SCOPE/TEMPLATE/PERIOD` env names are removed.
+- [ ] A template with `scope: clone` is a template error naming the removal;
+      `scope: repo` earns validate's `obsolete-key` warning.
+- [ ] `coga/recurring/upstream-coga/ticket.md` drops `scope: clone` and runs
+      as an ordinary repo job on the owner host; its cursor code is
+      unchanged.
+
+Outcome lines and autofix
+
+- [ ] Every template the sweep or a named launch considers, other than
+      not-due / disabled / parked ones, appends exactly one line to
+      `coga/log.md` through `append_log` with ref `recurring/<name>` and
+      actor `system:recurring`, message `run <period> ok`,
+      `run <period> failed (<reason>)` or `run <period> skipped (<reason>)`
+      (`-` for the period when the template could not be loaded). This line
+      is history, not dedup state.
+- [ ] `.coga/recurring-runs/`, `RunRecord`, `run_autofix`,
+      `src/coga/recurring_autofix.py`, the `COGA_AUTOFIX*` env knobs and the
+      `[autofix] agent` config key are removed, together with the
+      `bootstrap/autofix-analyze` command ticket and its alias (or the
+      ticket is reduced to something with no `.coga` dependency; see Open
+      Questions). `[autofix] contexts` survives as the autofix job's input.
+- [ ] A bundled `recurring/autofix` template exists with a `ticket.py` and a
+      two-step-capable workflow: the script reads outcome lines after the
+      cursor `outcomes_through` (a `state_keys` key on the template
+      blackboard), and when there are no new `failed` lines advances the
+      cursor and closes its step with no agent. Otherwise it writes the list
+      of new failures (template, period, reason, run ticket path) to the run
+      blackboard, advances the cursor, and exits 0 with the step open so the
+      agent half runs: read the blocked run tickets, check open `autofix/`
+      tickets and PRs for duplicates, and open a PR that adds one
+      `coga/tasks/autofix/<slug>` draft ticket (workflow `code/with-review`
+      or `code/with-self-review` per the existing peer rule, contexts from
+      `[autofix] contexts`). It never edits the failed runs.
+- [ ] The launch order puts `dream` before `autofix`, and both after every
+      other job (`_order_for_launch`).
+- [ ] `coga init`'s fresh `jobs.toml` enables `autofix`; existing repos opt
+      in by adding it (package-upgrade rule unchanged).
+
+Migration, docs, tests
+
+- [ ] A one-shot `python -m coga_edge.migrate_recurring_state [--apply]`
+      writes `## Recurring` / `period:` into every local template and carrier
+      from the greatest valid ledger record in `coga/log.md`, and lists (and
+      with `--apply` deletes) `done` run tickets under
+      `coga/tasks/recurring/`. Non-`done` ones are listed for the human; it
+      changes nothing else. Dry run is the default.
+- [ ] Contexts rewritten to the new model and kept within size review:
+      `coga/recurring`, `coga/recurring/scheduling`,
+      `coga/recurring/templates`, `coga/recurring/autofix` (now describing
+      the job), `coga/git` ("Recurring step scripts"), `coga/period-task`,
+      the Dream template's Retro period-ticket sections,
+      `coga-dev/internals/recurring-clone` (deleted),
+      `coga-dev/internals/recurring-autofix` (deleted or reduced) and
+      `coga-dev/internals/recurring-admission`.
+- [ ] Tests: removed modules' tests deleted; new or updated tests cover each
+      criterion above, including the restore of a rewritten `## Recurring`,
+      done-run deletion on manual completion, open-run skip under `--force`,
+      `--all` dedupe with a dirty first clone, and the autofix script's
+      no-agent path. `uv run pytest` (or the repo's documented test command)
+      passes and `coga validate` is clean on this repo after migration.
+
+### Proposed shape
+
+Order of work: (1) state section + scan, (2) run lifecycle + exit script,
+(3) outcome lines, (4) checkout/`--all`, (5) clone removal, (6) autofix job
+and analyst removal, (7) migration, (8) docs. Each step leaves the suite
+green.
+
+1. **`## Recurring` section.** Generalize `blackboard.read_dev_fields` /
+   `set_dev_fields` into `read_section_fields(region, heading)` /
+   `set_section_fields(region, heading, **fields)`, keeping the `## Dev`
+   wrappers so existing callers are untouched (two consumers: Dev and
+   Recurring). In `recurring_state`, add `read_serviced_period(cfg, name)`
+   and `write_serviced_period(cfg, name, period)`; the writer goes through
+   `ensure_parent_state` and the existing lock, and `update_blackboard`.
+   In `recurring.py`, replace `read_serviced_ledger`, `serviced_periods`,
+   `_advance_serviced_period`, `_record_run`, `format_serviced_log`,
+   `ServicedPeriodLedger`, `_LedgerAccumulator`,
+   `parse_serviced_period_entries[_reverse]` and `_template_period_targets`
+   with the per-template read; keep `_period_key`, `_period_bucket`,
+   `_period_key_position` and `period_key_at_least`. `scan_due` loses
+   `period_targets` and the ledger fields on `DueScan`;
+   `list_templates`/`TemplateStatus` read the same function.
+2. **Run lifecycle.** `create_template` shrinks to: refuse if any ticket
+   exists at `recurring/<name>` (return a `CreateOutcome` describing the open
+   run instead of resuming), else validate, write the serviced period,
+   create, snapshot. Drop `replace_done`, `retain_paused`,
+   `retain_canceled`, `serviced=` and the `replaced_done_*` plumbing. The
+   done-leftover cleanup is a small helper called from `scan_due` before
+   creation, reusing `delete_task.run_delete_task` and
+   `step_scripts.exit_failure`. In `recurring_runner`, replace
+   `_stop_if_unfinished_after_launch` with `_block_if_unfinished(cfg, ref,
+   reason)` calling `mark.mark_blocked`, and delete `_resume_named_pause`,
+   `_resume_paused_period`, `_prepare_forced_launch`,
+   `_record_forced_period_locally`, `_append_forced_reused_log` and the
+   pause columns of `_print_table`. In `recurring.py` delete
+   `_pause_origin(s)`, `resumable_pause`, `_paused_period_has_open_asks`
+   and the `DueTask` pause fields.
+3. **Exit script.** In `git/recurring-exit/run.py` read the ticket status;
+   pass the template state path (derived from the run ref
+   `recurring/<name>` → `recurring_state.parent_state_path(cfg, name)`) and
+   a `remove_task=True` flag for `done` into a recurring variant of
+   `ticket_git.publish_ticket` that stages extra paths and `git rm
+   --cached` the task path in the temporary index. Only after the push
+   succeeds (or when nothing needs publishing / no remote) delete the run
+   directory from the working tree with `run_delete_task`. Keep
+   `publish_ticket` itself unchanged for `git/ticket-exit`.
+4. **Outcome lines.** One `_log_outcome(cfg, template, period, result,
+   reason)` in `recurring_runner` used by the sweep loop, the scan's
+   error/skip rows and `run_recurring_named`. `_task_outcome` /
+   `_record_outcome` collapse into it.
+5. **Checkout and `--all`.** `recurring_checkout.sweep_preflight` gains the
+   fast-forward and becomes `prepare_checkout(cwd) -> str | None`.
+   `run_recurring_all_repos` groups `discover_coga_repos` results by
+   `repo_identity(path)`: normalized URL of the base remote
+   (`git remote get-url <remote>`, strip `.git`, scheme and credentials,
+   lowercase host); no remote → resolved `git rev-parse --git-common-dir`
+   (also dedupes linked worktrees). It runs `prepare_checkout` in the parent
+   process per candidate and runs `_run_repo_recurring` for the first that
+   passes. The in-memory `set` lives in that function only.
+6. **Clone scope removal** as listed in the criteria; also
+   `recurring-list/ticket.py`'s clone rows and `Template` scope parsing.
+7. **Autofix job.** `src/coga/resources/templates/coga/recurring/autofix/`
+   with `ticket.md` (schedule hourly `0 * * * *`, `state_keys:
+   [outcomes_through]`, run instructions as `###` headings), `ticket.py`
+   shim over a new edge worker (place it per
+   `simplify/2-dissolve-coga-edge-into-ticket-and-skill-code` if that has
+   landed, else `coga_edge.autofix`), and a workflow
+   `autofix/run` with one agent step using `git/recurring-enter/exit`. Keep
+   `demote_headings` and `autofix_workflow`'s peer rule by moving them into
+   the worker. The cursor is the last processed log line's timestamp plus a
+   fingerprint (reuse `movement_cursor.fingerprint`) so equal timestamps are
+   unambiguous.
+8. **Migration** as `coga_edge.migrate_recurring_state`, reading the ledger
+   with a private copy of the old parser (the parser leaves core).
+
+### Out of scope
+
+- Any cross-machine claim or lock beyond the existing owner gate.
+- Chasing missed periods, or a seeding field for first firings.
+- Changing `delegate:` periods, `state_keys` semantics, the
+  `jobs.toml`/carrier selection rules, the inactivity gate, or the
+  template-damage check on `## Description`.
+- Retiring the rest of `.coga/` (`simplify/3-retire-the-hidden-coga-state-directory`)
+  and moving `coga_edge` code next to tickets
+  (`simplify/2-dissolve-coga-edge-into-ticket-and-skill-code`).
+- A new ticket status or blocked→draft transition
+  (`simplify/5-rethink-ticket-statuses`).
+- Changing `git/recurring-enter`'s checks or the `recurring/body` workflow
+  beyond what the exit script needs.
 
 ## Context
 
-### Model
+### Owner decisions (2026-12-04 chat, see blackboard `## Origin`)
 
-- A template is a ticket (local `coga/recurring/<name>/` or bundled). Each
-  due period copies it into a run ticket at `coga/tasks/recurring/<name>/`.
-- A run that finishes is deleted at completion (not later by Dream or the
-  next sweep). A failed run stays, blocked, with the reason on its
-  blackboard: it is the run record.
-- A run still open when the next period is due: skip the job and notify. No
-  resume/replace/orphan rules.
+- One host by design: the configured recurring owner. No worktree per sweep;
+  pulling the base first is enough. No push-to-claim.
+- A run is a disposable copy; finished runs are deleted at completion,
+  failed runs stay blocked as the record; an open run means skip + notify.
+- Last serviced period moves from `coga/log.md` into a sweep-owned
+  `## Recurring` section; ledger retention goes.
+- `scope: clone` exists only for `upstream-coga` and is dropped.
+- Autofix becomes an ordinary job ordered last. Accepted tradeoff: a sweep
+  that crashes before autofix runs is visible only via exit code and cron
+  output.
 
-### Cross-run state
+### Code map (symbols; verify after any rebase)
 
-- Lives only in the template blackboard (for bundled jobs, the existing
-  local state-only carrier).
-- Last serviced period: a sweep-owned `## Recurring` section holding only
-  the latest period (scan never chases missed periods, so one value is
-  enough). CLI-owned like `## Dev` / `## Blocker reminders`, so an agent
-  rewrite cannot erase it. Moves out of `coga/log.md`; drop the ledger
-  retention rules there.
-- Job cursors: unchanged (`state_keys:` etc.).
-
-### Hosts and `--all`
-
-- One host by design: the configured recurring owner. No cross-machine claim
-  race, so drop publish-to-remote-tip-before-run machinery where it only
-  served that.
-- `coga recurring --all`: keep an in-memory set of repo identities already
-  swept in this invocation (committed repo UUID, or remote URL) and skip
-  further clones of the same repo. Before sweeping a repo, pull `main` so
-  state from earlier runs (any clone) is present; then only one run per
-  period is possible. If a clone cannot pull cleanly (dirty, other branch),
-  skip it and try the next clone of the same repo. No worktree needed.
-- Today `run_recurring_all_repos` (`recurring_runner.py:688`) sweeps every
-  discovered checkout with no dedupe: two clones of one repo can both run.
-
-### Drop clone scope
-
-- `scope: clone` exists only for `upstream-coga` (reads machine-local
-  `[upstream] checkouts`). With one owner host it becomes a normal repo job;
-  its cursors already live on the template blackboard. Remove
-  `recurring_clone.py` and `.coga/recurring-clone/`.
-
-### Autofix becomes a recurring job
-
-- Each run appends one outcome line to `coga/log.md`:
-  `recurring/<name> <period> ok|failed|skipped (<reason>)`. Replaces
-  `.coga/recurring-runs/`.
-- `recurring/autofix` is an ordinary job ordered last (after Dream). Its
-  `ticket.py` checks this sweep's outcome lines and exits without an agent
-  when nothing failed; otherwise an agent reads the failed run tickets and
-  opens a PR adding the autofix ticket for human review.
-- Removes the post-sweep one-shot analyst (the only non-PTY agent spawn),
-  `recurring_autofix.py`, and `bootstrap/autofix-analyze`'s `.coga`
-  dependency. Accepted tradeoff: a sweep that crashes before autofix runs is
-  only visible via exit code / cron output.
+- `src/coga/recurring.py` — `scan_due` (per-template admission; calls
+  `create_template` and reads the ledger via `read_serviced_ledger`),
+  `create_template` (resume/replace/create; calls `_advance_serviced_period`
+  → `_record_run` → `append_log`), `_order_for_launch` (Dream last via
+  `_CLEANUP_TEMPLATE`), the ledger block from `SERVICED_LOG_VERBS` through
+  `serviced_periods`, pause provenance (`_pause_origins`,
+  `resumable_pause`), clone scanning (`scan_clone_due`,
+  `_declares_clone_scope`), `list_templates` (read by
+  `bootstrap/recurring-list/ticket.py` and `coga status`).
+- `src/coga/recurring_runner.py` — `run_recurring_scan` (preflight, scan,
+  launch loop, `_run_clone_scoped`, `run_autofix` in `finally`),
+  `run_recurring_named`, `run_recurring_all_repos` (loops every
+  `discover_coga_repos` result with no dedupe; each repo runs
+  `_run_repo_recurring` → `coga run recurring-scan`), `_launch_created`
+  (calls `_stop_if_unfinished_after_launch` → `mark.mark_paused`),
+  `_refuse_unpublishable_checkout` → `recurring_checkout.sweep_preflight`.
+- `src/coga/recurring_state.py` — carrier classification,
+  `parent_state_path`, `ensure_parent_state`; the only writer of carriers.
+- `src/coga/period_state.py`, `src/coga/mark.py`
+  (`_warn_if_state_not_advanced`) — the `state_keys` snapshot; unchanged.
+- `src/coga/log_retention.py` — `select` imports
+  `recurring._LedgerAccumulator` to keep the greatest period per ref; this
+  is what "drop the ledger retention rules" removes. Consumer:
+  `coga_edge.trim_log`.
+- `src/coga/recurring_autofix.py` — `RunRecord`, `run_autofix`,
+  `write_run_log` (writes `.coga/recurring-runs/`), `analyze_record` (the
+  only non-PTY agent spawn), `create_autofix_ticket`, `demote_headings`,
+  `autofix_workflow`. Consumers: `recurring_runner`,
+  `bootstrap/autofix-analyze/ticket.py` (reads `.coga/recurring-runs/`).
+- `src/coga/recurring_clone.py` — clone ledger/logs under
+  `.coga/recurring-clone/`.
+- `src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py`
+  → `coga_edge.ticket_git.publish_ticket` (stages only `_task_files` of the
+  run plus `merged_log`; today the template state file is never published,
+  so cursor writes reach the base only when someone commits them).
+- `src/coga/step_scripts.py` — `run_exit_script` writes
+  `## Step exit failure` onto the run ticket after a failed exit; the exit
+  script must therefore delete the run directory only after a successful
+  publish.
+- `src/coga/blackboard.py` — `read_dev_fields` / `set_dev_fields`, the model
+  for the section-fields helper.
+- Dream template (`src/coga/resources/templates/coga/recurring/dream/ticket.md`)
+  — Retro's "Untracked period tickets" and period-ticket disposition text
+  assume done period tickets persist until Retro or the next sweep.
+- Tests to revisit: `tests/test_recurring.py`, `test_recurring_clone.py`,
+  `test_recurring_autofix.py`, `test_recurring_enter_exit.py`,
+  `test_log_retention.py`, `test_recurring_state.py`,
+  `test_recurring_shims.py`, `test_period_state.py`.
 
 ### Related
 
-- `simplify/3-retire-the-hidden-coga-state-directory`: this ticket removes recurring's
-  two `.coga/` users.
-- `simplify/2-dissolve-coga-edge-into-ticket-and-skill-code`: recurring jobs become
-  packaged tickets with bundled-unless-forked resolution; align the two.
+- `simplify/3-retire-the-hidden-coga-state-directory`: this ticket removes
+  recurring's two `.coga/` users (`recurring-runs/`, `recurring-clone/`).
+- `simplify/2-dissolve-coga-edge-into-ticket-and-skill-code`: recurring jobs
+  become packaged tickets with bundled-unless-forked resolution; place the
+  new autofix worker and migration consistently with it.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -200,6 +471,42 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/simplify-1-simplify-recurring-around-copied-run-
+base: main
+remote: origin
+
+
+
+## Open Questions
+
+1. **Retro loses done period tickets.** Deleting runs at completion means
+   Dream's Retro no longer sees a finished run's blackboard (`## Gotchas`).
+   Proposed: durable learnings go to the template blackboard; Dream's
+   period-ticket Retro text is removed. Owner rejected "sweep commits period
+   tickets" on 2026-11-27 for Retro's sake — confirm that decision is
+   superseded.
+2. **Autofix input: cursor vs "this sweep".** The ticket said the autofix
+   script checks *this sweep's* outcome lines. The spec uses a
+   `state_keys` cursor over all outcome lines instead (no sweep id to pass,
+   and a named launch's failure is also covered). Confirm.
+3. **Autofix schedule and log noise.** An hourly autofix job writes one
+   `run <period> ok` line per hour to `coga/log.md`. Alternatives: daily
+   schedule, or the runner always appends autofix last whenever any job
+   failed (a special case). Spec picks hourly + trim-log.
+4. **`bootstrap/autofix-analyze`.** Delete it with its alias (spec default),
+   or keep a variant that re-analyzes a blocked run ticket on demand?
+5. **Migration vs one duplicate run.** Spec adds a one-shot migration
+   script. Without it, each job re-runs its latest period once after
+   upgrade (Dream included). Keep the script?
+6. **Repo identity for `--all`.** No committed repo UUID exists today. Spec
+   uses the normalized base-remote URL, falling back to the Git common dir.
+   Adding a committed UUID (e.g. in `coga.toml`) is left out; confirm.
+7. **Ahead-of-remote base.** Spec keeps refusing a local base that is ahead
+   of the remote (unpushed commits) rather than sweeping and publishing on
+   the remote tip. Confirm that `--all` should then fall through to the next
+   clone of the same repo.
 
 ## Origin
 
