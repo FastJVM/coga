@@ -1,18 +1,29 @@
 ---
-title: Merge skill updates directly to the base and alert coga-important
+title: Migrate existing repos and frozen tickets off skills
 status: draft
 owner: nicktoper
 contexts:
   - coga-dev/principles
-  - coga/skill-management
-  - coga/git
-  - coga/important
-  - coga/recurring
+  - coga/workflows
+  - coga/edge-code
+  - coga/context-layout
+  - coga/tickets
 workflow:
-  name: code/with-review
+  name: code/design-then-implement
   enter: git/ticket-enter
   exit: git/ticket-exit
   steps:
+  - name: design
+    skills:
+    - code/design
+    assignee: agent
+  - name: evaluate-design
+    skills:
+    - code/review-design
+    assignee: other-agent
+  - name: review-design
+    skills: []
+    assignee: owner
   - name: implement
     skills:
     - code/implement
@@ -31,58 +42,65 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 1 (design)
 ---
 
 ## Description
 
-The weekly skill-update job stops opening a draft PR on coga/skill-update. It commits gh-skill updates that touch only coga/skills/ and pushes that commit straight to the base branch, then raises one coga-important Slack post listing the updated skills and the commit SHA so a human reviews the change after the fact.
+Move existing Coga repos (this one included) from skills to docs without
+breaking live tickets.
 
-### Decision (owner, 2026-12-03)
+### What must migrate
 
-Skill updates matter, but a PR adds no value here: merge directly. The owner
-accepts the tradeoff that an upstream skill change, scripts included, reaches
-the base without review and runs at the next launch. The coga-important post
-is the after-the-fact review point.
+- **Ticket frontmatter**: ticket-level `skills:` lists → `contexts:`.
+- **Frozen workflow snapshots**: live tickets carry `skills:` per step and
+  `enter:`/`exit:`/`run:` refs like `git/ticket-enter`. They must keep
+  launching, bumping, and validating.
+- **Repo-local `coga/skills/`**: hand-written skills (e.g.
+  `coga/usage-report/post`, `coga/testing/clean-install/human-walk`,
+  `coga/testing/fresh-vm`, `marketing/write-post`) move under the contexts
+  root; third-party installs are left to the repo (or removed by 02 here).
+- **Local workflow definitions** under `coga/workflows/` that name step
+  skills or skill-backed scripts.
+- **Agent links**: `.claude/skills/coga` and `.codex/skills/coga` symlinks
+  and the gitignored `coga/.agent-skills/` view, removed.
+- Local overrides of bundled skills (`local-override`) get reported, with
+  where their content should go.
 
-### Scope
+### Design questions
 
-- `recurring/skill-update`: run `coga skill update --all --json` without
-  `--pr`; build one commit touching only `coga/skills/` on the fetched base
-  and push `<oid>:<base>`, the same way `git/recurring-exit` publishes period
-  files. No `coga/skill-update` branch.
-- Remove `--pr` and its machinery: `skill-manage/skill_update_pr.py`,
-  `render_update_pr_body`, the hand-pushed-commit guard, the branch rebuild,
-  and their tests (`tests/test_skill_update.py` and related cases).
-- When at least one skill is `updated`, post once with
-  `coga slack --task <period> --important`: updated refs, commit SHA, how to
-  inspect or revert (`git show`, `git revert`). No post in a no-change week.
-  `conflict` / `fetch-failed` / `failed` rows also need action: include them.
-- A rejected push (protected base, race) stops with Git's message; the
-  existing non-zero `ticket.py` path already routes that to important.
-- Keep `skipped-pinned` behavior and the blackboard `## Skill Update` report.
-- Update the owners: `coga/skill-management` (Rules for managed packs, `coga
-  skill` commands), `coga/git` (recurring step scripts: this job is the
-  documented exception that publishes skill files to the base, never other
-  code), the skill-update template, `bootstrap/skills/bootstrap/skill-update`,
-  the skill-manage command ticket, and `coga/notifications/producers`.
-  Grep for `coga/skill-update`, `--pr`, and `draft PR` restatements.
-
-### Out of scope
-
-- Removing URL install: `skills/01-remove-url-skill-install-and-hand-vendor-clarity`,
-  which lands first. After it, only the `gh skill` updater remains here;
-  drop the URL rows from this ticket's report and tests.
-- Pruning bundled skills.
+- Migration tool vs read-compat: follow the `coga_edge.migrate_step_scripts`
+  precedent (explicit `python -m coga_edge.<module>`), plus `coga validate`
+  diagnostics that name it. How long read-compat lasts, and its removal.
+- Ref collisions when a skill ref equals an existing context ref.
+- Idempotence, dry-run, and a report of every file changed.
 
 ### Done when
 
-- A weekly run with an upstream change lands one commit on the base touching
-  only `coga/skills/`, plus one important post naming it.
-- A no-change run pushes no skill commit and posts nothing important.
-- Tests cover: updated → commit+push+post; no change → nothing; push
-  rejected → non-zero with Git's message; local edits outside `coga/skills/`
-  are neither committed nor disturbed.
+- Running the migration on this repo leaves `coga validate` clean, every
+  active ticket launchable, and no `skills:` left in live tickets or local
+  workflows.
+- Tests cover a fixture repo with ticket skills, frozen step skills,
+  old script refs, local skills, overrides, and agent links.
+
+### Series (owner decisions, 2026-12-03)
+
+Coga stops managing skills. A composed skill is already identical to a
+composed context (`compose.py` `_skill_layers` vs the context loop: whole
+`SKILL.md` inline, only the layer title differs), and linked files are read
+on demand because links never load content: that is the progressive
+disclosure we want. Nothing in Coga needs a native agent skill. No installed
+third-party skill in this repo (`google-agents-cli-*` x7, `clarity`,
+`anthropic/skill-creator`, `competition-testing/hands-on-trial`) is attached
+by any ticket or workflow. No recurring skill-update job replaces the
+current one.
+
+1. `skills/01-remove-the-skill-manager-and-the-skill-update-job`
+2. `skills/02-delete-dead-and-google-bundled-skills-and-move-cog`
+3. `skills/03-fold-skills-into-contexts-so-coga-composes-only-do`
+4. `skills/04-migrate-existing-repos-and-frozen-tickets-off-skil`
+   (lands with or right after 03; 03 must not break a repo before 04's
+   migration exists).
 
 ## Context
 

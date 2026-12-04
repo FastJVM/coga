@@ -1,11 +1,13 @@
 ---
-title: Remove URL skill install and hand-vendor clarity
+title: Remove the skill manager and the skill-update job
 status: draft
 owner: nicktoper
 contexts:
   - coga-dev/principles
+  - coga-dev/microkernel
   - coga/skill-management
-  - coga/knowledge
+  - coga/cli
+  - coga/recurring
 workflow:
   name: code/with-review
   enter: git/ticket-enter
@@ -34,71 +36,56 @@ step: 1 (implement)
 
 ## Description
 
-Remove Coga's URL skill install path entirely. `coga skill` keeps only
-`gh skill`-backed installs (`install`, `update`, `remove`) plus
-`install-local` and `skill-status`. The one URL-installed skill in this repo,
-`clarity`, becomes a hand-vendored namespaced copy.
-
-### Decision (owner, 2026-12-03)
-
-URL install exists for one repo that ships a whole project around a
-root-level `SKILL.md`. The Agent Skills convention is a self-contained skill
-directory; neither `gh skill` nor other installers prune trees. The generic
-machinery (digests, `include`, local-adaptation detection, archive
-extraction) is not worth keeping for that case. Accepted loss: automatic
-updates for clarity, and installing skills hosted outside GitHub.
-
-Evidence: only `coga/skills/clarity` carries `.coga-source.json` (source
-`addyosmani/clarity/archive/refs/heads/main.tar.gz`, pruned by `include`).
-`gh skill` 2.92.0 cannot install it: its `SKILL.md` sits at the repo root,
-outside the discovered layouts; tested "No skills found", and an explicit
-`SKILL.md` path is "not found".
+Delete Coga's skill install/update machinery. Installing an external skill
+is the agent's or human's business (`gh skill install --agent ...`, a copy);
+Coga does not track, update, or report on it.
 
 ### Scope
 
-- Remove `install-url` from the `bootstrap/skill-manage` command ticket and
-  `skill_manager.py`: `install_url_skill`, `materialize_url_skill`,
-  `download_url`, source metadata read/write, `include` allowlist, tree
-  digests, archive validation, `_update_url_skill_dir`, `_status_url_skill`,
-  `_url_metadata`, and the URL branches of `update`/`skill-status`
-  (`conflict`, `skipped-local-adaptation`).
-- Decide what an existing `.coga-source.json` does after the upgrade: the
-  directory is plain unmanaged (no row), and `coga validate` or
-  `skill-status` reports the stale file once so the operator can remove it.
-  Do not silently delete operator files.
-- Delete the `bootstrap/import` skill and its references (`bootstrap/ticket`
-  links it); keep a short "bringing in an external skill" note in
-  `coga/skill-management`: `gh skill install`, or hand-vendor with
-  ATTRIBUTION/LICENSE.
-- Move `coga/skills/clarity/` to a namespace (e.g. `coga/skills/vendor/clarity/`,
-  keeping the upstream leaf `name:`), drop `.coga-source.json`, add
-  `ATTRIBUTION.md` recording source, upstream version (v0.2.1, e27ceeff),
-  removed paths, and that refresh is manual. Update every ref to `clarity`
-  in tickets, workflows, and contexts.
-- Tests: remove URL-path tests in `tests/test_skill_manager.py`,
-  `tests/test_skill_manage.py`, `tests/test_skill_update.py`; update
-  `tests/required_package_resources.txt` and packaging tests.
-- Owners to update: `coga/skill-management` (skill shapes, URL provenance
-  rules section removed, `include`), the skill-update template and
-  `bootstrap/skills/bootstrap/skill-update`, `coga/cli` if it names
-  `install-url`, the README, and the release notes. Grep for `install-url`,
-  `coga-source`, `source_type`, `include` allowlist, and `URL-backed`.
-
-### Out of scope
-
-- The PR-to-direct-merge change: `skills/02-merge-skill-updates-directly-to-the-base-and-alert`.
-  Land this ticket first; that one then only has the `gh skill` updater.
-- Pruning bundled skills.
-- Opening an issue upstream at clarity (owner's call, under their account).
+- Remove the `bootstrap/skill-manage` command ticket and its code
+  (`skill_manager.py` ~1,500 lines, `skill_update_pr.py` ~700, `ticket.py`),
+  the `coga skill` and `coga skill-status` default aliases, and the `coga
+  skill-update` alias.
+- Remove the `recurring/skill-update` template, the `skill-update/run`
+  workflow, the `bootstrap/skill-update` and `bootstrap/import` skills, and
+  `coga_edge.skill_update`. No replacement recurring job.
+- Remove the related tests (`tests/test_skill_manager.py`,
+  `tests/test_skill_manage.py`, `tests/test_skill_update.py`, alias and
+  packaging cases) and `required_package_resources.txt` entries.
+- A repo whose `coga.toml` or schedule still names `skill-update` gets a
+  clear diagnostic, not a crash (recurring scan / `coga validate`).
+- In this repo: drop `coga/skills/clarity/.coga-source.json`; leave the
+  installed third-party directories for 02/04 to decide.
+- Docs: shrink `coga/skill-management` to resolution and attachment only
+  (03 removes the rest), update `coga/cli`, `coga/recurring`, README,
+  release notes. Grep `skill-update`, `skill-status`, `install-url`,
+  `coga-source`, `gh skill`.
 
 ### Done when
 
-- `coga skill install-url` no longer exists; `coga skill --help` and the
-  command ticket agree.
-- `coga skill update --all` emits rows for `gh skill`-backed skills only.
-- clarity loads from its vendored path and launches still compose it where
-  attached.
-- No live reference to the URL path remains outside the dated archive.
+- `coga skill`, `coga skill-status`, `coga skill-update` are gone from
+  `coga --help` and the alias table; no shipped file names them except
+  release notes.
+- Test suite green.
+
+### Series (owner decisions, 2026-12-03)
+
+Coga stops managing skills. A composed skill is already identical to a
+composed context (`compose.py` `_skill_layers` vs the context loop: whole
+`SKILL.md` inline, only the layer title differs), and linked files are read
+on demand because links never load content: that is the progressive
+disclosure we want. Nothing in Coga needs a native agent skill. No installed
+third-party skill in this repo (`google-agents-cli-*` x7, `clarity`,
+`anthropic/skill-creator`, `competition-testing/hands-on-trial`) is attached
+by any ticket or workflow. No recurring skill-update job replaces the
+current one.
+
+1. `skills/01-remove-the-skill-manager-and-the-skill-update-job`
+2. `skills/02-delete-dead-and-google-bundled-skills-and-move-cog`
+3. `skills/03-fold-skills-into-contexts-so-coga-composes-only-do`
+4. `skills/04-migrate-existing-repos-and-frozen-tickets-off-skil`
+   (lands with or right after 03; 03 must not break a repo before 04's
+   migration exists).
 
 ## Context
 
