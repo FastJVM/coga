@@ -78,7 +78,7 @@ holds local Coga-dev knowledge. There are no forwarding files or symlink mirrors
 `tests/test_packaging.py` owns the executable inventory:
 
 - `_discover_live_packaged_twins()` derives every possible counterpart from
-  the actual package tree, including top-level prompt overrides and both
+  the actual package tree, including copies at the retired prompt override path and both
   ordinary and obsolete bootstrap locations. `_ownership_problems()` rejects
   every unapproved counterpart, even byte-identical files.
 - `tests/required_package_resources.txt` independently pins required package

@@ -37,7 +37,6 @@ from coga.tasks import TaskRef, TargetRef
 from coga.ticket import Ticket, TicketError
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
-from coga.paths import RepoResourceUnreadable
 
 # Workflows with no push/PR step: finishing one with committed product code
 # strands that code off the control branch. Kept as a set so the guard can grow
@@ -354,7 +353,7 @@ def _missing_required_extensions(cfg: Config, ticket: Ticket) -> list[str]:
 
 
 def _refuse_unsynthesized_draft_blackboard(
-    cfg: Config, ticket: Ticket, prior_status: str | None
+    ticket: Ticket, prior_status: str | None
 ) -> None:
     """Refuse the first launch boundary when authoring notes remain.
 
@@ -366,7 +365,7 @@ def _refuse_unsynthesized_draft_blackboard(
     _above, region = split_body(ticket.body, blackboard_required=False)
     if region is None:
         return
-    reason = prelaunch_blackboard_synthesis_reason_text(region, cfg=cfg)
+    reason = prelaunch_blackboard_synthesis_reason_text(region)
     if reason is not None:
         raise BlackboardNeedsSynthesis(reason)
 
@@ -391,7 +390,7 @@ def prepare_active(
     prior_status = ticket.status
     if prior_status == "canceled":
         raise CancellationError("a canceled ticket cannot be reactivated")
-    _refuse_unsynthesized_draft_blackboard(cfg, ticket, prior_status)
+    _refuse_unsynthesized_draft_blackboard(ticket, prior_status)
 
     if not _has_workflow(ticket):
         raise WorkflowMissing()
@@ -517,5 +516,4 @@ PREPARE_ACTIVE_ERRORS = (
     RequiredExtensionMissing,
     BlackboardNeedsSynthesis,
     MainAgentUnavailable,
-    RepoResourceUnreadable,
 )

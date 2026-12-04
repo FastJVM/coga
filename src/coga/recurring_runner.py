@@ -21,7 +21,6 @@ from coga.logfile import append_log, task_log_lines
 from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_done, mark_paused
 from coga.notification import notify
 from coga.launch_script import script_entry_point
-from coga.paths import RepoResourceUnreadable
 from coga.workflow import WorkflowError
 from coga.mark import RequiredExtensionMissing, WorkflowMissing, MainAgentUnavailable
 from coga.period_state import SNAPSHOT_FILE, parse_keys
@@ -607,7 +606,6 @@ def _resume_paused_period(cfg: Config, ref: TaskRef, *, watchdog: bool) -> None:
         WorkflowMissing,
         WorkflowError,
         MainAgentUnavailable,
-        RepoResourceUnreadable,
         RequiredExtensionMissing,
         TaskValidationError,
     ) as exc:

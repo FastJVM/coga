@@ -67,11 +67,9 @@ and the composed blocker preamble all use this interpretation.
 
 ## Stock blackboard and activation readiness
 
-`render_blackboard` fills resource `blackboard.md` with `{task_title}`.
-Tickets created before a repo override keep the packaged stub, so
-`_is_stock_blackboard` counts the packaged stub, the raw override, and the
-title-rendered override all as stock. Comparisons exclude
-`## Superseded designs` from both the ticket and the template. Activation
+`render_blackboard` fills packaged resource `blackboard.md` with
+`{task_title}`. `_is_stock_blackboard` counts an empty region or the packaged
+stub as stock, after excluding the ticket's `## Superseded designs`. Activation
 refuses `PRELAUNCH_AUTHORING_HEADINGS` sections or a large custom scratchpad
 before any freeze, status change, log, post, composition or spawn.
 `blackboard_size_warning` measures live notes plus the archive pointer against
@@ -79,11 +77,10 @@ before any freeze, status change, log, post, composition or spawn.
 
 ## Creation template
 
-The ordinary `create_task` path renders the `ticket.md` body resource (repo
-override first), replacing `{description}` with the supplied text. Frontmatter
-is generated from validated arguments; the configured `blackboard.md` supplies
-working space. Resource reads and the exactly-one `{description}` check happen
-before creating the destination. Callers supplying an explicit `body` (such
+The ordinary `create_task` path renders the packaged `ticket.md` body resource,
+replacing `{description}` with the supplied text. Frontmatter
+is generated from validated arguments; the packaged `blackboard.md` supplies
+working space. A test pins the template's single `{description}`. Callers supplying an explicit `body` (such
 as recurring periods) keep that body.
 
 The guide sits in an HTML comment under `## Context`, so `Ticket.render`
@@ -92,8 +89,7 @@ removes whole-line HTML comments outside code fences. Description
 stays empty until intent is supplied, so `empty-description` still works.
 Examples use indentation rather than code fences: an unfinished fence in a
 supplied Description must not close against an example and swallow the
-Context heading. Existing tickets are not migrated; a repo override owns its
-own instructions.
+Context heading. Existing tickets are not migrated.
 
 ## Writer races
 

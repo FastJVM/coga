@@ -33,7 +33,6 @@ import typer
 
 from coga.config import ConfigError, load_config
 from coga.create import create_draft
-from coga.paths import RepoResourceUnreadable
 from coga.validate import TaskValidationError
 from coga.workflow import WorkflowError
 
@@ -85,7 +84,7 @@ def create(
             cfg=cfg, title=title, workflow=workflow, description=description, owner=owner
         )
     except (
-        ConfigError, TaskValidationError, ValueError, RepoResourceUnreadable, WorkflowError,
+        ConfigError, TaskValidationError, ValueError, WorkflowError,
     ) as exc:
         _bail(str(exc))
     typer.echo(f"{result['slug']}: created (draft)")
