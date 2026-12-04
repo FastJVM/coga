@@ -1,7 +1,8 @@
 # Machine-local config — paths and secrets. Never commit.
 coga.local.toml
 
-# Machine-local Coga artifacts, including recurring run records and megalaunch selection.
+# Retired machine-local Coga state. Kept ignored so leftovers, which may hold
+# unique work, stay out of commits; review them before deleting by hand.
 .coga/
 
 # Generated merged skill view for agent CLIs. Rebuilt by `coga init`

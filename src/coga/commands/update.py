@@ -138,7 +138,8 @@ _HOST_GITIGNORE_BODY = (
     "# agent CLIs (Claude Code, Codex) can discover Coga's generated skill view.\n"
     ".claude/skills/coga\n"
     ".codex/skills/coga\n"
-    "# Machine-local Coga artifacts, including recurring run records and megalaunch selection.\n"
+    "# Retired machine-local Coga state. Kept ignored so leftovers, which may hold\n"
+    "# unique work, stay out of commits; review them before deleting by hand.\n"
     ".coga/\n"
     f"{HOST_GITIGNORE_END}\n"
 )
@@ -151,7 +152,7 @@ def ensure_host_gitignore(target: Path) -> bool:
     Only runs inside a git work tree — outside one a host `.gitignore` is moot.
     For a nested init (`target` below the git root) the block still lands at
     `<target>/.gitignore`: git scopes a nested ignore file's patterns to its
-    own directory, which is exactly where the symlinks and `.coga/` live.
+    own directory, which is exactly where the symlinks and any retired `.coga/` live.
     Returns True iff the file was modified.
     """
     if not is_git_repo(target):
