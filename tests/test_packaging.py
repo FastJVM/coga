@@ -64,6 +64,8 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py",
     "coga/resources/templates/coga/bootstrap/retire/ticket.md",
     "coga/resources/templates/coga/bootstrap/retire/ticket.py",
+    "coga/resources/templates/coga/bootstrap/unblock/ticket.md",
+    "coga/resources/templates/coga/bootstrap/unblock/ticket.py",
     "coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py",
     "coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py",
     "coga/resources/templates/coga/bootstrap/skill-manage/ticket.md",
@@ -1273,6 +1275,79 @@ def test_phone_home_preserves_state_and_seed_is_unused():
     assert state["run"] == 0
     assert state["repo_id"] is None
     assert state["seen_movements"] == []
+
+
+def test_installed_unblock_and_local_override(tmp_path: Path) -> None:
+    wheel = _build_wheel(tmp_path)
+    installed = tmp_path / "installed"
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--no-deps", "--target", str(installed), str(wheel)],
+        check=True, capture_output=True,
+    )
+    repo = tmp_path / "project"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "feature"], cwd=repo, capture_output=True, check=True)
+    env = {**os.environ, "PYTHONPATH": str(installed), "TERM": "dumb"}
+
+    def unblock(*args: str, answer: str = "") -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "coga.cli", "unblock", *args], cwd=repo, env=env,
+            input=answer, capture_output=True, text=True, encoding="utf-8",
+        )
+
+    help_result = unblock("--help")
+    assert help_result.returncode == 0, help_result.stderr
+    assert "--all" in help_result.stdout
+    root = repo / "coga"
+    (root / "tasks").mkdir(parents=True)
+    (root / "coga.toml").write_text("version = 1\n", encoding="utf-8")
+    (root / "coga.local.toml").write_text('user = "tester"\n', encoding="utf-8")
+    path = root / "tasks" / "example.md"
+    ticket = (
+        "---\ntitle: Example\nstatus: active\n---\n"
+        "## Description\n\nExample.\n\n<!-- coga:blackboard -->\n"
+        "## Blockers\n- [2026-09-18 12:00] [claude] Which ceiling?\n"
+    )
+    path.write_text(ticket, encoding="utf-8")
+    consumed = unblock("example", "--answer", "--help")
+    assert consumed.returncode == 2
+    assert path.read_text(encoding="utf-8") == ticket
+    answered = unblock("example", "--answer", "Five minutes")
+    assert answered.returncode == 0, answered.stderr
+    assert answered.stdout.strip() == "example: open asks resolved (still active)"
+    assert "bootstrap/unblock" in answered.stderr
+    assert "Five minutes" in path.read_text(encoding="utf-8")
+
+    path.write_text(ticket, encoding="utf-8")
+    prompted = unblock("example", answer="Ten minutes\n")
+    assert prompted.returncode == 0, prompted.stderr
+    assert "Which ceiling?" in prompted.stdout and "Answer/resolution" in prompted.stdout
+    assert "Ten minutes" in path.read_text(encoding="utf-8")
+
+    blocked = ticket.replace("status: active", "status: blocked")
+    path.write_text(blocked, encoding="utf-8")
+    batch = unblock("--all", answer="\n")
+    assert batch.returncode == 0, batch.stderr
+    assert "Unblocked 0, skipped 1." in batch.stdout
+    assert path.read_text(encoding="utf-8") == blocked
+
+    local = root / "bootstrap" / "unblock"
+    shutil.copytree(installed / "coga/resources/templates/coga/bootstrap/unblock", local)
+    script = local / "ticket.py"
+    script.write_text(script.read_text(encoding="utf-8").replace("Answer/resolution", "Local reply"),
+                      encoding="utf-8")
+    path.write_text(ticket, encoding="utf-8")
+    customized = unblock("example", answer="Local choice\n")
+    assert customized.returncode == 0, customized.stderr
+    assert "Local reply" in customized.stdout
+    assert "Local choice" in path.read_text(encoding="utf-8")
+    script.unlink()
+    before = path.read_bytes()
+    refused = unblock("example", "--answer", "unused")
+    assert refused.returncode == 2
+    assert "requires a readable ticket.py" in refused.stderr
+    assert path.read_bytes() == before
+    assert subprocess.check_output(["git", "branch", "--show-current"], cwd=repo).strip() == b"feature"
 
 
 def test_installed_wheel_init_and_phone_home_are_isolated(tmp_path):

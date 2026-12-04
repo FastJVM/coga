@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from importlib import import_module
-from report_helpers import report_cli
+from report_helpers import command_cli, report_cli
 
 import json
 import os
@@ -3387,11 +3387,9 @@ def test_sweep_pause_with_open_asks_waits_for_unblock_then_resumes(
         assert f"skip (paused; open asks — coga unblock {ref.id_slug})" in output
 
     monkeypatch.chdir(repo)
-    result = CliRunner().invoke(
-        app, ["unblock", ref.id_slug, "--answer", "the eu mirror"]
-    )
-    assert result.exit_code == 0, result.output
-    assert "still paused" in result.output
+    result = command_cli(["unblock", ref.id_slug, "--answer", "the eu mirror"])
+    assert result.returncode == 0, result.stderr
+    assert "still paused" in result.stdout
     unblocked = Ticket.read(ref.ticket_path)
     assert unblocked.status == "paused"
     assert "the eu mirror" in unblocked.body

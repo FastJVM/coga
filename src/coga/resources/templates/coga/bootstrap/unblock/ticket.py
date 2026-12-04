@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import sys
+import os
 
 import typer
 
-from coga.blackboard import open_blockers, parse_blockers_text, resolve_open_blockers_text
+from coga.blackboard import Blocker, open_blockers, parse_blockers_text, resolve_open_blockers_text
 from coga.config import Config, ConfigError, load_config
 from coga.logfile import append_log
-from coga.mark import RequiredExtensionMissing, WorkflowMissing, prepare_active
+from coga.mark import MainAgentUnavailable, RequiredExtensionMissing, WorkflowMissing, prepare_active
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import TaskNotFoundError, TaskRef, list_tasks, read_ticket, resolve_task
 from coga.ticket import Ticket, TicketError
@@ -17,10 +17,14 @@ from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
 
 
+app = typer.Typer(add_completion=False)
+
+
 class _UnblockError(Exception):
     """A single ticket could not be unblocked (reported, loop continues)."""
 
 
+@app.command()
 def unblock(
     task: str | None = typer.Argument(
         None, help="Task ID or id-slug. Omit when using --all."
@@ -42,6 +46,8 @@ def unblock(
     A paused recurring period with open asks has them resolved and stays
     `paused`; the next sweep or named launch resumes it.
     """
+    if os.environ.get("COGA_SCRIPT_HELP") == "1":
+        raise typer.Exit(2)
     try:
         cfg = load_config()
     except ConfigError as exc:
@@ -66,26 +72,19 @@ def unblock(
     except TaskNotFoundError as exc:
         _bail(str(exc))
 
-    ticket = read_ticket(ref)
     try:
-        _check_unblockable(ref, ticket)
-    except _UnblockError as exc:
-        _bail(str(exc))
-
-    if answer is None:
-        typer.echo(f"Open blocker(s) for {ref.id_slug}:")
-        for blocker in _open_asks(ticket):
-            typer.echo(f"- {blocker.reason}")
-        answer = typer.prompt("Answer/resolution").strip()
-        ticket = None
-    else:
+        asks = None
+        if answer is None:
+            asks = _check_unblockable(ref, read_ticket(ref))
+            typer.echo(f"Open blocker(s) for {ref.id_slug}:")
+            for blocker in asks:
+                typer.echo(f"- {blocker.reason}")
+            answer = typer.prompt("Answer/resolution")
         answer = answer.strip()
-    if not answer:
-        _bail("--answer cannot be empty")
-
-    try:
-        _apply_unblock(cfg, ref, answer, ticket=ticket)
-    except _UnblockError as exc:
+        if not answer:
+            _bail("--answer cannot be empty")
+        _apply_unblock(cfg, ref, answer, asks)
+    except (TaskFileError, TicketError, _UnblockError) as exc:
         _bail(str(exc))
 
 
@@ -110,7 +109,12 @@ def _unblock_all(cfg: Config) -> None:
     for ref in blocked:
         typer.echo("")
         typer.echo(f"=== {ref.id_slug} ===")
-        blockers = open_blockers(ref.ticket_path)
+        try:
+            blockers = open_blockers(ref.ticket_path)
+        except (OSError, TaskFileError) as exc:
+            typer.secho(f"{ref.id_slug}: {exc}", fg=typer.colors.RED, err=True)
+            skipped += 1
+            continue
         if blockers:
             for blocker in blockers:
                 typer.echo(f"- {blocker.reason}")
@@ -126,7 +130,7 @@ def _unblock_all(cfg: Config) -> None:
             continue
 
         try:
-            _apply_unblock(cfg, ref, answer)
+            _apply_unblock(cfg, ref, answer, blockers)
             unblocked += 1
         except _UnblockError as exc:
             typer.secho(str(exc), fg=typer.colors.RED, err=True)
@@ -141,12 +145,7 @@ def _paused_period(ref: TaskRef, status: str) -> bool:
     return status == "paused" and ref.id_slug.startswith("recurring/")
 
 
-def _open_asks(ticket: Ticket) -> list:
-    region = split_body(ticket.body)[1] or ""
-    return [b for b in parse_blockers_text(region) if not b.resolved]
-
-
-def _check_unblockable(ref: TaskRef, ticket: Ticket) -> None:
+def _check_unblockable(ref: TaskRef, ticket: Ticket) -> list[Blocker]:
     if ticket.status not in {"blocked", "active"} and not _paused_period(
         ref, ticket.status
     ):
@@ -155,23 +154,29 @@ def _check_unblockable(ref: TaskRef, ticket: Ticket) -> None:
             "'blocked' (or 'active' or a paused recurring period with "
             "open asks)."
         )
-    if not _open_asks(ticket):
+    region = split_body(ticket.body)[1] or ""
+    asks = [b for b in parse_blockers_text(region) if not b.resolved]
+    if not asks:
         raise _UnblockError(
             f"Task {ref.id_slug} is {ticket.status} but has no open blockers."
         )
+    return asks
 
 
 def _apply_unblock(
-    cfg: Config, ref: TaskRef, answer: str, *, ticket: Ticket | None = None
+    cfg: Config, ref: TaskRef, answer: str, prompted_asks: list[Blocker] | None,
 ) -> None:
     """Resolve asks and update the ticket in one local write."""
     actor = f"human:{cfg.current_user}"
     try:
-        ticket = ticket if ticket is not None else read_ticket(ref)
-        _check_unblockable(ref, ticket)
+        ticket = read_ticket(ref)
+        asks = _check_unblockable(ref, ticket)
+        if prompted_asks is not None and asks != prompted_asks:
+            raise _UnblockError(f"Open asks changed for {ref.id_slug}. Review them and answer again.")
         prior = ticket.status
         region = split_body(ticket.body)[1] or ""
-        ticket.body = with_blackboard(ticket.body, resolve_open_blockers_text(region, actor, answer))
+        resolved = resolve_open_blockers_text(region, actor, answer)
+        ticket.body = with_blackboard(ticket.body, resolved)
 
         if prior == "blocked":
             prepare_active(cfg, ref, ticket)
@@ -200,10 +205,14 @@ def _apply_unblock(
             f"Cannot unblock {ref.id_slug}: required extension field(s) "
             f"empty: {names}. Fill them in `ticket.md` then retry."
         ) from exc
-    except (TaskFileError, TaskValidationError) as exc:
+    except (MainAgentUnavailable, TaskFileError, TaskValidationError, TicketError) as exc:
         raise _UnblockError(str(exc)) from exc
 
 
-def _bail(msg: str, *, exit_code: int = 2) -> None:
+def _bail(msg: str) -> None:
     typer.secho(msg, fg=typer.colors.RED, err=True)
-    sys.exit(exit_code)
+    raise typer.Exit(2)
+
+
+if __name__ == "__main__":
+    app(prog_name="coga unblock")

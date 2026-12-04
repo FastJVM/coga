@@ -49,26 +49,24 @@ never executable launch plugins.
 
 ## Open command placements
 
-The following command heads have no `runner.RECIPES` entry or
-ratified command-specific co-versioning proof. Their existing package
-residence is provisional; registration as a built-in, Python logic, side
-effects, or calling shared infrastructure does not settle their placement.
+All command placements reviewed for v1 have been settled.
 
 | Command surface | Open decision | Cleanup ticket |
 | --- | --- | --- |
-| `owner` | Placement of the ticket-owner reassignment head (a `mark`-shaped local write of `owner:`) | `15-lifecycle-verbs-to-ticket-operations` |
 
-These tickets live under `coga/tasks/v1/microkernel/`; the owner's
-2026-11-12 decision in [current direction](../current-direction/SKILL.md)
-pulled this cleanup back into v1. Emptying this table is a v1 gate.
-Commands stay where they are until a reviewed change settles their placement,
-and the tickets retain the target
-kernel boundary below rather than replacing it. Shared helpers and launch-time
-trust hooks retain their own kernel justification independently of the
-user-facing heads that call them.
+## Lifecycle command placements
 
-The `owner` command reads the local ticket, validates the proposed owner
-and writes the change atomically. Its placement remains open.
+The complete unblock procedure lives in `bootstrap/unblock/ticket.py`.
+Single and batch answers use the same local write and the shared activation
+validator. A repo can change how it selects tickets and asks for answers.
+
+`block`, `mark` and `bump` stay direct because their transitions use the
+calling session's identity and can signal its supervisor after saving.
+Moving `block` requires a launch-owned way to attribute the ask and stop
+the matching session. The direct `owner` head checks the caller's supervised
+identity before reassigning a ticket. A command-ticket child loses that
+identity at launch. Moving reassignment requires preserving its refusal to
+change the owner of the caller's own supervised ticket.
 
 ## Settled skill management placement
 
@@ -238,7 +236,7 @@ stable spelling; never create a task per invocation.
 
 The kernel is launch/compose and what launch calls mid-flight (`mark`, `bump`,
 secret injection, notify dispatch), what must exist before any launch
-(`create`, fresh `init`), the `block`/`unblock` state transitions, the fixed
+(`create`, fresh `init`), the supervised `block` transition, the fixed
 `runner.RECIPES`, thin heads over a fixed recipe (`delete` over `delete-task`,
 bare `recurring` over `recurring-scan`), and proven co-versioned commands.
 [coga/extension-model](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md) owns the tiers a

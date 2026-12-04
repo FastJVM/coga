@@ -18,7 +18,6 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
         "launch",
         "bump",
         "block",
-        "unblock",
         "owner",
         "delete",
         "mark",
@@ -72,6 +71,7 @@ DEFAULT_ALIASES: dict[str, str] = {
     "pick": "launch bootstrap/megalaunch -- --pick",
     "resolve-conflicts": "launch bootstrap/resolve-conflicts",
     "address-pr-comments": "launch bootstrap/address-pr-comments",
+    "unblock": "launch bootstrap/unblock --",
     "retire": "launch bootstrap/retire --",
     "promote-recurring": "launch bootstrap/recurring-promote --",
     "slack": "launch bootstrap/slack --",
@@ -83,6 +83,7 @@ DEFAULT_ALIASES: dict[str, str] = {
 # Former built-ins now fronted by a stateless script command ticket, mapped to
 # that ticket's ref; an alias still targeting one gets the replacement expansion.
 _RETIRED_BUILTINS: dict[str, str] = {
+    "unblock": "bootstrap/unblock",
     "megalaunch": "bootstrap/megalaunch",
     "slack": "bootstrap/slack",
     "skill": "bootstrap/skill-manage",
