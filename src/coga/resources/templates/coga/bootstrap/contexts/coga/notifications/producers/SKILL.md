@@ -33,7 +33,7 @@ Launching a ticket does not post: starting a step is not a status change.
 
 | Event | Destination |
 | --- | --- |
-| `coga mark done`, including manual completions with no PR | flow |
+| `coga mark done` or a final-step `coga bump`, including completions with no PR | flow |
 | `coga mark canceled`, with its required reason | flow |
 | Templates a recurring scan skipped: parse failures and agent templates refused because no agent can run (for example, no TTY) | important |
 | Watchdog timeout pause | important |
@@ -48,7 +48,7 @@ successful completion stops the re-escalations.
 ## Silent
 
 `coga create` and `coga ticket`; `mark active`; manual `mark paused`;
-message-less `bump`; successful recurring creates; `coga retire`; the
+message-less intermediate `bump`; successful recurring creates; `coga retire`; the
 skill-update template (its PR is the
 notification); and the `resolve-conflicts` and `address-pr-comments`
 templates, whose own period tasks emit nothing while their bootstrap

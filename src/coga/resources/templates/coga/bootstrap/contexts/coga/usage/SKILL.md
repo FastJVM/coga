@@ -26,7 +26,7 @@ Each record is an ordinary log line written through
 `usage.append_record` → `logfile.append_log`:
 
 ```
-YYYY-MM-DD HH:MM [<task-ref>] [system] {"schema": 2, ...}
+YYYY-MM-DD HH:MM v1 [<task-ref>] [system] {"schema": 2, ...}
 ```
 
 - Concurrent appends from different branches merge through Git's union
@@ -54,8 +54,7 @@ parsing. Unmarked legacy messages are parsed raw.
 message text (decoded for v1-marked lines): `load_records` keeps the first
 occurrence of each message and skips later byte-identical copies, whatever
 their timestamp prefix. Retained history holds such copies because the
-union merge driver keeps both sides' copy of a line that two branches both
-carry. The log stays append-only; copies are collapsed only at read time,
+union merge driver can retain duplicate events from concurrent branch edits. The log stays append-only; copies are collapsed only at read time,
 and `coga show` still prints every line. Messages that differ in any byte stay
 separate records, including a schema 1 and a schema 2 line for the same
 fields. Each record carries its own launch window to the microsecond, so

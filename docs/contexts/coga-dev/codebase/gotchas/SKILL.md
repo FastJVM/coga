@@ -108,7 +108,8 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   tag with the branch's name makes the latter return `heads/<name>`. Fail
   closed when the probe errors instead of treating it as an empty branch.
   The packaged `git/open-branch` and `git/push-and-open-pr` runners,
-  `code/merge-pr`, and `coga_edge.validate_drift` and `skill_update_pr` all
+  `code/merge-pr`, `coga_edge.validate_drift`, and the packaged
+  `skill-manage/skill_update_pr.py` helper all
   use `--show-current`; keep new branch probes on that form.
 - **Prompt resources are the only copy of a rule most agents see.**
   `src/coga/resources/prompt*.md` compose into every launch, while contexts

@@ -182,11 +182,7 @@ admission path through the stable CLI, and an edge command would have to
 manage the kernel's recovery record and reproduce the hook environment.
 The workflow's exit script owns publication.
 
-Launch-adjacent checks retain independent core justifications:
-`launch._preflight_push_auth` is used by launch and recurring admission;
-`github_preflight.check_git_auth` also serves the shared preflight and
-megalaunch. Keep authentication enforced before the relevant startup writes,
-not deferred to a later failing subprocess. `agent_skills.refresh_agent_skill_view`
+`agent_skills.refresh_agent_skill_view`
 is shared by init and ordinary launch. No installed/source skew diagnostic
 exists in launch or validate; documentation must not promise one. No readiness
 check moves into agent instructions as part of this classification.

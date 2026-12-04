@@ -71,10 +71,9 @@ and megalaunch children each emit exactly one record.
 - **Stateless identity stays explicit.** Bootstrap sessions are tagged with
   their bootstrap ref and title and `step: null`; guided authoring stays
   `bootstrap/ticket` even when composed against a real target task.
-- The record lands in `spawn_agent_session`'s teardown, after the agent's
-  final `bump`/`mark` write: the `finally` block calls only
-  `usage_tracking.capture_session`, whose `append_record` writes one
-  `coga/log.md` line through `append_log` and publishes nothing. Commits stay with the operator's ordinary Git workflow.
+- After a child starts, `spawn_agent_session` calls
+  `usage_tracking.capture_session` during teardown. Its `append_record`
+  writes the usage event to the local `coga/log.md` through `append_log`.
 
 ## Provider matching — never by file mtime
 

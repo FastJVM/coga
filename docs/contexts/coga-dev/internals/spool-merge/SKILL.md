@@ -6,13 +6,7 @@ description: Local audit-log appends, megalaunch dependency events, Git union me
 # Append and compact the audit log
 
 `logfile.append_log` writes a complete encoded line in one `O_APPEND` write.
-Each event is `YYYY-MM-DD HH:MM v1 [ref] [actor] message` on one LF-terminated
-line: `encode_log_message` escapes `\`, LF and CR, and
-`decode_log_message` inverts it, so readers decode v1-marked messages before
-parsing them. Legacy unmarked lines and their untagged continuations stay
-opaque spans in `parse_events`. Git's union driver (`/log.md merge=union`)
-retains concurrent lines from different branches, and can keep two copies of
-a line both branches carry. `coga_edge.trim_log.trim`
+Git's union driver retains concurrent lines. `coga_edge.trim_log.trim`
 selects eligible events from a snapshot and `logfile.replace_log` reads the
 latest tail immediately before the atomic replacement. The remaining race
 and operator conventions are documented in `coga/git`.

@@ -43,8 +43,7 @@ With the default `fatal=True` both exit 1. With `fatal=False` both are
 reported and `post` returns; remaining channels are still attempted.
 
 Posts announcing a committed transition pass `fatal=False`: `mark_blocked`,
-`mark_in_progress` (including the ordinary launch's start FYI from
-`launch._start_session`), `advance_step` (bump FYIs),
+`advance_step` (bump FYIs),
 `mark_done`/`mark_canceled` outcomes, the watchdog and scan-error outcomes,
 and the recurring script-failure post. Crashing between `coga bump`'s
 write and `emit_done_marker` would leave a supervised REPL waiting for its
@@ -55,9 +54,7 @@ idle backstop. Two further guards:
   broadcast failed` on stderr.
 - `launch_script.py` posts a non-zero `ticket.py` exit with `fatal=False`
   (important only when the launch passed `script_failure_important`, as
-  recurring runs do). Its extra `except typer.Exit` (swallow under strict
-  assist, re-raise otherwise) is inert, because `post(fatal=False)` already
-  returns on a configuration refusal.
+  recurring runs do).
 
 ## `preflight_post`: refuse before the write
 

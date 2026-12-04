@@ -80,10 +80,8 @@ writable_roots = ["<git common dir>"]
   is credited to a human. A Codex session's effective policy, after every
   config layer including `/etc/codex/requirements.toml`, is recorded in
   `~/.codex/sessions/<date>/*.jsonl` as `turn_context.sandbox_policy`
-  (`type`, `network_access`, `writable_roots`). Publication builds on the
-  remote-tracking ref without fetching first, so a read-only `.git` fails at
-  `git hash-object` before any network call, while a writable `.git` with
-  network off fails at push or fetch.
+  (`type`, `network_access`, `writable_roots`). A local Git write needs access to the
+  index and object store. Fetch and push also need network access.
 - Each launch sets `TMPDIR` to disposable scratch outside the checkout.
   When a custom `[launch].work_dir` falls outside the agent sandbox's
   writable directories, add it to Codex's `[sandbox_workspace_write].writable_roots`.
