@@ -45,7 +45,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 6 (open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -257,6 +257,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1323
 branch: coga/v1-microkernel-16-second-pass-move-branch-sweep-
 base: main
 remote: origin
