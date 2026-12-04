@@ -3972,3 +3972,8 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 10:45 v1 [recurring/address-pr-comments] [system] created recurring/address-pr-comments for 2026-12-04
 2026-12-04 10:45 v1 [recurring/address-pr-comments] [system] started delegate bootstrap/address-pr-comments
 2026-12-04 10:46 v1 [recurring/address-pr-comments] [system] task done (via bootstrap/address-pr-comments)
+2026-12-04 10:45 v1 [recurring/blocker-reminders] [system] created (status=active)
+2026-12-04 10:45 v1 [recurring/blocker-reminders] [system] deleted completed prior-period task before 2026-12-04
+2026-12-04 10:45 v1 [recurring/blocker-reminders] [system] created recurring/blocker-reminders for 2026-12-04
+2026-12-04 10:46 v1 [recurring/blocker-reminders] [system] launched as a script (ticket.py)
+2026-12-04 10:46 v1 [recurring/blocker-reminders] [system] task done
