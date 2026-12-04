@@ -1,10 +1,10 @@
 ---
 title: Retire the hidden .coga state directory
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga/architecture
+- coga-dev/principles
+- coga/architecture
 workflow:
   name: code/with-review
   enter: git/ticket-enter
@@ -29,6 +29,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (implement)
+agent: claude
 ---
 
 ## Description

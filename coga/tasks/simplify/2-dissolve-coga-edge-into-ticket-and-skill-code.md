@@ -1,11 +1,11 @@
 ---
 title: Dissolve coga_edge into ticket- and skill-owned code
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga-dev/microkernel
-  - coga-dev/codebase
+- coga-dev/principles
+- coga-dev/microkernel
+- coga-dev/codebase
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -41,6 +41,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description

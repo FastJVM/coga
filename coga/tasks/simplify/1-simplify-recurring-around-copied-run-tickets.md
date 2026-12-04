@@ -1,14 +1,14 @@
 ---
 title: Simplify recurring around copied run tickets and template state
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga-dev/microkernel
-  - coga/recurring
-  - coga/recurring/scheduling
-  - coga/recurring/templates
-  - coga/recurring/autofix
+- coga-dev/principles
+- coga-dev/microkernel
+- coga/recurring
+- coga/recurring/scheduling
+- coga/recurring/templates
+- coga/recurring/autofix
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -44,6 +44,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description
