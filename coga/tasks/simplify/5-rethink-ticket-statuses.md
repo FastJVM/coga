@@ -61,6 +61,9 @@ Rethink the ticket status set (draft, active, paused, blocked, done, canceled) a
   `draft`, so parking `simplify/4-design-git-handling-of-ticket-state` took
   `coga mark active` then `coga block`: activating a ticket only to stop it.
   `blocked` is meant for a concrete question, not "owner still has to think".
+- **No way back to `draft`.** `coga mark` allows only active / paused /
+  done / canceled. Returning ticket 4 to draft took cancel + delete +
+  recreate, leaving canceled/deleted lines for the same slug in the log.
 - **Overlapping waiting states.** `paused` (human pause, recurring watchdog
   pause, timed-out session) and `blocked` (open ask) both mean "not running,
   needs someone"; megalaunch and recurring each special-case them.
