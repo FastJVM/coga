@@ -4025,3 +4025,10 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 11:12 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [human:nicktoper] task done
 2026-12-04 11:04 v1 [fix-stale-doc-references-left-by-the-plain-git-mig] [system] script exited with code 0
 2026-12-04 11:17 v1 [fix-stale-doc-references-left-by-the-plain-git-mig] [human:nicktoper] task done
+2026-12-04 10:47 v1 [recurring/dream] [system] created (status=active)
+2026-12-04 10:47 v1 [recurring/dream] [system] deleted completed prior-period task before 2026-W49
+2026-12-04 10:47 v1 [recurring/dream] [system] created recurring/dream for 2026-W49
+2026-12-04 10:50 v1 [recurring/dream] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-04 11:15 v1 [recurring/dream] [agent:claude] slack: Dream W49 Retro: knowledge PR https://github.com/FastJVM/coga/pull/1329 (v1/03 owner decisions → coga-dev/current-direction; deletes the ticket). Needs review.
+2026-12-04 11:17 v1 [recurring/dream] [agent:claude] slack: Dream W49 done: 5 PRs to review (#1326 #1327 #1328 #1329 #1330), 7 done tickets retired + 1 local period ticket, 6 new drafts, 22 doc findings routed to #1325. Human-needed: unblock fix-stale-doc ticket (#1308 merged); local checkout is 324 commits behind.
+2026-12-04 11:17 v1 [recurring/dream] [agent:claude] task done — W49 Dream: 5 proposal/knowledge PRs, 8 Retro deletions, 6 drafts; all findings routed (see Dream Run Summary).

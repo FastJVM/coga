@@ -6,7 +6,9 @@ agent: claude
 contexts:
 - coga/period-task
 workflow:
-  name: direct/body
+  name: recurring/body
+  enter: git/recurring-enter
+  exit: git/recurring-exit
   steps:
   - name: execute
     skills:
@@ -19,7 +21,7 @@ workflow:
 Run the Dream cleanup pass for this Coga repo.
 
 This template owns Dream's procedure and contract. With no `workflow:`,
-it runs as `direct/body`. The alias `coga dream` launches this recurring
+it runs as `recurring/body`. The alias `coga dream` launches this recurring
 template; the scheduler runs Dream last so it sees the periods that
 the same sweep finished (see `coga/recurring/scheduling`).
 
@@ -121,13 +123,13 @@ Read `bootstrap/dream/tasks/validate-drift`, then run
 surface as `coga validate --json`, classifies every issue, and appends
 `## Dream Skill: validate-drift` to this task's blackboard.
 
-The skill's default safe-repair pass applies only deterministic repairs
-currently supported by `coga validate --fix`: append a missing blackboard fence
-+ rendered region to a `ticket.md` that lacks one. The single-file format keeps
-state in `ticket.md`'s blackboard region — there is no sibling `blackboard.md`
-or `log.md`, and retained history goes to the repo-global `coga/log.md`. It
-does not rewrite existing files, synthesize `ticket.md`, freeze workflows, or
-change lifecycle/assignee state.
+The skill's default safe-repair pass runs `coga validate --json --fix`
+repo-wide. It appends a missing blackboard fence and rendered region to an
+existing ticket, either a standalone Markdown file or a directory's
+`ticket.md`. The repair preserves the ticket's frontmatter and body. It also
+deletes orphan launch tmp areas under the ignored `.coga/tmp/`. The validator
+reports successful deletions as machine-local `orphan-tmp` fixes, which the
+worker excludes from commits. It reports failed deletions as warnings.
 
 The worker's three buckets are inputs to Phase 6, not results. `direct-fix`
 repairs land in the safe-repair pass; Phase 6 routes `pr-proposal` issues to
@@ -290,13 +292,13 @@ A done ticket is eligible when it passes the source checks below and:
 
 A done ticket with a live checkout is retirement debt, not Retro input. Do
 not delegate it to `retro/done-ticket` and do not invoke `coga retire` from
-Dream: leave the ticket and its `## Dev` evidence on disk so the exact
-human-typed `coga retire <slug>` command remains valid. That command disposes
-of the checkout and deletes the done ticket without a retro agent. A canceled
-ticket is retirement debt too: Phase 4 never takes it, and `coga retire <slug>`
-runs Retro on it for its cancellation reason and other negative learning. List
-both kinds as deferred retirement debt in the run summary. After retirement
-removes the source ticket, the ordinary existence gate makes it disappear from
+Dream. Leave the ticket and its `## Dev` evidence on disk so the human can
+manage the checkout with Git and delete the ticket with `coga retire <slug>`.
+Phase 4 also leaves canceled tickets for retirement. For a canceled ticket,
+`coga retire <slug>` launches a review task from `retire.md` to carry forward
+lasting knowledge or file follow-ups before removing the source. List both
+kinds as deferred retirement debt in the run summary. After retirement
+removes the source ticket, the ordinary existence gate excludes it from
 Dream's candidate set.
 
 A ticket whose directory is already gone is not a candidate; git history holds
@@ -429,8 +431,12 @@ This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
 A done `recurring/<name>` ticket from this sweep is eligible like any other
-when it records no feature checkout. The recurring sweep creates period tickets
-without committing them, so most of them exist only in Dream's checkout.
+when it records no feature checkout. Before selecting it, resolve the
+period ticket and check it with `coga.step_scripts.exit_failure(cfg, ref)`.
+This reads the blackboard and honors pre-upgrade markers in linked
+checkouts. If it returns a message, leave the ticket in place and report
+the pending handoff. A period with no
+publication step can exist only in Dream's checkout.
 Period tickets often carry only the notification post or PR they already
 produced. Read the blackboard, including `## Gotchas`, before choosing the
 disposition. Never direct-delete on the ticket's class alone. A period ticket
@@ -455,6 +461,12 @@ to the recurring scanner. Report an ordinary ticket missing from the base as
 `human-needed`, naming the slug and path that need reconciliation. Leave both
 in place and omit them from the delegation.
 
+The owner chose this local route on 2026-11-27 and rejected two alternatives.
+Leaving untracked period tickets to the recurring scanner's prior-period
+fallback would delete them without Retro and lose any `## Gotchas`. Having
+the sweep commit period tickets would make every sweep a Git writer on the
+operator's branch.
+
 Snapshot untracked period tickets with the other eligible tickets. Pass their
 slugs to Retro in the same run, listed separately in the delegation message as
 `untracked: <slug> [<slug> ...]`. Retro classifies them like any other ticket.
@@ -465,9 +477,9 @@ After the post-return verification passes, Dream handles each `handoff` slug
 from its own checkout:
 
 1. Immediately before deletion, re-resolve the exact slug. Require the same
-   path, `status: done`, successful Git checks for absence from the index,
-   local `HEAD`, and the freshly fetched base, and a byte-for-byte match
-   with the snapshot.
+   path, `status: done`, no failed handoff record, successful Git checks for
+   absence from the index, local `HEAD`, and the freshly fetched base, and a
+   byte-for-byte match with the snapshot.
    Compare the complete artifact, including hidden attachments and directory
    entries, and the exact slug's creation, launch, completion, and
    serviced-period audit lines in the live and snapshot logs. A rerun may
@@ -692,13 +704,13 @@ Route each remaining Phase 2 and Phase 3 finding by class:
     and Dream leaves the ticket on disk. Also list the ticket under the run
     summary's retirement-debt section so the human can retire it.
   - `canceled` — the source ticket is retirement debt, deliberately left on
-    disk so the human-typed `coga retire <slug>` stays valid. That ticket
-    is the durable artifact and retirement is its consumer: `coga retire`
-    runs Retro over the ticket and extracts what this finding saw. Open no PR
-    and file no carrier ticket — a second copy decays while the source stays
-    fresh. Instead, list the finding under the run summary's retirement-debt
-    section with its slug, area, and one-line summary, so the human can order
-    retirements by the knowledge they unlock. This is a standing condition
+    disk so the human can retire it. That ticket is the durable artifact and
+    retirement is its consumer: `coga retire` launches a task to review the
+    source and carry forward lasting knowledge or file follow-ups. Open no PR
+    and file no carrier ticket, because a second copy decays while the source
+    stays fresh. List the finding in the run summary's retirement-debt section
+    with its slug, area, and one-line summary so the human can prioritize the
+    review. This is a standing condition
     while the retirement backlog exists; the same findings recur until the
     tickets are retired, and reporting them again each run is correct.
 - `stale` — open a proposal PR that edits the named context or skill to match
@@ -775,23 +787,28 @@ Git history preserves the completed run.
 ## Context
 
 <!-- coga:blackboard -->
+## Dev
+
+base: main
+remote: origin
+
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
 
 ## Dream Skill: validate-drift
 
-Generated: 2026-11-30T17:32:23+00:00
+Generated: 2026-12-04T18:50:39+00:00
 Command: `/home/n/.local/share/uv/tools/coga/bin/python -m coga.validate --json --fix`
 Task: `recurring/dream`
 
-Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
+Result: 124 issue(s): 0 direct fix, 0 PR proposal, 124 human-needed.
 
 ### Human Needed
 
-- `add-the-coga-merge-pr-helper`: `unfrozen-workflow` (warn) - workflow 'code/design-then-implement' is not a frozen dict — likely a hand-authored ticket awaiting first launch
+- `add-the-megalaunch-dependency-resolution-append-lo`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
-- `add-the-coga-sync-git-helper`: `unfrozen-workflow` (warn) - workflow 'code/with-review' is not a frozen dict — likely a hand-authored ticket awaiting first launch
-  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `add-the-megalaunch-dependency-resolution-append-lo`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/with-review' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `add-the-megalaunch-dependency-resolution-append-lo`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `add-the-megalaunch-dependency-resolution-append-lo`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -800,6 +817,12 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `add-the-megalaunch-dependency-resolution-append-lo`: `obsolete-key` (warn) - workflow step #4 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `autofix/make-clone-scoped-upstream-coga-no-op-when-coga-lo`: `stale-workflow` (warn) - frozen workflow has an `open-branch` step, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `correct-script-tickets-on-which-supervisor-variabl`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `correct-script-tickets-on-which-supervisor-variabl`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/with-review' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `correct-script-tickets-on-which-supervisor-variabl`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `correct-script-tickets-on-which-supervisor-variabl`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -814,6 +837,10 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
 - `fix-logging-so-it-s-only-centralized`: `empty-description` (warn) - `## Description` is empty — a title-only ticket whose intent is unrecoverable from the repo; write the description down, or cancel with a recorded reason when the author confirms it is lost. Do not cancel it just to clear this warning
   Remediation: A title-only ticket (validate reports `uncomposed-section` instead when the write-up sits under extra `##` headings): only its author can say what the title meant. Ask the owner to write the description in their own words, or to cancel it with a recorded reason when the intent is lost. Do not infer a description from the slug, and never cancel a draft merely to clear this warning — a green validate is a consequence of a correct verdict, not a reason for one.
+- `fix-the-google-skills-dead-helper-invocation-paths`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `fix-the-google-skills-dead-helper-invocation-paths`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/with-review' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `fix-the-google-skills-dead-helper-invocation-paths`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `fix-the-google-skills-dead-helper-invocation-paths`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -822,6 +849,10 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `fix-the-google-skills-dead-helper-invocation-paths`: `obsolete-key` (warn) - workflow step #4 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `fix-the-windows-aws-walk-step-and-add-the-v1-14-at`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `fix-the-windows-aws-walk-step-and-add-the-v1-14-at`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/with-review' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `fix-the-windows-aws-walk-step-and-add-the-v1-14-at`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `fix-the-windows-aws-walk-step-and-add-the-v1-14-at`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -832,8 +863,18 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `implement-the-include-allowlist-that-url-skill-upd`: `unfrozen-workflow` (warn) - workflow 'code/with-review' is not a frozen dict — likely a hand-authored ticket awaiting first launch
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
-- `marketing/research-how-agents-make-delegated-decisions-geo`: `stuck-in-progress` (warn) - in_progress but idle for 356.5h
-  Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
+- `in-workflwo-manage-beter-on-off-better-it-s-creati`: `empty-description` (warn) - `## Description` is empty — a title-only ticket whose intent is unrecoverable from the repo; write the description down, or cancel with a recorded reason when the author confirms it is lost. Do not cancel it just to clear this warning
+  Remediation: A title-only ticket (validate reports `uncomposed-section` instead when the write-up sits under extra `##` headings): only its author can say what the title meant. Ask the owner to write the description in their own words, or to cancel it with a recorded reason when the intent is lost. Do not infer a description from the slug, and never cancel a draft merely to clear this warning — a green validate is a consequence of a correct verdict, not a reason for one.
+- `marketing/research-how-agents-make-delegated-decisions-geo`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `name-clone-scoped-recurring-scripts-among-the-scru`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
+  Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `name-clone-scoped-recurring-scripts-among-the-scru`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
+  Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `name-clone-scoped-recurring-scripts-among-the-scru`: `obsolete-key` (warn) - workflow step #3 ignores its legacy checkout key
+  Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `name-clone-scoped-recurring-scripts-among-the-scru`: `obsolete-key` (warn) - workflow step #4 ignores its legacy checkout key
+  Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `parse-agents-rejects-cogalocaltoml`: `unfrozen-workflow` (warn) - workflow 'code/with-review' is not a frozen dict — likely a hand-authored ticket awaiting first launch
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
 - `refresh-the-v1-microkernel-task-readmes-after-the`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
@@ -844,12 +885,28 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `refresh-the-v1-microkernel-task-readmes-after-the`: `obsolete-key` (warn) - workflow step #4 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `report-an-unknown-or-directory-workflow-name-witho`: `stale-workflow` (warn) - frozen workflow has an `open-branch` step, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `stop-creating-linked-worktrees-for-coga-retire`: `unfrozen-workflow` (warn) - workflow 'code/design-then-implement' is not a frozen dict — likely a hand-authored ticket awaiting first launch
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `sweep-orphan-tmp-trees-that-contain-read-only-dire`: `stale-workflow` (warn) - frozen workflow has an `open-branch` step, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `ticket-sync-fails-with-read-only-git-inside-agent`: `unfrozen-workflow` (warn) - workflow 'code/with-review' is not a frozen dict — likely a hand-authored ticket awaiting first launch
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/01-urgent-roll-out-the-04b-edge-shims-on-this-repo-s-blocker`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
+  Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `v1/01-urgent-roll-out-the-04b-edge-shims-on-this-repo-s-blocker`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
+  Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `v1/01-urgent-roll-out-the-04b-edge-shims-on-this-repo-s-blocker`: `obsolete-key` (warn) - workflow step #3 ignores its legacy checkout key
+  Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `v1/02-webhook-for-slack-is-public`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
   Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
 - `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `large-blackboard` (warn) - blackboard region is 45.3 KiB (warning threshold 32.0 KiB); it is included in launch prompts. Consider summarizing old notes.
   Remediation: Ask the owner to choose the `coga/blackboard` remedy. For done tickets, use Dream's Retro/retirement route instead of slimming; recurring writer state needs its owner's decision. For live tickets, promote a file-form task to directory form (a task that already has `<slug>/ticket.md` keeps its directory), move dated evidence into sibling attachments, move abandoned designs into the single `## Superseded designs` section (it does not count toward the size), move material several tickets cite into an unattached context, and leave the current handoff, worklist and verification on the blackboard with a pointer to each. Keep `## Dev` and `## Blockers` in place under the `coga/blackboard` contract; CLI readers do not follow attachment links for that state. Move, do not delete. Publish ticket and attachment edits through `coga/state-publication`; use direct owner editing or a `brief-for-human` draft with no branch or PR requirement.
+- `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -864,8 +921,8 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
-- `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: `stuck-in-progress` (warn) - in_progress but idle for 207.6h
-  Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
+- `v1/04-script-or-agent-one-executor-model-and-one-launch`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `v1/04-script-or-agent-one-executor-model-and-one-launch`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/04-script-or-agent-one-executor-model-and-one-launch`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -880,8 +937,32 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/04-script-or-agent-one-executor-model-and-one-launch`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
-- `v1/bug-in-recurring-compile-problem`: `empty-description` (warn) - `## Description` is empty — a title-only ticket whose intent is unrecoverable from the repo; write the description down, or cancel with a recorded reason when the author confirms it is lost. Do not cancel it just to clear this warning
-  Remediation: A title-only ticket (validate reports `uncomposed-section` instead when the write-up sits under extra `##` headings): only its author can say what the title meant. Ask the owner to write the description in their own words, or to cancel it with a recorded reason when the intent is lost. Do not infer a description from the slug, and never cancel a draft merely to clear this warning — a green validate is a consequence of a correct verdict, not a reason for one.
+- `v1/05-launch-on-a-stale-feature-branch-leaves-projected`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/06-handle-gh-not-being-installed-by-default`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/06-handle-gh-not-being-installed-by-default`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/07-wire-agent-skills-on-windows-without-symlink-pr`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/08-make-coga-s-built-in-commands-agent-agnostic`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/08-make-coga-s-built-in-commands-agent-agnostic`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/09-make-adding-a-third-agent-one-registry-edit`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/11-verify-the-macos-full-suite-procedure-on-the-ec`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/with-review' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/14-publish-coga-1-0-as-the-final-v1-step`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/microkernel/12-make-packaged-behavior-discoverable-and-editable`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/microkernel/12-make-packaged-behavior-discoverable-and-editable`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/microkernel/13-move-ticket-authoring-to-a-command-ticket`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/microkernel/13-move-ticket-authoring-to-a-command-ticket`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `v1/microkernel/13-move-ticket-authoring-to-a-command-ticket`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/13-move-ticket-authoring-to-a-command-ticket`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -896,6 +977,10 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/13-move-ticket-authoring-to-a-command-ticket`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `v1/microkernel/14-move-skill-management-to-command-tickets`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/microkernel/14-move-skill-management-to-command-tickets`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `v1/microkernel/14-move-skill-management-to-command-tickets`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/14-move-skill-management-to-command-tickets`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -910,6 +995,14 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/14-move-skill-management-to-command-tickets`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `v1/microkernel/15-lifecycle-verbs-to-ticket-operations`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/microkernel/15-lifecycle-verbs-to-ticket-operations`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
+- `v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -924,6 +1017,10 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
+- `v1/microkernel/17-move-autoclose-to-the-edge`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `v1/microkernel/17-move-autoclose-to-the-edge`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/with-review' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `v1/microkernel/17-move-autoclose-to-the-edge`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/17-move-autoclose-to-the-edge`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -932,10 +1029,14 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `v1/microkernel/17-move-autoclose-to-the-edge`: `obsolete-key` (warn) - workflow step #4 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
-- `validate-drift-stuck-in-progress-in-progress-ticke`: `stuck-in-progress` (warn) - in_progress but idle for 439.4h
-  Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
-- `validate-drift-unfrozen-workflow-canceled-tickets`: `stuck-in-progress` (warn) - in_progress but idle for 439.3h
-  Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
+- `validate-drift-stuck-in-progress-in-progress-ticke`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `validate-drift-unfrozen-workflow-canceled-tickets`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `invalid-status` (error) - status 'in_progress' not in ['active', 'blocked', 'canceled', 'done', 'draft', 'paused']; `in_progress` was removed — migrate the ticket to `active` as `coga/lifecycle` describes
+  Remediation: Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next.
+- `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `stale-workflow` (warn) - frozen workflow lacks the `enter:`, `exit:` that workflow 'code/design-then-implement' now declares, so step changes do not publish ticket state; run the step-script migration coga/git describes
+  Remediation: A live ticket's frozen workflow predates step scripts, so its state is never published. Ask the owner to review `python -m coga_edge.migrate_step_scripts` and rerun it with `--apply`; the migration pushes to the base and can rewrite a code branch, so Dream does not run it.
 - `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `obsolete-key` (warn) - workflow step #1 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `obsolete-key` (warn) - workflow step #2 ignores its legacy checkout key
@@ -950,141 +1051,115 @@ Result: 82 issue(s): 0 direct fix, 0 PR proposal, 82 human-needed.
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
 - `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `obsolete-key` (warn) - workflow step #7 ignores its legacy checkout key
   Remediation: Review obsolete configuration locally. Leave frozen workflow snapshots intact.
-- `warn-when-coga-delete-or-coga-retire-leaves-a-live`: `stuck-in-progress` (warn) - in_progress but idle for 300.5h
-  Remediation: Ask the owner whether the task should be relaunched, blocked, paused, or bumped. The skill should not change lifecycle state silently.
+- `(state)`: `legacy-state` (warn) - /home/n/Code/codex/coga/coga/.coga/tmp (0 bytes) remains from a previous Coga version. Review it before deleting it by hand.
+  Remediation: Ask the owner to review the retired state and finish any pending handoff before removing the files by hand.
 
-## Run notes (2026-W49)
+## Run notes (2026-12-04)
 
 - preflight: git-common-dir ok, remote ok, gh ok.
-- repo identity: coga-source (no Rule A exclusion). Scan run id 20261130T173331Z.
-- Phase 2: 21 shards (3 waves of 7), 21/21 leaves complete, 35 raw findings → reported.
-- Phase 3: 9 agent shards + ca-own (run inline: `test_packaging._ownership_problems()` printed nothing), 10/10 complete, 28 raw findings → reported.
-- Merged + de-duplicated: 44 findings below (3 extract, 40 stale/drift, 1 gap) (most are plain-Git-migration (91c688048) doc leftovers).
+- Phase 1 validate-drift: reported — 124 human-needed (obsolete-key 73, stale-workflow 22, invalid-status 19, unfrozen-workflow 5, empty-description 3, legacy-state 1, large-blackboard 1); 0 direct-fix, 0 PR proposal.
+- Dream's checkout (local `main` 55280b650) is 324 commits / 11 days behind `origin/main` (140ed6310) and carries uncommitted coga state. Dream did not pull the operator's checkout. The decide-half scans read a detached `origin/main` worktree instead, at `coga/.coga/dream-scans/20261204T185508Z/base`. A first scan attempt (run 20261204T185052Z) read the stale tree and was stopped and discarded before any shard completed.
+- Scan run dir: /home/n/Code/codex/coga/coga/.coga/dream-scans/20261204T185508Z (knowledge-scan 24 shards, contract-audit 8 shards plus the ownership check ca-10, which is clean).
+- The predecessor Dream period (`coga/tasks/recurring/dream/ticket.md` on base, status done) is excluded from the scan corpus.
 
 ## Findings
 
-Coverage key: OWNER = open ticket `fix-stale-doc-references-left-by-the-plain-git-mig` (blocked; its branch `coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100` already removes the claim, verified by grep 2026-11-30); #1301 / #1302 = open PR whose diff removes the claim; UNCOVERED = still present on origin/main, the owner branch and every open PR.
+Scan run 20261204T185508Z read a detached origin/main (140ed6310). Knowledge scan: 24/24 leaves complete, 40 blocks. Contract audit: 9/9 leaves complete (ca-10 ownership check clean), 13 blocks. After de-duplication: 42 findings. Full text: `.coga/dream-scans/20261204T185508Z/*/findings.md` until merge cleanup; the routing below is the durable index.
 
-### extract (grouped by area)
-
-- **area coga/git** — F1 `refresh-the-v1-microkernel-task-readmes-after-the` (source: done+checkout; ks-04): work whose only deliverable is a non-ticket file under `coga/tasks/**` has no diff for a ticket PR (lands via task-state commits); `coga/git` "Branch to merge" does not say so. UNCOVERED; `coga/git` overlaps open PR #1298.
-- **area recurring/dream** — F2 `let-dream-retro-handle-period-tickets-that-were-ne` (source: done+checkout; ks-05): record the owner's 2026-11-27 rationale for local deletion of untracked period tickets (scanner fallback loses `## Gotchas` without Retro; sweep committing periods would make every sweep a Git writer). Target Dream template `#### Untracked period tickets`. UNCOVERED; Dream template overlaps open PRs #1298/#1302.
-- **area coga-dev/internals/agent-config** — F3 `marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive` (source: canceled; ks-20): Gemini CLI 0.66.0 compatibility facts (command shapes work unchanged; `.gemini/skills/` root-only scan breaks nested skill view; empty credential.helper; untrusted `-p` exits 55; 3 agent types need explicit `peer`) plus the owner's decline ("no need", reopen if a user asks).
-
-### stale / drift — covered by OWNER (`fix-stale-doc-references-left-by-the-plain-git-mig`)
-
-- F4 docs/contexts/coga-dev/codebase/gotchas — deleted git/branchcleanup/branchsweep/open_pr symbols (ks-10, ca-04; B1)
-- F5 coga-dev/internals/activity-capture — git.sync_log, event-aware publisher (ks-21; B2)
-- F6 coga-dev/internals index — publication description, 7 unlisted child pages (ks-19, ca-03; B3)
-- F7 coga-dev/internals/agent-spawn — removed publication/checkout machinery (ks-09, ca-02; B4)
-- F8 coga-dev/internals/compose — CheckoutNotice/_prepare_step_checkout (ks-07, ca-02; B5)
-- F9 coga-dev/internals/notifications — deleted producer call sites, preflight_post callers (ks-20, ca-01 ×2; B6)
-- F10 coga-dev/internals/recurring-clone — git common-dir claim (ks-02; B7)
-- F11 coga-dev/microkernel — autoclose.py, _preflight_push_auth, check_git_auth, RETRY_WITHOUT_SWEEP_EXIT_CODE (ks-14, ca-04; B8)
-- F12 package coga/recurring/templates — autoclose-merged/branch-sweep/retire_worklist (ks-02, ca-03; B9)
-- F13 package coga/first-task — `coga validate --check-github` (ca-03; B11)
-- F14 package recurring/resolve-conflicts — "after branch-sweep" (ks-03, ca-08; B12)
-- F15 package coga/usage — `-merge`/publisher, "former" merge=union (ks-21, ca-02; B13)
-- F16 package recurring/dream Phase 4 — autoclose/retire_worklist helpers, retire "disposes of the checkout" (ks-01, ca-08; B14)
-- F17 package coga/workflows — autoclose-merged closure (ks-10; B15)
-- F18 package coga/notifications/producers — autoclose/branch-sweep producers (ks-19, ca-02; B16)
-- F19 package coga/recurring overview — self-links to deleted internals topics (ks-04, ca-02; B17)
-- F20 package coga/sandboxes — control-worktree relay, `[git] sync failed`, no-fetch publication (ks-14, ca-03; B19)
-- F21 coga-dev/internals/assist-publication — description promises control publication (ks-11; B20)
-- F22 coga-dev/internals/recurring-admission — stub vs description (ks-06; B21)
-- F23 package retro/done-ticket — "coga delete publishes only the task and the log", "audit log" (ks-03, ca-05; B24)
-- F24 package coga/tickets — `coga owner` launch_generation / exit 75 (ks-11, ca-02; owner branch removes)
-- F25 package coga/knowledge — "Retro … without repairing inbound references" (ks-06; owner branch removes)
-- F26 coga-dev/current-direction — autoclose-merged in review-gate decision (ks-19, ca-03; owner branch removes)
-
-### stale / drift — covered by open PRs
-
-- F27 package coga/blackboard — `## Dev` (`branch:`, `worktree:`, `pr:`) wrong field list (ks-02) — PR #1301
-- F28 package coga/first-task — `--fix` "under a state lock" (ca-03) — PR #1301
-- F29 package coga/recurring/autofix — temp-control copy-back (ca-03) — PR #1301
-- F30 package coga/recurring/templates — shared state lock + "runner.run_entry … publish" (ca-03 ×2) — PR #1301
-- F31 package recurring/resolve-conflicts — control leasing/publication paragraph (ks-03, ca-08) — PR #1301
-- F32 package retro/done-ticket + Dream template — "`coga retire` runs Retro on a canceled ticket" (ks-01, ks-03) — PR #1302 (ticket `decide-whether-coga-retire-runs-retro-on-canceled`)
-
-### stale / drift — UNCOVERED
-
-- F33 package coga/edge-code — "runs `runner.run_entry`: report, publish, and complete" (run_entry has no publish step) (ks-09)
-- F34 package coga/important — "failed create sync" period-contradiction producer can no longer fire (`period_contradiction` never assigned) (ca-03)
-- F35 package coga/skill-management — "shows as a change in the `--pr` flow" (`coga skill update` has no `--pr`; PR path is `coga_edge.skill_update_pr`) (ca-03)
-- F36 package skills/coga/recurring/verify — description promises a sandbox recipe (bare remote, Slack catcher, probes) the 7-line body no longer has (ks-05)
-- F37 coga/recurring/usage-report/ticket.md — schedule_comment "after the 7am branch sweep" (job removed) (ca-08)
-- F38 coga-dev/internals/agent-spawn — "completion backstop, signal diagnostics and recurring outcome contract live in [session liveness]" points at the 737-byte idle-gate topic that holds none of it (ca-02)
-- F39 package skills/bootstrap/import — singular `skill:` step key in "When this fires" and the worked example (workflow.py rejects it) (ks-07)
-- F40 coga-dev/internals/blackboard-io — "composition includes [the guide comment]"; compose strips whole-line HTML comments (ks-08)
-- F41 package dream scan skills knowledge-scan l.87-91 / contract-audit l.54-56 — Coga-source-only paths (`coga/skills/clarity/`, `google-agents-cli-*`) presented as "this repo" in shipped skills (ks-17); recorded as an unowned follow-up by `stop-the-shipped-bootstrap-import-skill-presenting`. Overlaps open PR #1302 (knowledge-scan) and the OWNER branch.
-- F42 package recurring/address-pr-comments — Description promises lease/publication in `coga/recurring/delegation` that the topic no longer holds (ks-06). Overlaps open PR #1298, which keeps the sentence.
-- F43 package recurring/dream Phase 1 — understates `--fix` scope: validate-drift also runs `run_state.sweep_orphans` (orphan-tmp direct fixes) (ca-08). Overlaps #1298/#1302.
+### extract
+- area coga-dev/current-direction — `v1/03-use-git-like-everyone-remove-coga-s-publication-ab` (source: done): owner decisions (no one-session-per-checkout guard; lost updates between racing local commands accepted); current-direction links the ticket file as its design record. → Phase 4 Retro.
+- area coga/script-tickets — `v1/microkernel/14-…` (done+checkout): import only declared runtime deps, not transitive ones (click). `v1/microkernel/13-…` (done+checkout): stateless scripts load config from `COGA_COGA_OS_ROOT`, not by rediscovering from cwd.
+- area coga-dev/packaging / coga/context-layout — `stop-shipped-dream-scan-skills-presenting-coga-rep` and `stop-the-shipped-bootstrap-import-skill-presenting` (both done+checkout): shipped prose must not present Coga-source-repo paths as the reader's repo.
+- area coga/init — `v1/06-handle-gh-not-being-installed-by-default` (canceled): declined pinned-release gh installer; current gh offer behaviour.
+- area coga-dev/codebase — `marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive` (canceled): the host .gitignore managed block reaches only fresh init.
+- area coga/edge-code — `v1/microkernel/17-move-autoclose-to-the-edge` (canceled): the removed-recipe caller inventory misses multiline, single-quoted and argv-form calls.
 
 ### gap
+- coga-dev/packaging: shipped-topic content rules live only in the orphaned `coga/tasks/blocks/README.md` (ks-24).
 
-- F44 docs/contexts/coga-dev/testing — `tests/test_config.py::test_layout_context_artifact_symlink_rejected` fails on Python 3.11 (passes 3.12); ≥5 tickets re-diagnosed it; not in "Known suite failures"; no open owner (ks-17).
+### stale / drift: owned by `fix-stale-doc-references-left-by-the-plain-git-mig` (open PR #1325)
+recurring overview B17, recurring-admission B21, recurring/templates B9, agent-spawn B4, recurring-clone B7, compose B5, resolve-conflicts B12, notifications/producers B16, notifications internals B6, retro/done-ticket B24, gotchas B1 (two findings), activity-capture B2, microkernel B8, internals index B3, assist-publication B20, first-task B11, blackboard-io B23, dream Phase 4 helpers B14, code/design B10, current-direction autoclose, sandboxes B19, usage B13.
 
-## Phase 4 result
+### stale / drift: not owned
+1. git/push-and-open-pr SKILL says the script commits the handoff (ks-07)
+2. coga/pr-publication says it "commits, pushes" (ks-07)
+3. pr-publication/preparation hardcodes origin/main (ks-08)
+4. code/address-pr-comments lacks the ticket-state exclusion (ks-08)
+5. scan-protocol Rule A carves out the removed digest spool (ks-05)
+6. validate-drift skill and Dream template place orphan tmp under `.coga/tmp/` (ca-07)
+7. phone-home says seven statuses; there are six (ks-01)
+8. coga/edge-code promises a dropped discover/copy command (ks-19)
+9. bootstrap/ticket treats a workflow-less draft as a valid end state; `coga ticket` rejects it (ks-22)
+10. context-layout claims a `mark done` stranding guard; dead `_NO_PR_WORKFLOWS` and `force` remain (ks-20)
+11. coga/workflows names the wrong skills as obligation pre-check carriers (ca-04)
+12. AGENTS.md places user topics under docs/contexts (ca-08)
+13. coga/cli names coga/git as owner of resolve-conflicts/address-pr-comments (ca-03)
+14. import and skill-update cite `coga skill status` (ca-05). Covered by PR #1324, whose diff deletes both lines.
+15. Leftovers outside #1325's B-list: agent-spawn claims/held-child/commit_log/phases/lease (ks-10, ca-01); compose `blocker_reminders` module path (ks-09); notifications internals `_report_scan_notes`/`ScriptPublicationError`/`record_failure` (ca-01); microkernel stateless completion "reaching control" (ca-01); recurring/templates "coga/git owns worklist setup" (ca-04).
 
-- Retro complete (receipt `complete — 0 PRs, 2 direct deletes, 6 handoffs, 8 tickets`), verified against origin/main after fetch.
-- Direct deletes (no durable knowledge, no inbound references), pushed to origin/main: recurring/address-pr-comments (345062613), recurring/blocker-reminders (1c35fadd3).
-- Untracked period tickets handed back and deleted locally after byte-for-byte + log-line recheck against the snapshot: recurring/{blackboard-size,phone-home,resolve-conflicts,skill-update,trim-log,usage-report}.
-- Worktree, temp branch and run dir /tmp/coga-dream-retro.5R9UQg removed after verification. Nothing stranded.
-- deferred retirement debt (done + live branch): add-the-megalaunch-dependency-resolution-append-lo, correct-script-tickets-on-which-supervisor-variabl, fix-the-google-skills-dead-helper-invocation-paths, fix-the-windows-aws-walk-step-and-add-the-v1-14-at, in-workflwo-manage-beter-on-off-better-it-s-creati, let-dream-retro-handle-period-tickets-that-were-ne, make-retro-check-inbound-doc-links-before-deleting, refresh-the-v1-microkernel-task-readmes-after-the (local-only branch), stop-the-test-suite-from-deleting-files-in-the-rea, v1/no-weird-state-in-personal-dir
+### Phase 4 outcome (verified)
+- Retro receipts: `complete — 1 PRs, 7 direct deletes, 1 handoffs, 9 tickets`.
+- Knowledge PR https://github.com/FastJVM/coga/pull/1329 (open on main): v1/03's owner decisions go into coga-dev/current-direction, which deletes the ticket. It touches the same file as #1325, but a different hunk.
+- Direct-deleted by commit 1122089b8, which is on origin/main: refresh-the-v1-microkernel-task-readmes-after-the and recurring/{address-pr-comments,blackboard-size,blocker-reminders,phone-home,resolve-conflicts,trim-log}.
+- Untracked recurring/usage-report: no knowledge. After rechecking that it was done, absent from the index, HEAD and the base, and byte-identical with matching log lines, Dream deleted it locally with `coga delete`. Path verified gone.
+- The checkout, temp branch and run dir were removed after verification. Slack FYI posted for #1329.
+- run dir: /tmp/coga-coga-eaac7ac6/df2e2ab3/dream-retro.hp9BER (evidence/, progress.md)
+- checkout: …/dream-retro.hp9BER/checkout, linked worktree, temp branch `dream-retro-20261204` from origin/main 2120cf207
+- delegated: refresh-the-v1-microkernel-task-readmes-after-the, v1/03-use-git-like-everyone-remove-coga-s-publication-ab, recurring/{address-pr-comments,blackboard-size,blocker-reminders,phone-home,resolve-conflicts,trim-log}; untracked: recurring/usage-report
+- deferred as retirement debt (done, but the remote branch still exists): add-the-megalaunch-dependency-resolution-append-lo, run-a-workflow-step-script-that-publishes-only-the, report-an-unknown-or-directory-workflow-name-witho, stop-the-shipped-bootstrap-import-skill-presenting, fix-the-google-skills-dead-helper-invocation-paths, give-recurring-runs-their-own-enter-and-exit-step, correct-script-tickets-on-which-supervisor-variabl, stop-the-test-suite-from-deleting-files-in-the-rea, make-retro-check-inbound-doc-links-before-deleting, move-the-assembler-trial-evidence-out-of-the-shipp, fix-the-windows-aws-walk-step-and-add-the-v1-14-at, let-dream-retro-handle-period-tickets-that-were-ne, stop-shipped-dream-scan-skills-presenting-coga-rep, in-workflwo-manage-beter-on-off-better-it-s-creati, v1/microkernel/13-move-ticket-authoring-to-a-command-ticket, v1/microkernel/14-move-skill-management-to-command-tickets, decide-whether-coga-retire-runs-retro-on-canceled, restore-coga-init-contracts-and-a-delete-topic-tha, v1/no-weird-state-in-personal-dir, sweep-orphan-tmp-trees-that-contain-read-only-dire, correct-migration-claims-the-fix-stale-branch-s-fi, remove-the-in-progress-status
+- human-needed: `name-clone-scoped-recurring-scripts-among-the-scru` and `v1/01-urgent-roll-out-the-04b-edge-shims-on-this-repo-s-blocker` are done in Dream's stale local HEAD but already deleted on origin/main (merged Retro, #1282). The local checkout just needs to catch up; Dream did not touch it.
 
 ## Dream Skill: cleanup-orphan-markers
 
-Generated: 2026-11-30T17:54:46+00:00
+Generated: 2026-12-04T19:10:21+00:00
 Task: `recurring/dream`
 
 Result: no-op. No cleanup-eligible processed done tickets still have task directories.
 
 ## Dream Run Summary
 
-Generated 2026-11-30T18:05Z, period 2026-W49, scan run 20261130T173331Z, repo identity coga-source.
+Period 2026-W49, run 20261204T185508Z. Scans read origin/main because the local `main` (55280b650) is 324 commits behind. Every finding below has a durable home.
 
-| Phase | Result | Detail |
-| --- | --- | --- |
-| Preflight | ok | git-common-dir, remote and gh all ok |
-| 1 validate-drift | human-needed | 82 issues (0 direct-fix, 0 PR proposal); every kind already has an owner (see below) |
-| 2 knowledge scan | reported | 21/21 shards, 35 raw findings |
-| 3 contract audit | reported | 10/10 shards (ca-own inline: 0 ownership problems), 28 raw findings |
-| 4 retro/done-ticket | direct-fixed | 0 knowledge PRs; 2 direct deletes pushed to main (345062613, 1c35fadd3); 6 untracked period tickets deleted locally after verification |
-| 5 cleanup-orphan-markers | no-op | |
-| 6 disposition | pr-opened | 2 proposal PRs, 5 draft tickets; 0 upstream-captured (coga-source) |
+**Phases**
+- Preflight ok.
+- Phase 1, validate-drift: 124 human-needed on the stale local tree. Rechecked on origin/main, 4 classes remain (below).
+- Phase 2, knowledge scan: 24/24 shards complete.
+- Phase 3, contract audit: 9/9 shards complete.
+- Phase 4, Retro: complete. 1 PR, 7 direct deletes, 1 untracked handoff deleted locally.
+- Phase 5, cleanup-orphan-markers: no-op.
 
-Findings: 44 after merging (3 extract, 40 stale/drift, 1 gap).
+**Proposal PRs (pr-required, not merged)**
+- #1326 git/push-and-open-pr and pr-publication describe what the script actually does; address-pr-comments excludes ticket state (findings 1–4).
+- #1327 scan-protocol drops the removed digest carve-out; validate-drift skill orphan-tmp location (5, 6 skill half).
+- #1328 phone-home: six statuses, not seven (7).
+- #1330 script-tickets: config from COGA_COGA_OS_ROOT; import only declared deps (extracts from v1/microkernel/13 and /14).
+- #1329 Retro knowledge PR: v1/03 owner decisions (no session guard or lock).
 
-**PRs opened** (pr-required, not auto-merged)
-- https://github.com/FastJVM/coga/pull/1304 — Drop pre-plain-Git claims from six docs (F33–F38)
-- https://github.com/FastJVM/coga/pull/1305 — Use the plural skills: key in bootstrap/import and fix blackboard-io's guide-comment claim (F39–F40)
+**Draft tickets**
+- remove-plain-git-leftovers-that-the-fix-stale-doc: items 6 (template half), 10, 15. Land after #1325.
+- write-the-shipped-prose-authoring-rule-into-a-live: the ks-24 gap plus the shipped-prose extracts.
+- fix-three-stale-pointers-in-edge-code-agents-md-an: items 8, 12, 13.
+- stop-bootstrap-ticket-offering-a-workflow-less-dra: item 9.
+- decide-who-carries-the-obligations-pre-check-that: item 11 (owner choice).
+- validate-drift-empty-description-three-new-title-o: brief-for-human for fix-coga-show, fix-logging-so-it-s-only-centralized, v1/bug-in-recurring-compile-problem.
 
-**Draft tickets created** (code/with-review; each targets a file an open PR also edits without carrying the fix)
-- `say-in-coga-git-that-coga-tasks-deliverables-have` — F1 extract (overlaps #1298)
-- `dream-template-follow-ups-after-pr-1298-and-pr-130` — F2 extract + F43 drift (overlaps #1298/#1302)
-- `stop-shipped-dream-scan-skills-presenting-coga-rep` — F41 (overlaps #1302)
-- `drop-the-lease-and-publication-promise-from-the-ad` — F42 (overlaps #1298)
-- `record-the-python-3-11-artifact-symlink-test-failu` — F44 gap
+**Already ticketed or covered**
+- 22 plain-Git stale findings → fix-stale-doc-references-left-by-the-plain-git-mig (PR #1325).
+- Item 14 (`coga skill status`) → fixed by #1324, merged during the run.
+- validate-drift obsolete-key (11) → validate-drift-obsolete-key-frozen-workflow-steps.
+- unfrozen-workflow (7) → validate-drift-unfrozen-workflow-canceled-tickets. Its live member list now includes the drafts add-the-coga-merge-pr-helper and add-the-coga-sync-git-helper.
+- large-blackboard v1/03 → validate-drift-large-blackboard-v1-03-blackboard-o (#1329 deletes the ticket).
+- large-blackboard recurring/dream → this period ticket, trimmed when the period rolls.
 
-**Already ticketed / in flight**
-- F4–F26 (23 findings): already ticketed as `fix-stale-doc-references-left-by-the-plain-git-mig` (blocked: its base branch must be published; its branch bc5100 already fixes each one)
-- F27–F31: in open PR #1301 (`correct-migration-claims-the-fix-stale-branch-s-fi`)
-- F32: in open PR #1302 (`decide-whether-coga-retire-runs-retro-on-canceled`)
+**Retirement debt** (done or canceled; Retro skipped them)
+- 22 done tickets whose branches are still on origin, listed under Phase 4 outcome above.
+- Canceled tickets carrying extracts that `coga retire` should route through Retro:
+  - v1/06-handle-gh-not-being-installed-by-default (coga/init gh decision)
+  - marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive (host .gitignore managed block reaches only fresh init)
+  - v1/microkernel/17-move-autoclose-to-the-edge (removed-recipe caller search misses multiline, single-quoted and argv forms)
 
-**validate-drift classes** (all already ticketed; `coga validate --json` is the live member list)
-- obsolete-key ×66: already ticketed as `validate-drift-obsolete-key-frozen-workflow-steps`
-- unfrozen-workflow ×7: 5 canceled members → `validate-drift-unfrozen-workflow-canceled-tickets`; 2 drafts (add-the-coga-merge-pr-helper, add-the-coga-sync-git-helper, new since filing) → `_v2/validate-drift-unfrozen-workflow-11-hand-authored`
-- stuck-in-progress ×5: already ticketed as `validate-drift-stuck-in-progress-in-progress-ticke`
-- empty-description ×3 (fix-coga-show, fix-logging-so-it-s-only-centralized, v1/bug-in-recurring-compile-problem; all new since filing): already ticketed as `_v2/validate-drift-empty-description-23-title-only-tic`
-- large-blackboard ×1 (v1/03, a live ticket): already ticketed as `validate-drift-large-blackboard-v1-03-blackboard-o`
-- machine-local: none
-
-**Retirement debt** (needs a human to run `coga retire <slug>`)
-- Done tickets with a live branch (10): add-the-megalaunch-dependency-resolution-append-lo, correct-script-tickets-on-which-supervisor-variabl, fix-the-google-skills-dead-helper-invocation-paths, fix-the-windows-aws-walk-step-and-add-the-v1-14-at, in-workflwo-manage-beter-on-off-better-it-s-creati, let-dream-retro-handle-period-tickets-that-were-ne (F2 → draft), make-retro-check-inbound-doc-links-before-deleting, refresh-the-v1-microkernel-task-readmes-after-the (F1 → draft), stop-the-test-suite-from-deleting-files-in-the-rea, v1/no-weird-state-in-personal-dir
-- Canceled tickets (37): adjudicate-the-eight-premise-dead-v2-drafts, close-the-presence-not-freshness-hole-in-the-branc, codex-doesn-t-exist-properly-for-agent-restart, decide-the-fate-of-the-multiply-probe-harness-work, define-the-api-equivalent-cost-proxy-and-price-tab, define-the-split-a-ticket-mechanic-shared-by-code, detect-stranded-blackboard-prose-across-checkouts, digest-can-clobber-recurring-last-serviced-period, don-t-recurr-for-inactive-repo, don-t-recurr-for-inactive-repo-2, dream-shouldn-t-touch-coga-in-coga-enabled-repo, fix-git-sync-failure, for-v1-complete-thinkpick-project, implement-the-include-allowlist-that-url-skill-upd, interview-the-owner-on-the-17-title-only-v2-stubs, marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive, nightly-auto-drain-run-for-ready-tickets, no-durable-runbook-covers-running-coga-headless, nothing-exercises-python-3-11-the-declared-floor, open-prs-only-when-ready-to-merge-and-needing-huma, parse-agents-rejects-cogalocaltoml, phase-0-audit-is-complete-per-the-plan-but-still-i, premise-check-2026-w39-25-parked-drafts-need-a-ver, premise-check-2026-w40-8-parked-drafts-need-a-verd, recurring-scan-aborts-on-an-unloadable-workflow, retire-canceled-tickets-without-retro, scrub-the-service-account-token-from-the-launch-ch, ship-a-shared-recurring-reminder-engine-battery, some-recurring-tasks-are-not-launched-correctly-to, stop-creating-linked-worktrees-for-coga-retire, stop-with-all-the-worktreees-its-super-noisy-and-u, stop-with-all-the-worktreees-its-super-noisy-and-u-2, tell-agents-never-to-git-commit-coga-task-and-log, ticket-sync-fails-with-read-only-git-inside-agent, triage-the-v2-parking-area-empty-descriptions-prem, validate-drift-large-blackboard-live-ticket-blackb, validate-drift-unsynthesized-draft-blackboard-four
-  - Retiring this one unlocks knowledge: `marketing/fix-installer/add-gemini-as-an-agent-coga-can-drive` → F3, the Gemini CLI 0.66.0 compatibility facts and the owner's decline (area coga-dev/internals/agent-config). Note: `coga retire` currently runs a generic review, not Retro, on a canceled ticket (F32 / PR #1302). Make sure that review captures F3.
-
-**Human-needed / review gates**
-- Review PRs #1304 and #1305.
-- Unblock `fix-stale-doc-references-left-by-the-plain-git-mig` (publish its base branch). That clears 23 of this run's findings.
-- Note: the Dream template's Phase 4 helper names (`autoclose.parse_branch_names`, `retire_worklist.*`) no longer exist (F16). This run used the plain-Git equivalents: `git branch --list`, `git ls-remote --heads`, `git worktree list`.
+**Human-needed**
+- fix-stale-doc-references-left-by-the-plain-git-mig is blocked on its base branch, which merged as #1308. The block is probably clearable with `coga unblock`.
+- The local checkout is 324+ commits behind origin/main and should be updated. The stale tree still shows name-clone-scoped-recurring-scripts-among-the-scru and v1/01-urgent-roll-out-the-04b-edge-shims-on-this-repo-s-blocker, which were already deleted on main by #1282.
+- #1329 and #1325 both edit coga-dev/current-direction, in different hunks.
+- Pre-existing test failures on clean origin/main in this environment: tests/test_open_pr.py (8) and the recurring/telemetry suites (23). They appear on unmodified main, so they did not come from these PRs. Worth a look.
