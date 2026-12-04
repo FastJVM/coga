@@ -11,8 +11,11 @@ src/coga/resources/retire.md
 src/coga/resources/templates/coga/.gitattributes
 src/coga/resources/templates/coga/.gitignore
 src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md
+src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md
+src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py
 src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md
+src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md
@@ -57,6 +60,8 @@ src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py
 src/coga/resources/templates/coga/bootstrap/resolve-conflicts/ticket.md
 src/coga/resources/templates/coga/bootstrap/retire/ticket.md
 src/coga/resources/templates/coga/bootstrap/retire/ticket.py
+src/coga/resources/templates/coga/bootstrap/unblock/ticket.md
+src/coga/resources/templates/coga/bootstrap/unblock/ticket.py
 src/coga/resources/templates/coga/bootstrap/slack/ticket.md
 src/coga/resources/templates/coga/bootstrap/slack/ticket.py
 src/coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py

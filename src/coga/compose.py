@@ -20,10 +20,9 @@ from coga.blackboard import (
 from coga.config import Config, ConfigError
 from coga.paths import (
     PackagedResourceMissing,
-    RepoResourceUnreadable,
     context_resolution_paths,
-    load_resource,
     missing_skill_message,
+    read_packaged_resource,
     repo_context_path,
     resolve_context_path,
     LocalOverrideError,
@@ -185,7 +184,7 @@ class ResolvedPromptLayers:
     repo_context: PromptLayer | None
     ticket_contexts: tuple[PromptLayer, ...]
     skills: tuple[PromptLayer, ...]
-    blocker_template: tuple[str, Path | None] | None
+    blocker_template: str | None
 
 
 def _layer_selection(
@@ -209,7 +208,7 @@ def _layer_selection(
     )
 
 
-def _prompt_blackboard(cfg: Config, task_ref: TargetRef, ticket: Ticket) -> tuple[str, str | None]:
+def _prompt_blackboard(task_ref: TargetRef, ticket: Ticket) -> tuple[str, str | None]:
     """Split the ticket body at the fence and filter the blackboard for prompts.
 
     Bootstrap tickets legitimately carry no fence, so they are parsed
@@ -226,9 +225,7 @@ def _prompt_blackboard(cfg: Config, task_ref: TargetRef, ticket: Ticket) -> tupl
     if blackboard_text is not None:
         # The stock placeholder goes first, while it is still in place: the
         # archive projection below prepends a pointer line.
-        blackboard_text = without_stock_placeholder(
-            blackboard_text, cfg=cfg, task_title=ticket.title
-        )
+        blackboard_text = without_stock_placeholder(blackboard_text)
         # Filter before every prompt consumer, including the blocker preamble:
         # historical blocker examples must not reappear as current asks.
         blackboard_text = blackboard_for_prompt(blackboard_text, task_ref.ticket_path)
@@ -265,17 +262,16 @@ def resolve_prompt_layers(
     point and hands the result to the one composition the spawn uses, so a
     launch reads each layer file once and assembles the prompt once.
     """
-    _, blackboard_text = _prompt_blackboard(cfg, task_ref, ticket)
+    _, blackboard_text = _prompt_blackboard(task_ref, ticket)
 
     # 1. Base prompt — neutral on conduct. It cross-references the selected
     # layer below rather than carrying a default that a later layer overrides.
-    base_text, base_path = _resource(cfg, "prompt.md")
+    base_text = _resource("prompt.md")
     base = PromptLayer(
         "base_prompt",
         "Coga base prompt",
         _prompt_text(base_text, drop_title=True),
         ref="prompt.md",
-        path=_override_path(base_path),
     )
 
     # 1b. Ticket loop — blackboard, bump, block. Only a task ticket has that
@@ -283,13 +279,12 @@ def resolve_prompt_layers(
     # so composing these rules there would only be contradicted by it.
     ticket_loop = None
     if not isinstance(task_ref, BootstrapRef):
-        loop_text, loop_path = _resource(cfg, "prompt-ticket.md")
+        loop_text = _resource("prompt-ticket.md")
         ticket_loop = PromptLayer(
             "ticket_loop",
             "Ticket loop",
             _prompt_text(loop_text, drop_title=True),
             ref="prompt-ticket.md",
-            path=_override_path(loop_path),
         )
 
     # 2. Session conduct, selected by launch context. Exactly one, immediately
@@ -305,13 +300,12 @@ def resolve_prompt_layers(
     # The resource's own `## Session conduct — <context>` heading becomes the
     # layer title, so the selected context stays visible to the agent instead
     # of being flattened into one generic title.
-    conduct_text, conduct_path = _resource(cfg, conduct_resource)
+    conduct_text = _resource(conduct_resource)
     session_conduct = PromptLayer(
         "session_conduct",
         _leading_heading(conduct_text) or "Session conduct",
         _prompt_text(conduct_text, drop_title=True),
         ref=conduct_resource,
-        path=_override_path(conduct_path),
     )
 
     # 2b. The blocker-resolution template is read only when this ticket has
@@ -321,7 +315,7 @@ def resolve_prompt_layers(
     if _open_asks(
         task_ref, blackboard_text, include_blocker_preamble=include_blocker_preamble
     ):
-        blocker_template = _resource(cfg, "prompt-blocker-resolution.md")
+        blocker_template = _resource("prompt-blocker-resolution.md")
 
     # 3. repo context.md
     repo_context = None
@@ -418,7 +412,7 @@ def compose_prompt_report(
 
     # The ticket body splits at the blackboard fence: the body above feeds the
     # Description / inline-Context layers, the region below is the blackboard.
-    body_above, blackboard_text = _prompt_blackboard(cfg, task_ref, ticket)
+    body_above, blackboard_text = _prompt_blackboard(task_ref, ticket)
 
     layers: list[PromptLayer] = []
     header = (
@@ -450,10 +444,8 @@ def compose_prompt_report(
     if open_asks:
         template = resolved.blocker_template
         if template is None:
-            template = _resource(cfg, "prompt-blocker-resolution.md")
-        preamble, preamble_path = _blocker_preamble(
-            task_ref.id_slug, open_asks, template
-        )
+            template = _resource("prompt-blocker-resolution.md")
+        preamble = _blocker_preamble(task_ref.id_slug, open_asks, template)
         # The preamble carries the open asks; the blackboard keeps a pointer.
         blackboard_text = without_open_blockers(
             blackboard_text or "", OPEN_BLOCKERS_POINTER
@@ -463,7 +455,6 @@ def compose_prompt_report(
             "Resolve the open blocker first",
             _prompt_text(preamble, drop_title=True),
             ref="prompt-blocker-resolution.md",
-            path=_override_path(preamble_path),
         ))
 
     # 3. repo context.md, 4. ticket-attached contexts, 5. skills + step.
@@ -535,25 +526,19 @@ def write_prompt_file(prompt: str, task_ref: TargetRef, dest_dir: Path | None = 
 # --- helpers ------------------------------------------------------------------
 
 
-def _resource(cfg: Config, name: str) -> tuple[str, Path | None]:
-    """Read a fixed prompt layer, as a ComposeError when it can't be read.
+def _resource(name: str) -> str:
+    """Read a packaged fixed prompt layer, as a ComposeError when it can't be read.
 
-    The repo's `resources/<name>` override wins over the packaged copy; the
-    returned path is that override, or `None` for the packaged text. Same
-    shape as a missing context or skill: the layer the human expected is
+    Same shape as a missing context or skill: the layer the human expected is
     absent, so refuse rather than compose a prompt without it. Sharing
     `ComposeError` also keeps it inside the per-task `except` that `coga
     launch` and the megalaunch sweep already have, so one unreadable resource
     fails that task instead of unwinding the whole queue.
     """
     try:
-        return load_resource(cfg, name)
-    except (PackagedResourceMissing, RepoResourceUnreadable) as exc:
+        return read_packaged_resource(name)
+    except PackagedResourceMissing as exc:
         raise ComposeError(str(exc)) from exc
-
-
-def _override_path(path: Path | None) -> str | None:
-    return str(path) if path is not None else None
 
 
 def _task_path_for_prompt(cfg: Config, task_ref: TargetRef) -> str:
@@ -568,8 +553,8 @@ def _task_path_for_prompt(cfg: Config, task_ref: TargetRef) -> str:
 
 
 def _blocker_preamble(
-    slug: str, open_asks: list[Blocker], template: tuple[str, Path | None]
-) -> tuple[str, Path | None]:
+    slug: str, open_asks: list[Blocker], template: str
+) -> str:
     """Render the resolve-or-re-block preamble for a ticket with open asks.
 
     The asks are listed verbatim (stale and junk ones included) so the human
@@ -583,9 +568,7 @@ def _blocker_preamble(
             else "unknown time"
         )
         lines.append(f"- [{ts}] [{blocker.actor}] {blocker.reason}")
-    text, path = template
-    rendered = text.replace("{slug}", slug).replace("{blockers}", "\n".join(lines))
-    return rendered, path
+    return template.replace("{slug}", slug).replace("{blockers}", "\n".join(lines))
 
 
 def _section(title: str, body: str) -> str:

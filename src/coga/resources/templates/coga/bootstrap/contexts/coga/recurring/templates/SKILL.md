@@ -199,7 +199,7 @@ The period blackboard (`COGA_TASK_BLACKBOARD`, `task_env.blackboard_from_env`)
 is a per-run report surface: it reaches the sweep's run record and any autofix
 `run-log.md`, then is deleted. Successful runs owe no report. On a non-zero exit
 or escaping exception, `runner.run_recipe` (for the registered
-`runner.RECIPES`: `recurring-scan`, `autofix-analyze`, `delete-task`)
+`runner.RECIPES`: `recurring-scan`, `delete-task`)
 appends a `## Recipe Failure` section (recipe, exit, task, stderr tail) when
 the worker has a period blackboard. Each shipped recurring `ticket.py` shim
 calls its `coga_edge` module's `main`.

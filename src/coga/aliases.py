@@ -18,7 +18,6 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
         "launch",
         "bump",
         "block",
-        "unblock",
         "owner",
         "delete",
         "mark",
@@ -53,7 +52,9 @@ ONBOARDING_TASK = "coga-build"
 # the script command ticket ``bootstrap/retire``; its trailing ``--`` keeps
 # ``--agent`` and ``--no-launch`` away from launch's own parser, so they reach
 # the script's argv. ``slack`` fronts the script command ticket
-# ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script.
+# ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script,
+# and ``autofix-analyze`` fronts ``bootstrap/autofix-analyze`` so ``--agent`` and
+# ``--dry-run`` reach the run-log replay.
 # ``skill`` and ``skill-status`` both front ``bootstrap/skill-manage``: ``skill``
 # runs the writers under ordinary launch, while ``skill-status`` launches the
 # same script read-only and prepends the hidden ``--read-status`` operand, which
@@ -72,9 +73,11 @@ DEFAULT_ALIASES: dict[str, str] = {
     "pick": "launch bootstrap/megalaunch -- --pick",
     "resolve-conflicts": "launch bootstrap/resolve-conflicts",
     "address-pr-comments": "launch bootstrap/address-pr-comments",
+    "unblock": "launch bootstrap/unblock --",
     "retire": "launch bootstrap/retire --",
     "promote-recurring": "launch bootstrap/recurring-promote --",
     "slack": "launch bootstrap/slack --",
+    "autofix-analyze": "launch bootstrap/autofix-analyze --",
     "skill": "launch bootstrap/skill-manage --",
     "skill-status": "launch --read-only bootstrap/skill-manage -- --read-status",
 }
@@ -83,6 +86,7 @@ DEFAULT_ALIASES: dict[str, str] = {
 # Former built-ins now fronted by a stateless script command ticket, mapped to
 # that ticket's ref; an alias still targeting one gets the replacement expansion.
 _RETIRED_BUILTINS: dict[str, str] = {
+    "unblock": "bootstrap/unblock",
     "megalaunch": "bootstrap/megalaunch",
     "slack": "bootstrap/slack",
     "skill": "bootstrap/skill-manage",

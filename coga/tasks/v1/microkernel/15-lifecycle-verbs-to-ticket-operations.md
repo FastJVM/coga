@@ -1,6 +1,6 @@
 ---
 title: Move lifecycle verbs to ticket operations
-status: active
+status: done
 owner: nicktoper
 agent: codex
 contexts:
@@ -45,7 +45,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 7 (review)
 ---
 
 ## Description

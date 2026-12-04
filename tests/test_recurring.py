@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from importlib import import_module
-from report_helpers import report_cli
+from report_helpers import command_cli, report_cli
 
 import json
 import os
@@ -2299,6 +2299,43 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
     assert (delegated.exit_code, delegated.kind) == expected
 
 
+def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A delegated period whose `enter` fails records why, as an ordinary
+    period's `Cannot start … enter script … failed` note does, and starts no
+    delegate."""
+    from coga.step_scripts import StepScriptError
+
+    _write_delegating_template(repo, "delegate-check")
+    cfg = load_config(repo)
+    outcome = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0))
+    launched: list[str] = []
+
+    def failing_enter(task_cfg, task_ref, workflow, scope):  # type: ignore[no-untyped-def]
+        raise StepScriptError("enter script 'git/recurring-enter' failed (exit 1)", code=1)
+
+    monkeypatch.setattr(recurring_cmd, "run_enter_before_step", failing_enter)
+    monkeypatch.setattr(
+        "coga.launch.launch_with_before_spawn",
+        lambda task, **kwargs: launched.append(task),
+    )
+    record = recurring_cmd.RunRecord(started=datetime.now(), repo="repo")
+
+    code = recurring_cmd._launch_created(
+        cfg, outcome.ref, interactive=False, agent_override=None, record=record,
+        template="delegate-check", scheduled=True,
+    )
+
+    assert code == 2
+    assert launched == []
+    assert Ticket.read(outcome.ref.ticket_path).status == "paused"
+    [task_outcome] = record.outcomes
+    assert task_outcome.result == "failed" and task_outcome.exit_code == 2
+    assert task_outcome.detail.startswith(f"Cannot start {outcome.ref.id_slug} step 1")
+    assert "enter script 'git/recurring-enter' failed (exit 1)" in task_outcome.detail
+
+
 def test_delegated_period_with_a_failed_exit_record_does_not_start(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2321,7 +2358,8 @@ def test_delegated_period_with_a_failed_exit_record_does_not_start(
         cfg, outcome.ref, idle_timeout=900.0, max_session=None, continue_after_timeout=True,
     )
 
-    assert delegated == recurring_cmd.DelegatedRunResult(2, "refused")
+    assert (delegated.exit_code, delegated.kind) == (2, "refused")
+    assert "recurring-exit failed" in delegated.detail
     assert launched == []
 
 
@@ -2361,7 +2399,8 @@ def test_delegated_done_refuses_a_malformed_replacement_ticket(
         continue_after_timeout=True,
     )
 
-    assert delegated == recurring_cmd.DelegatedRunResult(2, "refused")
+    assert (delegated.exit_code, delegated.kind) == (2, "refused")
+    assert delegated.detail.startswith("Cannot finalize delegated period")
     assert outcome.ref.ticket_path.read_bytes() == malformed
 
 
@@ -3348,11 +3387,9 @@ def test_sweep_pause_with_open_asks_waits_for_unblock_then_resumes(
         assert f"skip (paused; open asks — coga unblock {ref.id_slug})" in output
 
     monkeypatch.chdir(repo)
-    result = CliRunner().invoke(
-        app, ["unblock", ref.id_slug, "--answer", "the eu mirror"]
-    )
-    assert result.exit_code == 0, result.output
-    assert "still paused" in result.output
+    result = command_cli(["unblock", ref.id_slug, "--answer", "the eu mirror"])
+    assert result.returncode == 0, result.stderr
+    assert "still paused" in result.stdout
     unblocked = Ticket.read(ref.ticket_path)
     assert unblocked.status == "paused"
     assert "the eu mirror" in unblocked.body
@@ -6748,39 +6785,6 @@ def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pyte
     assert recurring_cmd.run_recurring_scan(load_config(repo)) == 0
     assert launched == ["recurring/weekly-check"]
     assert capsys.readouterr().err.count("Recurring activity unknown") == 1
-
-
-def test_scan_bad_blackboard_keeps_existing_period_and_allows_retry(repo: Path) -> None:
-    cfg = load_config(repo)
-    now = datetime(2026, 4, 22, 10, 0, 0)
-    first = scan_due(cfg, now=now)
-    assert [task.template for task in first.due] == ['weekly-check']
-    _write_recurring(repo, 'new-job', '''
-        ---
-        schedule: "0 9 * * 1"
-        title: New job
-        owner: marc
-        ---
-
-        ## Description
-
-        Do the work.
-    ''')
-    override = repo / 'resources' / 'blackboard.md'
-    override.parent.mkdir()
-    override.write_bytes(b'\xff')
-
-    failed = scan_due(cfg, now=now)
-
-    assert [name for name, _ in failed.errors] == ['new-job']
-    assert str(override) in failed.errors[0][1]
-    assert [task.template for task in failed.due] == ['weekly-check']
-    assert not (repo / 'tasks' / 'recurring' / 'new-job').exists()
-
-    override.write_text('Fresh notes.\n', encoding="utf-8", newline="\n")
-    retried = scan_due(cfg, now=now)
-    assert retried.errors == []
-    assert {task.template for task in retried.due} == {'new-job', 'weekly-check'}
 
 
 @pytest.mark.parametrize("marker", ["", "v1 "])

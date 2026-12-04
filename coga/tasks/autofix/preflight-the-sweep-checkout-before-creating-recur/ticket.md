@@ -1,6 +1,6 @@
 ---
 title: Preflight the sweep checkout before creating recurring period tasks
-status: active
+status: done
 owner: nicktoper
 agent: claude
 workflow:
@@ -26,7 +26,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description

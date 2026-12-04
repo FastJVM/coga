@@ -21,7 +21,6 @@ from coga.cli import app
 from coga.blackboard import append_blocker
 from coga.commands import block as block_module
 from coga import launch as launch_module
-from coga.commands import unblock as unblock_module
 from coga.create import create_task
 from coga import launch as launch_cmd
 from coga.launch import (
@@ -2429,8 +2428,7 @@ def test_launch_blocked_session_records_resolution_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The one-session loop: the launched agent resolves the asks with
-    `coga unblock --answer` mid-step, without a status flip or a second
-    launch."""
+    `coga unblock --answer` mid-step and continues the same session."""
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
     _allow_slack(monkeypatch)
@@ -2439,17 +2437,23 @@ def test_launch_blocked_session_records_resolution_in_flight(
 
     calls: list[list[str]] = []
 
+    real_run = subprocess.run
+
     class _Result:
         returncode = 0
 
     def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
         calls.append(cmd)
-        with monkeypatch.context() as child:
-            child.setenv("COGA_TASK_TICKET", env["COGA_TASK_TICKET"])
-            result = CliRunner().invoke(
-                app, ["unblock", slug, "--answer", "cap at 5 minutes"]
-            )
-        assert result.exit_code == 0, result.output
+        # The fixture models the supervisor's child without allocating a PTY.
+        sentinel = active_task.parent / "outer-done"
+        assert env["COGA_SUPERVISED"] == "1"
+        result = real_run(
+            [sys.executable, "-m", "coga.cli", "unblock", slug, "--answer", "cap at 5 minutes"],
+            env={**env, SENTINEL_ENV: str(sentinel)}, cwd=cwd, capture_output=True,
+            text=True, encoding="utf-8",
+        )
+        assert result.returncode == 0, result.stderr
+        assert not sentinel.exists()
         return _Result()
 
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
@@ -3008,56 +3012,6 @@ def test_launch_prompt_report_prints_layers_without_launching(
     ticket = Ticket.read(Path(ref["path"]))
     assert ticket.status == "draft"
     assert "launched in agent mode" not in _read_log(active_task)
-
-
-def test_launch_prompt_report_names_repo_resource_overrides(
-    active_task: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A fixed layer read from `<coga root>/resources/` reports its override
-    file; packaged layers stay unlisted."""
-    _write(active_task / "resources" / "prompt.md", "Repo base prompt.\n")
-    _write(
-        active_task / "workflows" / "code" / "measure.md",
-        """
-        ---
-        name: code/measure
-        description: Measure prompt scope.
-        steps:
-          - name: implement
-            skills:
-              - code/implement
-            assignee: agent
-        ---
-        """,
-    )
-    _write_skill(active_task, "code/implement", "Implement the change.")
-    cfg = load_config(active_task)
-    ref = create_task(
-        cfg=cfg,
-        title="Measure overrides",
-        workflow_name="code/measure",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-
-    def fail_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
-        raise AssertionError("prompt report must not spawn an agent")
-
-    monkeypatch.setattr("coga.launch.subprocess.run", fail_run)
-    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: False)
-    monkeypatch.setattr("coga.launch.shutil.which", lambda name: None)
-
-    result = CliRunner().invoke(app, ["launch", str(ref["slug"]), "--prompt-report"])
-    assert result.exit_code == 0, result.output
-    assert "Repo resource overrides:" in result.output
-    assert (
-        f"base_prompt: prompt.md <- {active_task / 'resources' / 'prompt.md'}"
-        in result.output
-    )
-    assert "session_conduct: " not in result.output
 
 
 # --- bootstrap tickets ---------------------------------------------------------

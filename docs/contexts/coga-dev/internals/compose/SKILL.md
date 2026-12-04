@@ -1,6 +1,6 @@
 ---
 name: coga-dev/internals/compose
-description: How `src/coga/compose.py` implements prompt composition — prompt files, `PromptLayer`, the resolve/render split, the launch marker, resource-override errors and validate codes, section extraction, blackboard projections, layer normalization, the authoring projection, conduct selection, argv delivery of large prompts, and the 2026-11 assembler ruling with its trial evidence.
+description: How `src/coga/compose.py` implements prompt composition — prompt files, `PromptLayer`, the resolve/render split, the launch marker, packaged fixed resources and the retired-override check, section extraction, blackboard projections, layer normalization, the authoring projection, conduct selection, argv delivery of large prompts, and the 2026-11 assembler ruling with its trial evidence.
 ---
 
 # Prompt composition internals
@@ -20,10 +20,9 @@ identity: simultaneous launches of the same ref, including from different
 repositories, have independent files. The file remains available until its
 own agent session cleans it up.
 
-Each layer is a `PromptLayer`. A fixed layer read from a repo override carries
-the override file as its `PromptLayer.path` (unset means packaged), which is
-how `--prompt-report` lists `Repo resource overrides:`. Composition runs no
-Git and infers nothing from the workflow; there is no checkout-notice layer.
+Each layer is a `PromptLayer`; fixed packaged layers leave `path` unset.
+Composition runs no Git and infers nothing from the workflow; there is no
+checkout-notice layer.
 
 ## Resolve, then render
 
@@ -55,25 +54,15 @@ to tell a launch's transcript from a concurrent one in the same cwd
 ([activity capture](../activity-capture/SKILL.md)). The oversized-prompt
 pointer (below) repeats the line so it still reaches the transcript.
 
-## Resource overrides
+## Packaged resources
 
-`paths.load_resource` reads `<coga root>/resources/<name>` (the directory
-`cfg.repo_root` names) before the packaged `src/coga/resources/<name>`; the
-overridable names are `paths.RESOURCE_NAMES`. `retire.md` is rendered with
-`str.format(slug=...)`, so a literal brace is doubled; `ticket.md` replaces
-exactly one literal `{description}`.
-
-An override that exists but cannot be read, or a `retire.md` or `ticket.md`
-override that is not a valid template, raises `RepoResourceUnreadable` naming
-the repo file, never a silent fallback; broken symlinks and non-file entries
-at known names also refuse. Compose reports it as a `ComposeError`. Task
-creation reads the blackboard before allocating its destination so repairing
-an override permits retry; recurring creation reports the error per template
-and continues the sweep. `coga validate` warns (`unknown-resource-override`)
-on a file in `resources/` that matches no resource name, ignoring `README.md`
-and dotfiles, and errors (`unreadable-resource-override`) on an unreadable
-override or an existing `resources` root that cannot be inspected or listed
-as a directory. A missing root is allowed; a broken symlink is an error.
+Fixed layers read `src/coga/resources/<name>` through
+`paths.read_packaged_resource`; there is no repo override (removed
+2026-12-03: prompt layers and templates are kernel source). A read failure
+raises `PackagedResourceMissing`, which compose reports as a `ComposeError`.
+`coga validate` errors (`retired-resource-overrides`) on any leftover
+`<coga root>/resources` entry, including a broken symlink, so a repo that
+relied on the old override learns it stopped applying.
 
 Contexts and skills resolve through `paths.resolve_context_path` and
 `resolve_skill_path`. A missing context, skill, or packaged resource raises

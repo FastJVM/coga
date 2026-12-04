@@ -17,7 +17,6 @@ import typer
 from coga.blackboard import append_blackboard_report
 from coga.config import Config, load_config
 from coga.delete_task import run_delete_task_recipe
-from coga.recurring_autofix import run_autofix_analyze_recipe
 from coga.recurring_runner import run_recurring_scan_recipe
 from coga.task_env import (
     SCRIPT_TASK_ENV,
@@ -35,7 +34,6 @@ class RecipeFn(Protocol):
 
 RECIPES: dict[str, RecipeFn] = {
     "recurring-scan": run_recurring_scan_recipe,
-    "autofix-analyze": run_autofix_analyze_recipe,
     "delete-task": run_delete_task_recipe,
 }
 

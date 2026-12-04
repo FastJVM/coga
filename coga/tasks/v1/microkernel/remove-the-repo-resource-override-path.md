@@ -1,6 +1,6 @@
 ---
 title: Remove the repo resource override path
-status: active
+status: done
 owner: nicktoper
 contexts:
 - coga-dev/microkernel/objectives
@@ -27,7 +27,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 

@@ -21,7 +21,6 @@ from coga.blackboard import (
     without_open_blockers,
     without_stock_placeholder,
 )
-from coga.config import Config, load_config
 
 
 @pytest.mark.parametrize("fence", ["```", "~~~", "````"])
@@ -356,71 +355,6 @@ def test_prelaunch_blackboard_ignores_missing_optional_blackboard(
     assert ticket.read_text(encoding="utf-8") == before
 
 
-def _cfg_with_blackboard_override(tmp_path: Path, template: str | None) -> Config:
-    root = tmp_path / "coga"
-    root.mkdir()
-    (root / "coga.toml").write_text(
-        'version = 1\n[agents.claude]\ncli = "claude"\nfile = "CLAUDE.md"\n',
-        encoding="utf-8", newline="\n",
-    )
-    (root / "coga.local.toml").write_text('user = "marc"\n', encoding="utf-8", newline="\n")
-    if template is not None:
-        (root / "resources").mkdir()
-        (root / "resources" / "blackboard.md").write_text(template, encoding="utf-8", newline="\n")
-    return load_config(root)
-
-
-def test_render_blackboard_uses_repo_override(tmp_path: Path) -> None:
-    cfg = _cfg_with_blackboard_override(
-        tmp_path, "## Working notes for {task_title}\n\nRepo stub.\n"
-    )
-
-    assert render_blackboard("Work", cfg=cfg) == (
-        "## Working notes for Work\n\nRepo stub.\n"
-    )
-
-
-def test_render_blackboard_falls_back_to_packaged_template(tmp_path: Path) -> None:
-    cfg = _cfg_with_blackboard_override(tmp_path, None)
-
-    assert render_blackboard("Work", cfg=cfg) == render_blackboard("Work")
-
-
-def test_prelaunch_blackboard_treats_every_stock_form_as_empty(
-    tmp_path: Path,
-) -> None:
-    """With an override, the packaged stub (tickets created before it), the
-    raw override, and the title-rendered override all count as stock."""
-    template = "## Working notes for {task_title}\n\n" + "Repo stub. " * 60 + "\n"
-    cfg = _cfg_with_blackboard_override(tmp_path, template)
-
-    for text in (
-        render_blackboard("Work"),
-        template,
-        render_blackboard("Fix retry logic", cfg=cfg),
-    ):
-        assert prelaunch_blackboard_synthesis_reason_text(text, cfg=cfg) is None
-
-    edited = render_blackboard("Work", cfg=cfg) + "\n## Evaluator review\n\nx\n"
-    assert prelaunch_blackboard_synthesis_reason_text(edited, cfg=cfg) == (
-        "authoring section(s): ## Evaluator review"
-    )
-    # Without the repo config the long override is just non-placeholder text.
-    assert prelaunch_blackboard_synthesis_reason_text(
-        render_blackboard("Work", cfg=cfg)
-    ) is not None
-
-
-def test_stock_override_projects_archived_designs_on_both_sides(tmp_path: Path) -> None:
-    template = '## Evaluator review\n\nFor {task_title}\n\n## Superseded designs\n\n'
-    cfg = _cfg_with_blackboard_override(tmp_path, template)
-    rendered = render_blackboard('Work', cfg=cfg)
-    for text in (template, rendered, rendered + 'An archived decision.\n'):
-        assert prelaunch_blackboard_synthesis_reason_text(text, cfg=cfg) is None
-    edited = rendered.replace('For Work', 'New authoring notes')
-    assert prelaunch_blackboard_synthesis_reason_text(edited, cfg=cfg) is not None
-
-
 _POINTER = "- Open asks are listed above."
 
 
@@ -481,9 +415,9 @@ def test_without_open_blockers_leaves_text_without_open_asks() -> None:
 def test_without_stock_placeholder_removes_standalone_packaged_stub() -> None:
     stub = render_blackboard("Work").strip()
 
-    assert without_stock_placeholder(stub + "\n", cfg=None, task_title="Work") == ""
+    assert without_stock_placeholder(stub + "\n") == ""
     after_dev = f"## Dev\n\nbranch: feature\n\n\n{stub}\n\n## Notes\n\nLive.\n"
-    assert without_stock_placeholder(after_dev, cfg=None, task_title="Work") == (
+    assert without_stock_placeholder(after_dev) == (
         "## Dev\n\nbranch: feature\n\n\n## Notes\n\nLive.\n"
     )
     # Quoted inside prose, a fence, or glued to another line, it stays.
@@ -492,22 +426,7 @@ def test_without_stock_placeholder_removes_standalone_packaged_stub() -> None:
         f"```text\n{stub}\n```\n",
         f"Lead-in line.\n{stub}\n",
     ):
-        assert without_stock_placeholder(kept, cfg=None, task_title="Work") == kept
-
-
-def test_without_stock_placeholder_removes_override_forms(tmp_path: Path) -> None:
-    template = "## Working notes for {task_title}\n\nRepo stub.\n"
-    cfg = _cfg_with_blackboard_override(tmp_path, template)
-    rendered = render_blackboard("Work", cfg=cfg)
-
-    for text in (template, rendered, render_blackboard("Work")):
-        assert without_stock_placeholder(text, cfg=cfg, task_title="Work").strip() == ""
-    assert without_stock_placeholder(
-        rendered + "\n## Notes\n\nLive.\n", cfg=cfg, task_title="Work"
-    ) == "## Notes\n\nLive.\n"
-    # A different title is not this ticket's rendering.
-    other = render_blackboard("Other", cfg=cfg)
-    assert without_stock_placeholder(other, cfg=cfg, task_title="Work") == other
+        assert without_stock_placeholder(kept) == kept
 
 
 def test_dev_fields_round_trip_preserves_unknown_lines_and_examples() -> None:
