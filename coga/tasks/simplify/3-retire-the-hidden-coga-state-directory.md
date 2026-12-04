@@ -48,9 +48,11 @@ Remove coga/.coga/ as a state location. Durable state belongs in tracked files; 
   `simplify/1-simplify-recurring-around-copied-run-tickets` (run outcomes move to
   `coga/log.md`, autofix becomes a recurring job, clone scope is dropped).
 - `megalaunch-selection.json` — `coga_edge/megalaunch.py` `_selection_path`,
-  replayed by `megalaunch --relaunch`. Needs a decision: drop `--relaunch`,
-  or move the selection elsewhere (it is one operator's preference, so not a
-  tracked file).
+  replayed by `megalaunch --relaunch`. **Decided: drop `--relaunch`.** `pick`
+  stays but no longer saves its selection. A repeatable batch is a tasks
+  subdirectory (`coga megalaunch <dir>`, numeric prefixes for order), which
+  is tracked and visible. Remove the flag, `save_selection` /
+  `_selection_path`, and update `coga/megalaunch` and `--help` text.
 
 ### Also update
 
@@ -156,5 +158,5 @@ ordinary ticket.
 ## Origin
 
 From a `coga chat` session with the owner (2026-12-04). Owner direction:
-`.coga/` is not needed. Open: megalaunch `--relaunch` fate. Recurring users are
+`.coga/` is not needed. Owner decided to drop megalaunch `--relaunch`. Recurring users are
 handled by `simplify/1-simplify-recurring-around-copied-run-tickets`.
