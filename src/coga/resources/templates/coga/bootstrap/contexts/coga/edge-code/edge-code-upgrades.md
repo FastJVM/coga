@@ -23,8 +23,8 @@ The removed names so far are:
 
 - `validate-drift` and `cleanup-orphan-markers`, moved to `coga_edge` workers;
   reconcile Dream with [its Phase 1/5 passages](#dream-phase-15-reconciliation-recipe-removal).
-- `blocker-reminders` and `skill-update`, moved to `coga_edge` jobs; replace
-  their shims as in [Recipe-backed recurring shims](#recipe-backed-recurring-shims).
+- `blocker-reminders`, moved to `coga_edge.blocker_reminders`; replace
+  its shim as in [Recipe-backed recurring shims](#recipe-backed-recurring-shims).
 - `autoclose`, `branch-sweep`, `open-pr`, `publish-state` and
   `prepare-checkout`, deleted by the plain-Git migration with no replacement
   worker. Retire a local `autoclose-merged` or `branch-sweep` definition and
@@ -41,7 +41,7 @@ The removed names so far are:
 
 <!-- migration:callers -->
 ```sh
-rg -n --hidden --no-ignore -g '*.md' -g '*.py' -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders|skill-update|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout|autofix-analyze)' -e 'run_recipe\(.*(blocker-reminders|skill-update|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout|autofix-analyze)' coga/recurring coga/tasks
+rg -n --hidden --no-ignore -g '*.md' -g '*.py' -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout|autofix-analyze)' -e 'run_recipe\(.*(blocker-reminders|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout|autofix-analyze)' coga/recurring coga/tasks
 ```
 
 2. Quiesce affected launches and sweeps in **all participating checkouts**.
@@ -170,8 +170,8 @@ stock shim to rejoin upstream implementation updates.
 
 ### Recipe-backed recurring shims
 
-The release that moved the blocker-reminders and skill-update jobs to
-`coga_edge.blocker_reminders` and `coga_edge.skill_update` removed both names
+The release that moved blocker-reminders to
+`coga_edge.blocker_reminders` removed its name
 from `coga run`. Shims written before it reach the old code in one of two
 stock shapes, and both stop working once the new wheel is installed:
 
@@ -179,7 +179,7 @@ stock shapes, and both stop working once the new wheel is installed:
   `run_recipe(load_config(), "<name>", [])` and then runs `coga bump` itself.
   It now fails with `unknown recipe '<name>'`;
 - the earlier direct shim (PR 705, `df1d06022`) imports
-  `coga.blocker_reminders` or `coga.skill_update`, which no longer exist. It
+  `coga.blocker_reminders`, which no longer exists. It
   now fails with `ModuleNotFoundError`.
 
 Either failure leaves the period `active` and reported by the sweep. It
@@ -191,7 +191,7 @@ copy the new packaged shim. Inventory the callers, including customized ones:
 
 <!-- migration:recipe-shim-callers -->
 ```sh
-rg -n --hidden --no-ignore -g '*.py' -e 'coga run (blocker-reminders|skill-update)' -e 'run_recipe\(.*(blocker-reminders|skill-update)' -e 'coga\.(blocker_reminders|skill_update)' coga/recurring coga/tasks
+rg -n --hidden --no-ignore -g '*.py' -e 'coga run (blocker-reminders)' -e 'run_recipe\(.*(blocker-reminders)' -e 'coga\.(blocker_reminders)' coga/recurring coga/tasks
 ```
 
 Each stock generation is one exact file per job. Extract both from the
@@ -204,11 +204,7 @@ git show 368ae080b:src/coga/resources/templates/coga/recurring/blocker-reminders
 git show df1d06022:src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py > /tmp/blocker-reminders-705.py
 ```
 
-The skill-update paths are the same with `skill-update` in place of
-`blocker-reminders`. The Git blobs are `035f27cb` (827) and `6f84c384` (705)
-for blocker-reminders, and `4cdc7759` (827) and `039a1d5c` (705) for
-skill-update. After installing the new wheel, set `JOB` to the job name and
-locate its implementation and new shim by importing, which runs nothing:
+Set `JOB=blocker-reminders` and locate the installed module and shim:
 
 <!-- migration:locate-job -->
 ```sh
@@ -229,18 +225,18 @@ for each proven stock candidate, once per baseline. It refuses a customized
 file. Port a customized shim by hand. Its old invocation:
 
 ```python
-code = run_recipe(load_config(), "skill-update", ["--no-pr"])
+code = run_recipe(load_config(), "blocker-reminders", [])
 if code:
     sys.exit(code)
 sys.exit(subprocess.run([sys.executable, "-m", "coga.cli", "bump", os.environ["COGA_TASK_SLUG"]], check=False).returncode)
 ```
 
-becomes this, keeping its own argv and other customizations:
+becomes the following call. Preserve any repo-specific reporting around it.
 
 ```python
-from coga_edge.skill_update import main
+from coga_edge.blocker_reminders import main
 
-raise SystemExit(main(["--no-pr"], scheduled=True))
+raise SystemExit(main([], scheduled=True))
 ```
 
 `main(..., scheduled=True)` completes the step itself, so delete the shim's own `coga bump`; a
@@ -447,7 +443,7 @@ unattended wheel-only upgrade.
    transport, never production phone-home merely to inspect code. The automated
    receipts are `tests/test_edge_distribution.py`: commands above are executed
    against stock/edited/parked legacy copies, the shipped Dream passages and
-   the blocker-reminders and skill-update shims; the reconciled commands and
+   the blocker-reminders shim; the reconciled commands and
    the replaced or forked periods then run against the installed wheel (and,
    for Dream, a full local fork), with state and unrelated text checked
    byte-for-byte.

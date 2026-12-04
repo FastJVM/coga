@@ -25,25 +25,9 @@ The repo separates implementation from the OS it operates:
   `bootstrap/dream/tasks/*` skills own the contracts.
 - `src/coga_edge/blackboard_size.py`: the weekly oversized-blackboard report
   behind the `blackboard-size` shim; its [template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md) owns the contract.
-- `src/coga_edge/blocker_reminders.py` and `src/coga_edge/skill_update.py`:
-  the recurring blocker-reminders and skill-update jobs. Their packaged
-  `ticket.py` shims call `main`, which runs `runner.run_entry`. The packaged
-  [blocker-reminders](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
-  and [skill-update](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/skill-update/ticket.md)
-  tickets own their contracts. `skill_update` reaches the updater only
-  through `coga skill update --all --json [--pr]`.
-
-- `src/coga/resources/templates/coga/bootstrap/skill-manage/`: the `coga skill`
-  and `coga skill-status` command ticket. `ticket.py` routes argv (the
-  read-only alias adds `--read-status`); `skill_manager.py` installs, updates
-  and reports (`gh_skill_repo` decides GitHub-backed membership,
-  `classify_gh_update_output` maps `gh` output to outcomes; a legacy digest
-  that includes machine-local directories may still prove a tree unchanged,
-  and status reuses update's comparisons without writing);
-  `skill_update_pr.py` runs the `--pr` flow. The siblings import each other by
-  bare name; nothing in `coga` or `coga_edge` imports them. `paths.skills_root`
-  and `bundled_skills_root` stay in core for `validate`.
-
+- `src/coga_edge/blocker_reminders.py` implements the scheduled reminder report.
+  The [blocker-reminders](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
+  template owns the schedule and report contract.
 - `src/coga_edge/slack.py`: the `coga slack` FYI behind the
   `bootstrap/slack` shim; stateless completion is `commands/mark.py`
   `_finish_stateless_command`.
@@ -151,7 +135,6 @@ in [coga-dev/codebase/gotchas](gotchas/SKILL.md).
   pitfalls, verification tiers (no hosted CI), receipts.
 - [coga-dev/packaging](../packaging/SKILL.md): package owners, state exceptions, wheel.
 - [coga/releasing](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md): PyPI release and install gate.
-- [coga/skill-management](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md): skill shapes and
-  `coga skill`.
+- [coga/skill-management](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md): skill resolution and attachment.
 - [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md): code-ticket checkouts and
   the `## Dev` linkage.

@@ -63,7 +63,7 @@ steps, `coga chat`, `coga ticket`, `coga build` and other bootstrap sessions,
 and megalaunch children each emit exactly one record.
 
 - **Agent sessions only.** Deterministic scripts and recipes (Dream workers,
-  trim-log, skill-update) have no transcript and write nothing; neither does
+  trim-log) have no transcript and write nothing; neither does
   a spawn that failed to start (`FileNotFoundError`).
 - **Never raises.** A missing or unparseable transcript, or an append
   failure, becomes a stderr note and unknown/null fields; capture cannot

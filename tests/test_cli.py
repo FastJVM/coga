@@ -166,12 +166,6 @@ def test_usage_runs_without_user(clone: Path) -> None:
     assert result.exit_code == 0
 
 
-def test_skill_status_runs_without_user(clone: Path) -> None:
-    result = report_cli(["skill-status"])
-    assert result.exit_code == 0, result.output
-    assert "No `user` set" not in result.output
-
-
 def test_recurring_list_runs_without_user(clone: Path) -> None:
     result = report_cli(["recurring", "list"])
     assert result.exit_code == 0

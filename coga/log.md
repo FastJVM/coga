@@ -4021,3 +4021,5 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 11:07 v1 [autofix/preflight-the-sweep-checkout-before-creating-recur] [human:nicktoper] task done
 2026-12-04 11:07 v1 [v1/microkernel/15-lifecycle-verbs-to-ticket-operations] [human:nicktoper] task done
 2026-12-04 11:07 v1 [v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl] [human:nicktoper] task done
+2026-12-04 10:48 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [system] script exited with code 0
+2026-12-04 11:12 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [human:nicktoper] task done

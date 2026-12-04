@@ -30,7 +30,7 @@ def test_phone_home_is_a_forkable_edge_module():
     assert callable(phone_home._worker_main)
 
 
-@pytest.mark.parametrize("name", ["blocker_reminders", "skill_update", "validate_drift", "cleanup_orphan_markers"])
+@pytest.mark.parametrize("name", ["blocker_reminders", "validate_drift", "cleanup_orphan_markers"])
 def test_edge_jobs_are_forkable_edge_modules(name):
     import importlib
 
@@ -759,30 +759,26 @@ def test_documented_recipe_shim_adoption_runs_the_installed_wheel_or_a_fork(tmp_
     coga_os = root / "coga"
     env["PATH"] = str(installed / "bin") + os.pathsep + env["PATH"]
     env["COGA_PY"] = _operator_command("interpreter", root, env).strip()
-    # A full local skill-update override, and blocker-reminders package-backed
-    # (a state-only carrier) with a frozen period and a parked copy.
-    _legacy_local_install(root, installed, "skill-update")
+    _legacy_local_install(root, installed, "blocker-reminders")
     _run(root, env, "-c", """
 from pathlib import Path
 from coga.config import load_config
 from coga.recurring import create_named
 assert create_named(load_config(Path("coga")), "blocker-reminders").created
 """)
-    baselines = {(job, pr): FIXTURES / f"{job}-old-{pr}.py"
-                 for job in ("blocker-reminders", "skill-update") for pr in (705, 827)}
-    template = coga_os / "recurring/skill-update/ticket.py"
+    baselines = {pr: FIXTURES / f"blocker-reminders-old-{pr}.py" for pr in (705, 827)}
+    template = coga_os / "recurring/blocker-reminders/ticket.py"
     period = coga_os / "tasks/recurring/blocker-reminders/ticket.py"
     parked = coga_os / "tasks/_parked/blocker-reminders/ticket.py"
-    edited = coga_os / "tasks/recurring/skill-update/ticket.py"
-    stock = {template: ("skill-update", 827), period: ("blocker-reminders", 827),
-             parked: ("blocker-reminders", 705)}
+    edited = coga_os / "tasks/custom-copy/ticket.py"
+    stock = {template: 827, period: 827, parked: 705}
     for path, key in stock.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(baselines[key].read_bytes())
     parked.with_suffix(".md").write_text(period.with_suffix(".md").read_text(encoding="utf-8").replace(
         "status: active", "status: paused"), encoding="utf-8", newline="\n")
     edited.parent.mkdir(parents=True)
-    edited.write_bytes(baselines["skill-update", 827].read_bytes().replace(b'"skill-update", []', b'"skill-update", ["--no-pr"]'))
+    edited.write_bytes(b"# locally customized shim\n" + baselines[827].read_bytes())
     edited_before = edited.read_bytes()
     with period.with_suffix(".md").open("a", encoding="utf-8", newline="\n") as stream:
         stream.write("\nExisting findings remain.\n")
@@ -793,27 +789,28 @@ assert create_named(load_config(Path("coga")), "blocker-reminders").created
         env["CANDIDATE"] = str(path)
         labels = set()
         for pr in (705, 827):
-            env["OLD_SOURCE"] = str(baselines[stock.get(path, ("skill-update", 0))[0], pr])
+            env["OLD_SOURCE"] = str(baselines[pr])
             labels.add(_operator_command("compare", root, env).split(":")[0])
         assert labels == ({"review"} if path == edited else {"stock", "review"})
     preserved = {p: p.read_bytes() for p in coga_os.rglob("*") if p.is_file() and p.suffix != ".py"}
     _install(edge_wheels["B"], installed)
-    for path, (job, pr) in stock.items():
-        env.update(JOB=job, CANDIDATE=str(path), OLD_SOURCE=str(baselines[job, pr]))
+    job = "blocker-reminders"
+    for path, pr in stock.items():
+        env.update(JOB=job, CANDIDATE=str(path), OLD_SOURCE=str(baselines[pr]))
         implementation, shim = _operator_command("locate-job", root, env).splitlines()
         assert Path(implementation) == installed / "coga_edge" / f"{job.replace('-', '_')}.py"
         env["NEW_SHIM"] = shim
         _operator_command("replace", root, env)
         assert path.read_bytes() == Path(shim).read_bytes()
-    env.update(JOB="skill-update", CANDIDATE=str(edited), OLD_SOURCE=str(baselines["skill-update", 827]))
+    env.update(JOB="blocker-reminders", CANDIDATE=str(edited), OLD_SOURCE=str(baselines[827]))
     _operator_command("replace", root, env, success=False)
     assert edited.read_bytes() == edited_before
     # The customized copy stays a reviewed caller until it is ported by hand.
     assert [line.split(":", 1)[0] for line in _operator_command("recipe-shim-callers", root, env).splitlines()] == [
         str(edited.relative_to(root))]
-    # Apply the documented hand-port and verify it still honors the local argv.
+    # Apply the documented hand-port and verify the ported period can run.
     passage = RUNBOOK.read_text(encoding="utf-8").split(
-        "becomes this, keeping its own argv and other customizations:", 1
+        "becomes the following call. Preserve any repo-specific reporting around it.", 1
     )[1].split("```python\n", 1)[1].split("```", 1)[0]
     edited.write_text(passage, encoding="utf-8", newline="\n")
     if layout == "fork":
@@ -829,7 +826,7 @@ assert create_named(load_config(Path("coga")), "blocker-reminders").created
     for path in [installed, *installed.rglob("*")]:
         path.chmod(path.stat().st_mode & ~0o222)
     try:
-        assert "coga.cli skill update --all --json`" in _run(coga_os, env, str(edited))
+        assert "no unresolved blockers to remind (wheel B)." in _run(coga_os, env, str(edited))
         # A hand run of the parked copy reports but completes nothing.
         assert "no unresolved blockers to remind (wheel B)." in _run(coga_os, env, str(parked))
         result = subprocess.run([sys.executable, "-m", "coga.cli", "launch", "recurring/blocker-reminders"],

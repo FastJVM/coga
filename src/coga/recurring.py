@@ -688,9 +688,10 @@ def _job_names(cfg: Config, selection: Mapping[str, bool]) -> list[str]:
     return sorted(names)
 
 
-def _source_for(
+def template_source_for_selection(
     cfg: Config, name: str, selection: Mapping[str, bool]
 ) -> TemplateSource:
+    """Resolve a job against the supplied selection without reading jobs.toml."""
     active = inspect_parent_dir(active_parent_dir(cfg, name))
     parked = inspect_parent_dir(parked_parent_dir(cfg, name))
     packaged = packaged_recurring_dir() / name
@@ -756,7 +757,8 @@ def _source_for(
                 definition_dir=None, origin=None, selection=SELECTION_ERROR,
                 error=(
                     f"{jobs} enables {name!r}, but neither a local "
-                    f"recurring/{name}/ticket.md nor a bundled definition exists"
+                    f"recurring/{name}/ticket.md nor a bundled definition exists. "
+                    "Remove the stale entry or provide a local definition."
                 ),
             )
         return source(definition_dir=definition, origin=origin, selection=SELECTION_ENABLED)
@@ -803,7 +805,10 @@ def iter_template_sources(cfg: Config) -> list[TemplateSource]:
                 error=str(exc),
             )
         ]
-    return [_source_for(cfg, name, selection) for name in _job_names(cfg, selection)]
+    return [
+        template_source_for_selection(cfg, name, selection)
+        for name in _job_names(cfg, selection)
+    ]
 
 
 def resolve_template_source(cfg: Config, name: str) -> TemplateSource:
@@ -816,7 +821,7 @@ def resolve_template_source(cfg: Config, name: str) -> TemplateSource:
             state_dir=active_parent_dir(cfg, name),
             selection=SELECTION_ERROR, error=str(exc),
         )
-    return _source_for(cfg, name, selection)
+    return template_source_for_selection(cfg, name, selection)
 
 
 def load_effective_template(

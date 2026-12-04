@@ -305,7 +305,7 @@ def test_shipped_recurring_workflows_declare_the_recurring_pair():
 
     root = _SKILLS.parent / "workflows"
     for name in ("recurring/body", "blackboard-size/run", "blocker-reminders/run",
-                 "phone-home/run", "skill-update/run", "trim-log/run"):
+                 "phone-home/run", "trim-log/run"):
         wf = Workflow.load(root / f"{name}.md")
         assert (wf.enter, wf.exit) == ("git/recurring-enter", "git/recurring-exit"), name
     direct = Workflow.load(root / "direct/body.md")

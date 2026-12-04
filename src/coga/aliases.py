@@ -43,9 +43,7 @@ ONBOARDING_TASK = "coga-build"
 #
 # ``dream`` is a default alias rather than a built-in command: a Dream run is an
 # ordinary recurring task, and ``coga dream`` takes the same path as ``coga
-# recurring launch dream``. ``build`` is similarly the first-run alias for
-# ``launch coga-build``. ``skill-update`` launches an ordinary recurring task
-# on demand.
+# recurring launch dream``. ``build`` launches the first-run onboarding ticket.
 # ``pick`` is the short spelling for the interactive megalaunch picker.
 # PR discussion aliases accept a short launch-argument block.
 # launch-argument prompt block through the same argv rewrite. ``retire`` fronts
@@ -55,11 +53,6 @@ ONBOARDING_TASK = "coga-build"
 # ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script,
 # and ``autofix-analyze`` fronts ``bootstrap/autofix-analyze`` so ``--agent`` and
 # ``--dry-run`` reach the run-log replay.
-# ``skill`` and ``skill-status`` both front ``bootstrap/skill-manage``: ``skill``
-# runs the writers under ordinary launch, while ``skill-status`` launches the
-# same script read-only and prepends the hidden ``--read-status`` operand, which
-# the script uses to route to its reader and refuse writer operands (the child
-# cannot otherwise see that it was dispatched read-only).
 DEFAULT_ALIASES: dict[str, str] = {
     "ticket": "launch bootstrap/ticket --",
     "usage": "launch --read-only bootstrap/usage --",
@@ -68,7 +61,6 @@ DEFAULT_ALIASES: dict[str, str] = {
     "chat": "launch bootstrap/orient",
     "dream": "recurring launch dream",
     "build": f"launch {ONBOARDING_TASK}",
-    "skill-update": "recurring launch skill-update",
     "megalaunch": "launch bootstrap/megalaunch --",
     "pick": "launch bootstrap/megalaunch -- --pick",
     "resolve-conflicts": "launch bootstrap/resolve-conflicts",
@@ -78,8 +70,6 @@ DEFAULT_ALIASES: dict[str, str] = {
     "promote-recurring": "launch bootstrap/recurring-promote --",
     "slack": "launch bootstrap/slack --",
     "autofix-analyze": "launch bootstrap/autofix-analyze --",
-    "skill": "launch bootstrap/skill-manage --",
-    "skill-status": "launch --read-only bootstrap/skill-manage -- --read-status",
 }
 
 
@@ -89,9 +79,15 @@ _RETIRED_BUILTINS: dict[str, str] = {
     "unblock": "bootstrap/unblock",
     "megalaunch": "bootstrap/megalaunch",
     "slack": "bootstrap/slack",
-    "skill": "bootstrap/skill-manage",
     "ticket": "bootstrap/ticket",
 }
+
+
+def split_alias(name: str, expansion: str) -> list[str]:
+    try:
+        return shlex.split(expansion)
+    except ValueError as exc:
+        raise ConfigError(f"Invalid alias {name!r} in coga.toml: {exc}") from exc
 
 
 def validate_aliases(aliases: dict[str, str]) -> None:
@@ -101,7 +97,7 @@ def validate_aliases(aliases: dict[str, str]) -> None:
             raise ConfigError(
                 f"alias {name!r} collides with built-in command — rename it."
             )
-        tokens = shlex.split(expansion)
+        tokens = split_alias(name, expansion)
         if not tokens:
             raise ConfigError(f"alias {name!r} expands to empty command")
         target = tokens[0]
@@ -112,6 +108,6 @@ def validate_aliases(aliases: dict[str, str]) -> None:
             )
         if target not in BUILTIN_COMMANDS:
             raise ConfigError(
-                f"alias {name!r} expands to unknown command {target!r} "
+                f"coga.toml alias {name!r} expands to unknown command {target!r} "
                 f"(known: {sorted(BUILTIN_COMMANDS)})"
             )

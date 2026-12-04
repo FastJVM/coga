@@ -33,7 +33,7 @@ Activation is chosen in the repo-owned `coga/recurring/jobs.toml`:
 ```toml
 [jobs]
 dream = true          # local definition if present, else the bundled one
-skill-update = false  # disabled: local or bundled
+trim-log = false     # disabled: local or bundled
 ```
 
 - `true` enables the local definition if present, otherwise the bundled one;

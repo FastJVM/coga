@@ -71,24 +71,9 @@ Coga's implementation can settle yields no `stale` or `gap` against the client
 repo. Write that finding with `owner: coga` instead; it never proposes a local
 edit and Phase 6 routes it upstream.
 
-Installer-managed skills are **outside the corpus**. `coga/skills/` mixes
-repo-authored skills with upstream trees that `coga skill install` and
-`coga skill update` place and refresh wholesale. **The `metadata.github-repo`
-key in a skill's `SKILL.md` frontmatter is the whole test** — the same
-predicate `gh skill update` and `gh_skill_repo()` (in `bootstrap/skill-manage/skill_manager.py`) apply. There
-is no name list to consult: `coga init` installs no packs, so the set is
-whatever operators installed explicitly. Exclude every tree that carries the
-key before globbing.
-
-Use the frontmatter test even when `.coga-source.json` records an upstream
-source. For example, a skill installed with `coga skill install-url` stays in
-the corpus if its `SKILL.md` lacks `metadata.github-repo`. Its
-`.coga-source.json` records `source_type: url` and can describe local edits in
-`local_adaptation_notes`. The repo can durably edit that skill and keep its
-local knowledge in the corpus. A GitHub-managed vendor documentation pack
-can consume whole shard budgets with upstream prose. A refresh can overwrite
-edits to that pack, so exclude it from both `stale` findings and `extract`
-targets. Spend the budget on knowledge this repo authored.
+Exclude upstream skill trees whose `SKILL.md` frontmatter carries
+`metadata.github-repo`. Skip them before globbing so the shard budget goes
+to this repo’s own documentation.
 
 Each corpus file has one owning shard, but a relevant knowledge or ticket file
 may be duplicated as evidence in another area's assignment. Keep a task

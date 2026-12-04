@@ -48,8 +48,7 @@ is owned by [coga/script-tickets](../script-tickets/SKILL.md). Recurring
 - A parameter materialized into a ticket at creation is state (the
   `coga ticket` and `retire` heads do this). A stateful workflow must not use
   launch arguments as hidden mutable input.
-- Trust boundaries straddle: acquisition is external (`gh skill` installs
-  skills; `op` or the environment resolves secrets), while enforcement at the
+- Trust boundaries straddle: secret acquisition is external (`op` or the environment supplies the value), while enforcement at the
   moment of use is kernel (launch injects secrets). Secret values never flow
   through tickets, prompts, blackboards, or Git.
   The human [secret query](../secrets/SKILL.md#coga-secret-get-ref) stays in

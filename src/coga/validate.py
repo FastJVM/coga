@@ -48,6 +48,7 @@ from typing import Any, Iterable
 
 
 from coga import run_state
+from coga.aliases import split_alias
 from coga.atomicio import atomic_write_text
 from coga.compose import _extract_section
 from coga.blackboard import (
@@ -1373,23 +1374,71 @@ def _check_retired_resources_dir(cfg: Config) -> list[Issue]:
     )]
 
 
+def _check_recurring_aliases(cfg: Config) -> list[Issue]:
+    """Check static launch targets even when the job has no schedule entry."""
+    from typer.main import get_command
+
+    from coga.recurring import template_source_for_selection, valid_template_name
+
+    out: list[Issue] = []
+    group = None
+    for alias, expansion in cfg.aliases.items():
+        try:
+            tokens = split_alias(alias, expansion)
+        except ConfigError as exc:
+            out.append(Issue(kind="bad-alias", task="(config)", message=str(exc), severity="error"))
+            continue
+        if tokens[:1] != ["recurring"] or "launch" not in tokens:
+            continue
+        if group is None:
+            from coga.commands.recurring import app
+
+            group = get_command(app)
+        # Parse with the command's own option definitions, without invoking it.
+        with group.context_class(group, resilient_parsing=True) as ctx:
+            _, rest, _ = group.make_parser(ctx).parse_args(tokens[1:])
+        if rest[:1] != ["launch"]:
+            continue
+        launch = group.commands["launch"]
+        with launch.make_context("launch", rest[1:], resilient_parsing=True) as ctx:
+            name = ctx.params.get("name")
+        if not name:
+            continue
+        if valid_template_name(name):
+            # An alias names a definition independently of jobs.toml. A local
+            # resolution error has its own diagnostic in the template check.
+            source = template_source_for_selection(cfg, name, {})
+            if source.definition_dir is not None or source.error is not None:
+                continue
+        out.append(Issue(
+            kind="broken-recurring-alias", task="(config)", severity="error",
+            message=(
+                f"{cfg.repo_root / 'coga.toml'} alias {alias!r} targets "
+                f"recurring/{name}, which has no definition. Remove the alias "
+                "or point it at an existing recurring job."
+            ),
+        ))
+    return out
+
+
 def _check_recurring_templates(cfg: Config) -> list[Issue]:
     """Check schedules, template frontmatter, and workflow-step skills."""
     # Imported here, not at module scope: `coga.recurring` imports this module
     # for `TaskValidationError`, so a top-level import would be circular.
     from coga.recurring import (
         DEFAULT_PERIOD_WORKFLOW,
+        SELECTION_DISABLED,
         RecurringError,
         Template,
         branch_step_script_violation,
-        validate_schedule,
         delegated_workflow_violation,
+        iter_template_sources,
+        jobs_file_path,
+        validate_schedule,
     )
 
-    from coga.recurring import iter_template_sources
-
     now = datetime.now()
-    out: list[Issue] = []
+    out = _check_recurring_aliases(cfg)
     # The same effective catalog the scanners use: enabled definitions (local
     # or packaged) are checked; selection errors and malformed or incomplete
     # repo state (carriers, stray definition files) are reported; disabled,
@@ -1403,6 +1452,15 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                 severity="error",
             ))
             continue
+        if source.selection == SELECTION_DISABLED and source.definition_dir is None:
+            out.append(Issue(
+                kind="stale-recurring-selection", task=f"recurring/{source.name}",
+                message=(
+                    f"{jobs_file_path(cfg)} disables {source.name!r}, which has no "
+                    "local or bundled definition. Remove the unused entry."
+                ),
+                severity="warn",
+            ))
         if not source.enabled or source.definition_dir is None:
             continue
         path = source.definition_dir

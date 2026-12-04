@@ -157,6 +157,13 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             remediation="Review obsolete configuration locally. Leave frozen workflow snapshots intact.",
         )
 
+    if kind in {"bad-alias", "broken-recurring-alias", "stale-recurring-selection"}:
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=f"Review the repository configuration: {message}",
+        )
+
     if kind == "stale-workflow":
         return ClassifiedIssue(
             issue=issue,

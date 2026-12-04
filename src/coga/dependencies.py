@@ -87,8 +87,7 @@ DEPENDENCIES: tuple[Dependency, ...] = (
     Dependency(
         name="gh",
         purpose=(
-            "GitHub CLI is required for GitHub workflows and GitHub-backed "
-            "skill installation and updates. Authenticate with gh auth login."
+            "GitHub CLI is required for GitHub workflows. Authenticate with gh auth login."
         ),
         install="https://cli.github.com",
         required_at_init=False,

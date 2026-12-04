@@ -91,7 +91,7 @@ def test_run_command_rejects_unknown_recipe_with_known_names(monkeypatch) -> Non
 
 
 @pytest.mark.parametrize(
-    "name", ["blocker-reminders", "skill-update", "validate-drift", "cleanup-orphan-markers"]
+    "name", ["blocker-reminders", "validate-drift", "cleanup-orphan-markers"]
 )
 def test_edge_jobs_left_the_registry_without_a_stub(monkeypatch, name: str) -> None:
     # Their jobs run from `coga_edge`; the old spelling takes the ordinary
@@ -335,33 +335,15 @@ def test_unwritable_blackboard_never_outranks_the_recipe_failure(
     assert "could not record the autoclose failure" in capsys.readouterr().err
 
 
-def _run_cwd_worker(cfg: Config, name: str, argv: list[str]) -> int:
-    """A registered recipe through the registry; an edge job through the
-    failure floor it shares, with its own root resolver."""
-    if name in RECIPES:
-        return run_recipe(cfg, name, argv)
-    if name == "validate-drift":
-        from coga_edge import validate_drift
+def _run_drift_worker(cfg: Config, argv: list[str]) -> int:
+    from coga_edge import validate_drift
 
-        return runner_module.run_reported(
-            cfg, name, validate_drift.run_validate_drift_recipe, argv,
-            root=validate_drift.target_root,
-        )
-    from coga_edge import skill_update
-
-    assert name == "skill-update"
     return runner_module.run_reported(
-        cfg, name, skill_update.run_skill_update, argv, root=skill_update.target_root
+        cfg, "validate-drift", validate_drift.run_validate_drift_recipe, argv,
+        root=validate_drift.target_root,
     )
 
 
-@pytest.mark.parametrize(
-    ("recipe", "worker"),
-    [
-        ("validate-drift", "coga_edge.validate_drift.run_validate_json"),
-        ("skill-update", "coga_edge.skill_update.run_update_json"),
-    ],
-)
 @pytest.mark.parametrize("cwd_option", ["--cwd", "--cwd=", "--cw"])
 @pytest.mark.parametrize("known_root", [True, False])
 def test_failure_respects_cwd_blackboard_containment(
@@ -369,8 +351,6 @@ def test_failure_respects_cwd_blackboard_containment(
     period_blackboard: Path,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path_factory: pytest.TempPathFactory,
-    recipe: str,
-    worker: str,
     cwd_option: str,
     known_root: bool,
 ) -> None:
@@ -384,31 +364,22 @@ def test_failure_respects_cwd_blackboard_containment(
     def fail(**kwargs: object) -> None:
         raise RuntimeError("target configuration is invalid")
 
-    monkeypatch.setattr(worker, fail)
+    monkeypatch.setattr("coga_edge.validate_drift.run_validate_json", fail)
     argv = (
         [cwd_option + str(target)]
         if cwd_option.endswith("=")
         else [cwd_option, str(target)]
     )
-    assert _run_cwd_worker(load_config(repo), recipe, argv) == 2
+    assert _run_drift_worker(load_config(repo), argv) == 2
     # The recipe itself refuses this inherited path. Its generic failure
     # report must not then write into the invoking repo's unrelated ticket.
     assert period_blackboard.read_bytes() == before
 
 
-@pytest.mark.parametrize(
-    ("recipe", "worker"),
-    [
-        ("validate-drift", "coga_edge.validate_drift.run_validate_json"),
-        ("skill-update", "coga_edge.skill_update.run_update_json"),
-    ],
-)
 def test_cwd_recipe_failure_uses_the_target_blackboard_and_barrier(
     repo: Path,
     period_blackboard: Path,
     monkeypatch: pytest.MonkeyPatch,
-    recipe: str,
-    worker: str,
 ) -> None:
     from coga import runner
 
@@ -428,9 +399,9 @@ def test_cwd_recipe_failure_uses_the_target_blackboard_and_barrier(
     def fail(**kwargs: object) -> None:
         raise RuntimeError("target worker failed")
 
-    monkeypatch.setattr(worker, fail)
+    monkeypatch.setattr("coga_edge.validate_drift.run_validate_json", fail)
     monkeypatch.setattr(runner, "append_blackboard_report", record)
-    assert _run_cwd_worker(load_config(repo), recipe, ["--cwd", str(target)]) == 2
+    assert _run_drift_worker(load_config(repo), ["--cwd", str(target)]) == 2
     assert reporting_roots == [target]
     assert "## Recipe Failure" in read_blackboard(ticket)
     assert "target worker failed" in read_blackboard(ticket)
