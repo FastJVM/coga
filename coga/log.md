@@ -4032,3 +4032,8 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 11:15 v1 [recurring/dream] [agent:claude] slack: Dream W49 Retro: knowledge PR https://github.com/FastJVM/coga/pull/1329 (v1/03 owner decisions → coga-dev/current-direction; deletes the ticket). Needs review.
 2026-12-04 11:17 v1 [recurring/dream] [agent:claude] slack: Dream W49 done: 5 PRs to review (#1326 #1327 #1328 #1329 #1330), 7 done tickets retired + 1 local period ticket, 6 new drafts, 22 doc findings routed to #1325. Human-needed: unblock fix-stale-doc ticket (#1308 merged); local checkout is 324 commits behind.
 2026-12-04 11:17 v1 [recurring/dream] [agent:claude] task done — W49 Dream: 5 proposal/knowledge PRs, 8 Retro deletions, 6 drafts; all findings routed (see Dream Run Summary).
+2026-12-04 11:04 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-04 11:19 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-04 11:30 v1 [dissolve-coga-edge-into-ticket-and-skill-owned-cod] [human:nicktoper] created (status=draft)
+2026-12-04 11:42 v1 [retire-the-hidden-coga-state-directory] [human:nicktoper] created (status=draft)
+2026-12-04 11:50 v1 [simplify-recurring-around-copied-run-tickets-and-t] [human:nicktoper] created (status=draft)
