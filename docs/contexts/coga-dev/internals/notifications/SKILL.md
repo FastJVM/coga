@@ -116,7 +116,8 @@ down, so grep for the real call before editing a producer row:
   `coga_edge/phone_home.py` `_receipt` (`record_failure=False`);
   the repo-local `coga/recurring/usage-report/ticket.py` (`important=True,
   fatal=False`);
-  `recurring_autofix.py` `run_autofix` and `run_autofix_analyze_recipe`.
+  `recurring_autofix.py` `run_autofix`; the `bootstrap/autofix-analyze` command
+  ticket's `ticket.py`.
   Downstream sweeps on `src/coga/reminders.py` ride `coga slack`.
 - Outcome: `mark.py` `mark_done`, `mark_canceled`, and `mark_paused` when the
   watchdog supplies `slack_text`; `recurring_runner._broadcast_scan`,

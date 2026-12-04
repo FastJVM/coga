@@ -32,10 +32,16 @@ The removed names so far are:
   (the `git/push-and-open-pr` script); `publish-state` and `prepare-checkout`
   callers are dropped, and changes are committed with ordinary Git
   ([coga/git](../git/SKILL.md)).
+- `autofix-analyze`, moved to the packaged command ticket
+  `bootstrap/autofix-analyze` behind the default `autofix-analyze` alias.
+  Rewrite `coga run autofix-analyze [<run-log.md>] [--agent X] [--dry-run]`
+  to `coga autofix-analyze` with the same operands, and a Python caller's
+  `run_recipe(cfg, "autofix-analyze", argv)` to a subprocess
+  `coga autofix-analyze` with that argv. Its exit codes are unchanged.
 
 <!-- migration:callers -->
 ```sh
-rg -n --hidden --no-ignore -g '*.md' -g '*.py' -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders|skill-update|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout)' -e 'run_recipe\(.*(blocker-reminders|skill-update|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout)' coga/recurring coga/tasks
+rg -n --hidden --no-ignore -g '*.md' -g '*.py' -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders|skill-update|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout|autofix-analyze)' -e 'run_recipe\(.*(blocker-reminders|skill-update|autoclose|branch-sweep|open-pr|publish-state|prepare-checkout|autofix-analyze)' coga/recurring coga/tasks
 ```
 
 2. Quiesce affected launches and sweeps in **all participating checkouts**.

@@ -850,3 +850,29 @@ assert create_named(load_config(Path("coga")), "blocker-reminders").created
         if path not in (period.with_suffix(".md"), coga_os / "log.md"):
             assert path.read_bytes() == raw, path
     assert not (guard / "called").exists()
+
+
+@windows_skip("POSIX shell migration runbook")
+def test_callers_inventory_finds_removed_autofix_analyze_recipe(tmp_path):
+    """Stock, customized and parked callers of the moved replay are inventoried."""
+    root = tmp_path / "company"
+    stock = root / "coga/recurring/nightly/ticket.md"
+    custom = root / "coga/recurring/_custom-nightly/ticket.py"
+    parked = root / "coga/tasks/_parked/nightly/ticket.md"
+    migrated = root / "coga/tasks/recurring/nightly/ticket.md"
+    for path, text in (
+        (stock, "Run `coga run autofix-analyze --dry-run` after the sweep.\n"),
+        (custom, 'run_recipe(cfg, "autofix-analyze", ["--agent", "codex"])\n'),
+        (parked, "Then `coga run autofix-analyze`.\n"),
+        (migrated, "Then `coga autofix-analyze --dry-run`.\n"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    found = _operator_command("callers", root, dict(os.environ)).splitlines()
+
+    assert sorted(line.split(":", 1)[0] for line in found) == sorted(
+        str(p.relative_to(root)) for p in (stock, custom, parked)
+    )
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before

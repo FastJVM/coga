@@ -1510,43 +1510,253 @@ def test_a_refused_on_demand_launch_is_not_a_run(
     assert record.outcomes == []
 
 
-# --- the recipe surface --------------------------------------------------------
+# --- the bootstrap/autofix-analyze command ticket ------------------------------
 
 
-def test_recipe_analyzes_the_latest_run_log_by_default(
-    cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled
-) -> None:
+_ANALYZE_TICKET = (
+    Path(__file__).resolve().parents[1]
+    / "src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py"
+)
+
+
+@pytest.fixture
+def replay(cfg_repo, monkeypatch: pytest.MonkeyPatch):
+    """The packaged replay script, loaded by path as launch would run it."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("coga_autofix_analyze_ticket", _ANALYZE_TICKET)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("COGA_COGA_OS_ROOT", str(cfg_repo.repo_root))
+    monkeypatch.delenv("COGA_INVOCATION_CWD", raising=False)
+    monkeypatch.delenv("COGA_SCRIPT_HELP", raising=False)
+    return module
+
+
+def _write_run(cfg_repo, name: str, text: str) -> Path:
     runs = cfg_repo.repo_root / ".coga" / "recurring-runs"
-    runs.mkdir(parents=True)
-    (runs / "20260101T000000.md").write_text("older run\n", encoding="utf-8", newline="\n")
-    (runs / "20260824T090000.md").write_text("branch-sweep exited 1\n", encoding="utf-8", newline="\n")
+    runs.mkdir(parents=True, exist_ok=True)
+    path = runs / name
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path
+
+
+def test_replay_analyzes_the_latest_run_log_by_file_name(
+    replay, cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled, capfd
+) -> None:
+    import os
+
+    newest = _write_run(cfg_repo, "20260824T090000.md", "branch-sweep exited 1\n")
+    older = _write_run(cfg_repo, "20260101T000000.md", "older run\n")
+    # Selection is by stamped file name, not modification time.
+    os.utime(newest, (1, 1))
+    os.utime(older, (2_000_000_000, 2_000_000_000))
     calls = _fake_agent_reply(monkeypatch, "VERDICT: ok\n")
 
-    from coga.runner import run_recipe
-
-    assert run_recipe(cfg_repo, "autofix-analyze", []) == 0
+    assert replay.main([]) == 0
     assert "branch-sweep exited 1" in calls[0][-1]
+    assert capfd.readouterr().out == "20260824T090000.md: no problem found.\n"
 
 
-def test_recipe_dry_run_reports_without_creating_a_ticket(
-    cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled, capfd
+def test_replay_reports_a_duplicate(
+    replay, cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled, capfd
 ) -> None:
-    log = cfg_repo.repo_root / ".coga" / "recurring-runs" / "run.md"
-    log.parent.mkdir(parents=True)
-    log.write_text("branch-sweep exited 1\n", encoding="utf-8", newline="\n")
+    log = _write_run(cfg_repo, "run.md", "branch-sweep exited 1\n")
+    _fake_agent_reply(monkeypatch, "VERDICT: duplicate autofix/fix-sweep\n")
+
+    assert replay.main([str(log)]) == 0
+    out = capfd.readouterr().out
+    assert out.startswith("run.md: already tracked by ")
+
+
+def test_replay_dry_run_reports_without_creating_a_ticket(
+    replay, cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled, capfd
+) -> None:
+    log = _write_run(cfg_repo, "run.md", "branch-sweep exited 1\n")
     _fake_agent_reply(
         monkeypatch,
         "VERDICT: problem\nTITLE: Fix branch-sweep\n---\nIt crashed.\n",
     )
 
-    from coga.runner import run_recipe
-
-    assert run_recipe(cfg_repo, "autofix-analyze", [str(log), "--dry-run"]) == 0
-    assert "Fix branch-sweep" in capfd.readouterr().out
+    assert replay.main([str(log), "--dry-run"]) == 0
+    assert capfd.readouterr().out == "run.md: problem — Fix branch-sweep\n\nIt crashed.\n"
     assert not (cfg_repo.repo_root / "tasks" / "autofix").exists()
 
 
-def test_recipe_fails_loud_with_no_run_log(cfg_repo, autofix_enabled) -> None:
-    from coga.runner import run_recipe
+def test_replay_creates_and_announces_a_ticket(
+    replay, cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled, capfd
+) -> None:
+    log = _write_run(cfg_repo, "run.md", "branch-sweep exited 1\n")
+    _fake_agent_reply(
+        monkeypatch,
+        "VERDICT: problem\nTITLE: Fix branch-sweep\n---\nIt crashed.\n",
+    )
+    posts: list[str] = []
+    monkeypatch.setattr(replay, "post", lambda cfg, msg, **kw: posts.append(msg))
 
-    assert run_recipe(cfg_repo, "autofix-analyze", []) == 2
+    from coga.tasks import list_tasks
+
+    assert replay.main([str(log)]) == 0
+    ref = next(t for t in list_tasks(cfg_repo) if t.directory == "autofix")
+    assert f"run.md: created {ref.id_slug} — Fix branch-sweep" in capfd.readouterr().out
+    assert (ref.path / "run-log.md").read_text(encoding="utf-8") == "branch-sweep exited 1\n"
+    assert posts == [f"🩹 autofix created *{ref.id_slug}* \"Fix branch-sweep\" from run.md"]
+
+
+def test_replay_resolves_a_relative_path_against_the_invoking_directory(
+    replay, cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled, tmp_path, capfd
+) -> None:
+    caller = tmp_path / "elsewhere" / "sub"
+    caller.mkdir(parents=True)
+    (caller / "mine.md").write_text("from the caller\n", encoding="utf-8", newline="\n")
+    # A same-named file at the script's cwd must not be the one read.
+    monkeypatch.chdir(cfg_repo.repo_root)
+    (cfg_repo.repo_root / "mine.md").write_text("decoy\n", encoding="utf-8", newline="\n")
+    monkeypatch.setenv("COGA_INVOCATION_CWD", str(caller))
+    calls = _fake_agent_reply(monkeypatch, "VERDICT: ok\n")
+
+    assert replay.main(["mine.md"]) == 0
+    assert "from the caller" in calls[0][-1]
+
+
+def test_replay_exits_1_when_the_analyst_is_unavailable(
+    replay, cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled, capfd
+) -> None:
+    log = _write_run(cfg_repo, "run.md", "x\n")
+    _fake_agent_reply(monkeypatch, "", returncode=3)
+
+    assert replay.main([str(log)]) == 1
+    assert "Autofix: analysis skipped — " in capfd.readouterr().err
+
+
+def test_replay_fails_loud_with_no_run_log(replay, autofix_enabled, capfd) -> None:
+    assert replay.main([]) == 2
+    assert "No run log to analyze" in capfd.readouterr().err
+
+
+def test_replay_refuses_a_help_marker_consumed_as_a_value(
+    replay, cfg_repo, monkeypatch, autofix_enabled
+) -> None:
+    """Help-only dispatch that reaches the command body fails before effects."""
+    monkeypatch.setenv("COGA_SCRIPT_HELP", "1")
+    monkeypatch.setattr(replay, "load_config", lambda: pytest.fail("loaded config"))
+    log = _write_run(cfg_repo, "run.md", "x\n")
+    assert replay.main([str(log)]) == 2
+
+
+def test_replay_parser_keeps_the_recipe_operands_under_its_new_prog(replay, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        replay.main(["--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert out.startswith("usage: coga autofix-analyze [-h] [--agent AGENT] [--dry-run] [run_log]")
+    assert "Defaults to the most recent one under .coga/recurring-runs/." in " ".join(out.split())
+    with pytest.raises(SystemExit) as exc:
+        replay.main(["a.md", "b.md"])
+    assert exc.value.code == 2
+
+
+def _coga(cwd: Path, *args: str, agent_reply: str | None = None, tmp: Path):
+    """The real CLI, so `autofix-analyze` goes through its alias and launch."""
+    import os
+    import sys
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    env["COGA_AUTOFIX"] = "1"
+    env.pop("SLACK_WEBHOOK_URL", None)
+    env.pop("COGA_IMPORTANT_WEBHOOK_URL", None)
+    if agent_reply is not None:
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        fake = bin_dir / "claude"
+        reply = tmp / "reply.txt"
+        reply.write_text(agent_reply, encoding="utf-8", newline="\n")
+        fake.write_text(f"#!/bin/sh\ncat '{reply}'\n", encoding="utf-8", newline="\n")
+        fake.chmod(0o755)
+        env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+    return subprocess.run(
+        [sys.executable, "-m", "coga.cli", *args], cwd=cwd, env=env,
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX fake agent CLI")
+def test_alias_replays_a_relative_log_from_a_subdirectory(repo: Path, tmp_path: Path) -> None:
+    sub = repo / "recurring" / "weekly-check"
+    (sub / "mine.md").write_text("from the caller\n", encoding="utf-8", newline="\n")
+    (repo / "mine.md").write_text("decoy\n", encoding="utf-8", newline="\n")
+
+    result = _coga(sub, "autofix-analyze", "mine.md", "--dry-run",
+                   agent_reply="VERDICT: problem\nTITLE: Fix it\n---\nBody.\n", tmp=tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "→ coga launch bootstrap/autofix-analyze -- mine.md --dry-run" in result.stderr
+    assert "mine.md: problem — Fix it\n\nBody.\n" in result.stdout
+    assert not (repo / "tasks" / "autofix").exists()
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX fake agent CLI")
+def test_alias_replays_the_newest_log_in_the_selected_workspace(repo: Path, tmp_path: Path) -> None:
+    # Both directories are valid Coga workspaces. Launch selects the inner
+    # workspace, then starts the script with the outer one as its cwd.
+    for name in ("coga.toml", "coga.local.toml"):
+        (repo.parent / name).write_bytes((repo / name).read_bytes())
+    outer_runs = repo.parent / ".coga" / "recurring-runs"
+    outer_runs.mkdir(parents=True)
+    (outer_runs / "outer.md").write_text("outer run\n", encoding="utf-8")
+    runs = repo / ".coga" / "recurring-runs"
+    runs.mkdir(parents=True)
+    (runs / "20260824T090000.md").write_text("run\n", encoding="utf-8", newline="\n")
+
+    result = _coga(repo, "autofix-analyze", agent_reply="VERDICT: ok\n", tmp=tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "20260824T090000.md: no problem found.\n" in result.stdout
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX fake agent CLI")
+def test_alias_keeps_ticket_and_reports_webhook_failure(repo: Path, tmp_path: Path) -> None:
+    log = repo / "run.md"
+    log.write_text("failed run\n", encoding="utf-8")
+    result = _coga(repo, "autofix-analyze", str(log),
+                   agent_reply="VERDICT: problem\nTITLE: Fix it\n---\nBody.\n", tmp=tmp_path)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Slack is selected" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert (repo / "tasks/autofix/fix-it/run-log.md").read_bytes() == log.read_bytes()
+
+
+def test_alias_refuses_invalid_workspace_configuration(repo: Path, tmp_path: Path) -> None:
+    (repo / "coga.toml").write_text("version = 10\n", encoding="utf-8")
+    result = _coga(repo, "autofix-analyze", tmp=tmp_path)
+
+    assert result.returncode == 2
+    assert "Unsupported coga.toml version" in result.stderr
+
+
+def test_alias_exit_codes_for_help_bad_operands_missing_log_and_failed_analysis(
+    repo: Path, tmp_path: Path
+) -> None:
+    help_result = _coga(repo, "autofix-analyze", "--help", tmp=tmp_path)
+    assert help_result.returncode == 0, help_result.stderr
+    assert help_result.stdout.startswith("usage: coga autofix-analyze ")
+
+    bad = _coga(repo, "autofix-analyze", "a.md", "b.md", tmp=tmp_path)
+    assert bad.returncode == 2
+    assert "coga autofix-analyze: error: unrecognized arguments: b.md" in bad.stderr
+
+    missing = _coga(repo, "autofix-analyze", tmp=tmp_path)
+    assert missing.returncode == 2
+    assert "No run log to analyze" in missing.stderr
+
+    (repo / "run.md").write_text("x\n", encoding="utf-8", newline="\n")
+    failed = _coga(repo, "autofix-analyze", "run.md", "--agent", "nope", tmp=tmp_path)
+    assert failed.returncode == 1, failed.stdout + failed.stderr
+    assert "Autofix: analysis skipped — " in failed.stderr
+
+    old = _coga(repo, "run", "autofix-analyze", tmp=tmp_path)
+    assert old.returncode == 2
+    assert "unknown recipe 'autofix-analyze'" in old.stderr

@@ -67,8 +67,7 @@ the known set. Every token after the name is forwarded as an ordinary
 argument, stdout and stderr pass through, inherited `COGA_TASK_*` metadata is
 preserved, and the command exits with the recipe's integer code. A non-zero
 exit also records a `## Recipe Failure` section; that reporting contract belongs
-to [coga/recurring](../recurring/SKILL.md). `delete-task` takes a task ref. `autofix-analyze` is covered in
-[coga/recurring/autofix](../recurring/autofix/SKILL.md). Git workflow scripts
+to [coga/recurring](../recurring/SKILL.md). `delete-task` takes a task ref. Git workflow scripts
 are covered in [coga/git](../git/SKILL.md).
 
 ## Aliases
