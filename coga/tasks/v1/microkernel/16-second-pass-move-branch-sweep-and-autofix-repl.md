@@ -45,11 +45,426 @@ workflow:
     - code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
 ## Description
+
+Part 5 of the recipe migration, re-scoped by the owner on 2026-12-03. Remove
+the `autofix-analyze` entry from `runner.RECIPES` by moving the run-log
+replay adapter out of core into a packaged command ticket,
+`bootstrap/autofix-analyze/`. That leaves two recipes: `recurring-scan` and
+`delete-task`.
+
+The branch-sweep half of the original design is gone. The plain-Git
+migration (`91c688048`) deleted `src/coga/branchsweep.py` and the
+`branch-sweep` recipe, so there is nothing to move. Open questions Q1, Q2 and
+Q4 lapse with it.
+
+Recurring scans and named runs use live analysis
+(`recurring_autofix.run_autofix`). This command replays a saved run record
+instead. The shared analysis and ticketing stay in core; only the replay
+adapter moves.
+
+Objectives advanced (`coga-dev/microkernel/objectives`):
+
+- **Hackability.** A user can find and fork the replay's argument handling,
+  run-log selection and verdict handling beside its `ticket.md`, without
+  editing the wheel.
+- **Small kernel.** One registry entry and its adapter code leave core.
+
+Owner decisions (2026-12-03):
+
+- Migrate the replay to a packaged command ticket behind a default alias,
+  `autofix-analyze = "launch bootstrap/autofix-analyze --"` (the `retire`
+  precedent).
+- Drop the planned `announce_autofix_ticket` helper. With
+  `git.sync_task_state` gone, the shared tail is a single `post(...)` call
+  with different text, so a helper would add a name without removing
+  complexity.
+- A relative `<run-log.md>` keeps resolving against the caller's working
+  directory, not the repo root that launch runs the script from. Launch
+  passes that directory to stateless scripts as `COGA_INVOCATION_CWD`.
+
+Done when the replay runs outside core with unchanged behavior,
+`coga run autofix-analyze` exits 2, and the checklist below holds.
+
+### Acceptance criteria
+
+- [ ] `runner.RECIPES` has no `autofix-analyze` entry, and `runner.py` no
+      longer imports `run_autofix_analyze_recipe`. `coga run autofix-analyze`
+      exits 2 through the existing `UnknownRecipeError` path, with no stub or
+      forwarding entry. `tests/test_runner.py::EXPECTED_RECIPES` is updated.
+- [ ] Packaged `bootstrap/autofix-analyze/ticket.md` is the command contract
+      and `ticket.py` beside it holds the whole adapter: the parser
+      (`prog="coga autofix-analyze"`, same operands, help and defaults), the
+      run-log selection (newest `.coga/recurring-runs/*.md` by filename) and
+      the ok/duplicate/dry-run/create branches with identical worker
+      messages and exits (0/1/2). It imports only core.
+- [ ] Default alias `autofix-analyze = "launch bootstrap/autofix-analyze --"`
+      provides `coga autofix-analyze [<run-log.md>] [--agent X] [--dry-run]`.
+      Help, invalid operands, success and analysis failure are exercised
+      through the public alias.
+- [ ] A relative run-log path given from a subdirectory resolves against the
+      caller's directory (`COGA_INVOCATION_CWD`), tested through the alias.
+- [ ] `recurring_autofix.run_autofix_analyze_recipe`, `_resolve_run_log` and
+      the recipe banner are deleted from core, plus `argparse` if unused. The
+      module docstring no longer calls the replay a recipe.
+- [ ] Every symbol `ticket.py` imports from core is public and has another
+      production consumer, or is a reviewed shared entry point. The audit is
+      on the blackboard and in the PR.
+- [ ] Old callers (markdown or Python naming `coga run autofix-analyze` or
+      `run_recipe(..., "autofix-analyze", ...)`) are covered by the
+      `coga/edge-code/edge-code-upgrades.md` removed-names list and callers
+      inventory, with a fixture test.
+- [ ] Docs and packaging updated (see Context). Packaging tests require the
+      new package files.
+- [ ] The replay tests in `tests/test_recurring_autofix.py` pass against the
+      moved code. Report before/after production line counts (`wc -l`)
+      against pre-change main, separating moved from deleted code. Run the
+      per-change Linux receipt from `coga-dev/testing`.
+
+### Out of scope
+
+- Moving live analysis (`run_autofix`, `analyze_record`, prompt building,
+  ticket creation) or the sweep's run-record writing.
+- `recurring-scan` and `delete-task`.
+- Adopting the migration on this repo's own recurring state.
+
+## Context
+
+### Codebase facts at `ff6136cde`
+
+- `src/coga/runner.py`: `RECIPES` holds `recurring-scan`, `autofix-analyze`
+  and `delete-task`. `commands/run.py::run` turns `UnknownRecipeError` into
+  exit 2.
+- `src/coga/recurring_autofix.py` (1,032 lines):
+  `run_autofix_analyze_recipe` and `_resolve_run_log` are reached only from
+  `runner.RECIPES`. The recipe ends with `create_autofix_ticket` →
+  `notification.post`; `run_autofix` ends the same way with different text.
+- `launch_script.run_script_phase` runs a stateless bootstrap `ticket.py`
+  with `cwd=host_repo_root(cfg)`, so the script cannot see the caller's
+  directory without help from launch. Help-only dispatch
+  (`run_bootstrap_script_help`) sets `COGA_SCRIPT_HELP=1`; scripts exit 2 if
+  their body is reached with it set.
+- Precedent: `bootstrap/retire/` (writing script command ticket behind a
+  `--` alias), its alias and CLI tests in `tests/test_aliases.py`,
+  `tests/test_retire.py` and `tests/test_launch_script.py`.
+
+### Surfaces naming the removed spelling
+
+- `bootstrap/contexts/coga/cli` (recipe list, alias table),
+  `coga/extension-model`, `coga/recurring/autofix` ("Operating it"),
+  `coga/recurring/templates` (recipe list), `coga/script-tickets` and
+  `coga/launch` (new env key), `coga/edge-code/edge-code-upgrades.md`.
+- Local docs: `docs/contexts/coga-dev/microkernel` (registry count) and
+  `coga-dev/codebase` (source map), if they name it.
+
+### Rules
+
+From `coga-dev/microkernel` (cited, not attached): core keeps shared infra
+with at least two real consumers or a reviewed co-versioned command contract;
+production `src/coga/` never imports `coga_edge`; count callers of one
+symbol, not copies of one body. A single-consumer adapter lives beside its
+ticket (06's rule).
+
+<!-- Ticket guide — keep this comment when filling in or updating the ticket.
+It documents field shapes; these are examples, not values to copy into every
+ticket. Omit optional fields and sections until needed. Editing rules come
+from the base prompt; body regions from coga/tickets; blackboard conventions
+(superseded designs, draft cleanup, oversized notes) from coga/blackboard.
+Write requirements under ### subheadings of Description or Context; any other
+level-two heading above the fence does not reach the launch prompt.
+
+FRONTMATTER
+The real values are in this ticket's YAML header. Required ordinary-ticket
+keys are title, status, owner, and workflow. A minimal draft has workflow: null.
+
+    title: Fix retry diagnostics           # What the work is called; identity comes from the file path.
+    status: draft                          # CLI state: draft, active, in_progress, paused, blocked, done, canceled.
+    owner: human-name                      # Accountable human; receives notifications and owner gates.
+    agent: codex                           # Optional configured main agent; activation supplies the default if absent.
+    contexts:                              # Optional facts to include in every launch; attach only what is needed.
+      - service/retries
+    skills:                                # Optional ticket-wide procedures, in addition to workflow step skills.
+      - infra/testing-conventions
+    workflow: code/with-review             # Draft reference or null; live tickets have the frozen mapping below.
+    secrets:                               # Optional environment names mapped to references, never credentials.
+      - API_TOKEN: env:LOCAL_API_TOKEN
+      - SERVICE_KEY: op://automation-vault/service/api-key
+
+The agent choice is not the current operator or the ticket interviewer.
+Omit empty contexts, skills, and secrets lists. Each secrets entry has exactly
+one unique name (no COGA_ prefix); env: reads the operator's environment and
+op:// reads a 1Password item at launch, exposing the value under the left-hand
+name. An unavailable reference prevents launch. Never put a literal secret here.
+
+A workflow must be selected before activation. Creation with --workflow, or
+activation of a draft reference, freezes its steps. CLI transitions manage step;
+do not rewrite a live snapshot or advance it by editing YAML. Frozen example:
+
+    workflow:
+      name: code/with-review                # Selected workflow name.
+      steps:
+        - name: implement                  # Ordered step name.
+          skills:                          # Optional procedures for this step; plural, never skill.
+            - code/implement
+          assignee: agent                  # Role: owner, agent, or other-agent (the configured peer).
+          requires: branch                 # Optional completion gate: branch or pr.
+          checkout: create-or-reuse        # Entry checkout: control, create-or-reuse, reuse-required, manual.
+    step: 1 (implement)                    # One-based position plus name; CLI removes this on completion.
+
+An omitted step assignee inherits the previous role; the first defaults to
+owner. The current step determines who holds the ticket. There is no top-level
+assignment field. Removed keys slug, human, assignee, and watchers are invalid.
+There is no execution-mode field: a sibling ticket.py supplies a script phase.
+
+Repo extensions are string fields declared under [ticket.fields.<name>] in
+coga.toml: description explains the field, values restricts its choices,
+default seeds it, and required prevents activation while it is empty. Actual
+values live below the extensions marker comment in the YAML header. Preserve
+them; do not invent extension fields or change their definitions in config.
+
+Machine-owned fields: delegate freezes a recurring parent's bootstrap/<name>
+target; period_generation identifies its materialized run. Both belong only on
+period tasks directly under tasks/recurring/. launch_generation is megalaunch's
+session claim. Preserve these fields; do not add or clear them yourself.
+
+BLACKBOARD (BELOW THE FENCE)
+Keep current decisions and their reasons, verification, next actions, and
+blockers here. Update current values in place instead of appending stale copies.
+
+Optional ## Dev: branch: <name> when created; pr: <full /pull/ URL> when opened;
+worktree: <path> only for a sandbox clone. One field per line, notes on separate
+lines, omit unknown values. For multiple owned branches, the first branch is
+the workflow branch.
+
+Optional ## PR: one fenced YAML mapping of PR-preparation receipts (title,
+author, head/base OIDs, review depth, files, review, checks). Record only actual
+implementation and evidence, never placeholders; coga/pr-publication/
+preparation owns the fields and the publishing workflow the review rules.
+
+Optional ## Blockers and ## Blocker reminders are CLI-maintained. Preserve
+blocker IDs, timestamps, actor names, resolved answers, and reminder fingerprints
+with last_reminded timestamps; use lifecycle commands to block or resolve them.
+
+Recurring parents (coga/recurring/<name>/ticket.md) take schedule and related
+template settings owned by coga/recurring/templates; do not add them to an
+ordinary ticket.
+-->
+
+<!-- coga:blackboard -->
+## Dev
+
+branch: coga/v1-microkernel-16-second-pass-move-branch-sweep-
+base: main
+remote: origin
+
+
+The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Re-scope (2026-12-03)
+
+Re-verified against main `ff6136cde` in an attended implement session.
+`branchsweep.py` and the `branch-sweep` recipe were deleted by the plain-Git
+migration (`91c688048`); `RECIPES` is `recurring-scan`, `autofix-analyze`,
+`delete-task`. Owner answers: re-scope to the autofix replay only, migrate it
+to `bootstrap/autofix-analyze`, drop `announce_autofix_ticket` (the shared
+tail is a single `post`), and resolve relative run-log paths against the
+caller's directory. The frontmatter title still says "branch-sweep and
+autofix"; only the owner can retitle it.
+
+Rollout (not part of the PR): grep `coga/recurring` and `coga/tasks` for
+`coga run autofix-analyze` with the runbook's callers command and rewrite
+live, non-frozen instructions to `coga autofix-analyze`.
+
+## Implementation (2026-12-03)
+
+Commit `56855677b` on base `ff6136cde` (= origin/main; no rebase needed).
+
+Symbol audit (what `bootstrap/autofix-analyze/ticket.py` imports from core):
+- `recurring_autofix.analyze_record`, `create_autofix_ticket`: also called by
+  `run_autofix` (live sweep analysis).
+- `recurring_autofix.AutofixUnavailable`: the public error contract of
+  `analyze_record`; `run_autofix` reaches it through a broad except.
+- `config.load_config`, `ConfigError`, `Config`, `notification.post`: shared
+  infra with many consumers.
+- Deleted from core: `run_autofix_analyze_recipe`, `_resolve_run_log`, the
+  recipe banner, `import argparse`. No private name crosses the boundary.
+- New core: `task_env.INVOCATION_CWD_ENV` (`COGA_INVOCATION_CWD`), set by
+  `launch_script.run_script_phase` for every stateless script and cleared with
+  `TASK_ENV_KEYS`. It is generic launch machinery, not autofix-specific.
+
+Line counts (`wc -l`, pre-change main `ff6136cde` → `56855677b`):
+- core: `recurring_autofix.py` 1032 → 947 (−85, recipe moved), `runner.py`
+  279 → 277, `aliases.py` 113 → 116, `launch_script.py` 699 → 702,
+  `task_env.py` 203 → 207. Core net −77.
+- ticket scripts: `bootstrap/autofix-analyze/ticket.py` +122 (moved adapter
+  plus module docstring, help-marker guard and invocation-cwd resolution).
+  `ticket.md` +25 (doc).
+- Net production +45: this is a relocation, not a reduction.
+
+Deviations and limits:
+- The `run_reported` `## Recipe Failure` floor no longer applies: launch
+  clears the inherited task blackboard for a bootstrap script, so a call
+  from inside a task no longer appends a failure section there. An unexpected
+  exception now surfaces as a traceback with exit 1.
+- Byte parity covers worker messages only; launch adds its own stderr
+  framing (`→ coga launch ...`, `Launch: ...`, `Script exited with N.`).
+- Native Windows/macOS verification is deferred to release, per
+  `coga-dev/testing`.
+
+Verification (Linux, at `56855677b`):
+- `PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q`: 3414 passed, 29 skipped.
+- Disposable fixture (`git init` + `coga init --user tester` in `$TMPDIR`):
+  `coga validate` → "All good", exit 0; `coga autofix-analyze` with no log →
+  exit 2 with the old message; `coga autofix-analyze --help` → argparse usage
+  under the new prog; `coga run autofix-analyze` → unknown recipe, exit 2.
+
+## PR
+
+```yaml
+title: Move autofix-analyze replay to the bootstrap/autofix-analyze command ticket
+author: claude
+author_evidence: Attended implement session run by Claude (claude-opus-5-5), launch efcc488a-93ea-4de3-8581-293df00770ee.
+head: 56855677bceb005db392de2cba05e7171f6bd8fb
+base: ff6136cde3beb2080a7493f31817edcf90d7454b
+depth: skim
+rationale: Bounded relocation of a single-consumer adapter, plus one generic launch env key (COGA_INVOCATION_CWD); read the description for the dropped failure floor and the env-contract addition.
+implementation: Removes autofix-analyze from runner.RECIPES; the parser, run-log selection and verdict handling move to the packaged bootstrap/autofix-analyze ticket.py behind the default alias `autofix-analyze = "launch bootstrap/autofix-analyze --"`. Stateless script launches receive COGA_INVOCATION_CWD so relative paths resolve against the caller's directory.
+deviations: Branch-sweep half and the announce_autofix_ticket helper dropped by owner re-scope (2026-12-03); branchsweep.py was already deleted by the plain-Git migration.
+limitations: The Recipe Failure blackboard floor no longer applies to calls from inside a task; launch adds stderr framing around the unchanged worker messages; native Windows/macOS deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md: New command contract.
+  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py: The moved replay adapter.
+  src/coga/recurring_autofix.py: Delete the recipe and run-log resolver; docstring.
+  src/coga/runner.py: Drop the registry entry and import.
+  src/coga/aliases.py: Add the autofix-analyze default alias.
+  src/coga/launch_script.py: Pass COGA_INVOCATION_CWD to stateless scripts.
+  src/coga/task_env.py: Declare and clear COGA_INVOCATION_CWD.
+  src/coga/resources/templates/coga/bootstrap/contexts: cli, extension-model, recurring/autofix, recurring/templates, script-tickets and edge-code-upgrades (removed name and callers inventory).
+  docs/contexts/coga-dev: microkernel placement note and notifications producer list.
+  tests: Replay tests against the script, alias end-to-end tests, invocation-cwd launch test, exit-2 test, callers-inventory fixture, packaging lists.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step.
+checks:
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: passed
+    head: 56855677bceb005db392de2cba05e7171f6bd8fb
+    base: ff6136cde3beb2080a7493f31817edcf90d7454b
+    detail: 3414 passed, 29 skipped in 337.73s.
+  - command: coga init + coga validate in a disposable $TMPDIR fixture
+    status: passed
+    head: 56855677bceb005db392de2cba05e7171f6bd8fb
+    base: ff6136cde3beb2080a7493f31817edcf90d7454b
+    detail: All good (0 tasks checked); autofix-analyze exits 2 with no log; `coga run autofix-analyze` exits 2 as unknown.
+```
+
+## Evaluator review
+
+Reviewed at `26d019fa9e3`. Production and test files match `6ec117021`.
+The frozen workflow assigns independent evaluation on control and then owner
+review. The required sections compose under Description and Context. Both
+extractions fit one PR. Resolve the points below before implementation.
+
+### Disposition (2026-12-03)
+
+Points 2 and 4 (branch-sweep publication, branchsweep symbol audit) lapsed
+with the branch-sweep half. Point 3 is settled in Description. Point 1 is
+answered by `COGA_INVOCATION_CWD` and worker-message parity through the
+alias. Point 5 applies only to the callers inventory: no wheel-installed
+shim consumes the replay.
+
+### Must resolve before implementation
+
+1. **Define compatibility at the public CLI boundary.** The old
+   `commands/run.py::run` calls replay in the invoking directory.
+   `recurring_autofix._resolve_run_log` resolves relative paths there.
+   `launch_script.run_script_phase` sets the child cwd to
+   `host_repo_root(cfg)`, so replay from a subdirectory can read a different
+   log or report none. Decide which path base to support and test that case
+   through the alias. Ordinary launch adds stderr framing via
+   `_echo_script_iteration` and `run_script_phase`, so scope byte parity to
+   worker messages. `task_env.build_task_env` gives bootstrap a new slug
+   and clears the inherited blackboard. An unchanged sweep worker would
+   add `Task: bootstrap/branch-sweep` to its report, and calls inside a task
+   would now send reports to stdout. Specify report identity and destination
+   and whether dropping the old replay's `runner.run_reported` failure floor
+   for calls inside a task is intentional. Exercise help, invalid operands,
+   successful output and analysis failure via the public aliases.
+
+2. **Specify publication for both sweep entrypoints.** Q4 covers the
+   scheduled child, but `runner.run_entry` publishes even with
+   `scheduled=False`. The proposed manual alias adds a child sweep before
+   the CLI end-of-command sweep, changing timing, retries and potentially
+   stderr. Name the publication owner for the manual route and put the
+   scheduled child's earlier publication into acceptance if approved.
+   Test both boundaries alongside clone execution, exact script attribution
+   and bump failure. `recurring_clone.run_clone_template` clears script
+   attribution, while `runner._bump_script_task` returns 1 on a mismatch.
+
+3. **Put the operative dependencies and defaults in Description.** The
+   activation paragraph treats `v1/why-is-the-code-so-big` as a possible
+   re-audit after 04b–04d, while the blackboard's Coordination note and
+   resolved blocker can be read as a hard dependency. Proposed shape also
+   refers to owner answers that live only on the blackboard. State the
+   dependency and the operative choices for release and follow-up ownership
+   in the spec. At the reviewed tip 04b and 04c are blocked at implement,
+   04d is at owner review with PR #1265, and the simplification ticket is
+   blocked at design. These prerequisites apply to implementation.
+
+4. **Complete the symbol audit and account for 04c's result.**
+   `branchsweep._FULL_OID` is missing from the promotion list even though
+   both `_release_local_draft` and retained `_pr_heads` use it. Specify a
+   shared validator or equivalent validation at each call site. Distinguish
+   core entry points with real consumers from private helpers reachable from
+   retained implementations, and explicitly include the new shared
+   `announce_autofix_ticket` in the audit. If simplification drops the
+   follow-up caller, re-audit `autoclose.dispose_worklist_backlog` against
+   04c. Its current two callers are the autoclose job and the sweep follow-up,
+   so keeping it in core either way needs a new justification.
+
+5. **Require migration execution in the installed-wheel test.**
+   `tests/test_recurring_shims.py` uses a registry stub and a slug-only
+   completion fixture. `tests/test_packaging.py::test_installed_wheel_init_and_phone_home_are_isolated`
+   also patches the registry and requires a branch-sweep registry call.
+   Both suites need deliberate fixture changes, so scope “pass unchanged”
+   to unaffected behaviors. Stub the moved worker in the installed-wheel
+   smoke and exercise both installed aliases. Extend the upgrade runbook
+   beyond the callers regex with concrete old/new manual invocations and
+   shim examples. Follow 04c's stock, customized and parked matrix, including
+   execution of a complete local fork and verification that migration
+   preserves state bytes.
+
+### Optional recommendations
+
+- Report counts against both the named baseline and the pre-change main
+  after prerequisites merge. The second comparison isolates this PR.
+- Pin “latest log” to the current lexicographic filename selection. A
+  fixture with timestamped names and reversed mtimes would disambiguate it.
+
+## Blockers
+
+- [x] [2026-11-16 22:20] [agent:claude] id=20261116T222004 Activation condition unmet: design needs v1/microkernel/04-gigantic-refactor-move-recurring-recipes-out-of-co (PR #1245; 04b-04d also wait on it) and v1/microkernel/06-read-report-commands-as-ticket-workflows (PR #1240, stateless publication contract) merged to main first. Unblock once both merge, or tell me to design against the open PR heads instead.
+  resolved: [2026-11-18 18:22] [human:nicktoper] PR #1245 (part 04) and PR #1240 (part 06 stateless publication contract) both merged to main. Owner chose to design both moves (branch-sweep and autofix-analyze replay) now against current main, accepting that the branch-sweep part may need rework once v1/why-is-the-code-so-big and 04b-04d land; implementation still waits on those.
+
+## Blocker reminders
+
+- d09c90ff76bd last_reminded: 2026-11-18 09:02
+
+## Superseded designs
+
+### 2026-12-03 — Move branch-sweep and autofix replay adapters (2026-11-18 design)
+
+Superseded by: autofix-analyze-only migration to `bootstrap/autofix-analyze`.
+Reason: plain-Git (`91c688048`) deleted `branchsweep.py` and its recipe; the
+dedup helper no longer removes complexity.
+
+#### Description
 
 Part 5 of the recipe migration. Remove the `branch-sweep` and
 `autofix-analyze` entries from `runner.RECIPES` by moving each adapter out of
@@ -91,7 +506,7 @@ Done when both adapters run outside core with unchanged behavior,
 `coga run branch-sweep` and `coga run autofix-analyze` exit 2, and the
 checklist below holds.
 
-### Acceptance criteria
+##### Acceptance criteria
 
 - [ ] `runner.RECIPES` has no `branch-sweep` or `autofix-analyze` entry, and
       `runner.py` no longer imports `run_branch_sweep_recipe` or
@@ -150,7 +565,7 @@ checklist below holds.
       `coga-dev/testing`, the packaging checks, and `coga validate` in a
       disposable fixture.
 
-### Proposed shape
+##### Proposed shape
 
 Start from current main after 04b–04d have merged. Re-run every consumer
 grep at that revision. If `v1/why-is-the-code-so-big` has merged by then,
@@ -253,7 +668,7 @@ the owner's answers to Q1/Q2 before moving anything.
   lists, and the edge module to the wheel checks 04b–04d use.
 - Update the docs and strings listed in Context.
 
-### Out of scope
+##### Out of scope
 
 - Shrinking or redesigning `sweep_branches`, the retirement-tag rules, or
   the proofs. That is `v1/why-is-the-code-so-big`.
@@ -271,9 +686,9 @@ the owner's answers to Q1/Q2 before moving anything.
 - `recurring-scan`, `open-pr`, `delete-task`, `publish-state`,
   `prepare-checkout`.
 
-## Context
+#### Context
 
-### Codebase facts at `6ec117021` (re-verify after 04b–04d)
+##### Codebase facts at `6ec117021` (re-verify after 04b–04d)
 
 - `src/coga/runner.py`: `RECIPES` currently holds 12 names. `run_recipe`
   raises `UnknownRecipeError`, and `commands/run.py::run` turns that into
@@ -315,7 +730,7 @@ the owner's answers to Q1/Q2 before moving anything.
   for loading a bootstrap `ticket.py` in tests; 04c's ticket body for the
   shared migration rules (edge home, old callers, verification table).
 
-### Surfaces naming the removed spellings or moved code
+##### Surfaces naming the removed spellings or moved code
 
 - Code: `src/coga/branchcleanup.py`. A user-facing note says "`coga run
   branch-sweep` prunes the branch on its next run"; change it to
@@ -337,7 +752,7 @@ the owner's answers to Q1/Q2 before moving anything.
 - Local docs: `docs/contexts/coga-dev/microkernel` (the registry count) and
   `coga-dev/codebase` (source map).
 
-### Rules
+##### Rules
 
 From `coga-dev/microkernel` (cited, not attached):
 - Core keeps shared infra with at least two real consumers, or a reviewed
@@ -358,171 +773,7 @@ section, plus `coga-dev/packaging`, `coga-dev/testing` and the package-owned
 `coga/edge-code`, `coga/script-tickets` and `coga/state-publication` under
 `src/coga/resources/templates/coga/bootstrap/contexts/`.
 
-<!-- Ticket guide — keep this comment when filling in or updating the ticket.
-It documents field shapes; these are examples, not values to copy into every
-ticket. Omit optional fields and sections until needed. Editing rules come
-from the base prompt; body regions from coga/tickets; blackboard conventions
-(superseded designs, draft cleanup, oversized notes) from coga/blackboard.
-Write requirements under ### subheadings of Description or Context; any other
-level-two heading above the fence does not reach the launch prompt.
-
-FRONTMATTER
-The real values are in this ticket's YAML header. Required ordinary-ticket
-keys are title, status, owner, and workflow. A minimal draft has workflow: null.
-
-    title: Fix retry diagnostics           # What the work is called; identity comes from the file path.
-    status: draft                          # CLI state: draft, active, in_progress, paused, blocked, done, canceled.
-    owner: human-name                      # Accountable human; receives notifications and owner gates.
-    agent: codex                           # Optional configured main agent; activation supplies the default if absent.
-    contexts:                              # Optional facts to include in every launch; attach only what is needed.
-      - service/retries
-    skills:                                # Optional ticket-wide procedures, in addition to workflow step skills.
-      - infra/testing-conventions
-    workflow: code/with-review             # Draft reference or null; live tickets have the frozen mapping below.
-    secrets:                               # Optional environment names mapped to references, never credentials.
-      - API_TOKEN: env:LOCAL_API_TOKEN
-      - SERVICE_KEY: op://automation-vault/service/api-key
-
-The agent choice is not the current operator or the ticket interviewer.
-Omit empty contexts, skills, and secrets lists. Each secrets entry has exactly
-one unique name (no COGA_ prefix); env: reads the operator's environment and
-op:// reads a 1Password item at launch, exposing the value under the left-hand
-name. An unavailable reference prevents launch. Never put a literal secret here.
-
-A workflow must be selected before activation. Creation with --workflow, or
-activation of a draft reference, freezes its steps. CLI transitions manage step;
-do not rewrite a live snapshot or advance it by editing YAML. Frozen example:
-
-    workflow:
-      name: code/with-review                # Selected workflow name.
-      steps:
-        - name: implement                  # Ordered step name.
-          skills:                          # Optional procedures for this step; plural, never skill.
-            - code/implement
-          assignee: agent                  # Role: owner, agent, or other-agent (the configured peer).
-          requires: branch                 # Optional completion gate: branch or pr.
-          checkout: create-or-reuse        # Entry checkout: control, create-or-reuse, reuse-required, manual.
-    step: 1 (implement)                    # One-based position plus name; CLI removes this on completion.
-
-An omitted step assignee inherits the previous role; the first defaults to
-owner. The current step determines who holds the ticket. There is no top-level
-assignment field. Removed keys slug, human, assignee, and watchers are invalid.
-There is no execution-mode field: a sibling ticket.py supplies a script phase.
-
-Repo extensions are string fields declared under [ticket.fields.<name>] in
-coga.toml: description explains the field, values restricts its choices,
-default seeds it, and required prevents activation while it is empty. Actual
-values live below the extensions marker comment in the YAML header. Preserve
-them; do not invent extension fields or change their definitions in config.
-
-Machine-owned fields: delegate freezes a recurring parent's bootstrap/<name>
-target; period_generation identifies its materialized run. Both belong only on
-period tasks directly under tasks/recurring/. launch_generation is megalaunch's
-session claim. Preserve these fields; do not add or clear them yourself.
-
-BLACKBOARD (BELOW THE FENCE)
-Keep current decisions and their reasons, verification, next actions, and
-blockers here. Update current values in place instead of appending stale copies.
-
-Optional ## Dev: branch: <name> when created; pr: <full /pull/ URL> when opened;
-worktree: <path> only for a sandbox clone. One field per line, notes on separate
-lines, omit unknown values. For multiple owned branches, the first branch is
-the workflow branch.
-
-Optional ## PR: one fenced YAML mapping of PR-preparation receipts (title,
-author, head/base OIDs, review depth, files, review, checks). Record only actual
-implementation and evidence, never placeholders; coga/pr-publication/
-preparation owns the fields and the publishing workflow the review rules.
-
-Optional ## Blockers and ## Blocker reminders are CLI-maintained. Preserve
-blocker IDs, timestamps, actor names, resolved answers, and reminder fingerprints
-with last_reminded timestamps; use lifecycle commands to block or resolve them.
-
-Recurring parents (coga/recurring/<name>/ticket.md) take schedule and related
-template settings owned by coga/recurring/templates; do not add them to an
-ordinary ticket.
--->
-
-<!-- coga:blackboard -->
-
-The blackboard is a notepad to be written to often as the human and agent works through a task.
-
-## Evaluator review
-
-Reviewed at `26d019fa9e3`. Production and test files match `6ec117021`.
-The frozen workflow assigns independent evaluation on control and then owner
-review. The required sections compose under Description and Context. Both
-extractions fit one PR. Resolve the points below before implementation.
-
-### Must resolve before implementation
-
-1. **Define compatibility at the public CLI boundary.** The old
-   `commands/run.py::run` calls replay in the invoking directory.
-   `recurring_autofix._resolve_run_log` resolves relative paths there.
-   `launch_script.run_script_phase` sets the child cwd to
-   `host_repo_root(cfg)`, so replay from a subdirectory can read a different
-   log or report none. Decide which path base to support and test that case
-   through the alias. Ordinary launch adds stderr framing via
-   `_echo_script_iteration` and `run_script_phase`, so scope byte parity to
-   worker messages. `task_env.build_task_env` gives bootstrap a new slug
-   and clears the inherited blackboard. An unchanged sweep worker would
-   add `Task: bootstrap/branch-sweep` to its report, and calls inside a task
-   would now send reports to stdout. Specify report identity and destination
-   and whether dropping the old replay's `runner.run_reported` failure floor
-   for calls inside a task is intentional. Exercise help, invalid operands,
-   successful output and analysis failure via the public aliases.
-
-2. **Specify publication for both sweep entrypoints.** Q4 covers the
-   scheduled child, but `runner.run_entry` publishes even with
-   `scheduled=False`. The proposed manual alias adds a child sweep before
-   the CLI end-of-command sweep, changing timing, retries and potentially
-   stderr. Name the publication owner for the manual route and put the
-   scheduled child's earlier publication into acceptance if approved.
-   Test both boundaries alongside clone execution, exact script attribution
-   and bump failure. `recurring_clone.run_clone_template` clears script
-   attribution, while `runner._bump_script_task` returns 1 on a mismatch.
-
-3. **Put the operative dependencies and defaults in Description.** The
-   activation paragraph treats `v1/why-is-the-code-so-big` as a possible
-   re-audit after 04b–04d, while the blackboard's Coordination note and
-   resolved blocker can be read as a hard dependency. Proposed shape also
-   refers to owner answers that live only on the blackboard. State the
-   dependency and the operative choices for release and follow-up ownership
-   in the spec. At the reviewed tip 04b and 04c are blocked at implement,
-   04d is at owner review with PR #1265, and the simplification ticket is
-   blocked at design. These prerequisites apply to implementation.
-
-4. **Complete the symbol audit and account for 04c's result.**
-   `branchsweep._FULL_OID` is missing from the promotion list even though
-   both `_release_local_draft` and retained `_pr_heads` use it. Specify a
-   shared validator or equivalent validation at each call site. Distinguish
-   core entry points with real consumers from private helpers reachable from
-   retained implementations, and explicitly include the new shared
-   `announce_autofix_ticket` in the audit. If simplification drops the
-   follow-up caller, re-audit `autoclose.dispose_worklist_backlog` against
-   04c. Its current two callers are the autoclose job and the sweep follow-up,
-   so keeping it in core either way needs a new justification.
-
-5. **Require migration execution in the installed-wheel test.**
-   `tests/test_recurring_shims.py` uses a registry stub and a slug-only
-   completion fixture. `tests/test_packaging.py::test_installed_wheel_init_and_phone_home_are_isolated`
-   also patches the registry and requires a branch-sweep registry call.
-   Both suites need deliberate fixture changes, so scope “pass unchanged”
-   to unaffected behaviors. Stub the moved worker in the installed-wheel
-   smoke and exercise both installed aliases. Extend the upgrade runbook
-   beyond the callers regex with concrete old/new manual invocations and
-   shim examples. Follow 04c's stock, customized and parked matrix, including
-   execution of a complete local fork and verification that migration
-   preserves state bytes.
-
-### Optional recommendations
-
-- Report counts against both the named baseline and the pre-change main
-  after prerequisites merge. The second comparison isolates this PR.
-- Pin “latest log” to the current lexicographic filename selection. A
-  fixture with timestamped names and reversed mtimes would disambiguate it.
-
-## Design step status (2026-11-18)
+#### Design step status (2026-11-18)
 
 Spec written against main `6ec117021` (Description + Context). The original
 blocker is resolved: PRs #1245 and #1240 merged. The owner chose to design
@@ -550,7 +801,7 @@ Key design choices, with reasons:
 - **`announce_autofix_ticket` dedupes** the sync+notify tail shared by
   `run_autofix` and the replay, so it has two consumers.
 
-## Open Questions
+#### Open Questions
 
 - **Q1. Keep `--publish-and-release-local`?**
   `v1/why-is-the-code-so-big` proposes dropping it.
@@ -586,7 +837,7 @@ Key design choices, with reasons:
     alternative is a non-publishing entry, which would need a new
     `run_entry` option.
 
-## Rollout plan (not part of the PR)
+#### Rollout plan (not part of the PR)
 
 After the release, follow `coga/edge-code/edge-code-upgrades.md` on this
 repo.
@@ -597,12 +848,7 @@ repo.
 
 ---
 
-## Blockers
-
-- [x] [2026-11-16 22:20] [agent:claude] id=20261116T222004 Activation condition unmet: design needs v1/microkernel/04-gigantic-refactor-move-recurring-recipes-out-of-co (PR #1245; 04b-04d also wait on it) and v1/microkernel/06-read-report-commands-as-ticket-workflows (PR #1240, stateless publication contract) merged to main first. Unblock once both merge, or tell me to design against the open PR heads instead.
-  resolved: [2026-11-18 18:22] [human:nicktoper] PR #1245 (part 04) and PR #1240 (part 06 stateless publication contract) both merged to main. Owner chose to design both moves (branch-sweep and autofix-analyze replay) now against current main, accepting that the branch-sweep part may need rework once v1/why-is-the-code-so-big and 04b-04d land; implementation still waits on those.
-
-## Coordination: branch-sweep simplification first (2026-11-17)
+#### Coordination: branch-sweep simplification first (2026-11-17)
 
 `v1/why-is-the-code-so-big` is the pilot that simplifies
 `src/coga/branchsweep.py` (~1,730 lines, proposed target ≤ 300). Move the
@@ -613,11 +859,7 @@ small module instead of code that is about to be cut. Its spec also moves
 
 ---
 
-## Blocker reminders
-
-- d09c90ff76bd last_reminded: 2026-11-18 09:02
-
-## Superseded in part by plain-Git (2026-11-19)
+#### Superseded in part by plain-Git (2026-11-19)
 
 Owner re-evaluation against `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`.
 Still valid: the autofix-analyze replay half. Superseded: the branch-sweep half and open questions Q1, Q2, Q4, which depend on the control branch, end-of-command sweep and stateless publication contract (decision 1).
