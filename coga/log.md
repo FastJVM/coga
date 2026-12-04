@@ -4037,3 +4037,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 11:30 v1 [dissolve-coga-edge-into-ticket-and-skill-owned-cod] [human:nicktoper] created (status=draft)
 2026-12-04 11:42 v1 [retire-the-hidden-coga-state-directory] [human:nicktoper] created (status=draft)
 2026-12-04 11:50 v1 [simplify-recurring-around-copied-run-tickets-and-t] [human:nicktoper] created (status=draft)
+2026-12-04 12:05 v1 [simplify/4-design-git-handling-of-ticket-state] [human:nicktoper] created (status=draft)
+2026-12-04 12:05 v1 [simplify/4-design-git-handling-of-ticket-state] [human:nicktoper] activated (draft → active)
+2026-12-04 12:05 v1 [simplify/4-design-git-handling-of-ticket-state] [agent:claude] blocked: Owner to finish the problem list (Other issues) and complete the Git design discussion before this runs.
