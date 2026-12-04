@@ -35,7 +35,6 @@ PACKAGED = REPO_ROOT / "src" / "coga" / "resources" / "templates" / "coga"
 # shim imports the module's `main`; the recipe name left the registry.
 EDGE_SHIMMED_TEMPLATES = (
     ("blocker-reminders", "blocker_reminders", "run_blocker_reminders"),
-    ("skill-update", "skill_update", "run_skill_update"),
 )
 
 

@@ -52,8 +52,7 @@ successful completion stops the re-escalations.
 `coga create` and `coga ticket`; `mark active`; manual `mark paused`;
 message-less `bump`; successful recurring creates; `coga retire`; the
 branch-sweep template (it writes a `## Branch Sweep` blackboard report, or
-stdout without a task); the skill-update template (its PR is the
-notification); and the `resolve-conflicts` and `address-pr-comments`
+stdout without a task); and the `resolve-conflicts` and `address-pr-comments`
 templates, whose own period tasks emit nothing while their bootstrap
 delegates post one roll-up through `coga slack` and then end with the silent
 `coga mark done bootstrap/<name>` ([coga/cli](../../cli/SKILL.md#stateless-command-completion)).

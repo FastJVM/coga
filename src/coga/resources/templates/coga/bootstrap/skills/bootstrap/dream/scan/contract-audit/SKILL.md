@@ -41,20 +41,9 @@ only the living contract surface. `coga/log.md` is history too, and is larger
 than any shard budget: grep it for an exact term when a claim needs a date or a
 slug, never read it whole.
 
-Installer-managed skills are not contract surface either. The upstream trees
-that `coga skill install` and `coga skill update` place and refresh wholesale
-are not Coga's explanation of itself, and Coga cannot durably edit them: a
-`drift` finding against one is reverted by the next refresh. **The test is the
-one `gh skill` and `gh_skill_repo()` (in `bootstrap/skill-manage/skill_manager.py`) apply**: a skill is
-GitHub-managed exactly when its `coga/skills/**/SKILL.md` frontmatter carries
-`metadata.github-repo`. There is no name list — `coga init` installs no packs,
-so which trees exist is whatever operators installed explicitly — and the
-frontmatter key is the only membership fact. For example, a skill installed
-with `coga skill install-url` stays in the audit surface if its `SKILL.md`
-lacks `metadata.github-repo`. Its `.coga-source.json` records
-`source_type: url` and can describe local edits in `local_adaptation_notes`.
-Exclude GitHub-managed trees before globbing. A vendor's GitHub-managed
-documentation pack can consume whole shard budgets with upstream prose.
+Exclude upstream skill trees whose `SKILL.md` frontmatter carries
+`metadata.github-repo`. Skip them before globbing so the shard budget goes
+to this repo’s own documentation.
 
 ## Shard partition
 

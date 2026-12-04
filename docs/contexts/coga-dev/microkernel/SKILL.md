@@ -36,11 +36,7 @@ Distribution, upgrades and overrides are owned by
 [coga/edge-code](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md). Skills are invocation contracts and
 never executable launch plugins.
 
-- **Count callers of one symbol, not copies of one body.** Three
-  byte-identical private `append_report` helpers (`skill_update.py` and
-  Dream's two workers, now `coga_edge.validate_drift` and
-  `coga_edge.cleanup_orphan_markers`) were three single-consumer copies; all
-  three edge modules, `coga_edge.skill_update` included, now call
+- **Count callers of one symbol.** Dream’s validation and cleanup workers call
   `blackboard.append_blackboard_report` directly. A helper earns a shared home
   only when the change that adds it migrates the existing duplicates onto it in
   the same PR.
@@ -67,22 +63,6 @@ the matching session. The direct `owner` head checks the caller's supervised
 identity before reassigning a ticket. A command-ticket child loses that
 identity at launch. Moving reassignment requires preserving its refusal to
 change the owner of the caller's own supervised ticket.
-
-## Settled skill management placement
-
-Owner direction (2026-12-02, `14-move-skill-management-to-command-tickets`):
-"everything in a ticket (and libs in the core)". The whole `coga skill`
-procedure (writers, reader and the `--pr` flow) lives in the stateless
-command ticket `bootstrap/skill-manage/` (`ticket.py`, `skill_manager.py`,
-`skill_update_pr.py`), fronted by the default aliases `skill` and
-`skill-status`. The read-only alias passes a hidden `--read-status` operand
-because the child cannot see its dispatch policy; with it present the script
-refuses writer operands. No `coga` or `coga_edge` module imports the ticket's
-modules. Core keeps only `paths.skills_root` and `bundled_skills_root`,
-shared by `validate` and the ticket. The weekly `coga_edge.skill_update` job
-calls the public `coga skill update --all --json [--pr]`, so a repo fork of
-the directory governs it too. `skill` is a retired built-in: an alias
-targeting it names `launch bootstrap/skill-manage --`.
 
 ## Settled read/report placements
 
@@ -272,14 +252,9 @@ edge modules, and carries both normal and private `--worker` dispatch behind
 `__main__`; its worker executes that same file, including when copied to a
 local fork. Preserve these constraints when refactoring it.
 
-The recurring blocker-reminders and skill-update jobs
-(`coga_edge.blocker_reminders`, `coga_edge.skill_update`) follow the same
-import rule. Each exposes `main`, which runs `runner.run_entry` with its own
-root resolver: skill-update passes `target_root`, and blocker-reminders uses
-the invoking root. Their packaged shims call `main([], scheduled=True)`, and a copy of the
-module over `ticket.py` is a complete fork. Their recipe names left
-`runner.RECIPES`. The skill-update job imports nothing from the
-`bootstrap/skill-manage` command ticket it drives through the CLI.
+The recurring blocker-reminders shim calls
+`coga_edge.blocker_reminders.main([], scheduled=True)`. Its module runs
+`runner.run_entry` against the invoking root. A copy over `ticket.py` is a complete fork.
 
 The autofix run-log replay also left `runner.RECIPES`. It has one consumer,
 so the whole adapter lives in the `bootstrap/autofix-analyze` command

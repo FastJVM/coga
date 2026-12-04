@@ -28,7 +28,6 @@ from coga.paths import (
     resolve_workflow_path,
 )
 from coga.ticket import Ticket
-from skill_manage_helpers import STOCK
 
 
 _PACKAGED_COGA_TOML = (
@@ -82,7 +81,6 @@ UNEXPECTED_DEFINITIONS = (
     "coga/recurring/phone-home",
     "coga/recurring/dream",
     "coga/recurring/autoclose-merged",
-    "coga/recurring/skill-update",
     "coga/skills/direct",
     "coga/workflows/direct",
     "coga/workflows/phone-home",
@@ -182,11 +180,6 @@ def _seed_fake_templates(templates: Path) -> None:
     )
     (templates / "recurring" / "dream").mkdir(parents=True, exist_ok=True)
     (templates / "recurring" / "dream" / "ticket.md").write_text("dream template\n", encoding="utf-8", newline="\n")
-    (templates / "recurring" / "skill-update").mkdir(parents=True, exist_ok=True)
-    (templates / "recurring" / "skill-update" / "ticket.md").write_text(
-        "skill update template\n",
-        encoding="utf-8", newline="\n",
-    )
     (templates / "skills" / "direct" / "body").mkdir(parents=True, exist_ok=True)
     (templates / "skills" / "direct" / "body" / "SKILL.md").write_text(
         "direct body skill\n",
@@ -195,11 +188,6 @@ def _seed_fake_templates(templates: Path) -> None:
     (templates / "workflows" / "direct").mkdir(parents=True, exist_ok=True)
     (templates / "workflows" / "direct" / "body.md").write_text(
         "direct body workflow\n",
-        encoding="utf-8", newline="\n",
-    )
-    (templates / "workflows" / "skill-update").mkdir(parents=True, exist_ok=True)
-    (templates / "workflows" / "skill-update" / "run.md").write_text(
-        "skill update workflow\n",
         encoding="utf-8", newline="\n",
     )
     (templates / "workflows" / "build").mkdir(parents=True, exist_ok=True)
@@ -513,8 +501,7 @@ def test_fresh_init_installs_nothing(
     from the real packaged templates and makes no install call of any kind:
     no `gh skill install`, no Google agent skills, no pip/uv. It emits nothing
     about optional or skipped installs either, so the first minute is quiet.
-    Bundled batteries still resolve and the agent skill view is still wired;
-    Google packs remain one explicit `coga skill install` away."""
+    Bundled batteries still resolve and the agent skill view is still wired."""
     _path_without_gh(tmp_path, monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
@@ -532,12 +519,6 @@ def test_fresh_init_installs_nothing(
         (target / "src").mkdir()
         (target / "src" / "app.py").write_text("print('hi')\n", encoding="utf-8", newline="\n")
 
-    for name in ("install_github_skill", "install_url_skill"):
-        monkeypatch.setattr(
-            STOCK.manager,
-            name,
-            lambda *a, **kw: pytest.fail("init must not install skills"),
-        )
     calls = _spy_subprocess(monkeypatch)
 
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])

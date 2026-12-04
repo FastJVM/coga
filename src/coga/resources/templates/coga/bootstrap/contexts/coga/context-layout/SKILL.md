@@ -25,7 +25,7 @@ Every context is `<contexts-root>/<ref>/SKILL.md`, and the ref is the
 directory path. Owners of the other pieces: tickets and attachments in
 [coga/tickets](../tickets/SKILL.md) and
 [coga/script-tickets](../script-tickets/SKILL.md), recurring templates in
-[coga/recurring](../recurring/SKILL.md), skill shapes in
+[coga/recurring](../recurring/SKILL.md), skill resolution in
 [coga/skill-management](../skill-management/SKILL.md), and workflows in
 [coga/workflows](../workflows/SKILL.md). Prompt layers and
 ticket templates are packaged source with no repo override
