@@ -47,8 +47,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-from coga.aliases import split_alias
 from coga import run_state
+from coga.aliases import split_alias
 from coga.atomicio import atomic_write_text
 from coga.compose import _extract_section
 from coga.blackboard import (
@@ -1423,42 +1423,33 @@ def _check_repo_resources(cfg: Config) -> list[Issue]:
     return out
 
 
-def _check_recurring_templates(cfg: Config) -> list[Issue]:
-    """Check schedules, template frontmatter, and workflow-step skills."""
-    # Imported here, not at module scope: `coga.recurring` imports this module
-    # for `TaskValidationError`, so a top-level import would be circular.
-    from coga.recurring import (
-        DEFAULT_PERIOD_WORKFLOW,
-        SELECTION_DISABLED,
-        jobs_file_path,
-        RecurringError,
-        Template,
-        branch_step_script_violation,
-        validate_schedule,
-        delegated_workflow_violation,
-    )
+def _check_recurring_aliases(cfg: Config, definitions: set[str]) -> list[Issue]:
+    """Check static launch targets even when the job has no schedule entry."""
+    from typer.main import get_command
 
-    from coga.recurring import iter_template_sources
-
-    now = datetime.now()
     out: list[Issue] = []
-    sources = {source.name: source for source in iter_template_sources(cfg)}
-    # A repo alias can outlive the packaged job even without a jobs.toml entry.
+    group = None
     for alias, expansion in cfg.aliases.items():
         try:
             tokens = split_alias(alias, expansion)
         except ConfigError as exc:
             out.append(Issue(kind="bad-alias", task="(config)", message=str(exc), severity="error"))
             continue
-        if tokens[:2] != ["recurring", "launch"] or len(tokens) < 3:
+        if tokens[:1] != ["recurring"] or "launch" not in tokens:
             continue
-        from typer.main import get_command
-        from coga.commands.recurring import app
+        if group is None:
+            from coga.commands.recurring import app
 
-        command = get_command(app).commands["launch"]
-        with command.make_context("launch", tokens[2:], resilient_parsing=True) as ctx:
+            group = get_command(app)
+        # Parse with the command's own option definitions, without invoking it.
+        with group.context_class(group, resilient_parsing=True) as ctx:
+            _, rest, _ = group.make_parser(ctx).parse_args(tokens[1:])
+        if rest[:1] != ["launch"]:
+            continue
+        launch = group.commands["launch"]
+        with launch.make_context("launch", rest[1:], resilient_parsing=True) as ctx:
             name = ctx.params.get("name")
-        if name and (name not in sources or sources[name].definition_dir is None):
+        if name and name not in definitions:
             out.append(Issue(
                 kind="broken-recurring-alias", task="(config)", severity="error",
                 message=(
@@ -1467,12 +1458,33 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                     "or point it at an existing recurring job."
                 ),
             ))
+    return out
 
+
+def _check_recurring_templates(cfg: Config) -> list[Issue]:
+    """Check schedules, template frontmatter, and workflow-step skills."""
+    # Imported here, not at module scope: `coga.recurring` imports this module
+    # for `TaskValidationError`, so a top-level import would be circular.
+    from coga.recurring import (
+        DEFAULT_PERIOD_WORKFLOW,
+        SELECTION_DISABLED,
+        RecurringError,
+        Template,
+        branch_step_script_violation,
+        delegated_workflow_violation,
+        iter_template_sources,
+        jobs_file_path,
+        validate_schedule,
+    )
+
+    now = datetime.now()
+    sources = iter_template_sources(cfg)
+    out = _check_recurring_aliases(cfg, {s.name for s in sources if s.definition_dir is not None})
     # The same effective catalog the scanners use: enabled definitions (local
     # or packaged) are checked; selection errors and malformed or incomplete
     # repo state (carriers, stray definition files) are reported; disabled,
     # unselected and parked jobs keep the existing skip.
-    for source in sources.values():
+    for source in sources:
         if source.error is not None:
             out.append(Issue(
                 kind="bad-recurring-template",

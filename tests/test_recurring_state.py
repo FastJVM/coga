@@ -160,7 +160,7 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
 
 def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
     with (repo / "coga.toml").open("a", encoding="utf-8") as stream:
-        stream.write('[aliases]\nweekly = "recurring launch --rerun skill-update"\n')
+        stream.write('[aliases]\nweekly = "recurring --agent claude launch --rerun skill-update"\n')
     cfg = load_config(repo)
     issues = _check_recurring_templates(cfg)
     stale_alias = next(issue for issue in issues if issue.kind == "broken-recurring-alias")
