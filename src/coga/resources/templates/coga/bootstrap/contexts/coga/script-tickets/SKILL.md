@@ -38,7 +38,14 @@ The script runs with the current Python interpreter and ticket environment.
 A stateful script receives no trailing arguments. A stateless command may
 declare its own arguments. It runs from the host repo root and receives
 `COGA_INVOCATION_CWD`, the directory the command was invoked from, so it can
-resolve a relative path operand the way the caller wrote it. The launcher checks secrets before executing code
+resolve a relative path operand the way the caller wrote it. Because the
+host root can hold a second Coga workspace above the selected one, a command
+script loads its configuration from `COGA_COGA_OS_ROOT` rather than
+rediscovering it from the working directory. A script and its siblings import
+only the standard library, the dependencies declared in Coga's
+`[project.dependencies]`, public `coga` modules and bare-name siblings; a
+package that is merely installed transitively (such as `click` under `typer`)
+is not guaranteed in the launched interpreter. The launcher checks secrets before executing code
 and records the local outcome. A nonzero exit ends the phase and reports
 failure. A blocked ticket requires `coga unblock --answer` before running its
 script.
