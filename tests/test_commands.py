@@ -2212,7 +2212,7 @@ def test_status_summarizes_fresh_templates_in_one_line(repo: Path) -> None:
     """Six healthy never-instantiated templates are the fresh-repo shape: one
     summary line naming the full view, no six-row table and no per-template
     "due — not created" noise."""
-    names = ["dream", "skill-update", "triage", "retro", "audit", "digest"]
+    names = ["dream", "weekly-report", "triage", "retro", "audit", "digest"]
     for name in names:
         _write_recurring_template(repo, name)
     result = report_cli(["status"])

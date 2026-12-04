@@ -59,18 +59,12 @@ src/coga/resources/templates/coga/bootstrap/retire/ticket.md
 src/coga/resources/templates/coga/bootstrap/retire/ticket.py
 src/coga/resources/templates/coga/bootstrap/slack/ticket.md
 src/coga/resources/templates/coga/bootstrap/slack/ticket.py
-src/coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py
-src/coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py
-src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.md
-src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.py
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/delete-task/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/contract-audit/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/scan-protocol/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md
-src/coga/resources/templates/coga/bootstrap/skills/bootstrap/import/SKILL.md
-src/coga/resources/templates/coga/bootstrap/skills/bootstrap/skill-update/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/code/address-pr-comments/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/code/design/SKILL.md
@@ -113,7 +107,6 @@ src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md
 src/coga/resources/templates/coga/bootstrap/workflows/draft-for-human.md
 src/coga/resources/templates/coga/bootstrap/workflows/phone-home/run.md
 src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md
-src/coga/resources/templates/coga/bootstrap/workflows/skill-update/run.md
 src/coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md
 src/coga/resources/templates/coga/coga.toml
 src/coga/resources/templates/coga/context.md
@@ -130,8 +123,6 @@ src/coga/resources/templates/coga/recurring/phone-home/operations.md
 src/coga/resources/templates/coga/recurring/phone-home/ticket.md
 src/coga/resources/templates/coga/recurring/phone-home/ticket.py
 src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md
-src/coga/resources/templates/coga/recurring/skill-update/ticket.md
-src/coga/resources/templates/coga/recurring/skill-update/ticket.py
 src/coga/resources/templates/coga/recurring/trim-log/operations.md
 src/coga/resources/templates/coga/recurring/trim-log/ticket.md
 src/coga/resources/templates/coga/recurring/trim-log/ticket.py

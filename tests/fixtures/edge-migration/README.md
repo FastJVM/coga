@@ -12,11 +12,8 @@ reconcile it with the old, new and fork passages shipped in
 `coga/edge-code/edge-code-upgrades.md`, then run the reconciled commands
 against an installed wheel and a full local Dream fork.
 
-`blocker-reminders-old-{705,827}.py` and `skill-update-old-{705,827}.py` are
-the two stock shim generations shipped while those jobs were registered
-recipes, byte-for-byte from
-`src/coga/resources/templates/coga/recurring/<name>/ticket.py`: PR 705
-(`df1d06022`, direct import of the core module; blobs `6f84c3843db5` and
-`039a1d5c9dee`) and PR 827 (`368ae080b`, `runner.run_recipe` plus the shim's
-own bump; blobs `035f27cb0bcf` and `4cdc77598139`). They are archived
-baselines for the shim adoption test, not shipped code.
+`blocker-reminders-old-{705,827}.py` are the two stock shims shipped at
+`src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py`.
+PR 705 used a direct import (commit `df1d06022`, blob `6f84c3843db5`).
+PR 827 used `runner.run_recipe` and bumped the period itself (commit
+`368ae080b`, blob `035f27cb0bcf`).

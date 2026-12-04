@@ -12,7 +12,7 @@ under `src/coga/resources/templates/coga/bootstrap/`. Runtime resolvers
 (`paths.resolve_context_path`, `resolve_skill_path`, `resolve_workflow_path`,
 `tasks.resolve_bootstrap`) check the repo first and then read the package; no
 `coga/bootstrap/` mirror is materialized. Optional domain skills are not
-packaged; operators install them with `coga skill install`
+packaged; operators supply their own copies
 ([coga/skill-management](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md)).
 
 **Local-first also applies to this repo.** A live `coga/<kind>/<name>`
@@ -26,9 +26,6 @@ The four report command directories (`show`, `status`, `usage`,
 `recurring-list`) ship both `ticket.md` and their full `ticket.py`
 implementations. The required-resource manifest pins these owners; wheel
 verification exercises local overrides without a live repository mirror.
-`bootstrap/skill-manage` likewise ships `ticket.py` with its sibling
-`skill_manager.py` and `skill_update_pr.py`; the wheel test forks it and
-checks that the fork governs both aliases and the weekly job.
 
 ## Distribution states for a context
 

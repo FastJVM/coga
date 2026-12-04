@@ -178,7 +178,7 @@ def _register_alias_placeholder(name: str, expansion: str) -> None:
 
 def _restore_default_sigpipe() -> None:
     """Behave like a standard Unix filter when output is piped to a consumer
-    that closes early (`coga status | head`, `coga skill update --json | jq`).
+    that closes early (`coga status | head`).
 
     Python sets SIGPIPE to SIG_IGN and turns a write to a closed pipe into a
     `BrokenPipeError`; when that surfaces during the interpreter's

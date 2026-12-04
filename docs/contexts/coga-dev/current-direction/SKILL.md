@@ -138,8 +138,7 @@ is `coga status` and the ticket bodies; stage posture is
   [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
 - **Capability-gap detection stays judgment-based.** Unresolved skill refs are
   already errors (`coga validate` `broken-skill`, composition hard-fails); a
-  skill that *should* exist is found at authoring (`bootstrap/ticket`,
-  `bootstrap/import`) or by Dream/Retro, not by a lint.
+  skill that *should* exist is found at authoring (`bootstrap/ticket`) or by Dream/Retro, not by a lint.
 - **`coga create` makes a raw, Slack-silent draft; `coga ticket` runs the
   guided interview** on a new or existing ticket. Contract:
   [`coga/tickets/authoring`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md).
@@ -172,11 +171,6 @@ is `coga status` and the ticket bodies; stage posture is
   idle-timeout. Windows Server 2025 is the tested version.
   User-facing contracts: [README "Get started"](../../../../README.md#get-started),
   [`coga/launch`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#phases-and-routing).
-- **The `google-agents-cli-*` skill packs stay on purpose.** This repo keeps
-  the seven packs as the live target of the GitHub-backed update path; no
-  ticket does ADK work. `anthropic/skill-creator/` is the verbatim
-  hand-vendored example. Contract:
-  [`coga/skill-management`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md).
 - **No branch freshness guard at bump (2026-10-06).** The proposed
   branch/worktree freshness check predates ordinary tickets' move to the
   launch checkout; branch existence cannot tell a wrong old branch from a

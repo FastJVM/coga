@@ -170,7 +170,7 @@ class RunRecord:
     started: datetime
     repo: str = ""
     # Set to the template name for an on-demand `coga recurring launch <name>`
-    # (the `coga dream` / `coga autoclose` / `coga skill-update` aliases), so
+    # (the `coga dream` alias), so
     # the analyst is not told a one-template run was a scheduled sweep that
     # somehow scanned nothing.
     on_demand: str = ""

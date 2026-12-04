@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
+from coga.aliases import split_alias
 from coga import run_state
 from coga.atomicio import atomic_write_text
 from coga.compose import _extract_section
@@ -1428,6 +1429,8 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
     # for `TaskValidationError`, so a top-level import would be circular.
     from coga.recurring import (
         DEFAULT_PERIOD_WORKFLOW,
+        SELECTION_DISABLED,
+        jobs_file_path,
         RecurringError,
         Template,
         branch_step_script_violation,
@@ -1439,11 +1442,37 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
 
     now = datetime.now()
     out: list[Issue] = []
+    sources = {source.name: source for source in iter_template_sources(cfg)}
+    # A repo alias can outlive the packaged job even without a jobs.toml entry.
+    for alias, expansion in cfg.aliases.items():
+        try:
+            tokens = split_alias(alias, expansion)
+        except ConfigError as exc:
+            out.append(Issue(kind="bad-alias", task="(config)", message=str(exc), severity="error"))
+            continue
+        if tokens[:2] != ["recurring", "launch"] or len(tokens) < 3:
+            continue
+        from typer.main import get_command
+        from coga.commands.recurring import app
+
+        command = get_command(app).commands["launch"]
+        with command.make_context("launch", tokens[2:], resilient_parsing=True) as ctx:
+            name = ctx.params.get("name")
+        if name and (name not in sources or sources[name].definition_dir is None):
+            out.append(Issue(
+                kind="broken-recurring-alias", task="(config)", severity="error",
+                message=(
+                    f"{cfg.repo_root / 'coga.toml'} alias {alias!r} targets "
+                    f"recurring/{name}, which has no definition. Remove the alias "
+                    "or point it at an existing recurring job."
+                ),
+            ))
+
     # The same effective catalog the scanners use: enabled definitions (local
     # or packaged) are checked; selection errors and malformed or incomplete
     # repo state (carriers, stray definition files) are reported; disabled,
     # unselected and parked jobs keep the existing skip.
-    for source in iter_template_sources(cfg):
+    for source in sources.values():
         if source.error is not None:
             out.append(Issue(
                 kind="bad-recurring-template",
@@ -1452,6 +1481,15 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                 severity="error",
             ))
             continue
+        if source.selection == SELECTION_DISABLED and source.definition_dir is None:
+            out.append(Issue(
+                kind="stale-recurring-selection", task=f"recurring/{source.name}",
+                message=(
+                    f"{jobs_file_path(cfg)} disables {source.name!r}, which has no "
+                    "local or bundled definition. Remove the unused entry."
+                ),
+                severity="warn",
+            ))
         if not source.enabled or source.definition_dir is None:
             continue
         path = source.definition_dir
