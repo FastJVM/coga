@@ -43,7 +43,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -516,3 +516,28 @@ cross-machine push-to-claim step (one owner host by design); dropping
 autofix (kept, as a recurring job). Open for design: the sweep-owned section
 format, repo identity key for `--all`, migration of existing ledger lines and
 period tasks.
+
+## Evaluator review
+
+Revise before implementation. The workflow and composed sections fit the change. The unresolved decisions affect whether a fresh checkout sees the right period, whether a failed run can be resumed, and whether autofix processes its findings.
+
+### Must resolve before implementation
+
+1. **Decide who publishes the final state and outcome.** In `src/coga/recurring_runner.py`, `_launch_created` checks template damage and classifies the result *after* launch returns. By then a final bump has already run `git/recurring-exit/run.py`. That hook could publish a rewritten period or damaged local definition and delete the run before the runner restores the period or writes the outcome. Skips and load errors never invoke an exit hook. `coga_edge.ticket_git.merged_log` only publishes lines for the exiting slug, and `fast_forward_base` carries the ticket and log, so a newly created or modified parent also needs handling during catch-up. Specify the publication point, which parent edits may go to the remote, and how post-launch findings reach it. Verify from a second clone after a successful script that changes both a job cursor and the reserved section, a failed run, and a sweep containing only skips. Cover manual completion and a rejected push followed by `coga sync`.
+
+2. **Make blocked runs answerable.** `src/coga/mark.py::mark_blocked` writes status and audit. `src/coga/commands/block.py` also adds an entry with `append_blocker_text` and runs the workflow exit. Without that entry, `bootstrap/unblock/ticket.py::_check_unblockable` refuses the promised recovery. Require one open ask with the specific reason and actor, preserve a blocker already written by the job, and exercise the real unblock and relaunch path. Define the treatment of an explicit cancellation and a failed intermediate exit so a later blocker write cannot erase the original handoff failure.
+
+3. **Specify unattended autofix and its retry.** `recurring_runner.run_recurring_scan` refuses agent work without a TTY. In `src/coga/launch.py::_run_initial_script` a hybrid script runs first, and its open agent phase is then refused. On an attended relaunch the script runs again. If it already advanced `outcomes_through`, its no-new-failures branch can finish the run and delete the only pending worklist without opening a PR. Decide whether cron should leave a recoverable batch for a human or must produce the PR unattended. Specify one hybrid step or two distinct steps, and when the batch counts as processed. Test no TTY → unblock → relaunch, a duplicate-only batch, and retry after the PR already exists.
+
+4. **Define an outcome cursor that can actually identify the input.** `src/coga/movement_cursor.py::fingerprint` returns `None` for every `recurring/*` ref. Even a general line hash cannot distinguish byte-identical outcomes from two same-minute forced runs. `log_retention.select` can remove an old cursor line, and `ticket_git.merged_log` reconciles by line content. Specify first use, duplicate lines, a trimmed anchor and autofix's own failures. A scan error can have no run ticket, and a repaired run can be deleted or replaced at its stable path before analysis. Define which evidence the agent uses in those cases. Test that a later failure still reaches triage exactly as intended.
+
+5. **Define the commit point for servicing a period.** Proposed shape writes the period before creation. `recurring._create_at_slug` can still fail during task validation, script copy or snapshot creation. A watermark without a usable run suppresses the retry, and a partial ticket triggers the open-run skip. `recurring_state.ensure_parent_state` uses exclusive creation only for a new carrier. `blackboard.update_blackboard` is a read/transform/write with no shared parent lock. Specify the supported writer ordering, failure cleanup and retry, including a crash between scan and dispatch since `scan_due` materializes jobs before the loop launches them. Inject a creation failure and show a second sweep can service that period while preserving unrelated cursor writes. Preserve existing jobs declaring `state_keys: [period]` too. `period_state.parse_keys` currently takes the first matching line across the whole blackboard.
+
+6. **Protect pending handoffs during migration.** The migration criterion deletes every done run, while the sweep criterion preserves a done run with an unpublished exit. Use the same exception for migration, including legacy markers recognized by `step_scripts.exit_failure`. The real-remote tests `test_recurring_relaunch_preserves_the_period_after_a_failed_push` and `test_recurring_rerun_honors_primary_checkout_legacy_marker` cover both forms. Specify migration before the first trim or sweep, how malformed ledger evidence and absent or parked parents are reported, and what a second `--apply` does when the parent already has a newer period. A retry must preserve both that newer value and the operator's recovery record.
+
+7. **Set the admission and command results explicitly.** `commands/recurring.py::launch` exposes `--rerun` for an already-finished period. Once completion deletes the ticket, define the result of plain named launch versus `--rerun` with only the current watermark present. Specify exit codes for open-run skips, launch refusals and failures after the remaining jobs finish. For `--all`, a dirty but up-to-date clone can pass a fast-forward, so define which dirt warrants trying another clone. Preserve the explicit fetch refspec in `recurring_checkout.fetch_and_compare` and its non-Git behavior. Define identity for non-Git workspaces and relative local remotes. Re-read configuration and the owner gate after fast-forward if the new tip changes them.
+
+### Recommendations
+
+- Extend the bare-remote fixture in `tests/test_recurring_enter_exit.py` for publication and recovery. Include isolation of staged files, nested tickets, and unrelated parent-definition edits. `ticket_git._task_files` excludes nested tickets, while `delete_task.run_delete_task` recursively deletes a directory.
+- Include the shipped `retro/done-ticket` skill, `recurring/body` workflow prose, and `trim-log/ticket.md` in the contract update. They independently instruct operators about period disposal, disposable checkouts and ledger retention. The shipped trim-log template also declares the newly obsolete `scope: repo`. Resolve the existing Open Questions at the owner gate so the implementation has one target.
