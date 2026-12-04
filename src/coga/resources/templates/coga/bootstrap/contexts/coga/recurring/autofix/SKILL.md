@@ -81,8 +81,9 @@ the last run's output into the next run's instructions.
   and any retry.
 - Every run record is written to gitignored `.coga/recurring-runs/<stamp>.md`,
   ticketed or not.
-- `coga run autofix-analyze [<run-log.md>] [--dry-run]` re-analyzes a record
-  (default: the newest).
+- `coga autofix-analyze [<run-log.md>] [--dry-run]` re-analyzes a record
+  (default: the newest by file name); see its
+  [command ticket](../../../../autofix-analyze/ticket.md).
 - Analyst agent: `--agent` on `coga recurring` or `autofix-analyze`, else the
   shared-only `[autofix] agent` key in `coga.toml` (must name a configured
   type; validated at config load), else `Config.default_agent()`: the

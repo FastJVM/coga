@@ -11,6 +11,8 @@ src/coga/resources/retire.md
 src/coga/resources/templates/coga/.gitattributes
 src/coga/resources/templates/coga/.gitignore
 src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md
+src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md
+src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py
 src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md

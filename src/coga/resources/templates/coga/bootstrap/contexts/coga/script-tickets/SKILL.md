@@ -36,7 +36,9 @@ overrides when resolving the workspace.
 
 The script runs with the current Python interpreter and ticket environment.
 A stateful script receives no trailing arguments. A stateless command may
-declare its own arguments. The launcher checks secrets before executing code
+declare its own arguments. It runs from the host repo root and receives
+`COGA_INVOCATION_CWD`, the directory the command was invoked from, so it can
+resolve a relative path operand the way the caller wrote it. The launcher checks secrets before executing code
 and records the local outcome. A nonzero exit ends the phase and reports
 failure. A blocked ticket requires `coga unblock --answer` before running its
 script.
@@ -110,7 +112,8 @@ FYI script never completes anything.
 The namespace is exactly `COGA_TASK_SLUG`,
 `COGA_TASK_DIR`, `COGA_TASK_TICKET`, `COGA_TASK_BLACKBOARD`,
 `COGA_TASK_STEP`, `COGA_COGA_OS_ROOT`, `COGA_REPO_ROOT`,
-`COGA_SCRIPT_TASK`, `COGA_ASSIST_AGENT`, and the
+`COGA_SCRIPT_TASK`, `COGA_ASSIST_AGENT`, the stateless command's
+`COGA_INVOCATION_CWD`, and the
 parser-only `COGA_SCRIPT_HELP` and read-only dispatch's
 `COGA_SCRIPT_READ_ONLY`. There is no
 `COGA_TASK_LOG`. Each launch clears every key, then sets the slug, task directory, ticket path, Coga root, and host repo root,

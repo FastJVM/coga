@@ -39,6 +39,7 @@ from coga.repl_supervisor import (
 )
 from coga.run_state import TmpScope, apply_tmp_env
 from coga.task_env import (
+    INVOCATION_CWD_ENV,
     SCRIPT_READ_ONLY_ENV,
     SCRIPT_TASK_ENV,
     TASK_ENV_KEYS,
@@ -267,6 +268,8 @@ def run_script_phase(
         append_log(cfg, ref.id_slug, "system", f"launched as a script ({entry.name})")
 
     env = apply_task_env(env, cfg, ref, ticket)
+    if stateless:
+        env[INVOCATION_CWD_ENV] = str(Path.cwd())
     if read_only:
         env[SCRIPT_READ_ONLY_ENV] = "1"
     env.pop("COGA_SUPERVISED", None)

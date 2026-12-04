@@ -57,6 +57,8 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/prompt-ticket.md",
     "coga/resources/retire.md",
     "coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md",
+    "coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md",
+    "coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py",
     "coga/resources/templates/coga/bootstrap/orient/ticket.md",
     "coga/resources/templates/coga/bootstrap/resolve-conflicts/ticket.md",
     "coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py",

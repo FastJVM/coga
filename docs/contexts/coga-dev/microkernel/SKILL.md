@@ -283,4 +283,9 @@ module over `ticket.py` is a complete fork. Their recipe names left
 `runner.RECIPES`. The skill-update job imports nothing from the
 `bootstrap/skill-manage` command ticket it drives through the CLI.
 
+The autofix run-log replay also left `runner.RECIPES`. It has one consumer,
+so the whole adapter lives in the `bootstrap/autofix-analyze` command
+ticket's `ticket.py`, and core keeps only the analysis and ticket creation
+that live sweeps share.
+
 Size exception: placement rules, open decisions and retained proofs stay together so reviewers can assess each command against the same kernel boundary.
