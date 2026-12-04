@@ -1,6 +1,6 @@
 ---
 title: Blocker reminders
-status: done
+status: active
 owner: nicktoper
 agent: claude
 contexts:
@@ -14,6 +14,7 @@ workflow:
     skills:
     - coga/blockers/remind
     assignee: agent
+step: 1 (remind)
 ---
 
 ## Description
@@ -81,10 +82,5 @@ change.
 ## Context
 
 <!-- coga:blackboard -->
-## Dev
-
-base: main
-remote: origin
-
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.

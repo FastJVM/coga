@@ -172,6 +172,52 @@ template settings owned by coga/recurring/templates; do not add them to an
 ordinary ticket.
 -->
 
+### Starting point: work from the retired URL-install ticket (2026-12-03)
+
+The owner chose to fold that work into this ticket. Start from commit
+`ff10476c1` ("Remove URL skill install; delete clarity and write-post") on
+branch `coga/skills-01-remove-url-skill-install-and-hand-vend` (rebased onto
+`origin/main` at `3cc98a91a`). Cherry-pick it onto this ticket's branch, or
+take its deletions and docs by hand. Verify it rather than trusting this note.
+
+Already done there, and still wanted here:
+- Deleted `coga/skills/clarity/` (including `.coga-source.json`) and
+  `coga/skills/marketing/write-post/` (clarity's only consumer). Owner
+  decision: delete rather than hand-vendor. 02's "decide the fate of
+  `clarity`" is therefore settled.
+- Deleted the packaged `bootstrap/skills/bootstrap/import/` and its
+  `required_package_resources.txt` line. `bootstrap/ticket` Step 4 now
+  points at `coga/skill-management` instead of `bootstrap/import`.
+- Dream `contract-audit` / `knowledge-scan` examples no longer cite
+  `install-url`; `coga/skills/anthropic/skill-creator/ATTRIBUTION.md` no
+  longer names it; `coga-dev/current-direction` drops `bootstrap/import`.
+
+Superseded by this ticket's scope (it deletes the code wholesale):
+- The trimmed `skill_manager.py`, `ticket.py`, `ticket.md`,
+  `coga_edge/skill_update.py`, the skill-update template, skill and workflow
+  edits, and the `removed-url-provenance` row that deletes a leftover
+  `.coga-source.json` on `coga skill update`. With no updater, decide what an
+  existing repo's leftover `.coga-source.json` gets (04's migration is a
+  natural home).
+- `docs/release-notes/url-skill-install-removed.md`: rewrite it as this
+  ticket's release note.
+- `coga/skill-management` "Bringing in an external skill" section, which
+  records the declined-URL-install decision: shrink it to fit this
+  ticket's resolution-and-attachment-only topic, but keep a one-line
+  declined-decision record.
+- Test edits in `test_skill_manager.py`, `test_skill_manage.py`,
+  `test_skill_update.py` (those files go away here), plus the
+  `test_run_state.py` `_ROUTED_TEMP_USERS` entry for `skill_manager.py`
+  (dropped there because it no longer makes temp dirs; this ticket removes
+  the module).
+
+Evidence on that commit: full suite 3356 passed / 1 failed (the stale
+`test_run_state.py` entry), fixed and rerun for the affected files: 224
+passed. `coga validate`: warnings only, all pre-existing.
+
+Still elsewhere: `_v2/add-relay-skill-search-with-candidate-eval` (parked
+draft) names `install-url` and `bootstrap/import`.
+
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
