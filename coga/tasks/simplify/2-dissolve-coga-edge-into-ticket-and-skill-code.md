@@ -1,6 +1,6 @@
 ---
 title: Dissolve coga_edge into ticket- and skill-owned code
-status: active
+status: blocked
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -510,3 +510,67 @@ Decided with the owner in a `coga chat` session (2026-12-04):
 - Let the removal search distinguish current operator instructions from dated release records. `docs/release-notes/audit-retention.md` and `package-definitions.md` already name the historical install command. Point readers to its replacement without rewriting which command those releases shipped.
 
 **Verification.** Nine existing cases passed across the trim-log incompatible-cursor, blocker-reminder manual/scheduled, step-script migration path, and in-progress migration path tests. Those tests establish the current baseline. The cross-wheel and public CLI cases above are acceptance work for the implementation.
+
+## Implement: blocked on owner decisions
+
+Implement launched (2026-12-04) with the evaluator's 7 must-fix items and
+Open Questions 1–5 unanswered. Proposed answers follow. Reply `ok` to accept
+them all, or amend by number. Implementation then follows the spec as
+amended here.
+
+**Open Questions**
+- OQ1: accept. Dream workers live at the skill `run.py`.
+- OQ2: accept copy-at-creation. In-flight periods keep their frozen code.
+- OQ3: accept. A local `coga/skills/git/_lib/` replaces the packaged lib as a
+  whole directory, for every git script.
+- OQ4: no validate check. Stale shims already fail loudly.
+- OQ5: **land this ticket first.** simplify/1 (blocked) then ships its
+  migration as `bootstrap/migrate-recurring-state` and reconciles
+  `blocker_reminders`' use of `_pause_origins` in its new home
+  `recurring/blocker-reminders/ticket.py`. *Owner: confirm the order.*
+
+**Evaluator items**
+1. Accept. The "Dissolving `coga_edge`" section also inventories
+   `<coga_os>/bootstrap/*/ticket.py` and `<coga_os>/skills/{git,code}/**/run.py`.
+   It replaces stock shims with a guarded `cmp && cp` and lists edited files
+   for manual porting. It states that a local full script now freezes its
+   implementation across upgrades. Tests cover an authoring override that keeps its
+   `agent:`, and a copied git hook that works after the upgrade.
+2. **Owner decision.** Proposal: `_phone_compatible` compares a period's bytes
+   only while that period is live (not `done` or `canceled`). A completed
+   period does not affect the cursor, because the cursor lives in the parent's
+   `period_state`. A live period whose bytes differ from the installed
+   packaged file is still refused, with "finish the phone-home period, then
+   rerun trim-log". The check already runs before any write, so the log and
+   cursor stay untouched. The local full-fork rule stays byte-equal to the
+   packaged file. Tests cover A→B with a stock completed period (trims), a
+   stock live period (refused) and a customized period (refused), and assert
+   that the log and cursor are unchanged on refusal.
+3. **Owner decision.** Proposal: accept the compatibility change. The
+   migrations run only as `coga launch bootstrap/migrate-*`, so they need a
+   configured user like every launch. A relative `--path` resolves against
+   `COGA_INVOCATION_CWD`. `--remote` and `--base` stay. The parser runs
+   before the git `_lib` loads, so `--help` works outside a repo. Tests cover
+   a subdirectory invocation for both migrations and help outside a repo.
+4. Accept. The blocker-reminders `ticket.py` `__main__` stays scheduled. A manual
+   run is `python <ticket.py> --manual`, which never bumps. Both modes are
+   tested. trim-log's `operations.md` `--install` becomes
+   `python "$(python -c 'from coga.paths import packaged_template_path as p; print(p("recurring","trim-log","ticket.py"))')" --install`,
+   tested from a repo that has not enabled the job.
+5. Accept. The Dream body and the worker `SKILL.md` files resolve the worker
+   with the new `coga.paths.resolve_skill_library(coga_os,
+   "bootstrap/dream/tasks/<name>")/run.py` through a `python -c` one-liner,
+   not through `.agent-skills`. That resolver is generic local-first.
+   Tests cover a packaged worker, a local override and a missing worker with
+   no skill view.
+6. Accept. The kernel→template guard scans `src/coga/**/*.py` minus
+   `resources/`. The import guard covers only moved files and git consumers.
+7. Accept. Leave the done Dream period alone and run the reconciliation on a
+   resumable fixture period. The release-note search excludes dated
+   historical notes, which instead get a pointer to the replacement.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-04 12:53] [agent:claude] id=20261204T125313 Implementation needs owner answers first: the evaluator's 7 must-fix items and Open Questions 1-5 were not resolved at review-design. Proposed answers are on the blackboard under '## Implement: blocked on owner decisions'. Owner calls: (OQ5) land this before simplify/1-simplify-recurring-around-copied-run-tickets; (2) trim-log compares only live phone-home periods' bytes; (3) migrations require a configured user via coga launch, --path relative to invocation cwd. Reply 'ok' to accept all, or amend per item.
