@@ -308,21 +308,12 @@ def test_default_address_pr_comments_alias_carries_optional_pr(
     ]
 
 
-@pytest.mark.parametrize(
-    ("alias", "expanded"),
-    [
-    ],
-)
-def test_default_recurring_alias_dispatches_without_user_aliases_section(
+def test_default_dream_alias_dispatches_without_user_aliases_section(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
-    alias: str,
-    expanded: list[str],
 ) -> None:
-    """A repo whose `coga.toml` has no `[aliases]` still routes the recurring
-    launch aliases to `recurring launch <name>`."""
     monkeypatch.chdir(repo)
-    monkeypatch.setattr("sys.argv", ["coga", alias])
+    monkeypatch.setattr("sys.argv", ["coga", "dream"])
     monkeypatch.setattr("coga.cli._register_alias_placeholder", lambda *_: None)
 
     captured: dict[str, list[str]] = {}
@@ -333,7 +324,7 @@ def test_default_recurring_alias_dispatches_without_user_aliases_section(
 
     monkeypatch.setattr("coga.cli.app", fake_app)
     main()
-    assert captured["argv"] == ["coga", *expanded]
+    assert captured["argv"] == ["coga", "recurring", "launch", "dream"]
 
 
 def test_user_alias_overrides_default(

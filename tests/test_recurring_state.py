@@ -182,6 +182,21 @@ def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
     assert not _check_recurring_templates(cfg)
 
 
+def test_invalid_selection_preserves_alias_definition_diagnostics(repo: Path) -> None:
+    with (repo / "coga.toml").open("a", encoding="utf-8") as stream:
+        stream.write(
+            '[aliases]\nnightly = "recurring launch dream"\nweekly = "recurring launch missing"\n'
+        )
+    _jobs(repo, '[jobs]\ndream = "true"\n')
+    issues = _check_recurring_templates(load_config(repo))
+    assert any(
+        issue.kind == "bad-recurring-template" and "must be true or false" in issue.message
+        for issue in issues
+    )
+    [broken] = [issue for issue in issues if issue.kind == "broken-recurring-alias"]
+    assert "'weekly'" in broken.message and "recurring/missing" in broken.message
+
+
 def test_local_override_wins_and_owns_its_state(repo: Path) -> None:
     _jobs(repo, "[jobs]\ndream = true\n")
     _write(repo / "recurring" / "dream" / "ticket.md", LOCAL_JOB)

@@ -1423,9 +1423,11 @@ def _check_repo_resources(cfg: Config) -> list[Issue]:
     return out
 
 
-def _check_recurring_aliases(cfg: Config, definitions: set[str]) -> list[Issue]:
+def _check_recurring_aliases(cfg: Config) -> list[Issue]:
     """Check static launch targets even when the job has no schedule entry."""
     from typer.main import get_command
+
+    from coga.recurring import template_source_for_selection, valid_template_name
 
     out: list[Issue] = []
     group = None
@@ -1449,15 +1451,22 @@ def _check_recurring_aliases(cfg: Config, definitions: set[str]) -> list[Issue]:
         launch = group.commands["launch"]
         with launch.make_context("launch", rest[1:], resilient_parsing=True) as ctx:
             name = ctx.params.get("name")
-        if name and name not in definitions:
-            out.append(Issue(
-                kind="broken-recurring-alias", task="(config)", severity="error",
-                message=(
-                    f"{cfg.repo_root / 'coga.toml'} alias {alias!r} targets "
-                    f"recurring/{name}, which has no definition. Remove the alias "
-                    "or point it at an existing recurring job."
-                ),
-            ))
+        if not name:
+            continue
+        if valid_template_name(name):
+            # An alias names a definition independently of jobs.toml. A local
+            # resolution error has its own diagnostic in the template check.
+            source = template_source_for_selection(cfg, name, {})
+            if source.definition_dir is not None or source.error is not None:
+                continue
+        out.append(Issue(
+            kind="broken-recurring-alias", task="(config)", severity="error",
+            message=(
+                f"{cfg.repo_root / 'coga.toml'} alias {alias!r} targets "
+                f"recurring/{name}, which has no definition. Remove the alias "
+                "or point it at an existing recurring job."
+            ),
+        ))
     return out
 
 
@@ -1478,13 +1487,12 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
     )
 
     now = datetime.now()
-    sources = iter_template_sources(cfg)
-    out = _check_recurring_aliases(cfg, {s.name for s in sources if s.definition_dir is not None})
+    out = _check_recurring_aliases(cfg)
     # The same effective catalog the scanners use: enabled definitions (local
     # or packaged) are checked; selection errors and malformed or incomplete
     # repo state (carriers, stray definition files) are reported; disabled,
     # unselected and parked jobs keep the existing skip.
-    for source in sources:
+    for source in iter_template_sources(cfg):
         if source.error is not None:
             out.append(Issue(
                 kind="bad-recurring-template",
