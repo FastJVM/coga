@@ -39,9 +39,8 @@ Launching a ticket does not post: starting a step is not a status change.
 | Watchdog timeout pause | important |
 | Re-escalation of each already-watchdog-paused task on every later sweep, until it completes | important |
 
-`coga status` is read-only and never closes tickets; no sweep marks a ticket
-`done` automatically, so a merge outside a closing workflow step needs the
-owner's final bump or `coga mark done`. Manual pauses and non-timeout pauses are
+Merging a PR outside a closing workflow step leaves its ticket open. The
+owner can close it with the final bump or `coga mark done`. Manual pauses and non-timeout pauses are
 silent. Resume a watchdog-paused task with `coga launch <slug>`; its
 successful completion stops the re-escalations.
 
