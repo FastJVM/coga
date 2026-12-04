@@ -31,7 +31,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -179,10 +179,13 @@ ordinary ticket.
 branch: coga/skills-01-remove-the-skill-manager-and-the-skill
 base: main
 remote: origin
+reviewed: 1c29a7c15144c1ca83dfab39a7498ee798b3068b
 
 ## Implementation
 
 The owner approved removing this repo’s schedule entry and empty state carrier. Existing third-party directories remain available for the next tickets in the series.
+
+The owner approved both peer-review corrections. Validation now resolves alias targets independently of job selection, and the default alias dispatch test exercises Dream. Commit `7e1115967` contains the corrections. Merge `1c29a7c15` retains the three patch-equivalent commits on the published branch and has the same tree as the correction. The installed-wheel smoke check passed on that merge.
 
 ## PR
 
@@ -190,11 +193,11 @@ The owner approved removing this repo’s schedule entry and empty state carrier
 "title": "Remove skill management and the weekly update job"
 "author": "codex"
 "author_evidence": "Codex implemented this change in the attended session."
-"head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
-"base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+"head": "1c29a7c15144c1ca83dfab39a7498ee798b3068b"
+"base": "8d92f8f9b5be7985057318af3500025bcd4fb044"
 "depth": "deep"
-"rationale": "Three public commands and a default recurring job were removed. Review the upgrade diagnostics,\
-  \ package inventory and installed-wheel coverage."
+"rationale": "This change removes three public commands and a recurring job. The same agent identity implemented\
+  \ and reviewed it. Owner review should cover the documented upgrade behavior and package removals."
 "implementation": "Removes the manager, updater and their packaged entry points. Existing repos retain their\
   \ skill files and receive diagnostics for stale recurring configuration."
 "deviations": "None. The owner approved removing this repo’s schedule entry and empty state carrier."
@@ -225,7 +228,8 @@ The owner approved removing this repo’s schedule entry and empty state carrier
   "src/coga/commands/update.py": "Remove the updater from fresh recurring selections."
   "src/coga/config.py": "Remove obsolete command examples from the CLI implementation."
   "src/coga/dependencies.py": "Describe the remaining GitHub CLI dependency."
-  "src/coga/recurring.py": "Give the schedule entry and remedy when a selected job has no definition."
+  "src/coga/recurring.py": "Share job definition resolution with alias validation and include a remedy for\
+    \ stale enabled selections."
   "src/coga/recurring_autofix.py": "Remove obsolete command examples from the CLI implementation."
   "src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md": "Update the command, scheduling\
     \ or package guidance after removing skill management."
@@ -275,7 +279,8 @@ The owner approved removing this repo’s schedule entry and empty state carrier
     \ and its packaged scheduling resources."
   "src/coga/resources/templates/coga/skills/_template/SKILL.md": "Explain path-based attachment in the starter\
     \ shipped to new repositories."
-  "src/coga/validate.py": "Diagnose dangling recurring launch aliases and unused disabled selections."
+  "src/coga/validate.py": "Validate aliases against local and bundled definitions independently of jobs.toml,\
+    \ and report stale schedule entries."
   "src/coga_edge/skill_update.py": "Remove the weekly updater implementation and its packaged scheduling resources."
   "src/coga_edge/validate_drift.py": "Route configuration findings to the owner for review."
   "tests/fixtures/edge-migration/README.md": "Align recurring job fixtures and expectations with the remaining\
@@ -286,7 +291,8 @@ The owner approved removing this repo’s schedule entry and empty state carrier
     \ manager and weekly job."
   "tests/required_package_resources.txt": "Drop inventory requirements for retired resources."
   "tests/skill_manage_helpers.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
-  "tests/test_aliases.py": "Check CLI help and alias registration after removal."
+  "tests/test_aliases.py": "Check removal from help and the alias table and exercise the surviving default\
+    \ Dream dispatch."
   "tests/test_cli.py": "Remove the obsolete read-only command case."
   "tests/test_commands.py": "Use a neutral job name for report layout coverage."
   "tests/test_edge_distribution.py": "Exercise migration and fork behavior with the remaining blocker-reminders\
@@ -297,43 +303,45 @@ The owner approved removing this repo’s schedule entry and empty state carrier
     \ jobs."
   "tests/test_recurring_shims.py": "Align recurring job fixtures and expectations with the remaining packaged\
     \ jobs."
-  "tests/test_recurring_state.py": "Exercise stale aliases, schedule entries, state carriers and valid local\
-    \ definitions."
+  "tests/test_recurring_state.py": "Cover stale schedule entries, local definitions and the distinct diagnostics\
+    \ for valid and missing alias targets under malformed selection."
   "tests/test_run_state.py": "Remove allowances for deleted files."
   "tests/test_runner.py": "Keep target-directory failure reporting coverage on the remaining drift worker."
   "tests/test_skill_manage.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
   "tests/test_skill_manager.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
   "tests/test_skill_update.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
 "review":
-  "reviewer": "none"
-  "kind": "none"
-  "status": "not-run"
-  "detail": "Independent peer review is the next workflow step."
+  "reviewer": "codex"
+  "kind": "self"
+  "status": "passed"
+  "head": "1c29a7c15144c1ca83dfab39a7498ee798b3068b"
+  "base": "8d92f8f9b5be7985057318af3500025bcd4fb044"
+  "detail": "A fresh Codex session reviewed the full change against main. Codex also implemented the removal.\
+    \ The reviewer reproduced the misleading alias diagnostic, corrected it with owner approval, and replaced\
+    \ the empty dispatch test with a Dream case. Reviewed the final tree, exercised the installed CLI and ran\
+    \ the Linux suite. Both findings are resolved."
 "checks":
 - "command": "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m pytest -q"
   "status": "passed"
-  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
-  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
-  "detail": "Pop!_OS 24.04 LTS, Python 3.12.12. 3197 passed, 30 skipped in 205.27s (0:03:25)"
+  "head": "1c29a7c15144c1ca83dfab39a7498ee798b3068b"
+  "base": "8d92f8f9b5be7985057318af3500025bcd4fb044"
+  "detail": "Pop!_OS 24.04 LTS, Python 3.12.12. 3199 passed, 29 skipped in 184.51s (0:03:04)."
 - "command": "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli validate --json"
   "status": "passed"
-  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
-  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
-  "detail": "Repo validation exited 0 with 80 warnings and zero errors."
-- "command": "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli --help"
+  "head": "1c29a7c15144c1ca83dfab39a7498ee798b3068b"
+  "base": "8d92f8f9b5be7985057318af3500025bcd4fb044"
+  "detail": "Exited 0 with 80 warnings and zero errors."
+- "command": ".venv/bin/python \"$TMPDIR/review_wheel.py\""
   "status": "passed"
-  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
-  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
-  "detail": "Verified the command list contains launch and none of the three retired command names."
-- "command": ".venv/bin/python \"$TMPDIR/check_wheel.py\""
-  "status": "passed"
-  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
-  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
-  "detail": "Built and inspected the wheel, installed it in a scratch target, verified both upgrade diagnostics\
-    \ via the CLI and confirmed all three removed commands exit 2. The one-off script lived in launch scratch."
+  "head": "1c29a7c15144c1ca83dfab39a7498ee798b3068b"
+  "base": "8d92f8f9b5be7985057318af3500025bcd4fb044"
+  "detail": "Built and inspected the wheel and verified imports from a fresh scratch installation. All three\
+    \ removed commands were absent from help and defaults and exited 2. A stale enabled selection, stale disabled\
+    \ selection and quoted boolean each produced the intended diagnostic. A missing alias target was reported\
+    \ in all three configurations and a valid Dream alias was preserved."
 - "command": "git diff --check origin/main...HEAD"
   "status": "passed"
-  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
-  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+  "head": "1c29a7c15144c1ca83dfab39a7498ee798b3068b"
+  "base": "8d92f8f9b5be7985057318af3500025bcd4fb044"
   "detail": "No whitespace errors."
 ```
