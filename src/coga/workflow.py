@@ -239,7 +239,7 @@ def _parse_step(raw: Any, source: Path) -> WorkflowStep:
         )
     requires = raw.get("requires")
     if requires is not None:
-        # Imported lazily to avoid a module-load cycle (step_gate -> autoclose).
+        # Imported lazily to keep step_gate out of workflow's import graph.
         from coga.step_gate import known_gate_tokens
 
         if not isinstance(requires, str) or requires not in known_gate_tokens():

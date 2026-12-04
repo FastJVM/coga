@@ -216,9 +216,8 @@ def run_script_phase(
 ) -> ScriptPhaseResult:
     """Execute one deterministic phase with the current ticket environment.
 
-    `tmp_scope` is the caller's open launch tmp scope; with it the phase gets
-    the repo-local TMPDIR and an existing task data directory. Read-only
-    dispatch gets the temp redirection but no durable data variables.
+    With a caller-provided `tmp_scope`, the child receives TMPDIR, TMP, and
+    TEMP pointing to the launch scratch directory outside the checkout.
     """
     if read_only and (not stateless or not isinstance(ref, BootstrapRef)):
         raise ValueError("Read-only dispatch requires a stateless bootstrap script.")

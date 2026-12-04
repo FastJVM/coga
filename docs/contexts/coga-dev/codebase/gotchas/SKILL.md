@@ -39,11 +39,11 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   whole-file marker search mistakes body prose for state. Pass captured
   `expected_bytes` to `read_blackboard` / `replace_blackboard` /
   `append_to_section`; `append_blackboard_report(cfg, ticket_path, report)`
-  checks its own bytes and holds the state-publication barrier. Known gap:
+  re-reads the ticket bytes and rewrites only the blackboard region. Known gap:
   `replace_blackboard` splices directly after the marker, so when the file
   ends at the fence with no newline, start your content with a newline.
 - **`create_task` validates after it writes and logs.** It calls
-  `git.write_ticket`, then `append_log`, then `assert_task_valid`, so a failed
+  `Ticket.write`, then `append_log`, then `assert_task_valid`, so a failed
   validation leaves the ticket and a `created` log line on disk. For the
   `description` argument, `create.description_structure_problem` rejects a
   `##` line outside a code fence and an own-line blackboard fence before
@@ -106,11 +106,10 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   An alias avoids it because it goes through real CLI parsing.
 - **Use `git branch --show-current`, never `rev-parse --abbrev-ref HEAD`.** A
   tag with the branch's name makes the latter return `heads/<name>`. Fail
-  closed when the probe errors instead of treating it as "not control".
-  `branchcleanup._current_branch` is correct. The shared `git.current_branch`
-  still uses the shadowable form and has the widest reach (refresh, launch,
-  `bump`, `retire`, autoclose); `branchsweep._current_branch` and two call
-  sites in `open_pr.py` also use that form and map a failed probe to `""`.
+  closed when the probe errors instead of treating it as an empty branch.
+  The packaged `git/open-branch` and `git/push-and-open-pr` runners,
+  `code/merge-pr` and `coga_edge.validate_drift` all use `--show-current`;
+  keep new branch probes on that form.
 - **Prompt resources are the only copy of a rule most agents see.**
   `src/coga/resources/prompt*.md` compose into every launch, while contexts
   attach per ticket. Restate a rule there completely or point at the topic,
@@ -149,8 +148,9 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   function that runs the PTY. Use `oscompat` for locks and process-tree
   ownership, not `fcntl` or process groups directly. Keep that module to
   locks, liveness and process trees; it is not a home for one-off platform
-  checks. Text-mode writes turn `\n` into `\r\n` on Windows and break the
-  `expect=` byte comparisons in `git.publish` and `write_ticket`. Write any
+  checks. Text-mode writes turn `\n` into `\r\n` on Windows and break
+  byte guards such as the `expected_bytes` comparison in
+  `taskfile.read_blackboard` / `replace_blackboard`. Write any
   file Coga or Git reads back through `atomicio.atomic_write_text`, or with
   `encoding="utf-8", newline="\n"`, and read it with `encoding="utf-8"`.
   Coga's own `.gitattributes` checks every text file out as LF, because Git
@@ -158,13 +158,9 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   source checkout that breaks byte pins and guarded audit rewrites in tests
   and would ship CRLF templates in a wheel built there. Renormalize an older
   Windows checkout once with `git rm --cached -r -q . && git reset --hard`.
-  On Windows `git._git_env` also sets `gc.autoDetach` and
-  `maintenance.autoDetach` to false: a detached auto-maintenance there keeps
-  the captured pipes of the Git call that started it, so a Coga read would wait
-  for the whole background gc.
   A new agent-session entry point must run `launch.agent_command_refusal()`
-  before any checkout, publication or draft write, so a Windows command line
-  that cannot be represented refuses before effects, with the sweep withheld.
+  before activation, draft creation or queue admission, so it can refuse an
+  unrepresentable Windows command line before those writes.
 - **Retired-ticket searches span two trees.** Tasks lived under
   `relay-os/tasks/` before the relay → coga rename (`d0645a197`, #454); add
   `':(glob)relay-os/tasks/**/<slug>.md' ':(glob)relay-os/tasks/**/<slug>/**'`

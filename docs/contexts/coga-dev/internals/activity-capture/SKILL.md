@@ -63,7 +63,7 @@ steps, `coga chat`, `coga ticket`, `coga build` and other bootstrap sessions,
 and megalaunch children each emit exactly one record.
 
 - **Agent sessions only.** Deterministic scripts and recipes (Dream workers,
-  blocker-reminders) have no transcript and write nothing; neither does
+  trim-log) have no transcript and write nothing; neither does
   a spawn that failed to start (`FileNotFoundError`).
 - **Never raises.** A missing or unparseable transcript, or an append
   failure, becomes a stderr note and unknown/null fields; capture cannot
@@ -71,10 +71,9 @@ and megalaunch children each emit exactly one record.
 - **Stateless identity stays explicit.** Bootstrap sessions are tagged with
   their bootstrap ref and title and `step: null`; guided authoring stays
   `bootstrap/ticket` even when composed against a real target task.
-- The record lands after the agent's final `bump`/`mark` sync, so teardown
-  publishes exactly the log through `git.sync_log`, never a broad sweep.
-  The log is not a union path; it lands through the event-aware publisher
-  ([spool-merge](../spool-merge/SKILL.md)).
+- After a child starts, `spawn_agent_session` calls
+  `usage_tracking.capture_session` during teardown. Its `append_record`
+  writes the usage event to the local `coga/log.md` through `append_log`.
 
 ## Provider matching — never by file mtime
 

@@ -181,12 +181,12 @@ is `coga status` and the ticket bodies; stage posture is
   See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
 - **The code review step stays a human gate (2026-09-13).** Rather than
   auto-launching `code/address-pr-comments` or blocking merges on unresolved
-  threads, `autoclose-merged` reports unanswered threads after the merge.
+  threads, the owner reads them at the `review` gate before merging.
   Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) ("Code review
   gate", "Obligations the merge does not discharge"). Evidence for the
   obligations rule (Dream 2026-W43): three tickets closed with recorded,
   unowned obligations — `marketing/fix-installer/release-0-4-1-so-new-context-files-publish`
-  auto-closed on the merge of PR #998 with its PyPI publication and
+  closed on the merge of PR #998 with its PyPI publication and
   clean-install checks owed, `marketing/readme-top` marked done with a "Still
   open" list, and
   `marketing/fix-installer/add-an-attended-coga-build-step-to-the-clean-insta`
@@ -198,7 +198,7 @@ is `coga status` and the ticket bodies; stage posture is
   did not discharge them. First-task claims still need the authenticated
   install evidence, not just an install/init smoke.
   When measuring this queue, a ticket still on `review` with a merged PR is not backlog
-  (autoclose closes it next run); count only open PRs as the live queue, and
+  (it awaits only the owner's final bump); count only open PRs as the live queue, and
   gate a measurement over retired tickets and merged PRs on a closed time
   window, never on an empty live queue.
 

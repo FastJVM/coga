@@ -1,6 +1,6 @@
 ---
 name: coga-dev/internals/assist-publication
-description: The recorded assist's alignment loop and `COGA_ASSIST_*` identity, and where a human-step assist's lifecycle, script, and audit writes are published (control only, never the PR branch), how failures behave, and what the assist identity does and does not authorize.
+description: How launch sets `COGA_ASSIST_AGENT` for an explicitly requested assist on an owner-held step, how `pr_assist.assist_session_from_env` scopes that identity, and that it only attributes lifecycle writes; Git and PR state stay with the owner.
 ---
 
 # Assist attribution

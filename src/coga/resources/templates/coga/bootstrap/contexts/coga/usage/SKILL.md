@@ -26,11 +26,11 @@ Each record is an ordinary log line written through
 `usage.append_record` → `logfile.append_log`:
 
 ```
-YYYY-MM-DD HH:MM [<task-ref>] [system] {"schema": 2, ...}
+YYYY-MM-DD HH:MM v1 [<task-ref>] [system] {"schema": 2, ...}
 ```
 
-- Coga reconciles concurrent appends through its publisher; native Git
-  edits can conflict under `/log.md -merge`; [merge details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)
+- Concurrent appends from different branches merge through Git's union
+  driver (`/log.md merge=union` in the scaffold `.gitattributes`); [merge details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)
   explain the implementation.
 - The log is never a prompt-composition layer, so usage records never bloat a
   ticket's later prompts.
@@ -54,8 +54,7 @@ parsing. Unmarked legacy messages are parsed raw.
 message text (decoded for v1-marked lines): `load_records` keeps the first
 occurrence of each message and skips later byte-identical copies, whatever
 their timestamp prefix. Retained history holds such copies because the
-audit log's former `merge=union` landing could re-add a line already on
-control. The log stays append-only; copies are collapsed only at read time,
+union merge driver can retain duplicate events from concurrent branch edits. The log stays append-only; copies are collapsed only at read time,
 and `coga show` still prints every line. Messages that differ in any byte stay
 separate records, including a schema 1 and a schema 2 line for the same
 fields. Each record carries its own launch window to the microsecond, so

@@ -374,8 +374,8 @@ def load_records(cfg: Config) -> list[UsageRecord]:
 
     Each logical record is returned once, in first-occurrence order. A
     record's identity is its exact (decoded) JSON message text: retained
-    history holds byte-identical copies that the old `merge=union` landing
-    re-added, so a later copy of an already-seen message is skipped. Messages
+    history can hold byte-identical copies retained by `merge=union`, so a
+    later copy of an already-seen message is skipped. Messages
     differing in any byte stay separate records; `session_id` is not the
     identity (it can be null, and distinct launches can share one). See
     `coga/usage`, "The read API".

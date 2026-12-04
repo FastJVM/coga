@@ -265,20 +265,17 @@ A done ticket is eligible when it passes the source checks below and:
 
 - its resolved task directory under `coga/tasks/` still exists; and
 - its blackboard `## Dev` section records no **live checkout**. Check every
-  real `branch:` line (`autoclose.parse_branch_names`), not just the first.
-  Use `retire_worklist.is_discharged`'s existence and ownership rule: resolve
-  `worktree:` relative to this repository's root, identify its owning
-  repository with `worktree_owner`, and check the branches in that repository
-  (`owner_branch_remains`), not only in Dream's checkout. A primary checkout
-  is exempt from directory debt, **not** from branch debt: a branch held only
-  in an independent sandbox clone still blocks Retro. Also require every
-  recorded branch to be absent from the configured remote
-  (`git ls-remote --heads <remote> refs/heads/<branch>`). A non-primary
-  worktree directory that still exists blocks Retro. A line naming a branch
-  and worktree already gone — the shape autoclose leaves after deleting a
-  merged ticket's branch — does not block Retro, and neither do absent, empty,
-  or placeholder values such as `(not yet created)`. A probe that cannot
-  answer (an unreadable branch list, an unreachable remote) counts as live; and
+  real `branch:` line. Use `git for-each-ref --format='%(refname)' refs/heads`
+  and compare exact `refs/heads/<branch>` names. For the configured remote,
+  use `git ls-remote --heads <remote> refs/heads/<branch>`. A branch found in
+  either place is live. For an older ticket with a `worktree:` line, resolve
+  the path relative to this repository's root. An existing path blocks
+  Retro unless it is a primary checkout. Use `git -C <path> worktree list
+  --porcelain` to identify the primary checkout and check exact local branch
+  names in that repository too, including when it is a separate clone.
+  Absent, empty and placeholder values such as `(not yet created)` do not
+  block Retro. A probe that cannot answer (an unreadable branch list, an
+  unreachable remote) counts as live; and
 - no open PR is adding its `## Retro` marker or deleting that resolved task
   directory.
 

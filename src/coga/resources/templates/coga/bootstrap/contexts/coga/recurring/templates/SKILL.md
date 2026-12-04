@@ -123,7 +123,7 @@ this classification; writes always target the repo path, never the package.
   blocks period creation even with a launch override.
 - `run_when_inactive` — optional boolean, default false; exempts the template
   from the [repo inactivity gate](../scheduling/inactivity/SKILL.md). The shipped
-  `autoclose-merged`, `branch-sweep` and `trim-log` opt in. Non-booleans are template
+  `trim-log` opts in. Non-booleans are template
   errors, reported by the sweep (inactive or not) and `coga validate`. On an inactive sweep, a template without the exemption is
   skipped without strict validation, so its other errors wait until the repo
   wakes or `coga validate` runs. The field stays on the template and is never
@@ -131,8 +131,9 @@ this classification; writes always target the repo path, never the package.
 - `state_keys` — list of parent-blackboard keys a run must advance (see
   [coga/period-task](../../period-task/SKILL.md)).
 - Rejected: top-level `slug`, `human`, `assignee`, `watchers`
-  (`bad-recurring-template`, before any period is created or reused) and
-  `period_generation`, which is creator-owned period state.
+  (`bad-recurring-template`, before any period is created or reused). A
+  leftover `period_generation` or `launch_generation` on a ticket earns
+  validate's `obsolete-key` warning.
 
 ## The template-to-period transform
 
@@ -146,7 +147,7 @@ Each firing goes through the ordinary task creator. It:
   ends the Description there (one inside a fenced example is text, not a
   heading);
 - appends `coga/period-task` to `contexts:` (idempotently, always);
-- freezes `delegate:` and stamps a fresh `period_generation`;
+- freezes `delegate:`;
 - copies only the reserved `ticket.py` from the selected definition; other
   siblings stay with the definition (the package's directory for a bundled
   job), so instructions name supporting files by their resolved location;
@@ -177,12 +178,10 @@ template until deleted.
 
 The period task and its blackboard are deleted each period. Durable output goes
 to one of: the template blackboard (cursors, `state_keys`); a machine-written
-template sibling in a fixed shape (`autoclose-merged/retires.md`, owned by
-`src/coga/retire_worklist.py`, `merge=union`, CAS-written; rules in the
-`coga/autoclose/sweep` skill); or one-line facts in `coga/log.md`. The schedule
-high-water mark lives only in the log
+template sibling named in `recurring_state.RUNTIME_STATE_FILES` (today only
+`retires.md`, which no shipped job writes any longer); or one-line facts in
+`coga/log.md`. The schedule high-water mark lives only in the log
 ([ledger](../scheduling/SKILL.md#periods-and-the-serviced-period-ledger)).
-The [coga/git](../../git/SKILL.md) owns worklist setup for older repos.
 
 ## `ticket.py` completion and reporting
 
