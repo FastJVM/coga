@@ -1,6 +1,6 @@
 ---
 title: Simplify recurring around copied run tickets and template state
-status: active
+status: blocked
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -541,3 +541,78 @@ Revise before implementation. The workflow and composed sections fit the change.
 
 - Extend the bare-remote fixture in `tests/test_recurring_enter_exit.py` for publication and recovery. Include isolation of staged files, nested tickets, and unrelated parent-definition edits. `ticket_git._task_files` excludes nested tickets, while `delete_task.run_delete_task` recursively deletes a directory.
 - Include the shipped `retro/done-ticket` skill, `recurring/body` workflow prose, and `trim-log/ticket.md` in the contract update. They independently instruct operators about period disposal, disposable checkouts and ledger retention. The shipped trim-log template also declares the newly obsolete `scope: repo`. Resolve the existing Open Questions at the owner gate so the implementation has one target.
+
+## Implement: blocked on owner decisions (2026-12-04)
+
+The ticket was advanced past review-design with no answer recorded for the
+7 Open Questions or the evaluator's 7 must-resolve items. Several change the
+product, not just the code (Q1 reverses a 2026-11-27 owner decision; item 3
+decides whether cron can produce autofix work at all). So no code was
+written. For each item, a proposed answer is below; "ok" accepts all.
+
+**Evaluator items**
+
+1. *Publication point.* The exit hook publishes the run's removal (done) or
+   task files, plus its own log lines, as today. The runner owns the template
+   state file and outcome lines: after the sweep or named launch, one final
+   runner commit publishes, with the same temp-index/push code, every touched
+   `coga/recurring/<name>/ticket.md` (after the `## Recurring` restore and the
+   damage check) and every outcome line, skips included. Manual completion
+   changes no template state that needs the runner. This drops "exit hook
+   stages the template file".
+2. *Blocked runs.* The runner calls the `coga block` code path
+   (`append_blocker_text` + `mark_blocked`, actor `system:recurring`), not
+   bare `mark_blocked`. If the job already left an open ask, the runner adds
+   nothing. It never writes over `## Step exit failure`. A `canceled` run is
+   an open run (skip + notify) until a human deletes it.
+3. *Unattended autofix.* Make autofix fully deterministic, with no agent
+   half. Its `ticket.py` writes a **draft** `coga/tasks/autofix/<slug>`
+   ticket that names the failing template, period, reason and run path,
+   commits it through the exit hook, and closes its step. Megalaunch or a
+   human picks it up. This removes the TTY refusal / retry / lost-worklist
+   problem entirely. It is the change from the spec's "agent opens a PR".
+4. *Cursor.* Drop the log cursor. The failure record is the blocked run
+   ticket itself (per the model). For each `blocked` run under
+   `coga/tasks/recurring/`, and for each current template load error, autofix
+   creates one ticket unless an open `autofix/` ticket already names that run
+   path or template. It is idempotent with no `state_keys`, fingerprint, or
+   trim interaction. Outcome lines stay as history only.
+5. *Commit point.* Create the run (validate, copy, snapshot) first. On any
+   failure, delete the partial directory. Write `## Recurring` last, under
+   the parent-state lock, with read-modify-write inside the lock. A crash
+   between the two leaves a run with no watermark: the next sweep sees an open
+   run, so it skips and notifies, which is visible. Name the key
+   `serviced_period:`, not `period:`, so `period_state.parse_keys` (which
+   matches the first `key:` line anywhere) cannot collide with a job's own
+   `period` cursor.
+6. *Migration.* It skips done runs with `step_scripts.exit_failure`
+   (legacy markers included) and lists them as pending handoffs. It never
+   lowers a newer `serviced_period`, and a second `--apply` is a no-op. It
+   reports malformed ledger lines and absent or parked parents. The upgrade
+   note says to run it before the first sweep or trim.
+7. *Command results.* A plain named launch of an already-serviced period
+   prints "already serviced" and exits 0. `--rerun` creates a new run for the
+   current period whatever the watermark says, but an open run still refuses
+   it. An open-run skip, launch refusal or failure makes the sweep exit 2
+   after the remaining jobs run. In `--all`, the next clone is tried only
+   when preflight refuses. Uncommitted changes under `coga/` count as a
+   refusal; other dirt does not. A non-Git workspace's identity is its
+   resolved path. A relative local remote is resolved against the checkout.
+   Config and the owner gate are reloaded after the fast-forward. The
+   explicit fetch refspec is kept.
+
+**Open Questions**: Q1 yes, superseded (learnings go to the template
+blackboard). Q2 superseded by item 4. Q3 is moot once autofix writes no ok
+line. Instead, autofix appends an outcome line only when it creates a
+ticket, and its schedule is daily. Q4 delete `autofix-analyze` and its
+alias. Q5 keep the migration. Q6 yes, normalized remote URL. Q7 yes.
+
+**Size.** The diff is an 8-phase rewrite. Suggest landing it as stacked PRs
+(state+scan+lifecycle / exit+outcomes / checkout+--all / clone removal /
+autofix / migration+docs) from this one ticket.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-04 12:52] [agent:claude] id=20261204T125205 Implementation needs owner answers before code: the 7 Open Questions and 7 evaluator must-resolve items were not answered at review-design. Proposed answers are on the blackboard under '## Implement: blocked on owner decisions'. Key changes from the spec: autofix becomes fully deterministic (draft ticket per blocked run, no agent/cursor), runner (not exit hook) publishes template state + outcome lines, watermark key renamed serviced_period. Reply 'ok' to accept all, or amend per item.
