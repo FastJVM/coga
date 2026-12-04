@@ -37,9 +37,9 @@ The repo separates implementation from the OS it operates:
   and `coga skill-status` command ticket. `ticket.py` routes argv (the
   read-only alias adds `--read-status`); `skill_manager.py` installs, updates
   and reports (`gh_skill_repo` decides GitHub-backed membership,
-  `classify_gh_update_output` maps `gh` output to outcomes; a legacy digest
-  that includes machine-local directories may still prove a tree unchanged,
-  and status reuses update's comparisons without writing);
+  `classify_gh_update_output` maps `gh` output to outcomes, and
+  `_remove_legacy_url_provenance` deletes a `.coga-source.json` left by the
+  retired `install-url`);
   `skill_update_pr.py` runs the `--pr` flow. The siblings import each other by
   bare name; nothing in `coga` or `coga_edge` imports them. `paths.skills_root`
   and `bundled_skills_root` stay in core for `validate`.

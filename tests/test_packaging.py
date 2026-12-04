@@ -1503,7 +1503,7 @@ def _fork_row():
                        message="local fork")
 
 
-def status_skills(cfg, *, check=False, **kwargs):
+def status_skills(cfg, **kwargs):
     return [_fork_row()]
 
 

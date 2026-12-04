@@ -303,11 +303,11 @@ create the file inline rather than leaving it as a TODO. Bias toward small,
 focused files — under a page each. Use the `_template/` directories as the
 shape:
 
-**Before hand-writing a skill, check whether one can be imported.** When the
-gap is a *skill* (process knowledge), follow `bootstrap/import` first: search
-the external registries for a candidate and decide import / adapt / write. Only
-write a local skill from scratch when nothing external fits. Contexts (domain
-knowledge) are repo-specific — write those locally as below.
+**Before hand-writing a skill, check whether one already exists.** When the
+gap is a *skill* (process knowledge), ask the human whether a published skill
+fits; bringing one in is covered in `coga/skill-management` ("Bringing in an
+external skill"). Write a local skill from scratch when nothing external fits.
+Contexts (domain knowledge) are repo-specific — write those locally as below.
 
 - New context: `<contexts-dir>/<namespace>/<name>/SKILL.md` — where
   `<contexts-dir>` is `coga/contexts/` unless `coga.toml` sets

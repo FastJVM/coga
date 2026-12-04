@@ -19,7 +19,7 @@ provenance rules and the rules for managed packs belong to
   `launch --read-only bootstrap/skill-manage -- --read-status`. A script
   child cannot see whether it was dispatched read-only, so the alias passes
   `--read-status` as the first script operand. With that operand first the
-  script accepts only `--check`, `--json` and `--help`; any writer
+  script accepts only `--json` and `--help`; any writer
   subcommand or other operand exits 2 before configuration loads. The alias
   appends user argv, so `coga skill-status update --all` is refused.
   `coga skill --read-status` also runs the reader; it is stateless and writes
@@ -36,14 +36,13 @@ exits 2 naming `coga skill-status`, before configuration loads. A user alias who
 | --- | --- |
 | `coga skill install <owner/repo or URL> [skill]` | Install a GitHub-backed skill through `gh skill`. |
 | `coga skill install-local <path> [skill]` | Install a local directory or bundle through `gh skill --from-local`. A relative `<path>` resolves against the repository root, where the script runs, not the caller's working directory. |
-| `coga skill install-url <url> [skill-or-path] [--force]` | Download a non-GitHub URL and record `.coga-source.json` provenance. `--force` overwrites a locally adapted URL skill. |
-| `coga skill update <skill>` / `update --all [--json]` | Update one exact skill or every managed skill. `--json` prints the summary (`counts`, `results`, `verification`, `pr_url`) as the only stdout. |
+| `coga skill update <skill>` / `update --all [--json]` | Update one exact skill or every GitHub-backed skill through `gh skill`, and delete any `.coga-source.json` left by the retired `install-url` (a `removed-url-provenance` row). `--json` prints the summary (`counts`, `results`, `verification`, `pr_url`) as the only stdout. |
 | `coga skill update --all --json --pr [--pr-title T] [--base B] [--remote R]` | Update every managed skill and publish the clean results as a draft PR (below). |
 | `coga skill remove <skill>` | Remove one exact installed path as a normal Git delete. |
-| `coga skill-status [--check] [--json]` | One row per installed skill with its source and state. `--check` fetches URL sources to classify update availability with the update vocabulary. `--json` prints a list as the only stdout. |
+| `coga skill-status [--json]` | One row per installed skill with its source and state. `--json` prints a list as the only stdout. |
 
 Writers need a configured user; the reader does not, and needs no agent,
-TTY or network unless `--check` fetches. `coga skill` with no arguments
+TTY or network. `coga skill` with no arguments
 prints help and exits 2. `--help` follows the
 [script-tickets](context:coga/script-tickets) help contract.
 

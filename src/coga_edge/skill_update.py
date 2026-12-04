@@ -9,9 +9,8 @@ the `bootstrap/skill-manage` command ticket; this job reaches it only through
 the public CLI, so a local fork of that directory governs what the job runs.
 
 Wraps `coga skill update --all --json --pr`: publishes the clean results emitted by
-the GitHub- and URL-backed updater paths in one reviewable PR, and groups their
-reported conflicts, URL local adaptations, or fetch failures as follow-up work
-on the task blackboard. Every installed GitHub-backed skill gets its own
+the GitHub-backed updater in one reviewable PR, and groups reported failures as
+follow-up work on the task blackboard. Every installed GitHub-backed skill gets its own
 measured row — `coga skill update` asks ``gh skill update`` about each one in
 turn — and GitHub-backed local edits follow ``gh skill`` overwrite semantics.
 Local-backed and hand-vendored directories, and bundled skill twins without
@@ -39,9 +38,8 @@ from coga.task_env import blackboard_from_env, cwd_option_root, discover_coga_os
 # Update statuses `coga skill update` emits, grouped into the three buckets
 # this skill reports. The buckets only drive the headline summary and the
 # section an emitted result is listed under; results are always listed by their
-# *raw* status, so a new status (e.g. the `conflict` status a sibling ticket
-# adds) stays distinct from `skipped-local-adaptation` instead of being merged
-# with it. Any emitted status not named here is treated as follow-up so it is
+# *raw* status, so two statuses in one bucket stay distinguishable. Any
+# emitted status not named here is treated as follow-up so it is
 # never silently swallowed. `delegated` is deliberately absent: the updater no
 # longer emits it, and a row that only *asserts* an update was handed to `gh`
 # without measuring the outcome is follow-up, not an update.
@@ -49,16 +47,14 @@ GROUP_UPDATED = "updated"
 GROUP_FOLLOWUP = "followup"
 GROUP_SKIPPED = "skipped"
 
-UPDATED_STATUSES = {"updated", "installed"}
-FOLLOWUP_STATUSES = {"conflict", "skipped-local-adaptation", "failed", "fetch-failed"}
+UPDATED_STATUSES = {"updated", "installed", "removed-url-provenance"}
+FOLLOWUP_STATUSES = {"failed", "fetch-failed"}
 SKIPPED_STATUSES = {
     "unchanged",
     "skipped-bundled",
     "skipped-pinned",
     "package-backed",
     "local-override",
-    "up-to-date",
-    "not-checked",
 }
 
 GROUP_HEADINGS = {
@@ -434,7 +430,7 @@ def run_skill_update(
     if pr and pr_url is None and has_followups(results):
         sys.stderr.write(
             "Skill update needs human follow-up and no PR was opened; "
-            "see the task blackboard for the conflict report.\n"
+            "see the task blackboard for the follow-up report.\n"
         )
         return 1
 

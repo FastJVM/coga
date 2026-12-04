@@ -80,11 +80,10 @@ is no name list to consult: `coga init` installs no packs, so the set is
 whatever operators installed explicitly. Exclude every tree that carries the
 key before globbing.
 
-Use the frontmatter test even when `.coga-source.json` records an upstream
-source. For example, a skill installed with `coga skill install-url` stays in
-the corpus if its `SKILL.md` lacks `metadata.github-repo`. Its
-`.coga-source.json` records `source_type: url` and can describe local edits in
-`local_adaptation_notes`. The repo can durably edit that skill and keep its
+Use the frontmatter test even when another file records an upstream source.
+For example, a hand-vendored skill whose `ATTRIBUTION.md` names its upstream
+stays in the corpus, because its `SKILL.md` lacks `metadata.github-repo`. The
+repo can durably edit that skill and keep its
 local knowledge in the corpus. A GitHub-managed vendor documentation pack
 can consume whole shard budgets with upstream prose. A refresh can overwrite
 edits to that pack, so exclude it from both `stale` findings and `extract`

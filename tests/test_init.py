@@ -532,7 +532,7 @@ def test_fresh_init_installs_nothing(
         (target / "src").mkdir()
         (target / "src" / "app.py").write_text("print('hi')\n", encoding="utf-8", newline="\n")
 
-    for name in ("install_github_skill", "install_url_skill"):
+    for name in ("install_github_skill", "install_local_skill"):
         monkeypatch.setattr(
             STOCK.manager,
             name,

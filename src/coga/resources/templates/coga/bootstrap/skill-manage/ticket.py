@@ -21,7 +21,6 @@ from skill_manager import (
     SkillManagerError,
     install_github_skill,
     install_local_skill,
-    install_url_skill,
     remove_skill,
     render_update_pr_body,
     resolve_installed_skill_dir,
@@ -34,8 +33,8 @@ from skill_update_pr import SKILL_UPDATE_COMMIT_SUBJECT, run_pr_update
 # The read-only `skill-status` alias passes this operand; the child cannot see
 # its dispatch policy any other way.
 READ_STATUS = "--read-status"
-READER_OPTIONS = frozenset({"--check", "--json", "--help"})
-STATUS_MOVED = "`coga skill status` moved: use `coga skill-status [--check] [--json]`."
+READER_OPTIONS = frozenset({"--json", "--help"})
+STATUS_MOVED = "`coga skill status` moved: use `coga skill-status [--json]`."
 
 
 app = typer.Typer(
@@ -72,28 +71,6 @@ def install_local(
     cfg = _writer_config()
     try:
         result = install_local_skill(cfg, path, skill)
-    except SkillManagerError as exc:
-        _bail(str(exc))
-    typer.echo(result.message)
-
-
-@app.command("install-url")
-def install_url(
-    url: str = typer.Argument(..., help="URL to a skill archive or SKILL.md file."),
-    skill_or_path: str | None = typer.Argument(
-        None,
-        help="Path to the skill directory inside the archive when the URL has more than one.",
-    ),
-    force: bool = typer.Option(
-        False,
-        "--force",
-        help="Overwrite a locally adapted URL skill and reset Coga provenance notes.",
-    ),
-) -> None:
-    """Download a non-GitHub URL, install locally, and preserve Coga metadata."""
-    cfg = _writer_config()
-    try:
-        result = install_url_skill(cfg, url, skill_or_path, force=force)
     except SkillManagerError as exc:
         _bail(str(exc))
     typer.echo(result.message)
@@ -179,25 +156,20 @@ def remove(
 
 @reader.command()
 def status(
-    check: bool = typer.Option(
-        False,
-        "--check",
-        help="Fetch URL-backed sources to check update availability.",
-    ),
     json_output: bool = typer.Option(
         False,
         "--json",
         help="Emit structured JSON status.",
     ),
 ) -> None:
-    """Summarize installed skills and their recorded source metadata."""
+    """Summarize installed skills and how each is managed."""
     _refuse_help_marker()
     try:
         cfg = load_config(require_user=False)
     except ConfigError as exc:
         _bail(str(exc))
     try:
-        results = status_skills(cfg, check=check)
+        results = status_skills(cfg)
     except SkillManagerError as exc:
         _bail(str(exc))
 
@@ -223,8 +195,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         extra = [arg for arg in rest if arg not in READER_OPTIONS]
         if extra:
             return _refuse(
-                "`coga skill-status` is read-only and takes only --check and "
-                f"--json; got {' '.join(extra)}. Writers run through `coga skill`."
+                "`coga skill-status` is read-only and takes only --json; "
+                f"got {' '.join(extra)}. Writers run through `coga skill`."
             )
         return _run(reader, rest, "coga skill-status")
     positionals = [arg for arg in args if not arg.startswith("-")]

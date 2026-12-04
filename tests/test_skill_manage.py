@@ -7,12 +7,10 @@ the weekly job's `run_update_json` against that same public path.
 """
 from __future__ import annotations
 
-import io
 import json
 import os
 import subprocess
 import sys
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -160,6 +158,19 @@ if args[:2] == ["skill", "install"] and "--from-local" in args:
         shutil.rmtree(target)
     shutil.copytree(source, target)
     raise SystemExit(0)
+if args[:2] == ["skill", "update"]:
+    # One `gh skill update --dir <dir> --all <ref>` call: replace the skill
+    # with `$FAKE_GH_UPSTREAM/<ref>` when that differs, as gh would.
+    ref = args[-1]
+    target = Path(args[args.index("--dir") + 1]) / ref
+    upstream = Path(os.environ["FAKE_GH_UPSTREAM"]) / ref
+    if (upstream / "SKILL.md").read_bytes() == (target / "SKILL.md").read_bytes():
+        print("All skills are up to date.", file=sys.stderr)
+        raise SystemExit(0)
+    shutil.rmtree(target)
+    shutil.copytree(upstream, target)
+    print("Updated " + ref)
+    raise SystemExit(0)
 if args[:2] == ["pr", "list"]:
     raise SystemExit(0)
 if args[:2] == ["pr", "create"]:
@@ -179,6 +190,7 @@ def cli_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     log = tmp_path / "gh.log"
     log.write_text("", encoding="utf-8")
     monkeypatch.setenv("FAKE_GH_LOG", str(log))
+    monkeypatch.setenv("FAKE_GH_UPSTREAM", str(tmp_path / "upstream"))
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("PYTHONPATH", str(SRC))
     monkeypatch.setenv("TERM", "dumb")
@@ -285,39 +297,39 @@ def test_install_local_resolves_relative_path_against_repo_root_then_remove(
     assert log_after == log_before  # stateless script launches write no audit
 
 
-def _zip_bytes(name: str, body: str) -> bytes:
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as archive:
-        archive.writestr("bundle/SKILL.md", f"---\nname: {name}\n---\n{body}")
-    return out.getvalue()
+def _gh_skill_md(name: str, body: str) -> str:
+    return (
+        f"---\nname: {name}\nmetadata:\n  github-repo: https://github.com/example/{name}\n"
+        f"---\n{body}"
+    )
 
 
-def _url_skill_repo(git_repo, tmp_path: Path) -> Path:
-    """Install a URL-backed skill from a `file://` archive and commit it."""
-    archive = tmp_path / "upstream" / "skill.zip"
-    archive.parent.mkdir()
-    archive.write_bytes(_zip_bytes("url-tool", "v1\n"))
-    result = _coga("skill", "install-url", archive.as_uri(), cwd=git_repo.coga_os)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert (git_repo.coga_os / "skills" / "url-tool" / ".coga-source.json").is_file()
+def _gh_skill_repo(git_repo, tmp_path: Path) -> Path:
+    """Commit a GitHub-backed skill; return its fake upstream's SKILL.md."""
+    skill = git_repo.coga_os / "skills" / "gh-tool" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(_gh_skill_md("gh-tool", "v1\n"), encoding="utf-8", newline="\n")
+    upstream = tmp_path / "upstream" / "gh-tool" / "SKILL.md"
+    upstream.parent.mkdir(parents=True)
+    upstream.write_text(_gh_skill_md("gh-tool", "v1\n"), encoding="utf-8", newline="\n")
     git_repo.git("add", "-A")
-    git_repo.git("commit", "-q", "-m", "install url-tool")
+    git_repo.git("commit", "-q", "-m", "install gh-tool")
     git_repo.git("push", "-q", "origin", "main")
-    return archive
+    return upstream
 
 
 def test_weekly_job_plain_mode_parses_the_public_cli_json(
     git_repo, cli_env: Path, tmp_path: Path
 ) -> None:
-    archive = _url_skill_repo(git_repo, tmp_path)
-    archive.write_bytes(_zip_bytes("url-tool", "v2\n"))
+    upstream = _gh_skill_repo(git_repo, tmp_path)
+    upstream.write_text(_gh_skill_md("gh-tool", "v2\n"), encoding="utf-8", newline="\n")
 
     payload, cmd = skill_update.run_update_json(cwd=git_repo.coga_os, pr=False, pr_title="T")
 
     assert cmd[1:] == ["-m", "coga.cli", "skill", "update", "--all", "--json"]
     results = skill_update.parse_results(payload)
-    assert [(r.name, r.status, r.changed) for r in results] == [("url-tool", "updated", True)]
-    assert "v2" in (git_repo.coga_os / "skills" / "url-tool" / "SKILL.md").read_text(
+    assert [(r.name, r.status, r.changed) for r in results] == [("gh-tool", "updated", True)]
+    assert "v2" in (git_repo.coga_os / "skills" / "gh-tool" / "SKILL.md").read_text(
         encoding="utf-8"
     )
 
@@ -325,8 +337,8 @@ def test_weekly_job_plain_mode_parses_the_public_cli_json(
 def test_weekly_job_pr_mode_opens_a_draft_pr_through_the_public_cli(
     git_repo, cli_env: Path, tmp_path: Path
 ) -> None:
-    archive = _url_skill_repo(git_repo, tmp_path)
-    archive.write_bytes(_zip_bytes("url-tool", "v2\n"))
+    upstream = _gh_skill_repo(git_repo, tmp_path)
+    upstream.write_text(_gh_skill_md("gh-tool", "v2\n"), encoding="utf-8", newline="\n")
 
     payload, cmd = skill_update.run_update_json(cwd=git_repo.coga_os, pr=True, pr_title="T")
 
@@ -340,7 +352,7 @@ def test_weekly_job_pr_mode_opens_a_draft_pr_through_the_public_cli(
     files = git_repo.git(
         "diff", "--name-only", "main", "coga/skill-update", cwd=git_repo.origin
     ).split()
-    assert files and all(path.startswith("coga/skills/url-tool/") for path in files)
+    assert files and all(path.startswith("coga/skills/gh-tool/") for path in files)
     calls = [json.loads(line) for line in cli_env.read_text(encoding="utf-8").splitlines()]
     assert any(call[:3] == ["pr", "create", "--draft"] for call in calls)
 
@@ -348,16 +360,16 @@ def test_weekly_job_pr_mode_opens_a_draft_pr_through_the_public_cli(
 def test_weekly_job_pr_mode_maps_an_inner_refusal_to_failure(
     git_repo, cli_env: Path, tmp_path: Path
 ) -> None:
-    archive = _url_skill_repo(git_repo, tmp_path)
-    skill = git_repo.coga_os / "skills" / "url-tool" / "SKILL.md"
+    upstream = _gh_skill_repo(git_repo, tmp_path)
+    skill = git_repo.coga_os / "skills" / "gh-tool" / "SKILL.md"
     skill.write_text(skill.read_text(encoding="utf-8") + "local edit\n", encoding="utf-8")
-    archive.write_bytes(_zip_bytes("url-tool", "v2\n"))
+    upstream.write_text(_gh_skill_md("gh-tool", "v2\n"), encoding="utf-8", newline="\n")
 
     with pytest.raises(RuntimeError) as caught:
         skill_update.run_update_json(cwd=git_repo.coga_os, pr=True, pr_title="T")
 
     assert "failed with exit 2" in str(caught.value)
-    assert "coga/skills/url-tool/SKILL.md" in str(caught.value)
+    assert "coga/skills/gh-tool/SKILL.md" in str(caught.value)
     assert "local edit" in skill.read_text(encoding="utf-8")
     assert git_repo.git("branch", "--list", "coga/skill-update").strip() == ""
 

@@ -49,10 +49,9 @@ one `gh skill` and `gh_skill_repo()` (in `bootstrap/skill-manage/skill_manager.p
 GitHub-managed exactly when its `coga/skills/**/SKILL.md` frontmatter carries
 `metadata.github-repo`. There is no name list — `coga init` installs no packs,
 so which trees exist is whatever operators installed explicitly — and the
-frontmatter key is the only membership fact. For example, a skill installed
-with `coga skill install-url` stays in the audit surface if its `SKILL.md`
-lacks `metadata.github-repo`. Its `.coga-source.json` records
-`source_type: url` and can describe local edits in `local_adaptation_notes`.
+frontmatter key is the only membership fact. For example, a hand-vendored
+skill with an `ATTRIBUTION.md` naming its upstream stays in the audit surface,
+because its `SKILL.md` lacks `metadata.github-repo`.
 Exclude GitHub-managed trees before globbing. A vendor's GitHub-managed
 documentation pack can consume whole shard budgets with upstream prose.
 

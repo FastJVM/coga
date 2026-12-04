@@ -2,26 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 import shlex
 import shutil
 import subprocess
-import tarfile
-import tempfile
-import urllib.parse
-import urllib.request
-import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
-from coga.oscompat import system_tmpdir
 from coga.config import Config
 from coga.github_source import github_owner_repo
 from coga.paths import bundled_skills_root, skills_root
@@ -29,15 +20,16 @@ from coga.skill import Skill
 from coga.text import strip_ansi
 
 
-SOURCE_METADATA = ".coga-source.json"
-SOURCE_SCHEMA = "coga.skill-source.v1"
+# Provenance file the retired `coga skill install-url` wrote beside SKILL.md.
+# Nothing reads it any more; `update` deletes a leftover copy (see
+# `_remove_legacy_url_provenance`) and `skill-status` names it.
+LEGACY_URL_PROVENANCE = ".coga-source.json"
 GH_SKILL_REQUIRED = (
     "GitHub CLI 2.90.0+ with `gh skill` is required for this command. "
     "Upgrade `gh`, then verify with `gh skill --help`."
 )
 
 Runner = Callable[[Sequence[str], Path | None], subprocess.CompletedProcess[str]]
-Downloader = Callable[[str], bytes]
 
 
 class SkillManagerError(Exception):
@@ -82,14 +74,6 @@ class SkillUpdateSummary:
             "verification": [asdict(result) for result in self.verification],
             "pr_url": self.pr_url,
         }
-
-
-@dataclass(frozen=True)
-class MaterializedSkill:
-    path: Path
-    skill_ref: str
-    source_digest: str
-    source_tree_digest: str
 
 
 def install_github_skill(
@@ -141,156 +125,12 @@ def install_local_skill(
     )
 
 
-def install_url_skill(
-    cfg: Config,
-    url: str,
-    selector: str | None = None,
-    *,
-    force: bool = False,
-    runner: Runner | None = None,
-    downloader: Downloader | None = None,
-    now: Callable[[], str] | None = None,
-) -> SkillResult:
-    ensure_gh_skill(runner=runner)
-    data = (downloader or download_url)(url)
-    with tempfile.TemporaryDirectory(prefix="coga-skill-url-", dir=system_tmpdir()) as tmp:
-        materialized = materialize_url_skill(url, data, Path(tmp), selector)
-        skill_ref = materialized.skill_ref
-        target = _skill_target(cfg, skill_ref)
-        root = skills_root(cfg)
-        for ancestor in target.parents:
-            if ancestor == root:
-                break
-            if (ancestor / "SKILL.md").is_file():
-                ancestor_ref = ancestor.relative_to(root).as_posix()
-                raise SkillManagerError(
-                    f"Cannot install {skill_ref}: ancestor {ancestor_ref} is "
-                    "already an installed skill"
-                )
-        metadata = read_source_metadata(target) if target.is_dir() else None
-        installed_digest = (
-            metadata.get("installed_tree_digest")
-            if metadata and metadata.get("source_type") == "url"
-            else None
-        )
-        # An `include` allowlist is the operator's standing declaration of which
-        # subset of upstream this repo installs — not a local adaptation that a
-        # forced overwrite discards. There is no CLI flag to re-supply it, so
-        # dropping it here would silently restore every excluded path and lose
-        # the record permanently. Carry it across the reinstall.
-        existing_include = (
-            parse_include_allowlist(metadata)
-            if metadata and metadata.get("source_type") == "url"
-            else None
-        )
-        dirty_existing_skill = bool(
-            installed_digest
-            and not _matches_tree_digest(target, installed_digest, hash_skill_tree(target))
-        )
-        if dirty_existing_skill and not force:
-            raise SkillManagerError(
-                f"{skill_ref} has local adaptations; rerun with --force to overwrite."
-            )
-        if target.exists() and not target.is_dir():
-            raise SkillManagerError(
-                f"Expected Coga skill path to be a directory: {target}"
-            )
-        if target.is_dir() and not (target / "SKILL.md").is_file():
-            raise SkillManagerError(
-                f"Cannot install {skill_ref}: {target} is an existing skill "
-                "namespace, not that exact skill"
-            )
-        if target.exists() and not force:
-            raise SkillManagerError(
-                f"{skill_ref} is already installed; rerun with --force to overwrite."
-            )
-
-        # Agent Skills names cannot contain Coga's namespace separator. Give
-        # gh an isolated copy with a valid temporary name, let it perform the
-        # local install, then restore the canonical Coga frontmatter and path.
-        # The source digests above remain those of the unmodified download.
-        gh_name = f"coga-url-{materialized.source_tree_digest[:16]}"
-        gh_source = Path(tmp) / "gh-source"
-        shutil.copytree(materialized.path, gh_source, symlinks=True)
-        try:
-            gh_skill = Skill.load(gh_source / "SKILL.md")
-        except (OSError, ValueError, yaml.YAMLError) as exc:
-            raise SkillManagerError(
-                f"Invalid SKILL.md in downloaded skill {skill_ref}: {exc}"
-            ) from exc
-        gh_frontmatter = dict(gh_skill.frontmatter)
-        gh_frontmatter["name"] = gh_name
-        rendered_frontmatter = yaml.safe_dump(
-            gh_frontmatter,
-            allow_unicode=True,
-            sort_keys=False,
-        ).rstrip()
-        (gh_source / "SKILL.md").write_text(
-            f"---\n{rendered_frontmatter}\n---\n{gh_skill.body}",
-            encoding="utf-8",
-        newline="\n")
-        gh_install_root = Path(tmp) / "gh-installed"
-        gh_install_root.mkdir()
-        args = [
-            "install",
-            str(gh_source),
-            # `gh skill install` only auto-picks a skill in interactive mode,
-            # and gh always runs here with captured output. Name it explicitly.
-            gh_name,
-            "--from-local",
-            "--dir",
-            str(gh_install_root),
-        ]
-        if force:
-            args.append("--force")
-        run_gh_skill(args, runner=runner, checked=True)
-        gh_target = gh_install_root / gh_name
-        if not gh_target.is_dir():
-            raise SkillManagerError(
-                "`gh skill install` completed, but its staged skill path is "
-                f"missing: {gh_target}"
-            )
-        shutil.copy2(materialized.path / "SKILL.md", gh_target / "SKILL.md")
-        if existing_include is not None:
-            apply_include_allowlist(gh_target, existing_include)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            _replace_skill_tree(gh_target, target)
-        else:
-            shutil.copytree(gh_target, target, symlinks=True)
-        installed_tree_digest = hash_skill_tree(target)
-        metadata = _url_metadata(
-            url=url,
-            selector=selector,
-            installed_ref=skill_ref,
-            source_digest=materialized.source_digest,
-            source_tree_digest=materialized.source_tree_digest,
-            installed_tree_digest=installed_tree_digest,
-            timestamp=(now or utc_now)(),
-            include=existing_include,
-        )
-        write_source_metadata(target, metadata)
-        return SkillResult(
-            name=skill_ref,
-            source_type="url",
-            status="installed",
-            message=f"installed {skill_ref} from {url}",
-            changed=True,
-            details={
-                "source_digest": materialized.source_digest,
-                "installed_path": str(target),
-            },
-        )
-
-
 def update_skills(
     cfg: Config,
     skill: str | None = None,
     *,
     all_skills: bool = False,
     runner: Runner | None = None,
-    downloader: Downloader | None = None,
-    now: Callable[[], str] | None = None,
 ) -> SkillUpdateSummary:
     if all_skills and skill:
         raise SkillManagerError("Pass either a skill name or --all, not both.")
@@ -301,21 +141,19 @@ def update_skills(
     bundled_refs = _bundled_skill_refs(cfg)
     root = skills_root(cfg)
     if all_skills:
-        # One result per *installed* skill that has a managed update source.
-        # First-party repo skills, `install-local` directories and
-        # hand-vendored packs have no update source and emit no row. Bundled
-        # refs without managed provenance also emit no row, even with a twin.
+        # One row per *installed* GitHub-backed skill. First-party repo skills,
+        # `install-local` directories and hand-vendored packs have no update
+        # source and emit no row. Bundled refs without `gh skill` metadata
+        # also emit no row, even with a repo twin.
         planned: list[tuple[str, Path, str]] = []
         for skill_dir in list_installed_skill_dirs(root):
             ref = _skill_ref_from_path(root, skill_dir)
-            source = _managed_update_source(skill_dir, ref, bundled_refs)
-            if source in {"url", "github"}:
-                planned.append((ref, skill_dir, source))
-        summary.results.extend(
-            _run_planned_updates(
-                cfg, planned, runner=runner, downloader=downloader, now=now
-            )
-        )
+            legacy = _remove_legacy_url_provenance(ref, skill_dir)
+            if legacy is not None:
+                summary.results.append(legacy)
+            if _managed_update_source(skill_dir, ref, bundled_refs) == "github":
+                planned.append((ref, skill_dir, "github"))
+        summary.results.extend(_run_planned_updates(cfg, planned, runner=runner))
         return summary
 
     skill_ref = skill or ""
@@ -325,29 +163,27 @@ def update_skills(
         return summary
 
     target = resolve_installed_skill_dir(cfg, skill_ref)
+    legacy = _remove_legacy_url_provenance(skill_ref, target)
+    if legacy is not None:
+        summary.results.append(legacy)
     source = _managed_update_source(target, skill_ref, bundled_refs)
     if source is None:
-        summary.results.append(
-            SkillResult(
-                name=skill_ref,
-                source_type="unknown",
-                status="unmanaged",
-                message=(
-                    "no managed update source: SKILL.md carries no `gh skill` "
-                    "GitHub metadata and there is no Coga URL provenance; "
-                    "reinstall to enable updates"
-                ),
+        if legacy is None:
+            summary.results.append(
+                SkillResult(
+                    name=skill_ref,
+                    source_type="unknown",
+                    status="unmanaged",
+                    message=(
+                        "no managed update source: SKILL.md carries no `gh skill` "
+                        "GitHub metadata; reinstall with `coga skill install` to "
+                        "enable updates"
+                    ),
+                )
             )
-        )
         return summary
     summary.results.extend(
-        _run_planned_updates(
-            cfg,
-            [(skill_ref, target, source)],
-            runner=runner,
-            downloader=downloader,
-            now=now,
-        )
+        _run_planned_updates(cfg, [(skill_ref, target, source)], runner=runner)
     )
     return summary
 
@@ -355,14 +191,11 @@ def update_skills(
 def _managed_update_source(
     skill_dir: Path, ref: str, bundled_refs: set[str]
 ) -> str | None:
-    """Which updater owns an installed skill: `url`, `github`, `bundled`, or None.
+    """Which updater owns an installed skill: `github`, `bundled`, or None.
 
-    Coga's own URL provenance wins over `gh skill` frontmatter; a bundled twin
-    is decided by ref, not by anything in the directory.
+    `gh skill` frontmatter wins; a bundled twin is decided by ref, not by
+    anything in the directory.
     """
-    metadata = read_source_metadata(skill_dir)
-    if metadata and metadata.get("source_type") == "url":
-        return "url"
     if gh_skill_repo(skill_dir) is not None:
         return "github"
     if ref in bundled_refs:
@@ -370,64 +203,58 @@ def _managed_update_source(
     return None
 
 
+def _remove_legacy_url_provenance(ref: str, skill_dir: Path) -> SkillResult | None:
+    """Delete a `.coga-source.json` left by the retired `install-url`.
+
+    Coga no longer updates URL-installed skills, so the file is dead metadata
+    that would otherwise mislead a reader into thinking the directory is
+    managed. The delete is reported as a changed row so it is visible in the
+    update output and lands in the `--pr` commit for review.
+    """
+    path = skill_dir / LEGACY_URL_PROVENANCE
+    if not path.is_file():
+        return None
+    path.unlink()
+    return SkillResult(
+        name=ref,
+        source_type="url",
+        status="removed-url-provenance",
+        message=(
+            f"deleted {LEGACY_URL_PROVENANCE}: Coga no longer installs or "
+            "updates skills from URLs, so this skill is now unmanaged; refresh "
+            "it by hand or reinstall it with `coga skill install`"
+        ),
+        changed=True,
+        details={"removed_path": str(path)},
+    )
+
+
 def _run_planned_updates(
     cfg: Config,
     planned: Sequence[tuple[str, Path, str]],
     *,
     runner: Runner | None,
-    downloader: Downloader | None,
-    now: Callable[[], str] | None,
 ) -> list[SkillResult]:
-    # Fail loud on a missing `gh skill` before any updater writes to disk:
-    # directories sort URL-backed skills ahead of gh-backed ones as easily as
-    # behind, and a run that dies halfway leaves rewritten skills uncommitted
-    # in the checkout. Nested gh-backed refs are refused without reaching gh.
+    # Fail loud on a missing `gh skill` before the first update. Nested
+    # gh-backed refs are refused without reaching gh.
     if any(source == "github" and "/" not in ref for ref, _dir, source in planned):
         ensure_gh_skill(runner=runner)
     results: list[SkillResult] = []
-    for ref, skill_dir, source in planned:
-        if source == "url":
-            results.append(
-                _update_url_skill_dir(
-                    cfg,
-                    skill_dir,
-                    read_source_metadata(skill_dir) or {},
-                    downloader=downloader,
-                    now=now,
-                )
-            )
-        elif source == "github":
+    for ref, _skill_dir, source in planned:
+        if source == "github":
             results.append(_update_gh_backed_skill(cfg, ref, runner=runner))
         else:
             results.append(_bundled_update_result(ref, installed=True))
     return results
 
 
-def status_skills(
-    cfg: Config,
-    *,
-    check: bool = False,
-    downloader: Downloader | None = None,
-) -> list[SkillResult]:
+def status_skills(cfg: Config) -> list[SkillResult]:
     results: list[SkillResult] = []
     bundled_refs = _bundled_skill_refs(cfg)
     local_refs: set[str] = set()
     for skill_dir in list_installed_skill_dirs(skills_root(cfg)):
         ref = _skill_ref_from_path(skills_root(cfg), skill_dir)
         local_refs.add(ref)
-        metadata = read_source_metadata(skill_dir)
-        if metadata and metadata.get("source_type") == "url":
-            result = _status_url_skill(
-                ref,
-                skill_dir,
-                metadata,
-                check=check,
-                downloader=downloader,
-            )
-            if ref in bundled_refs:
-                result = _local_override_result(result)
-            results.append(result)
-            continue
         if gh_skill_repo(skill_dir) is not None:
             result = SkillResult(
                 name=ref,
@@ -436,11 +263,17 @@ def status_skills(
                 message="managed by gh skill metadata",
             )
         else:
+            message = "no gh skill metadata"
+            if (skill_dir / LEGACY_URL_PROVENANCE).is_file():
+                message += (
+                    f"; stale {LEGACY_URL_PROVENANCE} from the retired "
+                    "install-url is ignored and `coga skill update` deletes it"
+                )
             result = SkillResult(
                 name=ref,
                 source_type="unknown",
                 status="unmanaged",
-                message="no Coga source metadata",
+                message=message,
             )
         if ref in bundled_refs:
             result = _local_override_result(result)
@@ -487,19 +320,6 @@ def render_update_pr_body(summary: SkillUpdateSummary) -> str:
         lines.append(
             f"- `{result.name}`: {result.status} ({result.source_type}) - {result.message}"
         )
-    conflicts = [result for result in summary.results if result.status == "conflict"]
-    if conflicts:
-        lines.extend(["", "## Conflicts", ""])
-        for result in conflicts:
-            details = result.details
-            previous = details.get("previous_source_tree_digest") or details.get(
-                "source_tree_digest"
-            )
-            upstream = details.get("upstream_tree_digest")
-            lines.append(
-                f"- `{result.name}`: manual resolution required "
-                f"(recorded={previous}, upstream={upstream})"
-            )
     lines.extend(["", "## Verification", ""])
     if not summary.verification:
         lines.append("- Not run.")
@@ -601,46 +421,6 @@ def run_subprocess(
     )
 
 
-def materialize_url_skill(
-    url: str,
-    data: bytes,
-    root: Path,
-    selector: str | None = None,
-) -> MaterializedSkill:
-    source_digest = _sha256_bytes(data)
-    payload = root / "payload"
-    payload.write_bytes(data)
-    extracted = root / "extracted"
-    extracted.mkdir()
-
-    if zipfile.is_zipfile(payload):
-        with zipfile.ZipFile(payload) as archive:
-            _validate_zip_members(archive, extracted)
-            archive.extractall(extracted)
-    elif tarfile.is_tarfile(payload):
-        with tarfile.open(payload) as archive:
-            _validate_tar_members(archive, extracted)
-            archive.extractall(extracted)
-    else:
-        name = _plain_skill_dir_name(url)
-        plain_dir = extracted / name
-        plain_dir.mkdir()
-        (plain_dir / "SKILL.md").write_bytes(data)
-
-    skill_dir = _select_skill_dir(extracted, selector)
-    return MaterializedSkill(
-        path=skill_dir,
-        skill_ref=_validated_url_skill_ref(skill_dir),
-        source_digest=source_digest,
-        source_tree_digest=hash_skill_tree(skill_dir),
-    )
-
-
-def download_url(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=30) as response:
-        return response.read()
-
-
 def list_installed_skill_dirs(root: Path) -> list[Path]:
     if not root.is_dir():
         return []
@@ -654,169 +434,6 @@ def list_installed_skill_dirs(root: Path) -> list[Path]:
             continue
         out.append(skill_dir)
     return out
-
-
-def read_source_metadata(skill_dir: Path) -> dict[str, Any] | None:
-    path = skill_dir / SOURCE_METADATA
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise SkillManagerError(f"Invalid skill source metadata: {path}: {exc}") from exc
-    if data.get("schema") != SOURCE_SCHEMA:
-        raise SkillManagerError(f"Unsupported skill source metadata schema in {path}")
-    return data
-
-
-def write_source_metadata(skill_dir: Path, metadata: dict[str, Any]) -> None:
-    path = skill_dir / SOURCE_METADATA
-    path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-
-
-def parse_include_allowlist(metadata: dict[str, Any]) -> list[str] | None:
-    """Return a URL skill's recorded `include` allowlist, or None if absent.
-
-    The allowlist is operator-authored in `.coga-source.json`: it names the
-    subset of an upstream tree this repo actually keeps, so a pruned install
-    stays reproducible instead of reading as a local adaptation forever.
-    Entries are repo-relative paths; a file entry keeps that file, a directory
-    entry keeps that directory whole.
-    """
-    raw = metadata.get("include")
-    if raw is None:
-        return None
-    if not isinstance(raw, list) or not all(isinstance(e, str) for e in raw):
-        raise SkillManagerError(
-            "`include` in Coga skill metadata must be a list of strings"
-        )
-    entries: list[str] = []
-    for entry in raw:
-        candidate = entry.strip()
-        if not candidate:
-            raise SkillManagerError("`include` entries must not be empty")
-        path = PurePosixPath(candidate)
-        if path.is_absolute() or ".." in path.parts:
-            raise SkillManagerError(
-                f"Invalid `include` entry {entry!r}: must be a relative path "
-                "inside the skill, with no `..` component"
-            )
-        entries.append(path.as_posix())
-    # Returned as the operator wrote it. `apply_include_allowlist` adds the
-    # entries that are never the allowlist's to drop, so the recorded metadata
-    # stays the hand-authored list rather than accreting implicit members.
-    return entries
-
-
-def apply_include_allowlist(tree: Path, include: list[str]) -> None:
-    """Prune `tree` in place to the allowlisted paths.
-
-    Applied to the freshly materialized upstream copy *before* it replaces the
-    installed directory, so the recorded pruning is re-applied on every update
-    rather than restored wholesale.  `source_tree_digest` is taken from the
-    unpruned download by the caller, so upstream-change detection is
-    unaffected.
-    """
-    # A skill without its SKILL.md is not a skill, and Coga's own provenance
-    # file is not upstream content — `hash_skill_tree` skips it for the same
-    # reason. Neither is ever the allowlist's to remove.
-    keep: set[Path] = set()
-    for entry in [*include, "SKILL.md", SOURCE_METADATA]:
-        target = tree / entry
-        if not target.exists():
-            # Upstream dropped or renamed an allowlisted path. Skip it rather
-            # than failing the update: the allowlist is a subset request, and
-            # a missing entry is visible in the resulting tree.
-            continue
-        keep.add(target)
-        if target.is_dir():
-            keep.update(p for p in target.rglob("*"))
-        for ancestor in target.relative_to(tree).parents:
-            if ancestor != PurePosixPath("."):
-                keep.add(tree / ancestor)
-
-    for path in sorted(tree.rglob("*"), key=lambda p: len(p.parts), reverse=True):
-        if path in keep:
-            continue
-        # Symlinks first: `is_dir()` follows the link, so an excluded symlink
-        # pointing at a retained non-empty directory would read as a non-empty
-        # directory and survive the prune. The tar validator permits in-root
-        # links and materialization preserves them, so this is reachable.
-        if path.is_symlink():
-            path.unlink()
-        elif path.is_dir():
-            if not any(path.iterdir()):
-                path.rmdir()
-        else:
-            path.unlink()
-
-
-def _pruned_upstream_matches_installed(
-    materialized_path: Path,
-    include: list[str],
-    installed_digest: str,
-    workdir: Path,
-) -> bool:
-    """Whether the installed tree is exactly this download pruned to `include`.
-
-    An allowlisted install is legitimately smaller than upstream, so a digest
-    mismatch alone does not prove local adaptation.  `update` and checked
-    `status` share this comparison so they classify the same on-disk bytes the
-    same way.
-    """
-    probe = workdir / "allowlist-probe"
-    if probe.exists():
-        shutil.rmtree(probe)
-    shutil.copytree(materialized_path, probe, symlinks=True)
-    apply_include_allowlist(probe, include)
-    return hash_skill_tree(probe) == installed_digest
-
-
-# Machine-local state an agent tool or interpreter may drop inside an installed
-# skill: never upstream content and never a local adaptation, so the tree digest
-# skips any path under one of these directory names. A fixed set rather than
-# `git check-ignore`, because the digest must stay a pure function of the bytes
-# (it also hashes downloads materialized outside any repository). Mirrors the
-# generated-state set the packaging twin comparison excludes.
-LOCAL_ARTIFACT_DIRS = frozenset(
-    {".coga", ".venv", ".agent-skills", ".claude", ".codex", "__pycache__"}
-)
-
-
-def hash_skill_tree(skill_dir: Path) -> str:
-    return _hash_skill_tree(skill_dir, skip_local_artifacts=True)
-
-
-def _hash_skill_tree(skill_dir: Path, *, skip_local_artifacts: bool) -> str:
-    hasher = hashlib.sha256()
-    for path in sorted(p for p in skill_dir.rglob("*") if p.is_file()):
-        rel_path = path.relative_to(skill_dir)
-        rel = rel_path.as_posix()
-        if rel == SOURCE_METADATA:
-            continue
-        if skip_local_artifacts and LOCAL_ARTIFACT_DIRS.intersection(rel_path.parts[:-1]):
-            continue
-        hasher.update(rel.encode("utf-8"))
-        hasher.update(b"\0")
-        hasher.update(path.read_bytes())
-        hasher.update(b"\0")
-    return hasher.hexdigest()
-
-
-def _matches_tree_digest(
-    skill_dir: Path, recorded_digest: str | None, current_digest: str
-) -> bool:
-    # Older records included machine-local directories. Accept that format
-    # only when the complete tree still proves the recorded digest; a mismatch
-    # must not silently bless real edits as a hashing-policy migration.
-    return current_digest == recorded_digest or (
-        bool(recorded_digest)
-        and _hash_skill_tree(skill_dir, skip_local_artifacts=False) == recorded_digest
-    )
-
-
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 # The frontmatter key `gh skill` injects into an installed SKILL.md and reads
@@ -906,8 +523,8 @@ def classify_gh_update_output(
 ) -> SkillResult:
     """Turn one `gh skill update <skill>` run into a measured `SkillResult`.
 
-    Statuses share the URL updater's vocabulary so the skill-update job buckets
-    them without a translation table: `updated`, `unchanged`, `fetch-failed`
+    Statuses use the skill-update job's vocabulary so it buckets them without
+    a translation table: `updated`, `unchanged`, `fetch-failed`
     (gh could not resolve, discover, or install the upstream), and
     `skipped-pinned`. Output this function does not recognise is reported as
     `failed` carrying gh's own words, so an unexpected gh change lands under
@@ -1025,322 +642,6 @@ def _local_override_result(result: SkillResult) -> SkillResult:
     )
 
 
-def _update_url_skill_dir(
-    cfg: Config,
-    skill_dir: Path,
-    metadata: dict[str, Any],
-    *,
-    downloader: Downloader | None = None,
-    now: Callable[[], str] | None = None,
-) -> SkillResult:
-    ref = _skill_ref_from_path(skills_root(cfg), skill_dir)
-    current_digest = hash_skill_tree(skill_dir)
-    installed_digest = metadata.get("installed_tree_digest")
-    locally_adapted = bool(
-        installed_digest
-        and not _matches_tree_digest(skill_dir, installed_digest, current_digest)
-    )
-
-    url = metadata.get("source_url")
-    if not isinstance(url, str) or not url:
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="failed",
-            message="source_url missing from Coga skill metadata",
-        )
-    selector = metadata.get("selector")
-    if selector is not None and not isinstance(selector, str):
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="failed",
-            message="selector in Coga skill metadata is not a string",
-        )
-    try:
-        include = parse_include_allowlist(metadata)
-    except SkillManagerError as exc:
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="failed",
-            message=str(exc),
-        )
-
-    try:
-        data = (downloader or download_url)(url)
-        with tempfile.TemporaryDirectory(prefix="coga-skill-update-", dir=system_tmpdir()) as tmp:
-            materialized = materialize_url_skill(url, data, Path(tmp), selector)
-            previous_source_tree = metadata.get("source_tree_digest")
-
-            # An allowlisted install is legitimately smaller than its upstream
-            # tree, so a digest mismatch alone does not prove local adaptation.
-            # Prune a copy of this download and compare: if the installed tree
-            # is exactly what the allowlist prescribes for this upstream, it is
-            # clean, and any stale digest recorded before the allowlist was
-            # honored self-heals on the metadata write below.
-            if include is not None and locally_adapted:
-                if _pruned_upstream_matches_installed(
-                    materialized.path, include, current_digest, Path(tmp)
-                ):
-                    locally_adapted = False
-
-            if _matches_tree_digest(
-                materialized.path, previous_source_tree, materialized.source_tree_digest
-            ):
-                if locally_adapted:
-                    return SkillResult(
-                        name=ref,
-                        source_type="url",
-                        status="skipped-local-adaptation",
-                        message=(
-                            "local files differ from recorded installed digest; "
-                            "upstream digest unchanged; not overwriting"
-                        ),
-                        details={
-                            "expected_digest": installed_digest,
-                            "current_digest": current_digest,
-                            "source_tree_digest": previous_source_tree,
-                        },
-                    )
-                if (
-                    current_digest != installed_digest
-                    or materialized.source_tree_digest != previous_source_tree
-                ):
-                    # A verified legacy digest or a reproduced allowlist
-                    # proves the tree is clean. Migrate provenance without
-                    # replacing installed files (including local artifacts).
-                    write_source_metadata(
-                        skill_dir,
-                        _url_metadata(
-                            url=url,
-                            selector=selector,
-                            installed_ref=ref,
-                            source_digest=materialized.source_digest,
-                            source_tree_digest=materialized.source_tree_digest,
-                            installed_tree_digest=current_digest,
-                            timestamp=(now or utc_now)(),
-                            local_adaptation_notes=_local_adaptation_notes(metadata),
-                            include=include,
-                        ),
-                    )
-                    # This wrote `.coga-source.json`, so it must report as a
-                    # change: `run_skill_update_pr_flow` returns early when no
-                    # result changed, which would leave the provenance repair
-                    # dirty in the caller's checkout under `--pr`.
-                    return SkillResult(
-                        name=ref,
-                        source_type="url",
-                        status="unchanged",
-                        message=(
-                            "upstream digest unchanged; repaired provenance "
-                            "for current tree hashing and include rules"
-                        ),
-                        changed=True,
-                        details={
-                            "source_tree_digest": materialized.source_tree_digest,
-                            "installed_tree_digest": current_digest,
-                        },
-                    )
-                return SkillResult(
-                    name=ref,
-                    source_type="url",
-                    status="unchanged",
-                    message="upstream digest unchanged",
-                    details={"source_tree_digest": previous_source_tree},
-                )
-            if locally_adapted:
-                return SkillResult(
-                    name=ref,
-                    source_type="url",
-                    status="conflict",
-                    message=(
-                        "local files differ from recorded installed digest and "
-                        "upstream changed; manual resolution required"
-                    ),
-                    details={
-                        "installed_ref": metadata.get("installed_ref"),
-                        "source_url": url,
-                        "expected_digest": installed_digest,
-                        "current_digest": current_digest,
-                        "previous_source_tree_digest": previous_source_tree,
-                        "upstream_source_digest": materialized.source_digest,
-                        "upstream_tree_digest": materialized.source_tree_digest,
-                    },
-                )
-            # Re-apply the recorded pruning to the fresh download *before* it
-            # lands. `source_tree_digest` above is the unpruned upstream
-            # digest, so upstream-change detection is unaffected, while
-            # `installed_tree_digest` below is taken from the pruned result —
-            # which is what makes a pruned install read as unmodified on the
-            # next run instead of as a permanent local adaptation.
-            if include is not None:
-                apply_include_allowlist(materialized.path, include)
-            _replace_skill_tree(materialized.path, skill_dir)
-            installed_tree_digest = hash_skill_tree(skill_dir)
-            refreshed = _url_metadata(
-                url=url,
-                selector=selector,
-                installed_ref=ref,
-                source_digest=materialized.source_digest,
-                source_tree_digest=materialized.source_tree_digest,
-                installed_tree_digest=installed_tree_digest,
-                timestamp=(now or utc_now)(),
-                local_adaptation_notes=_local_adaptation_notes(metadata),
-                include=include,
-            )
-            write_source_metadata(skill_dir, refreshed)
-            return SkillResult(
-                name=ref,
-                source_type="url",
-                status="updated",
-                message="updated from URL source",
-                changed=True,
-                details={
-                    "previous_source_tree_digest": previous_source_tree,
-                    "source_tree_digest": materialized.source_tree_digest,
-                },
-            )
-    except Exception as exc:
-        if isinstance(exc, SkillManagerError):
-            message = str(exc)
-        else:
-            message = f"{type(exc).__name__}: {exc}"
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="failed",
-            message=message,
-        )
-
-
-def _status_url_skill(
-    ref: str,
-    skill_dir: Path,
-    metadata: dict[str, Any],
-    *,
-    check: bool,
-    downloader: Downloader | None,
-) -> SkillResult:
-    current_digest = hash_skill_tree(skill_dir)
-    installed_digest = metadata.get("installed_tree_digest")
-    locally_adapted = bool(
-        installed_digest
-        and not _matches_tree_digest(skill_dir, installed_digest, current_digest)
-    )
-    if locally_adapted and not check:
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="locally-adapted",
-            message="installed files differ from recorded digest",
-            details={
-                "expected_digest": installed_digest,
-                "current_digest": current_digest,
-            },
-        )
-    if not check:
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="not-checked",
-            message="URL source recorded; run with --check to fetch upstream",
-            details={
-                "source_url": metadata.get("source_url"),
-                "source_tree_digest": metadata.get("source_tree_digest"),
-            },
-        )
-    try:
-        url = metadata.get("source_url")
-        if not isinstance(url, str) or not url:
-            raise SkillManagerError("source_url missing from Coga skill metadata")
-        selector = metadata.get("selector")
-        if selector is not None and not isinstance(selector, str):
-            raise SkillManagerError("selector in Coga skill metadata is not a string")
-        include = parse_include_allowlist(metadata)
-        data = (downloader or download_url)(url)
-        with tempfile.TemporaryDirectory(prefix="coga-skill-status-", dir=system_tmpdir()) as tmp:
-            materialized = materialize_url_skill(url, data, Path(tmp), selector)
-            # Same comparison `update` makes, for the same reason: an
-            # allowlisted install is legitimately smaller than upstream, so a
-            # digest mismatch is not proof of local adaptation. Checked status
-            # and update must classify the same on-disk bytes identically.
-            if (
-                include is not None
-                and locally_adapted
-                and _pruned_upstream_matches_installed(
-                    materialized.path, include, current_digest, Path(tmp)
-                )
-            ):
-                locally_adapted = False
-            upstream_changed = not _matches_tree_digest(
-                materialized.path,
-                metadata.get("source_tree_digest"),
-                materialized.source_tree_digest,
-            )
-        if locally_adapted:
-            details = {
-                "source_url": url,
-                "expected_digest": installed_digest,
-                "current_digest": current_digest,
-                "source_tree_digest": metadata.get("source_tree_digest"),
-                "upstream_tree_digest": materialized.source_tree_digest,
-            }
-            if upstream_changed:
-                return SkillResult(
-                    name=ref,
-                    source_type="url",
-                    status="conflict",
-                    message=(
-                        "installed files differ from recorded digest and "
-                        "upstream changed"
-                    ),
-                    details=details,
-                )
-            return SkillResult(
-                name=ref,
-                source_type="url",
-                status="locally-adapted",
-                message="installed files differ from recorded digest; upstream unchanged",
-                details=details,
-            )
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="upstream-changed" if upstream_changed else "up-to-date",
-            message="checked URL source",
-            details={
-                "source_url": url,
-                "source_tree_digest": metadata.get("source_tree_digest"),
-                "upstream_tree_digest": materialized.source_tree_digest,
-            },
-        )
-    except Exception as exc:
-        return SkillResult(
-            name=ref,
-            source_type="url",
-            status="fetch-failed",
-            message=str(exc),
-            details={"source_url": metadata.get("source_url")},
-        )
-
-
-def _replace_skill_tree(source: Path, target: Path) -> None:
-    backup = target.parent / f".{target.name}.coga-update-backup"
-    if backup.exists():
-        shutil.rmtree(backup)
-    target.rename(backup)
-    try:
-        shutil.copytree(source, target, symlinks=True)
-    except Exception:
-        if target.exists():
-            shutil.rmtree(target)
-        backup.rename(target)
-        raise
-    else:
-        shutil.rmtree(backup)
-
-
 def _skill_target(cfg: Config, skill_ref: str) -> Path:
     ref = _safe_skill_ref(skill_ref)
     return skills_root(cfg).joinpath(*ref.parts)
@@ -1356,153 +657,7 @@ def _safe_skill_ref(skill_ref: str) -> PurePosixPath:
     return ref
 
 
-def _skill_ref_for_dir(skill_dir: Path) -> str:
-    try:
-        skill = Skill.load(skill_dir / "SKILL.md")
-        name = skill.name
-    except Exception:
-        name = skill_dir.name
-    if not isinstance(name, str) or not name.strip():
-        name = skill_dir.name
-    return str(_safe_skill_ref(name))
-
-
-_AGENT_SKILL_NAME_PART = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-
-
-def _validated_url_skill_ref(skill_dir: Path) -> str:
-    """Return a downloaded skill's valid Agent Skills/Coga name.
-
-    Coga intentionally extends an Agent Skills name with slash-separated
-    namespaces.  The slash is the only exception: every component still has
-    the Agent Skills spelling and length constraints.  Validate the original
-    value before URL installation replaces it with a gh-safe staging name.
-    """
-    skill_path = skill_dir / "SKILL.md"
-    try:
-        skill = Skill.load(skill_path)
-    except (OSError, UnicodeError, ValueError, yaml.YAMLError) as exc:
-        raise SkillManagerError(
-            f"Invalid downloaded SKILL.md at {skill_path}: {exc}"
-        ) from exc
-
-    name = skill.frontmatter.get("name")
-    if not isinstance(name, str):
-        raise SkillManagerError(
-            f"Invalid downloaded SKILL.md at {skill_path}: frontmatter `name` "
-            "must be a string"
-        )
-    parts = name.split("/")
-    if any(
-        not part
-        or len(part) > 64
-        or _AGENT_SKILL_NAME_PART.fullmatch(part) is None
-        for part in parts
-    ):
-        raise SkillManagerError(
-            f"Invalid downloaded skill name {name!r}: expected an Agent Skills "
-            "name or a slash-separated Coga namespace of those names"
-        )
-    return name
-
-
 def _skill_ref_from_path(root: Path, skill_dir: Path) -> str:
     return skill_dir.relative_to(root).as_posix()
 
 
-def _url_metadata(
-    *,
-    url: str,
-    selector: str | None,
-    installed_ref: str,
-    source_digest: str,
-    source_tree_digest: str,
-    installed_tree_digest: str,
-    timestamp: str,
-    local_adaptation_notes: str = "",
-    include: list[str] | None = None,
-) -> dict[str, Any]:
-    metadata: dict[str, Any] = {
-        "schema": SOURCE_SCHEMA,
-        "source_type": "url",
-        "source_url": url,
-        "selector": selector,
-        "installed_ref": installed_ref,
-        "installed_at": timestamp,
-        "updated_at": timestamp,
-        "source_digest": source_digest,
-        "source_tree_digest": source_tree_digest,
-        "installed_tree_digest": installed_tree_digest,
-        "local_adaptation_notes": local_adaptation_notes,
-    }
-    # An update rebuilds this dict wholesale. Without carrying the allowlist
-    # forward, the first successful update would drop it and silently restore
-    # the pruned scaffolding on the update after that.
-    if include is not None:
-        metadata["include"] = include
-    return metadata
-
-
-def _local_adaptation_notes(metadata: dict[str, Any]) -> str:
-    notes = metadata.get("local_adaptation_notes", "")
-    return notes if isinstance(notes, str) else ""
-
-
-def _select_skill_dir(root: Path, selector: str | None) -> Path:
-    if selector:
-        ref = _safe_skill_ref(selector)
-        selected = root.joinpath(*ref.parts).resolve()
-        root_resolved = root.resolve()
-        if selected != root_resolved and not selected.is_relative_to(root_resolved):
-            raise SkillManagerError(f"URL skill selector escapes archive root: {selector}")
-        if not (selected / "SKILL.md").is_file():
-            raise SkillManagerError(f"Selected URL path has no SKILL.md: {selector}")
-        return selected
-    if (root / "SKILL.md").is_file():
-        return root
-    matches = list_installed_skill_dirs(root)
-    if not matches:
-        raise SkillManagerError("Downloaded URL did not contain a SKILL.md")
-    if len(matches) > 1:
-        rels = ", ".join(path.relative_to(root).as_posix() for path in matches)
-        raise SkillManagerError(
-            "Downloaded URL contains multiple skills; pass the skill path explicitly "
-            f"({rels})"
-        )
-    return matches[0]
-
-
-def _plain_skill_dir_name(url: str) -> str:
-    path = urllib.parse.urlparse(url).path
-    stem = Path(path).stem or "downloaded-skill"
-    if stem == "SKILL":
-        parent = Path(path).parent.name
-        stem = parent or "downloaded-skill"
-    return stem
-
-
-def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _validate_zip_members(archive: zipfile.ZipFile, root: Path) -> None:
-    root_resolved = root.resolve()
-    for info in archive.infolist():
-        target = (root / info.filename).resolve()
-        if target != root_resolved and not target.is_relative_to(root_resolved):
-            raise SkillManagerError(f"Refusing unsafe zip member: {info.filename}")
-
-
-def _validate_tar_members(archive: tarfile.TarFile, root: Path) -> None:
-    root_resolved = root.resolve()
-    for member in archive.getmembers():
-        target = (root / member.name).resolve()
-        if target != root_resolved and not target.is_relative_to(root_resolved):
-            raise SkillManagerError(f"Refusing unsafe tar member: {member.name}")
-        if member.islnk() or member.issym():
-            link_target = (target.parent / member.linkname).resolve()
-            if (
-                link_target != root_resolved
-                and not link_target.is_relative_to(root_resolved)
-            ):
-                raise SkillManagerError(f"Refusing unsafe tar link: {member.name}")

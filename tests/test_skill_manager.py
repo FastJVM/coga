@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import hashlib
-import io
 import json
 import re
 import shutil
 import subprocess
-import zipfile
 from pathlib import Path
 from textwrap import dedent
 
@@ -21,23 +18,16 @@ skill_update_pr = STOCK.pr
 skill_ticket = STOCK.ticket
 from skill_manager import (
     GH_SKILL_REQUIRED,
-    SOURCE_SCHEMA,
+    LEGACY_URL_PROVENANCE,
     GhSkillUnavailableError,
     SkillManagerError,
     SkillResult,
     SkillUpdateSummary,
-    apply_include_allowlist,
-    hash_skill_tree,
     install_github_skill,
     install_local_skill,
-    install_url_skill,
-    parse_include_allowlist,
-    read_source_metadata,
     remove_skill,
-    render_update_pr_body,
     status_skills,
     update_skills,
-    write_source_metadata,
 )
 from skill_update_pr import (
     assert_skill_update_branch_unclaimed, assert_skill_update_pr_preflight,
@@ -165,17 +155,6 @@ def _gh_install_runner(commands: list[list[str]]):
         raise AssertionError(f"unexpected command: {command}")
 
     return runner
-
-
-def _skill_zip(name: str, body: str = "Use the tool.\n") -> bytes:
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as archive:
-        archive.writestr(
-            "bundle/SKILL.md",
-            f"---\nname: {name}\n---\n{body}",
-        )
-        archive.writestr("bundle/scripts/run.sh", "echo ok\n")
-    return out.getvalue()
 
 
 def test_github_install_delegates_to_gh_skill(
@@ -523,42 +502,85 @@ def test_update_refuses_a_nested_github_backed_skill_before_gh_moves_it(
     assert (cfg.repo_root / "skills" / "tools" / "example" / "SKILL.md").is_file()
 
 
-def test_update_all_checks_gh_before_any_url_skill_is_rewritten(
+_LEGACY_PROVENANCE = json.dumps(
+    {"schema": "coga.skill-source.v1", "source_type": "url"}
+) + "\n"
+
+
+def test_update_all_deletes_legacy_url_provenance_and_reports_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A missing `gh skill` must fail before the URL updater touches disk, or
-    a half-finished run leaves rewritten skills uncommitted in the checkout.
-    `clarity/` sorts ahead of `google-*/`, so ordering alone does not save it."""
+    """A `.coga-source.json` left by the retired `install-url` is deleted with
+    a changed row, and no updater runs for the now-unmanaged skill."""
     cfg = load_config(_repo(tmp_path, monkeypatch))
     _package_skill_root(tmp_path, monkeypatch)
-    commands: list[list[str]] = []
-    install_url_skill(
+    skill_dir = cfg.repo_root / "skills" / "old-url-skill"
+    _write(skill_dir / "SKILL.md", "---\nname: old-url-skill\n---\nbody\n")
+    _write(skill_dir / LEGACY_URL_PROVENANCE, _LEGACY_PROVENANCE)
+
+    summary = update_skills(cfg, all_skills=True, runner=_no_command_runner)
+
+    assert not (skill_dir / LEGACY_URL_PROVENANCE).exists()
+    assert (skill_dir / "SKILL.md").is_file()
+    assert [(r.name, r.status, r.changed) for r in summary.results] == [
+        ("old-url-skill", "removed-url-provenance", True)
+    ]
+    assert "unmanaged" in summary.results[0].message
+
+
+def test_update_one_legacy_url_skill_reports_only_the_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = load_config(_repo(tmp_path, monkeypatch))
+    _package_skill_root(tmp_path, monkeypatch)
+    skill_dir = cfg.repo_root / "skills" / "old-url-skill"
+    _write(skill_dir / "SKILL.md", "---\nname: old-url-skill\n---\nbody\n")
+    _write(skill_dir / LEGACY_URL_PROVENANCE, _LEGACY_PROVENANCE)
+
+    summary = update_skills(cfg, "old-url-skill", runner=_no_command_runner)
+
+    assert not (skill_dir / LEGACY_URL_PROVENANCE).exists()
+    assert [r.status for r in summary.results] == ["removed-url-provenance"]
+
+
+def test_update_all_removes_legacy_provenance_beside_gh_metadata_and_still_updates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = load_config(_repo(tmp_path, monkeypatch))
+    _package_skill_root(tmp_path, monkeypatch)
+    skill_dir = cfg.repo_root / "skills" / "pack"
+    _write(skill_dir / "SKILL.md", _gh_backed_skill("pack"))
+    _write(skill_dir / LEGACY_URL_PROVENANCE, _LEGACY_PROVENANCE)
+    calls: list[list[str]] = []
+
+    summary = update_skills(
         cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("a-url-skill", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
+        all_skills=True,
+        runner=_gh_update_runner(calls, {"pack": _GH_UP_TO_DATE}),
     )
-    url_skill_md = cfg.repo_root / "skills" / "a-url-skill" / "SKILL.md"
-    before = url_skill_md.read_text(encoding="utf-8")
-    _write(cfg.repo_root / "skills" / "z-pack" / "SKILL.md", _gh_backed_skill("z-pack"))
 
-    def old_gh(args, cwd=None):
-        command = list(args)
-        assert command == ["gh", "skill", "--help"], command
-        return _completed(command, returncode=1, stderr="unknown command: skill")
+    assert not (skill_dir / LEGACY_URL_PROVENANCE).exists()
+    assert [(r.name, r.status) for r in summary.results] == [
+        ("pack", "removed-url-provenance"),
+        ("pack", "unchanged"),
+    ]
 
-    fetched: list[str] = []
 
-    def downloader(url: str) -> bytes:
-        fetched.append(url)
-        return _skill_zip("a-url-skill", body="new\n")
+def test_status_names_legacy_url_provenance_without_deleting_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = load_config(_repo(tmp_path, monkeypatch))
+    _package_skill_root(tmp_path, monkeypatch)
+    skill_dir = cfg.repo_root / "skills" / "old-url-skill"
+    _write(skill_dir / "SKILL.md", "---\nname: old-url-skill\n---\nbody\n")
+    _write(skill_dir / LEGACY_URL_PROVENANCE, _LEGACY_PROVENANCE)
 
-    with pytest.raises(GhSkillUnavailableError):
-        update_skills(cfg, all_skills=True, runner=old_gh, downloader=downloader)
+    [result] = status_skills(cfg)
 
-    assert fetched == []
-    assert url_skill_md.read_text(encoding="utf-8") == before
+    assert (skill_dir / LEGACY_URL_PROVENANCE).is_file()
+    assert result.status == "unmanaged"
+    assert LEGACY_URL_PROVENANCE in result.message
+    assert "`coga skill update` deletes it" in result.message
 
 
 def test_update_one_skill_without_a_managed_source_reports_unmanaged(
@@ -577,194 +599,7 @@ def test_update_one_skill_without_a_managed_source_reports_unmanaged(
 
     assert summary.results[0].status == "unmanaged"
     assert summary.results[0].changed is False
-    assert "reinstall to enable updates" in summary.results[0].message
-
-
-def test_install_url_downloads_local_installs_and_records_coga_metadata(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-
-    result = install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-
-    target = cfg.repo_root / "skills" / "tools" / "example"
-    metadata = read_source_metadata(target)
-    assert result.status == "installed"
-    assert (target / "SKILL.md").is_file()
-    assert Skill.load(target / "SKILL.md").name == "tools/example"
-    assert metadata is not None
-    assert metadata["source_type"] == "url"
-    assert metadata["source_url"] == "https://example.test/skill.zip"
-    assert metadata["installed_ref"] == "tools/example"
-    assert metadata["local_adaptation_notes"] == ""
-    assert commands[1][:4] == ["gh", "skill", "install", commands[1][3]]
-    assert "--from-local" in commands[1]
-    # `gh skill install` only auto-picks interactively, but Agent Skills names
-    # cannot contain Coga's namespace slash. The source copy and selector use
-    # an isolated valid name; Coga restores the canonical ref after gh copies.
-    assert re.fullmatch(r"coga-url-[a-f0-9]{16}", commands[1][4])
-    assert Path(commands[1][commands[1].index("--dir") + 1]) != (
-        cfg.repo_root / "skills"
-    )
-
-
-def test_install_url_rejects_non_string_original_name_before_staging(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-
-    with pytest.raises(SkillManagerError, match="frontmatter `name` must be a string"):
-        install_url_skill(
-            cfg,
-            "https://example.test/skill.zip",
-            downloader=lambda url: _skill_zip("[tools, example]"),
-            runner=_gh_install_runner(commands),
-        )
-
-    assert commands == [["gh", "skill", "--help"]]
-    assert not (cfg.repo_root / "skills").exists()
-
-
-@pytest.mark.parametrize("name", ["Tools/example", "tools//example", "tools/example_"])
-def test_install_url_rejects_original_name_outside_coga_name_extension(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-
-    with pytest.raises(SkillManagerError, match="slash-separated Coga namespace"):
-        install_url_skill(
-            cfg,
-            "https://example.test/skill.zip",
-            downloader=lambda url: _skill_zip(name),
-            runner=_gh_install_runner(commands),
-        )
-
-    assert commands == [["gh", "skill", "--help"]]
-
-
-def test_install_url_force_preserves_existing_namespace_children(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    nested = cfg.repo_root / "skills" / "tools" / "example" / "SKILL.md"
-    _write(nested, "---\nname: tools/example\n---\nNested skill.\n")
-    before = nested.read_bytes()
-    commands: list[list[str]] = []
-
-    with pytest.raises(SkillManagerError, match="existing skill namespace"):
-        install_url_skill(
-            cfg,
-            "https://example.test/skill.zip",
-            force=True,
-            downloader=lambda url: _skill_zip("tools", body="Flat skill.\n"),
-            runner=_gh_install_runner(commands),
-        )
-
-    assert commands == [["gh", "skill", "--help"]]
-    assert nested.read_bytes() == before
-    assert not (cfg.repo_root / "skills" / "tools" / "SKILL.md").exists()
-
-
-def test_install_url_refuses_skill_beneath_existing_skill_even_with_force(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    flat = cfg.repo_root / "skills" / "tools" / "SKILL.md"
-    _write(flat, "---\nname: tools\n---\nFlat skill.\n")
-    before = flat.read_bytes()
-    commands: list[list[str]] = []
-
-    with pytest.raises(SkillManagerError, match="ancestor tools is already"):
-        install_url_skill(
-            cfg,
-            "https://example.test/skill.zip",
-            force=True,
-            downloader=lambda url: _skill_zip(
-                "tools/example",
-                body="Hidden nested skill.\n",
-            ),
-            runner=_gh_install_runner(commands),
-        )
-
-    assert commands == [["gh", "skill", "--help"]]
-    assert flat.read_bytes() == before
-    assert not (cfg.repo_root / "skills" / "tools" / "example").exists()
-
-
-def test_install_url_refuses_dirty_overwrite_without_force(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["local_adaptation_notes"] = "Local edit for this repo."
-    write_source_metadata(skill_dir, metadata)
-    (skill_dir / "SKILL.md").write_text("---\nname: tools/example\n---\nlocal edit\n", encoding="utf-8", newline="\n")
-
-    with pytest.raises(SkillManagerError, match="--force"):
-        install_url_skill(
-            cfg,
-            "https://example.test/skill.zip",
-            downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-            runner=_gh_install_runner(commands),
-        )
-
-    assert "local edit" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-
-
-def test_install_url_force_overwrites_dirty_skill_and_resets_notes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["local_adaptation_notes"] = "Local edit for this repo."
-    write_source_metadata(skill_dir, metadata)
-    (skill_dir / "SKILL.md").write_text("---\nname: tools/example\n---\nlocal edit\n", encoding="utf-8", newline="\n")
-
-    result = install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        force=True,
-        downloader=lambda url: _skill_zip("tools/example", body="forced\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:30:00Z",
-    )
-
-    refreshed = read_source_metadata(skill_dir)
-    assert result.status == "installed"
-    assert "forced" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-    assert "--force" in commands[-1]
-    assert refreshed is not None
-    assert refreshed["installed_tree_digest"] == hash_skill_tree(skill_dir)
-    assert refreshed["local_adaptation_notes"] == ""
+    assert "reinstall with `coga skill install`" in summary.results[0].message
 
 
 def test_install_local_delegates_to_gh_skill_from_local(
@@ -788,332 +623,6 @@ def test_install_local_delegates_to_gh_skill_from_local(
             "--dir",
             str(cfg.repo_root / "skills"),
         ],
-    ]
-
-
-def test_url_update_skips_locally_adapted_skill_when_upstream_unchanged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    (skill_dir / "SKILL.md").write_text("---\nname: tools/example\n---\nlocal edit\n", encoding="utf-8", newline="\n")
-    fetched: list[str] = []
-
-    def same_fetch(url: str) -> bytes:
-        fetched.append(url)
-        return _skill_zip("tools/example", body="old\n")
-
-    summary = update_skills(cfg, "tools/example", downloader=same_fetch)
-
-    assert fetched == ["https://example.test/skill.zip"]
-    assert summary.results[0].status == "skipped-local-adaptation"
-    assert "local edit" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-
-
-def test_url_update_ignores_machine_local_agent_tooling_artifacts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    clean_digest = hash_skill_tree(skill_dir)
-    _write(skill_dir / ".claude" / "launch.json", "{}\n")
-    _write(skill_dir / ".codex" / "config.toml", "model = 'x'\n")
-    _write(skill_dir / ".agent-skills" / "generated" / "SKILL.md", "generated\n")
-    _write(skill_dir / ".coga" / "run.json", "{}\n")
-    _write(skill_dir / ".venv" / "pyvenv.cfg", "home = /python\n")
-    _write(skill_dir / "scripts" / "__pycache__" / "run.cpython-312.pyc", "bytecode")
-
-    assert hash_skill_tree(skill_dir) == clean_digest
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-    )
-    assert summary.results[0].status == "unchanged"
-
-
-@pytest.mark.parametrize("include", [None, ["SKILL.md"]])
-@pytest.mark.parametrize("upstream_changed", [False, True])
-@pytest.mark.parametrize("local_edit", [False, True])
-def test_url_legacy_digests_migrate_only_after_verifying_unchanged_content(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    include: list[str] | None,
-    upstream_changed: bool,
-    local_edit: bool,
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-
-    def archive(body: str) -> bytes:
-        out = io.BytesIO(_skill_zip("tools/example", body=body))
-        with zipfile.ZipFile(out, "a") as bundle:
-            bundle.writestr("bundle/.claude/settings.json", "{}\n")
-        return out.getvalue()
-
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: archive("old\n"),
-        runner=_gh_install_runner([]),
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-
-    def legacy_digest() -> str:
-        # Reproduce the pre-upgrade record independently of the new hasher.
-        digest = hashlib.sha256()
-        for path in sorted(p for p in skill_dir.rglob("*") if p.is_file()):
-            rel = path.relative_to(skill_dir).as_posix()
-            if rel != ".coga-source.json":
-                digest.update(rel.encode() + b"\0" + path.read_bytes() + b"\0")
-        return digest.hexdigest()
-
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["source_tree_digest"] = legacy_digest()
-    if include is not None:
-        metadata["include"] = include
-        apply_include_allowlist(skill_dir, include)
-    metadata["installed_tree_digest"] = legacy_digest()
-    metadata["local_adaptation_notes"] = "Keep these provenance notes."
-    write_source_metadata(skill_dir, metadata)
-    if local_edit:
-        with (skill_dir / "SKILL.md").open("a") as fh:
-            fh.write("local edit\n")
-    before = {
-        p.relative_to(skill_dir): p.read_bytes()
-        for p in skill_dir.rglob("*") if p.is_file()
-    }
-
-    def download(url: str) -> bytes:
-        return archive("new\n" if upstream_changed else "old\n")
-
-    unchecked = next(r for r in status_skills(cfg) if r.name == "tools/example")
-    assert unchecked.status == ("locally-adapted" if local_edit else "not-checked")
-    checked = next(
-        r for r in status_skills(cfg, check=True, downloader=download)
-        if r.name == "tools/example"
-    )
-    expected_status = (
-        ("conflict" if upstream_changed else "locally-adapted")
-        if local_edit
-        else ("upstream-changed" if upstream_changed else "up-to-date")
-    )
-    assert checked.status == expected_status
-    assert read_source_metadata(skill_dir) == metadata  # Status never writes.
-
-    result = update_skills(cfg, "tools/example", downloader=download).results[0]
-    if local_edit:
-        assert result.status == (
-            "conflict" if upstream_changed else "skipped-local-adaptation"
-        )
-        assert not result.changed
-        assert {
-            p.relative_to(skill_dir): p.read_bytes()
-            for p in skill_dir.rglob("*") if p.is_file()
-        } == before
-    else:
-        assert result.status == ("updated" if upstream_changed else "unchanged")
-        assert result.changed  # Provenance-only migrations must reach --pr.
-        refreshed = read_source_metadata(skill_dir)
-        assert refreshed is not None
-        assert refreshed["installed_tree_digest"] == hash_skill_tree(skill_dir)
-        assert refreshed["source_tree_digest"] != metadata["source_tree_digest"]
-        assert refreshed.get("include") == include
-        assert refreshed["local_adaptation_notes"] == metadata["local_adaptation_notes"]
-        if not upstream_changed:
-            for path, content in before.items():
-                if path.name != ".coga-source.json":
-                    assert (skill_dir / path).read_bytes() == content
-        again = update_skills(cfg, "tools/example", downloader=download).results[0]
-        assert again.status == "unchanged"
-        assert not again.changed
-
-
-def test_url_update_reports_conflict_when_local_and_upstream_changed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    original_metadata = read_source_metadata(skill_dir)
-    assert original_metadata is not None
-    (skill_dir / "SKILL.md").write_text("---\nname: tools/example\n---\nlocal edit\n", encoding="utf-8", newline="\n")
-
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-    )
-
-    result = summary.results[0]
-    assert result.status == "conflict"
-    assert result.changed is False
-    assert "local edit" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-    assert result.details["previous_source_tree_digest"] == original_metadata[
-        "source_tree_digest"
-    ]
-    assert result.details["upstream_tree_digest"] != original_metadata[
-        "source_tree_digest"
-    ]
-
-
-@pytest.mark.parametrize("all_skills", [False, True])
-def test_url_update_replaces_clean_skill_and_refreshes_metadata(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_skills: bool
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    bundled_root = _package_skill_root(tmp_path, monkeypatch)
-    _write(
-        bundled_root / "tools" / "example" / "SKILL.md",
-        "---\nname: tools/example\n---\nbundled\n",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    _write(skill_dir / "SKILL.md", "---\nname: tools/example\n---\nold\n")
-    digest = hash_skill_tree(skill_dir)
-    write_source_metadata(
-        skill_dir,
-        {
-            "schema": SOURCE_SCHEMA,
-            "source_type": "url",
-            "source_url": "https://example.test/skill.zip",
-            "selector": None,
-            "installed_ref": "tools/example",
-            "installed_at": "2026-05-13T12:00:00Z",
-            "updated_at": "2026-05-13T12:00:00Z",
-            "source_digest": "old-source",
-            "source_tree_digest": digest,
-            "installed_tree_digest": digest,
-        },
-    )
-
-    summary = update_skills(
-        cfg,
-        None if all_skills else "tools/example",
-        all_skills=all_skills,
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-        now=lambda: "2026-05-13T12:30:00Z",
-    )
-
-    metadata = read_source_metadata(skill_dir)
-    assert summary.results[0].status == "updated"
-    assert "new" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-    assert metadata is not None
-    assert metadata["updated_at"] == "2026-05-13T12:30:00Z"
-    assert metadata["installed_tree_digest"] == hash_skill_tree(skill_dir)
-
-
-def test_url_update_preserves_local_adaptation_notes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["local_adaptation_notes"] = "Keep the local usage guidance."
-    write_source_metadata(skill_dir, metadata)
-
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-        now=lambda: "2026-05-13T12:30:00Z",
-    )
-
-    refreshed = read_source_metadata(skill_dir)
-    assert summary.results[0].status == "updated"
-    assert refreshed is not None
-    assert refreshed["local_adaptation_notes"] == "Keep the local usage guidance."
-
-
-def test_status_check_reports_url_update_availability(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    _write(skill_dir / "SKILL.md", "---\nname: tools/example\n---\nold\n")
-    digest = hash_skill_tree(skill_dir)
-    write_source_metadata(
-        skill_dir,
-        {
-            "schema": SOURCE_SCHEMA,
-            "source_type": "url",
-            "source_url": "https://example.test/skill.zip",
-            "selector": None,
-            "installed_ref": "tools/example",
-            "installed_at": "2026-05-13T12:00:00Z",
-            "updated_at": "2026-05-13T12:00:00Z",
-            "source_digest": "old-source",
-            "source_tree_digest": digest,
-            "installed_tree_digest": digest,
-        },
-    )
-
-    results = status_skills(
-        cfg,
-        check=True,
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-    )
-
-    assert results[0].name == "tools/example"
-    assert results[0].status == "upstream-changed"
-
-
-def test_status_check_reports_conflict_when_local_and_upstream_changed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    commands: list[list[str]] = []
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner(commands),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    (skill_dir / "SKILL.md").write_text("---\nname: tools/example\n---\nlocal edit\n", encoding="utf-8", newline="\n")
-
-    results = status_skills(
-        cfg,
-        check=True,
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-    )
-
-    assert results[0].name == "tools/example"
-    assert results[0].status == "conflict"
-    assert results[0].details["source_tree_digest"] != results[0].details[
-        "upstream_tree_digest"
     ]
 
 
@@ -1141,7 +650,7 @@ def test_status_labels_non_coga_skill_provenance(
 
     assert results["custom"].source_type == "unknown"
     assert results["custom"].status == "unmanaged"
-    assert results["custom"].message == "no Coga source metadata"
+    assert results["custom"].message == "no gh skill metadata"
     assert results["code/open-pr"].status == "unmanaged"
     assert results["github-tool"].source_type == "github"
     assert results["github-tool"].status == "delegated"
@@ -1334,28 +843,6 @@ def test_gh_skill_probe_preserves_non_version_failure(
 
     assert type(exc.value) is SkillManagerError
     assert config_failure in str(exc.value)
-
-
-def test_install_url_checks_gh_skill_before_downloading(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-
-    def old_gh(args, cwd=None):
-        return _completed(list(args), returncode=1, stderr="unknown command: skill")
-
-    def no_download(url: str) -> bytes:
-        raise AssertionError("download should not happen before gh skill check")
-
-    with pytest.raises(SkillManagerError) as exc:
-        install_url_skill(
-            cfg,
-            "https://example.test/skill.zip",
-            runner=old_gh,
-            downloader=no_download,
-        )
-
-    assert GH_SKILL_REQUIRED in str(exc.value)
 
 
 def test_install_github_multi_skill_repo_translates_gh_error(
@@ -2189,384 +1676,6 @@ def test_update_cli_emits_json_summary(
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["counts"] == {"unchanged": 1}
-
-
-def test_install_url_cli_passes_force(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
-) -> None:
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-
-    def fake_install_url_skill(
-        cfg_arg,
-        url,
-        selector=None,
-        *,
-        force=False,
-    ):
-        assert cfg_arg.repo_root == cfg.repo_root
-        assert url == "https://example.test/skill.zip"
-        assert selector == "tools/example"
-        assert force is True
-        return SkillResult(
-            name="tools/example",
-            source_type="url",
-            status="installed",
-            message="installed tools/example from URL",
-        )
-
-    monkeypatch.setattr(skill_ticket, "install_url_skill", fake_install_url_skill)
-    code = skill_ticket.main(
-        ["install-url", "https://example.test/skill.zip", "tools/example", "--force"]
-    )
-
-    assert code == 0
-    assert "installed tools/example from URL" in capsys.readouterr().out
-
-
-def test_pr_body_lists_skipped_local_adaptations() -> None:
-    body = render_update_pr_body(
-        SkillUpdateSummary(
-            results=[
-                SkillResult(
-                    name="tools/example",
-                    source_type="url",
-                    status="skipped-local-adaptation",
-                    message="local files differ from recorded installed digest; not overwriting",
-                )
-            ]
-        )
-    )
-
-    assert "`tools/example`: skipped-local-adaptation" in body
-    assert "not overwriting" in body
-
-
-def test_pr_body_lists_conflicts() -> None:
-    body = render_update_pr_body(
-        SkillUpdateSummary(
-            results=[
-                SkillResult(
-                    name="tools/example",
-                    source_type="url",
-                    status="conflict",
-                    message="local and upstream changed",
-                    details={
-                        "previous_source_tree_digest": "old-tree",
-                        "upstream_tree_digest": "new-tree",
-                    },
-                )
-            ]
-        )
-    )
-
-    assert "`tools/example`: conflict" in body
-    assert "## Conflicts" in body
-    assert "`tools/example`: manual resolution required" in body
-    assert "recorded=old-tree, upstream=new-tree" in body
-
-
-def _prune_to_skill_only(skill_dir: Path) -> None:
-    """Record an `include` allowlist and prune the tree to match it."""
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["include"] = ["SKILL.md"]
-    write_source_metadata(skill_dir, metadata)
-    apply_include_allowlist(skill_dir, ["SKILL.md"])
-    metadata["installed_tree_digest"] = hash_skill_tree(skill_dir)
-    write_source_metadata(skill_dir, metadata)
-
-
-def test_include_allowlist_prunes_and_always_keeps_skill_md(tmp_path: Path) -> None:
-    tree = tmp_path / "tree"
-    (tree / "scripts").mkdir(parents=True)
-    (tree / "references").mkdir()
-    (tree / "site").mkdir()
-    (tree / "SKILL.md").write_text("---\nname: x\n---\nbody\n", encoding="utf-8", newline="\n")
-    (tree / "scripts" / "run.sh").write_text("echo ok\n", encoding="utf-8", newline="\n")
-    (tree / "references" / "a.md").write_text("ref\n", encoding="utf-8", newline="\n")
-    (tree / "site" / "index.html").write_text("<html></html>", encoding="utf-8", newline="\n")
-
-    # SKILL.md is appended even though the caller did not list it.
-    apply_include_allowlist(tree, parse_include_allowlist({"include": ["references"]}))
-
-    assert (tree / "SKILL.md").is_file()
-    # The recorded list stays as the operator wrote it.
-    assert parse_include_allowlist({"include": ["references"]}) == ["references"]
-    assert (tree / "references" / "a.md").is_file()
-    assert not (tree / "site").exists()
-    assert not (tree / "scripts").exists()
-
-
-@pytest.mark.parametrize("entry", ["/abs/path", "../escape", "a/../../b", ""])
-def test_include_allowlist_rejects_paths_outside_the_skill(entry: str) -> None:
-    with pytest.raises(SkillManagerError):
-        parse_include_allowlist({"include": [entry]})
-
-
-def test_include_allowlist_rejects_non_list_metadata() -> None:
-    with pytest.raises(SkillManagerError, match="must be a list of strings"):
-        parse_include_allowlist({"include": "SKILL.md"})
-
-
-def test_parse_include_allowlist_absent_is_none() -> None:
-    assert parse_include_allowlist({}) is None
-
-
-def test_url_update_reapplies_include_allowlist_instead_of_restoring_pruned_paths(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A pruned install stays pruned across an upstream change.
-
-    Before the allowlist was honored, this update took `_replace_skill_tree`
-    with the complete upstream tree and silently restored `scripts/run.sh`.
-    """
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner([]),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    assert (skill_dir / "scripts" / "run.sh").is_file()
-    _prune_to_skill_only(skill_dir)
-
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-    )
-
-    result = summary.results[0]
-    assert result.status == "updated"
-    assert "new" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-    # The pruning survived the update rather than being restored.
-    assert not (skill_dir / "scripts").exists()
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    assert metadata["include"] == ["SKILL.md"]
-    # Upstream detection still keys off the unpruned download...
-    assert metadata["source_tree_digest"] != metadata["installed_tree_digest"]
-    # ...while the installed digest describes the pruned tree on disk, so the
-    # next run reads it as unmodified rather than as a local adaptation.
-    assert metadata["installed_tree_digest"] == hash_skill_tree(skill_dir)
-
-
-def test_url_update_of_pruned_skill_is_unchanged_not_a_standing_conflict(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The regression that stalled `recurring/skill-update` every week."""
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner([]),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    _prune_to_skill_only(skill_dir)
-
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-    )
-
-    assert summary.results[0].status == "unchanged"
-
-
-def test_url_update_self_heals_a_digest_recorded_before_pruning(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A legacy record whose installed digest came from the unpruned download.
-
-    Without the self-heal this deadlocks: the digest mismatch reports
-    `skipped-local-adaptation` forever and the allowlist is never applied.
-    """
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner([]),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    unpruned_digest = hash_skill_tree(skill_dir)
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["include"] = ["SKILL.md"]
-    write_source_metadata(skill_dir, metadata)
-    apply_include_allowlist(skill_dir, ["SKILL.md"])
-    # Digest left describing the unpruned tree — the legacy shape.
-    assert read_source_metadata(skill_dir)["installed_tree_digest"] == unpruned_digest
-
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-    )
-
-    assert summary.results[0].status == "unchanged"
-    healed = read_source_metadata(skill_dir)
-    assert healed is not None
-    assert healed["installed_tree_digest"] == hash_skill_tree(skill_dir)
-
-
-def test_url_update_still_reports_conflict_for_edits_beyond_the_allowlist(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The allowlist reproduces pruning; it does not suppress real adaptation."""
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner([]),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    _prune_to_skill_only(skill_dir)
-    (skill_dir / "SKILL.md").write_text("---\nname: tools/example\n---\nlocal edit\n", encoding="utf-8", newline="\n")
-
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-    )
-
-    assert summary.results[0].status == "conflict"
-    assert "local edit" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-
-
-def test_include_allowlist_unlinks_excluded_symlinks(tmp_path: Path) -> None:
-    """`is_dir()` follows links, so an excluded symlink must be handled first.
-
-    Pointed at a retained non-empty directory, an excluded symlink would
-    otherwise read as a non-empty directory and survive the prune.
-    """
-    tree = tmp_path / "tree"
-    (tree / "references").mkdir(parents=True)
-    (tree / "SKILL.md").write_text("---\nname: x\n---\nbody\n", encoding="utf-8", newline="\n")
-    (tree / "references" / "a.md").write_text("ref\n", encoding="utf-8", newline="\n")
-    (tree / "site").symlink_to(tree / "references", target_is_directory=True)
-
-    apply_include_allowlist(tree, ["references"])
-
-    assert (tree / "references" / "a.md").is_file()
-    assert not (tree / "site").exists()
-    assert not (tree / "site").is_symlink()
-
-
-def test_forced_url_reinstall_preserves_the_recorded_allowlist(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`--force` discards local adaptation, not the operator's install subset.
-
-    There is no CLI flag to re-supply `include`, so dropping it would silently
-    restore every excluded path and lose the record permanently.
-    """
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner([]),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    _prune_to_skill_only(skill_dir)
-
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="new\n"),
-        runner=_gh_install_runner([]),
-        force=True,
-        now=lambda: "2026-05-14T12:00:00Z",
-    )
-
-    assert "new" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
-    assert not (skill_dir / "scripts").exists()
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    assert metadata["include"] == ["SKILL.md"]
-    assert metadata["installed_tree_digest"] == hash_skill_tree(skill_dir)
-
-
-def test_url_status_check_agrees_with_update_on_a_pruned_skill(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Checked status must classify the same on-disk bytes as `update`.
-
-    With a legacy digest recorded before the allowlist was honored, `update`
-    self-heals and reports clean; `status --check` must not call the identical
-    tree `locally-adapted` or `conflict`.
-    """
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner([]),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["include"] = ["SKILL.md"]
-    write_source_metadata(skill_dir, metadata)
-    # Prune, leaving the digest describing the unpruned tree — the legacy shape.
-    apply_include_allowlist(skill_dir, ["SKILL.md"])
-
-    results = status_skills(
-        cfg,
-        check=True,
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-    )
-    url_results = [r for r in results if r.source_type == "url"]
-
-    assert url_results, "the url skill is reported"
-    assert url_results[0].status == "up-to-date"
-
-
-def test_url_update_self_heal_reports_changed_so_the_pr_flow_commits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The self-heal writes `.coga-source.json`, so it must report as changed.
-
-    `run_skill_update_pr_flow` returns before committing when nothing changed,
-    which would leave the provenance repair dirty in the caller's checkout.
-    """
-    cfg = load_config(_repo(tmp_path, monkeypatch))
-    install_url_skill(
-        cfg,
-        "https://example.test/skill.zip",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-        runner=_gh_install_runner([]),
-        now=lambda: "2026-05-13T12:00:00Z",
-    )
-    skill_dir = cfg.repo_root / "skills" / "tools" / "example"
-    metadata = read_source_metadata(skill_dir)
-    assert metadata is not None
-    metadata["include"] = ["SKILL.md"]
-    write_source_metadata(skill_dir, metadata)
-    apply_include_allowlist(skill_dir, ["SKILL.md"])
-
-    summary = update_skills(
-        cfg,
-        "tools/example",
-        downloader=lambda url: _skill_zip("tools/example", body="old\n"),
-    )
-
-    result = summary.results[0]
-    assert result.status == "unchanged"
-    assert result.changed is True
-    assert read_source_metadata(skill_dir)["installed_tree_digest"] == hash_skill_tree(
-        skill_dir
-    )
 
 
 # --- branch-claim guard (v1/11) ---------------------------------------------

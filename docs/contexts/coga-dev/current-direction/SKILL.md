@@ -138,8 +138,8 @@ is `coga status` and the ticket bodies; stage posture is
   [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
 - **Capability-gap detection stays judgment-based.** Unresolved skill refs are
   already errors (`coga validate` `broken-skill`, composition hard-fails); a
-  skill that *should* exist is found at authoring (`bootstrap/ticket`,
-  `bootstrap/import`) or by Dream/Retro, not by a lint.
+  skill that *should* exist is found at authoring (`bootstrap/ticket`) or by
+  Dream/Retro, not by a lint.
 - **`coga create` makes a raw, Slack-silent draft; `coga ticket` runs the
   guided interview** on a new or existing ticket. Contract:
   [`coga/tickets/authoring`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md).

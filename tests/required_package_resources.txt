@@ -69,7 +69,6 @@ src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledg
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/scan-protocol/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md
-src/coga/resources/templates/coga/bootstrap/skills/bootstrap/import/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/skill-update/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/code/address-pr-comments/SKILL.md

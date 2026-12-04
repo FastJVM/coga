@@ -41,7 +41,7 @@ GROUP_FOLLOWUP = skill_update.GROUP_FOLLOWUP
 GROUP_SKIPPED = skill_update.GROUP_SKIPPED
 
 
-def _result(name: str, status: str, *, source_type: str = "url", changed: bool = False):
+def _result(name: str, status: str, *, source_type: str = "github", changed: bool = False):
     return SkillUpdate(
         name=name,
         source_type=source_type,
@@ -56,18 +56,19 @@ def test_classify_status_buckets_known_statuses() -> None:
     assert classify_status("skipped-bundled") == GROUP_SKIPPED
     assert classify_status("skipped-pinned") == GROUP_SKIPPED
     assert classify_status("unchanged") == GROUP_SKIPPED
-    assert classify_status("skipped-local-adaptation") == GROUP_FOLLOWUP
+    assert classify_status("removed-url-provenance") == GROUP_UPDATED
     assert classify_status("fetch-failed") == GROUP_FOLLOWUP
     assert classify_status("failed") == GROUP_FOLLOWUP
 
 
-def test_classify_status_routes_conflict_and_unknown_to_followup() -> None:
-    # The sibling ticket's future `conflict` status — and any status the
-    # updater grows that this worker has not enumerated — must surface as
-    # follow-up, never be silently dropped under a benign heading. `delegated`
-    # is such an unknown now: the old bulk path's hardcoded hand-off row is
-    # gone, and a bare hand-off claim is follow-up, not an update.
+def test_classify_status_routes_unknown_to_followup() -> None:
+    # Any status the updater grows that this worker has not enumerated must
+    # surface as follow-up, never be silently dropped under a benign heading.
+    # `delegated` is such an unknown now: the old bulk path's hardcoded
+    # hand-off row is gone, and a bare hand-off claim is follow-up, not an
+    # update. So are the retired URL statuses.
     assert classify_status("conflict") == GROUP_FOLLOWUP
+    assert classify_status("fetch-failed") == GROUP_FOLLOWUP
     assert classify_status("delegated") == GROUP_FOLLOWUP
     assert classify_status("some-brand-new-status") == GROUP_FOLLOWUP
 
@@ -78,7 +79,7 @@ def test_has_followups_detects_human_needed_statuses() -> None:
         has_followups(
             [
                 _result("a/clean", "updated"),
-                _result("b/adapted", "skipped-local-adaptation"),
+                _result("b/unreachable", "fetch-failed"),
             ]
         )
         is True
@@ -100,9 +101,9 @@ def test_parse_results_reads_json_payload() -> None:
         "results": [
             {
                 "name": "tools/example",
-                "source_type": "url",
+                "source_type": "github",
                 "status": "updated",
-                "message": "updated from URL source",
+                "message": "updated by gh skill",
                 "changed": True,
             },
             "not-a-dict",
@@ -114,11 +115,11 @@ def test_parse_results_reads_json_payload() -> None:
     assert results[0].changed is True
 
 
-def test_render_buckets_conflict_separately_from_skipped_local_adaptation() -> None:
+def test_render_lists_each_followup_status_on_its_own_line() -> None:
     results = [
         _result("a/clean", "updated", changed=True),
-        _result("b/adapted", "skipped-local-adaptation"),
-        _result("c/conflicted", "conflict"),
+        _result("b/unreachable", "fetch-failed"),
+        _result("c/broken", "failed"),
         _result("d/pinned", "skipped-pinned", source_type="github"),
     ]
     report = render_blackboard_report(
@@ -135,11 +136,10 @@ def test_render_buckets_conflict_separately_from_skipped_local_adaptation() -> N
     assert "Result: 4 skill(s): 1 updated, 2 need follow-up, 1 skipped." in report
     assert "PR: https://example.com/pr/1" in report
     # The two follow-up statuses keep their own distinct lines under the
-    # follow-up heading — `conflict` is never merged with
-    # `skipped-local-adaptation`.
+    # follow-up heading.
     assert "### Needs follow-up" in report
-    assert "`b/adapted`: `skipped-local-adaptation`" in report
-    assert "`c/conflicted`: `conflict`" in report
+    assert "`b/unreachable`: `fetch-failed`" in report
+    assert "`c/broken`: `failed`" in report
     assert "### Updated" in report
     assert "`a/clean`: `updated`" in report
     assert "### Skipped" in report
@@ -176,7 +176,7 @@ def test_render_result_line_is_the_reports_own_result_sentence() -> None:
     # blackboard report does instead of parsing `Result:` back out of it.
     results = [
         _result("a/updated", "updated", changed=True),
-        _result("b/adapted", "skipped-local-adaptation"),
+        _result("b/unreachable", "fetch-failed"),
         _result("c/current", "unchanged"),
     ]
     line = render_result_line(results)
@@ -212,7 +212,7 @@ def test_recipe_hands_back_the_results_it_already_holds(
                 "results": [
                     {
                         "name": "a/updated",
-                        "source_type": "url",
+                        "source_type": "github",
                         "status": "updated",
                         "message": "updated to v2",
                         "changed": True,
@@ -254,9 +254,9 @@ def test_recipe_result_is_populated_on_the_followup_exit(
             {
                 "results": [
                     {
-                        "name": "b/adapted",
-                        "source_type": "url",
-                        "status": "skipped-local-adaptation",
+                        "name": "b/unreachable",
+                        "source_type": "github",
+                        "status": "fetch-failed",
                         "message": "local changes detected",
                         "changed": False,
                     }
@@ -271,7 +271,7 @@ def test_recipe_result_is_populated_on_the_followup_exit(
     report = SkillUpdateReport()
     assert skill_update.run_skill_update(load_config(repo), [], result=report) == 1
 
-    assert [item.name for item in report.results] == ["b/adapted"]
+    assert [item.name for item in report.results] == ["b/unreachable"]
     assert report.pr_url is None
     assert "### Needs follow-up" in report.report
 
@@ -391,7 +391,7 @@ def test_recipe_keeps_the_success_report_when_the_blackboard_write_fails(
             "results": [
                 {
                     "name": "code/open-pr",
-                    "source_type": "url",
+                    "source_type": "github",
                     "status": "updated",
                     "message": "",
                     "changed": True,
@@ -442,14 +442,13 @@ def test_skill_update_skill_declares_contract() -> None:
 
     assert "name: bootstrap/skill-update" in text
     assert "## Known Skill Contract" in text
-    assert "- Purpose: update clean GitHub- and URL-backed imported skills" in text
+    assert "- Purpose: update GitHub-backed imported skills" in text
     assert "- Action: `pr-required`" in text
     assert "coga skill update --all --json --pr" in text
     assert "`coga/skill-update` branch" in norm
     assert "The caller's branch stays checked out." in norm
     assert "Bundled (package-backed) skills are not updated here" in norm
     assert "`gh skill`'s own metadata for GitHub-backed installs" in norm
-    assert "Coga `.coga-source.json` provenance for URL-backed installs" in norm
     assert "delegated GitHub path does not promise to preserve local edits" in norm
     assert "Do not keep local adaptations in GitHub-backed directories" in norm
     assert "`coga skill install-local` leaves `gh skill` `local-path` metadata" in norm
@@ -479,7 +478,7 @@ def test_skill_update_ships_as_a_recurring_template() -> None:
     assert "recipe:" not in ticket
     assert "workflow: skill-update/run" in ticket
     assert "coga skill update --all --json --pr" in ticket
-    assert "`coga skill install-local` is a third supported installation path" in ticket
+    assert "`coga skill install-local` directories carry `gh skill`'s" in ticket
     assert "weekly report neither lists nor verifies them" in ticket
 
     # The installed edge module's `main` (report, publish, bump);
@@ -633,9 +632,9 @@ def test_skill_update_followup_without_pr_exits_nonzero_and_keeps_report(
             {
                 "results": [
                     {
-                        "name": "b/adapted",
-                        "source_type": "url",
-                        "status": "skipped-local-adaptation",
+                        "name": "b/unreachable",
+                        "source_type": "github",
+                        "status": "fetch-failed",
                         "message": "local changes detected",
                         "changed": False,
                     }
@@ -652,5 +651,5 @@ def test_skill_update_followup_without_pr_exits_nonzero_and_keeps_report(
     assert "## Skill Update" in text
     assert "Task: `skill-update`" in text
     assert "### Needs follow-up" in text
-    assert "`b/adapted`: `skipped-local-adaptation`" in text
+    assert "`b/unreachable`: `fetch-failed`" in text
     assert "PR: none opened" in text

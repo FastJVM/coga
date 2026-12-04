@@ -1,6 +1,6 @@
 ---
 schedule: "0 9 * * 1"
-schedule_comment: "Every Monday at 9am — update remotely managed GitHub/URL skills into one reviewable PR"
+schedule_comment: "Every Monday at 9am — update GitHub-backed skills into one reviewable PR"
 title: "Skill update"
 # The reserved `ticket.py` sibling is this task's deterministic half: `coga
 # launch` runs it directly, with no agent and no composed prompt. The one-step
@@ -10,23 +10,21 @@ workflow: skill-update/run
 
 ## Description
 
-Update every clean remotely managed GitHub/URL skill in one reviewable PR.
+Update every installed GitHub-backed skill in one reviewable PR.
 
 Imported skills live as plain directories under `coga/skills/`. GitHub-backed
-installs are tracked by `gh skill`'s own metadata. URL-installed skills instead
-carry Coga's `.coga-source.json` provenance with `source_type = "url"`.
-`coga skill install-local` is a third supported installation path: `gh skill`
-records `local-path`, but its updater skips that directory because it has no
-GitHub source metadata, and Coga's URL updater does not consume it. Hand-vendored
-packs likewise have no managed update source. A freshly initialized repo has
-no installed skills at all — `coga init` installs none — so every directory
-this job sees was installed explicitly by an operator (`coga skill install`
-for a GitHub pack such as the Google agent skills, `install-url`, or
-`install-local`), and this job only updates what is installed: it never
-installs a pack that is absent. Once a week this ticket fires on its schedule
-and its `ticket.py` runs the installed `coga_edge.skill_update` job (by hand,
-`python -m coga_edge.skill_update`; a full local fork is that one module copied
-over `ticket.py`, see [coga/edge-code](context:coga/edge-code)). The job runs
+installs are tracked by `gh skill`'s own metadata and are the only skills this
+job updates. `coga skill install-local` directories carry `gh skill`'s
+`local-path` record, which its updater skips. Hand-vendored packs have no
+managed update source either. A freshly initialized repo has no installed
+skills at all — `coga init` installs none — so every directory this job sees
+was installed explicitly by an operator (`coga skill install` for a GitHub
+pack such as the Google agent skills, or `install-local`), and this job only
+updates what is installed: it never installs a pack that is absent. Once a
+week this ticket fires on its schedule and its `ticket.py` runs the installed
+`coga_edge.skill_update` job (by hand, `python -m coga_edge.skill_update`; a
+full local fork is that one module copied over `ticket.py`, see
+[coga/edge-code](context:coga/edge-code)). The job runs
 `coga skill update --all --json --pr` (the
 [`bootstrap/skill-manage`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.md)
 command ticket; a local fork of that directory governs this call), which:
@@ -34,74 +32,41 @@ command ticket; a local fork of that directory governs this call), which:
 1. walks every installed skill under `coga/skills/`: a skill whose
    `SKILL.md` frontmatter carries `gh skill`'s `metadata.github-repo` is
    GitHub-backed and gets its own `gh skill update --dir coga/skills --all
-   <ref>` call; a skill carrying `.coga-source.json` with
-   `source_type = "url"` goes through Coga's own URL updater. Bundled twins
-   without managed provenance, local-backed installs, and hand-vendored
-   directories are outside every updater path,
-2. for URL-backed skills, rewrites in place only when the upstream digest
-   changed and the local copy is unmodified; the GitHub updater follows
-   `gh skill`'s own stored-tree-SHA policy, and each of its skills reports
-   what `gh` actually did — `updated`, `unchanged`, `fetch-failed`, or
-   `skipped-pinned` — rather than one hardcoded hand-off row,
+   <ref>` call. Bundled twins without that metadata, local-backed installs,
+   and hand-vendored directories are outside the updater path,
+2. reports what `gh` actually did to each skill — `updated`, `unchanged`,
+   `fetch-failed`, or `skipped-pinned` — following `gh skill`'s own
+   stored-tree-SHA policy, and deletes any `.coga-source.json` left by the
+   retired `install-url` (a `removed-url-provenance` row),
 3. commits the clean updates onto the dedicated `coga/skill-update` branch
    and opens or updates one draft PR.
    The branch is rebuilt each run, so before any update is applied the run
    refuses if its open PR carries hand-pushed commits, listing them (see
    [coga/skill-management](context:coga/skill-management)), and
 4. appends a `## Skill Update` report to this period task's blackboard with
-   one row per installed managed skill, bucketed by its emitted status.
-   Bundled refs without managed provenance get no row, whether or not a repo
-   twin exists; see [coga/skill-management](context:coga/skill-management).
+   one row per emitted result, bucketed by its status. Bundled refs without
+   GitHub provenance get no row, whether or not a repo twin exists; see
+   [coga/skill-management](context:coga/skill-management).
 
-Local-edit protection applies to URL-backed skills: a diverged local copy,
-provenance conflict, or fetch failure is left untouched and listed under the
-report's follow-up heading for a human to resolve.
-
-**A recorded `include` allowlist is not a divergence.** When a URL skill's
-`.coga-source.json` carries an `include` list, that names the subset of upstream
-this repo installs. The update re-applies it to each fetched archive before the
-tree lands, so the pruning is reproduced rather than reported: `source_tree_digest`
-stays the true unpruned upstream digest (so upstream-change detection still
-works) while `installed_tree_digest` describes the pruned tree on disk. A pruned
-skill therefore reads as `unchanged` or `updated`, not as a standing follow-up.
-Edits *beyond* the allowlist are still real divergence and still conflict. A
-digest recorded before the allowlist was honored is repaired only when the
-downloaded, pruned upstream tree matches the installed files. That repair counts
-as a change so `--pr` commits it; if retained upstream files changed first,
-the updater reports a conflict requiring manual reconciliation. GitHub-backed directories
-are upstream-owned by `gh skill update`; when its recorded tree SHA differs
-from upstream, re-downloading can overwrite local modifications before the
-draft PR is opened. That PR reviews the resulting upstream update; it does not
+A fetch failure or unrecognised `gh` outcome is listed under the report's
+follow-up heading for a human to resolve. GitHub-backed directories are
+upstream-owned by `gh skill update`; when its recorded tree SHA differs from
+upstream, re-downloading can overwrite local modifications before the draft
+PR is opened. That PR reviews the resulting upstream update; it does not
 recover overwritten edits. Do not keep local adaptations in those directories.
 Local-backed installs are pinned until an operator reviews their source and
 reinstalls explicitly. They currently produce no per-skill update result, so
 the weekly report neither lists nor verifies them; omission is not evidence
 that their source or installed bytes are current. Hand-vendored directories
 have the same unmanaged update posture.
-Attribution for such a skill is a human-readable file beside its `SKILL.md`,
-not `.coga-source.json`. In Coga's own source checkout, the hand-vendored
-`anthropic/skill-creator` carries `ATTRIBUTION.md` (pinning `anthropics/skills`
-at `f458cee3`); that directory is not part of the package, so it exists only
+Attribution for such a skill is a human-readable `ATTRIBUTION.md` beside its
+`SKILL.md`. In Coga's own source checkout, the hand-vendored
+`anthropic/skill-creator` carries one (pinning `anthropics/skills` at
+`f458cee3`); that directory is not part of the package, so it exists only
 where an operator vendored it.
 Bundled (package-backed) skills are not touched here — they refresh when the
 coga package is upgraded. An unmanaged repo twin shadows the package copy and
 is maintained in the repo; `coga skill-status` still inventories it.
-
-Another shape the allowlist protection does not cover is a URL skill whose
-`.coga-source.json` carries **no** `include` key while its
-`local_adaptation_notes` still describe a prune (a refresh that ran on code
-predating the allowlist re-expands the tree and drops the key, as happened to
-`clarity`). The updater then reads the full tree as the honest install and
-never re-prunes, so the skill reports `unchanged` week after week. Treat
-"notes describe a prune but no `include` is recorded" as a follow-up line,
-not as clean: restore the reviewed `include` list and explicitly prune the
-installed tree to that list, preserving its provenance and any local edits for
-reconciliation. Then re-run `coga skill update <name>`. Restoring the key alone
-can return `unchanged` before applying the allowlist. After pruning, the updater
-repairs `installed_tree_digest` only if the freshly fetched, pruned upstream
-matches the installed files; otherwise reconcile the reported conflict rather
-than discarding local changes. **Do not simply accept a standing follow-up line as
-the price of keeping the local edit** — see the cost below.
 
 A week with no upstream changes is a quiet no-op: nothing is committed and no
 PR is opened. The exception is an open `coga/skill-update` PR that carries

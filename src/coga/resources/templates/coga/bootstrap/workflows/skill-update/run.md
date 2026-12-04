@@ -14,11 +14,11 @@ steps:
 
 Script-backed recurring task. `coga launch` runs the period task's reserved
 `ticket.py`, which calls `coga skill update --all --json --pr`: every clean
-GitHub- or URL-backed update lands in one draft PR on the dedicated
+GitHub-backed update lands in one draft PR on the dedicated
 `coga/skill-update` branch. The emitted result — updated, follow-up, and
 skipped statuses bucketed raw — is appended to the task blackboard under
 `## Skill Update`. Local-backed and hand-vendored skills are unmanaged by this
-run and currently emit no row. When no remotely managed skill changed, no PR
+run and currently emit no row. When no GitHub-backed skill changed, no PR
 is opened. `ticket.py` exits 1 when a run has human-needed follow-up and no PR
 artifact to carry it, and 2 when `coga skill update` itself failed or emitted
 output that was not valid JSON — the exit-2 report carries a `### Failed` block
