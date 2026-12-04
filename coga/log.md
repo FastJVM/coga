@@ -3989,3 +3989,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 10:47 v1 [recurring/blackboard-size] [system] created recurring/blackboard-size for 2026-W49
 2026-12-04 10:47 v1 [recurring/blackboard-size] [system] launched as a script (ticket.py)
 2026-12-04 10:47 v1 [recurring/blackboard-size] [system] task done
+2026-12-04 10:47 v1 [recurring/resolve-conflicts] [system] created (status=active)
+2026-12-04 10:47 v1 [recurring/resolve-conflicts] [system] created recurring/resolve-conflicts for 2026-W49
+2026-12-04 10:47 v1 [recurring/resolve-conflicts] [system] started delegate bootstrap/resolve-conflicts
+2026-12-04 10:48 v1 [recurring/resolve-conflicts] [system] task done (via bootstrap/resolve-conflicts)
