@@ -45,7 +45,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (open-pr)
+step: 7 (review)
 ---
 
 ## Description
@@ -90,6 +90,7 @@ adopted on main. Keep block, owner, mark and bump direct.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1322
 branch: coga/v1-microkernel-15-lifecycle-verbs-to-ticket-oper
 base: main
 remote: origin
