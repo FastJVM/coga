@@ -1242,3 +1242,10 @@ checks:
   base: cea3f2980fdbb82997149d67d91198e845f1d761
   detail: No whitespace errors.
 ```
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: no session guard or lock in the plain-Git model is accepted
