@@ -4009,3 +4009,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 10:50 v1 [recurring/blocker-reminders] [system] launched as a script (ticket.py)
 2026-12-04 10:50 v1 [recurring/blocker-reminders] [system] task done
 2026-12-04 11:00 v1 [remove-the-retired-per-repo-coga-install-from-coga] [human:nicktoper] created (status=draft)
+2026-12-04 10:51 v1 [fix-stale-doc-references-left-by-the-plain-git-mig] [human:nicktoper] launched (operator=codex, agent=codex)
+2026-12-04 10:53 v1 [fix-stale-doc-references-left-by-the-plain-git-mig] [human:nicktoper] unblocked (blocked → in_progress): The recorded base is published on origin and merged into main in PR #1308. The owner approved clearing the blocker and reviewing the remaining fixes against current origin/main.
+2026-12-04 10:57 v1 [fix-stale-doc-references-left-by-the-plain-git-mig] [system] migrated (in_progress → active): the in_progress status was removed
+2026-12-04 11:04 v1 [fix-stale-doc-references-left-by-the-plain-git-mig] [agent:codex] advanced to step 3 (push-and-open-pr) → claude

@@ -1,6 +1,6 @@
 ---
 title: Fix stale doc references left by the plain-Git migration
-status: blocked
+status: active
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -152,161 +152,105 @@ ordinary ticket.
 ## Dev
 
 branch: coga/fix-stale-doc-references-left-by-the-plain-git-m-bc5100
-base: coga/correct-three-stale-doc-claims-that-pr-1279-also-abb6b6
+base: main
 remote: origin
-reviewed: e9f49b2089c16f76a0c734e8e61be8516c5240bf
+reviewed: bf347f7c83af14d8e6728313f569b4823f5f3da2
 
 
-## Implement handoff
+## Implementation incident
 
-Commit 742370dd4 on top of the PR #1280 tip (origin/coga/v1-no-weird-state-in-personal-dir-d9bd4b is an ancestor) and the recorded base. The migration is not on origin/main yet (src/coga/git.py still exists there), so this branch must merge after #1279/#1280.
-
-Every item B1-B24 was still live on the branch and was fixed. None had already been fixed by the migration PRs. Decisions:
-- B22: kept the `coga-dev/internals/spool-merge` ref. The shipped `coga/usage` links to it by GitHub main URL, so renaming it would break installed copies. Fixed the description and added the encoding and union facts to the body instead.
-- B21: `period_generation`/`launch_generation` are now obsolete (validate `obsolete-key`). recurring-admission says so, and coga/recurring/templates no longer claims the creator stamps or rejects it.
-- Extra fixes in the same family: gotchas mark_* now validate before writing; current-direction autoclose mentions; stale docstrings or comments in compose.py, launch.py (`_publish_startup`), validate.py (`--check-github`), taskfile.py, workflow.py, aliases.py, recurring_autofix.py, skill_update_pr.py.
-
-Remaining work for follow-up tickets (not done here):
-- src/coga_edge/validate_drift.py:357,371 messages and tests/fixtures/seeded-repo (trim-log/operations.md, tasks/blackboard-state-cleanup.md) still name the deleted `coga/state-publication`.
-- Vestigial code: `mark_active(sync_state=)`, `spawn_agent_session(commit_log=)`, the unused `preflight_post` import in launch.py, and the `repl_supervisor_nt` module docstring describing a gate the supervisor no longer arms.
-
-Scratch: one dedicated `mktemp -d -p /tmp coga-verify.*` dir held pytest temp space for a rerun with TMPDIR outside the repo. It was deleted after the run (the base prompt allows a disposable dir under system temp).
-
-## Incident: the implementation test run uninstalled parts of this checkout
-
-`.venv/bin/python -m pytest -q`, run during implement with the launch's TMPDIR inside the repo (`coga/.coga/tmp/<token>/`), ran `tests/test_uninstall.py::test_uninstall_outside_repo_errors`. That test assumes `tmp_path` is outside any repo and runs `coga uninstall --yes` from it. It found this repo and ran `_execute_plan`: it removed the docs/contexts root, then `shutil.rmtree(coga/)` partway before bailing (tasks/, recurring/ and skills/ survived).
-- Restored from HEAD: coga/{.gitattributes,.gitignore,coga.toml,context.md,log.md,workflows/} and every tracked file under docs/contexts/ (including this ticket's committed edits).
-- Lost, not in git: coga/coga.local.toml (validate now reports `missing-user`), coga/.coga/data/ (durable agent state), coga/.coga/megalaunch-selection.json, the uncommitted coga/log.md lines added since c306d14d1, and any ignored files under coga/ or docs/contexts/. I did not recreate coga.local.toml (agents may not edit it).
-- The local config is present again, as confirmed during peer review. The separate `correct-three-stale-doc-claims-that-pr-1279-also-e` ticket records its restoration. Lost uncommitted audit lines and durable state are still recorded above.
-- Follow-up: make the uninstall "outside repo" test (and the temp-sensitive tests in test_run_state, test_oscompat and test_launch_script) independent of an in-repo TMPDIR, for example by pinning the test's cwd under a verified non-repo root or setting `GIT_CEILING_DIRECTORIES`. Until then, run the full suite with TMPDIR outside the checkout.
+An earlier test run used an in-checkout temp directory and uninstalled part of the live checkout. Tracked files and the local configuration were restored. Uncommitted audit lines, ignored selection files and durable state were lost. Main now guards the suite against an in-checkout temp root. This review ran the suite with scratch outside the checkout.
 
 ## Peer-review handoff
 
-Codex reviewed all 38 files against the recorded base at `5edf21b45`. The
-branch contains #1280 at `c306d14d1`. #1279's `610efffd4` and #1280's
-equivalent pre-run-state `c09a8e095` have identical code and live topic trees.
-No B1–B24 item was already fixed by those PRs. The Python AST comparison
-confirmed all nine source changes are docstrings or comments.
+The previous base was published and merged in PR #1308. On December 4 the owner approved using main. Codex skipped the already-merged parent-ticket commit, reconciled three ticket commits, and used the packaged status migration on this ticket after the older unblock command wrote `in_progress`.
 
-Review commits `9a32d780f` and `e9f49b208` correct remaining stale claims about
-launch, recurring admission and Git operations. The Dream procedure retains
-the legacy primary-checkout exemption and checks branches in that clone.
-Clone-scoped scripts get temp space and shared data. Read-only scripts get
-temp space. The Retro wording covers both file and directory task forms.
+The final fetch found one newer main commit, `e34f1d51e`, containing only an unrelated ticket and its log. The merge base remained `140ed6310` and the 34-file review diff was unchanged.
 
-`git fetch origin` succeeded. The recorded base is the local branch of
-`correct-three-stale-doc-claims-that-pr-1279-also-e`, which has no head on
-`origin` and is itself at `push-and-open-pr`. This branch needs that base
-published before PR creation. GitHub reports conflicts against the current
-bases of #1279 and #1280. Refresh against the published base after the stack
-is reconciled. The shared checkout also contains unrelated task changes.
-Preserve them and use a clean checkout for publication.
+Main already corrected the workflow obligations in B15, the spool-merge summary in B22, and portions of B1 (activation), B9 (shim invocation), B14 (retirement and knowledge-scan wording), and B18 (autofix topic). The current retirement procedure for canceled tickets and the current owner reassignment rules were retained. The Dream eligibility check still covers legacy foreign primary checkouts and treats failed probes as live. Code cleanup of unused `sync_state`, `commit_log` and the launch notification import is outside this docs change. The old state-publication citations in the fixtures and validate-drift messages remain follow-up work.
 
 ## PR
 
 ```yaml
-title: Fix stale doc references left by the plain-Git migration
-author: claude
-author_evidence: >-
-  Claude Code (claude-opus-5-5) wrote 742370dd4 in launch 9304844e.
-  Codex wrote 9a32d780f and e9f49b208 during peer review.
-head: e9f49b2089c16f76a0c734e8e61be8516c5240bf
-base: 5edf21b45b76c636aa90c7cbace2824b3f90e5e5
-depth: skim
-rationale: >-
-  This documentation change is stacked on a local branch based on #1280,
-  which is stacked on #1279. Review the Git eligibility probes and the
-  publication dependency in the handoff.
-implementation: >-
-  Reconciles the B1–B24 claims with the post-migration code. Indexes seven
-  internals pages and documents the temp and data environment of launch.
-deviations: >-
-  Keeps the spool-merge ref so the URL shipped in coga/usage keeps working.
-  The review also corrected adjacent stale descriptions of launch and owner
-  reassignment.
-limitations: >-
-  The validate-drift remediation strings and two seeded fixtures still cite
-  coga/state-publication. Unused parameters and imports remain for follow-up.
-  Native Windows and macOS verification is deferred to release.
+title: "Fix stale doc references left by the plain-Git migration"
+author: "claude"
+author_evidence: "Claude Code implemented the original patch in launch 9304844e. Codex wrote the earlier review corrections, reconciled the branch onto main, and reviewed the resulting changes."
+head: "bf347f7c83af14d8e6728313f569b4823f5f3da2"
+base: "140ed63107187b1322b75bb3d170c7b3bc5d058a"
+depth: "skim"
+rationale: "The change updates documentation, prompts and Python comments or docstrings. Review the Dream instructions for legacy worktree ownership and the launch description for workflow entry and scratch scope."
+implementation: "Corrects the remaining B1–B24 claims against current main, links all 12 internals pages and identifies the commands and callers that now own each operation."
+deviations: "Main already covers B15, B22 and parts of B1, B9, B14 and B18. Its newer workflow and owner reassignment rules are retained. The spool-merge URL stays valid for installed copies."
+limitations: "Native Windows and macOS suites are deferred to release. Two seeded fixtures and two validate-drift remediation messages still cite coga/state-publication, as tracked in the implementation handoff."
 files:
-  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "B1 removed git/branchsweep/open_pr symbols and mark_* validation order."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "B1 replace removed Git helpers with the current ticket writer, branch probes and byte guards."
   docs/contexts/coga-dev/current-direction/SKILL.md: "Drop autoclose-merged claims from live posture."
   docs/contexts/coga-dev/internals/SKILL.md: "B3 index all internals pages and fix the description."
-  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: "B2 teardown captures usage only."
-  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "B4 current phases, spawn and completion, and temp/data scope per launch route."
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: "B2 identify the local teardown writer for an agent session."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "B4 trace workflow entry, preflight, subprocess execution, temporary directories and usage capture."
   docs/contexts/coga-dev/internals/assist-publication/SKILL.md: "B20 description matches the body."
   docs/contexts/coga-dev/internals/blackboard-io/SKILL.md: "B23 git/push-and-open-pr is the ## PR reader."
   docs/contexts/coga-dev/internals/compose/SKILL.md: "B5 no checkout notice."
-  docs/contexts/coga-dev/internals/notifications/SKILL.md: "B6 live post and preflight_post callers."
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: "B6 align preflight and notification producers with current command, runner and lifecycle call sites."
   docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "B21 description and obsolete generation keys."
   docs/contexts/coga-dev/internals/recurring-clone/SKILL.md: "B7 per-checkout clone state dir."
-  docs/contexts/coga-dev/internals/spool-merge/SKILL.md: "B22 description, encoding and union driver."
-  docs/contexts/coga-dev/microkernel/SKILL.md: "B8 live shared-infra example, no push-auth preflight, no exit 75."
+  docs/contexts/coga-dev/microkernel/SKILL.md: "B8 cite the shared blackboard parsers and remove deleted authentication checks and exit code."
   src/coga/aliases.py: "B18 drop the autoclose alias comment."
   src/coga/compose.py: "B5 compose_prompt_report docstring has no checkout notice."
   src/coga/launch.py: "Update activation and command refusal docstrings for local launch."
+  src/coga/launch_script.py: "B4 document the scratch variables inherited by script phases."
   src/coga/recurring_autofix.py: "B18 comment drops coga autoclose."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: "B14 retire deletes without Retro."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md: "B11 drop --check-github."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "B16 drop autoclose and branch-sweep producers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "B16 distinguish final and intermediate bumps, and remove the retired sweep notifications."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "B17 drop deleted-topic self-links."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md: "B18 use the current aliases and local period ledger."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "B9 retires.md, run_when_inactive and shim shapes; period_generation is obsolete."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "B9 describe retained state filenames, the trim-log exemption, and obsolete generation keys."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md: "B19 plain Git failure attribution."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Remove obsolete generation and publication gates from owner reassignment."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: "B13 log.md uses merge=union."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "B15 closure via final bump or merge-pr."
-  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: "B14 plain-Git live-checkout rule."
+  src/coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py: "Update the moved skill-management helper’s explanation of its per-push-URL lease."
   src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md: "B10 live citation examples."
   src/coga/resources/templates/coga/bootstrap/skills/code/design/SKILL.md: "B10 live citation example."
   src/coga/resources/templates/coga/bootstrap/skills/retro/done-ticket/SKILL.md: "B24 coga delete removes the task file or directory, without a log line."
-  src/coga/resources/templates/coga/recurring/dream/ticket.md: "B14 Phase 4 live-checkout test in Git terms; retire deletes."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "B14 describe exact local and remote Git ref checks for Retro eligibility."
   src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md: "B12 drop the branch-sweep ordering."
   src/coga/taskfile.py: "B23 comment names the git/push-and-open-pr reader."
   src/coga/usage.py: "Describe duplicate handling with the current union merge driver."
   src/coga/validate.py: "B11 docstring drops --check-github."
   src/coga/workflow.py: "Comment drops the step_gate -> autoclose cycle."
-  src/coga_edge/skill_update_pr.py: "Document the existing fresh remote OID lookup without relying on removed helpers."
 review:
-  reviewer: codex
-  kind: independent
-  status: passed
-  head: e9f49b2089c16f76a0c734e8e61be8516c5240bf
-  base: 5edf21b45b76c636aa90c7cbace2824b3f90e5e5
-  detail: >-
-    Codex manually reviewed the entire recorded-base diff and verified symbols
-    against the live code. Forty individual rg probes found zero remaining
-    references to the removed symbols in live topics and package code. Ten
-    added local link targets resolve. Claude implemented the original change
-    in a separate session. Codex wrote and reviewed the corrections above.
+  reviewer: "codex"
+  kind: "self"
+  status: "passed"
+  head: "bf347f7c83af14d8e6728313f569b4823f5f3da2"
+  base: "140ed63107187b1322b75bb3d170c7b3bc5d058a"
+  detail: "Codex manually reviewed all 34 changed paths against main and checked B1–B24 against the implementation. Claude wrote the original implementation in another session. Codex reviewed its own corrections and conflict resolutions. All 37 retired-symbol probes were clear, 13 distinct added link targets resolved and all 10 changed Python files had identical executable syntax trees after removing docstrings."
 checks:
-  - command: "env -u COGA_SYSTEM_TMPDIR TMPDIR=/tmp/coga-peer-review.kVUHSt3i/final-tmp TMP=/tmp/coga-peer-review.kVUHSt3i/final-tmp TEMP=/tmp/coga-peer-review.kVUHSt3i/final-tmp TERM=dumb PYTHONPATH=/tmp/coga-peer-review.kVUHSt3i/final/src PATH=/home/n/Code/coga/.venv/bin:$PATH /home/n/Code/coga/.venv/bin/python -m pytest -q"
-    status: passed
-    head: e9f49b2089c16f76a0c734e8e61be8516c5240bf
-    base: 5edf21b45b76c636aa90c7cbace2824b3f90e5e5
-    detail: "3,190 passed, 29 skipped in 195.94s on Pop!_OS 24.04 LTS, Python 3.12.12. Temporary test data was outside every checkout."
-  - command: "env -u COGA_SYSTEM_TMPDIR TMPDIR=/tmp/coga-peer-review.kVUHSt3i/final-tmp TERM=dumb PYTHONPATH=/tmp/coga-peer-review.kVUHSt3i/final/src /home/n/Code/coga/.venv/bin/python -m pytest tests/test_packaging.py -q"
-    status: passed
-    head: e9f49b2089c16f76a0c734e8e61be8516c5240bf
-    base: 5edf21b45b76c636aa90c7cbace2824b3f90e5e5
-    detail: "41 passed in 10.72s on Pop!_OS 24.04 LTS, Python 3.12.12."
-  - command: "PYTHONPATH=<absolute-checkout>/src /home/n/Code/coga/.venv/bin/python -m coga.cli validate --json"
-    status: passed
-    head: e9f49b2089c16f76a0c734e8e61be8516c5240bf
-    base: 5edf21b45b76c636aa90c7cbace2824b3f90e5e5
-    detail: "Both clean checkouts exited 0 with the same 116 findings after normalizing checkout paths."
-  - command: "git diff --check 5edf21b45 HEAD"
-    status: passed
-    head: e9f49b2089c16f76a0c734e8e61be8516c5240bf
-    base: 5edf21b45b76c636aa90c7cbace2824b3f90e5e5
-    detail: "No whitespace errors in the recorded-base diff."
+  - command: "cd \"$TMPDIR/main-review\" && TERM=dumb TMPDIR=\"$TMPDIR/final-test-tmp\" PYTHONPATH=\"$PWD/src\" PATH=\"/home/n/Code/coga/.venv/bin:$PATH\" /home/n/Code/coga/.venv/bin/python -m pytest -q"
+    status: "passed"
+    head: "bf347f7c83af14d8e6728313f569b4823f5f3da2"
+    base: "140ed63107187b1322b75bb3d170c7b3bc5d058a"
+    detail: "3398 passed, 29 skipped in 233.89s (0:03:53) on Pop!_OS 24.04 LTS, Python 3.12.12."
+  - command: "TERM=dumb TMPDIR=\"$TMPDIR/final-packaging-tmp\" PYTHONPATH=\"$PWD/src\" PATH=\"$PWD/.venv/bin:$PATH\" .venv/bin/python -m pytest tests/test_packaging.py -q"
+    status: "passed"
+    head: "bf347f7c83af14d8e6728313f569b4823f5f3da2"
+    base: "140ed63107187b1322b75bb3d170c7b3bc5d058a"
+    detail: "44 passed in 16.67s on Pop!_OS 24.04 LTS, Python 3.12.12."
+  - command: "PYTHONPATH=\"$PWD/src\" /home/n/Code/coga/.venv/bin/python -m coga.cli validate --json"
+    status: "passed"
+    head: "bf347f7c83af14d8e6728313f569b4823f5f3da2"
+    base: "140ed63107187b1322b75bb3d170c7b3bc5d058a"
+    detail: "The same clean checkout at base and head exited 0 with 115 tasks checked and 79 identical findings."
+  - command: "git diff --check origin/main HEAD"
+    status: "passed"
+    head: "bf347f7c83af14d8e6728313f569b4823f5f3da2"
+    base: "140ed63107187b1322b75bb3d170c7b3bc5d058a"
+    detail: "No whitespace errors."
 ```
-
----
 
 ## Blockers
 
-- [ ] [2026-11-23 17:12] [agent:codex] id=20261123T171254 Publish the recorded base branch from correct-three-stale-doc-claims-that-pr-1279-also-e to origin. The peer-reviewed docs are ready, but push-and-open-pr requires that remote base to exist.
+- [x] [2026-11-23 17:12] [agent:codex] id=20261123T171254 Publish the recorded base branch from correct-three-stale-doc-claims-that-pr-1279-also-e to origin. The peer-reviewed docs are ready, but push-and-open-pr requires that remote base to exist.
+  resolved: [2026-12-04 10:53] [human:nicktoper] The recorded base is published on origin and merged into main in PR #1308. The owner approved clearing the blocker and reviewing the remaining fixes against current origin/main.
 
 ---
 
