@@ -45,7 +45,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (open-pr)
 ---
 
 ## Description
@@ -93,6 +93,7 @@ adopted on main. Keep block, owner, mark and bump direct.
 branch: coga/v1-microkernel-15-lifecycle-verbs-to-ticket-oper
 base: main
 remote: origin
+reviewed: 737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2
 
 
 ## Implementation handoff
@@ -156,7 +157,8 @@ each ship once. No repo copy is committed.
 "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
 "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
 "depth": "deep"
-"rationale": "This moves a lifecycle writer across the launch boundary. Independent review is the next workflow step."
+"rationale": "This moves a lifecycle writer across the launch boundary. Independent review passed with no findings, but the\
+  \ behavior change warrants reading the diff."
 "implementation": "Both forms dispatch to the same replaceable script. The real CLI, installed wheel, modified local prompt\
   \ and incomplete override were exercised. Core is 209 lines smaller. Across the changed production paths the net increase\
   \ is nine lines."
@@ -185,11 +187,28 @@ each ship once. No repo copy is committed.
   "tests/test_packaging.py": "Pin wheel contents and exercise installed and customized dispatch on a feature checkout."
   "tests/test_recurring.py": "Verify that the real alias preserves a recurring pause and its later resumption."
 "review":
-  "reviewer": "none"
-  "kind": "none"
-  "status": "not-run"
-  "detail": "Independent review belongs to the next step."
+  "reviewer": "claude"
+  "kind": "independent"
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Claude Code (Opus 5.5) peer-review session, attended. No overlap with the Codex implement session. Read the\
+    \ full diff against the merge base. Checked alias and built-in removal, help-marker guard, single and batch paths,\
+    \ prompted-ask recheck (frozen Blocker equality, stable legacy ids), activation error mapping, launch bootstrap\
+    \ dispatch (no Git refresh, no agent required, framing on stderr) and supervised isolation. No must-fix findings.\
+    \ Nit, left as is: the microkernel open-placements table is now header-only."
 "checks":
+- "command": "TMPDIR=\"$TMPDIR/review-suite\" PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider"
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Peer-review rerun on Linux (Pop!_OS 24.04 LTS x86_64), Python 3.12.12. 3402 passed, 29 skipped in 352.54s."
+- "command": "PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json; git diff --check b109f00b3...HEAD"
+  "status": "passed"
+  "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
+  "base": "b109f00b3a1d4a6a7fc69ef7e42f1c34fcb7deb9"
+  "detail": "Peer-review rerun, Python 3.12.12. Validate exit 0, 107 OK, 80 warnings, zero errors, none for this ticket.\
+    \ No whitespace findings."
 - "command": "TMPDIR=\"$TMPDIR/final-suite\" PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest"
   "status": "passed"
   "head": "737bb5a4cab7ece7b79f4ee6d429e2d68d9c6fb2"
