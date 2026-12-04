@@ -1,10 +1,10 @@
 ---
-title: 4-design-git-handling-of-ticket-state
-status: canceled
+title: 4 Design Git handling of ticket state
+status: draft
 owner: nicktoper
 contexts:
-- coga-dev/principles
-- coga/git
+  - coga-dev/principles
+  - coga/git
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -39,7 +39,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-agent: claude
+step: 1 (design)
 ---
 
 ## Description
@@ -165,11 +165,7 @@ ordinary ticket.
 ## Origin
 
 Filed from a `coga chat` session (2026-12-04) at the owner's request, as a
-placeholder: problems only, no design yet. Blocked until the owner finishes
-the problem list and the design discussion.
-
----
-
-## Blockers
-
-- [ ] [2026-12-04 12:05] [agent:claude] id=20261204T120542 Owner to finish the problem list (Other issues) and complete the Git design discussion before this runs.
+placeholder: problems only, no design yet. Kept as a draft until the owner
+finishes the problem list and the design discussion. (Recreated: the first
+copy was activated and blocked, and Coga has no way back to draft; see
+`simplify/5-rethink-ticket-statuses`.)

@@ -4045,3 +4045,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 12:06 v1 [simplify/3-retire-the-hidden-coga-state-directory] [human:nicktoper] activated (draft → active)
 2026-12-04 12:06 v1 [simplify/5-rethink-ticket-statuses] [human:nicktoper] created (status=draft)
 2026-12-04 12:09 v1 [simplify/4-design-git-handling-of-ticket-state] [human:nicktoper] canceled (blocked → canceled): Recreated as a draft: coga has no blocked->draft transition (see simplify/5).
+2026-12-04 12:09 v1 [simplify/4-design-git-handling-of-ticket-state] [human:nicktoper] created (status=draft)
