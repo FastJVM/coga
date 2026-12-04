@@ -49,7 +49,6 @@ _LAZY_COMMANDS: dict[str, tuple[str, str, dict[str, object]]] = {
     "launch": ("coga.commands.launch", "launch", {}),
     "bump": ("coga.commands.bump", "bump", {}),
     "block": ("coga.commands.block", "block", {}),
-    "unblock": ("coga.commands.unblock", "unblock", {}),
     "owner": ("coga.commands.owner", "owner", {}),
     "delete": ("coga.commands.delete", "delete", {}),
     "validate": ("coga.commands.validate", "validate", {}),

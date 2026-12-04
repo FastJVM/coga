@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from report_helpers import report_cli
+from report_helpers import command_cli, report_cli, report_module
 
 import threading
 from contextlib import contextmanager
@@ -1029,14 +1029,16 @@ def test_unblock_records_answer_and_reactivates(repo: Path) -> None:
     result = runner.invoke(app, ["block", "--task", slug, "--reason", "which retry ceiling?"])
     assert result.exit_code == 0, result.output
 
-    result = runner.invoke(app, ["unblock", slug, "--answer", "cap at 5 minutes"])
+    append_blocker(task_path, "human:marc", "which limit for batch?")
+    result = command_cli(["unblock", slug, "--answer", "cap at 5 minutes"])
 
-    assert result.exit_code == 0, result.output
+    assert result.returncode == 0, result.stderr
     ticket = Ticket.read(task_path)
     assert ticket.status == "active"
     assert ticket.step == "1 (implement)"
     blackboard = read_blackboard(task_path)
-    assert "- [x]" in blackboard
+    assert blackboard.count("- [x]") == 2
+    assert _log_text(repo, slug).count("[human:marc] unblocked") == 1
     assert "cap at 5 minutes" in blackboard
 
 
@@ -1046,9 +1048,9 @@ def test_unblock_active_resolves_asks_only(repo: Path) -> None:
     slug, task_path = _make_task(repo)
     append_blocker(task_path, "agent:claude", "which retry ceiling?")
 
-    result = CliRunner().invoke(app, ["unblock", slug, "--answer", "cap at 5 minutes"])
+    result = command_cli(["unblock", slug, "--answer", "cap at 5 minutes"])
 
-    assert result.exit_code == 0, result.output
+    assert result.returncode == 0, result.stderr
     ticket = Ticket.read(task_path)
     assert ticket.status == "active"
     assert ticket.step == "1 (implement)"
@@ -1060,17 +1062,17 @@ def test_unblock_active_resolves_asks_only(repo: Path) -> None:
 
 def test_unblock_active_without_asks_refuses(repo: Path) -> None:
     slug, _ = _make_task(repo)
-    result = CliRunner().invoke(app, ["unblock", slug, "--answer", "nothing open"])
-    assert result.exit_code == 2
-    assert "no open blockers" in result.output
+    result = command_cli(["unblock", slug, "--answer", "nothing open"])
+    assert result.returncode == 2
+    assert "no open blockers" in result.stderr
 
 
 def test_unblock_refuses_other_statuses(repo: Path) -> None:
     slug, task_path = _make_task(repo, status="draft")
     append_blocker(task_path, "agent:claude", "which retry ceiling?")
-    result = CliRunner().invoke(app, ["unblock", slug, "--answer", "cap it"])
-    assert result.exit_code == 2
-    assert "unblock requires" in result.output
+    result = command_cli(["unblock", slug, "--answer", "cap it"])
+    assert result.returncode == 2
+    assert "unblock requires" in result.stderr
 
 
 def _make_paused_task(repo: Path, slug: str) -> tuple[str, Path]:
@@ -1095,9 +1097,9 @@ def test_unblock_paused_recurring_period_resolves_asks_and_stays_paused(
     slug, task_path = _make_paused_task(repo, "recurring/resolve-conflicts")
     append_blocker(task_path, "agent:claude", "which retry ceiling?")
 
-    result = CliRunner().invoke(app, ["unblock", slug, "--answer", "cap at 5 minutes"])
+    result = command_cli(["unblock", slug, "--answer", "cap at 5 minutes"])
 
-    assert result.exit_code == 0, result.output
+    assert result.returncode == 0, result.stderr
     ticket = Ticket.read(task_path)
     assert ticket.status == "paused"
     assert ticket.step == "1 (implement)"
@@ -1109,17 +1111,17 @@ def test_unblock_paused_recurring_period_resolves_asks_and_stays_paused(
 
 def test_unblock_paused_recurring_period_without_asks_refuses(repo: Path) -> None:
     slug, _ = _make_paused_task(repo, "recurring/parked")
-    result = CliRunner().invoke(app, ["unblock", slug, "--answer", "nothing open"])
-    assert result.exit_code == 2
-    assert "no open blockers" in result.output
+    result = command_cli(["unblock", slug, "--answer", "nothing open"])
+    assert result.returncode == 2
+    assert "no open blockers" in result.stderr
 
 
 def test_unblock_refuses_ordinary_paused_ticket(repo: Path) -> None:
     slug, task_path = _make_paused_task(repo, "ordinary")
     append_blocker(task_path, "agent:claude", "which retry ceiling?")
-    result = CliRunner().invoke(app, ["unblock", slug, "--answer", "cap it"])
-    assert result.exit_code == 2
-    assert "unblock requires" in result.output
+    result = command_cli(["unblock", slug, "--answer", "cap it"])
+    assert result.returncode == 2
+    assert "unblock requires" in result.stderr
     assert Ticket.read(task_path).status == "paused"
 
 
@@ -1146,10 +1148,10 @@ def test_unblock_all_walks_every_blocked_task(repo: Path) -> None:
         assert r.exit_code == 0, r.output
 
     # One answer per blocked task, in list order; same text so order is moot.
-    result = runner.invoke(app, ["unblock", "--all"], input="do it\ndo it\n")
+    result = command_cli(["unblock", "--all"], input_text="do it\ndo it\n")
 
-    assert result.exit_code == 0, result.output
-    assert "Unblocked 2, skipped 0" in result.output
+    assert result.returncode == 0, result.stderr
+    assert "Unblocked 2, skipped 0" in result.stdout
     for path in (path_a, path_b):
         ticket = Ticket.read(path)
         assert ticket.status == "active"
@@ -1158,33 +1160,73 @@ def test_unblock_all_walks_every_blocked_task(repo: Path) -> None:
         assert "do it" in blackboard
 
 
+def test_unblock_all_continues_after_invalid_activation(repo: Path) -> None:
+    runner = CliRunner()
+    for name in ("Alpha", "Beta"):
+        slug, path = _make_named_task(repo, name)
+        blocked = runner.invoke(app, ["block", "--task", slug, "--reason", "Which ceiling?"])
+        assert blocked.exit_code == 0, blocked.output
+        if name == "Alpha":
+            invalid = Ticket.read(path)
+            invalid.frontmatter["agent"] = "unconfigured"
+            invalid.write(path)
+            invalid_path, before = path, path.read_bytes()
+
+    result = command_cli(["unblock", "--all"], input_text="five\nten\n")
+    assert result.returncode == 0, result.stderr
+    assert "unconfigured" in result.stderr
+    assert "Unblocked 1, skipped 1." in result.stdout
+    assert invalid_path.read_bytes() == before
+    assert Ticket.read(path).status == "active"
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_unblock_rechecks_asks_after_prompt(repo: Path, monkeypatch, batch: bool) -> None:
+    slug, path = _make_task(repo)
+    blocked = CliRunner().invoke(app, ["block", "--task", slug, "--reason", "Which ceiling?"])
+    assert blocked.exit_code == 0, blocked.output
+    script = report_module("unblock")
+
+    def answer(*args, **kwargs):
+        append_blocker(path, "human:marc", "A different question")
+        return "Answer to the first question"
+
+    monkeypatch.setattr(script.typer, "prompt", answer)
+    result = CliRunner().invoke(script.app, ["--all"] if batch else [slug])
+    assert result.exit_code == (0 if batch else 2), result.output
+    assert "Open asks changed" in result.output
+    assert Ticket.read(path).status == "blocked"
+    assert read_blackboard(path).count("- [ ]") == 2
+    assert "unblocked (" not in _log_text(repo, slug)
+
+
 def test_unblock_all_blank_answer_skips(repo: Path) -> None:
     slug, path = _make_named_task(repo, "Gamma")
     runner = CliRunner()
     r = runner.invoke(app, ["block", "--task", slug, "--reason", "which ceiling?"])
     assert r.exit_code == 0, r.output
 
-    result = runner.invoke(app, ["unblock", "--all"], input="\n")
+    result = command_cli(["unblock", "--all"], input_text="\n")
 
-    assert result.exit_code == 0, result.output
-    assert "skipped" in result.output
-    assert "Unblocked 0, skipped 1" in result.output
+    assert result.returncode == 0, result.stderr
+    assert "skipped" in result.stdout
+    assert "Unblocked 0, skipped 1" in result.stdout
     # A skipped task stays blocked with its ask open.
     assert Ticket.read(path).status == "blocked"
 
 
 def test_unblock_all_no_blocked_tasks(repo: Path) -> None:
     _make_named_task(repo, "Delta")  # active, not blocked
-    result = CliRunner().invoke(app, ["unblock", "--all"])
-    assert result.exit_code == 0, result.output
-    assert "No blocked tasks." in result.output
+    result = command_cli(["unblock", "--all"])
+    assert result.returncode == 0, result.stderr
+    assert "No blocked tasks." in result.stdout
 
 
 def test_unblock_all_rejects_task_argument(repo: Path) -> None:
     slug, _ = _make_named_task(repo, "Epsilon")
-    result = CliRunner().invoke(app, ["unblock", slug, "--all"])
-    assert result.exit_code == 2
-    assert "not both" in result.output
+    result = command_cli(["unblock", slug, "--all"])
+    assert result.returncode == 2
+    assert "not both" in result.stderr
 
 
 # --- delete -------------------------------------------------------------------

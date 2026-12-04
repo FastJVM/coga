@@ -120,14 +120,17 @@ clone ledgers stay intact.
 
 ## 5. Other reusable definitions
 
-Apply the same provenance review to local contexts, skills, workflows,
-bootstrap tickets and prompt overrides. Remove only verified stock copies and
+Apply the same provenance review to local contexts, skills, workflows and
+bootstrap tickets. Remove only verified stock copies and
 their reviewed siblings. Resolve logical refs from the package; keep ambiguous
 or customized directories as complete local overrides until their owner decides.
 Retain repo-only topics and skills, real configuration/context, physical ignore
 and attribute scaffolds, and ignored authoring starters. Starter materializations
 must remain untracked. Repair live navigation to the owning package file;
 never add forwarding files or symlinks. Frozen period history stays intact.
+
+For files in the retired `<coga root>/resources/` directory, follow the
+[prompt composition upgrade guidance](../../prompt-composition/SKILL.md#what-each-layer-reads).
 
 ## 6. Verify
 

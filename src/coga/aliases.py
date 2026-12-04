@@ -18,7 +18,6 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
         "launch",
         "bump",
         "block",
-        "unblock",
         "owner",
         "delete",
         "mark",
@@ -51,7 +50,9 @@ ONBOARDING_TASK = "coga-build"
 # the script command ticket ``bootstrap/retire``; its trailing ``--`` keeps
 # ``--agent`` and ``--no-launch`` away from launch's own parser, so they reach
 # the script's argv. ``slack`` fronts the script command ticket
-# ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script.
+# ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script,
+# and ``autofix-analyze`` fronts ``bootstrap/autofix-analyze`` so ``--agent`` and
+# ``--dry-run`` reach the run-log replay.
 DEFAULT_ALIASES: dict[str, str] = {
     "ticket": "launch bootstrap/ticket --",
     "usage": "launch --read-only bootstrap/usage --",
@@ -64,15 +65,18 @@ DEFAULT_ALIASES: dict[str, str] = {
     "pick": "launch bootstrap/megalaunch -- --pick",
     "resolve-conflicts": "launch bootstrap/resolve-conflicts",
     "address-pr-comments": "launch bootstrap/address-pr-comments",
+    "unblock": "launch bootstrap/unblock --",
     "retire": "launch bootstrap/retire --",
     "promote-recurring": "launch bootstrap/recurring-promote --",
     "slack": "launch bootstrap/slack --",
+    "autofix-analyze": "launch bootstrap/autofix-analyze --",
 }
 
 
 # Former built-ins now fronted by a stateless script command ticket, mapped to
 # that ticket's ref; an alias still targeting one gets the replacement expansion.
 _RETIRED_BUILTINS: dict[str, str] = {
+    "unblock": "bootstrap/unblock",
     "megalaunch": "bootstrap/megalaunch",
     "slack": "bootstrap/slack",
     "ticket": "bootstrap/ticket",

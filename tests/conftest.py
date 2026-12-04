@@ -524,7 +524,7 @@ def init_git_repo(tmp_path: Path) -> GitRepo:
     """
     origin = tmp_path / "origin.git"
     subprocess.run(
-        ["git", "init", "--bare", str(origin)],
+        ["git", "init", "--bare", "-b", "main", str(origin)],
         check=True, capture_output=True, text=True, encoding="utf-8",
     )
 

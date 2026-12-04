@@ -21,7 +21,6 @@ from coga.taskfile import BLACKBOARD_FENCE, fence_count, read_blackboard
 
 EXPECTED_RECIPES = (
     "recurring-scan",
-    "autofix-analyze",
     "delete-task",
 )
 
@@ -48,10 +47,10 @@ def test_run_recipe_forwards_argv_boundaries_and_spelling(monkeypatch) -> None:
         received.append((recipe_cfg, argv))
         return 9
 
-    monkeypatch.setitem(RECIPES, "autofix-analyze", fake_recipe)
+    monkeypatch.setitem(RECIPES, "fake-recipe", fake_recipe)
     argv = ["two words", "--no-fix", "--label=value"]
 
-    assert run_recipe(cfg, "autofix-analyze", argv) == 9
+    assert run_recipe(cfg, "fake-recipe", argv) == 9
     assert received == [(cfg, argv)]
     assert received[0][1] is not argv
 
@@ -71,12 +70,12 @@ def test_run_command_passes_trailing_tokens_as_ordinary_argv(monkeypatch) -> Non
 
     result = CliRunner().invoke(
         app,
-        ["run", "autofix-analyze", "two words", "--no-fix", "--label=value"],
+        ["run", "fake-recipe", "two words", "--no-fix", "--label=value"],
     )
 
     assert result.exit_code == 0, result.output
     assert received == [
-        (cfg, "autofix-analyze", ["two words", "--no-fix", "--label=value"])
+        (cfg, "fake-recipe", ["two words", "--no-fix", "--label=value"])
     ]
 
 
@@ -739,3 +738,14 @@ def test_cwd_option_root_uses_the_workers_parser(
     argv = [spelling + str(target)] if spelling.endswith("=") else [spelling, str(target)]
     resolve = cwd_option_root(parser)
     assert resolve(load_config(repo), [*argv, "--unknown"]) == target
+
+
+@pytest.mark.parametrize("name", ["autofix-analyze"])
+def test_run_command_rejects_recipes_moved_to_command_tickets(monkeypatch, name) -> None:
+    """A moved recipe has no stub: `coga run` reports it unknown and exits 2."""
+    monkeypatch.setattr(run_command, "load_config", lambda: cast(Config, object()))
+
+    result = CliRunner().invoke(app, ["run", name])
+
+    assert result.exit_code == 2
+    assert f"unknown recipe {name!r}" in result.output

@@ -21,7 +21,6 @@ from coga.logfile import append_log, task_log_lines
 from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_done, mark_paused
 from coga.notification import notify
 from coga.launch_script import script_entry_point
-from coga.paths import RepoResourceUnreadable
 from coga.workflow import WorkflowError
 from coga.mark import RequiredExtensionMissing, WorkflowMissing, MainAgentUnavailable
 from coga.period_state import SNAPSHOT_FILE, parse_keys
@@ -38,6 +37,7 @@ from coga.recurring_autofix import (
     RunRecord, TaskOutcome, blackboard_for_ref, outcome_for_ref, run_autofix,
     scan_lines_for_record,
 )
+from coga.recurring_checkout import sweep_preflight
 from coga.recurring_clone import run_clone_template
 from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
 from coga.run_state import RunStateError, preflight_work_dir
@@ -301,10 +301,16 @@ def _run_clone_scoped(
 
 @dataclass(frozen=True)
 class DelegatedRunResult:
-    """Exit status plus the delegated supervisor's termination class."""
+    """Exit status plus the delegated supervisor's termination class.
+
+    `detail` carries a refusal's reason (an enter-script failure, a bad
+    status) into the run record's note, as `LaunchBail.reason` does for an
+    ordinary period.
+    """
 
     exit_code: int
     kind: str | None
+    detail: str = ""
 
 
 
@@ -607,7 +613,6 @@ def _resume_paused_period(cfg: Config, ref: TaskRef, *, watchdog: bool) -> None:
         WorkflowMissing,
         WorkflowError,
         MainAgentUnavailable,
-        RepoResourceUnreadable,
         RequiredExtensionMissing,
         TaskValidationError,
     ) as exc:
@@ -797,6 +802,8 @@ def run_recurring_scan(
     except RunStateError as exc:
         typer.echo(str(exc), err=True)
         return 2
+    if not clone_only and _refuse_unpublishable_checkout(cfg):
+        return 2
     today = datetime.now().date()
     activity = RepoActivity() if force else check_activity(cfg, today)
     if activity.error:
@@ -890,6 +897,24 @@ def run_recurring_scan(
             run_autofix(cfg, record, agent_override=agent_override)
 
 
+def _refuse_unpublishable_checkout(cfg: Config) -> bool:
+    """Refuse, before anything is created, a checkout periods cannot publish from.
+
+    Runs once per sweep (and per named launch) ahead of `scan_due`, which
+    creates period tasks and deletes prior-period done tasks. A refusal
+    creates nothing, so no period is left stuck `active`.
+    """
+    refusal = sweep_preflight(cfg.repo_root)
+    if refusal is None:
+        return False
+    typer.echo(refusal, err=True)
+    notify(
+        cfg, f"⚠️ {cfg.repo_root.name}: {refusal}",
+        kind="recurring-error", important=True, fatal=False,
+    )
+    return True
+
+
 def _prepare_forced_launch(cfg: Config, task: DueTask) -> None:
     ref = task.ref
     if ref is None:
@@ -910,13 +935,15 @@ def _prepare_forced_launch(cfg: Config, task: DueTask) -> None:
         _record_forced_period_locally(cfg, task)
 
 
-def _stop_if_unfinished_after_launch(cfg: Config, ref: TaskRef, *, timed_out: bool) -> None:
+def _stop_if_unfinished_after_launch(
+    cfg: Config, ref: TaskRef, *, timed_out: bool = False, reason: str = SWEEP_PAUSE_SUFFIX,
+) -> None:
     if not ref.ticket_path.is_file():
         return
     ticket = read_ticket(ref)
     if ticket.status != "active":
         return
-    suffix = "liveness watchdog: REPL timed out before signalling done" if timed_out else SWEEP_PAUSE_SUFFIX
+    suffix = "liveness watchdog: REPL timed out before signalling done" if timed_out else reason
     mark_paused(
         cfg, ref, ticket, actor=WATCHDOG_ACTOR if timed_out else SWEEP_ACTOR,
         log_message=f"paused ({ticket.status} → paused) — {suffix}",
@@ -955,7 +982,12 @@ def _run_delegated_task(
             if run_enter_before_step(cfg, ref, ticket.workflow, None):
                 ticket = read_ticket(ref)
         except StepScriptError as exc:
-            raise RecurringError(f"{ref.id_slug}: {exc}") from exc
+            refusal = f"Cannot start {ref.id_slug} step {ticket.step}: {exc}; the delegate did not start."
+            try:
+                _stop_if_unfinished_after_launch(cfg, ref, reason="Delegated period enter failed")
+            except (OSError, TicketError, TaskValidationError) as pause_error:
+                refusal += f" Could not pause the period: {pause_error}"
+            raise RecurringError(refusal) from exc
 
         def start_period() -> None:
             if ticket.status in {"draft", "paused"}:
@@ -987,8 +1019,9 @@ def _run_delegated_task(
             try:
                 current = read_ticket(ref)
             except (OSError, UnicodeError, TicketError) as exc:
-                typer.echo(f"Cannot finalize delegated period {ref.id_slug}: {exc}", err=True)
-                return DelegatedRunResult(2, "refused")
+                message = f"Cannot finalize delegated period {ref.id_slug}: {exc}"
+                typer.echo(message, err=True)
+                return DelegatedRunResult(2, "refused", message)
             if current.status == "active":
                 assert_frozen_delegation(ref, current)
                 mark_done(
@@ -1001,10 +1034,10 @@ def _run_delegated_task(
         return DelegatedRunResult(0, "done")
     except LaunchBail as exc:
         typer.echo(exc.reason or str(exc), err=True)
-        return DelegatedRunResult(exc.code, "refused")
+        return DelegatedRunResult(exc.code, "refused", exc.reason or str(exc))
     except (ConfigError, RecurringError, TicketError, TaskValidationError, RunStateError, *PREPARE_ACTIVE_ERRORS) as exc:
         typer.echo(str(exc), err=True)
-        return DelegatedRunResult(2, "refused")
+        return DelegatedRunResult(2, "refused", str(exc))
 
 
 def _launch_created(
@@ -1039,6 +1072,8 @@ def _launch_created(
                 agent_spawn_refusal=agent_spawn_refusal,
             )
         kind, code = result.kind, result.exit_code
+        if isinstance(result, DelegatedRunResult) and result.detail:
+            detail = result.detail
         if scheduled and (not code or kind == "timeout"):
             _stop_if_unfinished_after_launch(cfg, ref, timed_out=kind == "timeout")
             if kind == "timeout":
@@ -1078,6 +1113,8 @@ def run_recurring_named(
         source = resolve_template_source(cfg, name)
         if source.definition_dir is not None and _declares_clone_scope(source.definition_dir):
             return 2 if _run_clone_scoped(cfg, record, only=name) else 0
+        if _refuse_unpublishable_checkout(cfg):
+            return 2
         outcome = create_named(cfg, name, rerun=rerun)
         ref = outcome.ref
         if outcome.created:

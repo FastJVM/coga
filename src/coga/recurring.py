@@ -30,7 +30,6 @@ from coga.logfile import (
     iter_log_messages_reverse,
 )
 from coga.paths import (
-    RepoResourceUnreadable,
     log_path,
     missing_skill_message,
     packaged_template_path,
@@ -1969,10 +1968,7 @@ def _create_at_slug(
             force_directory=True,
             created_by="system",
         )
-    except (
-        TaskValidationError, ValueError, WorkflowError, ConfigError,
-        RepoResourceUnreadable,
-    ) as exc:
+    except (TaskValidationError, ValueError, WorkflowError, ConfigError) as exc:
         # create_task fails with TaskValidationError post-write, plain
         # ValueError pre-write (unknown contexts, slug collision, missing step
         # skill, ...), WorkflowError when `workflow:` itself does not load,

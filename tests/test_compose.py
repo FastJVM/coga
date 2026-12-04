@@ -8,6 +8,7 @@ from textwrap import dedent
 
 import pytest
 
+import coga.compose as compose_mod
 from coga.blackboard import append_blocker, resolve_open_blockers
 from coga.create import create_task
 from coga.slugify import slugify
@@ -1325,28 +1326,10 @@ def test_compose_carries_a_manual_spec_written_as_subsections(repo: Path) -> Non
     assert "### Proposed Shape\n\nShape text." in text["task_context"]
 
 
-def test_compose_uses_repo_base_prompt_override(repo: Path) -> None:
-    """A repo `resources/prompt.md` wholly replaces the packaged base prompt,
-    and the report names the override file as the layer's path."""
+def test_compose_reads_packaged_resources_only(repo: Path) -> None:
+    """Fixed layers always compose the packaged text; a leftover repo
+    `resources/` directory is not read (validate reports it instead)."""
     _write(repo / "resources" / "prompt.md", "Repo base prompt marker.\n")
-    cfg = load_config(repo)
-    _write_workflow_less_task(repo, title="Overridden base")
-    ref = list_tasks(cfg)[0]
-
-    composition = compose_prompt_report(cfg, ref, read_ticket(ref))
-
-    base = next(l for l in composition.layers if l.layer == "base_prompt")
-    assert base.text == "Repo base prompt marker.\n"
-    assert base.ref == "prompt.md"
-    assert base.path == str(repo / "resources" / "prompt.md")
-    assert "Repo base prompt marker." in composition.prompt
-    assert "You are an agent working inside Coga" not in (
-        composition.prompt
-    )
-
-
-def test_compose_falls_back_to_packaged_resources(repo: Path) -> None:
-    """Without an override the packaged text is composed and `path` is unset."""
     cfg = load_config(repo)
     _write_workflow_less_task(repo, title="Stock base")
     ref = list_tasks(cfg)[0]
@@ -1361,79 +1344,8 @@ def test_compose_falls_back_to_packaged_resources(repo: Path) -> None:
     assert fixed["base_prompt"].text == _prompt_text(packaged, drop_title=True)
     assert "You are an agent working inside Coga" in fixed["base_prompt"].text
     assert fixed["base_prompt"].path is None
+    assert "Repo base prompt marker." not in composition.prompt
     assert fixed["session_conduct"].path is None
-
-
-def test_compose_uses_repo_conduct_override_for_its_context_only(
-    repo: Path,
-) -> None:
-    """Overriding one conduct variant changes only that launch context."""
-    _write(
-        repo / "resources" / "prompt-megalaunch.md",
-        "## Session conduct — megalaunch\n\nRepo queue conduct marker.\n",
-    )
-    cfg = load_config(repo)
-    _write_workflow_less_task(repo, title="Overridden conduct")
-    ref = list_tasks(cfg)[0]
-    ticket = read_ticket(ref)
-
-    queued = compose_prompt_report(cfg, ref, ticket, launch_context="megalaunch")
-    conduct = next(l for l in queued.layers if l.layer == "session_conduct")
-    assert conduct.ref == "prompt-megalaunch.md"
-    assert conduct.path == str(repo / "resources" / "prompt-megalaunch.md")
-    assert "Repo queue conduct marker." in queued.prompt
-
-    attended = compose_prompt_report(cfg, ref, ticket, launch_context="attended")
-    conduct = next(l for l in attended.layers if l.layer == "session_conduct")
-    assert conduct.path is None
-    assert "Repo queue conduct marker." not in attended.prompt
-
-
-def test_compose_applies_repo_overrides_to_bootstrap_launches(repo: Path) -> None:
-    _write(repo / "resources" / "prompt.md", "Repo base prompt marker.\n")
-    cfg = load_config(repo)
-    ref = resolve_bootstrap(cfg, "orient")
-
-    composition = compose_prompt_report(cfg, ref, read_ticket(ref))
-
-    base = next(l for l in composition.layers if l.layer == "base_prompt")
-    assert base.path == str(repo / "resources" / "prompt.md")
-    assert "Repo base prompt marker." in composition.prompt
-
-
-def test_compose_unreadable_repo_override_raises_compose_error(
-    repo: Path,
-) -> None:
-    """An override that exists but can't be read refuses the compose, naming
-    the repo file — it never silently falls back to the packaged text."""
-    override = repo / "resources" / "prompt.md"
-    override.parent.mkdir(parents=True)
-    override.write_bytes(b"\xff\xfe not utf-8")
-    cfg = load_config(repo)
-    _write_workflow_less_task(repo, title="Broken override")
-    ref = list_tasks(cfg)[0]
-
-    with pytest.raises(ComposeError) as exc:
-        compose_prompt(cfg, ref, read_ticket(ref))
-    msg = str(exc.value)
-    assert str(override) in msg
-    assert "installed Coga package" not in msg
-
-
-@pytest.mark.parametrize('kind', ['broken-link', 'directory'])
-def test_compose_rejects_unusable_override_path(repo: Path, kind: str) -> None:
-    override = repo / 'resources' / 'prompt.md'
-    override.parent.mkdir()
-    if kind == 'broken-link':
-        override.symlink_to('missing.md')
-    else:
-        override.mkdir()
-    cfg = load_config(repo)
-    _write_workflow_less_task(repo, title='Unusable override')
-    ref = list_tasks(cfg)[0]
-
-    with pytest.raises(ComposeError, match=re.escape(str(override))):
-        compose_prompt(cfg, ref, read_ticket(ref))
 
 
 # --- layer normalization ------------------------------------------------------
@@ -1627,8 +1539,18 @@ def test_compose_conduct_layer_heading_names_the_context(
     assert report.prompt.count(title) == 1
 
 
-def test_compose_conduct_override_without_heading_falls_back(repo: Path) -> None:
-    _write(repo / "resources" / "prompt-attended.md", "Plain conduct marker.\n")
+def test_compose_conduct_resource_without_heading_falls_back(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    packaged = compose_mod.read_packaged_resource
+    monkeypatch.setattr(
+        compose_mod,
+        "read_packaged_resource",
+        lambda name: (
+            "Plain conduct marker.\n" if name == "prompt-attended.md"
+            else packaged(name)
+        ),
+    )
     cfg = load_config(repo)
     _write_workflow_less_task(repo, title="Plain conduct")
     ref = list_tasks(cfg)[0]
@@ -1750,18 +1672,3 @@ def test_compose_placeholder_after_dev_section_is_removed(repo: Path) -> None:
     assert _STOCK.strip() not in board.text
     assert "### Dev\n\nbranch: feature" in board.text
     assert "### Notes\n\nKept." in board.text
-
-
-def test_compose_placeholder_override_rendered_with_title_is_removed(repo: Path) -> None:
-    _write(repo / "resources" / "blackboard.md", "Notes for {task_title} go here.\n")
-    cfg = load_config(repo)
-    _write_workflow_less_task(repo, title="Override stub")
-    ref = list_tasks(cfg)[0]
-    replace_blackboard(ref.ticket_path, "\nNotes for Override stub go here.\n")
-
-    board = next(
-        l for l in compose_prompt_report(cfg, ref, read_ticket(ref)).layers
-        if l.layer == "blackboard"
-    )
-
-    assert board.text == EMPTY_BLACKBOARD_TEXT

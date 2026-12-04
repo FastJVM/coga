@@ -18,7 +18,6 @@ coga/
   skills/<ref>/      project-local skills and overrides
   contexts/<ref>/    project-local contexts (default contexts root)
   workflows/<ref>.md project-local workflows
-  resources/<name>   optional overrides of packaged prompt and ticket text
   .agent-skills/     generated local-plus-bundled skill view (gitignored)
 ```
 
@@ -27,9 +26,10 @@ directory path. Owners of the other pieces: tickets and attachments in
 [coga/tickets](../tickets/SKILL.md) and
 [coga/script-tickets](../script-tickets/SKILL.md), recurring templates in
 [coga/recurring](../recurring/SKILL.md), skill resolution in
-[coga/skill-management](../skill-management/SKILL.md), workflows in
-[coga/workflows](../workflows/SKILL.md), and resource overrides in
-[coga/prompt-composition](../prompt-composition/SKILL.md).
+[coga/skill-management](../skill-management/SKILL.md), and workflows in
+[coga/workflows](../workflows/SKILL.md). Prompt layers and
+ticket templates are packaged source with no repo override
+([coga/prompt-composition](../prompt-composition/SKILL.md)).
 
 ## Context audiences
 

@@ -1,6 +1,6 @@
 ---
 title: Write a context on finding, changing and adding Coga behavior
-status: active
+status: done
 owner: nicktoper
 contexts:
 - coga-dev/microkernel/objectives
@@ -41,7 +41,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 

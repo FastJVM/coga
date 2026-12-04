@@ -1,6 +1,14 @@
 # Command tickets — next release
 
-The `coga ticket` alias now runs `coga launch bootstrap/ticket --`.
+`coga ticket` and `coga unblock` are no longer built-in commands. Each is a
+default alias for a stateless command ticket that ships a `ticket.py` script:
+
+| Command | Now runs |
+| --- | --- |
+| `coga ticket` | `coga launch bootstrap/ticket --` |
+| `coga unblock` | `coga launch bootstrap/unblock --` |
+
+The everyday spellings keep working. Two things change on upgrade.
 
 ## A local override must carry the script
 
@@ -10,7 +18,7 @@ now ship a readable `ticket.py` beside it. Otherwise resolution fails with
 `BootstrapOverrideError` ("Local bootstrap override … requires a readable
 ticket.py"). This applies to every scripted bootstrap target: `megalaunch`,
 `recurring-list`, `recurring-promote`, `retire`, `show`,
-`slack`, `status`, `ticket` and `usage`.
+`slack`, `status`, `ticket`, `unblock` and `usage`.
 
 The common case is a repo that set its default ticket interviewer by adding
 only `coga/bootstrap/ticket/ticket.md`. `coga ticket` and megalaunch's
@@ -30,4 +38,4 @@ the retired commands or job. Review older local job definitions, outstanding
 periods and external cron entries before their next scheduled run.
 
 Aliases targeting a former built-in with a command ticket (`ticket`,
-`megalaunch`, or `slack`) must use `launch bootstrap/<name> --`.
+`megalaunch`, `slack`, or `unblock`) must use `launch bootstrap/<name> --`.

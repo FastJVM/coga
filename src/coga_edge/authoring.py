@@ -26,7 +26,7 @@ from coga.launch import (
     spawn_agent_session,
 )
 from coga.oscompat import process_exit_status
-from coga.paths import RepoResourceUnreadable, symlink_component
+from coga.paths import symlink_component
 from coga.repl_supervisor import AgentCliNotFound
 from coga.task_env import SCRIPT_READ_ONLY_ENV, SCRIPT_TASK_ENV
 from coga.tasks import (
@@ -319,7 +319,7 @@ def _resolve_or_create_target(
             before_create()
         try:
             result = create_draft(cfg=cfg, title=target)
-        except (TaskValidationError, ValueError, RepoResourceUnreadable, WorkflowError) as exc:
+        except (TaskValidationError, ValueError, WorkflowError) as exc:
             _bail(str(exc))
         typer.echo(f"{result['slug']}: created (draft)")
         # Re-resolve through discovery so the TaskRef carries the correct shape

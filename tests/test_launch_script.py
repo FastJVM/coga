@@ -11,7 +11,7 @@ from textwrap import dedent
 import pytest
 from typer.testing import CliRunner
 
-from report_helpers import RUN_STATE_PATH_WARNING
+from report_helpers import RUN_STATE_PATH_WARNING, command_cli
 from conftest import windows_skip, derived_operator, hold_by_agent, hold_by_owner, seed_direct_body_workflow
 from coga import compose as compose_module
 from coga.blackboard import append_blocker
@@ -1125,6 +1125,35 @@ def test_bootstrap_script_without_launch_args_gets_only_its_path(
     assert Path(argv[0]).as_posix().endswith("bootstrap/argv-probe/ticket.py")
 
 
+def test_bootstrap_script_runs_from_the_repo_root_and_learns_the_invoking_cwd(
+    script_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stateless command resolves relative operands against `COGA_INVOCATION_CWD`."""
+    observed = script_repo.parent / "cwd.json"
+    _write(script_repo / "bootstrap" / "cwd-probe" / "ticket.md", "---\ntitle: Cwd probe\n---\n")
+    _write(
+        script_repo / "bootstrap" / "cwd-probe" / "ticket.py",
+        f"""
+        import json
+        import os
+        from pathlib import Path
+
+        Path({str(observed)!r}).write_text(json.dumps(
+            [os.getcwd(), os.environ.get("COGA_INVOCATION_CWD")]))
+        """,
+    )
+    caller = script_repo / "bootstrap"
+    monkeypatch.chdir(caller)
+    monkeypatch.setenv("COGA_INVOCATION_CWD", "/inherited/must/not/survive")
+
+    result = CliRunner().invoke(app, ["launch", "bootstrap/cwd-probe"])
+
+    assert result.exit_code == 0, result.output
+    cwd, invoking = json.loads(observed.read_text(encoding="utf-8"))
+    assert Path(cwd) == script_repo.parent
+    assert Path(invoking) == caller
+
+
 def test_bootstrap_script_runs_without_configured_agents(
     script_repo: Path,
 ) -> None:
@@ -1508,7 +1537,7 @@ def test_report_dispatch_uses_read_executor_without_writer_effects(
     assert "COGA_SUPERVISED" not in calls[0][1]["env"]
 
 
-@pytest.mark.parametrize("command", ["megalaunch", "pick", "retire", "slack", "ticket"])
+@pytest.mark.parametrize("command", ["autofix-analyze", "megalaunch", "pick", "retire", "slack", "ticket"])
 @pytest.mark.parametrize("workspace", ["absent", "no-user", "invalid-config"])
 def test_command_script_help_without_setup(tmp_path: Path, command: str, workspace: str) -> None:
     cwd = tmp_path / "help"
@@ -1521,7 +1550,7 @@ def test_command_script_help_without_setup(tmp_path: Path, command: str, workspa
         cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Usage:" in result.stdout
+    assert "usage:" in result.stdout.lower()  # typer "Usage:", argparse "usage:"
     assert {p.name: p.read_bytes() for p in cwd.iterdir()} == before
 
 
@@ -1839,7 +1868,8 @@ def test_cli_lifecycle_in_a_directory_without_git(tmp_path, monkeypatch):
     assert Ticket.read(path).step == "3 (finish)"
     cli("block", "--task", slug, "--reason", "Choose a timeout")
     assert Ticket.read(path).status == "blocked"
-    cli("unblock", slug, "--answer", "Five minutes")
+    answered = command_cli(["unblock", slug, "--answer", "Five minutes"])
+    assert answered.returncode == 0, answered.stderr
     assert Ticket.read(path).status == "active"
     assert not (tmp_path / ".git").exists()
 
@@ -1852,8 +1882,8 @@ def test_local_unblock_returns_to_active_in_or_out_of_session(script_repo, monke
     assert blocked.exit_code == 0, blocked.output
     if in_session:
         monkeypatch.setenv("COGA_TASK_TICKET", str(ref.ticket_path))
-    answered = runner.invoke(app, ["unblock", ref.id_slug, "--answer", "Five minutes"])
-    assert answered.exit_code == 0, answered.output
+    answered = command_cli(["unblock", ref.id_slug, "--answer", "Five minutes"])
+    assert answered.returncode == 0, answered.stderr
     assert Ticket.read(ref.ticket_path).status == "active"
     assert "Five minutes" in read_blackboard(ref.ticket_path)
 

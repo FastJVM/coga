@@ -449,15 +449,15 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             ),
         )
 
-    if kind in {"unknown-resource-override", "unreadable-resource-override"}:
+    if kind == "retired-resource-overrides":
         return ClassifiedIssue(
             issue=issue,
             action=ACTION_HUMAN_NEEDED,
             remediation=(
-                "A repo override under `resources/` is misnamed or unreadable. "
-                "Ask the owner whether to rename, repair, or remove it; the "
-                "intended override text is theirs to decide, so Dream does not "
-                "guess a name or rewrite it."
+                "Coga no longer reads the repo `resources/` overrides. Ask the "
+                "owner where any wording they still need belongs (context.md, "
+                "a context, or a skill) before the directory is deleted; Dream "
+                "does not move or delete it."
             ),
         )
 

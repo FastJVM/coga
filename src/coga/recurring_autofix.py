@@ -13,10 +13,9 @@ Three properties keep this inside Coga's grain:
 - **The analysis call is text-only.** It is the one place Coga spawns an agent
   without a PTY, so by construction it cannot answer a permission prompt or
   drive a REPL. It receives a run record and returns a verdict plus a ticket
-  body; every mutation — ticket creation, git sync, notification — stays on the
-  ordinary deterministic paths in this file. That is why it is a *recipe*
-  (`coga run autofix-analyze`) and not a second launch seam: unattended work
-  belongs behind the registered recipe surface.
+  body; every mutation — ticket creation, notification — stays on the ordinary
+  deterministic paths in this file, so it is not a second launch seam. The `bootstrap/autofix-analyze` command ticket replays the same
+  analysis over a saved run log through those paths.
 - **The record is built, not scraped.** The sweep hands us structured outcomes
   as it goes. We cannot tee fd 1 to capture the console verbatim — redirecting
   it would make `isatty` false and every interactive agent launch would refuse
@@ -38,7 +37,6 @@ consequence.
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -387,7 +385,7 @@ def _remaining(deadline: float | None, cap: float | None = None) -> float | None
 def _analyze_agent(cfg: Config, agent_override: str | None) -> AgentType:
     """Which agent type runs the analysis: `--agent` > `[autofix].agent` > default.
 
-    The explicit `coga recurring --agent` / `coga run autofix-analyze --agent`
+    The explicit `coga recurring --agent` / `coga autofix-analyze --agent`
     flag wins; it also reroutes every agent-backed period task, which is wider
     than "analyze with a different vendor". The `[autofix].agent` key is the
     narrow spelling of that intent — a second opinion from a CLI other than
@@ -903,89 +901,6 @@ def run_autofix(
         task_path=task_dir,
         owner=cfg.current_user,
     )
-
-
-# --- recipe surface -----------------------------------------------------------
-
-
-def run_autofix_analyze_recipe(cfg: Config, argv: list[str]) -> int:
-    """`coga run autofix-analyze <run-log.md>` — analyze a recorded run.
-
-    The sweep calls the loop in-process; this is the same analysis over a run
-    log already on disk, so an operator can re-run a finding by hand (or from
-    another scheduler) without re-running the sweep that produced it.
-    """
-    parser = argparse.ArgumentParser(
-        prog="coga run autofix-analyze",
-        description="Analyze a recorded recurring run and ticket any problem.",
-    )
-    parser.add_argument(
-        "run_log",
-        nargs="?",
-        help="Path to a run log written by a sweep. Defaults to the most "
-        "recent one under .coga/recurring-runs/.",
-    )
-    parser.add_argument("--agent")
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Print the analysis without creating a ticket.",
-    )
-    args = parser.parse_args(argv)
-
-    path = _resolve_run_log(cfg, args.run_log)
-    if path is None:
-        typer.secho(
-            "No run log to analyze — pass a path, or run `coga recurring` "
-            "first to produce one under .coga/recurring-runs/.",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        return 2
-
-    record_text = path.read_text(encoding="utf-8")
-    try:
-        analysis = analyze_record(cfg, record_text, agent_override=args.agent)
-    except (AutofixUnavailable, ConfigError) as exc:
-        typer.secho(
-            f"Autofix: analysis skipped — {exc}", fg=typer.colors.RED, err=True
-        )
-        return 1
-
-    if analysis.verdict == "ok":
-        typer.echo(f"{path.name}: no problem found.")
-        return 0
-    if analysis.verdict == "duplicate":
-        typer.echo(
-            f"{path.name}: already tracked by "
-            f"{analysis.duplicate_of or 'an open autofix ticket'}."
-        )
-        return 0
-
-    if args.dry_run:
-        typer.echo(f"{path.name}: problem — {analysis.title}\n\n{analysis.body}")
-        return 0
-
-    slug, task_dir = create_autofix_ticket(cfg, analysis, run_log=record_text)
-    typer.echo(f"{path.name}: created {slug} — {analysis.title}")
-    post(
-        cfg,
-        f"🩹 autofix created *{slug}* \"{analysis.title}\" from {path.name}",
-        task_path=task_dir,
-        owner=cfg.current_user,
-    )
-    return 0
-
-
-def _resolve_run_log(cfg: Config, given: str | None) -> Path | None:
-    if given:
-        path = Path(given).expanduser()
-        return path if path.is_file() else None
-    runs = cfg.repo_root / ".coga" / "recurring-runs"
-    if not runs.is_dir():
-        return None
-    logs = sorted(runs.glob("*.md"))
-    return logs[-1] if logs else None
 
 
 def scan_lines_for_record(scan, *, force: bool = False) -> list[str]:

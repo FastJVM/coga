@@ -32,7 +32,8 @@ output. State files use UTF-8 and LF.
 | `show` → `launch --read-only bootstrap/show --` | [report ticket](../../../show/ticket.md) |
 | `status` → `launch --read-only bootstrap/status --` | [report ticket](../../../status/ticket.md) |
 | `owner` | [coga/tickets](../tickets/SKILL.md#owner-and-relationships) |
-| `mark`, `bump`, `block`, `unblock` | [coga/lifecycle](../lifecycle/SKILL.md), [coga/workflows](../workflows/SKILL.md) |
+| `mark`, `bump`, `block` | [coga/lifecycle](../lifecycle/SKILL.md), [coga/workflows](../workflows/SKILL.md) |
+| `unblock` → `launch bootstrap/unblock --` | [command ticket](../../../unblock/ticket.md) |
 | `sync` (rerun the ticket workflow's `exit` script) | [coga/git](../git/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
 | `delete` | [coga/tickets/discovery](../tickets/discovery/SKILL.md#deleting-a-task) |
 | `promote-recurring` → `launch bootstrap/recurring-promote --` | packaged `bootstrap/recurring-promote/ticket.md` |
@@ -49,6 +50,7 @@ output. State files use UTF-8 and LF.
 | `recurring` (`--force`, `--all`, `launch`) | [coga/recurring](../recurring/SKILL.md) and its children |
 | `recurring list` → `launch --read-only bootstrap/recurring-list --` (fixed adapter) | [report ticket](../../../recurring-list/ticket.md) |
 | `dream` → `recurring launch dream` | [Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) |
+| `autofix-analyze` → `launch bootstrap/autofix-analyze --` | [command ticket](../../../autofix-analyze/ticket.md), [coga/recurring/autofix](../recurring/autofix/SKILL.md) |
 
 ## Extension, integrations, and records
 
@@ -84,6 +86,6 @@ overrides them in `[aliases]`.
 `sync` is reserved for the built-in. Rename or remove an existing `[aliases]`
 entry named `sync` before running commands in that checkout.
 
-`coga run` accepts `recurring-scan`, `autofix-analyze`, and `delete-task`.
+`coga run` accepts `recurring-scan` and `delete-task`.
 How both mechanisms behave, and why a new command usually
 belongs at the edge, is in [coga/extension-model](../extension-model/SKILL.md).

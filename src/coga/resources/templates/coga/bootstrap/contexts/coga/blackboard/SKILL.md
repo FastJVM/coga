@@ -85,8 +85,8 @@ history.
 On first activation (`mark active` or launch auto-activation) Coga refuses a
 draft whose blackboard still holds authoring scratch sections or a large
 custom scratchpad, before anything is written or spawned; `coga validate`
-reports the same error. The stock placeholder (resource `blackboard.md`, which
-a repo may override under `<coga root>/resources/`) counts as empty. Merge
+reports the same error. The stock placeholder (packaged resource
+`blackboard.md`) counts as empty. Merge
 durable requirements into `## Description` / `## Context` first. A
 `## Production notes` section marks remaining content as intentional launch
 material and exempts it; `## Superseded designs` is excluded without

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from coga.atomicio import atomic_write_text
 from coga.config import Config
-from coga.paths import read_packaged_resource, read_resource
+from coga.paths import read_packaged_resource
 from coga.taskfile import (
     TaskFileError,
     body_sections,
@@ -91,13 +91,9 @@ def append_blackboard_report(
     return rendered.encode("utf-8")
 
 
-def render_blackboard(task_title: str, *, cfg: Config | None = None) -> str:
-    """Render the default blackboard template with task metadata filled in.
-
-    The repo's `resources/blackboard.md` override, when `cfg` has one, wholly
-    replaces the packaged template; `cfg=None` renders the packaged copy.
-    """
-    template = read_resource(cfg, "blackboard.md")
+def render_blackboard(task_title: str) -> str:
+    """Render the packaged blackboard template with task metadata filled in."""
+    template = read_packaged_resource("blackboard.md")
     return template.replace("{task_title}", task_title)
 
 
@@ -270,89 +266,38 @@ def _section_headings(text: str) -> list[str]:
     return headings
 
 
-def _stock_templates(cfg: Config | None) -> tuple[str, str | None]:
-    """The stripped packaged stub and, with `cfg`, the projected override.
+def _stock_placeholder() -> str:
+    """The stripped packaged blackboard stub."""
+    return read_packaged_resource("blackboard.md").strip()
 
-    The one candidate set behind both readiness (`_is_stock_blackboard`) and
-    the prompt projection (`without_stock_placeholder`). The override is
-    projected without archived designs because readiness compares the live
-    region; `read_resource` returns the packaged text when no override exists.
+
+def _is_stock_blackboard(text: str) -> bool:
+    """Whether a blackboard region is empty or the untouched packaged stub."""
+    return text.strip() in {"", _stock_placeholder()}
+
+
+def without_stock_placeholder(text: str) -> str:
+    """Drop the packaged blackboard stub wherever it stands as a block.
+
+    A prompt projection, never a write. A match must be whole lines outside
+    code fences, with a blank line or the region edge on both sides, so the
+    placeholder is removed even after a launch-inserted `## Dev` section,
+    while prose that merely quotes it stays. One blank line after a removed
+    block goes with it.
     """
-    packaged = read_packaged_resource("blackboard.md").strip()
-    if cfg is None:
-        return packaged, None
-    override = _without_superseded_designs(
-        read_resource(cfg, "blackboard.md")
-    ).strip()
-    return packaged, override
-
-
-def _is_stock_blackboard(text: str, *, cfg: Config | None = None) -> bool:
-    """Whether a blackboard region is an untouched stock placeholder.
-
-    Tickets created before a repo overrode `blackboard.md` still carry the
-    packaged stub, and `render_blackboard` substitutes `{task_title}` into an
-    override, so any of the packaged stub, the raw override, or the
-    title-rendered override counts as stock. The title rendering is recognized
-    by matching the override's text around each `{task_title}` placeholder.
-    """
-    stripped = text.strip()
-    packaged, override = _stock_templates(cfg)
-    if stripped in {"", packaged}:
-        return True
-    if override is None:
-        return False
-    if stripped == override:
-        return True
-    if "{task_title}" not in override:
-        return False
-    pattern = "(.+?)".join(
-        re.escape(part) for part in override.split("{task_title}")
-    )
-    match = re.fullmatch(pattern, stripped, flags=re.DOTALL)
-    if match is None:
-        return False
-    titles = set(match.groups())
-    return len(titles) == 1 and all("\n" not in title for title in titles)
-
-
-def without_stock_placeholder(
-    text: str, *, cfg: Config | None, task_title: str
-) -> str:
-    """Drop the stock blackboard placeholder wherever it stands as a block.
-
-    A prompt projection, never a write. The candidates are `_stock_templates`
-    (packaged stub, override) plus the override rendered with `task_title`.
-    A match must be whole lines outside code fences, with a blank line or the
-    region edge on both sides, so the placeholder is removed even after a
-    launch-inserted `## Dev` section, while prose that merely quotes it stays.
-    One blank line after a removed block goes with it.
-    """
-    packaged, override = _stock_templates(cfg)
-    candidates = {packaged}
-    if override is not None:
-        candidates.add(override)
-        candidates.add(override.replace("{task_title}", task_title))
-    needles = sorted(
-        (
-            [line.rstrip() for line in candidate.splitlines()]
-            for candidate in candidates
-            if candidate
-        ),
-        key=len,
-        reverse=True,
-    )
+    needle = [line.rstrip() for line in _stock_placeholder().splitlines()]
+    if not needle:
+        return text
     lines = text.splitlines(keepends=True)
-    for needle in needles:
-        while True:
-            flagged = list(markdown_lines("".join(lines)))
-            start = _standalone_block(flagged, needle)
-            if start is None:
-                break
-            end = start + len(needle)
-            if end < len(lines) and not lines[end].strip():
-                end += 1
-            del lines[start:end]
+    while True:
+        flagged = list(markdown_lines("".join(lines)))
+        start = _standalone_block(flagged, needle)
+        if start is None:
+            break
+        end = start + len(needle)
+        if end < len(lines) and not lines[end].strip():
+            end += 1
+        del lines[start:end]
     return "".join(lines)
 
 
@@ -386,9 +331,7 @@ def _is_prelaunch_authoring_heading(heading: str) -> bool:
     return False
 
 
-def prelaunch_blackboard_synthesis_reason_text(
-    text: str, *, cfg: Config | None = None
-) -> str | None:
+def prelaunch_blackboard_synthesis_reason_text(text: str) -> str | None:
     """Return why a draft blackboard must be synthesized before launch.
 
     A draft ticket's stock placeholder is empty authoring space. A
@@ -400,7 +343,7 @@ def prelaunch_blackboard_synthesis_reason_text(
     text = _without_superseded_designs(text)
     if _has_section(text, PRODUCTION_NOTES_HEADING):
         return None
-    if _is_stock_blackboard(text, cfg=cfg):
+    if _is_stock_blackboard(text):
         return None
 
     headings = [
@@ -444,7 +387,6 @@ def prelaunch_blackboard_synthesis_reason(
     ticket_path: Path,
     *,
     blackboard_required: bool = True,
-    cfg: Config | None = None,
 ) -> str | None:
     """Return why a ticket blackboard must be synthesized before first launch."""
     if (
@@ -453,7 +395,7 @@ def prelaunch_blackboard_synthesis_reason(
     ):
         return None
     region = read_blackboard(ticket_path, blackboard_required=blackboard_required)
-    return prelaunch_blackboard_synthesis_reason_text(region, cfg=cfg)
+    return prelaunch_blackboard_synthesis_reason_text(region)
 
 
 @dataclass(frozen=True)
