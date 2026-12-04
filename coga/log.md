@@ -4020,3 +4020,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 11:06 v1 [v1/microkernel/remove-the-repo-resource-override-path] [human:nicktoper] task done
 2026-12-04 11:07 v1 [autofix/preflight-the-sweep-checkout-before-creating-recur] [human:nicktoper] task done
 2026-12-04 11:07 v1 [v1/microkernel/15-lifecycle-verbs-to-ticket-operations] [human:nicktoper] task done
+2026-12-04 11:07 v1 [v1/microkernel/16-second-pass-move-branch-sweep-and-autofix-repl] [human:nicktoper] task done
