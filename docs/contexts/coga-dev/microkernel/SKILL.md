@@ -1,6 +1,6 @@
 ---
 name: coga-dev/microkernel
-description: "Coga core placement: the microkernel rule, command placement decisions, and moving built-ins to the edge."
+description: "Coga core placement: the microkernel rule, open command placement decisions, and moving built-ins to the edge."
 ---
 
 # Coga microkernel boundary
@@ -12,7 +12,8 @@ boundary; the objectives guide review of its future shape.
 
 ## The microkernel rule
 
-Code earns a permanent home in `src/coga/` in two ways. The lifecycle commands below illustrate the boundary.
+Code earns a permanent home in `src/coga/` in two ways. Existing command
+heads awaiting that decision are recorded under “Open command placements” below.
 
 1. **Shared infra with at least two real consumers**: compose, config,
    task/ticket IO, the launch machinery, shared parsers and gates (for example
@@ -45,6 +46,13 @@ never executable launch plugins.
   the same PR.
 - **The consumer test can keep a symbol in core.** When an implementation
   moves to the edge, any helper it shares with another core consumer stays.
+
+## Open command placements
+
+All command placements reviewed for v1 have been settled.
+
+| Command surface | Open decision | Cleanup ticket |
+| --- | --- | --- |
 
 ## Lifecycle command placements
 
