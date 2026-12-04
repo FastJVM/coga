@@ -1,6 +1,6 @@
 ---
 title: Launch on a stale feature branch leaves projected ticket and log.md dirty
-status: blocked
+status: canceled
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -36,7 +36,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
 agent: claude
 ---
 
@@ -250,6 +249,12 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/v1-05-launch-on-a-stale-feature-branch-leaves-pr
+base: main
+remote: origin
+
 
 ## Design notes (2026-11-20)
 
