@@ -3964,3 +3964,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-03 20:26 v1 [skills/delete-dead-and-google-bundled-skills-and-move-cog] [human:nicktoper] created (status=draft)
 2026-12-03 20:26 v1 [skills/fold-skills-into-contexts-so-coga-composes-only-do] [human:nicktoper] created (status=draft)
 2026-12-03 20:26 v1 [skills/migrate-existing-repos-and-frozen-tickets-off-skil] [human:nicktoper] created (status=draft)
+2026-12-03 22:45 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [human:nicktoper] activated (draft → active) — auto on launch
+2026-12-03 22:45 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [human:nicktoper] launched (operator=claude, launch_agent=codex, agent=codex)
+2026-12-03 23:07 v1 [skills/01-remove-the-skill-manager-and-the-skill-update-job] [agent:codex] advanced to step 2 (peer-review) → codex

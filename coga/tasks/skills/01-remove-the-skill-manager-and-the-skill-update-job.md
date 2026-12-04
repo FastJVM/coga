@@ -1,13 +1,13 @@
 ---
 title: Remove the skill manager and the skill-update job
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga-dev/microkernel
-  - coga/skill-management
-  - coga/cli
-  - coga/recurring
+- coga-dev/principles
+- coga-dev/microkernel
+- coga/skill-management
+- coga/cli
+- coga/recurring
 workflow:
   name: code/with-review
   enter: git/ticket-enter
@@ -31,7 +31,8 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -173,5 +174,166 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+branch: coga/skills-01-remove-the-skill-manager-and-the-skill
+base: main
+remote: origin
+
+## Implementation
+
+The owner approved removing this repo’s schedule entry and empty state carrier. Existing third-party directories remain available for the next tickets in the series.
+
+## PR
+
+```yaml
+"title": "Remove skill management and the weekly update job"
+"author": "codex"
+"author_evidence": "Codex implemented this change in the attended session."
+"head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
+"base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+"depth": "deep"
+"rationale": "Three public commands and a default recurring job were removed. Review the upgrade diagnostics,\
+  \ package inventory and installed-wheel coverage."
+"implementation": "Removes the manager, updater and their packaged entry points. Existing repos retain their\
+  \ skill files and receive diagnostics for stale recurring configuration."
+"deviations": "None. The owner approved removing this repo’s schedule entry and empty state carrier."
+"limitations": "Per-change verification ran on Linux and Python 3.12. Native Windows, macOS and Python 3.11\
+  \ release checks are deferred."
+"files":
+  "AGENTS.md": "Update the command, scheduling or package guidance after removing skill management."
+  "README.md": "Document skill resolution and how to attach an externally supplied directory."
+  "coga/recurring/jobs.toml": "Remove the retired job from this repo’s recurring selections."
+  "coga/recurring/skill-update/ticket.md": "Remove this checkout’s empty state carrier for the retired job."
+  "coga/skills/clarity/.coga-source.json": "Drop the obsolete updater record for the repo’s Clarity copy."
+  "docs/contexts/coga-dev/codebase/SKILL.md": "Update the command, scheduling or package guidance after removing\
+    \ skill management."
+  "docs/contexts/coga-dev/codebase/gotchas/SKILL.md": "Update the command, scheduling or package guidance after\
+    \ removing skill management."
+  "docs/contexts/coga-dev/current-direction/SKILL.md": "Update the command, scheduling or package guidance\
+    \ after removing skill management."
+  "docs/contexts/coga-dev/internals/activity-capture/SKILL.md": "Update the command, scheduling or package\
+    \ guidance after removing skill management."
+  "docs/contexts/coga-dev/microkernel/SKILL.md": "Update the command, scheduling or package guidance after\
+    \ removing skill management."
+  "docs/contexts/coga-dev/packaging/SKILL.md": "Update the command, scheduling or package guidance after removing\
+    \ skill management."
+  "docs/release-notes/command-tickets.md": "Describe the removed commands and how to clean up old selections\
+    \ and aliases."
+  "src/coga/aliases.py": "Remove the three defaults and report malformed alias expansions."
+  "src/coga/cli.py": "Remove obsolete command examples from the CLI implementation."
+  "src/coga/commands/update.py": "Remove the updater from fresh recurring selections."
+  "src/coga/config.py": "Remove obsolete command examples from the CLI implementation."
+  "src/coga/dependencies.py": "Describe the remaining GitHub CLI dependency."
+  "src/coga/recurring.py": "Give the schedule entry and remedy when a selected job has no definition."
+  "src/coga/recurring_autofix.py": "Remove obsolete command examples from the CLI implementation."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md": "Update the command, scheduling\
+    \ or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md": "Update the command,\
+    \ scheduling or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md": "Keep the upgrade instructions\
+    \ and runnable examples for surviving edge jobs."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md": "Keep the upgrade\
+    \ instructions and runnable examples for surviving edge jobs."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md": "Update the command,\
+    \ scheduling or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md": "Update the command, scheduling\
+    \ or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md": "Update the\
+    \ command, scheduling or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md": "Update the command, scheduling\
+    \ or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md": "Update the command,\
+    \ scheduling or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md": "Update the command,\
+    \ scheduling or package guidance after removing skill management."
+  "src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md": "Document skill resolution\
+    \ and how to attach an externally supplied directory."
+  "src/coga/resources/templates/coga/bootstrap/skill-manage/skill_manager.py": "Remove the packaged install,\
+    \ update, status and PR command ticket."
+  "src/coga/resources/templates/coga/bootstrap/skill-manage/skill_update_pr.py": "Remove the packaged install,\
+    \ update, status and PR command ticket."
+  "src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.md": "Remove the packaged install, update,\
+    \ status and PR command ticket."
+  "src/coga/resources/templates/coga/bootstrap/skill-manage/ticket.py": "Remove the packaged install, update,\
+    \ status and PR command ticket."
+  "src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/contract-audit/SKILL.md": "Keep\
+    \ Dream’s upstream documentation exclusion independent of the retired installer."
+  "src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md": "Keep\
+    \ Dream’s upstream documentation exclusion independent of the retired installer."
+  "src/coga/resources/templates/coga/bootstrap/skills/bootstrap/import/SKILL.md": "Remove the packaged procedure\
+    \ for managing external skills."
+  "src/coga/resources/templates/coga/bootstrap/skills/bootstrap/skill-update/SKILL.md": "Remove the packaged\
+    \ procedure for managing external skills."
+  "src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md": "Remove the ticket authoring\
+    \ dependency on the retired import procedure."
+  "src/coga/resources/templates/coga/bootstrap/workflows/skill-update/run.md": "Remove the weekly updater implementation\
+    \ and its packaged scheduling resources."
+  "src/coga/resources/templates/coga/recurring/skill-update/ticket.md": "Remove the weekly updater implementation\
+    \ and its packaged scheduling resources."
+  "src/coga/resources/templates/coga/recurring/skill-update/ticket.py": "Remove the weekly updater implementation\
+    \ and its packaged scheduling resources."
+  "src/coga/resources/templates/coga/skills/_template/SKILL.md": "Explain path-based attachment in the starter\
+    \ shipped to new repositories."
+  "src/coga/validate.py": "Diagnose dangling recurring launch aliases and unused disabled selections."
+  "src/coga_edge/skill_update.py": "Remove the weekly updater implementation and its packaged scheduling resources."
+  "src/coga_edge/validate_drift.py": "Route configuration findings to the owner for review."
+  "tests/fixtures/edge-migration/README.md": "Align recurring job fixtures and expectations with the remaining\
+    \ packaged jobs."
+  "tests/fixtures/edge-migration/skill-update-old-705.py": "Remove tests or fixtures dedicated to the retired\
+    \ manager and weekly job."
+  "tests/fixtures/edge-migration/skill-update-old-827.py": "Remove tests or fixtures dedicated to the retired\
+    \ manager and weekly job."
+  "tests/required_package_resources.txt": "Drop inventory requirements for retired resources."
+  "tests/skill_manage_helpers.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
+  "tests/test_aliases.py": "Check CLI help and alias registration after removal."
+  "tests/test_cli.py": "Remove the obsolete read-only command case."
+  "tests/test_commands.py": "Use a neutral job name for report layout coverage."
+  "tests/test_edge_distribution.py": "Exercise migration and fork behavior with the remaining blocker-reminders\
+    \ job."
+  "tests/test_init.py": "Remove manager-specific setup while retaining the fresh-init subprocess checks."
+  "tests/test_packaging.py": "Update resource ownership, navigation and installed-wheel checks."
+  "tests/test_recurring_enter_exit.py": "Align recurring job fixtures and expectations with the remaining packaged\
+    \ jobs."
+  "tests/test_recurring_shims.py": "Align recurring job fixtures and expectations with the remaining packaged\
+    \ jobs."
+  "tests/test_recurring_state.py": "Exercise stale aliases, schedule entries, state carriers and valid local\
+    \ definitions."
+  "tests/test_run_state.py": "Remove allowances for deleted files."
+  "tests/test_runner.py": "Keep target-directory failure reporting coverage on the remaining drift worker."
+  "tests/test_skill_manage.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
+  "tests/test_skill_manager.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
+  "tests/test_skill_update.py": "Remove tests or fixtures dedicated to the retired manager and weekly job."
+"review":
+  "reviewer": "none"
+  "kind": "none"
+  "status": "not-run"
+  "detail": "Independent peer review is the next workflow step."
+"checks":
+- "command": "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m pytest -q"
+  "status": "passed"
+  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
+  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+  "detail": "Pop!_OS 24.04 LTS, Python 3.12.12. 3197 passed, 30 skipped in 205.27s (0:03:25)"
+- "command": "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli validate --json"
+  "status": "passed"
+  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
+  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+  "detail": "Repo validation exited 0 with 80 warnings and zero errors."
+- "command": "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli --help"
+  "status": "passed"
+  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
+  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+  "detail": "Verified the command list contains launch and none of the three retired command names."
+- "command": ".venv/bin/python \"$TMPDIR/check_wheel.py\""
+  "status": "passed"
+  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
+  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+  "detail": "Built and inspected the wheel, installed it in a scratch target, verified both upgrade diagnostics\
+    \ via the CLI and confirmed all three removed commands exit 2. The one-off script lived in launch scratch."
+- "command": "git diff --check origin/main...HEAD"
+  "status": "passed"
+  "head": "ebf24983fa8e93ca29d09a9826d1b5b135c9c01b"
+  "base": "3cc98a91a60f429b7017b49f6a8b5a6d3331ff22"
+  "detail": "No whitespace errors."
+```
