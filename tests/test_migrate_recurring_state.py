@@ -173,3 +173,16 @@ def test_all_migrates_every_discovered_repo(repo: Path, tmp_path: Path, capsys) 
     assert f"== {first}" in out and f"== {second}" in out
     assert read_serviced_period(load_config(first), "local-job").period == "2026-W04"
     assert read_serviced_period(load_config(second, require_user=False), "local-job").period == "2026-W05"
+
+
+def test_disabled_local_definition_keeps_its_ledger_before_trim(repo: Path) -> None:
+    cfg = load_config(repo)
+    with (repo / "recurring/jobs.toml").open("a", encoding="utf-8") as jobs:
+        jobs.write("local-job = false\n")
+    assert "local-job" in dict(unmigrated_templates(cfg))
+    assert any(
+        issue.kind == "bad-recurring-state" and issue.task == "recurring/local-job"
+        for issue in _check_recurring_templates(cfg)
+    )
+    migrate.migrate_repo(cfg, apply=True)
+    assert read_serviced_period(cfg, "local-job").period == "2026-W04"

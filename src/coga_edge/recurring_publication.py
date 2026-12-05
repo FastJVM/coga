@@ -15,14 +15,14 @@ from coga.delete_task import run_delete_task
 from coga.recurring import valid_template_name
 from coga.recurring_checkout import require_base_branch
 from coga.step_scripts import record_exit_failure
-from coga.tasks import resolve_task
+from coga.taskfile import body_sections, split_body
+from coga.tasks import read_ticket, resolve_task
 from coga_edge.ticket_git import (
     CarriedPaths, TicketGitError, branch_remote, current_branch, fast_forward_base,
     git, inside_work_tree, out, publish_recurring_state,
 )
 
 WORKFLOW = "recurring/publish-state"
-MANIFEST = "publication.json"
 
 
 def _publish(cfg: Config, base: str, remote: str, argv: list[str]) -> None:
@@ -90,18 +90,15 @@ def publish_state(argv: list[str]) -> int:
     try:
         _publish(cfg, base, remote, argv)
     except (TicketGitError, OSError, ValueError) as exc:
+        plan = json.dumps(dict(base=base, remote=remote, args=argv), indent=2)
         created = create_task(
             cfg=cfg, title="Retry recurring publication", workflow_name=WORKFLOW,
-            contexts=[], owner=cfg.current_user, status="active", force_directory=True,
-            created_by="system:recurring",
-            description="Retry the failed recurring publication from this checkout. "
-                        "The attachment lists the template state, removed runs and audit refs.",
+            contexts=[], owner=cfg.current_user, status="draft", created_by="system:recurring",
+            body="## Description\n\nFix the publication failure and sync this ticket "
+                 "from the original checkout. Its exit script reads the destinations "
+                 "below and removes the recovery ticket after success.\n\n## Context\n\n" + plan,
         )
         ref = resolve_task(cfg, created["slug"])
-        (ref.path / MANIFEST).write_text(
-            json.dumps(dict(base=base, remote=remote, args=argv), indent=2) + "\n",
-            encoding="utf-8",
-        )
         hint = f"Fix the cause and run `coga sync {ref.id_slug}` in this checkout."
         update_blackboard(ref.ticket_path, lambda region: record_exit_failure(region, str(exc), hint))
         print(f"recurring-publish: {exc}. {hint}", file=sys.stderr)
@@ -112,7 +109,11 @@ def publish_state(argv: list[str]) -> int:
 def retry_publication() -> int:
     cfg = load_config(Path(os.environ["COGA_COGA_OS_ROOT"]), require_user=False)
     ref = resolve_task(cfg, os.environ["COGA_TASK_SLUG"])
-    manifest = json.loads((ref.path / MANIFEST).read_text(encoding="utf-8"))
+    body, _ = split_body(read_ticket(ref).body)
+    section = next((s for s in body_sections(body) if s.key == "context"), None)
+    if not ref.file_form or section is None:
+        raise TicketGitError("expected the single-file recovery ticket with its publication context")
+    manifest = json.loads(body[section.content_start:section.end])
     _publish(cfg, manifest["base"], manifest["remote"], manifest["args"])
     # Sync clears the failure marker before calling us and rewrites it on
     # failure. Retire the local recovery ticket only after the push succeeds.

@@ -1464,6 +1464,22 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                 ),
                 severity="warn",
             ))
+        if source.enabled or (
+            source.selection == SELECTION_DISABLED and (source.state_dir / "ticket.md").is_file()
+        ):
+            # The sweep-owned `## Recurring` / `serviced_period:` must parse, and a
+            # template still carrying old `coga/log.md` ledger records needs the
+            # one-shot migration before it runs (or trim-log erases them).
+            try:
+                serviced_period(cfg, source.name, legacy)
+            except RecurringError as exc:
+                out.append(Issue(
+                    kind="bad-recurring-state",
+                    task=f"recurring/{source.name}",
+                    message=str(exc),
+                    severity="error",
+                ))
+
         if not source.enabled or source.definition_dir is None:
             continue
         path = source.definition_dir
@@ -1567,19 +1583,6 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                     severity="error",
                 ))
                 continue
-
-        # The sweep-owned `## Recurring` / `serviced_period:` must parse, and a
-        # template still carrying old `coga/log.md` ledger records needs the
-        # one-shot migration before it runs (or trim-log erases them).
-        try:
-            serviced_period(cfg, source.name, legacy)
-        except RecurringError as exc:
-            out.append(Issue(
-                kind="bad-recurring-state",
-                task=f"recurring/{source.name}",
-                message=str(exc),
-                severity="error",
-            ))
 
         # A `delegate:` target is a launch-time lookup; resolve it statically
         # so a template pointing at a missing bootstrap ticket fails

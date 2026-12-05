@@ -523,6 +523,7 @@ class _Publication:
     states: set[str] = field(default_factory=set)
     removed: list[TaskRef] = field(default_factory=list)
     log_failed: bool = False
+    clone_only: bool = False
 
 
 def _one_line(text: str, limit: int = 300) -> str:
@@ -628,6 +629,8 @@ def _publish_recurring_state(
     The publisher records a failed push on a local ticket so the owner can
     retry the same paths with `coga sync` after the run has been deleted.
     """
+    if pub.clone_only:
+        return True
     args: list[str] = []
     for name in sorted(pub.states):
         args += ["--state", name]
@@ -795,7 +798,7 @@ def run_recurring_scan(
         started=datetime.now(), repo=cfg.repo_root.name, force=force,
         interactive=interactive, agent_override=agent_override,
     )
-    pub = _Publication()
+    pub = _Publication(clone_only=clone_only)
     agent_refusal = None if interactive_stdio_has_tty() else _AGENT_NEEDS_TTY
     problem = False
     published = True
@@ -1165,6 +1168,7 @@ def _run_named(
         return 2
     source = resolve_template_source(cfg, name)
     if source.definition_dir is not None and _declares_clone_scope(source.definition_dir):
+        pub.clone_only = True
         return 2 if _run_clone_scoped(cfg, record, pub, only=name) else 0
     if source.definition_dir is None and source.error is None and source.reason is None:
         reason = f"no recurring task `recurring/{name}/`"

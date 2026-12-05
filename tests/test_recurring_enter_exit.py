@@ -256,7 +256,7 @@ def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkey
     # Each rejected runner publication has its own retry receipt, and replay
     # reconciles repeated same-minute outcomes against the remote.
     for recovery in sorted((repo.coga_os / "tasks").glob("retry-recurring-publication*")):
-        result = runner.invoke(app, ["sync", recovery.name])
+        result = runner.invoke(app, ["sync", recovery.stem])
         assert result.exit_code == 0, result.output
         assert not recovery.exists()
     carrier = repo.git("show", "origin/main:coga/recurring/blackboard-size/ticket.md")
@@ -641,6 +641,13 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     assert log.count("[recurring/cursor-job] [system:recurring] run ") == 1
     assert "failed (the runner blocked it: an agent run requires a TTY" in log
 
+    skipped = runner.invoke(app, ["recurring", "--force"])
+    assert skipped.exit_code == 2 and "open run (blocked)" in skipped.output
+    clone = _second_clone(repo)
+    skipped_log = (clone / "coga/log.md").read_text(encoding="utf-8")
+    assert skipped_log.count("skipped (open run (blocked))") == 1
+    assert Ticket.read(run_dir / "ticket.md").status == "blocked"
+
     unblocked = subprocess.run(
         [sys.executable, "-m", "coga.cli", "unblock", ref.id_slug, "--answer", "looked; relaunch"],
         cwd=repo.root, env=dict(os.environ), text=True, capture_output=True, check=False,
@@ -664,7 +671,7 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     assert "cursor: 3" in published and "serviced_period: " in published
     assert "LOCAL DRAFT" not in published
     log = (clone / "coga/log.md").read_text(encoding="utf-8")
-    assert log.count("[recurring/cursor-job] [system:recurring] run ") == 1
+    assert log.count("[recurring/cursor-job] [system:recurring] run ") == 2
     assert "[recurring/cursor-job] [system] task done" in log
 
 
@@ -695,7 +702,7 @@ def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
     assert not recovery.path.exists()
     clone = _second_clone(repo) / "coga"
     assert not (clone / "tasks/recurring/blackboard-size").exists()
-    assert not (clone / "tasks" / recovery.slug).exists()
+    assert not (clone / "tasks" / recovery.path.name).exists()
     assert "serviced_period:" in (clone / "recurring/blackboard-size/ticket.md").read_text()
     assert (clone / "log.md").read_text().count("[recurring/blackboard-size] [system:recurring] run ") == 1
 
