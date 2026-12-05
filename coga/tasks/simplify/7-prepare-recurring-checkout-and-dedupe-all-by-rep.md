@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -217,5 +217,104 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/simplify-7-prepare-recurring-checkout-and-dedupe
+base: main
+remote: origin
+
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Implement handoff (2026-12-04)
+
+- Deviation: the ticket asked to reuse `coga_edge.ticket_git` carry helpers,
+  but `coga-dev/microkernel` forbids `src/coga/` importing `coga_edge`, and
+  simplify/2 rejected moving `ticket_git` into core. The log carry is a
+  focused copy of `fast_forward_base`'s rule in
+  `recurring_checkout._fast_forward_carrying_log`: refuse edits to existing
+  lines, restore the log to HEAD, `merge --ff-only`, then re-append the
+  pending lines the incoming commits lack. Template state files are not
+  carried. If an incoming commit touches a dirty one, Git refuses the merge,
+  and that is reported as a failed fast-forward (exit 2).
+- Shape: `prepare_checkout(cwd) -> PreparedCheckout(refusal, moved)` replaces
+  `sweep_preflight`. The runner's `_prepare_checkout` re-reads config, the
+  owner gate and the agent override when `moved` is set. `--all` uses
+  `_sweep_identity`/`_gated_config`. The child gets a hidden
+  `--checkout-prepared` recipe flag.
+- Dirt rule: only unstaged changes to `log.md` and
+  `recurring/<name>/ticket.md` are exempt. Staged changes there refuse.
+- `uv run pytest` (as written in the AC) fails to collect
+  `tests/test_recurring_period_key.py`/`test_recurring_autofix.py` on the
+  base too (`from tests.… import`). Verified with `python -m pytest` per
+  AGENTS.md.
+- Open for review: should `--all` also fall through on a parent-side owner
+  refusal? Today that refusal is per-checkout local `user`, and it does not
+  fall through, per the AC.
+
+## PR
+
+```yaml
+title: Pull the base before recurring sweeps and sweep each repo once under --all
+author: claude
+author_evidence: >-
+  Implement session ran as Claude Code (claude-opus-5-5) under coga launch
+  6c0e4266-4d0b-421b-80ae-bf86bb3ff9d8.
+head: 531b2651463ba6e6af137a00c47a3e2844ef0aa6
+base: e3f0d8bed6e25d210cc3919712f2ee2e4e690aee
+depth: deep
+rationale: >-
+  Changes what an unattended sweep does to the operator's checkout (it now
+  moves the base branch in place) and how --all chooses checkouts. The log
+  carry is new core Git code rather than a reuse of the edge helper, because
+  the microkernel rule forbids that import. No independent review yet.
+implementation: >-
+  recurring_checkout.prepare_checkout checks the base branch, refuses
+  modifications to tracked files under the Coga root (unstaged log.md and
+  recurring template state exempt), fetches with the explicit refspec,
+  refuses ahead/diverged, and fast-forwards while carrying pending log.md
+  lines. The runner re-reads config and the owner gate after a moving
+  fast-forward. --all groups checkouts by repo_identity (normalized base
+  remote URL, else Git common dir, else path), prepares in the parent, falls
+  through only on a preparation refusal, alerts only when no checkout is
+  usable, and runs the child with --checkout-prepared.
+deviations: >-
+  The log carry is not imported from coga_edge.ticket_git. It reimplements
+  fast_forward_base's carry rule in core, because src/coga may not import
+  coga_edge (coga-dev/microkernel). Dirty template state touched by an
+  incoming commit refuses as a failed fast-forward and is not carried.
+limitations: >-
+  The plain `uv run pytest` invocation fails to collect two unrelated test
+  modules on the base as well, so the suite was run with `python -m pytest`.
+  The Windows-only recurring process tests stay skipped on Linux.
+files:
+  src/coga/recurring_checkout.py: prepare_checkout, the dirt rule, the log-carrying fast-forward, repo_identity and normalize_remote_url.
+  src/coga/recurring_runner.py: The prepare step with config and owner re-read, --all dedupe by identity, and the --checkout-prepared child flag.
+  src/coga/commands/recurring.py: The --all help text describes the once-per-repo sweep.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/run.py: The docstring describes the in-place checkout.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: The Checkout policy covers the in-place pull and --all identity semantics.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Recurring step scripts owns the prepare contract.
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: Internals of prepare and the --all parent/child split.
+  docs/contexts/coga-dev/codebase/SKILL.md: Source map entry for recurring_checkout.py.
+  tests/test_recurring_enter_exit.py: Real-git refusal, log-carry, untracked/template-state, failed fast-forward and config re-read cases.
+  tests/test_recurring_checkout.py: URL normalization, identity, --all dedupe with a dirty clone and two linked worktrees, child refusal, alert-only-when-unusable.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review belongs to the workflow's peer-review step.
+checks:
+  - command: uv run python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 531b2651463ba6e6af137a00c47a3e2844ef0aa6
+    base: e3f0d8bed6e25d210cc3919712f2ee2e4e690aee
+    detail: 3225 passed, 29 skipped.
+  - command: uv run coga validate --json
+    status: passed
+    head: 531b2651463ba6e6af137a00c47a3e2844ef0aa6
+    base: e3f0d8bed6e25d210cc3919712f2ee2e4e690aee
+    detail: >-
+      No errors. Warnings only (obsolete-key, unfrozen-workflow,
+      empty-description, large-blackboard, legacy-state), identical to the
+      base.
+```
