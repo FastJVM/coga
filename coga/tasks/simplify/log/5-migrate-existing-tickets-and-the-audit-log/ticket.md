@@ -1,10 +1,10 @@
 ---
-title: 4 Design Git handling of ticket state
+title: 5 Migrate existing tickets and the audit log
 status: draft
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga/git
+- coga-dev/principles
+- coga/git
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -44,41 +44,17 @@ step: 1 (design)
 
 ## Description
 
-Design how Coga handles Git for its own ticket and log state, so the small recurring Git frictions below stop needing manual repair. Not ready to execute: collect the problems first, then design.
+Complete the general migration that ticket 1 started, so that **any** repo, adopters included, moves onto the new layout with one idempotent command (`python -m coga_edge.<module>`; it reports by default and writes with `--apply`). Steps, each safe to re-run:
+1. Convert file-form tickets (shipped by ticket 1).
+2. Split `coga/log.md` into per-ticket `events.log` files by ref tag. Lines for refs with no live ticket go to `coga/log/retired/<ref>.log`. Untagged lines and bootstrap/`system` lines go to a legacy session log under `coga/log/`.
+3. Backfill `created:` from each ticket's first `created` log line.
+4. Seed each recurring template's ledger from its serviced-period lines.
+5. Fold uncommitted appends in a checkout's `coga/log.md` into the split.
+6. Freeze `coga/log.md`.
+
+Adopters must find out they need it: `coga validate` warns, naming the command, whenever a repo is still on the old layout. Release notes or the upgrade doc say the same. Run it on this repo in the same PR. Done when a second run changes nothing, this repo validates after it, `coga show`, `coga usage` and `coga status` report the same history before and after, and an old-layout fixture repo migrates cleanly.
 
 ## Context
-
-### Problems observed (2026-12-04)
-
-- **Diverged `main` blocks megalaunch.** Ticket-state commits made locally
-  on `main` (tickets filed in a `coga chat` session) were unpushed while a
-  recurring Dream run pushed `recurring/dream: ticket state` to
-  `origin/main`. `coga megalaunch simplify` then failed at
-  `git merge --ff-only refs/remotes/origin/main` ("Diverging branches can't
-  be fast-forwarded"), exit 2. Fixed by hand with `git rebase origin/main`.
-  Humans and recurring both commit ticket state straight to `main`; nothing
-  reconciles them.
-- **No way to move or rename a ticket.** `coga create --help` says to `mv`
-  a ticket into a directory. After moving three drafts into `simplify/`,
-  their `created` lines in `coga/log.md` still name the old slugs,
-  cross-references inside ticket bodies had to be fixed by hand, and
-  megalaunch's oldest-first ordering (by first log entry) no longer sees
-  their history.
-- **`coga/log.md` left dirty.** Launches (e.g. `coga chat` /
-  `bootstrap/orient`) append to `coga/log.md` and leave it modified in the
-  working tree with no step that commits it. Related existing ticket:
-  `v1/05-launch-on-a-stale-feature-branch-leaves-projected` (projected
-  ticket and log.md left dirty). Split out to
-  `simplify/9-stop-leaving-the-audit-log-uncommitted` (2026-12-04).
-- **Tickets created outside a workflow stay untracked.** `coga create`
-  writes the file but nothing commits or publishes it; the chat session had
-  to commit and push by hand before megalaunch could see them on the remote.
-  Owned by `simplify/9-stop-leaving-the-audit-log-uncommitted` (owner rule
-  2026-12-04: push all `coga/` to main at session end).
-
-### Other issues
-
-To be added by the owner before design starts.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -163,12 +139,18 @@ template settings owned by coga/recurring/templates; do not add them to an
 ordinary ticket.
 -->
 
+### Group
+
+Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions, the reader inventory and the ticket order. Cite code by module and symbol, not line numbers.
+
+### Pointers
+
+- Follow the shape of `coga_edge.migrate_step_scripts`: a report first, `--apply` to write, conflicts listed rather than guessed.
+- Keep bytes intact when splitting, including CRLF, invalid UTF-8 and an unterminated last record.
+- Dirty `coga/log.md`: take the working copy as the source, and refuse when its committed prefix differs from `HEAD`. Handle an unborn `HEAD` and a re-run after an interrupted apply.
+- Ticket branches: the design step must settle how a ticket branch carrying old-layout copies of a ticket or of `coga/log.md` reconciles after the base migrates.
+- `coga/edge-code` (cited) owns how adopters receive and run `coga_edge` modules.
+
 <!-- coga:blackboard -->
 
-## Origin
-
-Filed from a `coga chat` session (2026-12-04) at the owner's request, as a
-placeholder: problems only, no design yet. Kept as a draft until the owner
-finishes the problem list and the design discussion. (Recreated: the first
-copy was activated and blocked, and Coga has no way back to draft; see
-`simplify/5-rethink-ticket-statuses`.)
+The blackboard is a notepad to be written to often as the human and agent works through a task.

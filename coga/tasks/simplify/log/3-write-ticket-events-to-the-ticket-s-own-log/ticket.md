@@ -1,10 +1,9 @@
 ---
-title: 9 Publish all coga state to main at session end
-status: active
+title: 3 Write ticket events to the ticket's own log
+status: draft
 owner: nicktoper
 contexts:
 - coga-dev/principles
-- coga/git
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -40,86 +39,13 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
-agent: claude
 ---
 
 ## Description
 
-Ordinary Coga use leaves `coga/` state uncommitted: `coga/log.md` lines with nothing that ever publishes them, and new draft tickets from `coga create` that nothing commits. It causes a steady stream of small problems (dirty-tree refusals, diverged bases, hand commits). Owner decision (2026-12-04): "push to main in general — each time at end of session we want to push all `coga/*` to main." Design and implement that rule: at the end of every Coga session (each launch, including bootstrap launches, script tickets and recurring runs, and each state-writing command), every change under `coga/` is committed and pushed to the base, without touching code or the current branch. Recurring jobs that file tickets (autofix, upstream-coga) rely on it to publish their drafts. Done when, after a representative session (create a draft, `coga ticket`, a bootstrap launch such as `coga chat` or `bootstrap/unblock`, a launch whose step exits, and usage recording), `git status` shows nothing under `coga/` modified or untracked once the session's last command has finished, and `<remote>/<base>` has those changes, with tests covering each source listed under Diagnosis and a session run from a feature branch. Lines written after a ticket's last exit (the final `script exited` and usage lines, and anything on a `done`/`canceled` ticket) must have a named publisher too; "they wait" is not an acceptable end state.
+When an event belongs to a ticket, `logfile.append_log` appends it to `<ticket dir>/events.log` instead of the shared `coga/log.md`. `git/ticket-exit` and `git/recurring-exit` already publish a ticket's attachments with its state, so the ticket log reaches the base in the step-exit commit, with no carry and no merge. Retiring or deleting a ticket first moves its `events.log` to `coga/log/retired/<ref>.log`, so its history survives. One checkout writes a ticket log at a time. As a backstop, a publish refuses when the remote's copy is not a prefix of the local one. Every reader collates ticket logs (`coga/tasks/**/events.log`), retired logs, session logs (`coga/log/*.log`, ticket 4) and the frozen legacy `coga/log.md`. Readers to switch: `last_activity_map`, `views.last_updated_map`, `task_log_lines` (`coga show`), `iter_log_messages` and its reverse variant, `usage.load_records`, recurring's paused-provenance scan, `recurring_activity.check_activity`, and `coga_edge.phone_home`. Done when ticket events land only in the ticket log, `coga show`, `coga usage` and `coga status` report the same as before, a retired ticket's usage still counts, a branch round trip leaves no dirty log file, and `coga/git` "Shared audit log" and `coga/usage` describe the new layout in the same PR.
 
 ## Context
-
-### Diagnosis (2026-12-04, verify at design)
-
-- `logfile.append_log` is called from many places (`create`, `mark`,
-  `bump`, `launch`, `launch_script`, `usage`, `notification.slack`,
-  `bootstrap/unblock/ticket.py`, `recurring*`, `coga_edge.megalaunch`, ...).
-- The only thing that publishes log lines is a ticket's exit script:
-  `coga_edge.ticket_git.publish_ticket` commits `merged_log(base, local,
-  slug)`, i.e. the base log plus **this slug's** local lines only, and
-  `fast_forward_base` carries other pending appends forward in the working
-  tree. So lines whose ref never runs an exit script stay dirty forever:
-  draft `created` lines, `coga ticket` authoring lines, `bootstrap/*` lines
-  (orient, chat, unblock), script-exit and usage lines written after a
-  ticket's last exit. Snapshot of a dirty tree on this day: 8 such lines.
-- Lines written **after** the exit script has published: `launch_script`'s
-  `script exited with code N` and `usage.record`'s usage JSON. Once a
-  ticket is `done` or `canceled`, no exit ever runs again, so even "exit
-  publishes every pending line" leaves these dirty.
-- Workflows with no `exit:` script (`direct/body`, `docs`, `phone-home`,
-  `trim-log`, `blocker-reminders` and others; only a handful declare
-  `git/ticket-exit` or `git/recurring-exit`).
-- Other writers: `coga_edge.phone_home`, `coga_edge.migrate_in_progress`,
-  `commands.owner`, `commands.init`, `notification.slack`. Recurring runner
-  lines on template refs are owned by simplify/1's runner commit.
-- `fast_forward_base` refuses to move the base when the working log is not
-  a prefix extension of the base's log, so dirty lines also block
-  fast-forwards.
-- Owner wants this addressed: it "is creating tons of micro issues".
-
-### Constraints
-
-- The owner chose the rule (push all `coga/` to the base at session end);
-  the design decides the mechanism: where "end of session" hooks in (launch
-  teardown, command exit, `coga sync`), how it builds the commit (a
-  temporary index from `<remote>/<base>` like `publish_ticket`, so it works
-  from a feature branch without switching), and how it reconciles with
-  concurrent pushes. It may also decide that usage/system JSON should not
-  be in the tracked log at all. Fail loud on a rejected push and leave a
-  record `coga sync` retries; never silently drop state.
-- Scope is `coga/` only (tasks, recurring state, log, contexts and
-  workflows the session edited?). Decide and state whether repo-owned
-  `coga/` definitions edited by hand (contexts, workflows, `coga.toml`)
-  are included or only CLI-written state; code is never included.
-- A ticket on a feature branch whose step edits ticket files: say how this
-  interacts with the existing exit-script publication (`git/ticket-exit`)
-  and whether that path can then be simplified.
-- Publication must never carry other tickets' files or code, only log
-  lines (that rule is in `publish_ticket`'s contract).
-- Lines must not be duplicated on the base (`merged_log` reconciles by
-  content; keep that and test it). Order is append order, not timestamp
-  order (a dirty tree today has a 12:45 line after 12:53 lines); the
-  design states which it guarantees.
-- Cover interactions with trim-log compaction, `fast_forward_base`'s prefix
-  check, and two megalaunch exits publishing concurrently.
-
-### Related
-
-- `simplify/4-design-git-handling-of-ticket-state` lists this as one of
-  several Git frictions; this ticket owns the `coga/log.md` part and
-  "tickets created outside a workflow stay untracked", and simplify/4 must
-  not redesign their publication.
-- `simplify/7-prepare-recurring-checkout-and-dedupe-all-by-rep` exempts
-  `coga/log.md` from the recurring dirty-checkout refusal as a stopgap.
-- `simplify/1-simplify-recurring-around-copied-run-tickets` adds a
-  recurring-runner commit for template state and outcome lines; this
-  ticket's rule may subsume it (say so in the design).
-- `simplify/8-turn-recurring-autofix-into-an-ordinary-job` and
-  `simplify/6-remove-recurring-clone-scope` (upstream-coga) create draft
-  tickets from recurring runs and depend on this rule to publish them.
-- `coga/git` is attached because the design changes its contract
-  ("Shared audit log", ticket-exit). Consider `coga/usage` for the usage
-  lines.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -203,6 +129,20 @@ Recurring parents (coga/recurring/<name>/ticket.md) take schedule and related
 template settings owned by coga/recurring/templates; do not add them to an
 ordinary ticket.
 -->
+
+### Group
+
+Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions, the reader inventory and the ticket order. Cite code by module and symbol, not line numbers.
+
+### Pointers
+
+- `logfile.append_log` is the only writer. Every caller passes a ref. A ref with no ticket directory (bootstrap targets, `system`) goes to ticket 4's session log. Recurring ledger lines go to ticket 2's ledger, matched by message because `recurring/<name>` is also a period ticket's ref.
+- Lines written after a ticket's final exit (usage, `script exited`, slack, owner, unblock) are published by ticket 4's session-end publish, not here. Leave them in `events.log`.
+- The paused-provenance scan and idle detection change behavior. Test them on the collated view, including a period whose pause line is in a retired log.
+- Preserve record boundaries: keep bytes opaque, and never fuse a line onto an unterminated last record (`logfile.parse_events`, `test_iter_log_messages_reverse_handles_a_missing_trailing_newline`).
+- Collating many files must stay cheap for `coga status`. Read one ticket's log when the caller knows the ticket.
+- Check that `git/ticket-exit` publishes `events.log` and that `commit_code` never commits it to the code branch.
+- `coga/git` (cited: `src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md`) is edited here, so it is not attached.
 
 <!-- coga:blackboard -->
 

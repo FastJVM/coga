@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 4 (review)
 agent: claude
 ---
 
@@ -217,5 +217,94 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+pr: https://github.com/FastJVM/coga/pull/1334
+branch: coga/simplify-7-prepare-recurring-checkout-and-dedupe
+base: main
+remote: origin
+reviewed: 951341ea3b1d1d9dd016de04a5a620b932bed1de
+
+## Peer review handoff
+
+The review session was Codex, separate from Claude’s implementation. Both the fetched base and the previously published implementation are ancestors of the reviewed head. A repeat rebase tried to replay the already integrated implementation. Aborting it and restoring the ticket from the workflow recovery ref preserved both histories and the reviewed tree.
+
+In a real CLI run against two local clones, a Git trace showed one explicit base fetch across parent and child after the parent skipped the dirty clone. A separate pulled-owner check stopped the parent before it alerted or started a child.
+
+## PR
+
+```yaml
+title: Pull the base before recurring sweeps and sweep each repo once under --all
+author: claude
+author_evidence: "Claude Code implemented the change in launch 6c0e4266-4d0b-421b-80ae-bf86bb3ff9d8. Codex\
+  \ authored the review corrections in a separate session."
+head: 951341ea3b1d1d9dd016de04a5a620b932bed1de
+base: 4a7863de7079a39a3fd313315cfe622e53c45292
+depth: deep
+rationale: "An unattended sweep moves the operator’s checkout and carries local audit and recurring state.\
+  \ The shared carry functions also serve ticket publication."
+implementation: "Recurring sweeps and named launches prepare the base before selecting work. A moving pull\
+  \ reloads configuration and the owner gate. The --all parent groups checkouts by publication remote, common\
+  \ Git directory or workspace, tries another checkout only after preparation refuses, and starts one child\
+  \ per usable repository."
+deviations: "Extracted the existing file carry operations and audit append rule into coga.git_carry for both\
+  \ recurring preparation and coga_edge.ticket_git. The edge publication and branch policy stays with its existing\
+  \ owner."
+limitations: "Different local and upstream edits to the same template blackboard require reconciliation before\
+  \ the sweep. Native Windows and macOS verification is deferred to release."
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: "Source map entry for recurring_checkout.py."
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "Internals of prepare and the --all parent/child\
+    \ split."
+  src/coga/commands/recurring.py: "The --all help text describes the once-per-repo sweep."
+  src/coga/git_carry.py: "File backup, cleanup, restore and audit append rules shared by both Git callers."
+  src/coga/recurring_checkout.py: "Prepare and fast-forward the base, preserve exempt staged and unstaged edits,\
+    \ and identify repositories."
+  src/coga/recurring_runner.py: "The prepare step with config and owner re-read, --all dedupe by identity,\
+    \ and the --checkout-prepared child flag."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Recurring step scripts owns the\
+    \ prepare contract."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "The Checkout policy covers\
+    \ the in-place pull and --all identity semantics."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/run.py: "The docstring describes the\
+    \ in-place checkout."
+  src/coga_edge/ticket_git.py: "Use shared carry operations from the existing branch switch and publication\
+    \ interfaces."
+  tests/test_recurring_checkout.py: "Cover remote identity, alternate ports and upstreams, clone and worktree\
+    \ grouping, child refusal and alert counts."
+  tests/test_recurring_clone.py: "Verify named clone jobs honor preparation before running their scripts."
+  tests/test_recurring_enter_exit.py: "Exercise refused and moving pulls, overlapping audit and template changes,\
+    \ Git hook appends, and the refreshed owner gate."
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 951341ea3b1d1d9dd016de04a5a620b932bed1de
+  base: 4a7863de7079a39a3fd313315cfe622e53c45292
+  detail: "Codex reviewed Claude’s complete diff and traced both recurring entry points, parent and child gates,\
+    \ and shared Git operations. Codex implemented and self-reviewed corrections for template state, named\
+    \ clone launches, audit carry and identity selection. The real-Git tests cover those fixes. No outstanding\
+    \ findings."
+checks:
+- command: UV_CACHE_DIR="$TMPDIR/uv-cache" PYTHONPATH="$PWD:$PWD/src" TERM=dumb uv run pytest
+  status: passed
+  head: 951341ea3b1d1d9dd016de04a5a620b932bed1de
+  base: 4a7863de7079a39a3fd313315cfe622e53c45292
+  detail: "Pop!_OS 24.04 LTS, Python 3.12.12. 3232 passed, 29 skipped in 187.73s."
+- command: UV_CACHE_DIR="$TMPDIR/uv-cache" PYTHONPATH="$PWD:$PWD/src" TERM=dumb uv run pytest -q tests/test_recurring_checkout.py
+    tests/test_recurring_enter_exit.py tests/test_recurring_clone.py
+  status: passed
+  head: 951341ea3b1d1d9dd016de04a5a620b932bed1de
+  base: 4a7863de7079a39a3fd313315cfe622e53c45292
+  detail: "Pop!_OS 24.04 LTS, Python 3.12.12. 82 passed, 2 skipped in 11.71s."
+- command: UV_CACHE_DIR="$TMPDIR/uv-cache" PYTHONPATH="$PWD:$PWD/src" uv run coga validate --json
+  status: passed
+  head: 951341ea3b1d1d9dd016de04a5a620b932bed1de
+  base: 4a7863de7079a39a3fd313315cfe622e53c45292
+  detail: "Exit 0 with zero errors and 76 repository warnings."
+- command: git diff --check origin/main...HEAD
+  status: passed
+  head: 951341ea3b1d1d9dd016de04a5a620b932bed1de
+  base: 4a7863de7079a39a3fd313315cfe622e53c45292
+  detail: "No whitespace errors across the full reviewed diff."
+```
