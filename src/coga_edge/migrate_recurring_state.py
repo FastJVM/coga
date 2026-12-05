@@ -40,7 +40,7 @@ from pathlib import Path
 from coga.config import Config, ConfigError, load_config
 from coga.delete_task import DeleteTaskError, run_delete_task
 from coga.logfile import iter_log_messages
-from coga.recurring import RecurringError, period_key_at_least, resolve_template_source
+from coga.recurring import RecurringError, period_key_at_least, resolve_template_source, valid_template_name
 from coga.recurring_state import (
     RecurringStateError,
     read_serviced_period,
@@ -101,11 +101,14 @@ def migrate_repo(cfg: Config, *, apply: bool) -> tuple[list[str], int]:
         name = ref.split("/", 1)[1]
         for bad in ledger.malformed.get(ref, []):
             lines.append(f"{ref}: malformed ledger period {bad!r} ignored")
+        if not valid_template_name(name):
+            lines.append(f"{ref}: invalid template name; skipped")
+            continue
         src = resolve_template_source(cfg, name)
         if src.error is not None or src.definition_dir is None:
             lines.append(f"{ref}: {src.refusal()}; skipped")
             continue
-        if not src.enabled:
+        if not src.enabled and (src.selection == "parked" or not (src.state_dir / "ticket.md").is_file()):
             lines.append(f"{ref}: template is {src.selection}; skipped")
             continue
         period = ledger.periods.get(ref)

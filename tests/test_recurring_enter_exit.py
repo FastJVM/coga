@@ -112,10 +112,10 @@ def test_period_stays_on_base_and_publishes_only_its_state(rec, monkeypatch):
     assert observed["dev"] == {"base": "main", "remote": "origin"}
     assert _branch(repo) == "main"
     assert repo.git("branch", "--list", "coga/*").strip() == ""
-    # A finished run is published as its removal, then deleted locally.
+    # An ordinary ticket that picked the same workflow still owns its history.
     ticket_rel = _rel(repo, ref.ticket_path)
-    assert not ref.ticket_path.exists()
-    assert ticket_rel not in repo.git("ls-tree", "-r", "--name-only", "origin/main").split()
+    assert read_ticket(ref).status == "done"
+    assert _remote_ticket(repo, ref).status == "done"
     assert _remote_ticket(repo, other).title == "Other work"
     log = repo.git("show", f"origin/main:{_rel(repo, repo.coga_os / 'log.md')}")
     assert f"[{ref.id_slug}]" in log and "task done" in log
@@ -253,20 +253,21 @@ def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkey
     repo.git("fetch", "-q", "origin")
     tree = repo.git("ls-tree", "-r", "--name-only", "origin/main").split()
     assert _rel(repo, ref.ticket_path) not in tree
-    # The template state the failed pushes kept local is published by the next
-    # sweep, even one that finds the period serviced and records nothing.
-    result = runner.invoke(app, ["recurring"])
-    assert result.exit_code == 0, result.output
+    # Each rejected runner publication has its own retry receipt, and replay
+    # reconciles repeated same-minute outcomes against the remote.
+    for recovery in sorted((repo.coga_os / "tasks").glob("retry-recurring-publication*")):
+        result = runner.invoke(app, ["sync", recovery.name])
+        assert result.exit_code == 0, result.output
+        assert not recovery.exists()
     carrier = repo.git("show", "origin/main:coga/recurring/blackboard-size/ticket.md")
     assert "serviced_period: " in carrier
     log = repo.git("show", "origin/main:coga/log.md")
-    # Identical same-minute skip lines reconcile to one; each distinct
-    # outcome line is published exactly once.
+    # Each of the three skips survives, even within the same log minute.
     lines = [line for line in log.splitlines()
              if "[recurring/blackboard-size] [system:recurring] run " in line]
-    assert len(lines) == len(set(lines)) == 2
+    assert len(lines) == 4
     assert "failed (the exit script failed to publish; the run is kept for `coga sync`)" in lines[0]
-    assert lines[1].endswith("skipped (open run (done))")
+    assert all(line.endswith("skipped (open run (done))") for line in lines[1:])
 
 
 def test_recurring_launch_honors_primary_checkout_legacy_marker(rec, monkeypatch):
@@ -607,6 +608,12 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     (template / "ticket.md").write_text(local_edit, encoding="utf-8", newline="\n")
     runner = CliRunner()
 
+    # A previous completion with no exit hook left a done run at this path.
+    # The final publisher must preserve the blocked replacement.
+    leftover = create_named(load_config(repo.coga_os), "cursor-job", now=datetime(2020, 1, 1)).ref
+    finished = read_ticket(leftover)
+    finished.frontmatter["status"] = "done"
+    finished.write(leftover.ticket_path)
     first = runner.invoke(app, ["recurring"])
     assert first.exit_code == 2, first.output
     # The script left the step open; with no TTY the agent phase is refused
@@ -659,3 +666,45 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     log = (clone / "coga/log.md").read_text(encoding="utf-8")
     assert log.count("[recurring/cursor-job] [system:recurring] run ") == 1
     assert "[recurring/cursor-job] [system] task done" in log
+
+
+def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
+    repo, _, _ = rec
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    _enable_jobs(repo, "blackboard-size")
+    # Git for Windows also runs server-side hooks with its shell.
+    hook = repo.origin / "hooks/update"
+    hook.write_text(
+        '#!/bin/sh\ncase "$(git log -1 --format=%s "$3")" in\n'
+        '  "recurring: template state and outcomes") exit 1 ;;\nesac\n',
+        encoding="utf-8", newline="\n",
+    )
+    hook.chmod(0o755)
+    runner = CliRunner()
+    result = runner.invoke(app, ["recurring", "launch", "blackboard-size"])
+    assert result.exit_code == 2, result.output
+    assert not (repo.coga_os / "tasks/recurring/blackboard-size").exists()
+    cfg = load_config(repo.coga_os)
+    recovery = resolve_task(cfg, "retry-recurring-publication")
+    assert exit_failure(cfg, recovery)
+    assert runner.invoke(app, ["sync", recovery.id_slug]).exit_code != 0
+    assert exit_failure(cfg, recovery)
+    hook.unlink()
+    result = runner.invoke(app, ["sync", recovery.id_slug])
+    assert result.exit_code == 0, result.output
+    assert not recovery.path.exists()
+    clone = _second_clone(repo) / "coga"
+    assert not (clone / "tasks/recurring/blackboard-size").exists()
+    assert not (clone / "tasks" / recovery.slug).exists()
+    assert "serviced_period:" in (clone / "recurring/blackboard-size/ticket.md").read_text()
+    assert (clone / "log.md").read_text().count("[recurring/blackboard-size] [system:recurring] run ") == 1
+
+
+def test_load_error_without_a_state_file_publishes_its_outcome(rec, monkeypatch):
+    repo, _, _ = rec
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    _enable_jobs(repo, "missing-definition")
+    result = CliRunner().invoke(app, ["recurring"])
+    assert result.exit_code == 2, result.output
+    log = (_second_clone(repo) / "coga/log.md").read_text(encoding="utf-8")
+    assert log.count("[recurring/missing-definition] [system:recurring] run - failed") == 1

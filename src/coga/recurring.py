@@ -846,9 +846,6 @@ class CreateOutcome:
     created: bool
     period_key: str
     status: str = "active"
-    # A `done` leftover deleted on the way (see `existing_run`); the runner
-    # publishes its removal.
-    removed: TaskRef | None = None
 
 
 @dataclass
@@ -1079,6 +1076,7 @@ def scan_due(
         except AgentUnavailableError as exc:
             sys.stderr.write(f"[recurring] skipping {template.name}: {exc}\n")
             scan.agent_refusals.append((template.name, last_fire, str(exc)))
+            scan.error_periods[template.name] = period_key
             continue
         except (RecurringError, WorkflowNotFoundError) as exc:
             # Don't let one bad template block the rest. Stderr keeps an
@@ -1114,12 +1112,8 @@ def scan_due(
 # history. A template that still has them but no `## Recurring` section has
 # not been migrated: treating it as "never serviced" would re-run a period
 # that already ran, so the sweep, a named launch, validation and trim-log
-# refuse it until the one-shot migration has run. Core never names edge code,
-# so the hint points at the user topic that gives the command.
-MIGRATION_HINT = (
-    "run the recurring-state migration with `--apply` (the `coga/recurring` "
-    "topic, \"Upgrading from the log ledger\")"
-)
+# refuse it until the one-shot migration has run. The operator runs the migration explicitly.
+MIGRATION_HINT = "run `python -m coga_edge.migrate_recurring_state --apply`"
 _LEGACY_LEDGER_RE = re.compile(r"^(?:created|reused)\s+\S+\s+for(?:\s|$)")
 
 
@@ -1157,16 +1151,20 @@ def unmigrated_message(name: str, path: Path) -> str:
 
 
 def unmigrated_templates(cfg: Config) -> list[tuple[str, str]]:
-    """`(name, message)` for each enabled template the migration has not reached."""
+    """`(name, message)` for each active template or local state file the migration has not reached."""
     legacy = LegacyLedger(cfg)
     out: list[tuple[str, str]] = []
     for src in iter_template_sources(cfg):
-        if not src.enabled or src.definition_dir is None:
+        if src.definition_dir is None or src.selection == SELECTION_PARKED:
+            continue
+        if not src.enabled and not (src.state_dir / "ticket.md").is_file():
             continue
         try:
             state = read_serviced_period(cfg, src.name)
-        except RecurringStateError:
-            continue  # Reported by the template's own state checks.
+        except RecurringStateError as exc:
+            if legacy.has(src.name):
+                out.append((src.name, f"cannot verify migration for recurring/{src.name}: {exc}"))
+            continue
         if not state.section and legacy.has(src.name):
             out.append((src.name, unmigrated_message(src.name, state.path)))
     return out
@@ -1348,7 +1346,8 @@ def scan_clone_due(
 
 
 def create_named(
-    cfg: Config, name: str, now: datetime | None = None
+    cfg: Config, name: str, now: datetime | None = None, *,
+    removed_runs: list[TaskRef] | None = None,
 ) -> CreateOutcome:
     """Create the named template's run ticket now, ignoring its schedule.
 
@@ -1356,8 +1355,7 @@ def create_named(
     explicit request: it runs the template's current period whatever
     `serviced_period` says and records that period as serviced. Only an open
     run refuses it; the outcome then describes that run.
-    `outcome.removed` is any `done` leftover deleted on the way (see
-    `existing_run`).
+    Report any deleted leftover before attempting to create its replacement.
     """
     now = now or datetime.now()
     src = resolve_template_source(cfg, name)
@@ -1375,9 +1373,9 @@ def create_named(
         )
     serviced_period(cfg, template.name)
     _, removed = existing_run(cfg, template.name)
-    outcome = create_template(cfg, template, now)
-    outcome.removed = removed
-    return outcome
+    if removed is not None and removed_runs is not None:
+        removed_runs.append(removed)
+    return create_template(cfg, template, now)
 
 
 def create_template(
@@ -1643,6 +1641,10 @@ def _create_at_slug(
     if "coga/period-task" not in contexts:
         contexts.append("coga/period-task")
 
+    destination = tasks_dir(cfg) / target_slug
+    if destination.exists() or destination.is_symlink():
+        raise RecurringError(f"Task directory already exists: {destination}")
+
     try:
         ref = create_task(
             cfg=cfg,
@@ -1681,7 +1683,9 @@ def _create_at_slug(
             force_directory=True,
             created_by="system",
         )
-    except (TaskValidationError, ValueError, WorkflowError, ConfigError) as exc:
+    except FileExistsError as exc:
+        raise RecurringError(str(exc)) from exc
+    except (OSError, TaskValidationError, ValueError, WorkflowError, ConfigError) as exc:
         # create_task fails with TaskValidationError post-write, plain
         # ValueError pre-write (unknown contexts, slug collision, missing step
         # skill, ...), WorkflowError when `workflow:` itself does not load,
@@ -1913,7 +1917,11 @@ def _read_template_source(path: Path) -> tuple[dict[str, Any], str]:
     ticket = path / "ticket.md"
     if not ticket.is_file():
         raise RecurringError("missing ticket.md")
-    match = _FM_RE.match(ticket.read_text(encoding="utf-8"))
+    try:
+        text = ticket.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise RecurringError(f"cannot read {ticket}: {exc}") from exc
+    match = _FM_RE.match(text)
     if not match:
         raise RecurringError("ticket.md missing YAML frontmatter")
     try:

@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -398,14 +399,16 @@ class CarriedPaths:
 
 def merged_log_refs(base_text: str, local_text: str, refs: set[str]) -> str:
     """The base's log plus every local line for `refs` it does not have yet."""
-    present = set(base_text.splitlines(keepends=True))
+    present = Counter(base_text.splitlines(keepends=True))
     missing: list[str] = []
     for line in local_text.splitlines(keepends=True):
         match = _LOG_REF_RE.match(line)
-        if match is None or match.group(1) not in refs or line in present:
+        if match is None or match.group(1) not in refs:
             continue
-        present.add(line)
-        missing.append(line)
+        if present[line]:
+            present[line] -= 1
+        else:
+            missing.append(line)
     if not missing:
         return base_text
     if base_text and not base_text.endswith("\n"):
@@ -495,12 +498,9 @@ def state_publication(rel: str, local_text: str, remote_text: str | None) -> str
     if remote_text is None:
         if has_state_marker(local_text) and carrier_problem(local_text) is None:
             return local_text
-        print(
-            f"recurring-publish: {rel} is not on the base yet; its state was "
-            "not published (commit the template definition first)",
-            file=sys.stderr,
+        raise TicketGitError(
+            f"{rel} is missing on the base; publish the template definition before syncing its state"
         )
-        return None
     try:
         above, _ = split_at_fence(remote_text)
         _, region = split_at_fence(local_text)
@@ -598,9 +598,15 @@ def fast_forward_base(
             merged = git("merge", "--ff-only", "--quiet", commit, check=False)
             if merged.returncode == 0 and log.is_file():
                 published = log.read_text(encoding="utf-8")
-                present = set(published.splitlines())
-                pending = [line for line in working[len(before):].splitlines()
-                           if line and line not in present]
+                # Each identical event is a separate append. Compare only
+                # occurrences added since the common local base.
+                added = Counter(published.splitlines()) - Counter(before.splitlines())
+                pending = []
+                for line in working[len(before):].splitlines():
+                    if added[line]:
+                        added[line] -= 1
+                    elif line:
+                        pending.append(line)
                 if pending and published and not published.endswith("\n"):
                     published += "\n"
                 saved_log = backup / paths.log_rel

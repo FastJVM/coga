@@ -55,7 +55,11 @@ def test_kernel_does_not_load_edge_implementations():
     for source in (ROOT / 'src/coga').rglob('*.py'):
         if 'resources' in source.relative_to(ROOT / 'src/coga').parts:
             continue
-        assert 'coga_edge' not in source.read_text(encoding="utf-8"), source
+        text = source.read_text(encoding="utf-8")
+        if source.name == "recurring.py":
+            # Printed upgrade instruction for the operator.
+            text = text.replace("python -m coga_edge.migrate_recurring_state --apply", "")
+        assert 'coga_edge' not in text, source
 
 
 # Build two actual artifacts once. The report wording changes while metadata

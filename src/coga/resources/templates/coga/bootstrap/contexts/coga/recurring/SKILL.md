@@ -39,8 +39,8 @@ is parked and ignored.
   unfinished agent session) is blocked by the runner as actor
   `system:recurring`, through the same write as `coga block`. That ticket is
   the failure record: answer it with `coga unblock`, then `coga launch` it to
-  completion, or delete it. A run whose workflow hands its next step to a
-  human is not blocked: that step is the open ask.
+  completion, or delete it. When a step hands off to a human, the open ask
+  names the person whose action the workflow needs.
 - While a run ticket exists in any status, the template is an **open run**:
   the sweep skips it with a notification and a `skipped (open run
   (<status>))` outcome line. `--force` does not override this.
@@ -63,13 +63,15 @@ other tickets:
 
 - `git/recurring-exit` publishes only the run: its task files, or their
   removal when it is `done`, plus the run's own `coga/log.md` lines.
-- The runner makes one commit at the end of each sweep or named launch: every
-  enabled template's state file (the remote's text above the blackboard fence
-  plus the local blackboard region, so cursors and `## Recurring` travel
-  together and local edits above a definition's fence never do), the removal
-  of `done` leftovers the sweep deleted, and the outcome lines. A sweep always
-  runs it, so state a rejected push left local is published by the next
-  sweep; it makes no commit when the remote already matches.
+- The runner publishes the template blackboards, the removal of any finished
+  leftovers, and the outcome lines in one commit. Each state file combines
+  the remote definition above the fence with the local blackboard below it.
+  A later sweep can also publish cursors advanced during manual completion.
+
+If the runner's push fails, its diagnostic names a local recovery ticket.
+Fix the cause and run `coga sync <recovery-ticket>` in the original checkout.
+Its exit script retries the selected paths and audit refs, then removes the
+recovery ticket. This works even when the run itself has already been deleted.
 
 ## Upgrading from the log ledger
 

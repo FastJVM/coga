@@ -4796,8 +4796,9 @@ def test_promote_names_a_shadowed_bundled_definition(repo: Path, monkeypatch: py
 
 @pytest.mark.parametrize(
     "rewritten",
-    ["### Run State\n\ncursor: 9\n", "## Recurring\n\nserviced_period: 2020-W01\n"],
-    ids=["section-erased", "period-rewritten"],
+    ["### Run State\n\ncursor: 9\n", "## Recurring\n\nserviced_period: 2020-W01\n",
+     "## Recurring\n\nserviced_period: 2026-W17\nspurious: added\n"],
+    ids=["section-erased", "period-rewritten", "other-section-content-rewritten"],
 )
 def test_run_that_rewrites_recurring_section_is_restored_with_a_note(
     repo: Path, monkeypatch: pytest.MonkeyPatch, rewritten: str
@@ -4823,6 +4824,7 @@ def test_run_that_rewrites_recurring_section_is_restored_with_a_note(
     assert read_serviced_period(template_ticket) == "2026-W17"
     text = template_ticket.read_text(encoding="utf-8")
     assert text.count("## Recurring") == 1
+    assert "spurious:" not in text
     if "cursor" in rewritten:
         assert "cursor: 9" in text  # the run's own state is kept
     [line] = task_log_lines(cfg, "recurring/weekly-check")[-1:]
@@ -4966,7 +4968,7 @@ def test_headless_sweep_writes_a_skipped_line_for_an_agent_refusal(
     assert recurring_cmd.run_recurring_scan(cfg) == 2
 
     [line] = task_log_lines(cfg, "recurring/weekly-check")
-    assert "[system:recurring] run - skipped (" in line
+    assert re.search(r"\[system:recurring\] run \d{4}-W\d{2} skipped \(.*TTY", line)
     assert list_tasks(cfg) == []
 
 
@@ -5762,3 +5764,12 @@ def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pyte
     assert capsys.readouterr().err.count("Recurring activity unknown") == 1
 
 
+
+
+def test_creation_failure_preserves_existing_directory(repo: Path) -> None:
+    attachment = repo / "tasks/recurring/weekly-check/child/ticket.md"
+    _write(attachment, "independent work")
+    scan = scan_due(load_config(repo))
+    assert scan.errors and "already exists" in scan.errors[0][1]
+    assert attachment.read_text() == "independent work"
+    assert read_serviced_period(repo / "recurring/weekly-check/ticket.md") is None

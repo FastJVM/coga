@@ -11,7 +11,7 @@ when there is nothing to publish to) is the run directory deleted from the
 working tree. A failed publish leaves the run on disk, where the kernel
 records `## Step exit failure` for `coga sync` to retry.
 
-`run.py publish-state --state <path>... --remove <path>... --log-ref <ref>...`
+`run.py publish-state --state <name>... --remove <run-leaf>... --log-ref <ref>...`
 is the recurring runner's own publication, once per sweep or named launch:
 the templates' state files (the remote's text above each blackboard fence
 plus the local blackboard region), the removal of `done` leftovers the sweep
@@ -25,27 +25,25 @@ included, with Git's message and local state intact. Nothing retries.
 
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 from pathlib import Path
 
 from coga.config import ConfigError, load_config
+from coga.recurring_checkout import RecurringCheckoutError
 from coga.delete_task import DeleteTaskError, run_delete_task
 from coga.taskfile import TaskFileError
 from coga.tasks import TaskNotFoundError, resolve_task
 from coga.ticket import Ticket, TicketError
+from coga_edge.recurring_publication import publish_state
 from coga_edge.ticket_git import (
-    CarriedPaths,
     TicketGitError,
     branch_remote,
     current_branch,
     dev_record,
     fast_forward_base,
     inside_work_tree,
-    out,
     publish_recurring_run,
-    publish_recurring_state,
     ticket_paths,
 )
 
@@ -68,7 +66,7 @@ def exit_() -> int:
     if not ticket.is_file():
         raise TicketGitError(f"ticket {ticket} is missing; nothing to publish")
     try:
-        done = Ticket.read(ticket).status == "done"
+        done = Ticket.read(ticket).status == "done" and slug.split("/")[:-1] == ["recurring"]
     except (OSError, TicketError) as exc:
         raise TicketGitError(f"cannot read {ticket}: {exc}") from exc
     if paths is None:
@@ -104,49 +102,6 @@ def exit_() -> int:
     return 0
 
 
-def publish_state(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="run.py publish-state")
-    parser.add_argument("--state", action="append", default=[])
-    parser.add_argument("--remove", action="append", default=[])
-    parser.add_argument("--log-ref", action="append", default=[])
-    args = parser.parse_args(argv)
-    if not inside_work_tree():
-        print(f"{PREFIX}: not a Git work tree; recurring state not published", file=sys.stderr)
-        return 0
-    top = Path(out("rev-parse", "--show-toplevel")).resolve()
-    coga_root = Path(os.environ["COGA_COGA_OS_ROOT"]).resolve()
-
-    def rel(path: str) -> str:
-        try:
-            return Path(path).resolve().relative_to(top).as_posix()
-        except ValueError as exc:
-            raise TicketGitError(f"{path} is outside the Git work tree {top}") from exc
-
-    log_rel = rel(str(coga_root / "log.md"))
-    state_rels = [rel(path) for path in args.state]
-    remove_rels = [rel(path) for path in args.remove]
-    base = current_branch()
-    if not base:
-        raise TicketGitError("HEAD is detached; recurring state not published")
-    remote = branch_remote(base)
-    if remote is None:
-        print(f"{PREFIX}: `{base}` has no remote; recurring state not published", file=sys.stderr)
-        return 0
-    commit, problems = publish_recurring_state(
-        top=top, log_rel=log_rel, state_rels=state_rels, remove_rels=remove_rels,
-        log_refs=set(args.log_ref), remote=remote, base=base,
-    )
-    for problem in problems:
-        print(f"{PREFIX}: {problem}", file=sys.stderr)
-    if commit is not None:
-        carried = tuple(dict.fromkeys(
-            [r for r in state_rels if (top / r).is_file()] + [log_rel]
-        ))
-        fast_forward_base(CarriedPaths(top, log_rel, carried), base, commit, prefix=PREFIX)
-        print(f"{PREFIX}: published recurring state on `{remote}/{base}`", file=sys.stderr)
-    return 1 if problems else 0
-
-
 def main(argv: list[str]) -> int:
     if argv and argv[0] != "publish-state":
         print("usage: run.py [publish-state --state P --remove P --log-ref R ...]",
@@ -154,7 +109,7 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         return publish_state(argv[1:]) if argv else exit_()
-    except TicketGitError as exc:
+    except (TicketGitError, RecurringCheckoutError, ConfigError) as exc:
         print(f"{PREFIX}: {exc}", file=sys.stderr)
         return 1
     except (OSError, KeyError, ValueError, TaskFileError) as exc:

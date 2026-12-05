@@ -83,14 +83,14 @@ def test_guard_refuses_unmigrated_templates_until_the_migration_applies(repo: Pa
     assert sorted(name for name, _ in unmigrated_templates(cfg)) == [
         "bad-only", "local-job", "other-job", "phone-home",
     ]
-    with pytest.raises(RecurringError, match="recurring-state migration with `--apply`"):
+    with pytest.raises(RecurringError, match="python -m coga_edge.migrate_recurring_state --apply"):
         serviced_period(cfg, "local-job")
     issues = [i for i in _check_recurring_templates(cfg) if i.kind == "bad-recurring-state"]
     assert {i.task for i in issues} == {
         "recurring/bad-only", "recurring/local-job", "recurring/other-job",
         "recurring/phone-home",
     }
-    with pytest.raises(RetentionError, match="recurring-state migration"):
+    with pytest.raises(RetentionError, match="python -m coga_edge.migrate_recurring_state"):
         trim_log.trim(cfg)
 
 

@@ -31,6 +31,7 @@ from coga.paths import IGNORABLE_OVERRIDE_ENTRIES, recurring_dir
 from coga.taskfile import (
     BLACKBOARD_FENCE,
     TaskFileError,
+    body_sections,
     fence_count,
     read_blackboard,
 )
@@ -310,33 +311,42 @@ def write_serviced_period(
 
 
 def snapshot_recurring_section(cfg: Config, name: str) -> tuple[Path, str | None]:
-    """Capture `serviced_period:` before a run so the runner can restore it."""
-    state = read_serviced_period(cfg, name)
-    return state.path, state.period
+    """Capture the sweep-owned section, including its heading."""
+    path = parent_state_path(cfg, name)
+    region = _state_region(path, name) or ""
+    section = next((s for s in body_sections(region) if s.heading == RECURRING_HEADING), None)
+    return path, region[section.start:section.end] if section else None
 
 
-def restore_recurring_section(path: Path, period: str | None) -> bool:
-    """Put `serviced_period:` back to `period` if a run changed it.
-
-    Returns True when it restored. The value is sweep-owned: a run may rewrite
-    the rest of its template's blackboard, its own cursors included, but not
-    this. Only that one field is compared and rewritten, so nothing else the
-    run wrote is undone; a removed section is re-inserted. A state ticket the
-    run deleted or broke is left for template-damage and validation to report.
-    """
-    if period is None:
+def restore_recurring_section(path: Path, snapshot: str | None) -> bool:
+    """Restore the section while keeping the rest of the job's blackboard."""
+    if snapshot is None:
         return False
+
+    def restore(region: str) -> str | None:
+        sections = body_sections(region)
+        matches = [s for s in sections if s.heading == RECURRING_HEADING]
+        if matches:
+            first, *duplicates = matches
+            if not duplicates and region[first.start:first.end].rstrip() == snapshot.rstrip():
+                return None
+            for section in reversed(duplicates):
+                region = region[:section.start] + region[section.end:]
+            start, end = first.start, first.end
+        else:
+            start = end = sections[0].start if sections else len(region)
+        before, after = region[:start], region[end:]
+        if not before:
+            before = "\n\n"
+        elif not before.endswith("\n\n"):
+            before = before.rstrip("\r\n") + "\n\n"
+        return before + snapshot.rstrip("\r\n") + ("\n\n" if after else "\n") + after
+
     try:
-        region = read_blackboard(path)
-    except (OSError, UnicodeError, TaskFileError):
+        return update_blackboard(path, restore) is not None
+    except (FileNotFoundError, UnicodeError, TaskFileError):
+        # The independent template damage check reports a lost file or fence.
         return False
-    current = read_section_fields(region, RECURRING_HEADING, _RECURRING_KEYS)
-    if current.get(SERVICED_PERIOD_KEY) == period:
-        return False
-    update_blackboard(path, lambda region: set_section_fields(
-        region, RECURRING_HEADING, _RECURRING_KEYS, **{SERVICED_PERIOD_KEY: period},
-    ))
-    return True
 
 
 __all__ = [

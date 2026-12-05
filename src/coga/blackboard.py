@@ -117,8 +117,7 @@ def read_section_fields(
     """Read the first usable `key: value` line for each of `keys` in a section.
 
     Only the first `## <heading>` section counts, fenced code is skipped, a
-    backquoted value is unwrapped, and an empty or `(`-prefixed placeholder
-    value is ignored. `normalize(key, value)` may rewrite a value or return
+    blank value is ignored. `normalize(key, value)` may rewrite a value or return
     None to skip that line, so a later line for the same key can count.
     Shared by `## Dev` (Git record) and `## Recurring` (a template's serviced
     period).
@@ -132,9 +131,7 @@ def read_section_fields(
         if match is None or match["key"] not in keys:
             continue
         value = match["value"].strip()
-        if value.startswith("`") and "`" in value[1:]:
-            value = value[1:].partition("`")[0]
-        if not value or value.startswith("("):
+        if not value:
             continue
         if normalize is not None:
             normalized = normalize(match["key"], value)
@@ -206,6 +203,10 @@ def read_dev_fields(region: str) -> dict[str, str]:
 
 
 def _normalize_dev_field(key: str, value: str) -> str | None:
+    if value.startswith("`") and "`" in value[1:]:
+        value = value[1:].partition("`")[0]
+    if not value or value.startswith("("):
+        return None
     if key != "pr":
         return value
     value = value.split()[0]

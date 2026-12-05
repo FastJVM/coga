@@ -5,14 +5,11 @@ description: Work with tickets on ordinary Git branches; ticket state lives on t
 
 # Working with Git
 
-Coga writes the ticket and the audit log in the current checkout. You can run
-Coga in a directory without Git. A workflow can declare `enter:` / `exit:`
-step scripts ([coga/workflows](../workflows/SKILL.md#step-scripts)); the
-packaged branch workflows declare `git/ticket-enter` and `git/ticket-exit`,
-which put code on a ticket branch and ticket state on the base
-([branch step scripts](#branch-step-scripts)). Use ordinary `git pull`,
-`git push`, and `gh` to share work, and `git branch -d` or GitHub to clean up
-merged branches.
+Coga writes tickets and audit lines in the current checkout, including
+outside Git. Packaged branch workflows use enter and exit scripts to put
+code on the ticket branch and ticket state on the base. Use ordinary Git
+and `gh` for sharing work and cleaning up merged branches.
+[Step scripts](../workflows/SKILL.md#step-scripts)
 
 ## Checkout policy
 
@@ -141,59 +138,30 @@ here; the script does.
 
 ## Recurring step scripts
 
-Recurring templates cannot use the branch pair. The shipped recurring
-workflows (`recurring/body`, the default, and each script template's
-`<name>/run`) declare `git/recurring-enter` and `git/recurring-exit` instead.
-Both work in the checkout the run was started from and never create or
-switch a branch.
+Shipped recurring workflows stay in the original checkout on the base branch.
 
-- `git/recurring-enter` refuses a detached `HEAD` and a recorded `branch:`.
-  On the first step it records `base:` (the current branch) and `remote:`
-  (its upstream remote or `origin`), but only when the current branch is the
-  base. The local `<remote>/HEAD` selects it when set. Otherwise Coga asks
-  the remote for its default branch and refuses if it cannot determine one.
-  To select a different publication base for this checkout, run
-  `git remote set-head <remote> <base>` after fetching the branch.
-  With no publication remote, the expected branch is Git's configured
-  `init.defaultBranch`, falling back to `main`. A `coga/` ticket branch
-  always refuses. On later steps it
-  requires `HEAD` back on `base:`. It fetches the base and refuses a local
-  base that has diverged from `<remote>/<base>`.
-- `git/recurring-exit` publishes the run the same way `git/ticket-exit`
-  publishes a ticket: one commit on `<remote>/<base>` with only the run's
-  task files (never its nested tickets, which publish themselves) and its own
-  `coga/log.md` lines. When the run is `done` it publishes the recursive
-  removal of the run directory instead, and only after that push succeeds
-  deletes the run from the working tree; a failed push leaves the run and its
-  `## Step exit failure` for `coga sync`. It then fast-forwards the local base
-  when it can. If another worktree has the base checked out, fast-forward it
-  from there. It never commits or pushes code. A job that changes code opens
-  its own branch and pull request.
-- `run.py publish-state` is the recurring runner's own publication of
-  template state, leftover removals and outcome lines
-  ([publication](../recurring/SKILL.md#publication)), with the same
-  temporary-index commit and fast-forward.
+- `git/recurring-enter` refuses detached HEAD, a recorded ticket branch or
+  a `coga/` branch. On first entry it records the current base and upstream
+  remote (default `origin`). The expected base comes from the local
+  `<remote>/HEAD` or the remote's default branch. Select a different fetched
+  base with `git remote set-head <remote> <base>`. Without a remote it uses
+  `init.defaultBranch` or `main`. Later steps check the recorded base and
+  refuse divergence from the fetched remote.
+- `git/recurring-exit` publishes the run's files and audit lines in a
+  temporary index. Nested tickets publish their own changes. Completion of
+  a `recurring/<name>` run publishes the recursive removal before deleting
+  the local copy. A rejected push keeps the ticket and its exit-failure
+  record for `coga sync <run>`.
+- The runner publishes template state, leftover removals and outcomes in
+  its own commit. [Publication and recovery](../recurring/SKILL.md#publication)
 
-Every run publish builds on the remote tip, so a sweep requires local
-`<base>` to equal `<remote>/<base>` or be behind it. A local base that is
-ahead stops fast-forwarding after the first run publishes, and every later
-run then finds a diverged base. `coga recurring` and
-`coga recurring launch <name>` therefore check the checkout once, before they
-create any run ticket or delete a finished leftover: the same base-branch rule
-as the first `enter`, then a fetch of `<remote>/<base>`. A detached `HEAD`, a
-ticket branch, or a base that is ahead or diverged refuses the whole run with
-one message, and nothing is created. Push the base, or run from a fresh
-checkout or worktree of it. Outside a Git work tree the check passes. With
-no publication remote, only the branch check applies.
+Before creating a run or deleting a leftover, a sweep or named launch checks
+that the current branch is the publication base and can fast-forward to the
+fetched remote. A detached, ahead or diverged checkout refuses with a
+diagnostic. [Recurring checkout policy](../recurring/SKILL.md#checkout-policy)
 
-The recurring runner completes a delegated run itself, so it runs the
-run's `enter` before the delegate starts and its `exit` after marking the
-run done. Outside a Git work tree, or when the base has no remote, both
-scripts report that nothing is published and succeed; `git/recurring-exit`
-still deletes a `done` run. A clone of the local
-repository has that repository as `origin`, and Git refuses a push to its
-checked-out base, so make the disposable checkout a linked worktree or a
-clone of the hosting remote.
+Delegated runs execute their own enter and exit scripts around the delegate.
+Outside Git or without a remote, exit still deletes a finished run locally.
 
 Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`, or no `enter:`/`exit:` while their workflow now

@@ -19,7 +19,7 @@ a delegated run. Do not list it as a workflow step. `coga/git`
    otherwise. Other tickets' files and unpushed local base commits are never
    published.
 
-`run.py publish-state --state <path>... --remove <path>... --log-ref <ref>...`
+`run.py publish-state --state <name>... --remove <run-leaf>... --log-ref <ref>...`
 is the recurring runner's own publication, once per sweep or named launch:
 template state files (the remote's text above each fence plus the local
 blackboard region), removals of leftovers the sweep deleted, and every local

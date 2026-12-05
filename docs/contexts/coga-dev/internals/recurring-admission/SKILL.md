@@ -13,11 +13,13 @@ leftover (`existing_run`), reports any other run as `open_run`, and creates
 new runs through `create_template`, which writes `serviced_period:` last and
 discards a partial run on failure (`_discard_partial_run`).
 `recurring_runner.run_recurring_scan` launches the created runs in sequence
-through `_launch_period` (snapshot and restore of `serviced_period:`,
+through `_launch_period` (snapshot and restore of `## Recurring`,
 `_block_if_unfinished`, one outcome line via `_log_outcome`), then publishes
 in `finally` through `_publish_recurring_state`, which runs
 `git/recurring-exit`'s `run.py publish-state` as a subprocess: core may not
-import `coga_edge`. Template and launch dispatch both recognize step
+import `coga_edge`. A rejected runner push leaves an ordinary local recovery
+ticket with the retry arguments. Its frozen exit skill retries publication through
+`coga sync`, including when the run no longer exists. Template and launch dispatch both recognize step
 scripts. Stateless delegates start through the same local launch service.
 
 The configured recurring owner applies across entry points. Work remains in

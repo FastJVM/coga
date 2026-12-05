@@ -112,6 +112,7 @@ src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md
 src/coga/resources/templates/coga/bootstrap/workflows/draft-for-human.md
 src/coga/resources/templates/coga/bootstrap/workflows/phone-home/run.md
 src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md
+src/coga/resources/templates/coga/bootstrap/workflows/recurring/publish-state.md
 src/coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md
 src/coga/resources/templates/coga/coga.toml
 src/coga/resources/templates/coga/context.md
@@ -155,6 +156,8 @@ src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py
+src/coga/resources/templates/coga/bootstrap/skills/git/recurring-publish/SKILL.md
+src/coga/resources/templates/coga/bootstrap/skills/git/recurring-publish/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/SKILL.md
