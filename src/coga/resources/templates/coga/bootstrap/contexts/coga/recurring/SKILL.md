@@ -12,11 +12,6 @@ materializes one **period task** at the stable ref `recurring/<name>`
 lifecycle. The period is not in the slug; the serviced period is recorded in the
 repo-global `coga/log.md` ([ledger](scheduling/SKILL.md#periods-and-the-serviced-period-ledger)).
 
-That is the default `scope: repo`. A `scope: clone` template instead runs its
-`ticket.py` once per period in every clone, with no period task, for work on
-clone- or machine-local state such as local branches
-([scheduling](scheduling/SKILL.md#repo-scope-and-clone-scope)).
-
 Templates live outside `tasks/` on purpose: anything with a `ticket.md` under
 `coga/tasks/` is a task, and a template has no `status:`, is never launched
 directly, and survives across periods. The `tasks/recurring/` prefix marks a
@@ -73,7 +68,7 @@ contains an invalid value.
   the template-to-period transform, promotion, cross-run state surfaces, the
   `ticket.py` authoring and reporting contract.
 - [coga/recurring/scheduling](scheduling/SKILL.md) — period keys and the
-  serviced-period ledger, repo and clone scope, sweep order (Dream last),
+  serviced-period ledger, sweep order (Dream last),
   status handling, the command variants and gates, TTY admission, unfinished
   runs and exit codes; its leaf [inactivity](scheduling/inactivity/SKILL.md)
   owns the repo-inactivity gate.
@@ -87,9 +82,7 @@ contains an invalid value.
   phases; REM for repo-specific maintenance.
 - Internals:
   [recurring-admission](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-admission/SKILL.md)
-  (scan selection, routing and `--all`),
-  [recurring-clone](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-clone/SKILL.md)
-  (clone-scoped runs) and
+  (scan selection, routing and `--all`) and
   [recurring-autofix](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-autofix/SKILL.md)
   (analyst spawning and parsing).
 
