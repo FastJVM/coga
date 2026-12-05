@@ -39,7 +39,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -539,6 +539,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1332
 reviewed: 1c452353caf8533167f406cf5bed2db1ed3718e1
 branch: coga/simplify-1-simplify-recurring-around-copied-run-
 base: main
