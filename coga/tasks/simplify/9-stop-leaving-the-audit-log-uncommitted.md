@@ -39,7 +39,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -281,4 +281,26 @@ remote: origin
 5. **Config key.** The spec adds `[session] exit = "git/session-exit"` so a non-Git repo can disable it and a repo can swap it. The alternative is no key, with only a local-first skill override. Owner: OK to add the key?
 
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Evaluator review
+
+**Owner decision requested before implementation.** One session hook is a coherent change. The frozen workflow puts approval with the owner, the required sections compose, and keeping Git operations in the packaged script fits the attached principles and Git context. The current acceptance rules can lose an audit event or overwrite a newer ticket.
+
+### Must fix, in priority order
+
+1. **Decide how to identify a log occurrence across publishes.** For a line absent from the common reference, two independent clones can each append it once. The second publisher sees counts `R=0, W=1, T=1`. The formula leaves one copy. A retry of the first publication has exactly those inputs and *should* leave one copy. No function of those three texts can satisfy both results. Removals have a retry problem too. With two identical lines in the reference, trimming one locally and retrying against a tip that already contains the trim drops the last copy. The existing per-ticket path can discard evidence before session exit runs. In a direct call, `coga_edge.ticket_git.merged_log(L, L+L, slug)` returned one occurrence, and `fast_forward_base` also filters pending lines by set membership. Choose occurrence/provenance tracking or narrow the guarantees and state the loss explicitly. Test independent clones, a retry with the same inputs, and an identical append across a real ticket exit.
+
+2. **Close the catch-up race and specify which writers participate.** `logfile.append_log` uses an unlocked append. `replace_log` reads and then replaces the file. The shared audit log section of `coga/git` already documents the gap between those operations. A publisher-only lock and a final reread still allow an append to the old file immediately before replacement. `ticket_git.clear_carried_changes` and `restore_carried_files` also replace working files, so an edit to a ticket after its backup can be lost. Define the critical section through local catch-up, its interaction with existing publishers/writers, and how post-snapshot edits survive or cause a safe refusal. Test an append specifically after the final read and a task edit during catch-up. Correct the precondition about every working line being present on the remote. A legitimate remote trim already violates it.
+
+3. **Use the version actually edited for whole-file and recurring conflicts.** A scratch Git checkout reproduced a feature branch at ticket v1 while local and remote main both held v2. Editing v1 there passes the proposed conflict check because `T == B`. Publishing the whole file would erase v2. A second feature-branch case is a newly created draft published to main, then deleted while still on the feature branch. The path is now absent from both feature HEAD and the working tree, so status reports no candidate for its deletion. Define how the publisher distinguishes a carried/published path from an untouched stale path across sessions. Test both cases. Apply a conflict rule to recurring blackboards too. A definition-only edit must preserve a newer remote cursor, and concurrent edits to the same cursor need a disposition. Cover a first-use carrier with no remote prefix (`recurring_state.ensure_parent_state` and simplify/1's `ticket_git.state_publication`).
+
+4. **Separate remote publication from local recovery.** On checked-out main, a clean status after publishing a modified tracked ticket requires moving HEAD and updating its real index entry. A partially staged ticket can have a third version that must survive. `ticket_git.fast_forward_base` refuses staged carried paths and can leave an ahead/diverged base in place. See `tests/test_ticket_enter_exit.py::test_exit_preserves_another_tickets_staged_and_unstaged_changes`. Define pre-push refusals versus post-push outcomes, what may move on base, and how to protect staged state and local commits. If the push lands and catch-up fails, `coga sync` must be able to retry catch-up when there is nothing left to push. Test that case without creating another commit. Scope the clean-tree assertion to the successful local outcome.
+
+5. **Identify the actual invocation and checkout that own each write.** Fresh `cli.main` can dispatch init with `cfg=None`. `commands.init._do_init` then writes the onboarding event using the newly scaffolded target, which can differ from the caller's checkout. The documented `python -m coga_edge.migrate_in_progress --apply` writes directly without entering `cli.main`. Conversely, `commands.recurring.list_recurring` calls the read-only launch API in process and bypasses the proposed argv predicate. Its documented contract excludes publication. Also distinguish argumentless sync from `sync <ticket>`, whose `step_scripts.run_exit_script` can write a failure record after its script returns. Name the publisher or explicit exception in each case. Test fresh targeted init and the read-only adapter with pending local state. A recording hook can verify the number of invocations even when a redundant hook would make no commit.
+
+6. **Make retry fetch the actual base.** `git fetch <remote> <base>` can update only `FETCH_HEAD` under a narrow fetch refspec. Rebuilding from the unchanged tracking ref can repeat the same rejected push three times. `recurring_checkout.fetch_and_compare` already fetches the explicit source and destination. Use its rule and the fixture in `tests/test_recurring_enter_exit.py::test_sweep_fetches_the_base_outside_the_default_refspec`. Distinguish a transient competing push from a persistent rejection in the retry tests. Define the no-network fast path when the local remote HEAD is absent and `_expected_base` would otherwise call `ls-remote`.
+
+### Owner choices and optional verification
+
+Record the answers to Open Questions 1–5 in Description before implementation, particularly the treatment of other tickets' drafts and the feature-branch end state. Specify whether clean, unchanged feature-branch paths may legitimately differ from main. This matters independently of whether Git reports local changes.
+
+Use an injected session-publish failure in a two-item megalaunch and check the first result, second launch and summary. `coga_edge.megalaunch` calls `_launch_until_stop` from the explicit selection, sweep and dependency drain paths. Preserve an existing `stops_run` result if checkout recovery also failed. Keep publisher diagnostics on stderr so `coga validate --json` stays parseable.
