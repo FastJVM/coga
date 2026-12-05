@@ -1,10 +1,10 @@
 ---
 title: 4 Design Git handling of ticket state
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga/git
+- coga-dev/principles
+- coga/git
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -39,46 +39,127 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
+agent: claude
 ---
 
 ## Description
 
-Design how Coga handles Git for its own ticket and log state, so the small recurring Git frictions below stop needing manual repair. Not ready to execute: collect the problems first, then design.
+Coga's audit log, `coga/log.md`, is one shared file in the working tree. Every command appends to it directly, so it is always dirty. It has to be carried across every branch switch (`ticket_git.TicketPaths.carried`, `switch_carrying`, megalaunch's `_restore_live_state`/`_merged_log`) and merged line by line at publish time (`ticket_git.merged_log`, `fast_forward_base`'s prefix check). Lines that no step exit publishes (bootstrap launches, usage, `script exited`, a ticket's last lines) stay uncommitted indefinitely. That is the main source of the frictions listed under Context, and it is why `simplify/9`'s line-merge design drew the evaluator's heaviest pushback.
+
+Owner decision (2026-12-04): the log is for reporting and bug detection, so local appends are **transient**. Commands write to a local buffer. The buffer is merged into the shared log after each step and when the session ends. "There can be only one ticket in a repo [checkout at a time], so we can use a `log.pending`." Unpublished lines therefore live in one Git-ignored file, `<coga root>/log.pending`. Nobody writes `coga/log.md` in the working tree any more. Publishing only ever **appends** captured lines on top of the remote tip's log, so there is nothing to merge, nothing to carry, and nothing dirty.
+
+### Acceptance criteria
+
+- [ ] **Buffer.** `coga.logfile.append_log` appends the same encoded line it writes today, but to `<coga root>/log.pending` (new `coga.paths.pending_log_path`), never to `log.md`. The packaged `.gitignore` managed block (`src/coga/resources/templates/coga/.gitignore`) ignores `log.pending` and `log.pending.*`. This repo's `coga/.gitignore` gets the same lines, through `coga init`'s managed-block refresh or by hand in the same PR.
+- [ ] **Readers see both.** Every log reader reads the committed log followed by the pending buffer(s). A new `coga.logfile.read_log_bytes(cfg) -> bytes` returns `log.md` + any `log.pending.flushing-*` capture files (oldest first) + `log.pending`. Readers that use it instead of `log_path` directly:
+  - `last_activity_map`, `first_activity_map`, `iter_log_messages`, `task_log_lines`;
+  - `iter_log_messages_reverse` (pending first, newest-first, then `log.md`);
+  - `usage.load_records`;
+  - `recurring`'s paused-provenance scan (the function that opens `log_path(cfg)` and matches `paused|created`);
+  - `coga_edge.phone_home`.
+  
+  The serviced-period ledger, megalaunch ordering, `coga status` and `coga show` therefore see a line the moment it is written. That holds before publication, and on a branch as well.
+- [ ] **Flush script.** A new packaged step script, `git/log-flush` (`src/coga/resources/templates/coga/bootstrap/skills/git/log-flush/{SKILL.md,run.py}`, listed in `tests/required_package_resources.txt`), publishes the buffer:
+  1. Take an exclusive lock, `<coga root>/log.pending.lock` (`coga.oscompat.lock_fd`, wait ≤ 60 s, then fail loud). `append_log` takes the same lock around its open/write/close, so a write is never split from its file.
+  2. If `log.pending` is empty and no capture file exists, exit 0 with no network call.
+  3. **Capture.** `os.replace(log.pending, log.pending.flushing-<flush id>)`, where the flush id is a fresh UUID. Release the lock, so new appends start a new `log.pending`.
+  4. Outside a Git work tree, or with no remote: append each capture file to `log.md` locally, delete it, and report. Coga works without Git.
+  5. Otherwise resolve `remote` and `base` the way `git/recurring-enter` does: `## Dev`'s `base:`/`remote:` when a ticket env is present, else the remote default branch per `recurring_checkout._expected_base`. Fetch with the explicit refspec `recurring_checkout.fetch_and_compare` uses. Build a temporary index from `<remote>/<base>` with `log.md` = tip log + every capture file's bytes in order. Commit with message `coga: audit log` and a trailer `Coga-Flush: <id>` per capture file, parent the tip, and push `<oid>:refs/heads/<base>`.
+  6. A push rejected as non-fast-forward rebuilds from a fresh fetch (at most 3 attempts). The commit is a pure function of the tip and the captures.
+  7. **Idempotent retry.** Before publishing a capture file, look for its `Coga-Flush: <id>` trailer in `<remote>/<base>`'s recent history (`git log --grep`, bounded to the last 200 commits). If it is there, the earlier push landed, so delete the capture without publishing it again. This resolves "pushed but the client saw a failure" without line-identity heuristics.
+  8. On success, delete the capture files. Then catch the local base up: on `<base>`, `git merge --ff-only <commit>` when local is an ancestor (`log.md` is never dirty now, so no carry is needed). On another branch, `update-ref refs/heads/<base>` when local is an ancestor and it is not checked out elsewhere. Otherwise warn and leave it. A catch-up warning does not fail the flush.
+  9. On any other failure, leave the capture files in place (readers still see them; the next flush retries them first). Print `log-flush: <cause>; audit lines left unpublished — run \`coga sync\` to retry` and exit 1, or 2 for unexpected errors.
+- [ ] **Step exits include the buffer.** `git/ticket-exit` and `git/recurring-exit` capture the buffer (steps 1–3 and 7 above) and include the captured lines in the commit `publish_ticket` already builds. Each step change still produces one commit. Captured lines from other refs ride along, because lines are tagged by ref. `publish_ticket` drops `merged_log` and appends the captures to the tip log instead. On failure the captures stay for the next flush.
+- [ ] **No more log carry.** `TicketPaths.carried` no longer includes `log_rel`. `fast_forward_base` loses its log prefix check and its pending-line re-append. `git/ticket-enter`'s carry exclusions stop special-casing the log. `git/ticket-exit` `commit_code` keeps excluding `log.md`, as a guard. `coga_edge.megalaunch.return_to_start_branch` drops `log_rel` from its specs, and `_restore_live_state`/`_merged_log` drop their log branch.
+- [ ] **Session-end flush.** `coga.cli.main` runs `git/log-flush` once after the dispatched command finishes (normal return, `SystemExit` or exception), but only when **the outermost `coga` process for this repo** sees a non-empty `log.pending` or a capture file. The check is a `stat`, so a session with no new lines spawns nothing.
+  - "Outermost" uses `simplify/9`'s marker: the first process sets `COGA_SESSION_ROOT=<resolved repo root>`, and a child with the same value skips. A launched agent's `coga bump` does not flush; the launching `coga launch` flushes after its usage line. That makes the launcher the named publisher of lines written after a ticket's final exit (usage, `script exited`, lines on `done`/`canceled` tickets).
+  - The script resolves local-first like every step script. It runs with `cwd=` the host repo root and `COGA_COGA_OS_ROOT` set, with no ticket env. A flush failure makes an otherwise successful command exit with the flush's code.
+- [ ] **Megalaunch** calls the same flush after each queue item's `_launch_until_stop` returns. A failure is reported in that item's result and does not stop the queue.
+- [ ] **`coga sync` with no argument** runs `git/log-flush` and exits with its code. `coga sync <ticket>` is unchanged; its exit script flushes as above.
+- [ ] **Legacy dirty log.** When the working `log.md` differs from `HEAD:log.md`, `git/log-flush` and the two exit scripts refuse before publishing. The error names `python -m coga_edge.migrate_pending_log`, a one-off migration that moves the appended suffix (working text beyond `HEAD`'s, when `HEAD`'s is a prefix) into `log.pending` and restores `log.md` from `HEAD`. Any other difference is reported and left for a human. `coga validate` warns `dirty-audit-log` in the same state.
+- [ ] **Trim.** `log_retention`/`coga_edge.trim_log` keep operating on `log.md` only. Because no one appends to the working `log.md` any more, `replace_log`'s concurrent-append race and its "changed before trimming" refusal no longer apply to Coga's own writers.
+- [ ] **Tests.**
+  - `tests/test_logfile.py`: append goes to pending; `read_log_bytes` ordering; the reverse iterator spans both files.
+  - New `tests/test_log_flush.py` (bare-remote clones as in `tests/test_ticket_enter_exit.py`):
+    1. A flush publishes and the tree is clean.
+    2. Retry after a push that landed (simulate by pushing, then failing before deleting the capture) does not duplicate.
+    3. Non-fast-forward rebuild against a competing publisher.
+    4. Two concurrent flushers do not lose or duplicate lines.
+    5. An append during a flush lands in the next `log.pending`.
+    6. No remote / not a work tree appends locally.
+    7. Legacy dirty `log.md` refusal, then migration.
+    8. A narrow fetch refspec, using the fixture from `test_sweep_fetches_the_base_outside_the_default_refspec`.
+  - `tests/test_ticket_enter_exit.py`: a branch round trip leaves `git status` empty under `coga/` with no log carry; the step-exit commit contains the captured lines.
+  - A CLI test: an agent's nested `coga bump` does not flush; the outer launch does, and its usage line is published. A `coga chat`-style bootstrap launch publishes its lines.
+  - Recurring: the serviced-period ledger is still read correctly before and after a flush.
+- [ ] **Docs, same PR.**
+  - `coga/git`: "Shared audit log", "Branch to merge", "Branch step scripts" carry text, a new "Log flush" subsection, and `coga sync` without an argument.
+  - `coga/lifecycle`, `coga/usage`, `coga/recurring` (ledger reads include pending), `coga/megalaunch`, `coga/cli`.
+  - The `coga.logfile` and `coga.taskfile` docstrings.
+  - `coga-dev/codebase`.
+  - The `.gitignore` template.
+
+### Proposed shape
+
+1. **Kernel (no Git).**
+   - `coga/paths.py`: `pending_log_path(cfg)`.
+   - `coga/logfile.py`: lock + `append_log` to pending, and `read_log_bytes` used by every reader listed above.
+   - `coga/cli.py` `main()`: the outermost-process check and the post-dispatch flush call. It runs the script through a small ticket-free runner factored out of `launch_script.run_launch_hook`; `simplify/9` proposed the same `run_session_exit`, so share it if 9 lands first.
+   - `commands/sync.py`: make the argument optional.
+2. **Edge, `coga_edge/ticket_git.py`.**
+   - `capture_pending(paths) -> list[Capture]` (id, file).
+   - `publish_ticket(..., captures)` appends captures to the tip log instead of `merged_log`.
+   - `flush_published(captures, remote, base)` implements the trailer check.
+   - `fast_forward_base` is simplified.
+   - Delete `merged_log` and `log_lines_for` once `coga_edge.migrate_step_scripts` no longer needs them. If it still does, keep them private to that module.
+3. **Packaged skills.** Add `git/log-flush/{SKILL.md,run.py}`. Edit `git/ticket-exit/run.py`, `git/recurring-exit/run.py` and `git/ticket-enter/run.py`.
+4. **`coga_edge/megalaunch.py`.** Drop the log carry and add the per-item flush.
+5. **`coga_edge/migrate_pending_log.py`.** The one-off migration, plus the `coga validate` warning in `coga/validate.py`.
+6. **Order:** kernel buffer + readers (tests green with no publisher) → `log-flush` script → exit scripts and carry removal → CLI hook and `coga sync` → megalaunch → migration → docs.
+
+### Out of scope
+
+- **Moving or renaming tickets.** The global log still tags lines with the old slug. Give it its own ticket.
+- **Publishing drafts created by `coga create`**, and other non-log `coga/` state at session end. That is `simplify/9`'s remaining scope, which this design shrinks to tickets only (see Open Questions).
+- **Diverged local `main`** from hand-committed ticket state. Once the log stops being committed by hand, the remaining cause is hand-committed tickets, which belongs to `simplify/9`.
+- **Per-ticket log files** and splitting the existing 4,129-line `coga/log.md`. Its format and contents are unchanged.
+- **Changing trim-log retention.**
 
 ## Context
 
+### Code map (verified 2026-12-04)
+
+- `src/coga/logfile.py`:
+  - `append_log` is the single writer: O_APPEND to `log_path(cfg)`, returns the encoded line.
+  - Readers: `last_activity_map`, `first_activity_map` (megalaunch oldest-first order via `coga.service_order`, plus `coga status --order-by created`), `iter_log_messages`, `iter_log_messages_reverse`, `task_log_lines` (`coga show`).
+  - `replace_log` is used by trim through `coga.log_retention`.
+- Direct `log_path` readers outside `logfile`:
+  - `coga.usage.load_records`;
+  - `coga.recurring`'s paused-provenance scan (opens `log_path(cfg)` and matches `paused|created`);
+  - `coga_edge.phone_home` (`log_path(cfg).read_bytes()`);
+  - `coga_edge.trim_log`;
+  - `coga_edge.megalaunch.return_to_start_branch` (log as a carried path).
+  
+  `coga.movement_cursor` and `coga.log_retention` parse bytes they are handed.
+- Writers (all through `append_log`): `create`, `mark`, `bump`, `commands.mark`, `commands.owner`, `commands.init`, `launch`, `launch_script`, `usage.append_record`, `notification.slack`, `coga_edge.slack`, `recurring`, `recurring_runner`, `coga_edge.megalaunch`, `coga_edge.phone_home`, `coga_edge.migrate_in_progress`, `bootstrap/unblock/ticket.py`, `bootstrap/recurring-promote/promotion.py`. Changing `append_log` covers them all.
+- `src/coga_edge/ticket_git.py`:
+  - `TicketPaths.carried` includes `log_rel`.
+  - `publish_ticket` builds one commit in a temp index from `<remote>/<base>` and merges the log with `merged_log(base, local, slug)`, which publishes only this slug's lines (deduplicated by set membership).
+  - `fast_forward_base` refuses when the working log is not a prefix extension of the local base's, then re-appends pending lines after the merge.
+  - All of that machinery exists only because the working `log.md` is written directly.
+- `git/ticket-exit/run.py` `commit_code` excludes `tasks_rel` and `log_rel` from code commits. `git/ticket-enter/run.py` special-cases `log_rel` in its carry. `git/recurring-exit/run.py` calls `publish_ticket` + `fast_forward_base`.
+- `coga.recurring_checkout.fetch_and_compare` fetches `+refs/heads/<base>:refs/remotes/<remote>/<base>` explicitly; use it for the narrow-refspec case. `_expected_base` resolves the remote default branch.
+- `coga.oscompat.lock_fd` / `unlock_fd` provide a cross-platform OS file lock that is released on process death. `lock_fd(fd, blocking=...)` has no timeout: `blocking=True` waits forever, `blocking=False` raises `BlockingIOError`. The 60 s bound is a poll loop over `blocking=False` in the caller.
+- `coga.step_scripts.run_exit_script` runs a workflow `exit:` after a step change. `coga.launch_script.run_launch_hook` runs a hook but requires a `TaskRef`, so a ticket-free runner must be factored out of it.
+- The `coga/.gitignore` managed block comes from `src/coga/resources/templates/coga/.gitignore`.
+
 ### Problems observed (2026-12-04)
 
-- **Diverged `main` blocks megalaunch.** Ticket-state commits made locally
-  on `main` (tickets filed in a `coga chat` session) were unpushed while a
-  recurring Dream run pushed `recurring/dream: ticket state` to
-  `origin/main`. `coga megalaunch simplify` then failed at
-  `git merge --ff-only refs/remotes/origin/main` ("Diverging branches can't
-  be fast-forwarded"), exit 2. Fixed by hand with `git rebase origin/main`.
-  Humans and recurring both commit ticket state straight to `main`; nothing
-  reconciles them.
-- **No way to move or rename a ticket.** `coga create --help` says to `mv`
-  a ticket into a directory. After moving three drafts into `simplify/`,
-  their `created` lines in `coga/log.md` still name the old slugs,
-  cross-references inside ticket bodies had to be fixed by hand, and
-  megalaunch's oldest-first ordering (by first log entry) no longer sees
-  their history.
-- **`coga/log.md` left dirty.** Launches (e.g. `coga chat` /
-  `bootstrap/orient`) append to `coga/log.md` and leave it modified in the
-  working tree with no step that commits it. Related existing ticket:
-  `v1/05-launch-on-a-stale-feature-branch-leaves-projected` (projected
-  ticket and log.md left dirty). Split out to
-  `simplify/9-stop-leaving-the-audit-log-uncommitted` (2026-12-04).
-- **Tickets created outside a workflow stay untracked.** `coga create`
-  writes the file but nothing commits or publishes it; the chat session had
-  to commit and push by hand before megalaunch could see them on the remote.
-  Owned by `simplify/9-stop-leaving-the-audit-log-uncommitted` (owner rule
-  2026-12-04: push all `coga/` to main at session end).
-
-### Other issues
-
-To be added by the owner before design starts.
+- **Diverged `main` blocks megalaunch.** Ticket-state commits made locally on `main` (tickets filed in a `coga chat` session) were unpushed while a recurring Dream run pushed `recurring/dream: ticket state` to `origin/main`. `coga megalaunch simplify` then failed at `git merge --ff-only refs/remotes/origin/main`, exit 2. Fixed by hand with `git rebase origin/main`.
+- **No way to move or rename a ticket.** After `mv`-ing three drafts into `simplify/`, their `created` lines still name the old slugs, body cross-references needed fixing by hand, and megalaunch ordering lost their history. Out of scope here.
+- **`coga/log.md` left dirty.** Launches append to it and nothing commits it (`v1/05-launch-on-a-stale-feature-branch-leaves-projected`, `simplify/9`). **This ticket's subject.**
+- **Tickets created outside a workflow stay untracked.** Owned by `simplify/9`.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -164,11 +245,24 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
 
-## Origin
+branch: coga/simplify-4-design-git-handling-of-ticket-state
+base: main
+remote: origin
 
-Filed from a `coga chat` session (2026-12-04) at the owner's request, as a
-placeholder: problems only, no design yet. Kept as a draft until the owner
-finishes the problem list and the design discussion. (Recreated: the first
-copy was activated and blocked, and Coga has no way back to draft; see
-`simplify/5-rethink-ticket-statuses`.)
+
+## Design decisions (owner, attended design session 2026-12-04)
+
+- The log is for reporting and bug detection, so local lines are transient and are merged after each step: "let's just have a local log per ticket and we'll merge after each step... no merge conflict and it's easy and clear".
+- One buffer per checkout rather than one per ticket: "technically there can be only one ticket in a repo so we can use a log.pending". Events that belong to no ticket use the same buffer.
+- Lines written after a ticket's last exit: "flush" (the outermost process flushes when it ends).
+- Unanswered, so the spec's defaults apply: no per-ticket log files; the existing `coga/log.md` stays as it is; ticket moves are out of scope.
+
+## Open Questions
+
+1. **`simplify/9` scope.** This ticket takes over 9's log publishing. 9 still covers publishing `coga create` drafts and other ticket edits at session end. Should 9 shrink to that and reuse this ticket's session-end hook and runner, or be canceled and folded in here?
+2. **Config key.** The spec hardcodes the ref `git/log-flush`, resolved local-first so a repo can override it. A non-Git repo needs no override because the script handles that case. Should there be a `[log] flush` key instead?
+3. **Exit code.** A failed flush makes an otherwise successful command exit non-zero ("fail loud"), with the lines kept in capture files. Is that acceptable, or should it only warn?
+4. **Commit volume.** Every session that writes a line (including `coga chat`, `coga create`, recurring sweeps) produces a `coga: audit log` commit on `main`. Is that acceptable, or should the session-end flush be skipped when a step exit already published in the same process?
+5. **Branch-local readers.** On a ticket branch, the working `log.md` is the branch's older copy, so `coga show`/`status` there miss lines published elsewhere since the branch was cut (pending lines are still seen). Accept, or have readers prefer `<remote>/<base>:log.md`?
