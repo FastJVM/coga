@@ -1,6 +1,6 @@
 ---
 title: 1 Make every ticket directory form
-status: active
+status: blocked
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -277,6 +277,18 @@ The spec is written under `## Description` (acceptance criteria, proposed shape,
 3. **Refusal scope.** The spec makes `list_tasks` raise, so every `coga` command fails until the migration runs: an adopter upgrading past this PR sees the error on first use. The softer option is to skip file-form tickets in discovery and report them only from `coga validate`, but that hides the tickets from `status` and `launch`. The spec prefers the hard refusal (fail loud).
 4. **Module name.** The spec uses `coga_edge.migrate`, since ticket 5 extends it. Confirm, or pick another name (for example `coga_edge.migrate_repo`).
 
+## Implement step: blocked on owner decisions (2026-12-05)
+
+The gate was advanced without answers to the Open Questions or the evaluator's must-fix items, and the spec is unchanged. No code was written. Must-fix #2–#5 are implementation detail the implementer can settle: preflight the target tree before `switch_carrying`, add CLI-level `TaskLayoutError` handling in `create`, `bump` and `status`, fix `scripts/clean-install/container.sh`, and rename the classifier so it doesn't match the grep. Must-fix #1 and the open questions need the owner.
+
+Proposed cutover for #1, for the owner to accept or replace:
+- (a) The ticket branch carries code, tests, fixtures, the packaged `coga-build/ticket.md` and docs. It does not carry any `coga/tasks/**` rename.
+- (b) Once the PR merges, the owner runs `python -m coga_edge.migrate --apply` on a clean `main` checkout with no ticket in flight, then commits the renames as a single commit. A follow-up ticket fixes links. This ticket's own ref resolves either way, because the ref doesn't change.
+- (c) Until (b) runs, `main`'s tickets are file-form, and the new code (once installed) refuses them. That window lasts from the upgrade to the migration commit.
+- Alternative: commit the renames on the branch and have exit skip publishing this ticket's old path. That is riskier, because `main` moves under the PR.
+
+Defaults I would take on the open questions: Q1 refuse, Q2 convert `_v2/`, Q3 hard refusal, Q4 `coga_edge.migrate`.
+
 ## Evaluator review
 
 Owner decision needed before implementation. The body sections compose correctly, the frozen workflow includes independent review, and a wheel-owned migration fits `coga-dev/microkernel`. I counted 121 live and 119 parked loose tickets in this checkout, three in the seeded fixture and eleven in the reminder fixture. None of those destinations currently collides.
@@ -293,3 +305,9 @@ Owner decision needed before implementation. The body sections compose correctly
 
 - Add a filesystem boundary case to the migration tests. `tasks.list_tasks.walk` uses `Path.is_dir()`, which follows directory symlinks. A write-mode walk that copies it could rename files outside the checkout. Define how linked groups, relative symlink tickets and dangling destinations are reported before applying any moves.
 - Check the migration with a nested, already-converted task containing a Markdown attachment. After apply, compare qualified refs and ticket bytes, and verify that a second run leaves the attachment untouched.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-05 09:13] [agent:claude] id=20261205T091359 The gate advanced to implement without answers to the evaluator's must-fix #1 or Open Questions 1-4, and the spec is unchanged. Please decide how this PR's ~240 coga/tasks renames reach main. My proposal (see the blackboard section 'Implement step: blocked'): the branch carries code, fixtures and docs only, and you run 'python -m coga_edge.migrate --apply' on a clean main after merge. Also confirm or override the defaults: refuse stale branches, convert _v2/, hard refusal in list_tasks, module name coga_edge.migrate.
