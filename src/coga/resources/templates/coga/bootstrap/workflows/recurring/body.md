@@ -18,11 +18,11 @@ current, and finish with `coga mark done <slug>` (the body may specify its own
 completion command — that command is the instruction). This is the only step,
 so there is nothing to bump into.
 
-`git/recurring-enter` checks the disposable checkout before the step starts;
+`git/recurring-enter` checks the checkout before the step starts;
 `git/recurring-exit` publishes the period ticket and its audit lines to the
 base when it finishes. Do not commit or push the period ticket yourself.
 
 ## No other-agent code review
 
-Recurring periods run unattended in a disposable checkout. A job that changes
+Recurring periods can run unattended. A job that changes
 code opens its own branch and pull request from that checkout.

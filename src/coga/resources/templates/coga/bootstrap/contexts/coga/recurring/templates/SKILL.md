@@ -79,7 +79,7 @@ file, or an unmarked ticket with no `schedule:`, are errors, never a quiet
 fallback. Only recognized runtime state (`retires.md`) may sit beside a
 carrier or alone; a `ticket.py` or runbook beside a carrier is an incomplete
 fork to repair, not an inherited file. An empty or cache-only directory
-counts as absent. The first admitted repo-scoped run creates the carrier
+counts as absent. The first admitted run creates the carrier
 once from the packaged definition's initial blackboard, before snapshotting
 `state_keys`; listing, status and validation never create it, and existing
 state (even an empty region) is never reseeded. Creation is exclusive, so a

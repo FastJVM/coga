@@ -27,9 +27,11 @@ operation is covered here and in [coga/secrets](../secrets/SKILL.md)
 
 ## Checkout policy
 
-Run recurring work from a disposable clone or linked Git worktree in a visible,
-run-specific directory under `/tmp`. Verify that it has the intended branch
-and revision before launching jobs. Before creating a period, the sweep checks
+When a job requires the owner's primary checkout, run it there on the base
+branch so it can read local configuration and leave drafts for the owner. This applies to a sweep that includes that job as well as a named
+launch. For other runs, use a disposable clone or linked Git worktree in a
+visible, run-specific directory under `/tmp`. Verify the branch and revision
+before launching jobs. The sweep checks
 that the checkout is on the expected base. Each period publishes onto the
 remote tip, so the local base must equal `<remote>/<base>` or be behind it.
 [Recurring step scripts](../git/SKILL.md#recurring-step-scripts) describes how
@@ -39,13 +41,12 @@ Switch branches there when a job needs another branch.
 
 Each period's step changes publish its ticket and serviced-period ledger
 lines to the base remote through the
-[recurring step scripts](../git/SKILL.md#recurring-step-scripts), so use a
-linked worktree or a clone of the hosting remote, not of the local
-repository. Keep run reports and state needed by later runs in visible paths
+[recurring step scripts](../git/SKILL.md#recurring-step-scripts), so a disposable checkout must be
+a linked worktree or a clone of the hosting remote. Keep run reports and state needed by later runs in visible paths
 in the original repository. If an exit leaves an unpublished transition,
 preserve the checkout and report its path for
-[handoff recovery](../workflows/SKILL.md#step-scripts). Otherwise remove the
-checkout and its temporary directory at the end of the run. Report the path
+[handoff recovery](../workflows/SKILL.md#step-scripts). Remove a disposable
+checkout and its temporary directory after a successful handoff. Report the path
 if cleanup fails so an operator can inspect it.
 
 ## Commands

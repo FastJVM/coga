@@ -1,6 +1,6 @@
 ---
 name: git/recurring-enter
-description: Step-start script for recurring periods; check the disposable checkout is on its base without creating or switching a branch.
+description: Step-start script for recurring periods; check the checkout is on its base without creating or switching a branch.
 ---
 
 A workflow that declares `enter: git/recurring-enter` makes Coga run this

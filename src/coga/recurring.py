@@ -262,7 +262,7 @@ def _has_template_script(cfg: Config, template: "Template") -> bool:
 
 
 # The branch pair switches the invoking checkout between a ticket branch and
-# its base; a recurring run works in a disposable checkout and uses
+# its base; a recurring run stays on its base and uses
 # `git/recurring-enter` / `git/recurring-exit` instead.
 BRANCH_STEP_SCRIPTS = frozenset({"git/ticket-enter", "git/ticket-exit"})
 
@@ -284,7 +284,7 @@ def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
 
     Runs before any period is created, reused, reactivated or prepared, so a
     refusal leaves the period and its serviced record untouched. Recurring
-    work runs in a disposable checkout and never moves it to a ticket branch;
+    work stays on the base branch;
     any other `enter`/`exit` script is the workflow's own business.
     """
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
@@ -1904,7 +1904,7 @@ def ensure_template_state(cfg: Config, template: Template) -> Path:
     """Initialize a package-backed parent's repo carrier once, on first use.
 
     A local definition is its own state owner, so nothing is created. Called
-    only for an admitted repo-scoped execution, never by list/status/validate.
+    when a period is admitted. List, status and validation only read state.
     """
     try:
         return ensure_parent_state(
