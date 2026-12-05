@@ -25,12 +25,12 @@ from coga.workflow import WorkflowError
 from coga.mark import RequiredExtensionMissing, WorkflowMissing, MainAgentUnavailable
 from coga.period_state import SNAPSHOT_FILE, parse_keys
 from coga.recurring import (
-    _AGENT_NEEDS_TTY, _AGENT_NEEDS_TTY_LABEL, _declares_clone_scope,
+    _AGENT_NEEDS_TTY, _AGENT_NEEDS_TTY_LABEL,
     DueScan, DueTask, PAUSE_WATCHDOG, RecurringError, SWEEP_ACTOR, SWEEP_PAUSE_SUFFIX,
     WATCHDOG_ACTOR, assert_frozen_delegation, create_named,
     format_serviced_log, frozen_task_delegate, load_effective_template,
     resolve_agent_delegate, resolve_template_source, resumable_pause, recurring_dir,
-    scan_clone_due, scan_due,
+    scan_due,
 )
 from coga.recurring_activity import RepoActivity, check_activity
 from coga.recurring_autofix import (
@@ -38,7 +38,6 @@ from coga.recurring_autofix import (
     scan_lines_for_record,
 )
 from coga.recurring_checkout import sweep_preflight
-from coga.recurring_clone import run_clone_template
 from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
 from coga.run_state import RunStateError, preflight_work_dir
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
@@ -206,96 +205,6 @@ def _record_outcome(record: RunRecord, outcome: TaskOutcome) -> None:
         fg=typer.colors.RED,
         err=True,
     )
-
-
-
-def _run_clone_scoped(
-    cfg: Config,
-    record: RunRecord,
-    *,
-    force: bool = False,
-    inactive_since: str | None = None,
-    only: str | None = None,
-) -> bool:
-    """Run every due `scope: clone` template in this clone; True on any problem.
-
-    Clone-scoped templates create no period task or runner publication: each
-    due template's `ticket.py` runs directly, may publish its own state under
-    the scheduling contract, and this clone's ledger under `.coga/`
-    records the serviced period (`recurring_clone`). Runs after the shared
-    launches so a branch pass sees the tickets this sweep just closed. A
-    failure is recorded for autofix and retried by the next sweep.
-    """
-    scan = scan_clone_due(
-        cfg, force=force, inactive_since=inactive_since, only=only
-    )
-    record.scan_errors.extend(scan.errors)
-    if scan.inactivity_skips:
-        record.note(
-            "clone-scoped templates skipped while the repo is inactive: "
-            + ", ".join(scan.inactivity_skips)
-        )
-    for name in scan.serviced:
-        record.scan_lines.append(f"recurring/{name} (clone): ran this period here")
-    if not scan.due:
-        return bool(scan.errors)
-    typer.echo(
-        f"\nRunning {len(scan.due)} clone-scoped template(s) in this clone...\n"
-    )
-    problem = bool(scan.errors)
-    for due in scan.due:
-        name = due.template.name
-        script = due.template.script_entry_point
-        assert script is not None  # `Template.load` requires it for clone scope
-        typer.secho(
-            f"recurring/{name} (clone, period {due.period_key})",
-            fg=typer.colors.CYAN,
-        )
-        try:
-            result = run_clone_template(
-                cfg,
-                name,
-                script,
-                due.period_key,
-                secrets=due.template.frontmatter.get("secrets"),
-            )
-        except Exception as exc:  # one template must not stop the rest
-            problem = True
-            typer.secho(
-                f"recurring/{name} (clone) could not run: {exc}",
-                fg=typer.colors.RED,
-                err=True,
-            )
-            _record_outcome(
-                record,
-                TaskOutcome(
-                    template=name,
-                    slug=f"recurring/{name}",
-                    result="failed",
-                    detail=f"clone-scoped run could not start: {exc}",
-                ),
-            )
-            continue
-        if result.exit_code:
-            problem = True
-            typer.secho(
-                f"recurring/{name} (clone) exited {result.exit_code}; this "
-                f"clone retries it next sweep. Log: {result.log_path}",
-                fg=typer.colors.RED,
-                err=True,
-            )
-        _record_outcome(
-            record,
-            TaskOutcome(
-                template=name,
-                slug=f"recurring/{name}",
-                result="failed" if result.exit_code else "completed",
-                exit_code=result.exit_code,
-                detail=f"clone-scoped run for period {result.period}",
-                blackboard=result.output,
-            ),
-        )
-    return problem
 
 
 
@@ -724,7 +633,7 @@ def run_recurring_all_repos(
         try:
             status = _run_repo_recurring(
                 repo, force=force, interactive=interactive,
-                agent_override=agent_override, clone_only=False,
+                agent_override=agent_override,
             )
         except OSError as exc:
             typer.echo(f"{label}: {exc}", err=True)
@@ -748,7 +657,7 @@ def run_recurring_all_repos(
 
 def _run_repo_recurring(
     repo: Path, *, force: bool, interactive: bool,
-    agent_override: str | None, clone_only: bool,
+    agent_override: str | None,
 ) -> int:
     argv = [sys.executable, "-m", "coga.cli", "run", "recurring-scan"]
     if force:
@@ -757,8 +666,6 @@ def _run_repo_recurring(
         argv.append("--interactive")
     if agent_override:
         argv.extend(("--agent", agent_override))
-    if clone_only:
-        argv.append("--clone-only")
     return subprocess.run(argv, cwd=repo, check=False).returncode
 
 
@@ -767,11 +674,10 @@ def run_recurring_scan_recipe(cfg: Config, argv: list[str]) -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--agent")
-    parser.add_argument("--clone-only", action="store_true")
     args = parser.parse_args(argv)
     return run_recurring_scan(
         cfg, force=args.force, interactive=args.interactive,
-        agent_override=args.agent, clone_only=args.clone_only,
+        agent_override=args.agent,
     )
 
 
@@ -792,7 +698,7 @@ def _report_scan_notes(cfg: Config, scan: DueScan) -> None:
 
 def run_recurring_scan(
     cfg: Config, *, force: bool = False, interactive: bool = False,
-    agent_override: str | None = None, clone_only: bool = False,
+    agent_override: str | None = None,
 ) -> int:
     """Read due work and execute it sequentially in this checkout."""
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
@@ -802,7 +708,7 @@ def run_recurring_scan(
     except RunStateError as exc:
         typer.echo(str(exc), err=True)
         return 2
-    if not clone_only and _refuse_unpublishable_checkout(cfg):
+    if _refuse_unpublishable_checkout(cfg):
         return 2
     today = datetime.now().date()
     activity = RepoActivity() if force else check_activity(cfg, today)
@@ -820,78 +726,76 @@ def run_recurring_scan(
     agent_refusal = None if interactive_stdio_has_tty() else _AGENT_NEEDS_TTY
     failure = 0
     try:
-        if not clone_only:
-            scan = scan_due(
-                cfg, force=force, allow_interactive=agent_refusal is None,
-                inactive_since=activity.inactive_since,
-                agent_unavailable_reason=agent_refusal,
-                agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
-            )
-            _report_scan_notes(cfg, scan)
-            _print_table(scan, force=force)
-            record.scan_lines.extend(scan_lines_for_record(scan, force=force))
-            record.scan_errors.extend(scan.errors)
-            record.scan_problems.extend(scan.sync_problems)
-            for task in scan.tasks:
-                if not task.watchdog_paused or task.ref is None or (force and not task.launch_refusal):
-                    continue
-                detail = "A watchdog timeout left the period paused."
-                if task.launch_refusal:
-                    recovery = "Forced recovery" if force else "Recovery"
-                    detail += (
-                        f" {recovery} refused: {task.launch_refusal} "
-                        f"Resume with `coga launch {task.ref.id_slug}`."
-                    )
-                else:
-                    detail += " This sweep retries it."
-                paused_ticket = read_ticket(task.ref)
-                record.scan_problems.append((task.ref.id_slug, detail))
-                notify(
-                    cfg, f"⚠️ *{task.ref.id_slug}*: {detail}",
-                    kind="recurring-error", important=True, fatal=False,
-                    owner=paused_ticket.owner or cfg.current_user, task_path=task.ref.path,
+        scan = scan_due(
+            cfg, force=force, allow_interactive=agent_refusal is None,
+            inactive_since=activity.inactive_since,
+            agent_unavailable_reason=agent_refusal,
+            agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
+        )
+        _report_scan_notes(cfg, scan)
+        _print_table(scan, force=force)
+        record.scan_lines.extend(scan_lines_for_record(scan, force=force))
+        record.scan_errors.extend(scan.errors)
+        record.scan_problems.extend(scan.sync_problems)
+        for task in scan.tasks:
+            if not task.watchdog_paused or task.ref is None or (force and not task.launch_refusal):
+                continue
+            detail = "A watchdog timeout left the period paused."
+            if task.launch_refusal:
+                recovery = "Forced recovery" if force else "Recovery"
+                detail += (
+                    f" {recovery} refused: {task.launch_refusal} "
+                    f"Resume with `coga launch {task.ref.id_slug}`."
                 )
-            due = scan.forced if force else scan.due
-            if not due:
+            else:
+                detail += " This sweep retries it."
+            paused_ticket = read_ticket(task.ref)
+            record.scan_problems.append((task.ref.id_slug, detail))
+            notify(
+                cfg, f"⚠️ *{task.ref.id_slug}*: {detail}",
+                kind="recurring-error", important=True, fatal=False,
+                owner=paused_ticket.owner or cfg.current_user, task_path=task.ref.path,
+            )
+        due = scan.forced if force else scan.due
+        if not due:
+            if force:
+                typer.echo("No recurring templates to launch.")
+            elif scan.agent_refusals:
+                typer.echo("No due recurring tasks could be launched.")
+            elif scan.errors:
+                typer.echo("No recurring tasks launched; see template errors.")
+            else:
+                typer.echo("No recurring tasks due.")
+        for task in due:
+            if task.ref is None:
+                continue
+            if not task.ref.ticket_path.is_file():
+                record.note(f"{task.ref.id_slug} was removed during the sweep")
+                continue
+            try:
                 if force:
-                    typer.echo("No recurring templates to launch.")
-                elif scan.agent_refusals:
-                    typer.echo("No due recurring tasks could be launched.")
-                elif scan.errors:
-                    typer.echo("No recurring tasks launched; see template errors.")
-                else:
-                    typer.echo("No recurring tasks due.")
-            for task in due:
-                if task.ref is None:
-                    continue
-                if not task.ref.ticket_path.is_file():
-                    record.note(f"{task.ref.id_slug} was removed during the sweep")
-                    continue
-                try:
-                    if force:
-                        _prepare_forced_launch(cfg, task)
-                    elif task.resumes_pause:
-                        _resume_paused_period(cfg, task.ref, watchdog=task.watchdog_paused)
-                    code = _launch_created(
-                        cfg, task.ref, interactive=interactive, agent_override=agent_override,
-                        record=record, template=task.template, agent_spawn_refusal=agent_refusal,
-                        scheduled=True,
-                    )
-                    failure = failure or code
-                    if force and task.watchdog_paused and task.ref.ticket_path.is_file():
-                        if read_ticket(task.ref).status not in TERMINAL_STATUSES:
-                            failure = failure or 2
-                except (RecurringError, TicketError, TaskValidationError, OSError, *PREPARE_ACTIVE_ERRORS) as exc:
-                    typer.echo(f"{task.ref.id_slug}: {exc}", err=True)
-                    _record_outcome(
-                        record, _task_outcome(cfg, task.template, task.ref, result="refused", detail=str(exc)),
-                    )
-                    failure = failure or 2
-            _record_unlaunched_creates(scan, record)
-            if scan.unknown_workflow:
+                    _prepare_forced_launch(cfg, task)
+                elif task.resumes_pause:
+                    _resume_paused_period(cfg, task.ref, watchdog=task.watchdog_paused)
+                code = _launch_created(
+                    cfg, task.ref, interactive=interactive, agent_override=agent_override,
+                    record=record, template=task.template, agent_spawn_refusal=agent_refusal,
+                    scheduled=True,
+                )
+                failure = failure or code
+                if force and task.watchdog_paused and task.ref.ticket_path.is_file():
+                    if read_ticket(task.ref).status not in TERMINAL_STATUSES:
+                        failure = failure or 2
+            except (RecurringError, TicketError, TaskValidationError, OSError, *PREPARE_ACTIVE_ERRORS) as exc:
+                typer.echo(f"{task.ref.id_slug}: {exc}", err=True)
+                _record_outcome(
+                    record, _task_outcome(cfg, task.template, task.ref, result="refused", detail=str(exc)),
+                )
                 failure = failure or 2
-        clone_problem = _run_clone_scoped(cfg, record, force=force, inactive_since=activity.inactive_since)
-        return failure or (2 if record.scan_problems or clone_problem else 0)
+        _record_unlaunched_creates(scan, record)
+        if scan.unknown_workflow:
+            failure = failure or 2
+        return failure or (2 if record.scan_problems else 0)
     finally:
         if not activity.inactive or record.outcomes:
             run_autofix(cfg, record, agent_override=agent_override)
@@ -1110,9 +1014,6 @@ def run_recurring_named(
         interactive=interactive, agent_override=agent_override,
     )
     try:
-        source = resolve_template_source(cfg, name)
-        if source.definition_dir is not None and _declares_clone_scope(source.definition_dir):
-            return 2 if _run_clone_scoped(cfg, record, only=name) else 0
         if _refuse_unpublishable_checkout(cfg):
             return 2
         outcome = create_named(cfg, name, rerun=rerun)

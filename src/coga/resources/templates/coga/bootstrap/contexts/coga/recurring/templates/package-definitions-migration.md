@@ -20,8 +20,7 @@ a migration branch reviewed as a PR.
 4. Back up every local definition being considered, with supporting files.
    Save `coga/recurring/` completely: full blackboards, attachments, parked
    `_name/` directories, `retires.md`, and the prior `jobs.toml` or its absence.
-   Also save frozen `coga/tasks/recurring/` periods, `coga/log.md`, and each
-   clone's `coga/.coga/recurring-clone/` ledgers/logs. Keep verified backups
+   Also save frozen `coga/tasks/recurring/` periods and `coga/log.md`. Keep verified backups
    outside the checkout. For example, with `backup_dir` set to durable
    backup storage:
 
