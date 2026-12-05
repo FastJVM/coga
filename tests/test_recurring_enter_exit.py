@@ -545,6 +545,7 @@ def test_sweep_refuses_a_modified_tracked_ticket(rec, monkeypatch):
 def test_sweep_refuses_a_failed_fast_forward_and_keeps_local_state(rec, monkeypatch):
     repo, _, _ = rec
     _push_edit(repo, ".gitignore", "remote-side\n")
+    _push_edit(repo, "coga/log.md", "published elsewhere\n")
     head = _head(repo)
     gitignore = repo.root / ".gitignore"
     gitignore.write_text(gitignore.read_text(encoding="utf-8") + "local-side\n", encoding="utf-8")
@@ -615,3 +616,49 @@ def test_sweep_rereads_config_after_a_moving_fast_forward(rec, monkeypatch):
     assert "belong to 'nick'" in result.output
     assert _head(repo) == remote_tip
     assert not (repo.coga_os / "tasks" / "recurring").exists()
+
+
+def test_prepare_carries_blackboard_across_incoming_definition_and_rejects_local_body(rec):
+    repo, _, _ = rec
+    rel = "coga/recurring/nightly/ticket.md"
+    state = repo.root / rel
+    state.parent.mkdir(parents=True)
+    original = "---\ntitle: Nightly\n---\n\n<!-- coga:blackboard -->\n"
+    state.write_text(original, encoding="utf-8")
+    repo.git("add", "--", rel)
+    repo.git("commit", "-qm", "template")
+    repo.git("push", "-q", "origin", "main")
+    clone = _other_clone(repo)
+    updated = original.replace("Nightly", "New definition")
+    (clone / rel).write_text(updated, encoding="utf-8")
+    repo.git("commit", "-qam", "change definition", cwd=clone)
+    repo.git("push", "-q", "origin", "main", cwd=clone)
+    tip = repo.git("rev-parse", "HEAD", cwd=clone).strip()
+    state.write_text(original.replace("Nightly", "Local instructions"), encoding="utf-8")
+    assert "above the blackboard fence" in prepare_checkout(repo.coga_os).refusal
+    assert _head(repo) != tip
+    state.write_text(original + "last successful run\n", encoding="utf-8")
+
+    assert prepare_checkout(repo.coga_os) == PreparedCheckout(moved=True)
+    assert state.read_text(encoding="utf-8") == updated + "last successful run\n"
+    _push_edit(repo, rel, append="another host updated state\n")
+    before = state.read_bytes()
+    assert "both checkouts changed the blackboard" in prepare_checkout(repo.coga_os).refusal
+    assert _head(repo) == tip and state.read_bytes() == before
+
+
+def test_prepare_keeps_staged_and_unstaged_log_appends_separate(rec):
+    repo, _, _ = rec
+    log = repo.coga_os / "log.md"
+    rel = _rel(repo, log)
+    _push_edit(repo, rel, "remote append\n")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write("staged append\n")
+    repo.git("add", "--", rel)
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write("working append\n")
+
+    assert prepare_checkout(repo.coga_os) == PreparedCheckout(moved=True)
+    index = repo.git("show", f":{rel}")
+    assert index.endswith("remote append\nstaged append\n")
+    assert log.read_text(encoding="utf-8") == index + "working append\n"

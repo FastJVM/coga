@@ -177,14 +177,15 @@ base once, before they create any period task or delete a prior period's:
    nothing is checked; with no publication remote, this is the whole check.
 2. No modified tracked file under the Coga root, so a sweep never
    fast-forwards over, or publishes alongside, someone's uncommitted ticket
-   edit. Unstaged changes to `coga/log.md` (ordinary commands append to it;
-   the next publish carries its pending lines) and to recurring template
-   state (`coga/recurring/<name>/ticket.md`) are exempt. Untracked files,
+   edit. Appends to `coga/log.md` and changes below the blackboard fence
+   in `coga/recurring/<name>/ticket.md` are exempt. Untracked files,
    such as new drafts, and changes outside the Coga root never refuse.
 3. A fetch of `<remote>/<base>` with an explicit refspec, then a
    fast-forward of the local base to it. Pending `coga/log.md` lines are
    carried across the fast-forward the way `git/recurring-exit` carries
-   them, so an incoming commit that also changed the log does not refuse.
+   them. For a template, incoming instructions and the local blackboard both
+   survive. Conflicting blackboard updates require reconciliation before
+   the pull. Staged and unstaged edits keep their respective places.
 
 A detached `HEAD`, a ticket branch, a base that is ahead of or diverged from
 the remote, a refusing change, local edits to existing log lines, or a
@@ -198,8 +199,7 @@ period's `enter` before the delegate starts and its `exit` after marking the
 period done. Outside a Git work tree, or when the base has no remote, both
 scripts report that nothing is published and succeed. A clone of the local
 repository has that repository as `origin`, and Git refuses a push to its
-checked-out base, so make the disposable checkout a linked worktree or a
-clone of the hosting remote.
+checked-out base. Use a checkout configured to publish to the hosting remote.
 
 Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`, or no `enter:`/`exit:` while their workflow now

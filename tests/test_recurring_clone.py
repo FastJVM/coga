@@ -510,3 +510,14 @@ def test_clone_script_gets_a_purged_tmp_scope_without_task_identity(
     assert seen["retired"] == [] and seen["task"] is None
     assert seen["system"]
     assert {p.name for p in tmp_root.iterdir()} == {"checkout"}
+
+
+def test_named_clone_job_checks_checkout_before_running(repo, monkeypatch):
+    from coga.recurring_checkout import PreparedCheckout
+
+    _clone_template(repo)
+    monkeypatch.setattr(recurring_cmd, "prepare_checkout", lambda path: PreparedCheckout("off base"))
+    monkeypatch.setattr(recurring_cmd, "notify", lambda *args, **kwargs: None)
+    result = CliRunner().invoke(app, ["recurring", "launch", "local-sweep"])
+    assert result.exit_code == 2 and "off base" in result.output
+    assert not _runs(repo)

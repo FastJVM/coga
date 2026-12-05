@@ -36,7 +36,7 @@ def test_local_remotes_resolve_against_the_checkout(tmp_path: Path) -> None:
     expected = str((tmp_path / "work" / "origin.git").resolve())
     assert normalize_remote_url("../origin.git", checkout) == expected
     assert normalize_remote_url(expected, tmp_path) == expected
-    assert normalize_remote_url(f"file://{expected}", tmp_path) == expected
+    assert normalize_remote_url(Path(expected).as_uri(), tmp_path) == expected
 
 
 def test_identity_without_a_remote_is_the_shared_git_dir(tmp_path: Path) -> None:
@@ -154,3 +154,19 @@ def test_recurring_all_alerts_only_when_no_checkout_is_usable(
     assert "Recurring failed in 1 repo(s): alpha." in result.output
     assert len(alerts) == 1
     assert "no usable checkout" in alerts[0] and "beta is dirty" in alerts[0]
+
+
+def test_identity_keeps_nonstandard_ports_distinct(tmp_path: Path) -> None:
+    assert normalize_remote_url("ssh://git@host:2301/x", tmp_path) != normalize_remote_url(
+        "ssh://git@host:2302/x", tmp_path
+    )
+
+
+def test_feature_checkout_groups_with_base_even_with_a_different_upstream(tmp_path: Path) -> None:
+    repo = init_git_repo(tmp_path)
+    expected = repo_identity(repo.coga_os)
+    repo.git("remote", "add", "fork", str(tmp_path / "fork"))
+    repo.git("switch", "-c", "feature")
+    repo.git("config", "branch.feature.remote", "fork")
+    repo.git("config", "branch.feature.merge", "refs/heads/feature")
+    assert repo_identity(repo.coga_os) == expected

@@ -869,16 +869,16 @@ def run_recurring_scan(
     """
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
-    try:
-        preflight_work_dir(cfg)
-    except RunStateError as exc:
-        typer.echo(str(exc), err=True)
-        return 2
     if not clone_only and not checkout_prepared:
         prepared = _prepare_checkout(cfg, agent_override)
         if prepared is None:
             return 2
         cfg = prepared
+    try:
+        preflight_work_dir(cfg)
+    except RunStateError as exc:
+        typer.echo(str(exc), err=True)
+        return 2
     today = datetime.now().date()
     activity = RepoActivity() if force else check_activity(cfg, today)
     if activity.error:
@@ -993,6 +993,7 @@ def _prepare_checkout(cfg: Config, agent_override: str | None) -> Config | None:
         return cfg
     try:
         cfg = load_config(cfg.repo_root)
+        validate_aliases({**DEFAULT_ALIASES, **cfg.aliases})
     except ConfigError as exc:
         typer.echo(f"Configuration after pulling the base: {exc}", err=True)
         return None
@@ -1186,6 +1187,10 @@ def run_recurring_named(
     """Run a named template on demand, with the current checkout's state."""
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
+    prepared = _prepare_checkout(cfg, agent_override)
+    if prepared is None:
+        return 2
+    cfg = prepared
     try:
         preflight_work_dir(cfg)
     except RunStateError as exc:
@@ -1199,10 +1204,6 @@ def run_recurring_named(
         source = resolve_template_source(cfg, name)
         if source.definition_dir is not None and _declares_clone_scope(source.definition_dir):
             return 2 if _run_clone_scoped(cfg, record, only=name) else 0
-        prepared = _prepare_checkout(cfg, agent_override)
-        if prepared is None:
-            return 2
-        cfg = prepared
         outcome = create_named(cfg, name, rerun=rerun)
         ref = outcome.ref
         if outcome.created:
