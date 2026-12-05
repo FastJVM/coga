@@ -69,7 +69,7 @@ Why it matters: two task shapes double every path computation that touches ticke
 
 ### Proposed shape
 
-**0. Cutover (owner decision 2026-12-05): rename on `main` first, no PR.** Today's code already reads directory form, so the renames can land before the code that refuses file form, and no window exists where `main` holds file-form tickets under refusing code.
+**0. Cutover (owner decision 2026-12-05): rename on `main` first, no PR. Done 2026-12-05 in `36ec5dd81`; see the blackboard.** Today's code already reads directory form, so the renames can land before the code that refuses file form, and no window exists where `main` holds file-form tickets under refusing code.
 - The owner (or an attended session at the owner's request) does §0 before this ticket is unblocked and launched, never the implementing agent: by then enter has already switched to the stale branch. First commit any pending ticket-state edits as their own commit, so the rename commit stays pure. On a clean `main` checkout, outside any ticket launch, `git mv` every loose `coga/tasks/**/<slug>.md` (rule in §4, parked `_v2/` included, `README.md` excluded) to `<slug>/ticket.md`. Commit only the renames, with no content edits so `--follow` history survives, and push straight to `origin/main`. Leave the untracked draft `coga/tasks/megalaunch-strands-the-checkout-on-a-ticket-branch.md` untracked, but move it too. Do not touch an unrelated local `coga/log.md` edit.
 - Before committing, run `coga validate --json` and `coga status` with the old code to confirm they still pass on the converted tree.
 - This is a one-off `git mv` loop, not the `bootstrap/migrate` ticket, which does not exist yet. On this repo the migration later reports nothing to do.
@@ -295,6 +295,14 @@ All earlier Open Questions and evaluator must-fix #1 are answered, and the spec 
 - Migration: packaged `bootstrap/migrate` command ticket, not `coga_edge.migrate`, matching ticket `simplify/2` (§4).
 
 Both evaluator reviews are folded into §0, §1, §4, §5, the acceptance criteria and Context. Second-review must-fix #1 (other ticket branches) is settled as option (a) in §0.
+
+## §0 cutover done (2026-12-05)
+
+Done in the owner's attended authoring session, before implement was relaunched:
+- Ticket-state commit `679fa9e13`, then the rename-only commit `36ec5dd81` (239 tracked `git mv`, 0 insertions/deletions; 120 live + 119 `_v2/`), pushed to `origin/main`. The untracked draft `megalaunch-strands-the-checkout-on-a-ticket-branch` was moved to `<slug>/ticket.md` and left untracked. Before the commit, the old code's `coga validate --json` reported no errors, and `coga status` showed the same 51 tasks.
+- In-flight branches: a rebase failed on `simplify/1` and `simplify/7`, whose histories contain merge commits that reconcile earlier PR rebases. All four (`simplify/1`, `simplify/3`, `simplify/6`, `simplify/7`) were therefore **merged with `main`** instead (clean merges) and pushed as fast-forwards. That deviates from option (a)'s "rebase and force-push", but it rewrites no history and has the same effect. Each merged tree has no loose ticket outside `_` trees.
+- 11 live tickets' branches with no commits of their own, this ticket's branch included, were fast-forwarded to `main`, local and `origin`.
+- Not done yet: the link repairs (acceptance criteria) belong to the implement step. Branches of done or canceled tickets were left alone.
 
 ## Evaluator review
 
