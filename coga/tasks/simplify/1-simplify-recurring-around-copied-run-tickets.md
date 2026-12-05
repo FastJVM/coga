@@ -39,7 +39,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -559,3 +559,193 @@ predates these decisions; its answer points here.
 
 - [x] [2026-12-04 12:52] [agent:claude] id=20261204T125205 Implementation needs owner answers before code: the 7 Open Questions and 7 evaluator must-resolve items were not answered at review-design. Proposed answers are on the blackboard under '## Implement: blocked on owner decisions'. Key changes from the spec: autofix becomes fully deterministic (draft ticket per blocked run, no agent/cursor), runner (not exit hook) publishes template state + outcome lines, watermark key renamed serviced_period. Reply 'ok' to accept all, or amend per item.
   resolved: [2026-12-04 15:36] [human:nicktoper] Owner resolved all items on 2026-12-04 in a coga ticket edit session. Decisions are folded into ## Description and ## Context, superseding the blocker's proposal: autofix keeps an agent half (daily attended TTY runs), with no cursor. No parent-state lock. --rerun removed. Work split: this ticket is one PR for core state/lifecycle/publication/migration/docs; clone, checkout/--all and autofix moved to simplify/6, 7 and 8.
+
+## Implement handoff (2026-12-04)
+
+Implemented on `coga/simplify-1-simplify-recurring-around-copied-run-` in two
+commits: the rebuild (code, docs, tests) and the self-migration. Rebased with
+`git/ticket-enter/run.py rebase` onto `origin/main`; full suite and validate
+re-run at the rebased head (see `## PR`).
+
+Self-migration (`python -m coga_edge.migrate_recurring_state --apply`, with
+`coga/log.md` stashed first and restored after):
+
+```text
+recurring/address-pr-comments: wrote serviced_period: 2026-12-04
+recurring/autoclose-merged: recurring/autoclose-merged is not enabled; skipped
+recurring/blackboard-size: wrote serviced_period: 2026-W49
+recurring/blocker-reminders: wrote serviced_period: 2026-12-04
+recurring/branch-sweep: recurring/branch-sweep is not enabled; skipped
+recurring/digest: recurring/digest is not enabled; skipped
+recurring/dream: wrote serviced_period: 2026-W49
+recurring/megalaunch: recurring/megalaunch is not enabled; skipped
+recurring/phone-home: wrote serviced_period: 2026-W49
+recurring/rebase-stale-worktrees: recurring/rebase-stale-worktrees is not enabled; skipped
+recurring/resolve-conflicts: wrote serviced_period: 2026-W49
+recurring/skill-update: recurring/skill-update is not enabled; skipped
+recurring/trim-log: wrote serviced_period: 2026-W49
+recurring/upstream-coga: wrote serviced_period: 2026-W42
+recurring/usage-report: wrote serviced_period: 2026-W49
+recurring/dream: deleted finished run
+```
+
+A second `--apply` reported "already at" for every template and changed
+nothing. `coga validate` is clean of errors afterwards.
+
+Reviewer notes (deviations, also in `## PR`):
+- Core may not contain `coga_edge`, so the guard message points to the
+  `coga/recurring` section "Upgrading from the log ledger" (which names the
+  command), and the runner publishes via `git/recurring-exit/run.py
+  publish-state` as a subprocess.
+- Every sweep runs the state publisher, so a rejected runner push self-heals
+  on the next sweep; `coga sync` covers run handoffs only.
+- A fenceless template is now a template error (never auto-fenced).
+- `serviced_period` snapshot/restore is field-level, so a run's own cursors
+  are never undone; a missing section is inserted before the first heading.
+- A run handed to a human step stays active (that step is the ask), logged ok.
+- `LaunchBail.script_failed` distinguishes a failed `ticket.py` from a refusal
+  before it (an `enter` failure was previously mislabelled).
+- Left for simplify/6/7/8: clone scope, checkout/`--all`, autofix docs/code.
+
+## PR
+
+```yaml
+title: Simplify recurring around copied run tickets and template state
+author: claude
+author_evidence: >-
+  Implement session ran on Claude (claude-opus-5-5) in megalaunch; two forked
+  Claude sub-sessions reworked tests/test_recurring.py and the docs under its direction.
+head: 425f865b4044e3a903a6cf8b1fb1b5f8aca8d69b
+base: 2c3a5ecd601242047e6fea83052d5500e08b8f0d
+depth: deep
+rationale: >-
+  Rewrites recurring scheduling state, run lifecycle and Git publication across
+  core, edge and shipped docs (~3.5k lines changed) and adds a data migration.
+  No independent review has run on this diff yet.
+implementation: >-
+  serviced_period lives in the template blackboard ## Recurring; runs are copies
+  deleted at completion by git/recurring-exit (removal published); the runner
+  blocks unfinished runs as system:recurring, skips open runs with a notification
+  and a skipped outcome line, restores a rewritten serviced_period, and publishes
+  template state plus outcome lines in one commit per sweep or named launch via
+  the exit skill's publish-state mode. --rerun, pause resume, replace-done,
+  Dream-last ordering and ledger retention are removed. A migration moves ledger
+  records into ## Recurring and a guard refuses unmigrated templates.
+deviations: >-
+  (1) The core guard message cannot name python -m coga_edge.migrate_recurring_state
+  (tests forbid the string coga_edge in core); it points to the coga/recurring
+  section 'Upgrading from the log ledger', which names the command. (2) The runner
+  publishes by running git/recurring-exit/run.py publish-state as a subprocess, since
+  core may not import coga_edge. (3) A rejected runner push is recovered by the next
+  sweep (every sweep runs the publisher; no-op when the remote matches), not by
+  coga sync, which covers run handoffs. (4) A template without exactly one blackboard
+  fence is now a template error instead of being fenced automatically. (5) A run whose
+  workflow hands its next step to a human is left active (not blocked) and logged ok.
+  (6) Identical same-minute outcome lines reconcile to one in coga/log.md.
+  (7) The self-migration's deletion of coga/tasks/recurring/dream is committed in the PR.
+limitations: >-
+  Clone-scope, checkout/--all and autofix docs and code are left for simplify/6, 7 and 8.
+  coga/recurring/templates (238 lines) and coga/git (216 lines) topics remain over
+  the 200-line review size without a size exception, as they were before.
+  Jobs that only wrote findings to their run blackboard lose them at deletion;
+  shipped jobs also print and notify. No Windows/macOS run (release-only per coga-dev/testing).
+files:
+  coga/recurring/address-pr-comments/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/blackboard-size/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/blocker-reminders/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/dream/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/phone-home/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/resolve-conflicts/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/trim-log/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/upstream-coga/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/recurring/usage-report/ticket.md: "Self-migration output: serviced_period written; carrier prose no longer describes the ledger."
+  coga/tasks/recurring/dream/ticket.md: "Self-migration deleted the finished recurring/dream run."
+  docs/contexts/coga-dev/internals/agent-config/SKILL.md: "Dev topic updated to the copied-run model (no pauses, ledger, forced reruns)."
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "Dev topic updated to the copied-run model (no pauses, ledger, forced reruns)."
+  docs/contexts/coga-dev/patterns/SKILL.md: "Dev topic updated to the copied-run model (no pauses, ledger, forced reruns)."
+  src/coga/blackboard.py: "Generic section-field read/write; missing sections insert before the first heading."
+  src/coga/commands/recurring.py: "Drop --rerun; --force help no longer overrides open runs."
+  src/coga/launch.py: "LaunchBail.script_failed and human_handoff helper; delegated call drops continue_after_timeout."
+  src/coga/launch_script.py: "ScriptChainResult.script_failed marks a ticket.py phase that ran and failed."
+  src/coga/log_retention.py: "Ledger and pause retention removed from select."
+  src/coga/recurring.py: "Scan/create on ## Recurring state, open runs, done-leftover deletion, legacy-ledger guard; ledger, pause, replace and Dream-last code removed."
+  src/coga/recurring_autofix.py: "Scan rows shared with the runner table."
+  src/coga/recurring_runner.py: "Runner blocks unfinished runs, restores serviced_period, writes outcome lines and publishes state via publish-state."
+  src/coga/recurring_state.py: "serviced_period read/write and snapshot/restore; fenceless state is a template error."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.py: "List wording for open runs and finished leftovers."
+  src/coga/resources/templates/coga/bootstrap/skills/coga/blockers/remind/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/skills/coga/recurring/verify/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py: "Publish a done run as its removal then delete; add publish-state mode."
+  src/coga/resources/templates/coga/bootstrap/skills/retro/done-ticket/SKILL.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.py: "Help text no longer promises sweep resume of paused runs."
+  src/coga/resources/templates/coga/bootstrap/workflows/blocker-reminders/run.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/recurring/trim-log/operations.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/resources/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  src/coga/taskfile.py: "split_at_fence helper for state publication."
+  src/coga/validate.py: "bad-recurring-state for malformed or unmigrated serviced periods."
+  src/coga_edge/blocker_reminders.py: "Drop sweep-pause provenance; a paused run is a human pause."
+  src/coga_edge/migrate_recurring_state.py: "One-shot ledger-to-template migration with --apply and --all."
+  src/coga_edge/ticket_git.py: "Run publication/removal and template-state publication on a temporary index."
+  src/coga_edge/trim_log.py: "Refuse while any enabled template is unmigrated."
+  src/coga_edge/validate_drift.py: "Classify bad-recurring-state as human-needed."
+  tests/fixtures/seeded-repo/coga/recurring/watchdog-example/ticket.md: "Shipped prose rewritten to the copied-run model and ## Recurring state."
+  tests/test_blackboard_size.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_blocker_reminders.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_create.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_dream_worker_templates.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_edge_distribution.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_log_retention.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_migrate_recurring_state.py: "Migration and guard coverage."
+  tests/test_notification_messages.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_period_state.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_recurring.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_recurring_autofix.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_recurring_clone.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_recurring_enter_exit.py: "Bare-remote publication: removal, failed push plus coga sync, blocked to unblock to launch with nested tickets."
+  tests/test_recurring_shims.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_recurring_state.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_retro_skill_template.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+  tests/test_trim_log.py: "Tests updated to the copied-run model (removed behavior deleted, new criteria covered)."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    Implement step; the workflow's peer-review step follows. The forks are the
+    same model under this session's direction and are not counted as review.
+checks:
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 425f865b4044e3a903a6cf8b1fb1b5f8aca8d69b
+    base: 2c3a5ecd601242047e6fea83052d5500e08b8f0d
+    detail: "3144 passed, 29 skipped in 218s on Linux."
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    status: passed
+    head: 425f865b4044e3a903a6cf8b1fb1b5f8aca8d69b
+    base: 2c3a5ecd601242047e6fea83052d5500e08b8f0d
+    detail: "Exit 0; 0 errors, 75 pre-existing warnings, no recurring findings after the self-migration."
+  - command: python -m coga_edge.migrate_recurring_state --apply
+    status: passed
+    head: 425f865b4044e3a903a6cf8b1fb1b5f8aca8d69b
+    base: 2c3a5ecd601242047e6fea83052d5500e08b8f0d
+    detail: "Self-migration on this repo: 9 templates written, 7 parked/unknown refs skipped, recurring/dream done run deleted; a second --apply changed nothing. Run on the uncommitted working tree before the commits; src is byte-identical at this head (the rebase brought only ticket-state commits)."
+```

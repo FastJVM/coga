@@ -4087,3 +4087,5 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 15:42 v1 [simplify/6-remove-recurring-clone-scope] [human:nicktoper] activated (draft → active)
 2026-12-04 15:42 v1 [simplify/7-prepare-recurring-checkout-and-dedupe-all-by-rep] [human:nicktoper] activated (draft → active)
 2026-12-04 15:42 v1 [simplify/9-stop-leaving-the-audit-log-uncommitted] [human:nicktoper] activated (draft → active)
+2026-12-04 16:25 v1 [simplify/1-simplify-recurring-around-copied-run-tickets] [megalaunch] launched by megalaunch (agent: claude)
+2026-12-04 17:21 v1 [simplify/1-simplify-recurring-around-copied-run-tickets] [agent:claude] advanced to step 5 (peer-review) → codex
