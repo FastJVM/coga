@@ -11,7 +11,9 @@ from coga.config import Config, ConfigError, load_config
 from coga.logfile import append_log
 from coga.mark import MainAgentUnavailable, RequiredExtensionMissing, WorkflowMissing, prepare_active
 from coga.taskfile import TaskFileError, split_body, with_blackboard
-from coga.tasks import TaskNotFoundError, TaskRef, list_tasks, read_ticket, resolve_task
+from coga.tasks import (
+    TaskLayoutError, TaskNotFoundError, TaskRef, list_tasks, read_ticket, resolve_task,
+)
 from coga.ticket import Ticket, TicketError
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
@@ -69,7 +71,7 @@ def unblock(
 
     try:
         ref = resolve_task(cfg, task)
-    except TaskNotFoundError as exc:
+    except (TaskNotFoundError, TaskLayoutError) as exc:
         _bail(str(exc))
 
     try:
@@ -91,7 +93,11 @@ def unblock(
 def _unblock_all(cfg: Config) -> None:
     """Interactively walk every blocked task, answering each in turn."""
     blocked: list[TaskRef] = []
-    for ref in list_tasks(cfg):
+    try:
+        refs = list_tasks(cfg)
+    except TaskLayoutError as exc:
+        _bail(str(exc))
+    for ref in refs:
         try:
             ticket = read_ticket(ref)
         except TicketError:

@@ -125,7 +125,7 @@ def test_compose_includes_all_sections(repo: Path) -> None:
 
     # Header
     assert "Coga task — fix-retry-logic" in prompt
-    assert f"Task directory: {Path('coga/tasks/fix-retry-logic.md')}" in prompt
+    assert f"Task directory: {Path('coga/tasks/fix-retry-logic')}" in prompt
     # Base prompt
     assert "You are an agent working inside Coga" in prompt
     # Session conduct — the attended default when no context is given
@@ -710,16 +710,11 @@ def test_compose_prompt_report_tracks_layers_and_refs(repo: Path) -> None:
 
 
 @pytest.mark.parametrize("archive_repetitions", [1, 3000])
-@pytest.mark.parametrize("file_form", [False, True])
 def test_compose_omits_superseded_designs_without_rewriting_ticket(
-    repo: Path, archive_repetitions: int, file_form: bool
+    repo: Path, archive_repetitions: int
 ) -> None:
     cfg = load_config(repo)
-    slug = _write_workflow_less_task(repo, title="Archived design")
-    if file_form:
-        directory = repo / "tasks" / slug
-        (directory / "ticket.md").rename(repo / "tasks" / f"{slug}.md")
-        directory.rmdir()
+    _write_workflow_less_task(repo, title="Archived design")
     ref = list_tasks(cfg)[0]
     ticket = read_ticket(ref)
     ticket.body = ticket.body.replace(

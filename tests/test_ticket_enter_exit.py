@@ -245,7 +245,6 @@ def test_directory_ticket_publishes_git_visible_attachments_and_deletions(te):
     created = create_task(
         cfg=cfg, title="Directory ticket", workflow_name="te", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
-        force_directory=True,
     )
     ref = resolve_task(cfg, created["slug"])
     directory = ref.ticket_path.parent
@@ -282,7 +281,6 @@ def test_enter_carries_published_attachments_and_deletions_into_the_next_step(te
     created = create_task(
         cfg=cfg, title="Directory handoff", workflow_name="te", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
-        force_directory=True,
     )
     ref = resolve_task(cfg, created["slug"])
     directory = ref.ticket_path.parent
@@ -547,7 +545,7 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     created = create_task(
         cfg=cfg, title="Snapshot task", workflow_name="te", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name,
-        status="active", force_directory=True,
+        status="active",
     )
     ref = resolve_task(cfg, created["slug"])
     branch = "coga/snapshot"
@@ -647,7 +645,7 @@ def test_rebase_carries_a_tracked_attachment_replaced_by_a_directory(te):
     created = create_task(
         cfg=cfg, title="Restructured task", workflow_name="te", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name,
-        status="active", force_directory=True,
+        status="active",
     )
     ref = resolve_task(cfg, created["slug"])
     branch = "coga/restructured"
@@ -867,3 +865,97 @@ def test_megalaunch_reloads_config_after_enter_switches_checkouts(te, monkeypatc
     run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
 
     assert seen and seen[0] == ("claude-branch", "claude-branch")
+
+
+def _stale_branch(repo, ref) -> str:
+    """A ticket branch cut while a ticket was still file-form, then `main` converts.
+
+    Records the branch under the live ticket's `## Dev` (uncommitted on main),
+    as a ticket launched before the conversion would have.
+    """
+    from coga.blackboard import set_dev_fields
+    from coga.taskfile import replace_blackboard
+
+    tasks = repo.coga_os / "tasks"
+    (tasks / "old-thing.md").write_text(
+        "---\ntitle: Old\nstatus: draft\nowner: marc\n---\n\n## Description\n",
+        encoding="utf-8",
+    )
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "file-form ticket")
+    repo.git("branch", "coga/stale")
+    (tasks / "old-thing").mkdir()
+    repo.git("mv", _rel(repo, tasks / "old-thing.md"), _rel(repo, tasks / "old-thing" / "ticket.md"))
+    repo.git("commit", "-qm", "Convert every ticket to directory form")
+    repo.git("push", "-q", "origin", "main", "coga/stale")
+    replace_blackboard(
+        ref.ticket_path,
+        set_dev_fields(
+            read_blackboard(ref.ticket_path), branch="coga/stale", base="main", remote="origin",
+        ),
+    )
+    return "coga/stale"
+
+
+def test_enter_refuses_a_stale_tree_branch_before_switching_and_recovers(te):
+    repo, ref, _ = te
+    branch = _stale_branch(repo, ref)
+    live = ref.ticket_path.read_bytes()
+
+    refused = _rebase_script(repo, ref)
+
+    assert refused.returncode == 1
+    assert "file-form ticket" in refused.stderr
+    assert "old-thing.md" in refused.stderr
+    assert f"git switch {branch} && git rebase origin/main" in refused.stderr
+    assert _branch(repo) == "main"
+    assert ref.ticket_path.read_bytes() == live
+
+    # The recovery the refusal names: commit the live ticket state on the base,
+    # bring the converted base into the branch, switch back and enter again.
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "ticket state")
+    repo.git("switch", "-q", branch)
+    repo.git("rebase", "-q", "main")
+    repo.git("switch", "-q", "main")
+
+    entered = _rebase_script(repo, ref)
+
+    assert entered.returncode == 0, entered.stderr
+    assert _branch(repo) == branch
+    assert (repo.coga_os / "tasks" / "old-thing" / "ticket.md").is_file()
+    assert not (repo.coga_os / "tasks" / "old-thing.md").exists()
+
+
+def test_enter_refuses_when_already_on_a_stale_tree_branch(te):
+    repo, ref, _ = te
+    branch = _stale_branch(repo, ref)
+    repo.git("stash", "-q")
+    repo.git("switch", "-q", branch)
+    repo.git("stash", "pop", "-q")
+
+    refused = _rebase_script(repo, ref)
+
+    assert refused.returncode == 1
+    assert "file-form ticket" in refused.stderr
+    assert _branch(repo) == branch
+
+
+def test_enter_passes_a_converted_branch(te):
+    repo, ref, _ = te
+    from coga.blackboard import set_dev_fields
+    from coga.taskfile import replace_blackboard
+
+    repo.git("branch", "coga/converted")
+    replace_blackboard(
+        ref.ticket_path,
+        set_dev_fields(
+            read_blackboard(ref.ticket_path), branch="coga/converted", base="main",
+            remote="origin",
+        ),
+    )
+
+    entered = _rebase_script(repo, ref)
+
+    assert entered.returncode == 0, entered.stderr
+    assert _branch(repo) == "coga/converted"
