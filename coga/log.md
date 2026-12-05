@@ -4142,6 +4142,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 22:45 v1 [simplify/log/4-publish-session-logs-at-session-end] [human:nicktoper] created (status=draft)
 2026-12-04 22:45 v1 [simplify/log/5-migrate-existing-tickets-and-the-audit-log] [human:nicktoper] created (status=draft)
 2026-12-04 22:45 v1 [simplify/log/6-remove-the-shared-audit-log-machinery] [human:nicktoper] created (status=draft)
+2026-12-04 22:45 v1 [simplify/log/1-make-every-ticket-directory-form] [human:nicktoper] created (status=draft)
 2026-12-05 09:00 v1 [simplify/log/1-make-every-ticket-directory-form] [human:nicktoper] activated (draft → active) — auto on launch
 2026-12-05 09:00 v1 [simplify/log/1-make-every-ticket-directory-form] [human:nicktoper] launched (operator=claude, agent=claude)
 2026-12-05 09:04 v1 [simplify/log/1-make-every-ticket-directory-form] [agent:claude] advanced to step 2 (evaluate-design) → codex — Design spec written; 4 open questions on the blackboard (stale-branch handling, parked trees, refusal scope, module name)
