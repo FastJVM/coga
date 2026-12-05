@@ -1,6 +1,6 @@
 ---
 title: 1 Make every ticket directory form
-status: blocked
+status: active
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -44,7 +44,7 @@ agent: claude
 
 ## Description
 
-Every ticket becomes a directory holding `ticket.md`, so each ticket can own attachments such as its `events.log` (ticket 3). `coga create` always scaffolds `<slug>/ticket.md`, and every code path that exists only for a file-form `<slug>.md` is deleted. In the same PR, ship the first step of the general migration (ticket 5): a `coga_edge` module, reporting by default and writing with `--apply`, that converts file-form tickets to directory form. Run it on this repo's tickets and on the test fixtures, so no ticket is stranded between this ticket and ticket 5. A file-form ticket found later is refused with a message naming the migration. Done when a new ticket is always directory-form, the file-form branches are gone, this repo has no file-form ticket and validates, the migration is idempotent, and the suite passes.
+Every ticket becomes a directory holding `ticket.md`, so each ticket can own attachments such as its `events.log` (ticket 3). `coga create` always scaffolds `<slug>/ticket.md`, and every code path that exists only for a file-form `<slug>.md` is deleted. This repo's own tickets are converted first, by a rename-only commit pushed straight to `main` before the code PR (§0). In the PR, ship the first step of the general migration (ticket 5): a packaged `bootstrap/migrate` command ticket, reporting by default and writing with `--apply`, that converts file-form tickets to directory form for adopting repos. A file-form ticket found later is refused with a message naming the migration. Done when a new ticket is always directory-form, the file-form branches are gone, this repo has no file-form ticket and validates, the migration is idempotent, and the suite passes.
 
 Why it matters: two task shapes double every path computation that touches ticket state (carry, publish, delete, promote, last-updated folding), and file form has nowhere to put a per-ticket log. Removing the shape makes ticket 3 a plain sibling file.
 
@@ -52,23 +52,39 @@ Why it matters: two task shapes double every path computation that touches ticke
 
 - [ ] `create_task` (`src/coga/create.py`) always writes `<base>/<slug>/ticket.md` and returns the directory as `path`; the `force_directory` parameter is gone, along with its callers' arguments (`recurring.py` period creation, `recurring_autofix.py`).
 - [ ] `TaskRef` (`src/coga/tasks.py`) has no `file_form` field. `ticket_path` is always `path / "ticket.md"`, and `task_dir` is always `path` (typed `Path`, never `None`).
-- [ ] `list_tasks` raises a new `FileFormTaskError` when the live tasks tree holds any file-form ticket: a `.md` file outside a task directory and outside `_`-prefixed trees, other than `README.md` and `ticket.md`. The message lists every offending path and names the fix command, `python -m coga_edge.migrate --apply`.
+- [ ] `list_tasks` raises a new `FileFormTaskError` when the live tasks tree holds any file-form ticket: a `.md` file outside a task directory and outside `_`-prefixed trees, other than `README.md` and `ticket.md`. The message lists every offending path and names the fix command, `coga launch bootstrap/migrate -- --apply`.
 - [ ] `FileFormTaskError` and `DuplicateTaskSlugError` share a base `TaskLayoutError`. Every current `except DuplicateTaskSlugError` site catches the base instead. `coga validate` renders a `FileFormTaskError` as one error issue (code `file-form-ticket`) rather than crashing, the way `_duplicate_slug_issue` renders duplicates.
-- [ ] Each file-form-only branch listed under *Proposed shape → Code deletions* is removed. `grep -rnE "file_form|task_is_dir" src/` finds nothing, and the only "file form" wording left in `src/` and live docs is in the refusal message, the migration, and the Git-history recipe in `coga/tickets/discovery`.
-- [ ] `python -m coga_edge.migrate` prints the planned conversions and changes nothing. `--apply` performs them. A second `--apply` reports nothing to do and exits 0, which shows it is idempotent.
+- [ ] Each file-form-only branch listed under *Proposed shape → Code deletions* is removed. `grep -rnE "file_form|task_is_dir" src/` finds nothing (the shared classifier is named `loose_ticket_paths` so it does not match), and the only "file form" wording left in `src/` and live docs is in the refusal message, the classifier `tasks.loose_ticket_paths`, the migration, and the Git-history recipe in `coga/tickets/discovery`.
+- [ ] `coga launch bootstrap/migrate` prints the planned conversions and changes nothing, and it works on a tree that `list_tasks` refuses. `--apply` performs them. A second `--apply` reports nothing to do and exits 0, which shows it is idempotent.
 - [ ] The migration refuses (exit 1, writes nothing) when any target collides: `<slug>/` already exists as a file or a directory.
-- [ ] `git/ticket-enter` never leaves the checkout on a branch whose tree holds file-form tickets. See *Ticket branches* below for the behavior.
-- [ ] This repo's `coga/tasks/` has no file-form ticket, live or parked (`_v2/`). The shipped onboarding ticket `templates/coga/tasks/coga-build.md` becomes `templates/coga/tasks/coga-build/ticket.md`. Fixtures under `tests/fixtures/seeded-repo/coga/tasks/` and `tests/fixtures/reminders/tasks/` are converted.
+- [ ] `git/ticket-enter` never switches onto a branch whose tree holds file-form tickets. See *Ticket branches* below for the behavior.
+- [ ] Before the PR, `main` carries one rename-only commit that converts every `coga/tasks/` file-form ticket, live and parked (`_v2/`); see §0. The shipped onboarding ticket `templates/coga/tasks/coga-build.md` becomes `templates/coga/tasks/coga-build/ticket.md`. Fixtures under `tests/fixtures/seeded-repo/coga/tasks/` and `tests/fixtures/reminders/tasks/` are converted.
 - [ ] `coga validate --json` passes on this repo, and `python -m pytest` passes.
 - [ ] Recurring templates (`coga/recurring/<name>/ticket.md`) and materialized period tickets behave as before; `recurring.py` and `recurring_runner.py` tests pass unchanged except for removing `force_directory`.
+- [ ] No live doc, context or packaged resource links to a ticket by its old `<slug>.md` path (known: `coga-dev/current-direction`, `coga-dev/internals/compose`, `coga-dev/testing/agent-trials`, packaged `coga/calendar-reminder`; also ticket-to-ticket relative links). The Git-history recipe in `coga/tickets/discovery` is the exception.
+- [ ] From a fresh clone of the converted `main`, discovery and `coga validate` pass, and this ticket hands off from implement to peer-review on the reset branch.
+- [ ] Every operator-facing command (`create`, `bump`, `status`, `launch`, `validate`) on an old tree exits nonzero with the paths and the migration command on stderr, without a traceback.
+- [ ] `scripts/clean-install/container.sh` finds the onboarding ticket at `coga/tasks/coga-build/ticket.md`, and still works against an older PyPI release that writes `coga-build.md`.
 - [ ] The docs listed under *Docs* describe directory form as the only shape, in this PR.
 
 ### Proposed shape
+
+**0. Cutover (owner decision 2026-12-05): rename on `main` first, no PR.** Today's code already reads directory form, so the renames can land before the code that refuses file form, and no window exists where `main` holds file-form tickets under refusing code.
+- The owner (or an attended session at the owner's request) does §0 before this ticket is unblocked and launched, never the implementing agent: by then enter has already switched to the stale branch. First commit any pending ticket-state edits as their own commit, so the rename commit stays pure. On a clean `main` checkout, outside any ticket launch, `git mv` every loose `coga/tasks/**/<slug>.md` (rule in §4, parked `_v2/` included, `README.md` excluded) to `<slug>/ticket.md`. Commit only the renames, with no content edits so `--follow` history survives, and push straight to `origin/main`. Leave the untracked draft `coga/tasks/megalaunch-strands-the-checkout-on-a-ticket-branch.md` untracked, but move it too. Do not touch an unrelated local `coga/log.md` edit.
+- Before committing, run `coga validate --json` and `coga status` with the old code to confirm they still pass on the converted tree.
+- This is a one-off `git mv` loop, not the `bootstrap/migrate` ticket, which does not exist yet. On this repo the migration later reports nothing to do.
+- Only `coga/tasks/**` moves here. Fixtures and the packaged `coga-build` ticket move in the PR, because code and tests reference them.
+- Ticket refs do not change, so this ticket keeps its ref and resolves at `simplify/log/1-make-every-ticket-directory-form/ticket.md`.
+- This ticket's branch `coga/simplify-log-1-make-every-ticket-directory-form` has no commits of its own, but its tree is file-form. Before implement starts, reset it to the converted `main` (local and `origin`), or delete it so enter recreates it. Otherwise enter carries the directory-form ticket onto a file-form tree and discovery reports a duplicate slug.
+- Other ticket branches (owner decision 2026-12-05, option a): in the same pass, rebase every live ticket's branch that has commits of its own (`simplify/1`, `simplify/3`, `simplify/6`, `simplify/7`) onto the converted `main` and force-push it with lease. Reset live tickets' branches that have no commits of their own to `main`, local and `origin`. Ticket state is never committed on ticket branches, so the rebases bring in the renames without ticket conflicts.
+- Link repairs go in a separate commit (on `main` with §0, or in the PR), never in the rename commit. They are part of done (acceptance criteria).
 
 **1. Discovery (`src/coga/tasks.py`).**
 - Drop `TaskRef.file_form` and simplify `ticket_path` and `task_dir`. Rewrite the `TaskRef` and `list_tasks` docstrings, and the `_NON_TASK_FILES` comment, for a single shape.
 - In `list_tasks.walk`, collect every loose `.md` that used to become a file-form task into a `stray` list instead of calling `add`. After the walk, if `stray` is non-empty, raise `FileFormTaskError(stray)`. Duplicate detection stays for directory tasks.
 - Add `class TaskLayoutError(Exception)` and make `DuplicateTaskSlugError` and `FileFormTaskError` subclass it. `FileFormTaskError.__str__` lists the paths relative to the tasks root, then gives the migration command.
+- Add the pure classifier `loose_ticket_paths(rel_paths, *, include_parked) -> list[str]` here. It has three consumers (`list_tasks`, the migration, `ticket-enter`), so it is core infra under the microkernel rule. `list_tasks` and enter use `include_parked=False`; the migration uses `True`.
+- CLI front door: `commands/create.py`, `commands/bump.py`, `launch`, and the packaged `bootstrap/status/ticket.py` catch `TaskLayoutError` and exit through their normal error path, not a traceback. `validate.run` and `validate.validate_task` both return a structured issue.
 
 **2. Create (`src/coga/create.py`).**
 - `create_task`: delete the file branch and `force_directory`, and always create `task_dir = base_dir / slug`. The existence check covers both `base_dir / slug` and a stray `base_dir / f"{slug}.md"`; the second refuses with the migration hint.
@@ -98,27 +114,30 @@ Why it matters: two task shapes double every path computation that touches ticke
 - `src/coga_edge/validate_drift.py`, the `large-blackboard` remediation: drop "promote a file-form task to directory form (…)", since every task already has a directory.
 - `src/coga_edge/megalaunch.py`, `return_to_start_branch` and `_restore_live_state`: no file-form-specific code. They are safe because enter guarantees no stale-tree branch is ever checked out (below). Add nothing here beyond what the tests need.
 
-**4. Migration (`src/coga_edge/migrate.py`, new).** A general, idempotent repo migration that ticket 5 extends with log steps. It is structured as an ordered list of steps, each with `plan(cfg) -> list[Change]` and `apply(changes)`. This ticket ships one step, `tickets-to-directories`.
-- Invocation is `python -m coga_edge.migrate [--apply]`, run from the checkout holding ticket state, after upgrading. The module docstring follows the shape of `coga_edge.migrate_in_progress`.
-- Plan: walk `tasks_dir(cfg)` with discovery's rules, but descend into `_`-prefixed directories (parked trees such as `_v2/`) and skip `_`-prefixed files. Every loose `.md` other than `README.md` or `ticket.md`, outside a directory that holds `ticket.md`, plans a move `X/<slug>.md → X/<slug>/ticket.md`. It must not call `list_tasks`, which now refuses.
+**4. Migration (`bootstrap/migrate`, new packaged command ticket).** Owner decision 2026-12-05: not a `coga_edge` module. `simplify/2-dissolve-coga-edge-into-ticket-and-skill-code` removes `coga_edge` and turns the existing migrations into `bootstrap/migrate-*/{ticket.md,ticket.py}` command tickets. This one follows that shape now so ticket 2 does not have to move it.
+- Files: `src/coga/resources/templates/coga/bootstrap/migrate/{ticket.md,ticket.py}`. `ticket.py` is the headless phase that `coga launch` runs, with no agent phase. Model it on `bootstrap/retire/ticket.py` or `bootstrap/recurring-list/ticket.py` (packaged `ticket.py` with its own logic); `coga/script-tickets` owns the invocation, streams and help contract (cited, not attached). Add it to `tests/required_package_resources.txt`.
+- Invocation: `coga launch bootstrap/migrate -- [--apply]`, run from the checkout holding ticket state, after upgrading. `ticket.md` documents it.
+- It must run on a tree `list_tasks` refuses. `tasks.resolve_target` resolves `bootstrap/<name>` through `resolve_bootstrap` without discovery, but check every other `list_tasks` call on the launch path (the onboarding fallback in `launch`, composition, logging) and keep them off the bootstrap path. Test it on a file-form tree.
+- Structure: an ordered list of steps, each with `plan(cfg) -> list[Change]` and `apply(changes)`. This ticket ships one step, `tickets-to-directories`; ticket 5 adds the log steps.
+- Plan: walk `tasks_dir(cfg)` and classify with `tasks.loose_ticket_paths(..., include_parked=True)`. It descends into `_`-prefixed directories (parked trees such as `_v2/`) and skips `_`-prefixed files. Every loose `.md` other than `README.md` or `ticket.md`, outside a directory that holds `ticket.md`, plans a move `X/<slug>.md → X/<slug>/ticket.md`. It must not call `list_tasks`. It does not follow directory symlinks, and it reports a symlinked ticket as a conflict instead of moving it.
 - Conflict: `X/<slug>` already exists, as a file or a directory. A plain group directory of the same name would swallow its children into a task. Report every conflict. With any conflict, `--apply` writes nothing and exits 1.
 - Apply: `mkdir X/<slug>` and `os.replace` the file into it. It does not use Git, which keeps the Coga-works-without-Git principle; Git sees the renames when the user stages them. It writes no log line, since the ref is unchanged, and makes no commit.
 - Output: one line per planned or applied move, a conflict section, a final count, and "nothing to do" when the plan is empty. Report mode exits 0, or 1 when there are conflicts.
-- Tests go in `tests/test_migrate.py`: report-only, apply, idempotent second run, parked tree, conflict refusal, and `README.md` left alone.
-- Edge-code placement: a single-consumer job lives in `coga_edge`, not `runner.RECIPES`, following `coga-dev/microkernel`. Mention it in `coga/edge-code` next to the other `coga_edge` workers.
+- Tests (`tests/test_migrate.py`): report-only, apply, idempotent second run, parked tree, conflict refusal, `README.md` left alone, an already-converted task with a Markdown attachment left untouched, and running through `coga launch` on a refused tree.
 
 **5. Ticket branches (`git/ticket-enter/run.py`, `enter()`).** A ticket branch cut before this PR still tracks every ticket as `<slug>.md`. Checking it out puts ~240 file-form tickets in the work tree, and every `coga` command then refuses.
-- Recommended behavior: after `enter()` ends on the recorded branch (both the early "already on the branch" return and the `switch_carrying` path), check `git ls-tree -r --name-only HEAD -- <tasks_rel>` with the migration's pure classifier (shared function `file_form_paths(rel_paths) -> list[str]` in `coga_edge.migrate`, imported by the step script the way it imports `coga_edge.ticket_git`).
-- If any path is file-form, raise `TicketGitError`: "branch `<branch>` predates directory-form tickets; run `git/ticket-enter/run.py rebase` with the ticket environment, or `git merge <remote>/<base>` for a branch with a pushed PR, then launch again."
-- The refusal fails the step before an agent starts. The rebase helper then works because HEAD is on the recorded branch.
+- Recommended behavior: after `enter()` ends on the recorded branch (both the early "already on the branch" return and the `switch_carrying` path), check `git ls-tree -r --name-only HEAD -- <tasks_rel>` with `tasks.loose_ticket_paths(..., include_parked=False)`.
+- Owner decision 2026-12-05: refuse, do not rebase or merge automatically.
+- Preflight the target before switching. When the recorded branch exists (local, or remote-tracking), run the `ls-tree` check on it before `switch_carrying`, so a refusal leaves the checkout on the starting branch with the live ticket, attachments, log and unrelated changes intact. Keep the post-switch check for the "already on the branch" case.
+- If any path is file-form, raise `TicketGitError` naming the branch and the recovery. From the starting branch: `git switch <branch> && git rebase <base>` (or `git merge <remote>/<base>` for a branch with a pushed PR), then switch back and launch again. Ticket state is not committed on the branch, so this needs no Coga command and works while discovery refuses. Specify and test this recovery, not only the refusal exit code.
+- The refusal fails the step before an agent starts.
+- When the checkout is already on a stale branch, `tasks.resolve_task` raises `FileFormTaskError` before enter runs. `FileFormTaskError` must then detect a `coga/*` HEAD and give the switch-back-or-rebase recovery instead of the migration command, because running the migration on a ticket branch converts its tree as uncommitted renames or hits a conflict with the carried `<slug>/`.
 - Ticket state is never committed on the ticket branch (`ticket-exit`'s `commit_code` excludes `tasks/**`), so rebasing or merging the converted base brings in the renames without ticket conflicts.
-- Alternative: rebase automatically. See Open Questions.
 - The migration does not rewrite branches.
 
-**6. Run it.**
-- Run `python -m coga_edge.migrate --apply` on this repo: 121 live and 119 parked tickets, plus any untracked draft such as `coga/tasks/megalaunch-strands-the-checkout-on-a-ticket-branch.md`, which is converted and left untracked.
-- Then move the fixtures and the packaged `coga-build` ticket by the same rule, using the module pointed at the fixture roots or a manual `git mv`.
-- Commit the renames in a commit of their own (`git mv`-equivalent, so `--follow` history survives), separate from code changes, to keep the PR reviewable.
+**6. Fixtures and the packaged ticket, in the PR.**
+- Move the fixtures under `tests/fixtures/seeded-repo/coga/tasks/` and `tests/fixtures/reminders/tasks/`, and `templates/coga/tasks/coga-build.md`, with `git mv` in a rename-only commit, separate from code changes.
+- `coga/tasks/**` itself was already converted on `main` by §0; the PR touches no live ticket paths.
 
 **7. Tests.**
 - About 33 test files write or assert `tasks/<slug>.md` paths or `file_form`. Convert their inline ticket writes to `<slug>/ticket.md` (a shared helper in `tests/conftest.py` or an existing helper module, if one already writes tickets).
@@ -133,7 +152,7 @@ Why it matters: two task shapes double every path computation that touches ticke
 - `bootstrap/ticket` SKILL: new drafts land at `coga/tasks/<slug>/ticket.md`.
 - `coga/blackboard`, `coga/context-layout`, `retro/done-ticket`.
 - `coga/git` ("Branch step scripts": the stale-branch refusal; publish always includes attachments).
-- `coga/edge-code` (the new worker).
+- `coga/cli` or wherever bootstrap command tickets are listed (the new `bootstrap/migrate`).
 - Local `coga-dev/codebase/gotchas` and `coga-dev/project-stage`.
 - Find the rest with `grep -rniE "file[- ]form|<slug>\.md"` over `src/coga/resources`, `docs/contexts` and `README.md`.
 
@@ -238,8 +257,9 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 
 - `coga/tickets/discovery` (cited, not attached: `src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md`) defines file and directory form. Update it in the same PR, along with `coga/tickets`, the ticket template guide, and `bootstrap/ticket`, which assumes `<slug>.md` for a new draft.
 - Recurring period tickets and templates (`coga/recurring/<name>/ticket.md`) are already directory-form. Check that nothing changes for them.
-- Ticket branches may still hold file-form copies of a ticket. Decide at design time how `git/ticket-enter` and the migration reconcile them.
-- Name the migration module for its general purpose; ticket 5 extends it with the log steps.
+- Ticket branches may still hold file-form copies of a ticket. §5 settles it: enter refuses, and the migration does not rewrite branches.
+- The migration is named for its general purpose (`bootstrap/migrate`); ticket 5 extends it with the log steps.
+- `simplify/2-dissolve-coga-edge-into-ticket-and-skill-code` (blocked at implement) removes `src/coga_edge/`. Until it lands, edit the `coga_edge` modules listed in §3 in place. Whichever ticket merges second rebases onto the other.
 
 ### Codebase facts (verified 2026-12-05 at e055ac667)
 
@@ -249,8 +269,10 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 - The current create branch. `create_task` takes the file branch unless `force_directory`. Only `recurring.py` (period tickets need `.state-snapshot.json`) and `recurring_autofix.py` pass it.
 - Discovery errors. `validate.run` (around its `list_tasks` call) catches `DuplicateTaskSlugError` and reports it through `_duplicate_slug_issue`. `runner.py`, `coga_edge.phone_home` and `coga_edge.trim_log` also catch it. Those are the sites that switch to `TaskLayoutError`.
 - Carry. `ticket_git.TicketPaths.carried` is the set of paths `switch_carrying`, `ticket-exit`'s publish and `ticket-enter`'s rebase snapshot all move. With `task_is_dir` gone it is always the ticket, the log, and `_task_files(with_head=True)`.
-- Prior migrations. `coga_edge.migrate_in_progress` (work-tree rewrite, `--apply`) is the closest precedent for CLI shape. `coga_edge.migrate_step_scripts` rewrites branch copies and publishes. Its `--path coga/tasks/<slug>.md` examples become stale wording; update the docstring examples to `<slug>/ticket.md`.
+- Prior migrations. `coga_edge.migrate_in_progress` (work-tree rewrite, `--apply`) is the closest precedent for the report/apply shape; ticket 2 moves it to `bootstrap/migrate-in-progress`. `coga_edge.migrate_step_scripts` rewrites branch copies and publishes. Its `--path coga/tasks/<slug>.md` examples become stale wording; update the docstring examples to `<slug>/ticket.md`.
 - Onboarding. `aliases.ONBOARDING_TASK = "coga-build"`. The packaged source is `src/coga/resources/templates/coga/tasks/coga-build.md`. `commands/update.py` lists it as a mutable managed path.
+- Clean-install harness. `scripts/clean-install/container.sh` (`build_state`) reads only `coga/tasks/coga-build.md`; its harness tests use the old path too.
+- Edge cases to cover. `coga_edge.validate_drift.infer_task_slug_from_blackboard` has a loose-file branch; drop it. Historical readers `coga_edge.migrate_step_scripts.ticket_slug` and `git/open-branch/run.py::task_unit` (out of scope) keep their file-form handling.
 - Megalaunch. `coga_edge.megalaunch.return_to_start_branch` carries every `tasks/**` path that differs from the start branch. On a stale-tree ticket branch, that would copy ~240 `<slug>.md` files back onto a converted base. The enter refusal (spec §5) prevents megalaunch from ever being on such a branch.
 
 <!-- coga:blackboard -->
@@ -263,51 +285,40 @@ remote: origin
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
 
-## Design status
+## Owner decisions (2026-12-05)
 
-The spec is written under `## Description` (acceptance criteria, proposed shape, out of scope) and `## Context` (codebase facts). Facts were verified against `e055ac667`.
+All earlier Open Questions and evaluator must-fix #1 are answered, and the spec under `## Description` now reflects them:
+- Cutover: rename-only commit straight to `main` before the code PR (§0). The current code already reads directory form.
+- Stale ticket branches: `ticket-enter` refuses, with a preflight before switching (§5).
+- Parked `_v2/`: convert it.
+- `list_tasks`: hard refusal.
+- Migration: packaged `bootstrap/migrate` command ticket, not `coga_edge.migrate`, matching ticket `simplify/2` (§4).
 
-## Open Questions
-
-1. **Stale ticket branches: refuse or reconcile automatically?** The spec (§5) has `git/ticket-enter` refuse when the recorded branch's tree still holds file-form tickets, and names `run.py rebase` (or `git merge <remote>/<base>` for a pushed PR branch) as the fix.
-   - Alternative: enter runs the rebase helper itself. That is smoother for the ~58 existing branches, but it rewrites pushed history, and `push-and-open-pr` does not force-push, so the next push would be rejected.
-   - Alternative: auto-merge the base into the branch. That avoids the history rewrite, but it creates a merge commit without being asked.
-   - Recommendation: refuse. It fails loud, the fix is a deliberate act, and the population of stale branches is one-time.
-2. **Convert parked trees (`_v2/`, 119 tickets)?** Discovery ignores them, so they would not trip the refusal. Converting them lets them be unparked later without a second migration, and gives "this repo has no file-form ticket" its literal meaning. The spec converts them; the owner may prefer to leave parked material untouched.
-3. **Refusal scope.** The spec makes `list_tasks` raise, so every `coga` command fails until the migration runs: an adopter upgrading past this PR sees the error on first use. The softer option is to skip file-form tickets in discovery and report them only from `coga validate`, but that hides the tickets from `status` and `launch`. The spec prefers the hard refusal (fail loud).
-4. **Module name.** The spec uses `coga_edge.migrate`, since ticket 5 extends it. Confirm, or pick another name (for example `coga_edge.migrate_repo`).
-
-## Implement step: blocked on owner decisions (2026-12-05)
-
-The gate was advanced without answers to the Open Questions or the evaluator's must-fix items, and the spec is unchanged. No code was written. Must-fix #2–#5 are implementation detail the implementer can settle: preflight the target tree before `switch_carrying`, add CLI-level `TaskLayoutError` handling in `create`, `bump` and `status`, fix `scripts/clean-install/container.sh`, and rename the classifier so it doesn't match the grep. Must-fix #1 and the open questions need the owner.
-
-Proposed cutover for #1, for the owner to accept or replace:
-- (a) The ticket branch carries code, tests, fixtures, the packaged `coga-build/ticket.md` and docs. It does not carry any `coga/tasks/**` rename.
-- (b) Once the PR merges, the owner runs `python -m coga_edge.migrate --apply` on a clean `main` checkout with no ticket in flight, then commits the renames as a single commit. A follow-up ticket fixes links. This ticket's own ref resolves either way, because the ref doesn't change.
-- (c) Until (b) runs, `main`'s tickets are file-form, and the new code (once installed) refuses them. That window lasts from the upgrade to the migration commit.
-- Alternative: commit the renames on the branch and have exit skip publishing this ticket's old path. That is riskier, because `main` moves under the PR.
-
-Defaults I would take on the open questions: Q1 refuse, Q2 convert `_v2/`, Q3 hard refusal, Q4 `coga_edge.migrate`.
+Both evaluator reviews are folded into §0, §1, §4, §5, the acceptance criteria and Context. Second-review must-fix #1 (other ticket branches) is settled as option (a) in §0.
 
 ## Evaluator review
 
-Owner decision needed before implementation. The body sections compose correctly, the frozen workflow includes independent review, and a wheel-owned migration fits `coga-dev/microkernel`. I counted 121 live and 119 parked loose tickets in this checkout, three in the seeded fixture and eleven in the reminder fixture. None of those destinations currently collides.
+Second cold review (2026-12-05), after the owner decisions. The first review's must-fix items are folded into the body.
+
+**Verdict:** Not ready to launch yet. The code-level spec is sound and covers the old must-fix items 3 and 5 fully, and 1, 2 and 4 in part. Two problems block a launch: the §0 cutover strands every other in-flight ticket branch, and the §0 steps can't be done from inside a launch.
 
 ### Must fix before implementation
-
-1. **Define how this ticket gets through its own migration.** Section 6 requires committing all tracked ticket renames in the PR. The frozen workflow's `git/ticket-exit/run.py::commit_code` excludes the tasks tree, and `coga_edge/ticket_git.py::publish_ticket` publishes only the current task to the base. Even a manual rename commit leaves the base with the old path when exit carries the new one back. Both paths can then coexist and the next launch cannot resolve the ticket. The inventories already differ here. The recorded `origin/main` tree contains only ticket 1 under `simplify/log/`, while the local group includes tickets 2–6 and its README. Specify the source of truth, how to publish the tracked moves and preserve newer ticket edits and the untracked draft, and when the converted code takes effect. Verify a full implement-to-peer-review handoff across the cutover and discovery from a fresh base checkout.
-2. **Make stale-branch refusal safe before switching and recovery usable from the resulting checkout.** Section 5 checks HEAD after `ticket_git.switch_carrying` has switched and restored live files, contradicting the acceptance criterion. `megalaunch.return_to_start_branch` can then carry stale files back to the base. Preflight the actual local or remote-tracking target before switching. Specify recovery for both starting positions. The packaged `git/ticket-enter/run.py::rebase` requires the recorded branch to be checked out, and `tasks.resolve_task` calls discovery before a normal launch can run enter on an already-stale checkout. Test the diagnostic and recovery route as well as the refusal exit code. From a converted base, assert the starting branch, live ticket, attachments, log and unrelated changes survive refusal.
-3. **Deliver the migration hint through the front door.** Changing existing duplicate-error handlers misses `commands/create.py::create`, the packaged `bootstrap/status/ticket.py::status`, and `commands/bump.py::bump`. Their current handlers do not catch the proposed `TaskLayoutError(Exception)`. Specify an operator-facing refusal and exercise actual CLI commands on an old tree. Check stderr for the paths and migration command, a nonzero exit without a traceback, and structured issues from both `validate.run` and `validate.validate_task`.
-4. **Cover consumers that verification can otherwise miss.** `scripts/clean-install/container.sh::build_state` reads only `coga/tasks/coga-build.md` and would report a freshly created onboarding ticket as absent. Its harness tests also use the old path. Require evidence for the converted wheel and keep the harness usable against an older PyPI release. The moves also break existing links in both directions. For example, the relative `README.md` link in `coga/tasks/v1/10-test-install-on-windows.md` points one level too deep after the move, and the live developer topic `coga-dev/current-direction` links to old ticket filenames. Include link repairs for this repo, which can follow the rename-only commit.
-5. **Make the deletion criterion satisfiable.** The prescribed helper name `file_form_paths` fails the required zero-match grep by construction. Scope the check to the removed fields or pick a different helper name. The inventory also misses `coga_edge.validate_drift.infer_task_slug_from_blackboard`'s loose-file branch. Explicitly scope exceptions for historical readers such as `coga_edge.migrate_step_scripts.ticket_slug` and the excluded `git/open-branch/run.py::task_unit` so implementers can tell which behavior to preserve.
+1. **The cutover breaks other ticket branches.** 15 live tickets record a `## Dev` branch. Four have unmerged commits: simplify/1, 3, 6 and 7. The others are 0 commits ahead of `main` but still hold the old tree. Between §0 and the PR merge, today's `ticket-enter/run.py::enter` switches to the recorded branch without rebasing. `switch_carrying` then puts back `<slug>/ticket.md` on a tree that still holds `<slug>.md`. The result is `DuplicateTaskSlugError`, and `megalaunch.return_to_start_branch` can carry the old files back onto `main`. §0 should reset or delete the 0-ahead branches, local and on `origin`, and rebase the four in-flight ones or explicitly accept the refusal. It should also freeze launches of other tickets, including megalaunch, until the PR merges.
+2. **§0 has to be done before launch, not by the implementing agent.** Once implement launches, enter has already switched to the stale branch. The checkout isn't clean today: this ticket file and `coga/log.md` have uncommitted edits.
+3. **The blocker is stale.** Open blocker `20261205T091359` proposes `coga_edge.migrate`. Resolve it with `coga unblock`.
+4. **The refusal sends people on a stale branch to the wrong fix.** On a checkout already on an old ticket branch, `tasks.resolve_task` raises `FileFormTaskError` before enter runs. The refusal should detect a `coga/*` HEAD and give the switch-back-or-rebase recovery instead.
+5. **Make the link repairs part of done.** Old links remain in `coga-dev/current-direction`, `coga-dev/internals/compose`, `coga-dev/testing/agent-trials` and the packaged `coga/calendar-reminder` SKILL.
 
 ### Optional recommendations
-
-- Add a filesystem boundary case to the migration tests. `tasks.list_tasks.walk` uses `Path.is_dir()`, which follows directory symlinks. A write-mode walk that copies it could rename files outside the checkout. Define how linked groups, relative symlink tickets and dangling destinations are reported before applying any moves.
-- Check the migration with a nested, already-converted task containing a Markdown attachment. After apply, compare qualified refs and ticket bytes, and verify that a second run leaves the attachment untouched.
-
----
+- Naming: ticket simplify/2 settles on a `bootstrap/migrate-*` family. Confirm ticket 2's wording covers a bare `bootstrap/migrate`, or pick a name inside the family.
+- Model `ticket.py` on `bootstrap/retire` or `bootstrap/recurring-list`, not the `bootstrap/slack` forwarder.
+- Reword the enter criterion to "never switches onto".
+- Cite `coga/script-tickets`, `coga-dev/microkernel`, `coga-dev/testing`, `coga/git`; keep only principles attached.
+- Scope is large but coherent; §5 is the natural split if peer review struggles, and it must merge no later than the refusal.
+- Prompt size: Description 38%. Trim the blackboard once the blocker is resolved.
+- Add a fresh-clone discovery check and an implement-to-peer-review handoff on the reset branch.
 
 ## Blockers
 
-- [ ] [2026-12-05 09:13] [agent:claude] id=20261205T091359 The gate advanced to implement without answers to the evaluator's must-fix #1 or Open Questions 1-4, and the spec is unchanged. Please decide how this PR's ~240 coga/tasks renames reach main. My proposal (see the blackboard section 'Implement step: blocked'): the branch carries code, fixtures and docs only, and you run 'python -m coga_edge.migrate --apply' on a clean main after merge. Also confirm or override the defaults: refuse stale branches, convert _v2/, hard refusal in list_tasks, module name coga_edge.migrate.
+- [x] [2026-12-05 09:13] [agent:claude] id=20261205T091359 The gate advanced to implement without answers to the evaluator's must-fix #1 or Open Questions 1-4, and the spec is unchanged. Please decide how this PR's ~240 coga/tasks renames reach main. My proposal (see the blackboard section 'Implement step: blocked'): the branch carries code, fixtures and docs only, and you run 'python -m coga_edge.migrate --apply' on a clean main after merge. Also confirm or override the defaults: refuse stale branches, convert _v2/, hard refusal in list_tasks, module name coga_edge.migrate.
+  resolved: [2026-12-05 11:23] [human:nicktoper] Owner decisions recorded in the spec and blackboard (2026-12-05): renames go straight to main before the PR (§0, done by the owner session, with in-flight branches rebased); refuse stale branches; convert _v2/; hard refusal in list_tasks; migration is the packaged bootstrap/migrate command ticket.
