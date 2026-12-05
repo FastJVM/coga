@@ -21,24 +21,24 @@ listed; done and canceled tickets keep their old numbers until deleted.
 | # | Ticket |
 | --- | --- |
 | | **Security** |
-| 02 | [webhook for slack is public](02-webhook-for-slack-is-public.md) |
+| 02 | [webhook for slack is public](02-webhook-for-slack-is-public/ticket.md) |
 | | **Architecture: plain Git and one executor model** |
-| 03 | [Use Git like everyone: remove Coga's publication abstraction](03-use-git-like-everyone-remove-coga-s-publication-ab.md) |
-| 04 | [Script or agent: one executor model and one launch loop](04-script-or-agent-one-executor-model-and-one-launch.md) (after 03) |
-| 05 | [Launch on a stale feature branch leaves projected state](05-launch-on-a-stale-feature-branch-leaves-projected.md): likely moot under 03; re-check before work |
+| 03 | [Use Git like everyone: remove Coga's publication abstraction](03-use-git-like-everyone-remove-coga-s-publication-ab/ticket.md) |
+| 04 | [Script or agent: one executor model and one launch loop](04-script-or-agent-one-executor-model-and-one-launch/ticket.md) (after 03) |
+| 05 | [Launch on a stale feature branch leaves projected state](05-launch-on-a-stale-feature-branch-leaves-projected/ticket.md): likely moot under 03; re-check before work |
 | — | [Microkernel group](microkernel/README.md): remaining placements 12–17, re-scoped against 03 |
 | | **Agents and Windows** |
-| 06 | [Handle gh not being installed by default](06-handle-gh-not-being-installed-by-default.md) |
-| 07 | [Wire agent skills on Windows without symlink privilege](07-wire-agent-skills-on-windows-without-symlink-pr.md) |
-| 08 | [Make coga's built-in commands agent-agnostic](08-make-coga-s-built-in-commands-agent-agnostic.md) |
-| 09 | [Make adding a third agent one registry edit](09-make-adding-a-third-agent-one-registry-edit.md) |
+| 06 | [Handle gh not being installed by default](06-handle-gh-not-being-installed-by-default/ticket.md) |
+| 07 | [Wire agent skills on Windows without symlink privilege](07-wire-agent-skills-on-windows-without-symlink-pr/ticket.md) |
+| 08 | [Make coga's built-in commands agent-agnostic](08-make-coga-s-built-in-commands-agent-agnostic/ticket.md) |
+| 09 | [Make adding a third agent one registry edit](09-make-adding-a-third-agent-one-registry-edit/ticket.md) |
 | | **Install and release evidence** |
-| 10 | [Test install on Windows](10-test-install-on-windows.md) |
-| 11 | [Verify the macOS full-suite procedure on the EC2 Mac](11-verify-the-macos-full-suite-procedure-on-the-ec.md) |
-| 12 | [Complete the authenticated clean-install audit](12-complete-the-authenticated-clean-install-audit.md) |
-| 13 | [Verify PostHog telemetry with the live clean-wheel proof](13-verify-posthog-telemetry-with-the-live-clean-wheel.md) |
+| 10 | [Test install on Windows](10-test-install-on-windows/ticket.md) |
+| 11 | [Verify the macOS full-suite procedure on the EC2 Mac](11-verify-the-macos-full-suite-procedure-on-the-ec/ticket.md) |
+| 12 | [Complete the authenticated clean-install audit](12-complete-the-authenticated-clean-install-audit/ticket.md) |
+| 13 | [Verify PostHog telemetry with the live clean-wheel proof](13-verify-posthog-telemetry-with-the-live-clean-wheel/ticket.md) |
 | | **Release** |
-| 14 | [Publish coga 1.0 as the final V1 step](14-publish-coga-1-0-as-the-final-v1-step.md) |
+| 14 | [Publish coga 1.0 as the final V1 step](14-publish-coga-1-0-as-the-final-v1-step/ticket.md) |
 
 ## Dependencies and release evidence
 
