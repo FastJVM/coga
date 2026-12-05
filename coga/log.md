@@ -4097,3 +4097,7 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-04 17:48 v1 [simplify/1-simplify-recurring-around-copied-run-tickets] [system] advanced to step 7 (review) → nicktoper
 2026-12-04 17:48 v1 [simplify/6-remove-recurring-clone-scope] [megalaunch] launched by megalaunch (agent: claude)
 2026-12-04 18:02 v1 [simplify/6-remove-recurring-clone-scope] [agent:claude] advanced to step 2 (peer-review) → codex — Clone scope removed; suite+validate green. The live upstream-coga launch was refused on the ticket branch and has to run on main after merge (see blackboard).
+2026-12-04 18:06 v1 [recurring/upstream-coga] [system] created (status=active)
+2026-12-04 18:06 v1 [recurring/upstream-coga] [system] created recurring/upstream-coga for 2026-W49
+2026-12-04 18:06 v1 [recurring/upstream-coga] [system] launched as a script (ticket.py)
+2026-12-04 18:06 v1 [recurring/upstream-coga] [system] task done
