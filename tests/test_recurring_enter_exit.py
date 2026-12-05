@@ -19,7 +19,7 @@ from coga.config import load_config
 from coga.create import create_task
 from coga.launch import launch
 from coga.recurring import create_named
-from coga.recurring_checkout import sweep_preflight
+from coga.recurring_checkout import PreparedCheckout, prepare_checkout
 from coga.repl_supervisor import ReplOutcome
 from coga.step_scripts import exit_failure, run_exit_after_transition
 from coga.taskfile import read_blackboard, replace_blackboard
@@ -407,7 +407,7 @@ def test_without_the_preflight_a_base_ahead_breaks_the_second_period(rec, monkey
 
     repo, _, _ = rec
     monkeypatch.setenv("COGA_AUTOFIX", "0")
-    monkeypatch.setattr(runner_module, "sweep_preflight", lambda cwd: None)
+    monkeypatch.setattr(runner_module, "prepare_checkout", lambda cwd: PreparedCheckout())
     repo.git("commit", "--allow-empty", "-m", "unpushed")
     _enable_jobs(repo, "blackboard-size", "trim-log")
     result = CliRunner().invoke(app, ["recurring"])
@@ -494,5 +494,124 @@ def test_enter_uses_the_advertised_non_main_base_or_refuses_an_unknown_base(rec)
 
 def test_sweep_refuses_an_unreadable_git_checkout(tmp_path):
     (tmp_path / ".git").write_text("gitdir: missing\n", encoding="utf-8")
-    refusal = sweep_preflight(tmp_path)
+    refusal = prepare_checkout(tmp_path).refusal
     assert refusal is not None and "No period task was created" in refusal
+
+
+# --- `prepare_checkout`: the sweep pulls the base in place ------------------------
+
+
+def _other_clone(repo) -> Path:
+    clone = repo.root.parent / "pusher"
+    if not clone.exists():
+        subprocess.run(["git", "clone", "-q", "-b", "main", str(repo.origin), str(clone)], check=True)
+        for args in (("config", "user.email", "t@example.com"), ("config", "user.name", "T"),
+                     ("config", "commit.gpgsign", "false")):
+            subprocess.run(["git", "-C", str(clone), *args], check=True)
+    else:
+        subprocess.run(["git", "-C", str(clone), "pull", "-q", "--ff-only"], check=True)
+    return clone
+
+
+def _push_edit(repo, rel: str, append: str = "", *, prepend: str = "") -> str:
+    """Edit `rel` in another clone and push it; return the new remote tip."""
+    clone = _other_clone(repo)
+    path = clone / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    path.write_text(prepend + text + append, encoding="utf-8", newline="\n")
+    for args in (("add", "--", rel), ("commit", "-qm", f"remote edits {rel}"),
+                 ("push", "-q", "origin", "main")):
+        subprocess.run(["git", "-C", str(clone), *args], check=True)
+    return repo.git("rev-parse", "refs/heads/main", cwd=repo.origin).strip()
+
+
+def _head(repo) -> str:
+    return repo.git("rev-parse", "HEAD").strip()
+
+
+def test_sweep_refuses_a_modified_tracked_ticket(rec, monkeypatch):
+    repo, ref, _ = rec
+    _push_edit(repo, "README.md", "incoming\n")
+    head = _head(repo)
+    with ref.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("\nhalf-written edit\n")
+    result = _sweep_creates_nothing(repo, monkeypatch, "trim-log")
+    assert f"`{_rel(repo, ref.ticket_path)}`" in result.output
+    assert _head(repo) == head
+    assert "half-written edit" in ref.ticket_path.read_text(encoding="utf-8")
+
+
+def test_sweep_refuses_a_failed_fast_forward_and_keeps_local_state(rec, monkeypatch):
+    repo, _, _ = rec
+    _push_edit(repo, ".gitignore", "remote-side\n")
+    head = _head(repo)
+    gitignore = repo.root / ".gitignore"
+    gitignore.write_text(gitignore.read_text(encoding="utf-8") + "local-side\n", encoding="utf-8")
+    log = repo.coga_os / "log.md"
+    log.write_text(log.read_text(encoding="utf-8") + "pending local line\n", encoding="utf-8")
+    pending_log = log.read_bytes()
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    _enable_jobs(repo, "trim-log")
+    result = CliRunner().invoke(app, ["recurring"])
+    assert result.exit_code == 2, result.output
+    assert "could not fast-forward `main` to `origin/main`" in result.output
+    assert not (repo.coga_os / "tasks" / "recurring").exists()
+    assert _head(repo) == head
+    assert gitignore.read_text(encoding="utf-8").endswith("local-side\n")
+    assert log.read_bytes() == pending_log
+
+
+def test_daily_sweep_runs_when_only_the_log_is_dirty_and_incoming_commits_touch_it(rec, monkeypatch):
+    repo, _, _ = rec
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    incoming = "2026-12-04T09:00:00Z remote v1 [other/1-remote] incoming line\n"
+    local = "2026-12-04T09:05:00Z marc v1 [other/2-local] pending local line\n"
+    remote_tip = _push_edit(repo, "coga/log.md", incoming)
+    log = repo.coga_os / "log.md"
+    log.write_text(log.read_text(encoding="utf-8") + local, encoding="utf-8")
+    _enable_jobs(repo, "blackboard-size")
+    result = CliRunner().invoke(app, ["recurring"])
+    assert result.exit_code == 0, result.output
+    assert repo.git("merge-base", "--is-ancestor", remote_tip, "HEAD") == ""
+    text = log.read_text(encoding="utf-8")
+    assert text.count(incoming) == 1 and text.count(local) == 1
+    assert text.index(incoming) < text.index(local)
+    assert local not in repo.git("show", "HEAD:coga/log.md")
+    cfg = load_config(repo.coga_os)
+    assert read_ticket(resolve_task(cfg, "recurring/blackboard-size")).status == "done"
+
+
+def test_prepare_ignores_untracked_drafts_and_template_state(rec):
+    repo, _, _ = rec
+    state = repo.coga_os / "recurring" / "nightly" / "ticket.md"
+    state.parent.mkdir(parents=True)
+    state.write_text("---\ntitle: Nightly\n---\n\n<!-- coga:blackboard -->\n", encoding="utf-8")
+    repo.git("add", "--", _rel(repo, state))
+    repo.git("commit", "-qm", "template state")
+    repo.git("push", "-q", "origin", "main")
+    remote_tip = _push_edit(repo, "README.md", "incoming\n")
+    state.write_text(state.read_text(encoding="utf-8") + "sweep cross-run note\n", encoding="utf-8")
+    draft = repo.coga_os / "tasks" / "7-new-draft.md"
+    draft.write_text("---\ntitle: Draft\n---\n", encoding="utf-8")
+
+    prepared = prepare_checkout(repo.coga_os)
+
+    assert prepared.refusal is None and prepared.moved
+    assert _head(repo) == remote_tip
+    assert draft.is_file()
+    assert state.read_text(encoding="utf-8").endswith("sweep cross-run note\n")
+    assert prepare_checkout(repo.coga_os) == PreparedCheckout()
+
+
+def test_sweep_rereads_config_after_a_moving_fast_forward(rec, monkeypatch):
+    """The pulled `coga.toml` names another owner: the sweep stops before scanning."""
+    repo, _, _ = rec
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    remote_tip = _push_edit(repo, "coga/coga.toml", prepend='owner = "nick"\n')
+    _enable_jobs(repo, "trim-log")
+    result = CliRunner().invoke(app, ["recurring", "launch", "trim-log"])
+    assert result.exit_code == 2, result.output
+    assert "belong to 'nick'" in result.output
+    assert _head(repo) == remote_tip
+    assert not (repo.coga_os / "tasks" / "recurring").exists()
