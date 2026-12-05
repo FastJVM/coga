@@ -486,7 +486,6 @@ class _LaunchInvocation:
                     idle_timeout=self.idle_timeout,
                     max_session=self.max_session,
                     launch_context=self.launch_context,
-                    continue_after_timeout=False,
                     activate_if_needed=True,
                 )
                 if self.return_timeout:
@@ -684,6 +683,7 @@ class _LaunchInvocation:
                 if self.script_outcome.exit_code != 0:
                     _exit_failed_script(
                         self.script_outcome.exit_code, self.script_outcome.stop_reason,
+                        script_failed=self.script_outcome.script_failed,
                     )
 
                 if not self.script_outcome.needs_agent:
@@ -923,6 +923,7 @@ class _LaunchInvocation:
                 if self.script_outcome.exit_code != 0:
                     _exit_failed_script(
                         self.script_outcome.exit_code, self.script_outcome.stop_reason,
+                        script_failed=self.script_outcome.script_failed,
                     )
                 if not self.script_outcome.needs_agent:
                     if self.script_outcome.stop_reason:
@@ -1259,7 +1260,9 @@ def _require_agent_after_script(
         )
 
 
-def _exit_failed_script(exit_code: int, reason: str | None = None) -> None:
+def _exit_failed_script(
+    exit_code: int, reason: str | None = None, *, script_failed: bool = False,
+) -> None:
     """Bail on a failed deterministic phase, keeping its reason for the caller.
 
     Every `LaunchBail` catcher prints `reason`, and the recurring sweep also
@@ -1270,7 +1273,7 @@ def _exit_failed_script(exit_code: int, reason: str | None = None) -> None:
         fg='yellow',
         err=True,
     )
-    raise LaunchBail(exit_code, reason or "")
+    raise LaunchBail(exit_code, reason or "", script_failed=script_failed)
 
 
 def _target_operator(
@@ -2279,6 +2282,21 @@ def _harness_stop_reason(
     return None
 
 
+def human_handoff(cfg: Config, ref: TaskRef, ticket: Ticket) -> str | None:
+    """The human the ticket's current step hands off to, or None.
+
+    The same discriminator the supervisor uses to return control to the
+    caller: the current step's derived operator is a human.
+    """
+    if ticket.current_step() is None:
+        return None
+    try:
+        operator = _target_operator(cfg, ref, ticket)
+    except OperatorResolutionError:
+        return None
+    return operator.name if operator is not None and operator.is_human else None
+
+
 def _format_prompt_report(id_slug: str, composition: PromptComposition) -> str:
     lines = [
         f"Prompt report for {id_slug}",
@@ -2402,10 +2420,13 @@ class LaunchBail(RuntimeError):
     beside a blank blackboard.
     """
 
-    def __init__(self, code: int, reason: str = "") -> None:
+    def __init__(self, code: int, reason: str = "", *, script_failed: bool = False) -> None:
         super().__init__(reason or f"Launch ended with exit {code}")
         self.code = code
         self.reason = reason
+        # The deterministic `ticket.py` phase ran and exited `code`; False
+        # for every refusal before it (an `enter` script included).
+        self.script_failed = script_failed
 
 
 def _bail(msg: str, *, exit_code: int = 2) -> None:

@@ -1,16 +1,19 @@
 ---
 name: coga/recurring
-description: Overview of Coga's recurring system — templates, period tasks, the sweep commands, and which child topic owns each part; attaching it does not load the children.
+description: Overview of Coga's recurring system — templates, run tickets, the sweep commands, the run lifecycle and publication, the ledger migration, and which child topic owns each part; attaching it does not load the children.
 ---
 
 # Recurring tasks
 
 A recurring **template** is a ticket-format directory at `coga/recurring/<name>/` whose
 `ticket.md` carries a `schedule:` cron. When a template is due, `coga recurring`
-materializes one **period task** at the stable ref `recurring/<name>`
-(`coga/tasks/recurring/<name>/`) and launches it through the ordinary task
-lifecycle. The period is not in the slug; the serviced period is recorded in the
-repo-global `coga/log.md` ([ledger](scheduling/SKILL.md#periods-and-the-serviced-period-ledger)).
+copies it into one disposable **run ticket** at the stable ref `recurring/<name>`
+(`coga/tasks/recurring/<name>/`), records the period in the template's blackboard
+(`## Recurring` / `serviced_period:`), and launches the run through the ordinary
+task lifecycle ([periods](scheduling/SKILL.md#periods-and-the-serviced-period)).
+
+The model is a daily, attended `coga recurring` the owner starts in a
+terminal. Unattended cron is a later goal, not designed for yet.
 
 That is the default `scope: repo`. A `scope: clone` template instead runs its
 `ticket.py` once per period in every clone, with no period task, for work on
@@ -19,16 +22,77 @@ clone- or machine-local state such as local branches
 
 Templates live outside `tasks/` on purpose: anything with a `ticket.md` under
 `coga/tasks/` is a task, and a template has no `status:`, is never launched
-directly, and survives across periods. The `tasks/recurring/` prefix marks a
-period task as machine-generated and safe to reap and regenerate — which
-licenses the scanner and Dream's retro pass to delete it without a PR. A
-directory whose name starts with `_` is parked and ignored.
+directly, and survives across periods. A directory whose name starts with `_`
+is parked and ignored.
 
-Coga installs no scheduler: point one cron entry at `coga recurring` (or
-`--all <path>`). There is deliberately no separate headless runbook: unattended
-operation is covered here and in [coga/secrets](../secrets/SKILL.md)
-(service-account auth), and scheduling behavior is
-[coga/recurring/scheduling](scheduling/SKILL.md).
+## Run lifecycle
+
+- A due template with no run ticket gets one, created `active`. The period is
+  written to `serviced_period:` after the run is fully created and before
+  launch; a failed creation deletes the partial run and records nothing.
+- A run that finishes is deleted at completion by its `exit` step script,
+  [`git/recurring-exit`](../git/SKILL.md#recurring-step-scripts), which
+  publishes the removal first. A `done` leftover (no Git, or deleted by hand
+  later) is deleted by the next sweep unless it carries a
+  `## Step exit failure` record; `coga sync <ref>` retries that handoff.
+- A run the launch leaves open (timeout, failed `ticket.py`, refused or
+  unfinished agent session) is blocked by the runner as actor
+  `system:recurring`, through the same write as `coga block`. That ticket is
+  the failure record: answer it with `coga unblock`, then `coga launch` it to
+  completion, or delete it. A run whose workflow hands its next step to a
+  human is not blocked: that step is the open ask.
+- While a run ticket exists in any status, the template is an **open run**:
+  the sweep skips it with a notification and a `skipped (open run
+  (<status>))` outcome line. `--force` does not override this.
+- `serviced_period:` is sweep-owned. A run may rewrite the rest of its
+  template's blackboard (its `state_keys` cursors), but if it changes that
+  field the runner restores it and notes `recurring state rewritten by run;
+  restored` in the outcome line.
+
+Each firing appends one outcome line to `coga/log.md` (history only, never
+read back), ref `recurring/<name>`, actor `system:recurring`:
+`run <period> ok`, `run <period> failed (<reason>)` or
+`run <period> skipped (<reason>)`. A template that is merely not due gets no
+line. `coga recurring` and `coga recurring launch` exit 2 when any template
+was skipped, refused or failed.
+
+## Publication
+
+Publication is split by owner, and neither publisher ever publishes code or
+other tickets:
+
+- `git/recurring-exit` publishes only the run: its task files, or their
+  removal when it is `done`, plus the run's own `coga/log.md` lines.
+- The runner makes one commit at the end of each sweep or named launch: every
+  enabled template's state file (the remote's text above the blackboard fence
+  plus the local blackboard region, so cursors and `## Recurring` travel
+  together and local edits above a definition's fence never do), the removal
+  of `done` leftovers the sweep deleted, and the outcome lines. A sweep always
+  runs it, so state a rejected push left local is published by the next
+  sweep; it makes no commit when the remote already matches.
+
+## Upgrading from the log ledger
+
+Older Coga decided "already serviced" from `created|reused recurring/<name>
+for <period>` lines in `coga/log.md`. After upgrading, run once from the repo,
+before the first sweep or trim-log:
+
+```bash
+python -m coga_edge.migrate_recurring_state            # report only
+python -m coga_edge.migrate_recurring_state --apply    # write the changes
+python -m coga_edge.migrate_recurring_state --all <path> [--apply]
+```
+
+It writes the greatest valid ledger period into each enabled template's
+`## Recurring` section (creating a package-backed job's carrier when needed)
+and never lowers a value already there. It deletes `done` run tickets unless
+they carry a pending exit handoff, and lists every other run as an open run.
+It reports malformed ledger lines and refs whose template is absent or
+parked; a template with only malformed lines needs `serviced_period:` set by
+hand. A second `--apply` changes nothing. It edits only the working tree:
+commit and publish the result. Until a template is migrated, the sweep, a
+named launch, `coga validate` and trim-log refuse it rather than re-fire a
+serviced period or trim the evidence.
 
 ## Checkout policy
 
@@ -42,9 +106,8 @@ Coga identifies the base. Run every job and child step in that checkout,
 including Dream and Retro when the recurring run invokes them.
 Switch branches there when a job needs another branch.
 
-Each period's step changes publish its ticket and serviced-period ledger
-lines to the base remote through the
-[recurring step scripts](../git/SKILL.md#recurring-step-scripts), so use a
+Each run's step changes and the runner's state commit publish to the base
+remote ([publication](#publication)), so use a
 linked worktree or a clone of the hosting remote, not of the local
 repository. Keep run reports and state needed by later runs in visible paths
 in the original repository. If an exit leaves an unpublished transition,
@@ -56,8 +119,9 @@ if cleanup fails so an operator can inspect it.
 ## Commands
 
 `coga recurring` sweeps due templates; `coga recurring launch <name>` (and
-default aliases such as `coga dream`) fires one now; `coga recurring list`
-inspects templates. If an enabled job has no local or packaged definition,
+default aliases such as `coga dream`) runs one now for the current period,
+whatever `serviced_period:` says, refused only by an open run;
+`coga recurring list` inspects templates. If an enabled job has no local or packaged definition,
 the scan and `coga validate` identify its entry in `recurring/jobs.toml`.
 Remove that entry to stop selecting it. Validation also identifies unused
 disabled entries and repo aliases that still launch a missing job. It checks
@@ -70,19 +134,18 @@ contains an invalid value.
 ## Where each part is specified
 
 - [coga/recurring/templates](templates/SKILL.md) — template fields, parking,
-  the template-to-period transform, promotion, cross-run state surfaces, the
+  the template-to-run transform, promotion, cross-run state surfaces, the
   `ticket.py` authoring and reporting contract.
 - [coga/recurring/scheduling](scheduling/SKILL.md) — period keys and the
-  serviced-period ledger, repo and clone scope, sweep order (Dream last),
-  status handling, the command variants and gates, TTY admission, unfinished
-  runs and exit codes; its leaf [inactivity](scheduling/inactivity/SKILL.md)
+  serviced period, repo and clone scope, sweep order, the command variants
+  and gates, TTY admission; its leaf [inactivity](scheduling/inactivity/SKILL.md)
   owns the repo-inactivity gate.
 - [coga/recurring/delegation](delegation/SKILL.md) — `delegate:` periods
   serviced by one bootstrap agent launch; never a nested `coga launch`.
 - [coga/recurring/autofix](autofix/SKILL.md) — the post-sweep run record,
   one-shot analyst, autofix tickets, and template-damage detection.
 - [coga/period-task](../period-task/SKILL.md) — the small context the creator
-  attaches to every period task: parent-blackboard state versus per-run scratch.
+  attaches to every run ticket: parent-blackboard state versus per-run scratch.
 - [Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) — the built-in janitor template and its fixed
   phases; REM for repo-specific maintenance.
 - Internals:

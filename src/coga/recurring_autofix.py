@@ -903,45 +903,18 @@ def run_autofix(
     )
 
 
-def scan_lines_for_record(scan, *, force: bool = False) -> list[str]:
+def scan_lines_for_record(scan) -> list[str]:
     """Plain-text mirror of the console scan table, for the run record.
 
     Deliberately a separate rendering from `_print_table`: the console gets
     color and the record gets stable, greppable text. The record is read by an
     agent, so ANSI in it is noise at best.
     """
-    from coga.recurring_runner import (
-        _firing_label,
-        _open_asks_row_detail,
-        _watchdog_row_detail,
-    )
+    from coga.recurring_runner import scan_rows
 
-    now = datetime.now()
-    lines: list[str] = []
-    for task in scan.tasks:
-        when = _firing_label(task.last_fire, now)
-        if task.ref is None:
-            action = "skip (ran this period)"
-        elif task.period_contradiction:
-            action = f"error ({task.period_contradiction})"
-        elif task.watchdog_paused and (task.launch_refusal or not force):
-            action = f"needs attention ({_watchdog_row_detail(task)})"
-        elif task.resuming:
-            action = "resume"
-        elif task.launchable or (force and not task.launch_refusal):
-            action = "launch"
-        elif task.sweep_paused:
-            action = f"skip ({_open_asks_row_detail(task)})"
-        else:
-            action = f"skip ({task.status})"
-        lines.append(f"{task.template:<20} {when:<26} {action}")
-    for task, reason in scan.admission_skips:
-        when = _firing_label(task.last_fire, now)
-        lines.append(f"{task.template:<20} {when:<26} skip ({reason})")
-    for name, last_fire in scan.inactivity_skips:
-        when = "-" if last_fire is None else _firing_label(last_fire, now)
-        lines.append(f"{name:<20} {when:<26} skip ({scan.inactivity_reason})")
-    for name, last_fire, _reason in scan.agent_refusals:
-        when = _firing_label(last_fire, now)
-        lines.append(f"{name:<20} {when:<26} skip ({scan.agent_refusal_label})")
-    return lines
+    # Template errors have their own section in the record.
+    return [
+        f"{name:<20} {when:<26} {action.replace('→ ', '')}"
+        for name, when, action, _color in scan_rows(scan, datetime.now())
+        if not action.startswith("skip (error: ")
+    ]

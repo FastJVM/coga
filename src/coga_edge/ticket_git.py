@@ -22,7 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from coga.blackboard import read_dev_fields
-from coga.taskfile import TaskFileError, split_body
+from coga.recurring_state import carrier_problem, has_state_marker
+from coga.taskfile import TaskFileError, split_at_fence, split_body
 from coga.ticket import Ticket, TicketError
 
 
@@ -372,6 +373,182 @@ def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> 
     return commit
 
 
+# --- recurring publication ----------------------------------------------------
+#
+# Recurring publication is split by owner. The run's `exit` script publishes
+# the run (its files, or their removal once it is `done`) with its own log
+# lines; the recurring runner publishes the templates' state files and its
+# outcome lines once per sweep or named launch. Both build one commit from
+# `<remote>/<base>` in a temporary index and never publish code or other
+# tickets. Content reconciliation keeps each log line exactly once.
+
+
+@dataclass(frozen=True)
+class CarriedPaths:
+    """Working-tree paths a publication carries across the local fast-forward.
+
+    Duck-types the `TicketPaths` attributes `fast_forward_base` and the carry
+    helpers read (`top`, `log_rel`, `carried`).
+    """
+
+    top: Path
+    log_rel: str
+    carried: tuple[str, ...]
+
+
+def merged_log_refs(base_text: str, local_text: str, refs: set[str]) -> str:
+    """The base's log plus every local line for `refs` it does not have yet."""
+    present = set(base_text.splitlines(keepends=True))
+    missing: list[str] = []
+    for line in local_text.splitlines(keepends=True):
+        match = _LOG_REF_RE.match(line)
+        if match is None or match.group(1) not in refs or line in present:
+            continue
+        present.add(line)
+        missing.append(line)
+    if not missing:
+        return base_text
+    if base_text and not base_text.endswith("\n"):
+        base_text += "\n"
+    return base_text + "".join(
+        line if line.endswith("\n") else line + "\n" for line in missing
+    )
+
+
+def _commit_on_base(
+    *, remote: str, base: str, message: str, log_rel: str, top: Path,
+    log_refs: set[str], stage,
+) -> str | None:
+    """Commit `stage`'s index changes plus merged log lines onto `<remote>/<base>`.
+
+    `stage(env, parent)` edits the temporary index built from the fetched
+    remote tip. Returns the pushed commit, or None when nothing changed.
+    """
+    out("fetch", "--quiet", remote, base)
+    remote_ref = f"refs/remotes/{remote}/{base}"
+    parent = ref_tip(remote_ref)
+    if parent is None:
+        raise TicketGitError(f"`{remote}/{base}` does not exist after fetch")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
+        out("read-tree", parent, env=env)
+        stage(env, parent)
+
+        base_log = git("show", f"{parent}:{log_rel}", check=False)
+        base_log_text = base_log.stdout if base_log.returncode == 0 else ""
+        log_file = top / log_rel
+        local_log = log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
+        log_text = merged_log_refs(base_log_text, local_log, log_refs)
+        if log_text != base_log_text:
+            blob = out("hash-object", "-w", "--stdin", input=log_text)
+            out("update-index", "--add", "--cacheinfo", f"100644,{blob},{log_rel}", env=env)
+
+        tree = out("write-tree", env=env)
+    if tree == out("rev-parse", f"{parent}^{{tree}}"):
+        return None
+    commit = out("commit-tree", tree, "-p", parent, "-m", message)
+    run_op(f"git push {remote} {commit[:12]}:{base}", "push", "--quiet", remote,
+           f"{commit}:refs/heads/{base}")
+    out("update-ref", remote_ref, commit)
+    return commit
+
+
+def publish_recurring_run(
+    paths: TicketPaths, *, slug: str, remote: str, base: str, remove: bool,
+) -> str | None:
+    """Publish one recurring run: its files, or with `remove` their removal.
+
+    The removal is recursive, like the local deletion that follows it, so a
+    nested ticket under the run leaves the remote too (`_task_files`, which
+    the non-removing path uses, never selects nested tickets).
+    """
+
+    def stage(env: dict[str, str], parent: str) -> None:
+        if remove:
+            out("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--",
+                f":(top,literal){paths.task_rel}", env=env)
+            return
+        selected = _task_files(paths, env)
+        if selected:
+            out("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", env=env,
+                input="".join(f":(top,literal){rel}\0" for rel in selected))
+
+    return _commit_on_base(
+        remote=remote, base=base, top=paths.top, log_rel=paths.log_rel,
+        log_refs={slug}, stage=stage,
+        message=f"{slug}: {'remove finished run' if remove else 'ticket state'}",
+    )
+
+
+def state_publication(rel: str, local_text: str, remote_text: str | None) -> str | None:
+    """The text to publish for one recurring state file, or None to skip it.
+
+    The remote's text above (and including) the blackboard fence plus the local
+    blackboard region: the whole region travels together (job `state_keys`
+    cursors with `## Recurring`), and local edits above a definition's fence
+    are never published. A state-only carrier the remote lacks is published
+    whole; a definition the remote lacks is skipped, since publishing it would
+    publish definition text. Raises `TicketGitError` on a file without exactly
+    one fence.
+    """
+    if remote_text is None:
+        if has_state_marker(local_text) and carrier_problem(local_text) is None:
+            return local_text
+        print(
+            f"recurring-publish: {rel} is not on the base yet; its state was "
+            "not published (commit the template definition first)",
+            file=sys.stderr,
+        )
+        return None
+    try:
+        above, _ = split_at_fence(remote_text)
+        _, region = split_at_fence(local_text)
+    except TaskFileError as exc:
+        raise TicketGitError(f"cannot publish {rel}: {exc}") from exc
+    return above + region
+
+
+def publish_recurring_state(
+    *, top: Path, log_rel: str, state_rels: list[str], remove_rels: list[str],
+    log_refs: set[str], remote: str, base: str,
+) -> tuple[str | None, list[str]]:
+    """One commit with recurring template state, removed runs and outcome lines.
+
+    Returns the pushed commit (None when the base already matches) and the
+    per-file problems that kept a state file out of it.
+    """
+    problems: list[str] = []
+
+    def stage(env: dict[str, str], parent: str) -> None:
+        for rel in remove_rels:
+            out("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--",
+                f":(top,literal){rel}", env=env)
+        for rel in state_rels:
+            local = top / rel
+            if not local.is_file():
+                continue
+            shown = git("show", f"{parent}:{rel}", check=False)
+            remote_text = shown.stdout if shown.returncode == 0 else None
+            try:
+                text = state_publication(
+                    rel, local.read_text(encoding="utf-8"), remote_text,
+                )
+            except (TicketGitError, OSError, UnicodeError) as exc:
+                problems.append(str(exc))
+                continue
+            if text is None or text == remote_text:
+                continue
+            blob = out("hash-object", "-w", "--stdin", input=text)
+            out("update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}", env=env)
+
+    commit = _commit_on_base(
+        remote=remote, base=base, top=top, log_rel=log_rel, log_refs=log_refs,
+        stage=stage, message="recurring: template state and outcomes",
+    )
+    return commit, problems
+
+
 def fast_forward_base(
     paths: TicketPaths, base: str, commit: str, *, prefix: str = "ticket-exit",
 ) -> bool:
@@ -445,6 +622,7 @@ def fast_forward_base(
 
 
 __all__ = [
+    "CarriedPaths",
     "TicketGitError",
     "TicketPaths",
     "clear_carried_changes",
@@ -455,13 +633,17 @@ __all__ = [
     "is_ancestor",
     "log_lines_for",
     "merged_log",
+    "merged_log_refs",
     "out",
+    "publish_recurring_run",
+    "publish_recurring_state",
     "publish_ticket",
     "ref_tip",
     "require_unstaged_carried_paths",
     "restore_carried_files",
     "run_op",
     "save_carried_files",
+    "state_publication",
     "switch_carrying",
     "ticket_paths",
 ]

@@ -21,7 +21,7 @@ from coga.compose import compose_prompt
 from coga.config import load_config
 from coga.create import create_task
 from coga.recurring import create_named
-from coga.taskfile import read_blackboard, replace_blackboard
+from coga.taskfile import replace_blackboard
 from coga.tasks import read_ticket, resolve_task
 from coga_edge import blackboard_size
 
@@ -60,7 +60,9 @@ def _task_with_notes(coga_root: Path, title: str, notes_bytes: int) -> str:
     return ref.id_slug
 
 
-def test_period_reports_only_the_oversized_blackboard(seeded: Path) -> None:
+def test_period_reports_only_the_oversized_blackboard(
+    seeded: Path, capfd: pytest.CaptureFixture[str],
+) -> None:
     """Fixture: one blackboard above the threshold, one below it."""
     big = _task_with_notes(seeded, "Big notes", BLACKBOARD_WARN_BYTES + 4 * 1024)
     small = _task_with_notes(seeded, "Small notes", 2 * 1024)
@@ -70,10 +72,12 @@ def test_period_reports_only_the_oversized_blackboard(seeded: Path) -> None:
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 0, result.output
-    # The alert is informational: the period closes, nothing is blocked.
-    assert read_ticket(ref).status == "done"
+    # The alert is informational: the run closes (and, finished, is deleted);
+    # nothing is blocked. The report reaches the operator on stdout and in the
+    # alert, not on the deleted run's blackboard.
+    assert not ref.path.exists()
     assert read_ticket(resolve_task(cfg, big)).status == "draft"
-    report = read_blackboard(ref.ticket_path)
+    report = capfd.readouterr().out
     assert "## Oversized blackboards" in report
     assert "Threshold: 32.0 KiB" in report
     assert f"- `{big}` — 36.0 KiB" in report

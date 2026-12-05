@@ -1,6 +1,6 @@
 ---
 name: coga/recurring/templates
-description: How to author or promote a recurring template — fields, parking, the template-to-period transform, first-firing behavior, cross-run state surfaces, and the ticket.py completion and reporting contract.
+description: How to author or promote a recurring template — fields, parking, the template-to-run transform, first-firing behavior, cross-run state surfaces, and the ticket.py completion and reporting contract.
 ---
 
 # Recurring templates
@@ -85,10 +85,13 @@ once from the packaged definition's initial blackboard, before snapshotting
 state (even an empty region) is never reseeded. Creation is exclusive, so a
 concurrent first writer's carrier is kept, not overwritten. Initialization and
 existing state lookup validate the parent under the shared state lock,
-including direct writers. Period publication includes the period ticket and
-its ledger. Keep the carrier available between runs as described in the
+including direct writers. The runner's state commit publishes the carrier
+with `## Recurring` ([publication](../SKILL.md#publication)). Keep the carrier available between runs as described in the
 [checkout policy](../SKILL.md#checkout-policy).
-`coga.recurring_state` owns
+A local definition holds its state below its own blackboard fence; a
+template without exactly one fence is a template error (`coga validate`'s
+`recurring-template-fence`), never fenced automatically, because a run may
+have overwritten it. `coga.recurring_state` owns
 this classification; writes always target the repo path, never the package.
 
 ## Fields
@@ -102,7 +105,7 @@ this classification; writes always target the repo path, never the package.
   step still says `assignee: agent` — that is the agent a hybrid run falls
   through to, not an error.
 - `scope` — `repo` (default) or `clone`. A clone-scoped template runs its
-  `ticket.py` in every clone with no period task; it requires `ticket.py` and
+  `ticket.py` in every clone with no run ticket; it requires `ticket.py` and
   rejects `delegate`, `state_keys` and `workflow`. The transform, promotion
   and cross-run surfaces below are repo-scope only. See
   [scheduling](../scheduling/SKILL.md#repo-scope-and-clone-scope).
@@ -117,7 +120,7 @@ this classification; writes always target the repo path, never the package.
   recurring-capable registry. A workflow without the recurring step scripts
   runs, but nothing publishes its periods.
 - `title` (else the humanized name), `owner`, `agent`, `contexts`, `secrets` —
-  passed to each period task. `agent` omitted means the repo default agent.
+  passed to each run ticket. `agent` omitted means the repo default agent.
   A template meant for other repos leaves `owner:` and `agent:` empty so each
   repo's defaults apply; an explicit `agent:` naming a type the repo lacks
   blocks period creation even with a launch override.
@@ -127,7 +130,7 @@ this classification; writes always target the repo path, never the package.
   errors, reported by the sweep (inactive or not) and `coga validate`. On an inactive sweep, a template without the exemption is
   skipped without strict validation, so its other errors wait until the repo
   wakes or `coga validate` runs. The field stays on the template and is never
-  copied to a period task.
+  copied to a run ticket.
 - `state_keys` — list of parent-blackboard keys a run must advance (see
   [coga/period-task](../../period-task/SKILL.md)).
 - Rejected: top-level `slug`, `human`, `assignee`, `watchers`
@@ -135,7 +138,7 @@ this classification; writes always target the repo path, never the package.
   leftover `period_generation` or `launch_generation` on a ticket earns
   validate's `obsolete-key` warning.
 
-## The template-to-period transform
+## The template-to-run transform
 
 Each firing goes through the ordinary task creator. It:
 
@@ -151,10 +154,12 @@ Each firing goes through the ordinary task creator. It:
 - copies only the reserved `ticket.py` from the selected definition; other
   siblings stay with the definition (the package's directory for a bundled
   job), so instructions name supporting files by their resolved location;
-- writes a `state_keys` snapshot when keys are declared.
+- writes a `state_keys` snapshot when keys are declared;
+- records the period in the template's `serviced_period:` once the run ticket
+  is complete; a failure at any step deletes the partial run.
 
 Ticket-level `skills:` and repo extension-field values are not copied into a
-period task; put process skills on workflow steps. `coga validate` resolves
+run ticket; put process skills on workflow steps. `coga validate` resolves
 every step skill of each template and compiles its `ticket.py` before a period
 exists.
 
@@ -167,21 +172,22 @@ the move, validation and recovery procedure.
 ## First firing is retroactive
 
 The scan takes the schedule's last firing strictly before now. A new template
-has no ledger line, so its first sweep services the most recent past firing —
+has no `## Recurring` section, so its first sweep services the most recent past firing —
 an annual template enabled in September runs for last March. There is no
 seeding field. Keep it parked with `_` until after the intended firing, or
-write the body to no-op on an already-handled period. Never `coga mark
-canceled` an unwanted run: a canceled task at the stable path blocks the
-template until deleted.
+write the body to no-op on an already-handled period. To drop an unwanted
+run, delete its ticket: any run ticket left at the stable path, canceled
+included, is an open run that blocks the template until deleted.
 
 ## Cross-run state surfaces
 
-The period task and its blackboard are deleted each period. Durable output goes
-to one of: the template blackboard (cursors, `state_keys`); a machine-written
-template sibling named in `recurring_state.RUNTIME_STATE_FILES` (today only
-`retires.md`, which no shipped job writes any longer); or one-line facts in
-`coga/log.md`. The schedule high-water mark lives only in the log
-([ledger](../scheduling/SKILL.md#periods-and-the-serviced-period-ledger)).
+A finished run ticket and its blackboard are deleted at completion. Durable
+output goes to one of: the template blackboard (cursors, `state_keys`; never
+the sweep-owned `## Recurring` section); a machine-written template sibling
+named in `recurring_state.RUNTIME_STATE_FILES` (today only `retires.md`, which
+no shipped job writes any longer); or one-line facts in `coga/log.md`. The
+schedule high-water mark is `serviced_period:`
+([periods](../scheduling/SKILL.md#periods-and-the-serviced-period)).
 
 ## `ticket.py` completion and reporting
 
@@ -189,15 +195,15 @@ The script runs as `[sys.executable, "<task>/ticket.py"]` with no operands and
 must close its own step: shell out to `coga bump` / `coga mark done` (via
 `python -m coga.cli`, not the Typer function), or `coga block` for a missing
 prerequisite. Chaining is specified in [coga/script-tickets](../../script-tickets/SKILL.md).
-Outcomes: closed step — done, no agent; non-zero exit — period stays
-`active` and the sweep reports it; **exit 0 with the step open hands the
-same period to an agent**, which an unattended sweep cannot run — the commonest
-authoring mistake. Exiting non-zero to keep a period visible works but fails
-every sweep until fixed; `coga block` records the ask instead.
+Outcomes: closed step — done, no agent, run deleted; non-zero exit — the
+runner blocks the run (`ticket.py exited <n>`); **exit 0 with the step open
+hands the same run to an agent**, which a sweep without a terminal refuses, so
+the runner blocks the run — the commonest authoring mistake. `coga block`
+records a missing prerequisite as the ask instead.
 
 The period blackboard (`COGA_TASK_BLACKBOARD`, `task_env.blackboard_from_env`)
 is a per-run report surface: it reaches the sweep's run record and any autofix
-`run-log.md`, then is deleted. Successful runs owe no report. On a non-zero exit
+`run-log.md`, then is deleted with the finished run. Successful runs owe no report. On a non-zero exit
 or escaping exception, `runner.run_recipe` (for the registered
 `runner.RECIPES`: `recurring-scan`, `delete-task`)
 appends a `## Recipe Failure` section (recipe, exit, task, stderr tail) when

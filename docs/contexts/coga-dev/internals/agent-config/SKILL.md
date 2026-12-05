@@ -45,8 +45,8 @@ their next command; that failure is loud, not a silent fallback.
 
 Resolved once, then frozen: activation writes it into `agent:`, so later
 changes affect only tickets activated afterwards. An existing recurring
-period ticket keeps its agent even when a forced rerun reactivates it; the
-new default applies from the next materialized period. Read-only surfaces
+run ticket keeps its agent; the new default applies from the next run the
+sweep creates. Read-only surfaces
 (status, show, compose, validate) report the default activation *would*
 stamp, and the `other-agent` peer of an unactivated ticket derives from it.
 

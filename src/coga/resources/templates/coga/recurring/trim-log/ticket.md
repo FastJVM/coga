@@ -21,16 +21,17 @@ archive file is created. This is a soft age bound. Keep the exact boundary,
 future events, and these exceptions:
 
 - Complete history of every discovered ticket still on disk, in every status.
-- All occurrences of each recurring ref's greatest valid serviced period,
-  including absent or parked templates; its latest creation/pause evidence
-  also survives, ordered by timestamp and physical order for same-minute ties.
 - Movement still unread by an installed phone-home cursor with an identity.
 - Opaque, malformed, invalid-encoding and incomplete data, and the event
   boundary needed to keep task-history attribution unchanged.
 
 Legacy continuations travel with their event. Surviving bytes, order,
-duplicates and v1 escaping stay intact. A malformed ledger, inventory or
-incompatible cursor refuses and records a prerequisite. Local calendar days
+duplicates and v1 escaping stay intact. `recurring/<name>` lines are
+ordinary history. A malformed inventory or incompatible cursor refuses and
+records a prerequisite, and so does any enabled template whose old
+serviced-period ledger lines are not yet migrated into its `## Recurring`
+section ([upgrading](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md#upgrading-from-the-log-ledger)),
+so trimming never erases them first. Local calendar days
 match the timezone-free log envelope; this is not an elapsed-hour guarantee
 across DST or writers in different zones. Usage still filters by JSON `ts`.
 Reports before the window can be incomplete and do not read Git automatically.
@@ -52,5 +53,4 @@ for explicit adoption, native Git conflict recovery and interrupted runs.
 
 <!-- coga:blackboard -->
 
-No cross-run cursor belongs to this template. The serviced-period ledger stays
-in the retained audit log.
+No cross-run cursor belongs to this template.
