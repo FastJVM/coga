@@ -10,7 +10,7 @@ Run from the repo, after upgrading coga::
 
     python -m coga_edge.migrate_step_scripts            # report only
     python -m coga_edge.migrate_step_scripts --apply    # publish one commit
-    python -m coga_edge.migrate_step_scripts --path coga/tasks/<slug>.md
+    python -m coga_edge.migrate_step_scripts --path coga/tasks/<slug>/ticket.md
 
 The default form reads the base tickets and checks their branches for newer
 state. `--apply` publishes the rewrites on the base and removes legacy ticket

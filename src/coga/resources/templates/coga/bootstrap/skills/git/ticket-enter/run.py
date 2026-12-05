@@ -6,6 +6,10 @@ branch, or creates `coga/<slug-part>` from the current HEAD and records
 `branch`/`base`/`remote` under `## Dev`. The live ticket and `coga/log.md`
 bytes cross the switch: the base's copy is the newest one.
 
+It never switches onto a branch whose tree still holds file-form tickets (a
+loose `<slug>.md`, cut before every ticket became a directory): the target is
+checked before the switch, so a refusal leaves the checkout where it started.
+
 `run.py rebase` rebases the ticket branch onto `<remote>/<base>` with an
 exact backup in Git. `run.py restore <ref>` recovers that backup after a
 failed rebase. Both stop at the first Git failure.
@@ -23,6 +27,7 @@ import uuid
 from pathlib import Path
 
 from coga.blackboard import read_dev_fields, set_dev_fields
+from coga.tasks import loose_ticket_paths
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard
 from coga_edge.git_workflow import branch_slug_part, fresh_branch_name
 from coga_edge.ticket_git import (
@@ -71,6 +76,38 @@ def refuse_diverged(branch: str, remote: str) -> None:
         )
 
 
+def refuse_stale_tree(
+    paths: TicketPaths, rev: str, *, branch: str, base: str, remote: str, start: str,
+) -> None:
+    """Refuse a branch whose tree still holds file-form tickets.
+
+    A ticket branch cut before every ticket became a directory tracks each one
+    as a loose `<slug>.md`; on that tree every `coga` command refuses. Ticket
+    state is never committed on the branch, so bringing the converted base in
+    with a rebase (or a merge, once the PR is pushed) converts it cleanly.
+    """
+    listing = out(
+        "ls-tree", "-r", "--full-tree", "--name-only", "-z", rev, "--",
+        paths.tasks_rel,
+    )
+    prefix = f"{paths.tasks_rel}/"
+    rels = [p[len(prefix):] for p in listing.split("\0") if p.startswith(prefix)]
+    stray = loose_ticket_paths(rels, include_parked=False)
+    if not stray:
+        return
+    shown = ", ".join(stray[:3]) + (f" and {len(stray) - 3} more" if len(stray) > 3 else "")
+    back = f"`git switch {start}`" if start != branch else f"`git switch {base}`"
+    raise TicketGitError(
+        f"`{branch}` still tracks {len(stray)} file-form ticket(s) under "
+        f"{paths.tasks_rel}/ ({shown}): it was cut before every ticket became a "
+        f"directory. Bring the converted base into it, then launch again from "
+        f"the base: commit or stash the live ticket state, then "
+        f"`git switch {branch} && git rebase {remote}/{base}` (or "
+        f"`git merge {remote}/{base}` if the branch's PR is already pushed), "
+        f"then {back}"
+    )
+
+
 def enter() -> int:
     paths = ticket_paths()
     slug = os.environ["COGA_TASK_SLUG"]
@@ -80,9 +117,13 @@ def enter() -> int:
 
     record = recorded_branch(dev_record(paths.ticket))
     if record is not None:
-        branch, _base, remote = record
+        branch, base, remote = record
         if start == branch:
-            return 0  # resumed on the branch (a session ended without exit)
+            # Resumed on the branch (a session ended without exit).
+            refuse_stale_tree(
+                paths, "HEAD", branch=branch, base=base, remote=remote, start=start,
+            )
+            return 0
         local = ref_tip(f"refs/heads/{branch}")
         tracking = ref_tip(f"refs/remotes/{remote}/{branch}")
         if not local and not tracking:
@@ -91,6 +132,10 @@ def enter() -> int:
                 f"`{remote}/{branch}`; fetch it or fix `## Dev`, then launch again"
             )
         refuse_diverged(branch, remote)
+        refuse_stale_tree(
+            paths, local or tracking, branch=branch, base=base, remote=remote,
+            start=start,
+        )
         if local:
             switch_carrying(paths, branch, "--", branch)
         else:
@@ -174,7 +219,7 @@ def _restore_rebase_snapshot(paths: TicketPaths, commit: str) -> None:
             mode, _, blob = metadata.split()
             rel = os.fsdecode(path)
             if rel not in {paths.ticket_rel, paths.log_rel} and not (
-                paths.task_is_dir and rel.startswith(f"{paths.task_rel}/")
+                rel.startswith(f"{paths.task_rel}/")
             ):
                 raise TicketGitError(f"snapshot contains a path outside the carried files: {rel}")
             carried.append(rel)

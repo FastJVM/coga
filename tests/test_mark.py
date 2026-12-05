@@ -90,7 +90,7 @@ def _make_task(repo: Path, *, workflow: str | None = "code", status: str = "draf
         agent="claude",
         status=status,
     )
-    return ref["slug"], ref["path"]
+    return ref["slug"], ref["path"] / "ticket.md"
 
 
 def _read_log(repo: Path) -> str:
@@ -948,14 +948,14 @@ def test_mark_canceled_on_feature_writes_only_local_evidence(
     )
 
     assert result.exit_code == 0, result.output
-    task_rel = Path(ref["path"]).relative_to(git_repo.root).as_posix()
+    task_rel = (Path(ref["path"]) / "ticket.md").relative_to(git_repo.root).as_posix()
     control_ticket = Ticket.parse(
         git_repo.git("show", f"main:{task_rel}", cwd=git_repo.origin)
     )
     control_log = git_repo.git("show", "main:coga/log.md", cwd=git_repo.origin)
     assert control_ticket.status == "active"
     assert "Owner declined" not in control_log
-    completed = Ticket.read(Path(ref["path"]))
+    completed = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert completed.status == "canceled" and completed.step is None
     assert "Owner declined" in (git_repo.coga_os / "log.md").read_text(encoding="utf-8")
     assert "rival: unrelated event" in control_log
@@ -982,7 +982,7 @@ def _seed_pushed_task(git_repo, cfg, *, title: str, status: str = "active") -> d
         agent="claude",
         status=status,
     )
-    rel = Path(ref["path"]).relative_to(git_repo.root).as_posix()
+    rel = (Path(ref["path"]) / "ticket.md").relative_to(git_repo.root).as_posix()
     git_repo.git("add", rel)
     git_repo.git("commit", "-m", f"seed {ref['slug']}")
     git_repo.git("push", "origin", "main")
@@ -994,7 +994,7 @@ def test_activation_synthesis_gate_reads_local_notes(git_repo, control_has_notes
     """Activation uses the local blackboard even as the remote changes."""
     cfg = load_config(git_repo.coga_os)
     ref = _seed_pushed_task(git_repo, cfg, title="Draft gate", status="draft")
-    ticket_path = Path(ref["path"])
+    ticket_path = Path(ref["path"]) / "ticket.md"
     rel = ticket_path.relative_to(git_repo.root).as_posix()
     clean = ticket_path.read_text(encoding="utf-8")
     noted = clean.rstrip("\n") + "\n\n## Ticket authoring notes\n\n- open question\n"
@@ -1049,7 +1049,7 @@ def test_activation_selects_and_freezes_the_default_main_agent(repo: Path) -> No
         owner="marc",
         status="draft",
     )
-    slug, path = created["slug"], created["path"]
+    slug, path = created["slug"], created["path"] / "ticket.md"
     assert "agent" not in Ticket.read(path).frontmatter
 
     assert CliRunner().invoke(app, ["mark", "active", slug]).exit_code == 0
@@ -1085,7 +1085,7 @@ def test_activation_stamps_the_default_agent_key_over_declaration_order(
         status="draft",
     )
     assert CliRunner().invoke(app, ["mark", "active", created["slug"]]).exit_code == 0
-    assert Ticket.read(created["path"]).agent == "codex"
+    assert Ticket.read(created["path"] / "ticket.md").agent == "codex"
 
 
 def test_activation_keeps_an_explicit_choice(repo: Path) -> None:
@@ -1101,7 +1101,7 @@ def test_activation_keeps_an_explicit_choice(repo: Path) -> None:
         status="draft",
     )
     assert CliRunner().invoke(app, ["mark", "active", created["slug"]]).exit_code == 0
-    assert Ticket.read(created["path"]).agent == "codex"
+    assert Ticket.read(created["path"] / "ticket.md").agent == "codex"
 
 
 def test_activation_refuses_when_the_selected_agent_is_unconfigured(
@@ -1119,7 +1119,7 @@ def test_activation_refuses_when_the_selected_agent_is_unconfigured(
         agent="codex",
         status="draft",
     )
-    before = Path(created["path"]).read_bytes()
+    before = (Path(created["path"]) / "ticket.md").read_bytes()
     toml = repo / "coga.toml"
     toml.write_text(toml.read_text(encoding="utf-8").replace(
         '\n[agents.codex]\ncli = "codex"\nfile = "AGENTS.md"\n', ""
@@ -1130,7 +1130,7 @@ def test_activation_refuses_when_the_selected_agent_is_unconfigured(
     assert result.exit_code != 0
     assert "not a configured agent type" in result.output
     # A failed preparation writes nothing — not the status, not a new agent.
-    assert Path(created["path"]).read_bytes() == before
+    assert (Path(created["path"]) / "ticket.md").read_bytes() == before
 
 
 def test_a_failed_activation_does_not_write_a_newly_chosen_agent(
@@ -1151,14 +1151,14 @@ def test_a_failed_activation_does_not_write_a_newly_chosen_agent(
         owner="marc",
         status="draft",
     )
-    before = Path(created["path"]).read_bytes()
+    before = (Path(created["path"]) / "ticket.md").read_bytes()
 
     result = CliRunner().invoke(app, ["mark", "active", created["slug"]])
 
     assert result.exit_code != 0
     assert "tier" in result.output
-    assert Path(created["path"]).read_bytes() == before
-    assert "agent" not in Ticket.read(created["path"]).frontmatter
+    assert (Path(created["path"]) / "ticket.md").read_bytes() == before
+    assert "agent" not in Ticket.read(created["path"] / "ticket.md").frontmatter
 
 
 def test_main_peer_main_rotation_is_stable(repo: Path) -> None:
@@ -1200,7 +1200,7 @@ def test_main_peer_main_rotation_is_stable(repo: Path) -> None:
     slug = created["slug"]
     runner = CliRunner()
     # Creating live makes the same choice activation would.
-    assert Ticket.read(created["path"]).agent == "claude"
+    assert Ticket.read(created["path"] / "ticket.md").agent == "claude"
 
     assert derived_operator(repo, slug) == "claude"
     assert runner.invoke(app, ["bump", slug]).exit_code == 0
@@ -1259,7 +1259,7 @@ def test_a_peer_config_edit_reroutes_the_next_peer_step(repo: Path) -> None:
     # Re-point the peer: the *same* frozen ticket now reviews with reviewer.
     toml.write_text(toml.read_text(encoding="utf-8").replace('peer = "codex"', 'peer = "reviewer"'), encoding="utf-8", newline="\n")
     assert derived_operator(repo, slug) == "reviewer"
-    assert "assignee" not in Ticket.read(created["path"]).frontmatter
+    assert "assignee" not in Ticket.read(created["path"] / "ticket.md").frontmatter
 
 
 def test_no_transition_restores_removed_metadata(repo: Path) -> None:
@@ -1273,7 +1273,7 @@ def test_no_transition_restores_removed_metadata(repo: Path) -> None:
         owner="marc",
         status="draft",
     )
-    slug, path = created["slug"], Path(created["path"])
+    slug, path = created["slug"], Path(created["path"]) / "ticket.md"
     removed = ("slug", "human", "assignee", "watchers", "script")
 
     def assert_clean(after: str) -> None:

@@ -10,7 +10,7 @@ workflows), after upgrading coga::
 
     python -m coga_edge.migrate_in_progress            # report only
     python -m coga_edge.migrate_in_progress --apply    # rewrite in place
-    python -m coga_edge.migrate_in_progress --apply --path coga/tasks/<slug>.md
+    python -m coga_edge.migrate_in_progress --apply --path coga/tasks/<slug>/ticket.md
 
 `--apply` rewrites only the `status:` line of each affected ticket's
 frontmatter, keeping `step:` and everything else, and appends one audit line

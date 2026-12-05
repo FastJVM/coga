@@ -47,7 +47,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.mark.parametrize(
     ("relative", "expected"),
     [
-        ("tasks/team/review.md", "team/review"),
+        ("tasks/team/review", "team/review"),
         ("tasks/recurring/weekly-check", "recurring/weekly-check"),
         ("recurring/team/weekly-check", "recurring/team/weekly-check"),
     ],

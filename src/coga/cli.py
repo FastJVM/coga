@@ -192,6 +192,23 @@ def _restore_default_sigpipe() -> None:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
 
+def _run_app() -> None:
+    """Dispatch to Typer, reporting a malformed tasks tree without a traceback.
+
+    Discovery raises `TaskLayoutError` (file-form tickets, a duplicate slug)
+    from deep inside any command that lists or resolves tasks. Every front
+    door reports it the same way: the message, which names the offending
+    paths and the fix, on stderr, and exit 2.
+    """
+    from coga.tasks import TaskLayoutError
+
+    try:
+        app()
+    except TaskLayoutError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        sys.exit(2)
+
+
 def main() -> None:
     """Console-script entry point. Loads config, registers aliases, dispatches."""
     if os.name == "nt":
@@ -214,7 +231,7 @@ def main() -> None:
     # reason to remove Coga, so it must not be blocked by config load failure.
     init_invoked = invoked_command in ("init", "uninstall")
     if _needs_no_config(sys.argv[1:]):
-        app()
+        _run_app()
         return
     # Eager alias discovery tolerates a missing `user`
     # (a teammate's fresh clone has no gitignored `coga.local.toml` yet).
@@ -273,7 +290,7 @@ def main() -> None:
                 "under [aliases]).",
                 file=sys.stderr,
             )
-        app()
+        _run_app()
         return
 
     user_aliases = cfg.aliases if cfg else {}
@@ -311,13 +328,13 @@ def main() -> None:
         sys.argv = [sys.argv[0]] + full
 
     if _read_only_launch_requested(sys.argv):
-        app()
+        _run_app()
         return
 
     from coga.repl_supervisor import deferred_done_marker
 
     with deferred_done_marker():
-        app()
+        _run_app()
 
 
 if __name__ == "__main__":

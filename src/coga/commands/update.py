@@ -69,7 +69,7 @@ FRESH_SCAFFOLDS: tuple[str, ...] = (
     "contexts/_template",      # ignored authoring starter
     "skills/_template",        # ignored authoring starter
     "workflows/_template.md",  # ignored authoring starter
-    "tasks/coga-build.md",     # mutable onboarding task (pruned on filled repos)
+    "tasks/coga-build",        # mutable onboarding task (pruned on filled repos)
 )
 
 # Bundled recurring jobs a fresh repo selects explicitly (`recurring/jobs.toml`).

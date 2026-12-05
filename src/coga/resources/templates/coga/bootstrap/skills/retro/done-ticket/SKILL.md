@@ -49,7 +49,7 @@ checkout.
   independent-clone fallback provide the boundary. The run partitions the
   tickets into coherent PR batches itself.
 - Inputs: a caller-created read-only snapshot of each source task's complete
-  resolved artifact (bare Markdown file or full directory, including sibling
+  resolved artifact (its full task directory, including sibling
   attachments), the repo-global `coga/log.md`, Dream's live `## Findings` when
   present, and every local context/skill file; plus the packaged
   `bootstrap/contexts/` and `bootstrap/skills/` corpus. Load the snapshot and

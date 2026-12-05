@@ -115,7 +115,7 @@ def test_retire_body_uses_packaged_template(
     result = CliRunner().invoke(retire_cmd.app, ["fix-retry-logic", "--no-launch"])
 
     assert result.exit_code == 0, result.output
-    body = Ticket.read(repo / "tasks" / "retire-fix-retry-logic.md").body
+    body = Ticket.read(repo / "tasks" / "retire-fix-retry-logic" / "ticket.md").body
     assert "Review the canceled ticket `fix-retry-logic`" in body
     assert "Repo retire pass" not in body
 
@@ -137,7 +137,7 @@ def test_retire_defaults_to_the_default_agent_key(
 
     assert result.exit_code == 0, result.output
     assert "Retire: using main agent codex (agent type codex)" in result.output
-    ticket = Ticket.read(repo / "tasks" / "retire-fix-retry-logic.md")
+    ticket = Ticket.read(repo / "tasks" / "retire-fix-retry-logic" / "ticket.md")
     assert ticket.agent == "codex"
 
 
@@ -171,7 +171,7 @@ def test_retire_reports_created_task_validation_failure(
     assert "task validation failed after create" in combined
     assert "generated retire ticket is malformed" in combined
     assert "Retire: created task" not in combined
-    assert (repo / "tasks" / "retire-fix-retry-logic.md").is_file()
+    assert (repo / "tasks" / "retire-fix-retry-logic" / "ticket.md").is_file()
 
 
 def test_retire_refuses_non_done_target(
@@ -222,7 +222,7 @@ def test_retire_deletes_a_done_ticket_without_a_retro_task(
     assert result.exit_code == 0, result.output
     assert f"Retire: fix-retry-logic: deleted {task_dir}" in result.output
     assert not task_dir.exists()
-    assert not (repo / "tasks" / "retire-fix-retry-logic.md").exists()
+    assert not (repo / "tasks" / "retire-fix-retry-logic").exists()
     assert "Retire: creating task" not in result.output
     assert launched == []
 
@@ -254,7 +254,7 @@ def test_retire_launches_after_create(
         max_session: float | None = None,
         return_timeout: bool = False,
     ) -> LaunchResult:
-        ticket = Ticket.read(repo / "tasks" / f"{task}.md")
+        ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
         assert ticket.status == "active"
         calls.append(
             {
@@ -345,7 +345,7 @@ def test_retire_alias_forwards_no_launch_for_a_canceled_ticket(repo: Path) -> No
     assert result.returncode == 0, result.stderr
     assert "Retire: launch skipped (--no-launch)" in result.stdout
     assert (task_dir / "ticket.md").is_file()
-    review = Ticket.read(repo / "tasks" / "retire-fix-retry-logic.md")
+    review = Ticket.read(repo / "tasks" / "retire-fix-retry-logic" / "ticket.md")
     body = " ".join(review.body.split())
     assert "cancellation reason in `coga/log.md`" in body
     assert "`coga delete fix-retry-logic`" in body
@@ -375,7 +375,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _retire_status(repo: Path, slug: str) -> str:
-    return Ticket.read(repo / "tasks" / f"retire-{slug}.md").frontmatter["status"]
+    return Ticket.read(repo / "tasks" / f"retire-{slug}" / "ticket.md").frontmatter["status"]
 
 
 def _merged_worktree_ticket(
@@ -512,4 +512,4 @@ def test_retire_resolves_unique_prefix(
 
     assert result.exit_code == 0, result.output
     assert "Retire: target task fix-retry-logic" in result.output
-    assert (repo / "tasks" / "retire-fix-retry-logic.md").is_file()
+    assert (repo / "tasks" / "retire-fix-retry-logic" / "ticket.md").is_file()
