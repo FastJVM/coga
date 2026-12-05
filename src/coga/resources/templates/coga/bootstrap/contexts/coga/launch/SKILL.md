@@ -139,7 +139,7 @@ create sibling tokens. `COGA_SYSTEM_TMPDIR` preserves the system temp for
 Coga's own per-user locks, prompt files, sentinels, and skill scratch.
 An attended or delegated launch holds one scope through its step chain,
 including the script phase and step-start hooks. Megalaunch opens a scope
-per child chain, recurring clone scripts one per run, and guided
+per child chain, and guided
 `coga ticket` one per interview. Exit hooks run with their own scope.
 Read-only dispatch uses one scope and skips sweeping. Prompt reports and
 parser-only script help create no scratch area.

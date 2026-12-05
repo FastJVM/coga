@@ -51,13 +51,6 @@ from coga.recurring_state import (
     inspect_parent_dir,
     parked_parent_dir,
 )
-from coga.recurring_clone import (
-    SCOPE_CLONE,
-    SCOPE_REPO,
-    SCOPES,
-    CloneLedgerEntry,
-    read_clone_ledger,
-)
 from coga.step_scripts import exit_failure
 from coga.taskfile import TaskFileError
 from coga.tasks import (
@@ -72,6 +65,11 @@ from coga.ticket import REJECTED_TICKET_KEYS, Ticket, TicketError
 from coga.validate import TaskValidationError
 from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
 
+
+# The only `scope` value still accepted: the old default, now a no-op that
+# `coga validate` reports as `obsolete-key`. Every other value (notably the
+# removed `clone`) is a template error.
+OBSOLETE_SCOPE_REPO = "repo"
 
 _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", re.DOTALL)
 class RecurringError(Exception):
@@ -264,7 +262,7 @@ def _has_template_script(cfg: Config, template: "Template") -> bool:
 
 
 # The branch pair switches the invoking checkout between a ticket branch and
-# its base; a recurring run works in a disposable checkout and uses
+# its base; a recurring run stays on its base and uses
 # `git/recurring-enter` / `git/recurring-exit` instead.
 BRANCH_STEP_SCRIPTS = frozenset({"git/ticket-enter", "git/ticket-exit"})
 
@@ -286,7 +284,7 @@ def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
 
     Runs before any period is created, reused, reactivated or prepared, so a
     refusal leaves the period and its serviced record untouched. Recurring
-    work runs in a disposable checkout and never moves it to a ticket branch;
+    work stays on the base branch;
     any other `enter`/`exit` script is the workflow's own business.
     """
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
@@ -411,24 +409,12 @@ class Template:
         validate_schedule(fm["schedule"], now or datetime.now())
         if not isinstance(fm.get("run_when_inactive", False), bool):
             raise RecurringError("`run_when_inactive` must be a bool")
-        scope = fm.get("scope", SCOPE_REPO)
-        if scope not in SCOPES:
+        if "scope" in fm and fm["scope"] != OBSOLETE_SCOPE_REPO:
             raise RecurringError(
-                f"`scope` must be one of {', '.join(SCOPES)}; got {scope!r}"
+                f"`scope: {fm['scope']}` was removed: recurring runs every "
+                "job as an ordinary repo job on one host. Delete the "
+                "`scope` key"
             )
-        if scope == SCOPE_CLONE:
-            # A clone-scoped run has no period task, so nothing can host an
-            # agent phase, a delegated launch, or cross-run task state.
-            if not (path / SCRIPT_ENTRY_POINT).is_file():
-                raise RecurringError(
-                    f"`scope: clone` requires a reserved `{SCRIPT_ENTRY_POINT}`: "
-                    "a clone-scoped run has no period task for an agent to work"
-                )
-            for key in ("delegate", "state_keys", "workflow"):
-                if key in fm:
-                    raise RecurringError(
-                        f"`{key}` needs a period task; `scope: clone` creates none"
-                    )
         if "state_keys" in fm:
             state_keys = fm["state_keys"]
             if not isinstance(state_keys, list) or not all(
@@ -454,14 +440,6 @@ class Template:
             state_dir=state_dir if state_dir is not None else path,
             origin=origin,
         )
-
-    @property
-    def scope(self) -> str:
-        return self.frontmatter.get("scope", SCOPE_REPO)
-
-    @property
-    def clone_scoped(self) -> bool:
-        return self.scope == SCOPE_CLONE
 
     @property
     def runs_when_inactive(self) -> bool:
@@ -1145,9 +1123,6 @@ def scan_due(
             continue
         path = src.definition_dir
         assert path is not None
-        if _declares_clone_scope(path):
-            # Serviced per clone by `scan_clone_due`, never as a shared period.
-            continue
         try:
             if inactive_since is not None and not force:
                 # A dormant repo's non-exempt template is skipped without
@@ -1403,97 +1378,6 @@ def _paused_period_has_open_asks(ref: TaskRef) -> bool:
         ) from exc
 
 
-@dataclass
-class CloneDue:
-    """One clone-scoped template a sweep of this clone should run now."""
-
-    template: Template
-    last_fire: datetime
-    period_key: str
-    last_serviced: str | None
-
-
-@dataclass
-class CloneScan:
-    due: list[CloneDue] = field(default_factory=list)
-    errors: list[tuple[str, str]] = field(default_factory=list)
-    inactivity_skips: list[str] = field(default_factory=list)
-    serviced: list[str] = field(default_factory=list)
-
-
-def _clone_period_serviced(entry: CloneLedgerEntry | None, period_key: str) -> bool:
-    if entry is None:
-        return False
-    try:
-        return period_key_at_least(entry.period, period_key)
-    except RecurringError:
-        # An unreadable period re-runs the idempotent per-clone job rather
-        # than skipping it indefinitely.
-        return False
-
-
-def scan_clone_due(
-    cfg: Config,
-    now: datetime | None = None,
-    *,
-    force: bool = False,
-    inactive_since: str | None = None,
-    only: str | None = None,
-) -> CloneScan:
-    """Find the `scope: clone` templates this clone has not serviced yet.
-
-    Read-only: nothing is created or committed. A template is due when this
-    clone's ledger (`recurring_clone.read_clone_ledger`) does not cover the
-    schedule's latest firing. `force` ignores the ledger and the inactivity
-    gate; `only` restricts the scan to one template name (and implies the
-    ledger is ignored, as `coga recurring launch <name>` does).
-    """
-    now = now or datetime.now()
-    scan = CloneScan()
-    for src in iter_template_sources(cfg):
-        if only is not None and src.name != only:
-            continue
-        if src.definition_dir is None or not _declares_clone_scope(src.definition_dir):
-            continue
-        if not src.enabled:
-            if src.error is not None or only is not None:
-                # A named clone launch of a disabled/parked job is refused
-                # with its remedy; a sweep just does not schedule it.
-                sys.stderr.write(f"[recurring] skipping {src.name}: {src.refusal()}\n")
-                scan.errors.append((src.name, src.refusal()))
-            continue
-        path = src.definition_dir
-        try:
-            if inactive_since is not None and not force and only is None:
-                if not _read_inactivity_fields(path, now)[0]:
-                    scan.inactivity_skips.append(src.name)
-                    continue
-            template = src.load(now=now)
-        except RecurringError as exc:
-            sys.stderr.write(f"[recurring] skipping {src.name}: {exc}\n")
-            scan.errors.append((src.name, str(exc)))
-            continue
-        last_fire = _last_firing(template.schedule, now)
-        period_key = _period_key(template.schedule, last_fire)
-        entry = read_clone_ledger(cfg, template.name)
-        if (
-            not force
-            and only is None
-            and _clone_period_serviced(entry, period_key)
-        ):
-            scan.serviced.append(template.name)
-            continue
-        scan.due.append(
-            CloneDue(
-                template=template,
-                last_fire=last_fire,
-                period_key=period_key,
-                last_serviced=entry.period if entry else None,
-            )
-        )
-    return scan
-
-
 def create_named(
     cfg: Config, name: str, now: datetime | None = None, *, rerun: bool = False
 ) -> CreateOutcome:
@@ -1514,11 +1398,6 @@ def create_named(
         # unselected job; the refusal names the path and the remedy.
         raise RecurringError(src.refusal())
     template = src.load(now=now)
-    if template.clone_scoped:
-        raise RecurringError(
-            f"recurring/{name} is `scope: clone`; it runs per clone with no "
-            "period task"
-        )
     return create_template(cfg, template, now, rerun_done=rerun)
 
 
@@ -1713,9 +1592,6 @@ class TemplateStatus:
     error: str | None = None
     stale_done: bool = False
     serviced: bool = False
-    scope: str = SCOPE_REPO
-    # For `scope: clone`: this clone's last serviced period, if any.
-    clone_ledger: CloneLedgerEntry | None = None
     # Where the selected definition comes from (`local` or `package`) and
     # whether it is scheduled. A non-enabled row carries `reason`.
     origin: str | None = ORIGIN_LOCAL
@@ -1803,28 +1679,6 @@ def list_templates(
                     instance=None,
                     instance_status=None,
                     error=str(exc),
-                )
-            )
-            continue
-
-        if template.clone_scoped:
-            last_fire = _last_firing(template.schedule, now)
-            period_key = _period_key(template.schedule, last_fire)
-            entry = read_clone_ledger(cfg, template.name)
-            out.append(
-                TemplateStatus(
-                    name=template.name,
-                    schedule=template.schedule,
-                    last_fire=last_fire,
-                    next_fire=_next_firing(template.schedule, now),
-                    period_key=period_key,
-                    target_slug=None,
-                    instance=None,
-                    instance_status=None,
-                    serviced=_clone_period_serviced(entry, period_key),
-                    scope=SCOPE_CLONE,
-                    clone_ledger=entry,
-                    origin=template.origin,
                 )
             )
             continue
@@ -2050,7 +1904,7 @@ def ensure_template_state(cfg: Config, template: Template) -> Path:
     """Initialize a package-backed parent's repo carrier once, on first use.
 
     A local definition is its own state owner, so nothing is created. Called
-    only for an admitted repo-scoped execution, never by list/status/validate.
+    when a period is admitted. List, status and validation only read state.
     """
     try:
         return ensure_parent_state(
@@ -2407,20 +2261,6 @@ def _read_template_source(path: Path) -> tuple[dict[str, Any], str]:
     return fm, match.group(2)
 
 
-def _declares_clone_scope(path: Path) -> bool:
-    """Whether a template directory declares `scope: clone`.
-
-    Read without validation so the shared scan can step aside before it loads
-    the template; an unreadable template is left to the shared scan, which
-    reports it.
-    """
-    try:
-        fm, _ = _read_template_source(path)
-    except RecurringError:
-        return False
-    return fm.get("scope") == SCOPE_CLONE
-
-
 def _read_inactivity_fields(path: Path, now: datetime) -> tuple[bool, datetime | None]:
     """Read only the exemption and a best-effort firing for an inactive sweep.
 
@@ -2461,8 +2301,6 @@ def _template_period_targets(
         if not src.enabled or src.definition_dir is None:
             continue
         path = src.definition_dir
-        if _declares_clone_scope(path):
-            continue
         try:
             if skip_inactive and not _read_inactivity_fields(path, now)[0]:
                 continue

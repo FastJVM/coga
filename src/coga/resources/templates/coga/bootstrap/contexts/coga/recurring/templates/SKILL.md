@@ -79,7 +79,7 @@ file, or an unmarked ticket with no `schedule:`, are errors, never a quiet
 fallback. Only recognized runtime state (`retires.md`) may sit beside a
 carrier or alone; a `ticket.py` or runbook beside a carrier is an incomplete
 fork to repair, not an inherited file. An empty or cache-only directory
-counts as absent. The first admitted repo-scoped run creates the carrier
+counts as absent. The first admitted run creates the carrier
 once from the packaged definition's initial blackboard, before snapshotting
 `state_keys`; listing, status and validation never create it, and existing
 state (even an empty region) is never reseeded. Creation is exclusive, so a
@@ -101,11 +101,9 @@ this classification; writes always target the repo path, never the package.
   no `mode:` field; a leftover `recipe:` key is inert. A `ticket.py` template's
   step still says `assignee: agent` — that is the agent a hybrid run falls
   through to, not an error.
-- `scope` — `repo` (default) or `clone`. A clone-scoped template runs its
-  `ticket.py` in every clone with no period task; it requires `ticket.py` and
-  rejects `delegate`, `state_keys` and `workflow`. The transform, promotion
-  and cross-run surfaces below are repo-scope only. See
-  [scheduling](../scheduling/SKILL.md#repo-scope-and-clone-scope).
+- `scope` — removed. Every template is an ordinary repo job on one host.
+  `scope: clone` is a template error; a leftover `scope: repo` is inert and
+  `coga validate` reports it as `obsolete-key`.
 - `delegate: bootstrap/<name>` — optional, mutually exclusive with `ticket.py`;
   see [delegation](../delegation/SKILL.md).
 - `workflow` — optional; none means the one-step `recurring/body` workflow,

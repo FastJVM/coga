@@ -501,9 +501,7 @@ def test_recurring_all_runs_each_discovered_repo_once(
         force: bool,
         interactive: bool,
         agent_override: str | None,
-        clone_only: bool,
     ) -> int:
-        assert clone_only is False
         calls.append((coga_os, force, interactive, agent_override))
         return 0
 
@@ -2026,6 +2024,51 @@ def test_recurring_templates_reject_removed_metadata_before_creation(
     assert not (tasks_dir(cfg) / "recurring" / "weekly-check").exists()
     assert not log_path(cfg).exists()
     assert (template_dir / "ticket.md").read_bytes() == before
+
+
+@pytest.mark.parametrize("scope", ["clone", "machine"])
+def test_removed_scope_values_are_template_errors(repo: Path, scope: str) -> None:
+    _write_recurring(repo, "local-sweep", f"""
+        ---
+        schedule: "0 9 * * 1"
+        title: Local sweep
+        scope: {scope}
+        ---
+
+        ## Description
+
+        Sweep.
+
+        <!-- coga:blackboard -->
+    """)
+    cfg = load_config(repo)
+    now = datetime(2026, 9, 7, 10)
+
+    with pytest.raises(RecurringError, match=f"`scope: {scope}` was removed"):
+        Template.load(repo / "recurring" / "local-sweep", now=now)
+    scan = scan_due(cfg, now=now, allow_interactive=True)
+    assert "local-sweep" not in [task.template for task in scan.tasks]
+    assert [name for name, _ in scan.errors] == ["local-sweep"]
+
+
+def test_obsolete_repo_scope_runs_as_an_ordinary_repo_job(repo: Path) -> None:
+    _write_recurring(repo, "weekly-check", """
+        ---
+        schedule: "0 9 * * 1"
+        title: Weekly check
+        scope: repo
+        ---
+
+        ## Description
+
+        Check.
+
+        <!-- coga:blackboard -->
+    """)
+    cfg = load_config(repo)
+    outcome = create_named(cfg, "weekly-check", now=datetime(2026, 9, 7, 10))
+    assert outcome.created
+    assert outcome.ref.id_slug == "recurring/weekly-check"
 
 
 def test_headless_scan_refuses_delegating_template_at_admission(
