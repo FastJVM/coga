@@ -167,17 +167,31 @@ switch a branch.
   It never commits or pushes code. A job that changes code opens its own
   branch and pull request.
 
-Every period publish builds on the remote tip, so a sweep requires local
-`<base>` to equal `<remote>/<base>` or be behind it. A local base that is
-ahead stops fast-forwarding after the first period publishes, and every later
+Every period publish builds on the remote tip. A local base that is ahead
+stops fast-forwarding after the first period publishes, and every later
 period then finds a diverged base. `coga recurring` and
-`coga recurring launch <name>` therefore check the checkout once, before they
-create any period task or delete a prior period's: the same base-branch rule
-as the first `enter`, then a fetch of `<remote>/<base>`. A detached `HEAD`, a
-ticket branch, or a base that is ahead or diverged refuses the whole run with
-one message, and nothing is created. Push the base, or run from a fresh
-checkout or worktree of it. Outside a Git work tree the check passes. With
-no publication remote, only the branch check applies.
+`coga recurring launch <name>` therefore bring the checkout to the remote
+base once, before they create any period task or delete a prior period's:
+
+1. The same base-branch rule as the first `enter`. Outside a Git work tree
+   nothing is checked; with no publication remote, this is the whole check.
+2. No modified tracked file under the Coga root, so a sweep never
+   fast-forwards over, or publishes alongside, someone's uncommitted ticket
+   edit. Unstaged changes to `coga/log.md` (ordinary commands append to it;
+   the next publish carries its pending lines) and to recurring template
+   state (`coga/recurring/<name>/ticket.md`) are exempt. Untracked files,
+   such as new drafts, and changes outside the Coga root never refuse.
+3. A fetch of `<remote>/<base>` with an explicit refspec, then a
+   fast-forward of the local base to it. Pending `coga/log.md` lines are
+   carried across the fast-forward the way `git/recurring-exit` carries
+   them, so an incoming commit that also changed the log does not refuse.
+
+A detached `HEAD`, a ticket branch, a base that is ahead of or diverged from
+the remote, a refusing change, local edits to existing log lines, or a
+fast-forward Git refuses stops the whole run with one message (exit 2), and
+nothing is created. Push or reconcile the base first. When the fast-forward
+moved `HEAD`, the sweep reads configuration and the recurring owner again
+before it scans.
 
 The recurring runner completes a delegated period itself, so it runs the
 period's `enter` before the delegate starts and its `exit` after marking the
