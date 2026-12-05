@@ -186,9 +186,9 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
                 f"first. {_NO_TASK}"
             )
         target = _out(top, "rev-parse", f"refs/remotes/{remote}/{start}")
-        working, index = _plan_carry(top, changes, log_rel, target)
+        baselines, index = _plan_carry(top, changes, log_rel, target)
         if behind:
-            _fast_forward(top, start, target, f"{remote}/{start}", working, index)
+            _fast_forward(top, start, target, f"{remote}/{start}", log_rel, baselines, index)
     except (RecurringCheckoutError, git_carry.GitCarryError, TaskFileError, OSError, UnicodeError) as exc:
         return _refused(str(exc))
     return PreparedCheckout(moved=bool(behind))
@@ -253,7 +253,7 @@ def _plan_carry(
 ) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
     # Compute and validate both the index and working result before clearing
     # anything. Touch only paths that the incoming commit also changes.
-    working: dict[str, str] = {}
+    baselines: dict[str, str] = {}
     index: dict[str, tuple[str, str]] = {}
     for path, staged in changes.items():
         before = _git_text(top, f"HEAD:{path}")
@@ -275,17 +275,17 @@ def _plan_carry(
                 if blob.returncode:
                     raise RecurringCheckoutError(f"cannot save staged `{path}`: {os.fsdecode(blob.stderr).strip()}")
                 index[path] = (mode, blob.stdout.decode("ascii").strip())
-        merged_working = _carry_text(path, before, local, incoming, log_rel)
+        _carry_text(path, before, local, incoming, log_rel)
         if changed:
-            working[path] = merged_working
-    return working, index
+            baselines[path] = before
+    return baselines, index
 
 
 def _fast_forward(
     top: Path, base: str, target: str, tracking: str,
-    working: dict[str, str], index: dict[str, tuple[str, str]],
+    log_rel: str, baselines: dict[str, str], index: dict[str, tuple[str, str]],
 ) -> None:
-    carried = tuple(working)
+    carried = tuple(baselines)
     old_index = _out(top, "write-tree") if index else None
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
@@ -297,8 +297,17 @@ def _fast_forward(
             if merged.returncode:
                 raise RecurringCheckoutError(f"could not fast-forward `{base}` to `{tracking}`: "
                                              f"{(merged.stderr or merged.stdout).strip()}")
-            for path, content in working.items():
-                (top / path).write_text(content, encoding="utf-8")
+            # Include appends from Git's post-merge hook and the actual files
+            # saved just before the merge, as the publication script does.
+            for path, before in baselines.items():
+                dest = top / path
+                if dest.is_symlink() or not dest.is_file():
+                    raise RecurringCheckoutError(f"cannot restore state into `{path}` after the pull")
+                local = (backup / path).read_text(encoding="utf-8")
+                published = dest.read_text(encoding="utf-8")
+                content = _carry_text(path, before, local, published, log_rel)
+                if content != published:
+                    dest.write_text(content, encoding="utf-8")
             for path, (mode, oid) in index.items():
                 _out(top, "update-index", "--cacheinfo", mode, oid, path)
         except BaseException:
@@ -368,19 +377,32 @@ def _identity_remote(path: Path) -> str | None:
     remotes = _out(path, "remote").splitlines()
     if not remotes:
         return None
-    if "origin" in remotes:
-        remotes.remove("origin")
-        remotes.insert(0, "origin")
-    for remote in remotes:
-        prefix = f"refs/remotes/{remote}/"
-        target = _git(path, "symbolic-ref", "--quiet", prefix + "HEAD").stdout.strip()
-        if target.startswith(prefix):
-            return base_remote(target.removeprefix(prefix), path)
-    # Manually added remotes may have no cached HEAD. Check the local
-    # default branch's upstream before falling back to the current checkout.
-    default = _expected_base(None, path)
+    if remotes == ["origin"]:
+        return "origin"
     start = current_branch(path)
-    return base_remote(default, path) or (base_remote(start, path) if start else None)
+    selected = base_remote(start, path) if start else None
+    # Resolve the active branch first when it can be a publication base.
+    # An off-base checkout then uses origin's advertised base, if available.
+    preferred = ["origin"] if "origin" in remotes else []
+    order = ([selected] if selected and not start.startswith(TICKET_BRANCH_PREFIX) else [])
+    fallback = None
+    for remote in dict.fromkeys([*order, *preferred, *remotes]):
+        try:
+            base = _expected_base(remote, path)
+        except RecurringCheckoutError:
+            continue
+        upstream = base_remote(base, path)
+        if remote == selected and start == base:
+            return selected
+        if remote == "origin":
+            return upstream
+        if upstream and not fallback:
+            fallback = upstream
+        if fallback and "origin" not in remotes:
+            return fallback
+    if fallback:
+        return fallback
+    return base_remote(_expected_base(None, path), path) or selected
 
 
 def repo_identity(path: Path) -> str:

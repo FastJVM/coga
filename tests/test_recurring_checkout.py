@@ -170,3 +170,17 @@ def test_feature_checkout_groups_with_base_even_with_a_different_upstream(tmp_pa
     repo.git("config", "branch.feature.remote", "fork")
     repo.git("config", "branch.feature.merge", "refs/heads/feature")
     assert repo_identity(repo.coga_os) == expected
+
+
+def test_identity_uses_active_base_upstream_when_origin_hosts_a_different_base(tmp_path: Path) -> None:
+    repo = init_git_repo(tmp_path)
+    upstream = tmp_path / "upstream.git"
+    repo.git("clone", "-q", "--bare", str(repo.origin), str(upstream))
+    repo.git("branch", "release", "main", cwd=upstream)
+    repo.git("symbolic-ref", "HEAD", "refs/heads/release", cwd=upstream)
+    repo.git("remote", "add", "upstream", str(upstream))
+    repo.git("fetch", "-q", "upstream")
+    repo.git("remote", "set-head", "origin", "main")
+    repo.git("remote", "set-head", "upstream", "release")
+    repo.git("switch", "-q", "--track", "upstream/release")
+    assert repo_identity(repo.coga_os) == str(upstream)

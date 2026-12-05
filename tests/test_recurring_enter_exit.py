@@ -662,3 +662,17 @@ def test_prepare_keeps_staged_and_unstaged_log_appends_separate(rec):
     index = repo.git("show", f":{rel}")
     assert index.endswith("remote append\nstaged append\n")
     assert log.read_text(encoding="utf-8") == index + "working append\n"
+
+
+def test_prepare_preserves_audit_appends_from_the_post_merge_hook(rec):
+    repo, _, _ = rec
+    log = repo.coga_os / "log.md"
+    _push_edit(repo, "coga/log.md", "remote append\n")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write("pending append\n")
+    hook = repo.root / ".git/hooks/post-merge"
+    hook.write_text("#!/bin/sh\nprintf '%s\\n' 'hook append' >> coga/log.md\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+
+    assert prepare_checkout(repo.coga_os) == PreparedCheckout(moved=True)
+    assert log.read_text(encoding="utf-8").endswith("remote append\nhook append\npending append\n")
