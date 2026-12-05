@@ -35,14 +35,14 @@ Launching a ticket does not post: starting a step is not a status change.
 | --- | --- |
 | `coga mark done` or a final-step `coga bump`, including completions with no PR | flow |
 | `coga mark canceled`, with its required reason | flow |
-| Templates a recurring scan skipped: parse failures and agent templates refused because no agent can run (for example, no TTY) | important |
-| Watchdog timeout pause | important |
-| Re-escalation of each already-watchdog-paused task on every later sweep, until it completes | important |
+| Templates a recurring scan skipped: parse, state or create failures and agent templates refused because no agent can run (for example, no TTY) | important |
+| A recurring template skipped for an open run, on every sweep until the run is finished or deleted | important |
+| A recurring run the runner blocked (same write as `coga block`) | flow |
+| A refused recurring checkout, or recurring state that could not be published | important |
 
 Merging a PR outside a closing workflow step leaves its ticket open. The
-owner can close it with the final bump or `coga mark done`. Manual pauses and non-timeout pauses are
-silent. Resume a watchdog-paused task with `coga launch <slug>`; its
-successful completion stops the re-escalations.
+owner can close it with the final bump or `coga mark done`. Manual pauses are
+silent.
 
 ## Silent
 

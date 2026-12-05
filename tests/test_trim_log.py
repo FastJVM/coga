@@ -156,13 +156,28 @@ def test_incompatible_installed_cursor_refuses_before_changing_history(git_repo,
 
 
 
-def test_retention_refuses_bad_ledger_before_any_delete(git_repo):
-    raw = _line("recurring/absent", message="reused recurring/absent for nonsense") + _line()
+def test_trim_refuses_an_unmigrated_ledger_before_any_delete(git_repo):
+    from coga.recurring_state import write_serviced_period
+
+    template = git_repo.coga_os / "recurring/report/ticket.md"
+    template.parent.mkdir(parents=True)
+    template.write_text(
+        '---\nschedule: "0 9 * * 1"\ntitle: Report\n---\n\n## Description\n\n'
+        "Report.\n\n<!-- coga:blackboard -->\n\ncursor: 1\n",
+        encoding="utf-8", newline="\n",
+    )
+    ledger = _line("recurring/report", message="created recurring/report for 2020-W01")
+    raw = ledger + _line()
     cfg, path = _seed(git_repo, raw)
-    with pytest.raises(RetentionError, match="invalid serviced period"):
+    with pytest.raises(RetentionError, match="recurring-state migration"):
         trim_log.trim(cfg, clock=lambda: TODAY)
     assert path.read_bytes() == raw
 
+    # Once migrated, the ledger line is ordinary history and expires.
+    write_serviced_period(cfg, "report", "2020-W01")
+    assert "Removed 2 events" in trim_log.trim(cfg, clock=lambda: TODAY)
+    assert path.read_bytes() == b""
+    assert "cursor: 1" in template.read_text(encoding="utf-8")
 
 
 def test_trim_preserves_all_discovered_statuses(git_repo):

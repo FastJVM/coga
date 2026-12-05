@@ -83,6 +83,9 @@ class ScriptChainResult(NamedTuple):
     stop_reason: str | None
     cfg: Config | None = None
     ref: TargetRef | None = None
+    # True only when the `ticket.py` phase itself exited non-zero (not an
+    # `enter` refusal before it), so callers can name what failed.
+    script_failed: bool = False
 
 
 def resolve_step_script(cfg: Config, run: str) -> Path:
@@ -427,6 +430,7 @@ def run_script_chain(
                 None,
                 cfg,
                 ref,
+                script_failed=True,
             )
 
         after = phase.ticket

@@ -9,7 +9,7 @@ ticket fails validation, the batch reports it and continues. If the open asks
 change while you are answering, the script asks you to review them again.
 
 A blocked ticket must pass activation validation. It returns to `active` at
-its existing step. Active tickets and paused recurring periods can also
+its existing step. Active tickets and paused recurring runs can also
 receive answers while keeping their status. Each resolution writes the local
 ticket once and records the answer under the configured human in the audit log.
 

@@ -159,30 +159,38 @@ switch a branch.
   always refuses. On later steps it
   requires `HEAD` back on `base:`. It fetches the base and refuses a local
   base that has diverged from `<remote>/<base>`.
-- `git/recurring-exit` publishes the period the same way `git/ticket-exit`
-  publishes a ticket: one commit on `<remote>/<base>` with only the period's
-  task files and its own `coga/log.md` lines, which include the
-  serviced-period ledger. It then fast-forwards the local base when it can.
-  If another worktree has the base checked out, fast-forward it from there.
-  It never commits or pushes code. A job that changes code opens its own
-  branch and pull request.
+- `git/recurring-exit` publishes the run the same way `git/ticket-exit`
+  publishes a ticket: one commit on `<remote>/<base>` with only the run's
+  task files (never its nested tickets, which publish themselves) and its own
+  `coga/log.md` lines. When the run is `done` it publishes the recursive
+  removal of the run directory instead, and only after that push succeeds
+  deletes the run from the working tree; a failed push leaves the run and its
+  `## Step exit failure` for `coga sync`. It then fast-forwards the local base
+  when it can. If another worktree has the base checked out, fast-forward it
+  from there. It never commits or pushes code. A job that changes code opens
+  its own branch and pull request.
+- `run.py publish-state` is the recurring runner's own publication of
+  template state, leftover removals and outcome lines
+  ([publication](../recurring/SKILL.md#publication)), with the same
+  temporary-index commit and fast-forward.
 
-Every period publish builds on the remote tip, so a sweep requires local
+Every run publish builds on the remote tip, so a sweep requires local
 `<base>` to equal `<remote>/<base>` or be behind it. A local base that is
-ahead stops fast-forwarding after the first period publishes, and every later
-period then finds a diverged base. `coga recurring` and
+ahead stops fast-forwarding after the first run publishes, and every later
+run then finds a diverged base. `coga recurring` and
 `coga recurring launch <name>` therefore check the checkout once, before they
-create any period task or delete a prior period's: the same base-branch rule
+create any run ticket or delete a finished leftover: the same base-branch rule
 as the first `enter`, then a fetch of `<remote>/<base>`. A detached `HEAD`, a
 ticket branch, or a base that is ahead or diverged refuses the whole run with
 one message, and nothing is created. Push the base, or run from a fresh
 checkout or worktree of it. Outside a Git work tree the check passes. With
 no publication remote, only the branch check applies.
 
-The recurring runner completes a delegated period itself, so it runs the
-period's `enter` before the delegate starts and its `exit` after marking the
-period done. Outside a Git work tree, or when the base has no remote, both
-scripts report that nothing is published and succeed. A clone of the local
+The recurring runner completes a delegated run itself, so it runs the
+run's `enter` before the delegate starts and its `exit` after marking the
+run done. Outside a Git work tree, or when the base has no remote, both
+scripts report that nothing is published and succeed; `git/recurring-exit`
+still deletes a `done` run. A clone of the local
 repository has that repository as `origin`, and Git refuses a push to its
 checked-out base, so make the disposable checkout a linked worktree or a
 clone of the hosting remote.

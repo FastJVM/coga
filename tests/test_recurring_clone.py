@@ -144,7 +144,7 @@ def test_clone_run_records_the_period_locally_and_runs_once(
     monkeypatch.setenv("COGA_TASK_SLUG", "recurring/leaked")
 
     record = RunRecord(started=NOW)
-    assert recurring_cmd._run_clone_scoped(cfg, record) is False
+    assert recurring_cmd._run_clone_scoped(cfg, record, recurring_cmd._Publication()) is False
 
     assert _runs(repo) == [
         {
@@ -166,7 +166,7 @@ def test_clone_run_records_the_period_locally_and_runs_once(
 
     # Serviced here this period: the next sweep of this clone skips it.
     again = RunRecord(started=NOW)
-    assert recurring_cmd._run_clone_scoped(cfg, again) is False
+    assert recurring_cmd._run_clone_scoped(cfg, again, recurring_cmd._Publication()) is False
     assert len(_runs(repo)) == 1
     assert again.outcomes == []
     [status] = list_templates(cfg, NOW)
@@ -181,13 +181,13 @@ def test_failed_clone_run_is_a_problem_and_retries_next_sweep(
     monkeypatch.setattr("coga.recurring.datetime", _frozen_datetime())
 
     record = RunRecord(started=NOW)
-    assert recurring_cmd._run_clone_scoped(cfg, record) is True
+    assert recurring_cmd._run_clone_scoped(cfg, record, recurring_cmd._Publication()) is True
 
     assert read_clone_ledger(cfg, "local-sweep") is None
     [outcome] = record.outcomes
     assert (outcome.result, outcome.exit_code) == ("failed", 3)
     assert "swept local state" in outcome.blackboard
-    assert recurring_cmd._run_clone_scoped(cfg, RunRecord(started=NOW)) is True
+    assert recurring_cmd._run_clone_scoped(cfg, RunRecord(started=NOW), recurring_cmd._Publication()) is True
     assert len(_runs(repo)) == 2
 
 
@@ -281,7 +281,7 @@ def test_clone_sweep_continues_after_timeout_and_retries_it(
     monkeypatch.setattr(recurring_cmd, "run_clone_template", short_run)
     cfg = load_config(repo)
     record = RunRecord(started=NOW)
-    assert recurring_cmd._run_clone_scoped(cfg, record) is True
+    assert recurring_cmd._run_clone_scoped(cfg, record, recurring_cmd._Publication()) is True
     assert [(o.template, o.exit_code) for o in record.outcomes] == [
         ("a-hung", 124), ("z-success", 0),
     ]

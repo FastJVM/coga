@@ -13,7 +13,11 @@ and finish the recorded step when explicitly resumed.
 
 <!-- coga:blackboard -->
 
-This example has a watchdog-paused period. On an active repo, an ordinary scan
-reports it as an unresolved failure; `coga launch recurring/watchdog-example` resumes it.
-On an inactive repo the scan leaves this non-exempt period untouched and reports
-`skip (repo inactive since YYYY-MM-DD)` instead.
+This example has an open (paused) run left from an earlier version's watchdog.
+A sweep skips the template, notifies, and logs `skipped (open run (paused))`
+until a human finishes the run (`coga launch recurring/watchdog-example`) or
+deletes it.
+
+## Recurring
+
+serviced_period: 2026-W31
