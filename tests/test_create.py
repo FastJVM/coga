@@ -731,6 +731,8 @@ def test_recurring_creates_silently(
         ## Description
 
         Run the diagnostic suite.
+
+        <!-- coga:blackboard -->
         """,
     )
     monkeypatch.chdir(repo_with_bootstrap_ticket)
@@ -792,7 +794,8 @@ def test_recurring_posts_error_summary(
 
     runner = CliRunner()
     result = runner.invoke(app, ["recurring"])
-    assert result.exit_code == 0, result.output
+    # A template error is a failed firing: the sweep exits 2.
+    assert result.exit_code == 2, result.output
     assert any("skipped 1 template" in m and "broken.md" in m for m in slack_msgs)
     # Path duplication regression: the bullet should NOT contain the full file path.
     assert not any(str(repo_with_bootstrap_ticket) in m for m in slack_msgs)

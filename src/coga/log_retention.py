@@ -10,7 +10,6 @@ from datetime import date, datetime
 
 from coga.logfile import LogEvent, LogMutation, parse_events
 from coga.movement_cursor import fingerprint
-from coga.recurring import _LedgerAccumulator
 
 
 class RetentionError(ValueError):
@@ -43,32 +42,8 @@ def cutoff_at(today: date, days: int) -> datetime:
 
 
 def select(raw: bytes, snapshot: RetentionSnapshot, cutoff: datetime) -> Selection:
+    """Choose which events to keep. `recurring/<name>` lines are plain history."""
     events = parse_events(raw)
-    ledger = _LedgerAccumulator()
-    per_event: dict[int, tuple[str, str]] = {}
-    pauses: dict[str, tuple[datetime, int]] = {}
-    for i, event in enumerate(events):
-        if event.ref is None:
-            continue
-        # Include parseable incomplete entries in validation too: deleting an
-        # older bad record must not make a bounded reader appear healthy.
-        one = _LedgerAccumulator()
-        one.add(event.ref, event.message or "")
-        ledger.add(event.ref, event.message or "")
-        if event.ref in one.periods:
-            per_event[i] = (event.ref, one.periods[event.ref])
-        if (event.ref.startswith("recurring/") and event.timestamp is not None
-                and (event.message or "").startswith(("created ", "paused "))):
-            pauses[event.ref] = max(pauses.get(event.ref, (datetime.min, -1)), (event.timestamp, i))
-    # The ordinary readers can recognize a malformed-date header even though
-    # retention regards it as opaque. Validate that same envelope grammar.
-    from coga.logfile import _ENTRY_RE, decode_log_message, log_lines
-    for line in log_lines(raw.decode("utf-8", errors="replace").replace("\r\n", "\n")):
-        match = _ENTRY_RE.match(line)
-        if match:
-            ledger.add(match["ref"], decode_log_message(match["message"]) if match["version"] else match["message"])
-    if ledger.errors:
-        raise RetentionError("; ".join(ledger.errors[k] for k in sorted(ledger.errors)))
     reasons: list[set[str]] = [set() for _ in events]
     for i, event in enumerate(events):
         if event.timestamp is None or not event.complete:
@@ -81,12 +56,6 @@ def select(raw: bytes, snapshot: RetentionSnapshot, cutoff: datetime) -> Selecti
             reasons[i].add("recent")
         if event.ref in snapshot.existing_refs:
             reasons[i].add("existing-task")
-        if i in per_event:
-            ref, period = per_event[i]
-            if ledger.periods[ref] == period:
-                reasons[i].add("ledger")
-        if event.ref in pauses and pauses[event.ref][1] == i:
-            reasons[i].add("pause")
         if fingerprint(event) in snapshot.unread_movements:
             reasons[i].add("unread-movement")
     return Selection(events, tuple(frozenset(r) for r in reasons),

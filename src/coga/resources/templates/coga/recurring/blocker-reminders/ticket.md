@@ -20,35 +20,29 @@ launch or megalaunch can resume the task from the files.
 Once a day this recurring task's `ticket.py` runs the installed
 `coga_edge.blocker_reminders` job (`main`; by hand,
 `python -m coga_edge.blocker_reminders`). It finds unresolved asks on
-blocked tasks and paused recurring periods, posts an owner reminder, and
+blocked tasks and paused recurring runs, posts an owner reminder, and
 records a watermark on the affected task's blackboard. The
 job is wheel-owned edge code: a full local fork is that one module copied over
 `ticket.py` ([coga/edge-code](context:coga/edge-code)).
 
-The reminder does not launch or reactivate work. A paused period remains
-paused until its ask is answered; the next sweep then resumes a period the
-sweep or the watchdog parked. A human pause waits for `coga launch`.
+The reminder does not launch or reactivate work. A run the recurring runner
+blocked is an ordinary blocked task; a paused run is a human's pause and
+waits for `coga launch`.
 
 ### One attempt per blocker
 
 `scan_blocker_reminders` includes `status: blocked` tasks and `status: paused`
-period tasks under `tasks/recurring/` that still have unresolved `## Blockers`
-asks. The latter covers an agent period whose block was followed by the
-recurring runner's unfinished-run pause. Ordinary paused tickets, paused
-periods without open asks, and terminal tasks are excluded. A human-paused
-period with an open ask also qualifies: the ask remains visible, while the
-reminder leaves status and scheduling untouched.
+run tickets under `tasks/recurring/` that still have unresolved `## Blockers`
+asks. Ordinary paused tickets, paused runs without open asks, and terminal
+tasks are excluded. A paused run with an open ask qualifies so the ask stays
+visible, while the reminder leaves status and scheduling untouched.
 
-Blocked-task reminders point to `coga unblock <slug> --answer "..."`. Paused
-period reminders name the paused status and read the period's pause provenance
-([scheduling](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md#admission-and-unfinished-runs)).
-A period the sweep or the watchdog paused points to the same unblock and says
-the next recurring sweep resumes it: unblock resolves a paused period's asks
-without changing its status
-([lifecycle](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md)).
-A human-paused period stays paused after its asks are answered, so its
-reminder points to `coga launch <slug>` to resume and review the ask, then
-`coga unblock <slug> --answer "..."` inside the resumed session.
+Blocked-task reminders, a runner-blocked run's included, point to
+`coga unblock <slug> --answer "..."`. A paused run stays paused after its
+asks are answered
+([lifecycle](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md)),
+so its reminder points to `coga launch <slug>` to resume and review the ask,
+then `coga unblock <slug> --answer "..."` inside the resumed session.
 
 `remind_blocked_tasks` posts one reminder per unresolved blocker, then
 `record_reminder` appends a `- <fingerprint> last_reminded: <stamp>` line

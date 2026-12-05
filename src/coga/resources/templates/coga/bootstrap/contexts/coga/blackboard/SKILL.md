@@ -90,7 +90,7 @@ reports the same error. The stock placeholder (packaged resource
 durable requirements into `## Description` / `## Context` first. A
 `## Production notes` section marks remaining content as intentional launch
 material and exempts it; `## Superseded designs` is excluded without
-exempting other notes. Later reactivations and forced recurring reruns do not
+exempting other notes. Later reactivations do not
 recheck. An `## Evaluator review` written by a live workflow step is working
 state for the next owner gate, not residue.
 
@@ -161,9 +161,9 @@ Edit the local ticket. Follow [coga/git](../git/SKILL.md) to share it.
   the body keeps at most a one-line pointer. Keep rationale still needed for
   current work in live notes.
 - A resolved blocker keeps its ask.
-- A period task's blackboard is deleted at Dream's retro cleanup: durable
-  gotchas go under `## Gotchas` for extraction and last-run state goes on the
-  parent template's blackboard ([coga/period-task](../period-task/SKILL.md)).
+- A recurring run's blackboard is deleted when the run finishes: last-run
+  state goes on the parent template's blackboard and anything durable into a
+  doc before closing ([coga/period-task](../period-task/SKILL.md)).
 
 ## Concurrent writers
 

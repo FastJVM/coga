@@ -69,4 +69,8 @@ one piece of durable state the sweep needs: the last entry id it filed from
 each configured checkout, keyed by the checkout's directory name. `ticket.py`
 appends a line here after every entry it settles; later lines win.
 
+## Recurring
+
+serviced_period: 2026-W42
+
 ## Upstream cursors

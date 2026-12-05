@@ -62,7 +62,7 @@ default seeds it, and required prevents activation while it is empty. Actual
 values live below the extensions marker comment in the YAML header. Preserve
 them; do not invent extension fields or change their definitions in config.
 
-The recurring runner writes delegate on materialized period tickets. It
+The recurring runner writes delegate on recurring run tickets. It
 names the parent template's frozen bootstrap/<name> target.
 
 BLACKBOARD (BELOW THE FENCE)

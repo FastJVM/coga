@@ -20,10 +20,10 @@ def list_recurring() -> None:
     """List recurring templates with their schedules, plus instantiated tasks.
 
     Read-only — the inspectable counterpart of a bare `coga recurring`, which
-    get-or-creates each due period's task and launches it. This creates
-    nothing and launches nothing (principle 6: a view never mutates). Two
-    tables: every template with its schedule and the current period's state,
-    then the picked tasks — the recurring period tasks already on disk.
+    creates each due template's run ticket and launches it. This creates,
+    deletes and launches nothing (a view never mutates). Two tables: every
+    template with its schedule and the current period's state, then the run
+    tickets already on disk.
     """
     try:
         cfg = load_config(require_user=False)
@@ -93,16 +93,20 @@ def _print_templates_table(
             else:
                 period = "[green]clone · due in this clone[/green]"
         elif s.instance is not None and s.stale_done:
+            state = "due" if s.due else "ran this period"
             period = (
-                f"[yellow]stale done run — due, replaced next sweep"
+                f"[yellow]finished run, deleted next sweep — {state}"
                 f" · {s.instance.id_slug}[/yellow]"
             )
         elif s.instance is not None:
-            period = f"{s.instance_status} · {s.instance.id_slug}"
+            period = (
+                f"[red]open run ({s.instance_status}) — skipped until "
+                f"finished or deleted · {s.instance.id_slug}[/red]"
+            )
         elif s.due:
             period = "[green]due — not created[/green]"
         else:
-            period = "[dim]ran this period — task reaped[/dim]"
+            period = "[dim]ran this period[/dim]"
         table.add_row(
             name,
             s.schedule or "-",
@@ -122,10 +126,10 @@ def _print_templates_table(
 
 def _print_picked_table(console: Console, picked: list[TaskRef]) -> None:
     if not picked:
-        console.print("No instantiated recurring tasks.", style="dim")
+        console.print("No recurring run tickets.", style="dim")
         return
     table = Table(
-        title="Picked tasks (instantiated)",
+        title="Run tickets (open or unpublished)",
         title_justify="left",
         show_edge=False,
     )

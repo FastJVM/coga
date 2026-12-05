@@ -53,5 +53,9 @@ per-person field, so usage is not attributed per person.
 
 This blackboard persists across every run of this recurring task. The report
 keeps no durable state here — every run's output is the one Slack message it
-posts, and `coga recurring` keeps the serviced-period record in the repo-global
-`coga/log.md` (weekly period key `YYYY-Www`) once the first run has fired.
+posts, and `coga recurring` keeps the serviced period (weekly key `YYYY-Www`)
+in this blackboard's `## Recurring` section once the first run has fired.
+
+## Recurring
+
+serviced_period: 2026-W49

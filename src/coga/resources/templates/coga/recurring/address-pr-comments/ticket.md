@@ -32,11 +32,11 @@ thread, and never advances the PR's owning ticket; the human still owns the
 review gate.
 
 The `delegate:` field above is the whole delegation. Creation freezes it into
-the period ticket, so sweeps, named retries, and direct
+the run ticket, so sweeps, named retries, and direct
 `coga launch recurring/address-pr-comments` never consult mutable template
 dispatch. The runner launches
 `bootstrap/address-pr-comments` in-process (honouring the sweep's `--agent`
-override and selected queue session conduct), and marks the period task
+override and selected queue session conduct), and marks the run
 `done` after the delegated command emits its scoped completion sentinel.
 How a delegated period is preflighted, started locally, completed on the done
 signal, and kept for retry after a failed run is part of the `delegate`
@@ -55,6 +55,6 @@ template.
 
 <!-- coga:blackboard -->
 
-`coga recurring` keeps the serviced-period high-water mark in the
-repo-global log. Run results remain stateless: stdout plus the command's
+`coga recurring` keeps the serviced-period high-water mark in this
+template's `## Recurring` section. Run results remain stateless: stdout plus the command's
 one-line Slack roll-up, never this blackboard.

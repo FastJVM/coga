@@ -24,6 +24,7 @@ from coga.recurring import (
     resolve_template_source,
     scan_due,
 )
+from coga.blackboard import set_section_fields
 from coga.recurring_state import (
     CARRIER,
     INCOMPLETE,
@@ -115,7 +116,14 @@ def test_selected_bundled_job_creates_a_carrier_once_from_the_seed(repo: Path) -
     outcome = create_named(cfg, "dream")
     assert outcome.created
     seed = read_blackboard(packaged_template_path("recurring", "dream", "ticket.md"))
-    assert parent.read_text(encoding="utf-8") == render_carrier(seed)
+    # The carrier is seeded once, then the sweep records the serviced period
+    # in its own `## Recurring` section.
+    assert parent.read_text(encoding="utf-8") == render_carrier(
+        set_section_fields(
+            seed, "Recurring", frozenset({"serviced_period"}),
+            serviced_period=outcome.period_key,
+        )
+    )
     assert inspect_parent_dir(parent.parent).kind == CARRIER
     # The period froze the packaged body; the carrier holds no instructions.
     assert "Coga's generic ticket cleanup pass" not in parent.read_text(encoding="utf-8")
@@ -160,7 +168,7 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
 
 def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
     with (repo / "coga.toml").open("a", encoding="utf-8") as stream:
-        stream.write('[aliases]\nweekly = "recurring --agent claude launch --rerun skill-update"\n')
+        stream.write('[aliases]\nweekly = "recurring --agent claude launch skill-update"\n')
     cfg = load_config(repo)
     issues = _check_recurring_templates(cfg)
     stale_alias = next(issue for issue in issues if issue.kind == "broken-recurring-alias")
@@ -391,7 +399,7 @@ def test_invalid_local_skill_and_bootstrap_overrides_never_select_stock(repo: Pa
 
 
 @pytest.mark.parametrize("feature", [False, True])
-def test_first_package_period_creates_carrier_and_ledger_locally(git_repo, feature):
+def test_first_package_period_creates_carrier_and_serviced_period_locally(git_repo, feature):
     from coga_edge import phone_home
 
     _jobs(git_repo.coga_os, "[jobs]\nphone-home = true\n")
@@ -407,7 +415,8 @@ def test_first_package_period_creates_carrier_and_ledger_locally(git_repo, featu
     assert (git_repo.root / parent_rel).is_file()
     assert (outcome.ref.task_dir / ".state-snapshot.json").is_file()
     assert (outcome.ref.task_dir / "ticket.py").is_file()
-    assert "created recurring/phone-home" in (git_repo.coga_os / "log.md").read_text()
-    assert "period_state:" in (git_repo.root / parent_rel).read_text()
+    parent_text = (git_repo.root / parent_rel).read_text()
+    assert f"## Recurring\n\nserviced_period: {outcome.period_key}\n" in parent_text
+    assert "period_state:" in parent_text
     assert phone_home.run_phone_home(cfg, []) == 0
     assert phone_home._state(read_blackboard(git_repo.coga_os / "recurring/phone-home/ticket.md"))[0]["run"] == 1

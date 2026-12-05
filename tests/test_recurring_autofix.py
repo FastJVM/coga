@@ -758,22 +758,21 @@ def test_an_on_demand_run_is_not_labelled_a_sweep() -> None:
     assert "templates scanned" not in text
 
 
-def test_record_scan_reports_a_contradictory_create_as_an_error() -> None:
-    """A created period read back closed renders an error, not `skip (done)`."""
+def test_record_scan_reports_an_open_run_with_its_status() -> None:
+    """An existing run ticket is an open run: a skip row naming its status."""
     task = DueTask(
         template="digest",
         ref=TaskRef(slug="digest", path=Path("/nowhere/digest"), directory="recurring"),
         last_fire=datetime(2026, 8, 26, 9, 0, 0),
-        created=True,
-        status="done",
+        created=False,
+        status="blocked",
         period_key="2026-08-26",
-        period_contradiction="created this period but ticket is done",
+        open_run=True,
     )
 
     [line] = scan_lines_for_record(DueScan(tasks=[task], errors=[]))
 
-    assert line.endswith("error (created this period but ticket is done)")
-    assert "skip (done)" not in line
+    assert line.endswith("open run (blocked)")
 
 
 def test_prompt_lists_open_autofix_tickets_for_dedupe() -> None:
@@ -879,18 +878,26 @@ def test_a_wedged_run_is_recorded_as_timed_out(cfg_repo) -> None:
     assert outcome.is_problem
 
 
-@pytest.mark.parametrize("status", ["done", "canceled"])
-def test_terminal_run_with_late_teardown_is_completed(cfg_repo, status: str) -> None:
+def test_done_run_with_late_teardown_is_completed(cfg_repo) -> None:
     from coga.recurring_runner import _task_outcome
 
-    ref = _ref_with_status(cfg_repo, status)
+    ref = _ref_with_status(cfg_repo, "done")
     outcome = _task_outcome(cfg_repo, "nightly-check", ref, kind="timeout", exit_code=124)
     assert outcome.result == "completed"
-    assert outcome.final_status == status
+    assert outcome.final_status == "done"
     assert outcome.exit_code == 124  # Preserve the actual process result.
     assert "late teardown" in outcome.detail
     assert "done signal not observed" in outcome.detail
     assert not outcome.is_problem
+
+
+def test_canceled_run_requires_human_disposition(cfg_repo) -> None:
+    from coga.recurring_runner import _task_outcome
+
+    ref = _ref_with_status(cfg_repo, "canceled")
+    outcome = _task_outcome(cfg_repo, "nightly-check", ref, kind="timeout", exit_code=124)
+    assert outcome.is_problem
+    assert outcome.final_status == "canceled"
 
 
 def test_missing_ticket_after_timeout_is_still_a_timeout(cfg_repo) -> None:
@@ -1027,7 +1034,7 @@ def test_a_firing_that_ate_the_fence_names_the_composition_risk(cfg_repo) -> Non
         ## Description
 
         W36 run: 5 branches.
-        """)
+        """, fence=False)
 
     damage = _template_damage(before, _template_description(cfg_repo, "sweeper"))
     outcome = _task_outcome(
@@ -1058,7 +1065,7 @@ def test_a_template_that_never_had_a_fence_is_not_blamed_on_this_run(
         ## Description
 
         Hand-authored, predates the single-file format.
-        """)
+        """, fence=False)
 
     before = _template_description(cfg_repo, "fenceless")
     assert before is None
@@ -1377,16 +1384,18 @@ def test_on_demand_launch_closes_the_same_loop(
     )
 
     record = RunRecord(started=datetime(2026, 8, 24, 9, 0))
-    code = recurring_runner._launch_created(
+    ok = recurring_runner._launch_period(
         cfg_repo,
         ref,
         record=record,
+        pub=recurring_runner._Publication(),
         template="nightly-check",
+        period="2026-08-24",
         interactive=False,
         agent_override=None,
     )
 
-    assert code == 0
+    assert ok
     assert [o.result for o in record.outcomes] == ["completed"]
     assert record.outcomes[0].template == "nightly-check"
 
@@ -1394,7 +1403,7 @@ def test_on_demand_launch_closes_the_same_loop(
 def test_an_on_demand_firing_that_eats_its_template_warns_without_autofix(
     cfg_repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`coga dream` and friends fire through `_launch_created`, not the sweep.
+    """`coga dream` and friends fire through `_launch_period`, like the sweep.
 
     Dream is the actor that overwrote a template's Description in the first
     place, so the on-demand path is exactly where this must not be missed. The
@@ -1430,14 +1439,16 @@ def test_an_on_demand_firing_that_eats_its_template_warns_without_autofix(
     )
 
     record = RunRecord(started=datetime(2026, 8, 24, 9, 0))
-    assert recurring_runner._launch_created(
+    assert not recurring_runner._launch_period(
         cfg_repo,
         ref,
         record=record,
+        pub=recurring_runner._Publication(),
         template="sweeper",
+        period="2026-W35",
         interactive=False,
         agent_override=None,
-    ) == 0
+    )
 
     assert [o.result for o in record.outcomes] == ["damaged-template"]
     assert record.outcomes[0].final_status == "done"
@@ -1472,23 +1483,26 @@ def test_an_on_demand_firing_that_leaves_its_template_alone_is_clean(
     )
 
     record = RunRecord(started=datetime(2026, 8, 24, 9, 0))
-    assert recurring_runner._launch_created(
+    assert recurring_runner._launch_period(
         cfg_repo,
         ref,
         record=record,
+        pub=recurring_runner._Publication(),
         template="sweeper",
+        period="2026-W35",
         interactive=False,
         agent_override=None,
-    ) == 0
+    )
 
     assert [o.result for o in record.outcomes] == ["completed"]
     assert not record.problems
 
 
-def test_a_refused_on_demand_launch_is_not_a_run(
+def test_a_run_that_is_not_active_is_refused_without_launching(
     cfg_repo, monkeypatch: pytest.MonkeyPatch, autofix_enabled
 ) -> None:
-    """A paused or closed template never launched, so there is nothing to analyze."""
+    """Only a run this call created (active) is launched; anything else is a
+    refusal the record and outcome line report."""
     from coga import recurring_runner
     from coga.launch import LaunchResult
 
@@ -1499,15 +1513,18 @@ def test_a_refused_on_demand_launch_is_not_a_run(
 
     ref = _ref_with_status(cfg_repo, "paused")
     record = RunRecord(started=datetime(2026, 8, 24, 9, 0))
-    assert recurring_runner._launch_created(
+    assert not recurring_runner._launch_period(
         cfg_repo,
         ref,
         record=record,
+        pub=recurring_runner._Publication(),
         template="nightly-check",
+        period="2026-08-24",
         interactive=False,
         agent_override=None,
-    ) == 0
-    assert record.outcomes == []
+    )
+    assert [o.result for o in record.outcomes] == ["refused"]
+    assert "run is paused; not launched" in record.outcomes[0].detail
 
 
 # --- the bootstrap/autofix-analyze command ticket ------------------------------
