@@ -25,7 +25,7 @@ is `coga status` and the ticket bodies; stage posture is
   operations stop rather than recover; `git.py` goes. This reverses the
   publication and claim guarantees that the microkernel work preserved, and
   cancels the `git-sync/` group. The change landed in #1279. Design and decisions:
-  [`v1/03-use-git-like-everyone-remove-coga-s-publication-ab`](../../../../coga/tasks/v1/03-use-git-like-everyone-remove-coga-s-publication-ab.md).
+  [`v1/03-use-git-like-everyone-remove-coga-s-publication-ab`](../../../../coga/tasks/v1/03-use-git-like-everyone-remove-coga-s-publication-ab/ticket.md).
   **Amended 2026-11-25 (owner):** a workflow may declare `enter:` / `exit:`
   step scripts. The kernel stays Git-agnostic: it runs the named skill's
   `run.py` before each step starts and once after each step change (`coga
@@ -37,14 +37,14 @@ is `coga status` and the ticket bodies; stage posture is
   `git: ticket-branch` launch mode and reverses v1/03's "the final bump on
   the branch reaches main with the PR merge" and C3's ticket commit in the PR
   script. Design:
-  [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the.md);
+  [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the/ticket.md);
   contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#branch-step-scripts).
   **Amended 2026-11-25 (owner):** `coga sync <ticket>` returns as the
   manual publish path, a thin caller of the ticket workflow's `exit` script
   (for example after a rejected push or offline work). It writes no
   lifecycle state and refuses a workflow with no `exit`. This reverses
   v1/03's removal of the name only; the kernel still does no Git work. Design:
-  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual.md);
+  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
   contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#manual-publish-coga-sync).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The

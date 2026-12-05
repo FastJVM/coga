@@ -506,7 +506,7 @@ confirmed that boundary for v1 on 2026-10-16.
 
 ##### Acceptance criteria
 
-- [ ] Apply the group's [reduction objective](README.md#reduction-objective):
+- [ ] Apply the group's [reduction objective](../README.md#reduction-objective):
       identify redundant wrappers or duplicated state-write scaffolding in
       the three owned heads, reuse existing shared primitives where justified,
       and report the resulting code and dependency reduction separately from

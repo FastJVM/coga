@@ -33,7 +33,7 @@ publication until the owner confirms the remaining V1 work is complete. Follow
 the release ordering above. The public launch is not part of this ticket or
 of v1: it was parked in `_v2/marketing/build-the-launch-plan` on 2026-11-04.
 
-Owner scope revision, 2026-10-27: [the numbered queue](README.md) is the live
+Owner scope revision, 2026-10-27: [the numbered queue](../README.md) is the live
 v1 work list. Usage reports and commit/log work remain included. Microkernel
 cleanup, its hackability demo, further context restructuring, and Dream fixes
 are parked in `_v2/` and are not release gates. The dated blackboard below
