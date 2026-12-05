@@ -25,7 +25,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -186,5 +186,125 @@ ordinary ticket.
 -->
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/simplify-6-remove-recurring-clone-scope
+base: main
+remote: origin
+
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Implement handoff (2026-12-04, claude)
+
+Done in `dc5684fe2` (on `origin/main` `b0074e943`; simplify/1 is not merged yet,
+so no rebase onto its recurring rework was needed).
+
+- Removed `recurring_clone.py`, `scan_clone_due`/`CloneDue`/`CloneScan`,
+  `_declares_clone_scope`, `_run_clone_scoped`, `--clone-only`,
+  `Template.scope`/`.clone_scoped`, `TemplateStatus.scope`/`clone_ledger`,
+  the named-launch clone refusal and `recurring-list` clone rows.
+- `Template.load`: any `scope` other than `repo` raises "`scope: <v>` was
+  removed …" (bad-recurring-template). `validate._check_recurring_templates`
+  warns `obsolete-key` for `scope: repo` (`recurring.OBSOLETE_SCOPE_REPO`).
+- upstream-coga: `scope: clone` dropped, operating text updated, `__main__`
+  always bumps `COGA_TASK_SLUG` after a successful `main`, as usage-report does.
+  Cursor code unchanged.
+- Docs: deleted `coga-dev/internals/recurring-clone`; edited `coga/recurring`,
+  `scheduling` (section removed, owner sentence moved to Variants),
+  `templates` (`scope` = removed), `secrets`, the package-definitions
+  migration, `coga-dev/codebase`, `internals` index, `agent-spawn`. New
+  `docs/release-notes/recurring-clone-scope.md` says leftover
+  `.coga/recurring-clone/` can be deleted by hand.
+- Repo grep for clone-scope names is clean apart from the new error text and tests.
+
+### upstream-coga verification: open item for the post-merge run
+
+`coga recurring launch upstream-coga` on this checkout output:
+`Recurring sweep refused: HEAD is on the ticket branch
+coga/simplify-6-remove-recurring-clone-scope; run recurring work from a
+checkout of the base branch. No period task was created.` (The refusal also
+sends an important `recurring-error` notification.) The `git/recurring-exit`
+step publishes to `origin/main`, so a real period cannot run before merge.
+Substitute evidence: in the primary checkout, `load_config()` gives
+`repo_root=/home/n/Code/coga/coga`, `upstream_checkouts=()` (this machine
+configures none), and the processor's `main(cfg)` printed
+`[upstream] no checkouts configured — add [upstream] checkouts = [...] to
+coga.local.toml.` exit 0. **Remaining:** after merge, run
+`coga recurring launch upstream-coga` on main and paste its output here.
+
+## PR
+
+```yaml
+title: Remove recurring clone scope
+author: claude
+author_evidence: Implement session ran as Claude (Opus 5.5) under megalaunch.
+head: dc5684fe2305a0eee82e59073407b2e11541eabe
+base: b0074e943f383b64c82b193674d3c9b7c4210029
+depth: skim
+rationale: >-
+  The change mostly deletes code and has one owner-decided behavior change:
+  `scope: clone` is now an error and `scope: repo` a warning. Read the
+  upstream-coga bump change and the open item for the post-merge
+  verification run.
+implementation: >-
+  Deletes the clone execution path (module, scan, runner, recipe flag,
+  ledger, env names, list rows). Template.load rejects any scope other than
+  repo, and validate warns obsolete-key on scope repo. upstream-coga becomes
+  an ordinary period task that always bumps its period. The docs and a
+  release note are updated.
+deviations: >-
+  The required live `coga recurring launch upstream-coga` was refused on
+  the ticket branch by the sweep guard. Its exit step publishes to main, so
+  it must run after merge. Config resolution and the processor were checked
+  in the primary checkout instead.
+limitations: >-
+  This machine configures no `[upstream] checkouts`, so no draft tickets
+  were filed. There was no independent review in this step.
+files:
+  coga/recurring/upstream-coga/ticket.md: "Drop scope: clone; describe it as an ordinary owner-host repo job."
+  coga/recurring/upstream-coga/ticket.py: "Remove the bump-only-if-task branch and update the __main__ comment."
+  docs/contexts/coga-dev/codebase/SKILL.md: "Drop recurring_clone.py from the source map."
+  docs/contexts/coga-dev/internals/SKILL.md: "Drop the recurring-clone index entry."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Drop clone-scoped runs from apply_tmp_env callers."
+  docs/contexts/coga-dev/internals/recurring-clone/SKILL.md: "Deleted with the clone path."
+  docs/release-notes/recurring-clone-scope.md: "Release note: removal, migration, leftover .coga/recurring-clone/ is deletable."
+  src/coga/recurring.py: "Remove clone scan/types/props; reject removed scope values in Template.load."
+  src/coga/recurring_clone.py: "Deleted: clone ledger and runner."
+  src/coga/recurring_runner.py: "Remove _run_clone_scoped, --clone-only and clone dispatch."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Remove clone-scope overview and internals link."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Delete Repo scope and clone scope section; keep the owner sentence."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Document scope as removed."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Drop .coga/recurring-clone/ ledger backup."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/secrets/SKILL.md: "Drop the clone-scoped ticket.py scrub paragraph."
+  src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.py: "Remove clone rows."
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.md: "Drop scope: repo."
+  src/coga/validate.py: "Warn obsolete-key on scope: repo."
+  tests/fixtures/seeded-repo/coga/recurring/trim-log/ticket.md: "Drop scope: repo."
+  tests/test_packaging.py: "Drop scan_clone_due branch; trim-log has no scope."
+  tests/test_recurring.py: "Drop clone_only kwarg; cover removed scope error and inert scope: repo."
+  tests/test_recurring_clone.py: "Deleted with the clone path."
+  tests/test_upstream_coga.py: "Assert no scope key."
+  tests/test_validate.py: "Cover the scope: clone error and scope: repo warning."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Review is a later workflow step.
+checks:
+  - command: uv run python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: dc5684fe2305a0eee82e59073407b2e11541eabe
+    base: b0074e943f383b64c82b193674d3c9b7c4210029
+    detail: "3182 passed, 27 skipped in 208.79s."
+  - command: uv run coga validate --json
+    status: passed
+    head: dc5684fe2305a0eee82e59073407b2e11541eabe
+    base: b0074e943f383b64c82b193674d3c9b7c4210029
+    detail: "0 errors; 76 warnings, all pre-existing (baseline count identical)."
+  - command: uv run coga recurring launch upstream-coga
+    status: failed
+    head: dc5684fe2305a0eee82e59073407b2e11541eabe
+    base: b0074e943f383b64c82b193674d3c9b7c4210029
+    detail: "Refused by the sweep guard on the ticket branch (no period created); must run on main after merge."
+```
