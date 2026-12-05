@@ -39,7 +39,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -266,3 +266,27 @@ remote: origin
 3. **Exit code.** A failed flush makes an otherwise successful command exit non-zero ("fail loud"), with the lines kept in capture files. Is that acceptable, or should it only warn?
 4. **Commit volume.** Every session that writes a line (including `coga chat`, `coga create`, recurring sweeps) produces a `coga: audit log` commit on `main`. Is that acceptable, or should the session-end flush be skipped when a step exit already published in the same process?
 5. **Branch-local readers.** On a ticket branch, the working `log.md` is the branch's older copy, so `coga show`/`status` there miss lines published elsewhere since the branch was cut (pending lines are still seen). Accept, or have readers prefer `<remote>/<base>:log.md`?
+
+## Evaluator review
+
+**Revise before implementation.** The single pending buffer addresses the owner's dirty-checkout problem. The required sections compose, and the frozen `code/design-then-implement` workflow places the decision with the owner. The following cases change what operators and other Coga commands would observe.
+
+### Must fix before implementation, in priority order
+
+1. **A normal trim would trigger the legacy-log refusal.** `src/coga_edge/trim_log.py` (`trim`, `main`) replaces the working log and immediately bumps. The packaged `trim-log/run` workflow invokes `git/recurring-exit` on that bump. Removing even one expired event produces a legitimate difference from HEAD that the suffix migration cannot accept. Likewise, in a Git repo without a remote, the proposed local append makes the *second* flush see a dirty log of Coga's own making. Specify who owns the compacted bytes, when the guard applies, and how a later remote publication preserves a trim. Exercise a trim that removes an event through its real exit, and two successive local-only flushes. Keep the retention policy intact.
+
+2. **Define publication ownership and the retry guarantee.** Releasing the append lock after rename lets a second flusher pick up the first flusher's capture. A ticket exit and a standalone flush can select the same file. A fresh UUID alone also gives readers no capture order. Specify how publishers claim or serialize captures while appends continue, and what establishes their order across restarts. Every publishing path needs the same receipt, including `ticket_git.publish_ticket`, which currently creates only a subject, and every rebuild must check the newly fetched tip. A successful push followed by 201 unrelated commits defeats the proposed receipt window. A local append followed by a crash before unlink has no Git receipt at all. Bind an unresolved capture to its publication destination, or specify how a ticket exit targeting a different base from the session default recovers it. Give the owner an explicit choice of recovery guarantee for ambiguous cases. Test delayed retry, interrupted local publication and overlapping exit/sync using identical audit lines.
+
+3. **Specify what a reader sees when publication succeeds.** Deleting a capture *before* fast-forward creates a window in which neither local file contains the event. On a ticket branch, a diverged base, or when another worktree holds the base, that window can last indefinitely. This loses even an event created in this checkout. During capture a reader can enumerate no captures, then open the newly rotated empty buffer. `recurring.read_serviced_ledger` uses this view to decide whether work has already run, and `usage.load_records` counts occurrences. Decide the supported visibility on each checkout and how a reader gets a consistent snapshot through rotation, publication and failed catch-up. Test observations during those operations and after a successful flush on an unchanged feature branch. Preserve the bounded tail read of `logfile.iter_log_messages_reverse` and `tests/test_recurring.py::test_read_serviced_ledger_bounds_its_read_to_the_log_tail` when defining the common reader.
+
+4. **Define which CLI invocation owns the flush.** The presence of an old buffer would make a read-only `status`, `show`, or `recurring list` fetch and push. The packaged `coga/launch` section “Read-only command dispatch” expressly excludes an exit sweep, including on refusal. `commands.recurring.list_recurring` invokes that mode in process. A failed argumentless `sync` leaves captures that its own finalizer would immediately retry. Conversely, fresh `commands.init._do_init` writes onboarding history in its target, while `cli.main` can start with no config or with another repo's config. Specify hook eligibility, target root, and precedence of an existing command failure. Test read-only with leftover work and no subprocess publication, one attempt per explicit sync, and init with a separate target. Resolve hook ownership with `simplify/9`, whose current criteria also claim CLI dispatch, argumentless sync and megalaunch.
+
+5. **Protect pre-upgrade checkouts and staged state.** `git/ticket-exit/run.py::commit_code` uses `git add -A` excluding the tasks and tracked log paths. Existing adopters and older ticket branches may have neither new ignore rule. A normal exit could then commit the pending log, captures or lock to a code branch and remove a pending file from the checkout on switch. Package template edits only cover new scaffolds (`commands.init._do_init`). Define an upgrade path or an independent exclusion before branch operations, and check an old branch with the old ignore file. For migration, distinguish working bytes, index and HEAD, preserve partially staged edits, and specify how a repeat after interruption avoids duplicating the suffix. Check staged-only changes, an unborn HEAD and an interrupted migration.
+
+6. **Preserve audit bytes and record boundaries.** `ticket_git.git` uses text-mode subprocesses. Routing a Git blob through it can normalize CRLF or reject invalid UTF-8. `logfile.parse_events` and the packaged trim-log ticket protect opaque and incomplete bytes. A literal concatenation after a tip lacking a final LF fuses its last record with the first pending event. Define the boundary rule for both readers and publishers, including safe refusal if necessary. Test a tip containing CRLF, invalid bytes and an unterminated final record, then verify the published blob and the first new event.
+
+### Optional recommendations and verification
+
+Keep the Git predicate for validation with the publication policy and share its result with the diagnostic. Preserve the existing stop-on-rejection contract for ticket state, or explicitly define its conflict rule if adding retries there. A standalone log-only rebuild has no ticket content to overwrite. For megalaunch, inject a flush failure in the first of two items and preserve a pre-existing `stops_run` if checkout recovery also failed.
+
+Three existing contract tests passed with the repo virtualenv: `test_iter_log_messages_reverse_handles_a_missing_trailing_newline`, `test_read_serviced_ledger_bounds_its_read_to_the_log_tail`, and `test_trim_preserves_an_append_after_planning`. These exercise current behavior. The new publication and interruption cases above are acceptance tests for the implementation.
