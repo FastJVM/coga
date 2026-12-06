@@ -2,16 +2,27 @@
 
 Every recurring period publishes its ticket state onto `<remote>/<base>`
 (`coga/git` "Recurring step scripts"), so the checkout must be on the base
-branch and its local base must not hold commits the remote lacks. Both the
-sweep preflight (`coga.recurring_runner`) and the `git/recurring-enter` step
-script ask the same questions here; neither ever moves a branch.
+branch and its local base must not hold commits the remote lacks. The
+`git/recurring-enter` step script only checks this. The sweep
+(`coga.recurring_runner`) also brings the checkout to the remote base before
+it creates anything: `prepare_checkout` fast-forwards the base in place,
+carrying pending `log.md` appends across. `repo_identity` lets
+`coga recurring --all` sweep each repository once when several of its
+checkouts are found.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
+import tempfile
+from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from coga import git_carry
+from coga.taskfile import TaskFileError, split_body, with_blackboard
 
 #: Prefix of the branches `git/ticket-enter` opens for ticket work.
 TICKET_BRANCH_PREFIX = "coga/"
@@ -115,36 +126,302 @@ def fetch_and_compare(base: str, remote: str, cwd: Path | None = None) -> tuple[
     return int(ahead), int(behind)
 
 
-def sweep_preflight(cwd: Path) -> str | None:
-    """Check once, before a sweep creates anything, that periods can publish.
+@dataclass(frozen=True)
+class PreparedCheckout:
+    """The result of `prepare_checkout`.
 
-    Returns None when the checkout is usable (or is not a Git work tree, where
-    nothing is published), otherwise the refusal to show the operator. The
-    checkout must be on the base branch, and local `<base>` must equal
-    `<remote>/<base>` or be behind it: every period's exit publishes onto the
-    remote tip, so a local base that is ahead (or diverged) would diverge after
-    the first publish and fail every later period.
+    `refusal` is the message to show the operator, or None when the sweep may
+    proceed. `moved` says a fast-forward changed `HEAD`, so configuration and
+    the owner gate must be read again before scanning.
+    """
+
+    refusal: str | None = None
+    moved: bool = False
+
+
+_NO_TASK = "No period task was created."
+
+
+def _refused(reason: str) -> PreparedCheckout:
+    return PreparedCheckout(f"Recurring sweep refused: {reason}. {_NO_TASK}")
+
+
+def prepare_checkout(cwd: Path) -> PreparedCheckout:
+    """Bring the checkout to the remote base once, before a sweep creates anything.
+
+    `cwd` is the Coga root (the directory holding `coga.toml`). Outside a Git
+    work tree nothing is published and the checkout is used as it is. The
+    checkout must be on the base branch (`require_base_branch`). With no
+    publication remote that is the whole check. Otherwise tracked
+    modifications under the Coga root refuse, except appends to
+    `log.md` and recurring template blackboards (`recurring/<name>/ticket.md`):
+    the sweep must never fast-forward over, or publish alongside, someone's
+    uncommitted ticket edit. Untracked files never refuse. The base is then
+    fetched; a local base ahead of or diverged from `<remote>/<base>` refuses,
+    because every period publishes onto the remote tip. A base behind it is
+    fast-forwarded in place, with pending `log.md` lines carried across.
     """
     try:
         if not inside_work_tree(cwd):
-            return None
+            return PreparedCheckout()
         start = current_branch(cwd)
         remote = base_remote(start, cwd) if start else None
         require_base_branch(start, remote, cwd)
         if remote is None:
-            return None
+            return PreparedCheckout()
+        top = Path(_out(cwd, "rev-parse", "--show-toplevel")).resolve()
+        coga_rel = _relative_to_top(cwd, top)
+        log_rel = _join(coga_rel, "log.md")
+        changes = _carried_changes(top, coga_rel, log_rel)
         ahead, behind = fetch_and_compare(start, remote, cwd)
-    except RecurringCheckoutError as exc:
-        return f"Recurring sweep refused: {exc}. No period task was created."
-    if ahead and behind:
-        state = f"has diverged from `{remote}/{start}` ({ahead} ahead, {behind} behind)"
-    elif ahead:
-        state = f"is {ahead} commit(s) ahead of `{remote}/{start}`"
+        if ahead:
+            if behind:
+                state = f"has diverged from `{remote}/{start}` ({ahead} ahead, {behind} behind)"
+            else:
+                state = f"is {ahead} commit(s) ahead of `{remote}/{start}`"
+            return PreparedCheckout(
+                f"Recurring sweep refused: local `{start}` {state}. Every period "
+                f"publishes onto `{remote}/{start}`, and the sweep only "
+                f"fast-forwards `{start}` to it, so push or reconcile `{start}` "
+                f"first. {_NO_TASK}"
+            )
+        target = _out(top, "rev-parse", f"refs/remotes/{remote}/{start}")
+        baselines, index = _plan_carry(top, changes, log_rel, target)
+        if behind:
+            _fast_forward(top, start, target, f"{remote}/{start}", log_rel, baselines, index)
+    except (RecurringCheckoutError, git_carry.GitCarryError, TaskFileError, OSError, UnicodeError) as exc:
+        return _refused(str(exc))
+    return PreparedCheckout(moved=bool(behind))
+
+
+def _relative_to_top(cwd: Path, top: Path) -> str:
+    try:
+        return cwd.resolve().relative_to(top).as_posix()
+    except ValueError as exc:
+        raise RecurringCheckoutError(f"{cwd} is outside the Git work tree {top}") from exc
+
+
+def _join(prefix: str, name: str) -> str:
+    return name if prefix == "." else f"{prefix}/{name}"
+
+
+def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
+    """Map exempt tracked modifications to whether the index also changed."""
+    spec = f":(top,literal){coga_rel}" if coga_rel != "." else "."
+    status = _git(top, "status", "--porcelain=v1", "-z", "--untracked-files=no",
+                  "--no-renames", "--ignore-submodules=untracked", "--", spec)
+    if status.returncode:
+        raise RecurringCheckoutError(f"git status failed: {status.stderr.strip()}")
+    template = re.compile(re.escape(_join(coga_rel, "recurring/")) + r"[^/]+/ticket\.md")
+    changes = {}
+    for entry in filter(None, status.stdout.split("\0")):
+        xy, path = entry[:2], entry[3:]
+        if xy in (" M", "M ", "MM") and (path == log_rel or template.fullmatch(path)):
+            # Only regular-file content is state. Do not carry a mode or type change.
+            spec = f":(top,literal){path}"
+            if (not (top / path).is_symlink() and (top / path).is_file()
+                    and not _out(top, "diff", "--summary", "HEAD", "--", spec)
+                    and not _out(top, "diff", "--cached", "--summary", "HEAD", "--", spec)):
+                changes[path] = xy[0] == "M"
+                continue
+        raise RecurringCheckoutError(f"uncommitted changes to tracked files under the Coga root "
+                                     f"(`{path}`); commit, stash or discard them first")
+    return changes
+
+
+def _carry_text(path: str, before: str, local: str, incoming: str, log_rel: str) -> str:
+    if path == log_rel:
+        try:
+            return git_carry.carry_log_appends(before, local, incoming)
+        except git_carry.GitCarryError as exc:
+            raise RecurringCheckoutError(f"`{path}` has {exc}") from exc
+    definition, old_board = split_body(before)
+    working_definition, board = split_body(local)
+    if working_definition != definition:
+        raise RecurringCheckoutError(f"uncommitted edits above the blackboard fence in `{path}`")
+    _, new_board = split_body(incoming)
+    if board == old_board or board == new_board:
+        return incoming
+    if new_board != old_board:
+        raise RecurringCheckoutError(f"both checkouts changed the blackboard in `{path}`; reconcile it first")
+    assert board is not None
+    return with_blackboard(incoming, board)
+
+
+def _plan_carry(
+    top: Path, changes: dict[str, bool], log_rel: str, target: str,
+) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+    # Compute and validate both the index and working result before clearing
+    # anything. Touch only paths that the incoming commit also changes.
+    baselines: dict[str, str] = {}
+    index: dict[str, tuple[str, str]] = {}
+    for path, staged in changes.items():
+        before = _git_text(top, f"HEAD:{path}")
+        local = (top / path).read_text(encoding="utf-8")
+        spec = f":(top,literal){path}"
+        changed = _out(top, "diff", "--name-only", "HEAD", target, "--", spec)
+        incoming = before
+        if changed:
+            mode = _out(top, "ls-tree", target, "--", spec).partition(" ")[0]
+            if mode not in ("100644", "100755"):
+                raise RecurringCheckoutError(f"the incoming base removes or replaces `{path}`; reconcile it first")
+            incoming = _git_text(top, f"{target}:{path}")
+        if staged:
+            staged_text = _git_text(top, f":{path}")
+            merged_stage = _carry_text(path, before, staged_text, incoming, log_rel)
+            if changed:
+                blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=top,
+                                      input=merged_stage.encode("utf-8"), capture_output=True)
+                if blob.returncode:
+                    raise RecurringCheckoutError(f"cannot save staged `{path}`: {os.fsdecode(blob.stderr).strip()}")
+                index[path] = (mode, blob.stdout.decode("ascii").strip())
+        _carry_text(path, before, local, incoming, log_rel)
+        if changed:
+            baselines[path] = before
+    return baselines, index
+
+
+def _fast_forward(
+    top: Path, base: str, target: str, tracking: str,
+    log_rel: str, baselines: dict[str, str], index: dict[str, tuple[str, str]],
+) -> None:
+    carried = tuple(baselines)
+    old_index = _out(top, "write-tree") if index else None
+    with tempfile.TemporaryDirectory() as temporary:
+        backup = Path(temporary)
+        git_carry.save_carried_files(top, carried, backup)
+        try:
+            git_carry.clear_carried_changes(top, carried, staged=bool(index))
+            merged = _git(top, "merge", "--ff-only", "--no-autostash",
+                          "--no-overwrite-ignore", "--quiet", target)
+            if merged.returncode:
+                raise RecurringCheckoutError(f"could not fast-forward `{base}` to `{tracking}`: "
+                                             f"{(merged.stderr or merged.stdout).strip()}")
+            # Include appends from Git's post-merge hook and the actual files
+            # saved just before the merge, as the publication script does.
+            for path, before in baselines.items():
+                dest = top / path
+                if dest.is_symlink() or not dest.is_file():
+                    raise RecurringCheckoutError(f"cannot restore state into `{path}` after the pull")
+                local = (backup / path).read_text(encoding="utf-8")
+                published = dest.read_text(encoding="utf-8")
+                content = _carry_text(path, before, local, published, log_rel)
+                if content != published:
+                    dest.write_text(content, encoding="utf-8")
+            for path, (mode, oid) in index.items():
+                _out(top, "update-index", "--cacheinfo", mode, oid, path)
+        except BaseException:
+            try:
+                if old_index:
+                    _out(top, "restore", "--source", old_index, "--staged", "--",
+                         *(f":(top,literal){path}" for path in index))
+            finally:
+                git_carry.restore_carried_files(top, carried, backup)
+            raise
+
+
+def _git_text(top: Path, revision: str) -> str:
+    result = _git(top, "show", revision)
+    if result.returncode:
+        raise RecurringCheckoutError(f"cannot read `{revision}`: {result.stderr.strip()}")
+    return result.stdout
+
+
+# --- one sweep per repository ---------------------------------------------------
+
+_SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?(?P<host>[^/:]+):(?P<path>(?!//).*)$")
+_WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def normalize_remote_url(url: str, base: Path) -> str:
+    """One spelling per repository for a Git remote URL.
+
+    `https://`, `ssh://` and scp-style `user@host:owner/repo` spellings of
+    the same repository agree: scheme, credentials, default port and a trailing
+    `.git` are dropped and the host is lowercased. A local path (or `file://`
+    URL) resolves against `base`, the checkout's work tree.
+    """
+    url = url.strip()
+    if "://" in url:
+        parts = urlsplit(url)
+        if parts.scheme == "file":
+            local_path = unquote(parts.path)
+            if parts.netloc and parts.netloc.lower() != "localhost":
+                local_path = f"//{parts.netloc}{local_path}"
+            if os.name == "nt" and _WINDOWS_DRIVE.match(local_path.lstrip("/")):
+                local_path = local_path.lstrip("/")
+            return _local_identity(local_path, base)
+        host, path = (parts.hostname or "").lower(), parts.path
+        if ":" in host:
+            host = f"[{host}]"
+        port = parts.port
+        if port and port != {"ssh": 22, "https": 443, "http": 80, "git": 9418}.get(parts.scheme):
+            host += f":{port}"
+    elif (match := _SCP_LIKE.match(url)) and not _WINDOWS_DRIVE.match(url):
+        host, path = match["host"].lower(), match["path"]
     else:
+        return _local_identity(url, base)
+    path = path.strip("/").removesuffix(".git").rstrip("/")
+    return f"{host}/{path}"
+
+
+def _local_identity(path: str, base: Path) -> str:
+    local = Path(path).expanduser()
+    if not local.is_absolute():
+        local = base / local
+    return str(local.resolve())
+
+
+def _identity_remote(path: Path) -> str | None:
+    """Use the base branch's upstream even in a detached or feature worktree."""
+    remotes = _out(path, "remote").splitlines()
+    if not remotes:
         return None
-    return (
-        f"Recurring sweep refused: local `{start}` {state}. Every period publishes "
-        f"onto `{remote}/{start}`, so push or reconcile `{start}` first, or run "
-        "the sweep from a fresh checkout or worktree of the base. No period task "
-        "was created."
-    )
+    if remotes == ["origin"]:
+        return "origin"
+    start = current_branch(path)
+    selected = base_remote(start, path) if start else None
+    # Resolve the active branch first when it can be a publication base.
+    # An off-base checkout then uses origin's advertised base, if available.
+    preferred = ["origin"] if "origin" in remotes else []
+    order = ([selected] if selected and not start.startswith(TICKET_BRANCH_PREFIX) else [])
+    fallback = None
+    for remote in dict.fromkeys([*order, *preferred, *remotes]):
+        try:
+            base = _expected_base(remote, path)
+        except RecurringCheckoutError:
+            continue
+        upstream = base_remote(base, path)
+        if remote == selected and start == base:
+            return selected
+        if remote == "origin":
+            return upstream
+        if upstream and not fallback:
+            fallback = upstream
+        if fallback and "origin" not in remotes:
+            return fallback
+    if fallback:
+        return fallback
+    return base_remote(_expected_base(None, path), path) or selected
+
+
+def repo_identity(path: Path) -> str:
+    """Which repository a discovered checkout belongs to.
+
+    The normalized URL of the base remote; with no remote, the resolved Git
+    common directory, which linked worktrees share; outside Git (or when Git
+    cannot be read), the resolved path itself.
+    """
+    try:
+        if not inside_work_tree(path):
+            return str(path.resolve())
+        remote = _identity_remote(path)
+        if remote is not None:
+            url = _git(path, "remote", "get-url", remote)
+            if url.returncode == 0 and url.stdout.strip():
+                top = Path(_out(path, "rev-parse", "--show-toplevel"))
+                return normalize_remote_url(url.stdout, top)
+        common = _out(path, "rev-parse", "--git-common-dir")
+        return str((path / common).resolve())
+    except (RecurringCheckoutError, ValueError, OSError, RuntimeError):
+        return str(path.resolve())

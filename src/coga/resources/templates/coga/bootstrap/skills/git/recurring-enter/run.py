@@ -1,9 +1,9 @@
 """`enter` step script for recurring periods.
 
 Coga runs this before each step of a period whose workflow declares
-`enter: git/recurring-enter`. A recurring run uses the checkout
-the operator prepared on the base (`coga/recurring`
-"Checkout policy"), so this script never creates or switches a branch. It
+`enter: git/recurring-enter`. A recurring run works in the checkout the sweep
+brought to the base (`coga/recurring` "Checkout policy"), so this script
+never creates, switches or moves a branch. It
 checks that the checkout is on the period's base and has not diverged from
 `<remote>/<base>`, and records `base:`/`remote:` under `## Dev` on the first
 step, which must start on the repository's base branch, never on a ticket

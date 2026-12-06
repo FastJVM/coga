@@ -34,7 +34,7 @@ from coga.recurring_autofix import (
     RunRecord, TaskOutcome, blackboard_for_ref, outcome_for_ref, run_autofix,
     scan_lines_for_record,
 )
-from coga.recurring_checkout import sweep_preflight
+from coga.recurring_checkout import prepare_checkout, repo_identity
 from coga.recurring_state import (
     RecurringStateError,
     restore_recurring_section,
@@ -581,7 +581,14 @@ def run_recurring_all_repos(
     scan_root: Path, *, force: bool = False, interactive: bool = False,
     agent_override: str | None = None,
 ) -> int:
-    """Run the single-repo command in each discovered checkout."""
+    """Sweep each repository discovered under `scan_root` once.
+
+    Checkouts are grouped by `repo_identity`. For each repository the parent
+    loads its configuration, applies the owner gate and prepares the checkout
+    (`prepare_checkout`); only a checkout whose preparation refuses falls
+    through to the next checkout of the same repository. The first usable one
+    runs the sweep in a child process that skips its own preparation.
+    """
     root = scan_root.expanduser().resolve()
     if not root.is_dir():
         typer.secho(f"{root} is not a directory.", fg=typer.colors.RED, err=True)
@@ -590,29 +597,84 @@ def run_recurring_all_repos(
     if not repos:
         typer.echo(f"No Coga repos found under {root}.")
         return 1
-    typer.echo(f"Found {len(repos)} Coga repo(s) under {root}.")
+    identities: dict[str, list[Path]] = {}
+    for repo in repos:
+        identities.setdefault(repo_identity(repo), []).append(repo)
+    total = len(identities)
+    extra = f" in {len(repos)} checkouts" if len(repos) != total else ""
+    typer.echo(f"Found {total} Coga repo(s){extra} under {root}.")
     failed: list[str] = []
     unconfigured = 0
     not_owner = 0
     swept = 0
-    for index, repo in enumerate(repos, 1):
-        label = _repo_label(repo, root)
-        try:
-            cfg = load_config(repo)
-            validate_aliases({**DEFAULT_ALIASES, **cfg.aliases})
-        except ConfigParseError as exc:
-            typer.echo(f"{label}: {exc}", err=True)
-            failed.append(label)
-            continue
-        except ConfigError:
+    for index, checkouts in enumerate(identities.values(), 1):
+        outcome, label = _sweep_identity(
+            checkouts, root, f"[{index}/{total}]", force=force,
+            interactive=interactive, agent_override=agent_override,
+        )
+        if outcome == "swept":
+            swept += 1
+        elif outcome == "unconfigured":
             unconfigured += 1
-            continue
-        refusal = recurring_owner_refusal(cfg)
-        if refusal is not None:
-            typer.echo(f"{label} — {refusal}", err=True)
+        elif outcome == "not-owner":
             not_owner += 1
+        else:
+            failed.append(label)
+    typer.echo(f"Swept {swept} of {total} Coga repo(s).")
+    if unconfigured:
+        typer.echo(f"Skipped {unconfigured} unconfigured repos.")
+    if not_owner:
+        typer.echo(f"Skipped {not_owner} repo(s) owned by another operator.")
+    if failed:
+        typer.echo(f"Recurring failed in {len(failed)} repo(s): {', '.join(failed)}.")
+    return int(bool(failed))
+
+
+def _gated_config(repo: Path, label: str) -> Config | str:
+    """The checkout's configuration, or the outcome that ends its repository."""
+    try:
+        cfg = load_config(repo)
+        validate_aliases({**DEFAULT_ALIASES, **cfg.aliases})
+    except ConfigParseError as exc:
+        typer.echo(f"{label}: {exc}", err=True)
+        return "failed"
+    except ConfigError:
+        return "unconfigured"
+    refusal = recurring_owner_refusal(cfg)
+    if refusal is not None:
+        typer.echo(f"{label} — {refusal}", err=True)
+        return "not-owner"
+    return cfg
+
+
+def _sweep_identity(
+    checkouts: list[Path], root: Path, position: str, *, force: bool,
+    interactive: bool, agent_override: str | None,
+) -> tuple[str, str]:
+    """Sweep one repository from its first usable checkout.
+
+    Returns the outcome (`swept`, `failed`, `unconfigured` or `not-owner`)
+    and the label to report it under.
+    """
+    refused: list[tuple[str, str]] = []
+    last_cfg: Config | None = None
+    for repo in checkouts:
+        label = _repo_label(repo, root)
+        gated = _gated_config(repo, label)
+        if isinstance(gated, str):
+            return gated, label
+        prepared = prepare_checkout(repo)
+        if prepared.refusal is not None:
+            # Stdout, so a sweep log that keeps only stdout shows the skip.
+            typer.echo(f"{label} — skipped: {prepared.refusal}")
+            refused.append((label, prepared.refusal))
+            last_cfg = gated
             continue
-        typer.echo(f"\n[{index}/{len(repos)}] {label}")
+        if prepared.moved:
+            gated = _gated_config(repo, label)
+            if isinstance(gated, str):
+                return gated, label
+        typer.echo(f"\n{position} {label}")
         try:
             status = _run_repo_recurring(
                 repo, force=force, interactive=interactive,
@@ -622,20 +684,20 @@ def run_recurring_all_repos(
             typer.echo(f"{label}: {exc}", err=True)
             status = 1
         if status:
-            failed.append(label)
             # Stdout, beside the repo's own scan output: a sweep log that keeps
             # only stdout must still show which repos failed.
             typer.echo(f"{label} — recurring exited {status}")
-        else:
-            swept += 1
-    typer.echo(f"Swept {swept} of {len(repos)} Coga repo(s).")
-    if unconfigured:
-        typer.echo(f"Skipped {unconfigured} unconfigured repos.")
-    if not_owner:
-        typer.echo(f"Skipped {not_owner} repo(s) owned by another operator.")
-    if failed:
-        typer.echo(f"Recurring failed in {len(failed)} repo(s): {', '.join(failed)}.")
-    return int(bool(failed))
+            return "failed", label
+        return "swept", label
+    label = refused[0][0]
+    typer.echo(f"{label} — no usable checkout of this repo; recurring did not run")
+    if last_cfg is not None:
+        bullets = "\n".join(f"• {where}: {reason}" for where, reason in refused)
+        notify(
+            last_cfg, f"⚠️ {label}: no usable checkout for the recurring sweep\n{bullets}",
+            kind="recurring-error", important=True, fatal=False,
+        )
+    return "failed", label
 
 
 def _run_repo_recurring(
@@ -649,6 +711,8 @@ def _run_repo_recurring(
         argv.append("--interactive")
     if agent_override:
         argv.extend(("--agent", agent_override))
+    # The `--all` parent already prepared this checkout and re-read its config.
+    argv.append("--checkout-prepared")
     return subprocess.run(argv, cwd=repo, check=False).returncode
 
 
@@ -657,30 +721,40 @@ def run_recurring_scan_recipe(cfg: Config, argv: list[str]) -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--agent")
+    parser.add_argument("--checkout-prepared", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     return run_recurring_scan(
         cfg, force=args.force, interactive=args.interactive,
         agent_override=args.agent,
+        checkout_prepared=args.checkout_prepared,
     )
 
 
 def run_recurring_scan(
     cfg: Config, *, force: bool = False, interactive: bool = False,
     agent_override: str | None = None,
+    checkout_prepared: bool = False,
 ) -> int:
     """Read due work and execute it sequentially in this checkout.
+
+    `checkout_prepared` is set by the `--all` parent, which has already run
+    `prepare_checkout` and re-read the configuration; the owner check above
+    still runs as a defense.
 
     Exits 2 when any template was skipped for an open run, refused, or
     failed, after every remaining due job has run; otherwise 0.
     """
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
+    if not checkout_prepared:
+        prepared = _prepare_checkout(cfg, agent_override)
+        if prepared is None:
+            return 2
+        cfg = prepared
     try:
         preflight_work_dir(cfg)
     except RunStateError as exc:
         typer.echo(str(exc), err=True)
-        return 2
-    if _refuse_unpublishable_checkout(cfg):
         return 2
     today = datetime.now().date()
     activity = RepoActivity() if force else check_activity(cfg, today)
@@ -732,22 +806,34 @@ def run_recurring_scan(
     return 2 if problem or not published or pub.log_failed else 0
 
 
-def _refuse_unpublishable_checkout(cfg: Config) -> bool:
-    """Refuse, before anything is created, a checkout runs cannot publish from.
+def _prepare_checkout(cfg: Config, agent_override: str | None) -> Config | None:
+    """Bring the checkout to the remote base before anything is created.
 
     Runs once per sweep (and per named launch) ahead of `scan_due`, which
     creates run tickets and deletes finished leftovers. A refusal creates
-    nothing.
+    nothing. Returns the configuration to continue with: re-read when the
+    fast-forward moved `HEAD`, with the owner gate applied again. None means
+    refuse with exit 2.
     """
-    refusal = sweep_preflight(cfg.repo_root)
-    if refusal is None:
-        return False
-    typer.echo(refusal, err=True)
-    notify(
-        cfg, f"⚠️ {cfg.repo_root.name}: {refusal}",
-        kind="recurring-error", important=True, fatal=False,
-    )
-    return True
+    prepared = prepare_checkout(cfg.repo_root)
+    if prepared.refusal is not None:
+        typer.echo(prepared.refusal, err=True)
+        notify(
+            cfg, f"⚠️ {cfg.repo_root.name}: {prepared.refusal}",
+            kind="recurring-error", important=True, fatal=False,
+        )
+        return None
+    if not prepared.moved:
+        return cfg
+    try:
+        cfg = load_config(cfg.repo_root)
+        validate_aliases({**DEFAULT_ALIASES, **cfg.aliases})
+    except ConfigError as exc:
+        typer.echo(f"Configuration after pulling the base: {exc}", err=True)
+        return None
+    if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
+        return None
+    return cfg
 
 
 def _block_if_unfinished(cfg: Config, ref: TaskRef, reason: str) -> bool:
@@ -1022,6 +1108,10 @@ def run_recurring_named(
     """
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
+    prepared = _prepare_checkout(cfg, agent_override)
+    if prepared is None:
+        return 2
+    cfg = prepared
     try:
         preflight_work_dir(cfg)
     except RunStateError as exc:
@@ -1065,15 +1155,12 @@ def _run_named(
     if source.definition_dir is None and source.error is None and source.reason is None:
         reason = f"no recurring task `recurring/{name}/`"
         typer.echo(reason, err=True)
-        if not _refuse_unpublishable_checkout(cfg):
-            record.scan_errors.append((name, reason))
-            _log_outcome(cfg, pub, name, None, "failed", reason)
+        record.scan_errors.append((name, reason))
+        _log_outcome(cfg, pub, name, None, "failed", reason)
         return 2
     if source.error is None and not source.enabled:
         # Disabled, parked or unselected: refused with its remedy, no outcome line.
         typer.echo(source.refusal(), err=True)
-        return 2
-    if _refuse_unpublishable_checkout(cfg):
         return 2
     try:
         outcome = create_named(cfg, name, removed_runs=pub.removed)

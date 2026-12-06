@@ -33,8 +33,9 @@ def main(
         "--all",
         metavar="PATH",
         help="Discover every Coga repo below PATH and run each repo's due "
-        "recurring sweep once, skipping `_`-prefixed trees and unconfigured "
-        "repos. May be combined with --force.",
+        "recurring sweep once, from its first usable checkout when several "
+        "are found, skipping `_`-prefixed trees and unconfigured repos. May "
+        "be combined with --force.",
     ),
     force: bool = typer.Option(
         False,

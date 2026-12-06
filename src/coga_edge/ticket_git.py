@@ -22,14 +22,12 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from coga import git_carry
 from coga.blackboard import read_dev_fields
+from coga.git_carry import GitCarryError as TicketGitError
 from coga.recurring_state import carrier_problem, has_state_marker
 from coga.taskfile import TaskFileError, split_at_fence, split_body
 from coga.ticket import Ticket, TicketError
-
-
-class TicketGitError(Exception):
-    """A refusal or failed Git operation; the message names it."""
 
 
 def git(*args: str, check: bool = True, env: dict[str, str] | None = None,
@@ -142,10 +140,6 @@ def dev_record(ticket: Path) -> dict[str, str]:
     return read_dev_fields(region or "")
 
 
-def tracked_in_head(rel: str) -> bool:
-    return git("cat-file", "-e", f"HEAD:{rel}", check=False).returncode == 0
-
-
 def require_unstaged_carried_paths(paths: TicketPaths) -> None:
     pathspecs = [f":(top,literal){rel}" for rel in paths.carried]
     staged = out("diff", "--cached", "--name-only", "-z", "--", *pathspecs)
@@ -176,26 +170,12 @@ def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
 
 def save_carried_files(paths: TicketPaths, backup: Path) -> tuple[str, ...]:
     carried = paths.carried
-    for rel in carried:
-        source = paths.top / rel
-        if source.is_symlink() or source.is_file():
-            destination = backup / rel
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination, follow_symlinks=False)
+    git_carry.save_carried_files(paths.top, carried, backup)
     return carried
 
 
 def clear_carried_changes(paths: TicketPaths, carried: tuple[str, ...]) -> None:
-    tracked = []
-    for rel in carried:
-        file = paths.top / rel
-        if tracked_in_head(rel):
-            tracked.append(rel)
-        elif file.is_symlink() or file.is_file():
-            file.unlink()
-    if tracked:
-        out("restore", "--source=HEAD", "--worktree", "--",
-            *(f":(top,literal){rel}" for rel in tracked))
+    git_carry.clear_carried_changes(paths.top, carried)
 
 
 def restore_carried_files(
@@ -208,26 +188,19 @@ def restore_carried_files(
     candidates = {Path(rel) for rel in carried}
     if switched:
         candidates.update(map(Path, paths.carried))
+    if not exact_paths:
+        git_carry.restore_carried_files(paths.top, tuple(rel.as_posix() for rel in candidates), backup)
+        return
     sources = {
         Path(rel): source for rel in carried
         if (source := backup / rel).is_symlink() or source.is_file()
     }
-    if exact_paths:
-        _clear_exact_restore_destinations(paths.top, candidates, set(sources))
-    else:
-        for rel in sorted(candidates):
-            target = paths.top / rel
-            if target.is_symlink() or target.is_file():
-                target.unlink()
+    _clear_exact_restore_destinations(paths.top, candidates, set(sources))
     for rel, source in sources.items():
         target = paths.top / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        if exact_paths:
-            # copy2 treats a directory at target as a request to copy inside it.
-            shutil.copyfile(source, target, follow_symlinks=False)
-            shutil.copystat(source, target, follow_symlinks=False)
-        else:
-            shutil.copy2(source, target, follow_symlinks=False)
+        shutil.copyfile(source, target, follow_symlinks=False)
+        shutil.copystat(source, target, follow_symlinks=False)
 
 
 def _clear_exact_restore_destinations(
@@ -598,20 +571,9 @@ def fast_forward_base(
             merged = git("merge", "--ff-only", "--quiet", commit, check=False)
             if merged.returncode == 0 and log.is_file():
                 published = log.read_text(encoding="utf-8")
-                # Each identical event is a separate append. Compare only
-                # occurrences added since the common local base.
-                added = Counter(published.splitlines()) - Counter(before.splitlines())
-                pending = []
-                for line in working[len(before):].splitlines():
-                    if added[line]:
-                        added[line] -= 1
-                    elif line:
-                        pending.append(line)
-                if pending and published and not published.endswith("\n"):
-                    published += "\n"
                 saved_log = backup / paths.log_rel
                 saved_log.parent.mkdir(parents=True, exist_ok=True)
-                saved_log.write_text(published + "".join(f"{line}\n" for line in pending),
+                saved_log.write_text(git_carry.carry_log_appends(before, working, published),
                                      encoding="utf-8")
         finally:
             restore_carried_files(paths, backup, carried,

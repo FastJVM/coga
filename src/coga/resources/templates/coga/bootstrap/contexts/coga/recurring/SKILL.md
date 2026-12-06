@@ -93,26 +93,35 @@ serviced period or trim the evidence.
 
 ## Checkout policy
 
-When a job requires the owner's primary checkout, run it there on the base
-branch so it can read local configuration and leave drafts for the owner. This applies to a sweep that includes that job as well as a named
-launch. For other runs, use a disposable clone or linked Git worktree in a
-visible, run-specific directory under `/tmp`. Verify the branch and revision
-before launching jobs. The sweep checks
-that the checkout is on the expected base. Each period publishes onto the
-remote tip, so the local base must equal `<remote>/<base>` or be behind it.
-[Recurring step scripts](../git/SKILL.md#recurring-step-scripts) describes how
-Coga identifies the base. Run every job and child step in that checkout,
-including Dream and Retro when the recurring run invokes them.
+Run recurring work in an ordinary checkout of the base branch on the
+recurring owner's host; no separate clone or worktree per sweep is needed.
+`coga recurring` and `coga recurring launch <name>` pull the base in place
+before they create anything: they fast-forward the checkout to
+`<remote>/<base>` and refuse, creating nothing, when it is off the base,
+ahead of or diverged from the remote, or holds uncommitted ticket edits.
+[Recurring step scripts](../git/SKILL.md#recurring-step-scripts) owns that
+check and how Coga identifies the base. Run every job and child step in that
+checkout, including Dream and Retro when the recurring run invokes them.
 Switch branches there when a job needs another branch.
 
 Each run's step changes and the runner's state commit publish to the base
-remote ([publication](#publication)), so a disposable checkout must be
-a linked worktree or a clone of the hosting remote. Keep run reports and state needed by later runs in visible paths
-in the original repository. If an exit leaves an unpublished transition,
-preserve the checkout and report its path for
-[handoff recovery](../workflows/SKILL.md#step-scripts). Remove a disposable
-checkout and its temporary directory after a successful handoff. Report the path
-if cleanup fails so an operator can inspect it.
+remote ([publication](#publication)), so the
+checkout must be a clone or linked worktree of the hosting remote, not of
+another local repository. If an exit leaves an unpublished transition,
+preserve the checkout for
+[handoff recovery](../workflows/SKILL.md#step-scripts).
+
+`coga recurring --all <path>` sweeps each repository at most once per
+invocation, even when it finds several checkouts of it. A repository is
+identified by the normalized URL of its base remote: `https://`, `ssh://`
+and `user@host:owner/repo` spellings agree, and a relative local remote
+resolves against the checkout. With no remote it is the Git common
+directory, which linked worktrees share; outside Git it is the checkout's
+path. Checkouts of one repository are tried in path order. A checkout whose
+preparation refuses is skipped with its reason printed, and the next one is
+tried; any other refusal, including the sweep's own, ends that repository.
+A repository with no usable checkout counts as failed and sends one alert.
+The summary counts repositories, not checkouts.
 
 ## Commands
 
