@@ -99,9 +99,8 @@ cross-area target, use the full index to locate it and read a targeted excerpt;
 the index entry alone is not evidence that knowledge is present or absent.
 Before calling a pattern repeated enough for `gap`, search the indexed ticket
 paths and read the matching excerpts from at least two independent tickets.
-Then check whether the gap already has an owner: grep every task Markdown file
-under `coga/tasks/` — bare `.md` files and each `ticket.md`, titles and bodies,
-not only your shard's paths — for the target path and two or three of the
+Then check whether the gap already has an owner. Grep the titles and bodies
+of all live-tree `ticket.md` files under `coga/tasks/` for the target path and two or three of the
 finding's distinctive terms, and read each hit's title and description. An open
 ticket (any status but `done` or `canceled`) that already covers the same gap
 is its owner; earlier Dream runs file gaps as drafts and name the run, phase,

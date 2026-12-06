@@ -16,11 +16,12 @@ from coga.log_retention import RetentionError, RetentionSnapshot, cutoff_at, sel
 from coga.logfile import replace_log
 from coga.movement_cursor import MovementError, _state, migrate, movements, replace_state
 from coga.paths import log_path, packaged_template_path, recurring_dir, symlink_component, tasks_dir
+from coga.recurring import unmigrated_templates
 from coga.recurring_state import CARRIER, INCOMPLETE, parent_state_path, inspect_parent_dir
 from coga.runner import run_reported
 from coga.task_env import blackboard_from_env
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard
-from coga.tasks import DuplicateTaskSlugError, list_tasks, read_ticket
+from coga.tasks import TaskLayoutError, list_tasks, read_ticket
 from coga.ticket import TicketError
 
 
@@ -78,6 +79,12 @@ def trim(cfg: Config, *, clock: Callable[[], date] = date.today) -> str:
         return "No audit history to trim."
     if not raw:
         return "No audit history to trim."
+    # Old serviced-period ledger lines are the only record of which periods
+    # ran until `migrate_recurring_state` copies them into `## Recurring`;
+    # trimming first would erase that evidence.
+    unmigrated = unmigrated_templates(cfg)
+    if unmigrated:
+        raise RetentionError("; ".join(message for _, message in unmigrated))
 
     refs = list_tasks(cfg)
     for ref in refs:
@@ -118,7 +125,7 @@ def run_trim_log(cfg: Config, argv: list[str]) -> int:
         raise RetentionError("trim-log takes no arguments and requires the period task environment")
     try:
         result = trim(cfg)
-    except (RetentionError, MovementError, TicketError, ConfigError, DuplicateTaskSlugError, TaskFileError, UnicodeError, OSError) as exc:
+    except (RetentionError, MovementError, TicketError, ConfigError, TaskLayoutError, TaskFileError, UnicodeError, OSError) as exc:
         _report(cfg, "Trim failed: " + str(exc))
         print(str(exc), file=sys.stderr)
         return 2

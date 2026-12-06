@@ -146,11 +146,11 @@ def test_unresolvable_other_agent_step_is_an_error(repo: Path) -> None:
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
     ticket.frontmatter["status"] = "active"
     ticket.workflow["steps"][1]["assignee"] = "other-agent"
-    ticket.write(created["path"])
+    ticket.write(created["path"] / "ticket.md")
 
     issue = next(
         issue for issue in run(cfg).issues
@@ -192,13 +192,13 @@ def test_agentless_draft_validates_future_peer_without_selecting_main_agent(
         status="draft",
         description="Described.",
     )
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     assert "agent" not in ticket.frontmatter
     assert isinstance(ticket.workflow, dict)
     ticket.workflow["steps"][1]["assignee"] = "other-agent"
     assert ticket.step_index() == 1
-    ticket.write(created["path"])
-    before = created["path"].read_bytes()
+    ticket.write(created["path"] / "ticket.md")
+    before = (created["path"] / "ticket.md").read_bytes()
 
     report = run(cfg)
 
@@ -210,8 +210,8 @@ def test_agentless_draft_validates_future_peer_without_selecting_main_agent(
         assert "claude" in issues[0].message
     else:
         assert report.issues == []
-    assert created["path"].read_bytes() == before
-    assert "agent" not in Ticket.read(created["path"]).frontmatter
+    assert (created["path"] / "ticket.md").read_bytes() == before
+    assert "agent" not in Ticket.read(created["path"] / "ticket.md").frontmatter
 
 
 @pytest.mark.parametrize(
@@ -230,12 +230,12 @@ def test_other_agent_check_preserves_bad_shape_for_malformed_agent(
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
     ticket.frontmatter["status"] = "active"
     ticket.frontmatter["agent"] = malformed_agent
     ticket.workflow["steps"][1]["assignee"] = "other-agent"
-    ticket.write(created["path"])
+    ticket.write(created["path"] / "ticket.md")
 
     issues = run(cfg).issues
     assert any(
@@ -771,7 +771,6 @@ def test_validate_rejects_frozen_delegate_combined_with_period_script(
         agent="claude",
         status="draft",
         slug_override="recurring/delegate-check",
-        force_directory=True,
         delegate="bootstrap/resolve-conflicts",
     )
     task_dir = Path(created["path"])
@@ -807,7 +806,6 @@ def test_validate_rejects_unsafe_frozen_delegate_component(
         agent="claude",
         status="draft",
         slug_override="recurring/delegate-check",
-        force_directory=True,
         delegate="bootstrap/resolve-conflicts",
     )
     ticket_path = Path(created["path"]) / "ticket.md"
@@ -837,7 +835,7 @@ def test_validate_tolerates_legacy_null_script_key(repo: Path) -> None:
         status="draft",
         description="Described.",
     )
-    path = Path(created["path"])
+    path = Path(created["path"]) / "ticket.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("status: draft\n", "status: draft\nscript: null\n"), encoding="utf-8", newline="\n")
 
@@ -866,7 +864,7 @@ def test_validate_tolerates_legacy_non_null_script_key(repo: Path) -> None:
         agent="claude",
         status="draft",
     )
-    path = Path(created["path"])
+    path = Path(created["path"]) / "ticket.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("status: draft\n", "status: draft\nscript: run.py\n"), encoding="utf-8", newline="\n")
 
@@ -889,7 +887,6 @@ def test_validate_checks_only_the_reserved_ticket_py_entry_point(repo: Path) -> 
         owner="marc",
         agent="claude",
         status="draft",
-        force_directory=True,
     )
     task_dir = Path(created["path"])
     (task_dir / "helper.py").write_text("this is not valid Python\n", encoding="utf-8", newline="\n")
@@ -1338,7 +1335,7 @@ def test_canceled_is_valid_terminal_status_without_step(repo: Path) -> None:
         status="canceled",
     )
 
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     assert ticket.step is None
     report = run(cfg)
     assert not [
@@ -1359,9 +1356,9 @@ def test_canceled_ticket_with_step_is_invalid(repo: Path) -> None:
         agent="claude",
         status="canceled",
     )
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     ticket.frontmatter["step"] = "1 (implement)"
-    ticket.write(ref["path"])
+    ticket.write(ref["path"] / "ticket.md")
 
     report = run(cfg)
 
@@ -1374,7 +1371,7 @@ def test_canceled_ticket_with_step_is_invalid(repo: Path) -> None:
     # The terminal invariant is independent of whether the workflow itself is
     # frozen yet; a hand-authored string ref must not hide the stale step.
     ticket.frontmatter["workflow"] = "code/with-review"
-    ticket.write(ref["path"])
+    ticket.write(ref["path"] / "ticket.md")
     report = run(cfg)
     assert any(
         issue.kind == "bad-shape"
@@ -1663,7 +1660,7 @@ def test_empty_description_warns_as_title_only(repo: Path) -> None:
 
 def test_empty_description_warns_when_heading_is_missing(repo: Path) -> None:
     cfg = load_config(repo)
-    path = repo / "tasks" / "headless.md"
+    path = repo / "tasks" / "headless" / "ticket.md"
     _write(
         path,
         """
@@ -1734,7 +1731,7 @@ def test_described_ticket_has_no_empty_description_issue(repo: Path) -> None:
 
 def _write_spec_ticket(repo: Path, body: str, *, status: str = "draft") -> None:
     _write(
-        repo / "tasks" / "spec.md",
+        repo / "tasks" / "spec" / "ticket.md",
         "---\ntitle: Spec\nstatus: " + status + "\nowner: marc\n"
         "workflow: null\n---\n\n" + body,
     )
@@ -1843,7 +1840,7 @@ def test_uncomposed_preamble_warning(repo: Path, sections: str, preamble: str) -
     if preamble.strip():
         warning = issues["uncomposed-section"]
         assert warning.severity == "warn"
-        assert warning.message == uncomposed_sections_warning(repo / "tasks" / "spec.md")
+        assert warning.message == uncomposed_sections_warning(repo / "tasks" / "spec" / "ticket.md")
         assert "preamble before the first `##` heading" in warning.message
         assert "`## Description` or `## Context`" in warning.message
         assert "empty-description" not in issues
@@ -2411,6 +2408,30 @@ def test_same_leaf_name_in_different_directories_validates_clean(repo: Path) -> 
     assert "duplicate-slug" not in [i.kind for i in report.issues]
 
 
+def test_loose_file_form_ticket_is_one_error_naming_the_migration(repo: Path) -> None:
+    """A loose `tasks/<slug>.md` is the retired file-form ticket shape: validate
+    reports it as one error naming the path and the fix instead of crashing."""
+    cfg = load_config(repo)
+    _write_full_task(repo, "kept")
+    loose = repo / "tasks" / "loose.md"
+    loose.write_text(
+        (repo / "tasks" / "kept" / "ticket.md").read_text(encoding="utf-8"),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    report = run(cfg)
+
+    issues = [i for i in report.issues if i.kind == "file-form-ticket"]
+    assert len(issues) == 1
+    assert issues[0].severity == "error"
+    assert "loose.md" in issues[0].message
+    assert "bootstrap/migrate" in issues[0].message
+    assert [i.kind for i in report.issues if i.severity == "error"] == [
+        "file-form-ticket"
+    ]
+
+
 def test_duplicate_drain_position_in_one_directory_warns(repo: Path) -> None:
     """Two tasks numbered the same is the one ambiguous ordering case.
 
@@ -2490,9 +2511,9 @@ def test_validate_rejects_removed_metadata_by_name(repo: Path, removed: str) -> 
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     ticket.frontmatter[removed] = "marc"
-    ticket.write(created["path"])
+    ticket.write(created["path"] / "ticket.md")
 
     issue = next(
         issue
@@ -2517,13 +2538,13 @@ def test_validate_requires_a_main_agent_once_activated(repo: Path) -> None:
         description="Described.",
     )
     # A draft may omit it.
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     assert "agent" not in ticket.frontmatter
     assert not [i for i in run(cfg).issues if i.task == created["slug"]]
 
     # A hand-authored live ticket may not.
     ticket.frontmatter["status"] = "active"
-    ticket.write(created["path"])
+    ticket.write(created["path"] / "ticket.md")
     issue = next(
         issue for issue in run(cfg).issues if issue.kind == "missing-main-agent"
     )
@@ -2543,9 +2564,9 @@ def test_validate_rejects_an_unconfigured_selected_agent(repo: Path) -> None:
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     ticket.frontmatter["agent"] = "gone"
-    ticket.write(created["path"])
+    ticket.write(created["path"] / "ticket.md")
 
     issue = next(
         issue for issue in run(cfg).issues if issue.kind == "unknown-agent"
@@ -2566,10 +2587,10 @@ def test_validate_reports_an_underivable_operator(repo: Path) -> None:
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     ticket.frontmatter["status"] = "active"
     ticket.frontmatter["workflow"] = "code/with-review"  # unfrozen, but stepped
-    ticket.write(created["path"])
+    ticket.write(created["path"] / "ticket.md")
 
     issue = next(
         issue
@@ -2593,10 +2614,10 @@ def test_validate_reports_the_retired_human_role_in_a_frozen_snapshot(
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(created["path"])
+    ticket = Ticket.read(created["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
     ticket.workflow["steps"][0]["assignee"] = "human"
-    ticket.write(created["path"])
+    ticket.write(created["path"] / "ticket.md")
 
     kinds = {issue.kind for issue in run(cfg).issues if issue.severity == "error"}
     assert "bad-shape" in kinds
@@ -2605,7 +2626,7 @@ def test_validate_reports_the_retired_human_role_in_a_frozen_snapshot(
 def test_validate_accepts_a_draft_with_no_optional_declarations(repo: Path) -> None:
     """The minimal draft shape passes cleanly."""
     cfg = load_config(repo)
-    path = repo / "tasks" / "minimal.md"
+    path = repo / "tasks" / "minimal" / "ticket.md"
     _write(
         path,
         """
@@ -2642,8 +2663,8 @@ def test_validation_entries_fix_only_selected_ticket_without_user_or_publication
     root = tmp_path / "coga"
     _write(root / "coga.toml", 'version = 1\n[git]\nenabled = true\n[notification]\nchannels = []\n')
     content = '---\ntitle: Kept title\nstatus: draft\nowner: tester\nworkflow: null\n---\n\n## Description\nKeep this exact body.\n'
-    selected = root / "tasks" / "selected.md"
-    unrelated = root / "tasks" / "unrelated.md"
+    selected = root / "tasks" / "selected" / "ticket.md"
+    unrelated = root / "tasks" / "unrelated" / "ticket.md"
     _write(selected, content)
     _write(unrelated, content)
     _write(root / "log.md", "Unpublished audit\n")
@@ -2706,7 +2727,7 @@ def test_validate_checks_run_entry_and_inherited_role(repo, assignee, diagnostic
     )
     _write(repo / "skills" / "fixture" / "compute" / "SKILL.md", "# Compute\n")
     _write(
-        repo / "tasks" / "check.md",
+        repo / "tasks" / "check" / "ticket.md",
         """
         ---
         title: Check
@@ -2771,8 +2792,8 @@ def _write_frozen_ticket(
         "  - name: open-branch\n    assignee: agent\n    run: git/open-branch\n"
         if open_branch else ""
     )
-    (repo / "tasks").mkdir(exist_ok=True)
-    (repo / "tasks" / f"{slug}.md").write_text(
+    (repo / "tasks" / slug).mkdir(parents=True, exist_ok=True)
+    (repo / "tasks" / slug / "ticket.md").write_text(
         "---\n"
         "title: X\n"
         f"status: {status}\n"

@@ -159,12 +159,6 @@ Repo-wide `coga validate` reports the same leftovers as `orphan-tmp` and
 `coga validate --fix` removes them. If purged scratch contained a linked
 worktree, `git worktree prune` clears its stale metadata.
 
-Repo-wide validation reports one `legacy-state` warning for each retired
-`.coga/data` or `.coga/tmp` area present in the Coga root. Each warning gives
-the size and names any pending exit markers. Review the files and finish
-pending handoffs before removing the retired areas by hand.
-[Step scripts](../workflows/SKILL.md#step-scripts)
-
 If the absolute token directory path exceeds 64 bytes, each launch warns
 once on stderr and uses the configured path. Unix socket paths have a
 limit of about 108 bytes.

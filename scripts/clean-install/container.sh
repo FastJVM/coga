@@ -117,7 +117,10 @@ attended() {
 # launch appended; an exit code alone does not show whether coga build bumped
 # a step.
 build_state() {
-    local ticket=coga/tasks/coga-build.md
+    # Directory form since every ticket became a directory; an older PyPI
+    # release still writes the file-form `coga-build.md`.
+    local ticket=coga/tasks/coga-build/ticket.md
+    [[ -f $ticket ]] || ticket=coga/tasks/coga-build.md
     if [[ -f $ticket ]]; then
         # Frontmatter only; portable to the macOS walk's BSD sed.
         sed -n -e "2,/^---\$/s/^status: /$1_status=/p" \

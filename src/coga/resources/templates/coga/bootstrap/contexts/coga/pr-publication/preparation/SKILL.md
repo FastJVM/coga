@@ -46,7 +46,8 @@ the record last so its head/base and receipts describe the resulting revision.
 Design approval is not code review. Do not copy a
 configured identity, infer execution from a planned command, or re-stamp an old
 receipt. Resolve the full feature OID with `git rev-parse <branch>` and the
-reviewed diff base with `git merge-base origin/main <branch>`. Every executed
+reviewed diff base with `git merge-base <remote>/<base> <branch>`, using the `remote:` and `base:`
+fields from `## Dev`. Every executed
 check and review has its own `head` and `base`; omit those only for `not-run`.
 
 ```yaml

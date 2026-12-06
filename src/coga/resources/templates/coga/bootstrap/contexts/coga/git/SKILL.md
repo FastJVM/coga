@@ -5,14 +5,11 @@ description: Work with tickets on ordinary Git branches; ticket state lives on t
 
 # Working with Git
 
-Coga writes the ticket and the audit log in the current checkout. You can run
-Coga in a directory without Git. A workflow can declare `enter:` / `exit:`
-step scripts ([coga/workflows](../workflows/SKILL.md#step-scripts)); the
-packaged branch workflows declare `git/ticket-enter` and `git/ticket-exit`,
-which put code on a ticket branch and ticket state on the base
-([branch step scripts](#branch-step-scripts)). Use ordinary `git pull`,
-`git push`, and `gh` to share work, and `git branch -d` or GitHub to clean up
-merged branches.
+Coga writes tickets and audit lines in the current checkout, including
+outside Git. Packaged branch workflows use enter and exit scripts to put
+code on the ticket branch and ticket state on the base. Use ordinary Git
+and `gh` for sharing work and cleaning up merged branches.
+[Step scripts](../workflows/SKILL.md#step-scripts)
 
 ## Checkout policy
 
@@ -78,12 +75,25 @@ across the switch, including any attachment deletions.
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
   branch) and `remote:` (the base's upstream remote or `origin`).
+  If the base tip still tracks loose tickets, commit their conversion on
+  the base and launch again. A new branch inherits that committed tree.
 - Already on the recorded branch (a session ended without a step change), it
-  does nothing.
+  checks the tree at `HEAD`.
 - It refuses a detached `HEAD`, a `branch:` without `base:` or `remote:`, a
   recorded branch that exists neither locally nor as `<remote>/<branch>`, and
   local and remote-tracking tips that have diverged. A refusal fails the step
   before any agent starts.
+- It never switches onto a branch whose tree still tracks a file-form ticket
+  (a loose `<slug>.md`, from before every ticket became a directory; see
+  [discovery](../tickets/discovery/SKILL.md)). It checks the target's tree
+  before switching, so the refusal leaves the checkout on the starting branch
+  with the live ticket intact, and checks `HEAD` when already on the branch.
+  Recover by bringing the converted base into the branch: commit or stash
+  the live ticket state, then `git switch <branch> && git rebase
+  <remote>/<base>` (or `git merge <remote>/<base>` once the branch's PR is
+  pushed), switch back and launch again. Ticket state is never committed on
+  a ticket branch, so this brings in the renames without ticket conflicts.
+  Do not run `bootstrap/migrate` on a ticket branch.
 
 An older workflow with a `git/open-branch` step uses the checked-out branch
 as its base. It uses the default branch when the checkout is on another
@@ -103,8 +113,8 @@ changes to those paths before creating the branch.
    it refuses.
 2. It publishes one commit on `<remote>/<base>`, built in a temporary index
    from that ref: this ticket's files and its own new `coga/log.md` lines.
-   For a directory-form task it includes tracked and non-ignored attachments
-   and leaves nested tickets alone. Other tickets' edits and unpushed local
+   It includes the task directory's tracked and non-ignored attachments and
+   leaves nested tickets alone. Other tickets' edits and unpushed local
    base commits are never published.
 3. It fast-forwards the local base when it can. The working audit log keeps
    the base's entries and any unpublished local appends. Edits to existing
@@ -141,51 +151,30 @@ here; the script does.
 
 ## Recurring step scripts
 
-Recurring templates cannot use the branch pair. The shipped recurring
-workflows (`recurring/body`, the default, and each script template's
-`<name>/run`) declare `git/recurring-enter` and `git/recurring-exit` instead.
-Both work in the checkout the run was started from and never create or
-switch a branch.
+Shipped recurring workflows stay in the original checkout on the base branch.
 
-- `git/recurring-enter` refuses a detached `HEAD` and a recorded `branch:`.
-  On the first step it records `base:` (the current branch) and `remote:`
-  (its upstream remote or `origin`), but only when the current branch is the
-  base. The local `<remote>/HEAD` selects it when set. Otherwise Coga asks
-  the remote for its default branch and refuses if it cannot determine one.
-  To select a different publication base for this checkout, run
-  `git remote set-head <remote> <base>` after fetching the branch.
-  With no publication remote, the expected branch is Git's configured
-  `init.defaultBranch`, falling back to `main`. A `coga/` ticket branch
-  always refuses. On later steps it
-  requires `HEAD` back on `base:`. It fetches the base and refuses a local
-  base that has diverged from `<remote>/<base>`.
-- `git/recurring-exit` publishes the period the same way `git/ticket-exit`
-  publishes a ticket: one commit on `<remote>/<base>` with only the period's
-  task files and its own `coga/log.md` lines, which include the
-  serviced-period ledger. It then fast-forwards the local base when it can.
-  If another worktree has the base checked out, fast-forward it from there.
-  It never commits or pushes code. A job that changes code opens its own
-  branch and pull request.
+- `git/recurring-enter` refuses detached HEAD, a recorded ticket branch or
+  a `coga/` branch. On first entry it records the current base and upstream
+  remote (default `origin`). The expected base comes from the local
+  `<remote>/HEAD` or the remote's default branch. Select a different fetched
+  base with `git remote set-head <remote> <base>`. Without a remote it uses
+  `init.defaultBranch` or `main`. Later steps check the recorded base and
+  refuse divergence from the fetched remote.
+- `git/recurring-exit` publishes the run's files and audit lines in a
+  temporary index. Nested tickets publish their own changes. Completion of
+  a `recurring/<name>` run publishes the recursive removal before deleting
+  the local copy. A rejected push keeps the ticket and its exit-failure
+  record for `coga sync <run>`.
+- The runner publishes template state, leftover removals and outcomes in
+  its own commit. [Publication and recovery](../recurring/SKILL.md#publication)
 
-Every period publish builds on the remote tip, so a sweep requires local
-`<base>` to equal `<remote>/<base>` or be behind it. A local base that is
-ahead stops fast-forwarding after the first period publishes, and every later
-period then finds a diverged base. `coga recurring` and
-`coga recurring launch <name>` therefore check the checkout once, before they
-create any period task or delete a prior period's: the same base-branch rule
-as the first `enter`, then a fetch of `<remote>/<base>`. A detached `HEAD`, a
-ticket branch, or a base that is ahead or diverged refuses the whole run with
-one message, and nothing is created. Push the base, or run from a fresh
-checkout or worktree of it. Outside a Git work tree the check passes. With
-no publication remote, only the branch check applies.
+Before creating a run or deleting a leftover, a sweep or named launch checks
+that the current branch is the publication base and can fast-forward to the
+fetched remote. A detached, ahead or diverged checkout refuses with a
+diagnostic. [Recurring checkout policy](../recurring/SKILL.md#checkout-policy)
 
-The recurring runner completes a delegated period itself, so it runs the
-period's `enter` before the delegate starts and its `exit` after marking the
-period done. Outside a Git work tree, or when the base has no remote, both
-scripts report that nothing is published and succeed. A clone of the local
-repository has that repository as `origin`, and Git refuses a push to its
-checked-out base, so make the disposable checkout a linked worktree or a
-clone of the hosting remote.
+Delegated runs execute their own enter and exit scripts around the delegate.
+Outside Git or without a remote, exit still deletes a finished run locally.
 
 Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`, or no `enter:`/`exit:` while their workflow now

@@ -156,13 +156,28 @@ def test_incompatible_installed_cursor_refuses_before_changing_history(git_repo,
 
 
 
-def test_retention_refuses_bad_ledger_before_any_delete(git_repo):
-    raw = _line("recurring/absent", message="reused recurring/absent for nonsense") + _line()
+def test_trim_refuses_an_unmigrated_ledger_before_any_delete(git_repo):
+    from coga.recurring_state import write_serviced_period
+
+    template = git_repo.coga_os / "recurring/report/ticket.md"
+    template.parent.mkdir(parents=True)
+    template.write_text(
+        '---\nschedule: "0 9 * * 1"\ntitle: Report\n---\n\n## Description\n\n'
+        "Report.\n\n<!-- coga:blackboard -->\n\ncursor: 1\n",
+        encoding="utf-8", newline="\n",
+    )
+    ledger = _line("recurring/report", message="created recurring/report for 2020-W01")
+    raw = ledger + _line()
     cfg, path = _seed(git_repo, raw)
-    with pytest.raises(RetentionError, match="invalid serviced period"):
+    with pytest.raises(RetentionError, match="python -m coga_edge.migrate_recurring_state"):
         trim_log.trim(cfg, clock=lambda: TODAY)
     assert path.read_bytes() == raw
 
+    # Once migrated, the ledger line is ordinary history and expires.
+    write_serviced_period(cfg, "report", "2020-W01")
+    assert "Removed 2 events" in trim_log.trim(cfg, clock=lambda: TODAY)
+    assert path.read_bytes() == b""
+    assert "cursor: 1" in template.read_text(encoding="utf-8")
 
 
 def test_trim_preserves_all_discovered_statuses(git_repo):
@@ -170,7 +185,9 @@ def test_trim_preserves_all_discovered_statuses(git_repo):
     raw = b"".join(_line(status) for status in sorted(VALID_STATUSES)) + _line("removed")
     cfg, path = _seed(git_repo, raw)
     for status in VALID_STATUSES:
-        (cfg.repo_root / "tasks" / f"{status}.md").write_text(
+        ticket = cfg.repo_root / "tasks" / status / "ticket.md"
+        ticket.parent.mkdir(parents=True, exist_ok=True)
+        ticket.write_text(
             f"---\ntitle: Retained {status}\nstatus: {status}\nowner: marc\nworkflow: null\n---\n\n<!-- coga:blackboard -->\n"
         )
     git_repo.git("add", "coga/tasks")

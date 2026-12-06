@@ -1,32 +1,19 @@
 ---
 name: coga/recurring/templates
-description: How to author or promote a recurring template — fields, parking, the template-to-period transform, first-firing behavior, cross-run state surfaces, and the ticket.py completion and reporting contract.
+description: How to author or promote a recurring template — fields, parking, the template-to-run transform, first-firing behavior, cross-run state surfaces, and the ticket.py completion and reporting contract.
 ---
 
 # Recurring templates
 
-A template is a ticket-format **definition** (frontmatter plus run body) with
-optional siblings: a repo-local `coga/recurring/<name>/ticket.md`, or a
-bundled job in the installed package's `templates/coga/recurring/<name>/`.
-Its cross-run state, the blackboard below `<!-- coga:blackboard -->`, always
-lives in the repo at `coga/recurring/<name>/ticket.md` (see [selection and
-state](#selection-and-state)). A local non-underscore directory with a valid
-`schedule:` is live; rename `foo/` to `_foo/` to park it (the scanner and
-validation skip it). There is no starter directory — copy an existing template.
-
-The template owns its job's behavior and run procedure. Shared machinery stays
-in contexts; reusable process stays in skills. Keep job-specific maintenance
-in supporting files beside the template and link them for reading when needed,
-with the persistent template path: periods do not copy supporting Markdown.
-The ownership rule is [coga/knowledge](../../knowledge/SKILL.md).
+A local definition lives at `coga/recurring/<name>/ticket.md`. Bundled definitions
+ship under `templates/coga/recurring/<name>/`. A run copies the ticket and
+its reserved script. Link supporting runbooks at their template location.
+[Knowledge ownership](../../knowledge/SKILL.md)
 
 ## Selection and state
 
-One effective catalog (`recurring.iter_template_sources` and
-`resolve_template_source`) serves every consumer: scans, clone scans, named
-launch, `coga recurring list`, status and `coga validate`. Per job name it
-reports the selected definition, its origin (`local` or `package`), its
-selection status, and the repo-local state directory separately.
+Scans, named launches, listing, status and validation share one catalog of
+definition origins, selection status and repo-local state directories.
 
 Activation is chosen in the repo-owned `coga/recurring/jobs.toml`:
 
@@ -74,22 +61,14 @@ carrier** at `coga/recurring/<name>/ticket.md`:
 ...saved blackboard...
 ```
 
-The shape is exact: definition fields or prose above the fence in a marked
-file, or an unmarked ticket with no `schedule:`, are errors, never a quiet
-fallback. Only recognized runtime state (`retires.md`) may sit beside a
-carrier or alone; a `ticket.py` or runbook beside a carrier is an incomplete
-fork to repair, not an inherited file. An empty or cache-only directory
-counts as absent. The first admitted run creates the carrier
-once from the packaged definition's initial blackboard, before snapshotting
-`state_keys`; listing, status and validation never create it, and existing
-state (even an empty region) is never reseeded. Creation is exclusive, so a
-concurrent first writer's carrier is kept, not overwritten. Initialization and
-existing state lookup validate the parent under the shared state lock,
-including direct writers. Period publication includes the period ticket and
-its ledger. Keep the carrier available between runs as described in the
-[checkout policy](../SKILL.md#checkout-policy).
-`coga.recurring_state` owns
-this classification; writes always target the repo path, never the package.
+The marker requires the exact carrier header and one fence. Only runtime
+state (currently `retires.md`) may sit next to it. A script or runbook
+beside a carrier is an incomplete fork. Empty and cache-only directories
+count as absent. The first admitted run exclusively creates the carrier
+from the packaged blackboard before snapshotting `state_keys`. Existing
+state, including an empty blackboard, survives upgrades. Read-only
+commands never seed it. A local definition holds state below its own fence.
+An absent or repeated fence requires repair. [State publication](../SKILL.md#publication)
 
 ## Fields
 
@@ -106,26 +85,16 @@ this classification; writes always target the repo path, never the package.
   `coga validate` reports it as `obsolete-key`.
 - `delegate: bootstrap/<name>` — optional, mutually exclusive with `ticket.py`;
   see [delegation](../delegation/SKILL.md).
-- `workflow` — optional; none means the one-step `recurring/body` workflow,
-  which runs the body's ordered phases (Dream is the canonical case) and
-  publishes the period through the
-  [recurring step scripts](../../git/SKILL.md#recurring-step-scripts). Any
-  workflow an ordinary task can resolve is allowed except one declaring the
-  branch pair `git/ticket-enter` / `git/ticket-exit`; there is no
-  recurring-capable registry. A workflow without the recurring step scripts
-  runs, but nothing publishes its periods.
-- `title` (else the humanized name), `owner`, `agent`, `contexts`, `secrets` —
-  passed to each period task. `agent` omitted means the repo default agent.
-  A template meant for other repos leaves `owner:` and `agent:` empty so each
-  repo's defaults apply; an explicit `agent:` naming a type the repo lacks
-  blocks period creation even with a launch override.
-- `run_when_inactive` — optional boolean, default false; exempts the template
-  from the [repo inactivity gate](../scheduling/inactivity/SKILL.md). The shipped
-  `trim-log` opts in. Non-booleans are template
-  errors, reported by the sweep (inactive or not) and `coga validate`. On an inactive sweep, a template without the exemption is
-  skipped without strict validation, so its other errors wait until the repo
-  wakes or `coga validate` runs. The field stays on the template and is never
-  copied to a period task.
+- `workflow` defaults to the one-step `recurring/body`. A custom workflow
+  may use any resolvable steps, except the branch enter/exit pair. Add the
+  [recurring step scripts](../../git/SKILL.md#recurring-step-scripts) to publish its runs.
+- `title` defaults to the humanized job name. Runs inherit `owner`, `agent`,
+  `contexts` and `secrets`. Omit owner and agent in portable definitions
+  to use repo defaults. An unknown agent prevents creation.
+- `run_when_inactive` defaults to false. Set it to true for a job such as
+  trim-log that must run in a dormant repo. Other values are errors.
+  [Inactivity gate](../scheduling/inactivity/SKILL.md)
+
 - `state_keys` — list of parent-blackboard keys a run must advance (see
   [coga/period-task](../../period-task/SKILL.md)).
 - Rejected: top-level `slug`, `human`, `assignee`, `watchers`
@@ -133,7 +102,7 @@ this classification; writes always target the repo path, never the package.
   leftover `period_generation` or `launch_generation` on a ticket earns
   validate's `obsolete-key` warning.
 
-## The template-to-period transform
+## The template-to-run transform
 
 Each firing goes through the ordinary task creator. It:
 
@@ -149,10 +118,12 @@ Each firing goes through the ordinary task creator. It:
 - copies only the reserved `ticket.py` from the selected definition; other
   siblings stay with the definition (the package's directory for a bundled
   job), so instructions name supporting files by their resolved location;
-- writes a `state_keys` snapshot when keys are declared.
+- writes a `state_keys` snapshot when keys are declared;
+- records the period in the template's `serviced_period:` once the run ticket
+  is complete; a failure at any step deletes the partial run.
 
 Ticket-level `skills:` and repo extension-field values are not copied into a
-period task; put process skills on workflow steps. `coga validate` resolves
+run ticket; put process skills on workflow steps. `coga validate` resolves
 every step skill of each template and compiles its `ticket.py` before a period
 exists.
 
@@ -164,22 +135,17 @@ the move, validation and recovery procedure.
 
 ## First firing is retroactive
 
-The scan takes the schedule's last firing strictly before now. A new template
-has no ledger line, so its first sweep services the most recent past firing —
-an annual template enabled in September runs for last March. There is no
-seeding field. Keep it parked with `_` until after the intended firing, or
-write the body to no-op on an already-handled period. Never `coga mark
-canceled` an unwanted run: a canceled task at the stable path blocks the
-template until deleted.
+The first sweep services the last firing strictly before now. For example, an
+annual March job enabled in September runs immediately. To defer it, keep
+it parked until the intended firing or check the period in the job body.
+[Scheduling](../scheduling/SKILL.md#periods-and-the-serviced-period)
 
 ## Cross-run state surfaces
 
-The period task and its blackboard are deleted each period. Durable output goes
-to one of: the template blackboard (cursors, `state_keys`); a machine-written
-template sibling named in `recurring_state.RUNTIME_STATE_FILES` (today only
-`retires.md`, which no shipped job writes any longer); or one-line facts in
-`coga/log.md`. The schedule high-water mark lives only in the log
-([ledger](../scheduling/SKILL.md#periods-and-the-serviced-period-ledger)).
+Keep durable output on the template blackboard, in the recognized runtime
+file `retires.md`, or as a one-line audit entry. The sweep owns the entire
+`## Recurring` section. Store job cursors outside that section.
+[Run scratch and parent state](../../period-task/SKILL.md)
 
 ## `ticket.py` completion and reporting
 
@@ -187,31 +153,17 @@ The script runs as `[sys.executable, "<task>/ticket.py"]` with no operands and
 must close its own step: shell out to `coga bump` / `coga mark done` (via
 `python -m coga.cli`, not the Typer function), or `coga block` for a missing
 prerequisite. Chaining is specified in [coga/script-tickets](../../script-tickets/SKILL.md).
-Outcomes: closed step — done, no agent; non-zero exit — period stays
-`active` and the sweep reports it; **exit 0 with the step open hands the
-same period to an agent**, which an unattended sweep cannot run — the commonest
-authoring mistake. Exiting non-zero to keep a period visible works but fails
-every sweep until fixed; `coga block` records the ask instead.
+Outcomes: closed step — done, no agent, run deleted; non-zero exit — the
+runner blocks the run (`ticket.py exited <n>`); **exit 0 with the step open
+hands the same run to an agent**, which a sweep without a terminal refuses, so
+the runner blocks the run — the commonest authoring mistake. `coga block`
+records a missing prerequisite as the ask instead.
 
-The period blackboard (`COGA_TASK_BLACKBOARD`, `task_env.blackboard_from_env`)
-is a per-run report surface: it reaches the sweep's run record and any autofix
-`run-log.md`, then is deleted. Successful runs owe no report. On a non-zero exit
-or escaping exception, `runner.run_recipe` (for the registered
-`runner.RECIPES`: `recurring-scan`, `delete-task`)
-appends a `## Recipe Failure` section (recipe, exit, task, stderr tail) when
-the worker has a period blackboard. Each shipped recurring `ticket.py` shim
-calls its `coga_edge` module's `main`.
-Do not duplicate that write; add structured detail on top. Never write secrets.
-Edge code outside the registry gets the same floor from `runner.run_reported`,
-passing a `root=` resolver when its worker can operate on another Coga root
-(`task_env.cwd_option_root` reads a worker's own `--cwd`); an unknown root
-records nothing. `runner.run_entry` runs the worker with that failure reporting.
-After success, it bumps once and returns the bump's exit only for a `scheduled`
-script launched as this exact task (`COGA_SCRIPT_TASK`).
-Manual and Dream invocations never bump.
-
-The `COGA_TASK_*` variables a script and recipe receive are specified in
-[coga/script-tickets](../../script-tickets/SKILL.md).
+A blocked run retains its blackboard for diagnosis. A finished run is
+deleted. Registered recipes record failures under `## Recipe Failure`.
+Edge workers use `runner.run_entry` for failure reporting and a final
+bump when invoked as their own scheduled script. Manual and Dream
+invocations never bump. [Script environment](../../script-tickets/SKILL.md)
 
 A script writes either blackboard through the fence-aware API only:
 `coga.taskfile.read_blackboard` / `replace_blackboard`, or

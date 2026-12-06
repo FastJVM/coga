@@ -102,54 +102,84 @@ _CODE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _TOP_LEVEL_HEADING_RE = re.compile(r"^ {0,3}#{1,2}(?:[ \t]+|$)")
 
 
+DEV_HEADING = "Dev"
 DEV_FIELDS = frozenset({"branch", "base", "remote", "reviewed", "pr"})
-_DEV_LINE = re.compile(r"(?P<prefix>[ \t]*(?:- +)?)(?P<key>[a-z]+):[ \t]*(?P<value>[^\r\n]*)")
+_FIELD_LINE = re.compile(
+    r"(?P<prefix>[ \t]*(?:- +)?)(?P<key>[a-z][a-z_]*):[ \t]*(?P<value>[^\r\n]*)"
+)
 _PR_URL = re.compile(r"https?://[^/\s]+/[^/\s]+/[^/\s]+/pull/[0-9]+(?:[/?#][^\s]*)?")
 
 
-def read_dev_fields(region: str) -> dict[str, str]:
-    """Read the first usable value for each field in the live Dev section."""
-    section = next((s for s in body_sections(region) if s.heading == "Dev"), None)
+def read_section_fields(
+    region: str, heading: str, keys: frozenset[str],
+    normalize: Callable[[str, str], str | None] | None = None,
+) -> dict[str, str]:
+    """Read the first usable `key: value` line for each of `keys` in a section.
+
+    Only the first `## <heading>` section counts, fenced code is skipped, a
+    blank value is ignored. `normalize(key, value)` may rewrite a value or return
+    None to skip that line, so a later line for the same key can count.
+    Shared by `## Dev` (Git record) and `## Recurring` (a template's serviced
+    period).
+    """
+    section = next((s for s in body_sections(region) if s.heading == heading), None)
     if section is None:
         return {}
     fields: dict[str, str] = {}
     for line, fenced in markdown_lines(region[section.content_start:section.end]):
-        match = None if fenced else _DEV_LINE.fullmatch(line.rstrip("\r\n"))
-        if match is None or match["key"] not in DEV_FIELDS:
+        match = None if fenced else _FIELD_LINE.fullmatch(line.rstrip("\r\n"))
+        if match is None or match["key"] not in keys:
             continue
-        key = match["key"]
         value = match["value"].strip()
-        if value.startswith("`") and "`" in value[1:]:
-            value = value[1:].partition("`")[0]
-        if not value or value.startswith("("):
+        if not value:
             continue
-        if key == "pr":
-            value = value.split()[0]
-            if not _PR_URL.fullmatch(value):
+        if normalize is not None:
+            normalized = normalize(match["key"], value)
+            if normalized is None:
                 continue
-        fields.setdefault(key, value)
+            value = normalized
+        fields.setdefault(match["key"], value)
     return fields
 
 
-def set_dev_fields(region: str, **fields: str) -> str:
-    """Set only the supplied fields, preserving unrelated lines."""
+def has_section(region: str, heading: str) -> bool:
+    """Whether the blackboard region holds a `## <heading>` section."""
+    return any(s.heading == heading for s in body_sections(region))
+
+
+def set_section_fields(
+    region: str, heading: str, keys: frozenset[str], **fields: str,
+) -> str:
+    """Set only the supplied fields of `## <heading>`, preserving other lines.
+
+    A missing section is inserted before the region's first heading, or
+    appended when it has none, so unheaded leading lines never fall inside
+    it. Each key must be one of `keys`; values are single non-empty lines.
+    """
     for key, value in fields.items():
-        if key not in DEV_FIELDS or not value.strip() or "\n" in value or "\r" in value:
-            raise ValueError(f"Invalid Dev field: {key!r}")
+        if key not in keys or not value.strip() or "\n" in value or "\r" in value:
+            raise ValueError(f"Invalid {heading} field: {key!r}")
     if not fields:
         return region
 
     newline = "\r\n" if "\r\n" in region else "\n"
-    section = next((s for s in body_sections(region) if s.heading == "Dev"), None)
+    sections = body_sections(region)
+    section = next((s for s in sections if s.heading == heading), None)
     if section is None:
         entries = "".join(f"{key}: {value}{newline}" for key, value in fields.items())
-        separator = newline if region and not region.startswith(("\r", "\n")) else ""
-        return f"{newline}## Dev{newline}{newline}{entries}{separator}{region}"
+        block = f"## {heading}{newline}{newline}{entries}"
+        at = sections[0].start if sections else len(region)
+        before, after = region[:at], region[at:]
+        if not before.strip():
+            before = newline
+        elif not before.endswith(newline + newline):
+            before = before.rstrip("\r\n") + newline + newline
+        return before + block + (newline + after if after else "")
     rewritten: list[str] = []
     written: set[str] = set()
     for line, fenced in markdown_lines(region[section.content_start:section.end]):
         content = line.rstrip("\r\n")
-        match = None if fenced else _DEV_LINE.fullmatch(content)
+        match = None if fenced else _FIELD_LINE.fullmatch(content)
         if match is None or match["key"] not in fields:
             rewritten.append(line)
             continue
@@ -165,6 +195,27 @@ def set_dev_fields(region: str, **fields: str) -> str:
         index = 1 if rewritten and not rewritten[0].strip() else 0
         rewritten[index:index] = missing
     return header + "".join(rewritten) + region[section.end:]
+
+
+def read_dev_fields(region: str) -> dict[str, str]:
+    """Read the first usable value for each field in the live Dev section."""
+    return read_section_fields(region, DEV_HEADING, DEV_FIELDS, _normalize_dev_field)
+
+
+def _normalize_dev_field(key: str, value: str) -> str | None:
+    if value.startswith("`") and "`" in value[1:]:
+        value = value[1:].partition("`")[0]
+    if not value or value.startswith("("):
+        return None
+    if key != "pr":
+        return value
+    value = value.split()[0]
+    return value if _PR_URL.fullmatch(value) else None
+
+
+def set_dev_fields(region: str, **fields: str) -> str:
+    """Set only the supplied fields, preserving unrelated lines."""
+    return set_section_fields(region, DEV_HEADING, DEV_FIELDS, **fields)
 
 
 def _without_superseded_designs(text: str, *, keep_lines: bool = False) -> str:
@@ -449,8 +500,7 @@ def append_blocker(
 ) -> Blocker:
     """Write a timestamped blocker entry to the blackboard's Blockers section.
 
-    `ticket_path` is the task's `ticket.md` (file-form: the `.md` file itself;
-    directory-form: `<dir>/ticket.md`)."""
+    `ticket_path` is the task's `<dir>/ticket.md`."""
     entry, blocker = _new_blocker_entry(actor, reason)
     append_to_section(
         ticket_path,

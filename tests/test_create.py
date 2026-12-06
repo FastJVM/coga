@@ -107,13 +107,15 @@ def test_create_minimal(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         status=None,
     )
     assert ref["slug"] == "fix-retry-logic"
-    ticket_path = ref["path"]
-    # Single-file format: the created path IS a single `<slug>.md` ticket file
-    # carrying exactly one blackboard fence, with no companion directory and
-    # therefore no sibling blackboard.md / log.md.
+    # Every ticket is a directory: the created path is the task directory and
+    # the ticket is its `ticket.md`, carrying exactly one blackboard fence
+    # with no sibling blackboard.md / log.md.
+    assert ref["path"] == repo / "tasks" / "fix-retry-logic"
+    assert ref["path"].is_dir()
+    ticket_path = ref["path"] / "ticket.md"
     assert ticket_path.is_file()
-    assert ticket_path.name == "fix-retry-logic.md"
-    assert not (repo / "tasks" / "fix-retry-logic").exists()
+    assert sorted(p.name for p in ref["path"].iterdir()) == ["ticket.md"]
+    assert not (repo / "tasks" / "fix-retry-logic.md").exists()
     ticket_text = ticket_path.read_text(encoding="utf-8")
     assert fence_count(ticket_text) == 1
     assert "\nscript:" not in ticket_text
@@ -150,7 +152,7 @@ def test_create_canceled_ticket_has_no_workflow_step(repo: Path) -> None:
         status="canceled",
     )
 
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     assert ticket.status == "canceled"
     assert ticket.step is None
 
@@ -167,7 +169,7 @@ def test_create_preserves_secret_declaration(repo: Path, monkeypatch: pytest.Mon
         status=None,
         secrets=[{"API_KEY": "op://Vault/item/field"}],
     )
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     assert ticket.secrets == [{"API_KEY": "op://Vault/item/field"}]
 
 
@@ -202,7 +204,7 @@ def test_create_uses_first_configured_agent_for_multi_agent_owner(repo: Path) ->
         owner=None,
         status=None,
     )
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     # A draft still defers the choice; a live create makes it now.
     assert ticket.agent is None
     live = create_task(
@@ -213,7 +215,7 @@ def test_create_uses_first_configured_agent_for_multi_agent_owner(repo: Path) ->
         owner=None,
         status="active",
     )
-    assert Ticket.read(live["path"]).agent == "claude"
+    assert Ticket.read(live["path"] / "ticket.md").agent == "claude"
 
 
 def test_create_live_uses_the_default_agent_key_over_declaration_order(
@@ -234,7 +236,7 @@ def test_create_live_uses_the_default_agent_key_over_declaration_order(
         owner=None,
         status="active",
     )
-    assert Ticket.read(live["path"]).agent == "codex"
+    assert Ticket.read(live["path"] / "ticket.md").agent == "codex"
 
 
 def test_create_requires_agent_before_writing_task_dir(repo: Path) -> None:
@@ -298,7 +300,7 @@ def test_create_derives_operator_from_step_one_role(repo: Path) -> None:
         owner="marc",
         status="active",
     )
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     # Step 1 declares `assignee: agent`, so the derived operator is the ticket's
     # main agent — and nothing is written to the ticket to say so.
     assert derived_operator(repo, ref["slug"]) == "claude"
@@ -318,7 +320,7 @@ def test_create_rejects_an_unconfigured_explicit_agent(repo: Path) -> None:
             agent="claude2",
             status="draft",
         )
-    assert not (repo / "tasks" / "x.md").exists()
+    assert not (repo / "tasks" / "x").exists()
 
 
 def test_create_keeps_an_explicit_agent_on_a_draft(repo: Path) -> None:
@@ -337,7 +339,7 @@ def test_create_keeps_an_explicit_agent_on_a_draft(repo: Path) -> None:
         agent="codex",
         status="draft",
     )
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     # An explicit choice survives creation even on a draft, and even when it
     # equals today's default: it is a decision, not a coincidence.
     assert ticket.agent == "codex"
@@ -355,7 +357,7 @@ def test_create_with_workflow_and_contexts(repo: Path) -> None:
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     assert ticket.contexts == ["email/payment-flow"]
     assert ticket.workflow["name"] == "code/with-review"
     assert ticket.step == "1 (implement)"
@@ -448,8 +450,8 @@ def test_create_into_subdirectory(repo: Path) -> None:
     cfg = load_config(repo)
     ref = create_task(title="Build the flow", **_dir_kwargs(cfg, directory="v2"))
     assert ref["slug"] == "v2/build-the-flow"
-    ticket_path = ref["path"]
-    assert ticket_path == repo / "tasks" / "v2" / "build-the-flow.md"
+    assert ref["path"] == repo / "tasks" / "v2" / "build-the-flow"
+    ticket_path = ref["path"] / "ticket.md"
     assert ticket_path.is_file()
     # The path is the whole identity — nothing is copied into frontmatter to
     # drift from it.
@@ -464,7 +466,7 @@ def test_create_into_nested_subdirectory(repo: Path) -> None:
         title="Relaunch", **_dir_kwargs(cfg, directory="marketing/social")
     )
     assert ref["slug"] == "marketing/social/relaunch"
-    assert ref["path"] == repo / "tasks" / "marketing" / "social" / "relaunch.md"
+    assert ref["path"] == repo / "tasks" / "marketing" / "social" / "relaunch"
 
 
 def test_create_dir_strips_surrounding_slashes(repo: Path) -> None:
@@ -494,7 +496,7 @@ def test_create_dir_rejects_parent_traversal(repo: Path) -> None:
     cfg = load_config(repo)
     with pytest.raises(ValueError, match="must stay under tasks/"):
         create_task(title="Escape", **_dir_kwargs(cfg, directory="../escape"))
-    assert not (repo / "tasks" / "escape.md").exists()
+    assert not (repo / "tasks" / "escape").exists()
 
 
 def test_create_into_parked_directory_is_hidden_from_discovery(repo: Path) -> None:
@@ -503,9 +505,21 @@ def test_create_into_parked_directory_is_hidden_from_discovery(repo: Path) -> No
     cfg = load_config(repo)
     ref = create_task(title="Some wish", **_dir_kwargs(cfg, directory="_v2"))
     assert ref["slug"] == "_v2/some-wish"
-    assert ref["path"] == repo / "tasks" / "_v2" / "some-wish.md"
-    assert "## Description\n\n\n" in ref["path"].read_text(encoding="utf-8")
+    assert ref["path"] == repo / "tasks" / "_v2" / "some-wish"
+    assert "## Description\n\n\n" in (ref["path"] / "ticket.md").read_text(encoding="utf-8")
     assert all(not r.id_slug.startswith("_v2") for r in list_tasks(cfg))
+
+
+def test_create_refuses_beside_a_stray_file_form_ticket_in_a_parked_dir(
+    repo: Path,
+) -> None:
+    """A loose `<slug>.md` in a parked directory is unmigrated file form:
+    create refuses rather than writing a `<slug>/` directory beside it."""
+    cfg = load_config(repo)
+    _write(repo / "tasks" / "_v2" / "x.md", "---\ntitle: x\n---\n")
+    with pytest.raises(ValueError, match="bootstrap/migrate"):
+        create_task(title="X", **_dir_kwargs(cfg, directory="_v2", slug_override="x"))
+    assert not (repo / "tasks" / "_v2" / "x").exists()
 
 
 def test_create_parked_collision_suffixes_from_disk(repo: Path) -> None:
@@ -611,7 +625,7 @@ def test_cli_create_path_syntax(repo: Path, monkeypatch: pytest.MonkeyPatch) -> 
     runner = CliRunner()
     result = runner.invoke(app, ["create", "v2/subdir-ticket"])
     assert result.exit_code == 0, result.output
-    ticket_path = repo / "tasks" / "v2" / "subdir-ticket.md"
+    ticket_path = repo / "tasks" / "v2" / "subdir-ticket" / "ticket.md"
     assert ticket_path.is_file()
     t = Ticket.read(ticket_path)
     assert "slug" not in t.frontmatter
@@ -627,7 +641,7 @@ def test_cli_create_path_syntax_preserves_title(
     runner = CliRunner()
     result = runner.invoke(app, ["create", "v2/Build the flow"])
     assert result.exit_code == 0, result.output
-    ticket_path = repo / "tasks" / "v2" / "build-the-flow.md"
+    ticket_path = repo / "tasks" / "v2" / "build-the-flow" / "ticket.md"
     assert ticket_path.is_file()
     t = Ticket.read(ticket_path)
     assert t.title == "Build the flow"
@@ -641,7 +655,7 @@ def test_cli_create_nested_path_syntax(
     runner = CliRunner()
     result = runner.invoke(app, ["create", "marketing/social/relaunch"])
     assert result.exit_code == 0, result.output
-    assert (repo / "tasks" / "marketing" / "social" / "relaunch.md").is_file()
+    assert (repo / "tasks" / "marketing" / "social" / "relaunch" / "ticket.md").is_file()
 
 
 def test_cli_create_no_slash_is_top_level(
@@ -652,7 +666,7 @@ def test_cli_create_no_slash_is_top_level(
     runner = CliRunner()
     result = runner.invoke(app, ["create", "Plain title"])
     assert result.exit_code == 0, result.output
-    assert (repo / "tasks" / "plain-title.md").is_file()
+    assert (repo / "tasks" / "plain-title" / "ticket.md").is_file()
 
 
 def test_cli_create_path_rejects_traversal(
@@ -731,6 +745,8 @@ def test_recurring_creates_silently(
         ## Description
 
         Run the diagnostic suite.
+
+        <!-- coga:blackboard -->
         """,
     )
     monkeypatch.chdir(repo_with_bootstrap_ticket)
@@ -792,7 +808,8 @@ def test_recurring_posts_error_summary(
 
     runner = CliRunner()
     result = runner.invoke(app, ["recurring"])
-    assert result.exit_code == 0, result.output
+    # A template error is a failed firing: the sweep exits 2.
+    assert result.exit_code == 2, result.output
     assert any("skipped 1 template" in m and "broken.md" in m for m in slack_msgs)
     # Path duplication regression: the bullet should NOT contain the full file path.
     assert not any(str(repo_with_bootstrap_ticket) in m for m in slack_msgs)
@@ -823,7 +840,7 @@ def test_cli_create_creates_draft_silently(
     )
     assert result.exit_code == 0, result.output
 
-    ticket_path = repo / "tasks" / "investigate-retries.md"
+    ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
     assert ticket_path.is_file()
     t = Ticket.read(ticket_path)
     assert t.title == "Investigate retries"
@@ -865,7 +882,7 @@ def test_cli_create_reports_validation_failure_and_leaves_draft(
     assert "task validation failed after create" in combined
     assert "generated ticket is malformed" in combined
     assert "created (draft)" not in combined
-    assert (repo / "tasks" / "invalid-draft.md").is_file()
+    assert (repo / "tasks" / "invalid-draft" / "ticket.md").is_file()
 
 
 def test_cli_create_does_not_spawn_agent(
@@ -902,7 +919,7 @@ def test_cli_create_rejects_removed_mode_option(
         ["create", "Agent job", "--mode", "auto", "--workflow", "code/with-review"],
     )
     assert result.exit_code == 2
-    assert not (repo / "tasks" / "agent-job.md").exists()
+    assert not (repo / "tasks" / "agent-job").exists()
 
 
 def test_cli_create_rejects_empty_title(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -926,7 +943,7 @@ def test_cli_create_description_lands_in_description_section(
         ["create", "Retry webhooks", "--description", "  Back off on 429s.\n"],
     )
     assert result.exit_code == 0, result.output
-    ticket_path = repo / "tasks" / "retry-webhooks.md"
+    ticket_path = repo / "tasks" / "retry-webhooks" / "ticket.md"
     t = Ticket.read(ticket_path)
     assert "## Description\n\nBack off on 429s.\n\n## Context\n" in t.body
     assert fence_count(ticket_path.read_text(encoding="utf-8")) == 1
@@ -942,7 +959,7 @@ def test_cli_create_owner_sets_owner_and_derived_operator(
     runner = CliRunner()
     result = runner.invoke(app, ["create", "Owned elsewhere", "--owner", owner])
     assert result.exit_code == 0, result.output
-    t = Ticket.read(repo / "tasks" / "owned-elsewhere.md")
+    t = Ticket.read(repo / "tasks" / "owned-elsewhere" / "ticket.md")
     assert t.owner == "nicktoper"
     assert derived_operator(repo, "owned-elsewhere") == "nicktoper"
     for removed in ("slug", "human", "assignee", "watchers"):
@@ -957,7 +974,7 @@ def test_cli_create_without_description_or_owner_keeps_defaults(
     runner = CliRunner()
     result = runner.invoke(app, ["create", "Plain draft"])
     assert result.exit_code == 0, result.output
-    t = Ticket.read(repo / "tasks" / "plain-draft.md")
+    t = Ticket.read(repo / "tasks" / "plain-draft" / "ticket.md")
     assert t.owner == "marc"
     assert derived_operator(repo, "plain-draft") == "marc"
     assert "## Description\n\n\n\n## Context\n" in t.body
@@ -982,7 +999,7 @@ def test_cli_create_description_and_owner_compose_with_path_and_workflow(
         ],
     )
     assert result.exit_code == 0, result.output
-    t = Ticket.read(repo / "tasks" / "v2" / "build-the-flow.md")
+    t = Ticket.read(repo / "tasks" / "v2" / "build-the-flow" / "ticket.md")
     assert "slug" not in t.frontmatter
     assert t.title == "Build the flow"
     assert t.workflow is not None
@@ -1046,7 +1063,7 @@ def test_cli_create_description_allows_subheadings_and_inline_fence_mention(
         app, ["create", "Fence docs", "--description", description]
     )
     assert result.exit_code == 0, result.output
-    ticket_path = repo / "tasks" / "fence-docs.md"
+    ticket_path = repo / "tasks" / "fence-docs" / "ticket.md"
     assert fence_count(ticket_path.read_text(encoding="utf-8")) == 1
     t = Ticket.read(ticket_path)
     assert f"## Description\n\n{description}\n\n## Context\n" in t.body
@@ -1063,7 +1080,7 @@ def test_cli_create_description_allows_a_fenced_level_2_example(
         app, ["create", "Fenced example", "--description", description]
     )
     assert result.exit_code == 0, result.output
-    t = Ticket.read(repo / "tasks" / "fenced-example.md")
+    t = Ticket.read(repo / "tasks" / "fenced-example" / "ticket.md")
     assert f"## Description\n\n{description}\n\n## Context\n" in t.body
 
 
@@ -1101,7 +1118,7 @@ def test_cli_create_workflow_flag_attaches_workflow(
         app, ["create", "With workflow", "--workflow", "code/with-review"]
     )
     assert result.exit_code == 0, result.output
-    t = Ticket.read(repo / "tasks" / "with-workflow.md")
+    t = Ticket.read(repo / "tasks" / "with-workflow" / "ticket.md")
     assert t.workflow is not None
     assert t.workflow["name"] == "code/with-review"
     assert t.step == "1 (implement)"
@@ -1119,7 +1136,7 @@ def test_cli_create_allows_no_workflow(
     runner = CliRunner()
     result = runner.invoke(app, ["create", "No workflow"])
     assert result.exit_code == 0, result.output
-    t = Ticket.read(repo / "tasks" / "no-workflow.md")
+    t = Ticket.read(repo / "tasks" / "no-workflow" / "ticket.md")
     assert t.workflow is None
     assert t.status == "draft"
 
@@ -1136,7 +1153,7 @@ def test_create_draft_without_workflow(
         lambda *a, **kw: type("R", (), {"status_code": 200, "text": "ok"})(),
     )
     result = create_draft(cfg=load_config(repo), title="Interview start")
-    t = Ticket.read(result["path"])
+    t = Ticket.read(result["path"] / "ticket.md")
     assert t.workflow is None
 
 
@@ -1153,8 +1170,8 @@ def test_create_draft_path_syntax_places_in_subdir(
     )
     result = create_draft(cfg=load_config(repo), title="v2/Build the flow")
     assert result["slug"] == "v2/build-the-flow"
-    assert result["path"] == repo / "tasks" / "v2" / "build-the-flow.md"
-    t = Ticket.read(result["path"])
+    assert result["path"] == repo / "tasks" / "v2" / "build-the-flow"
+    t = Ticket.read(result["path"] / "ticket.md")
     assert t.title == "Build the flow"
 
 
@@ -1171,8 +1188,8 @@ def test_create_draft_parked_capture_is_kept_but_not_listed(
     )
     result = create_draft(cfg=load_config(repo), title="_v2/Some wish")
     assert result["slug"] == "_v2/some-wish"
-    assert result["path"] == repo / "tasks" / "_v2" / "some-wish.md"
-    assert Ticket.read(result["path"]).title == "Some wish"
+    assert result["path"] == repo / "tasks" / "_v2" / "some-wish"
+    assert Ticket.read(result["path"] / "ticket.md").title == "Some wish"
     cfg = load_config(repo)
     assert all(not r.id_slug.startswith("_v2") for r in list_tasks(cfg))
 
@@ -1203,11 +1220,11 @@ def test_create_writes_declared_extension_fields(repo: Path) -> None:
         agent="claude",
         status="draft",
     )
-    t = Ticket.read(ref["path"])
+    t = Ticket.read(ref["path"] / "ticket.md")
     assert t.frontmatter["docket"] == ""
     assert t.frontmatter["priority"] == "P2"
 
-    raw = ref["path"].read_text(encoding="utf-8")
+    raw = (ref["path"] / "ticket.md").read_text(encoding="utf-8")
     assert "# --- extensions ---" in raw
     # Marker sits between canonical keys and extension keys.
     marker_pos = raw.index("# --- extensions ---")
@@ -1227,7 +1244,7 @@ def test_create_no_extensions_no_marker(repo: Path) -> None:
         agent="claude",
         status="draft",
     )
-    raw = ref["path"].read_text(encoding="utf-8")
+    raw = (ref["path"] / "ticket.md").read_text(encoding="utf-8")
     assert "# --- extensions ---" not in raw
 
 
@@ -1247,12 +1264,12 @@ def test_extension_fields_round_trip(repo: Path) -> None:
         agent="claude",
         status="draft",
     )
-    t = Ticket.read(ref["path"])
+    t = Ticket.read(ref["path"] / "ticket.md")
     t.frontmatter["docket"] = "55-12345"
-    t.write(ref["path"])
-    again = Ticket.read(ref["path"])
+    t.write(ref["path"] / "ticket.md")
+    again = Ticket.read(ref["path"] / "ticket.md")
     assert again.frontmatter["docket"] == "55-12345"
-    raw = ref["path"].read_text(encoding="utf-8")
+    raw = (ref["path"] / "ticket.md").read_text(encoding="utf-8")
     assert "# --- extensions ---" in raw
 
 
@@ -1315,7 +1332,7 @@ def test_create_task_unclosed_fence_keeps_a_real_context_section(
         status="draft",
         description="Repro:\n\n```python\nx = 1",
     )
-    above, _ = split_body(Ticket.read(repo / "tasks" / "unclosed-fence.md").body)
+    above, _ = split_body(Ticket.read(repo / "tasks" / "unclosed-fence" / "ticket.md").body)
     assert _extract_section(above, "Description") == "Repro:\n\n```python\nx = 1"
     assert [s.key for s in body_sections(above)] == ["description", "context"]
 
@@ -1336,7 +1353,7 @@ def test_create_does_not_reinterpret_description(
         cfg=load_config(repo), title="Literal text", workflow_name=None,
         contexts=[], owner=None, status=None, description="Keep {description} literally.",
     )
-    text = result["path"].read_text(encoding="utf-8")
+    text = (result["path"] / "ticket.md").read_text(encoding="utf-8")
     assert "Keep {description} literally." in text
     assert "<!-- Ticket guide" in text
     assert "Local ticket guide" not in text
@@ -1351,7 +1368,7 @@ def test_create_explicit_body_does_not_inject_ordinary_template(
         contexts=[], owner=None, status=None,
         body="## Description\n\nRecurring task intent.\n\n## Context\n\nTemplate context.\n",
     )
-    text = result["path"].read_text(encoding="utf-8")
+    text = (result["path"] / "ticket.md").read_text(encoding="utf-8")
     assert "Recurring task intent." in text
     assert "Template context." in text
     assert "Ticket guide" not in text
@@ -1365,7 +1382,7 @@ def test_new_ticket_body_does_not_contain_the_extension_marker(
         cfg=load_config(repo), title="No marker in body", workflow_name=None,
         contexts=[], owner=None, status=None,
     )
-    assert "# --- extensions ---" not in Ticket.read(result["path"]).body
+    assert "# --- extensions ---" not in Ticket.read(result["path"] / "ticket.md").body
 
 
 def _cli_create_with_workflow(

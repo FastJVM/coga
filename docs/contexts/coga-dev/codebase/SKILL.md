@@ -43,7 +43,10 @@ The repo separates implementation from the OS it operates:
 - `config.py` (shared/local TOML, fixed schema; ticket secret refs in
   `parse_inline_secrets`, `select_launch_secrets`, `build_launch_env`,
   `scrub_op_auth_env`), `compose.py` (prompt layers),
-  `tasks.py` / `taskfile.py` / `blackboard.py` (ticket IO),
+  `tasks.py` / `taskfile.py` / `blackboard.py` (ticket IO; every ticket is
+  `<slug>/ticket.md`, and `tasks.loose_ticket_paths` is the one classifier
+  of retired file-form tickets, shared by `list_tasks`, `git/ticket-enter`
+  and the packaged `bootstrap/migrate` command ticket),
   `workflow.py` / `bump.py` / `step_gate.py` / `mark.py` (steps, gates,
   status), `validate.py` (`coga validate`).
   `config.load_config` rejects unknown keys through `_reject_unknown_keys`,
@@ -61,6 +64,8 @@ The repo separates implementation from the OS it operates:
   [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md).
   `coga_edge/migrate_in_progress.py` applies the status migration from
   [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md).
+  The packaged `bootstrap/migrate` command ticket (`ticket.py`, an ordered
+  list of plan/apply steps) converts file-form tickets to directories.
 - `runner.py`: the fixed `coga run` registry; recipes live in focused modules
   such as `delete_task.py`.
   It also owns the shared `## Recipe Failure` floor (`run_reported`, with an

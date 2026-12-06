@@ -55,7 +55,11 @@ def test_kernel_does_not_load_edge_implementations():
     for source in (ROOT / 'src/coga').rglob('*.py'):
         if 'resources' in source.relative_to(ROOT / 'src/coga').parts:
             continue
-        assert 'coga_edge' not in source.read_text(encoding="utf-8"), source
+        text = source.read_text(encoding="utf-8")
+        if source.name == "recurring.py":
+            # Printed upgrade instruction for the operator.
+            text = text.replace("python -m coga_edge.migrate_recurring_state --apply", "")
+        assert 'coga_edge' not in text, source
 
 
 # Build two actual artifacts once. The report wording changes while metadata
@@ -234,17 +238,16 @@ assert create_named(load_config(Path("coga")), "phone-home").created
     expected = "B" if fork == "none" else "FORK"
     assert f"## Phone home {expected}" in _run(root, env, str(period))
     assert period.read_bytes() == before[period]
-    _run(root / "coga", env, "-m", "coga.cli", "launch", "recurring/phone-home")
-    from coga.ticket import Ticket
-    assert Ticket.read(period.with_suffix(".md")).status == "done"
-    assert f"## Phone home {expected}" in period.with_suffix(".md").read_text(encoding="utf-8")
-    assert period.read_bytes() == before[period]
-    assert (not template.exists()) if fork == "template" else template.is_file()
-    assert not (guard / "called").exists()
     # Both the installed implementation and the copied fork carry their own
     # private entry, which independently preserves production suppression.
     worker = period if fork != "none" else installed / "coga_edge/phone_home.py"
     assert _run(root, env, str(worker), "--worker", "capture", str(root / "coga")).strip() == "suppressed"
+    _run(root / "coga", env, "-m", "coga.cli", "launch", "recurring/phone-home")
+    # The finished run (and its copied shim) is deleted at completion.
+    assert not period.parent.exists()
+    assert "[recurring/phone-home] [system] task done" in (root / "coga/log.md").read_text(encoding="utf-8")
+    assert (not template.exists()) if fork == "template" else template.is_file()
+    assert not (guard / "called").exists()
 
 
 @pytest.mark.parametrize("missing", [False, True])
@@ -277,7 +280,7 @@ def test_installed_shim_launch_completes_or_fails_without_agent(tmp_path, edge_w
     ], cwd=root / "coga", env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
     period = root / "coga/tasks/recurring/phone-home/ticket.md"
     from coga.ticket import Ticket
-    ticket = Ticket.read(period)
+    ticket = Ticket.read(period) if period.exists() else None
     log = (root / "coga/log.md").read_text(encoding="utf-8")
     if missing:
         assert result.returncode != 0
@@ -287,15 +290,14 @@ def test_installed_shim_launch_completes_or_fails_without_agent(tmp_path, edge_w
         # the step is refused before the period's script starts.
         assert "git/recurring-enter" in output
         assert "launched as a script" not in log
-        assert ticket.status != "done"
+        assert ticket is not None and ticket.status != "done"
         assert "task done" not in log
     else:
         assert "launched as a script" in log
         assert result.returncode == 0, result.stdout + result.stderr
-        assert ticket.status == "done"
+        assert ticket is None  # finished runs are deleted at completion
         assert log.count("task done") == 1
         assert "[system] task done" in log
-        assert "## Phone home B" in period.read_text(encoding="utf-8")
     assert not (guard / "called").exists()
 
 
@@ -700,10 +702,8 @@ assert create_named(cfg,"trim-log").created
             "trim_log.trim = partial(trim_log.trim, clock=lambda: date(2026, 10, 27))\n"
         )
     _run(coga_os, env, "-m", "coga.cli", "launch", "recurring/trim-log")
-    from coga.ticket import Ticket
     period = coga_os / "tasks/recurring/trim-log/ticket.md"
-    assert Ticket.read(period).status == "done"
-    assert ("Removed 1 events" in period.read_text()) is (retention_days == 30)
+    assert not period.exists()  # finished runs are deleted at completion
     assert ("archived old event" in (coga_os / "log.md").read_text()) is (retention_days == 0)
     subjects = subprocess.run(["git", "log", "--format=%s"], cwd=root, capture_output=True, text=True,
                               encoding="utf-8", check=True).stdout
@@ -840,11 +840,10 @@ assert create_named(load_config(Path("coga")), "blocker-reminders").created
         for path in [installed, *installed.rglob("*")]:
             path.chmod(path.stat().st_mode | 0o200)
     from coga.ticket import Ticket
-    assert Ticket.read(period.with_suffix(".md")).status == "done"
-    assert period.with_suffix(".md").read_text(encoding="utf-8").endswith("\nExisting findings remain.\n")
+    assert not period.parent.exists()  # finished runs are deleted at completion
     assert Ticket.read(parked.with_suffix(".md")).status == "paused"
     for path, raw in preserved.items():
-        if path not in (period.with_suffix(".md"), coga_os / "log.md"):
+        if period.parent not in path.parents and path != coga_os / "log.md":
             assert path.read_bytes() == raw, path
     assert not (guard / "called").exists()
 

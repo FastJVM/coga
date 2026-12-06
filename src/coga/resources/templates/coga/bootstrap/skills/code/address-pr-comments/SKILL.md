@@ -100,7 +100,9 @@ Record the exact checks and results; do not continue with failing required
 checks. Then choose the path that matches the inventory:
 
 - **At least one thread required a file change.** Commit the requested fixes on
-  the recorded branch with a short factual subject. Immediately before pushing,
+  the recorded branch with a short factual subject, without `coga/tasks/**` or
+  `coga/log.md` ([coga/git](../../../contexts/coga/git/SKILL.md), "Branch to
+  merge"), so the PR carries no ticket state. Immediately before pushing,
   re-read the PR's `state`, head repository, `headRefName`, and `headRefOid`;
   require the PR to remain open with the same repository and branch. Repeat the
   command-scoped verification sequence above with a new unique private ref,

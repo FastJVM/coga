@@ -98,7 +98,6 @@ def _make_task(
     *,
     workflow: str | None = "code",
     status: str = "active",
-    force_directory: bool = False,
 ) -> tuple[str, Path]:
     cfg = load_config(repo)
     ref = create_task(
@@ -109,15 +108,10 @@ def _make_task(
         owner="marc",
         agent="claude",
         status=status,
-        force_directory=force_directory,
         description="Do the work.",
     )
-    # File form: `ref["path"]` is the `tasks/<slug>.md` ticket file (it *is* the
-    # ticket). Directory form (`force_directory=True`): it is the task
-    # directory; the ticket lives at `<dir>/ticket.md`. Tests that read ticket
-    # content use the returned path directly in the file-form case.
-    path = ref["path"]
-    return ref["slug"], path
+    # `ref["path"]` is the task directory; the ticket is `<dir>/ticket.md`.
+    return ref["slug"], ref["path"] / "ticket.md"
 
 
 def _write_workflow_less_task(
@@ -127,12 +121,11 @@ def _write_workflow_less_task(
     create a workflow-less non-draft task now, so on-disk construction is the
     only way to exercise the workflow-less (structurally stuck) shape.
 
-    Written in the default file form (`tasks/<slug>.md`); the returned path is
-    the ticket file itself, so callers read it directly like a `_make_task`
-    result."""
-    tasks = repo / "tasks"
-    tasks.mkdir(parents=True, exist_ok=True)
-    ticket_path = tasks / f"{slug}.md"
+    Written as `tasks/<slug>/ticket.md`; the returned path is the ticket file
+    itself, so callers read it directly like a `_make_task` result."""
+    task_dir = repo / "tasks" / slug
+    task_dir.mkdir(parents=True, exist_ok=True)
+    ticket_path = task_dir / "ticket.md"
     ticket_path.write_text(dedent(f"""
         ---
         title: Work
@@ -275,7 +268,7 @@ def test_bump_rewind_refuses_ticket_script(repo: Path, selector: list[str]) -> N
 
     result = runner.invoke(
         app, ["bump", slug, *selector],
-        env={"COGA_SCRIPT_TASK": str(task_path)},
+        env={"COGA_SCRIPT_TASK": str(task_path.parent)},
     )
 
     assert result.exit_code == 2, result.output
@@ -389,7 +382,7 @@ def _make_human_rewind_task(repo: Path, role: str) -> tuple[str, Path]:
         status="active",
     )
     slug = created["slug"]
-    task_path = created["path"]
+    task_path = created["path"] / "ticket.md"
     runner = CliRunner()
     advanced = runner.invoke(app, ["bump", slug])
     assert advanced.exit_code == 0, advanced.output
@@ -582,7 +575,7 @@ def test_bump_supervised_refuses_stale_composed_step(repo: Path) -> None:
         ["bump", slug],
         env={
             "COGA_SUPERVISED": "1",
-            EXPECTED_TASK_ENV: str(task_path.resolve()),
+            EXPECTED_TASK_ENV: str(task_path.parent.resolve()),
             EXPECTED_STEP_ENV: "1 (implement)",
         },
     )
@@ -670,7 +663,7 @@ def test_bump_on_final_step_uses_mark_done_notification_shape(
         " — shipped and verified"
     )
     assert kwargs["kind"] == "done"
-    assert kwargs["task_path"] == task_path
+    assert kwargs["task_path"] == task_path.parent
 
 
 def _unset_selected_webhook(repo: Path) -> None:
@@ -921,15 +914,15 @@ def _make_git_task(git_repo, *, branch: str, worktree: Path) -> tuple[str, Path]
     slug = created.output.split(":", 1)[0].strip()
     activated = runner.invoke(app, ["mark", "active", slug])
     assert activated.exit_code == 0, activated.output
-    ticket = git_repo.coga_os / "tasks" / f"{slug}.md"
+    ticket = git_repo.coga_os / "tasks" / slug / "ticket.md"
     _record_dev(ticket, f"branch: {branch}\nworktree: {worktree}")
     return slug, ticket
 
 
 def _commit_ticket_on_branch(git_repo, worktree: Path, slug: str, note: str) -> None:
-    copy = worktree / "coga" / "tasks" / f"{slug}.md"
+    copy = worktree / "coga" / "tasks" / slug / "ticket.md"
     copy.write_text(copy.read_text(encoding="utf-8") + f"\n{note}\n", encoding="utf-8", newline="\n")
-    git_repo.git("add", "--", f"coga/tasks/{slug}.md", cwd=worktree)
+    git_repo.git("add", "--", f"coga/tasks/{slug}/ticket.md", cwd=worktree)
     git_repo.git("commit", "-m", f"stranded: {note}", cwd=worktree)
 
 
@@ -965,7 +958,7 @@ def test_bump_stays_silent_in_single_checkout_layout(git_repo) -> None:
     working as designed: committed ticket state on that branch is the live
     copy, so a warning would be false."""
     slug, ticket = _make_git_task(git_repo, branch="feat/x", worktree=git_repo.root)
-    git_repo.git("add", "--", f"coga/tasks/{slug}.md")
+    git_repo.git("add", "--", f"coga/tasks/{slug}/ticket.md")
     git_repo.git("commit", "-m", "ticket: in progress with dev linkage")
     git_repo.git("push", "origin", "main")
     git_repo.checkout_branch("feat/x")
@@ -1086,7 +1079,7 @@ def _make_paused_task(repo: Path, slug: str) -> tuple[str, Path]:
         status="paused",
         slug_override=slug,
     )
-    return ref["slug"], ref["path"]
+    return ref["slug"], ref["path"] / "ticket.md"
 
 
 def test_unblock_paused_recurring_period_resolves_asks_and_stays_paused(
@@ -1136,7 +1129,7 @@ def _make_named_task(repo: Path, title: str) -> tuple[str, Path]:
         agent="claude",
         status="active",
     )
-    return ref["slug"], ref["path"]
+    return ref["slug"], ref["path"] / "ticket.md"
 
 
 def test_unblock_all_walks_every_blocked_task(repo: Path) -> None:
@@ -1233,9 +1226,8 @@ def test_unblock_all_rejects_task_argument(repo: Path) -> None:
 
 
 def test_delete_removes_task_directory(repo: Path) -> None:
-    # Directory form removes the task *directory* (`rmtree` of the dir), so
-    # exercise it against one.
-    slug, task_path = _make_task(repo, force_directory=True)
+    slug, ticket_path = _make_task(repo)
+    task_path = ticket_path.parent
     assert task_path.is_dir()
     runner = CliRunner()
     result = runner.invoke(app, ["delete", slug])
@@ -1245,7 +1237,8 @@ def test_delete_removes_task_directory(repo: Path) -> None:
 
 
 def test_delete_resolves_prefix(repo: Path) -> None:
-    slug, task_path = _make_task(repo, force_directory=True)
+    slug, ticket_path = _make_task(repo)
+    task_path = ticket_path.parent
     runner = CliRunner()
     result = runner.invoke(app, ["delete", slug[:6]])
     assert result.exit_code == 0, result.output
@@ -1263,7 +1256,8 @@ def test_delete_task_recipe_removes_the_task(repo: Path) -> None:
     # The same removal is reachable as a registered recipe — the spelling the
     # `bootstrap/delete-task` skill contract names, and the one a session uses
     # when it owns the sync itself.
-    slug, task_path = _make_task(repo, force_directory=True)
+    slug, ticket_path = _make_task(repo)
+    task_path = ticket_path.parent
 
     result = CliRunner().invoke(app, ["run", "delete-task", slug])
 
@@ -1278,7 +1272,8 @@ def test_delete_task_recipe_unknown_task_exits_nonzero(repo: Path) -> None:
 
 
 def test_delete_task_recipe_requires_exactly_one_task(repo: Path) -> None:
-    slug, task_path = _make_task(repo, force_directory=True)
+    slug, ticket_path = _make_task(repo)
+    task_path = ticket_path.parent
 
     result = CliRunner().invoke(app, ["run", "delete-task", slug, "extra"])
 
@@ -1294,7 +1289,8 @@ def test_delete_reports_a_filesystem_failure_as_delete_task_error(
     raises `OSError` directly — it must still reach callers as the one type they
     catch, or an undeletable task aborts `coga delete` (and the unattended
     recurring replacement) with a traceback instead of a clean refusal."""
-    slug, task_path = _make_task(repo, force_directory=True)
+    slug, ticket_path = _make_task(repo)
+    task_path = ticket_path.parent
 
     def _boom(_path: Path) -> None:
         raise PermissionError(13, "Permission denied")
@@ -1598,7 +1594,7 @@ def test_bump_derives_the_operator_from_each_step_role(repo: Path) -> None:
         status="active",
     )
     slug = ref["slug"]
-    task_path = ref["path"]
+    task_path = ref["path"] / "ticket.md"
 
     # Step 1 declares `assignee: agent` → the ticket's main agent.
     assert derived_operator(repo, slug) == "claude"
@@ -1682,7 +1678,7 @@ def test_bump_omitted_role_inherits_the_preceding_declaration(repo: Path) -> Non
     # Step 4 declares `owner` again.
     assert runner.invoke(app, ["bump", slug]).exit_code == 0
     assert derived_operator(repo, slug) == "marc"
-    assert "assignee" not in Ticket.read(created["path"]).frontmatter
+    assert "assignee" not in Ticket.read(created["path"] / "ticket.md").frontmatter
 
 
 def test_bump_role_token_with_missing_owner_fails_loud(repo: Path) -> None:
@@ -1699,9 +1695,9 @@ def test_bump_role_token_with_missing_owner_fails_loud(repo: Path) -> None:
     )
     # Hand-edit the ticket to remove `owner:`, then bump into the owner step.
     # Bump must refuse rather than silently skip the human gate.
-    t = Ticket.read(ref["path"])
+    t = Ticket.read(ref["path"] / "ticket.md")
     del t.frontmatter["owner"]
-    t.write(ref["path"])
+    t.write(ref["path"] / "ticket.md")
 
     runner = CliRunner()
     result = runner.invoke(app, ["bump", ref["slug"]])
@@ -1767,7 +1763,7 @@ def test_other_agent_resolves_to_the_peer_on_bump(repo: Path) -> None:
         agent="claude",
         status="active",
     )
-    slug, task_path = ref["slug"], ref["path"]
+    slug, task_path = ref["slug"], ref["path"] / "ticket.md"
 
     # Step 1 `assignee: agent` → the coder (claude).
     assert derived_operator(repo, slug) == "claude"
@@ -1797,7 +1793,7 @@ def test_bump_rewind_rederives_the_target_step_operator(repo: Path) -> None:
         agent="claude",
         status="active",
     )
-    slug, task_path = ref["slug"], ref["path"]
+    slug, task_path = ref["slug"], ref["path"] / "ticket.md"
 
     runner = CliRunner()
     result = runner.invoke(app, ["bump", slug])
@@ -1986,7 +1982,7 @@ def _strand_on_a_third_agent(repo: Path) -> tuple[str, Path]:
         agent="claude",
         status="active",
     )
-    slug, task_path = ref["slug"], ref["path"]
+    slug, task_path = ref["slug"], ref["path"] / "ticket.md"
     result = CliRunner().invoke(app, ["bump", slug])
     assert result.exit_code == 0, result.output
     assert Ticket.read(task_path).step == "2 (peer-review)"
@@ -2448,8 +2444,8 @@ def test_status_hides_done_by_default_without_deleting(repo: Path) -> None:
     assert active["slug"] in result.output
     assert done["slug"] not in result.output
     assert "1 task  ·  1 active" in result.output
-    # Hidden, not deleted — the task file survives and a hint points at --all.
-    assert done["path"].is_file()
+    # Hidden, not deleted — the ticket survives and a hint points at --all.
+    assert (done["path"] / "ticket.md").is_file()
     assert "1 done task hidden — use --all to show" in result.output
 
 
@@ -2700,7 +2696,7 @@ def test_an_override_does_not_change_who_other_agent_is_relative_to(
         agent="claude",
         status="active",
     )
-    slug, path = ref["slug"], ref["path"]
+    slug, path = ref["slug"], ref["path"] / "ticket.md"
 
     assert derived_operator(repo, slug) == "claude"
     assert CliRunner().invoke(app, ["bump", slug]).exit_code == 0

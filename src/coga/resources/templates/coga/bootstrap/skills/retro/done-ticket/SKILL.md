@@ -1,6 +1,6 @@
 ---
 name: retro/done-ticket
-description: Extract durable knowledge from the done tickets Dream passes. Delete sources on the base through knowledge PRs, a reference-pin PR, or direct coga delete. Hand untracked period tickets back to Dream for local deletion.
+description: Extract durable knowledge from the done tickets Dream passes. Delete sources on the base through knowledge PRs, a reference-pin PR, or direct coga delete.
 ---
 
 # Retro Done Ticket
@@ -19,8 +19,7 @@ base carrying no new durable knowledge, use the reference-pin PR if
 **Inbound references** finds a reference. For an unreferenced source, run
 `coga delete <slug>` in the isolated checkout and record the deletion through
 ordinary Git. Recovery for sources
-on the base is via `git restore`. Dream handles local deletion under
-**Untracked period tickets**.
+on the base is via `git restore`.
 
 Retro runs only inside a subagent that works in a dedicated isolated
 checkout: its cwd, or, when the agent's subagents take no cwd (Codex), the
@@ -49,7 +48,7 @@ checkout.
   independent-clone fallback provide the boundary. The run partitions the
   tickets into coherent PR batches itself.
 - Inputs: a caller-created read-only snapshot of each source task's complete
-  resolved artifact (bare Markdown file or full directory, including sibling
+  resolved artifact (its full task directory, including sibling
   attachments), the repo-global `coga/log.md`, Dream's live `## Findings` when
   present, and every local context/skill file; plus the packaged
   `bootstrap/contexts/` and `bootstrap/skills/` corpus. Load the snapshot and
@@ -82,13 +81,11 @@ checkout.
   the deletion of contributing sources on the base;
   no-durable-knowledge tickets removed by direct `coga delete` with no PR,
   except those with inbound references, which leave in one reference-pin PR.
-  Dream receives a `handoff` receipt for each listed untracked period ticket
-  it can verify and delete locally (see **Untracked period tickets**).
 - Progress: an append-only `progress.md` beside the read-only `evidence/`
   snapshot in a unique, writable caller-owned run directory outside every
   checkout. Verify it is writable before any remote mutation. It carries one
   line per source task as it is classified, one per PR as it is pushed and
-  opened, one per direct delete as it lands, one per untracked handoff, and a
+  opened, one per direct delete as it lands, and a
   final completion line. The caller reads it to tell whether the run finished. See
   **Progress on disk** below.
 
@@ -124,7 +121,6 @@ Do:
   the same change;
 - open one PR per coherent knowledge theme with the knowledge edits and
   deletion of contributing sources on the base;
-- follow **Untracked period tickets** for the slugs that Dream lists;
 - hand each PR's one-line Slack FYI to the caller (step 12).
   The title should carry the new finding.
 
@@ -191,8 +187,7 @@ the reviewable knowledge PR and use its source's disposition route.
 Deduplicate only when the current context/skill corpus already preserves the
 same actionable finding, or this run's delta does. For a duplicate covered by
 the running delta, keep at least one source carrying the evidence in the PR
-that preserves it. If that source is on the base branch, its deletion lands
-with the knowledge. If it is untracked, use the handoff rules below. An
+that preserves it. Its deletion lands with the knowledge. An
 in-memory note alone is not durable.
 
 ### Done is a status, not a receipt
@@ -234,9 +229,9 @@ context, skill, or code comment. The open-PR and live-checkout gates do not
 see these references, and a navigation test goes red on the base branch the
 moment the delete lands. Before choosing a base source's deletion path, search the
 isolated checkout's tracked files for both the task's path relative to the
-Git root and its final slug component (`<task-leaf>`, without `.md`). The
-leaf search also catches relative links such as `../tasks/<task-leaf>.md`
-and `../<task-leaf>/ticket.md` that omit the full task-root prefix. Leave
+Git root and its final slug component (`<task-leaf>`). The leaf search also
+catches relative links such as `../<task-leaf>/ticket.md` that omit the
+full task-root prefix. Leave
 out the task root and the log:
 
 ```bash
@@ -273,37 +268,6 @@ Where the repoint lands depends on the source:
   the run into one reference-pin PR. That PR repoints their references and
   deletes those source tasks, and changes nothing else. It carries no `## Retro`
   marker. A source with no references is direct-deleted as usual.
-
-### Untracked period tickets
-
-The recurring sweep does not commit the period tickets it creates, so a done
-`recurring/<name>` ticket can exist only in the caller's checkout and in the
-snapshot. Dream lists such slugs separately in the delegation message as
-`untracked: <slug> [<slug> ...]` after checking that each one is untracked
-there and absent from the remote base. Only the caller assigns this route.
-Check that every listed slug is a selected `recurring/<name>` task and
-that its source path is absent from the isolated base. Stop and ask if either
-check fails.
-
-Classify an untracked slug from its snapshot copy exactly like any other
-ticket. That includes the `## Gotchas` read, **Unresolved adjacent bugs**, and
-**Done is a status, not a receipt**. Then:
-
-- **Knowledge-bearing:** put the knowledge edits, and any bug or unshipped
-  scope it carries, in its theme's knowledge PR as usual. Do not add a
-  `## Retro` marker or a source deletion, because the base has no source to
-  edit. Name the slug in that PR's `pr` receipt and list it in the PR body as
-  `untracked period ticket handed back to Dream for local cleanup`.
-- **No durable knowledge:** make no change.
-
-Never run `coga delete` on an untracked slug. Never put one in the
-reference-pin PR. The inbound-reference search applies only to sources on the
-base. At step 12, append one `handoff <slug>` per listed untracked slug.
-For a `read <slug> — extract`, first push and open its knowledge PR and append
-the matching `pr` receipt. For a `read <slug> — delete`, the classification
-and its `read` receipt suffice. A `handoff` receipt settles an untracked
-slug for the `complete` line. Dream verifies these receipts and owns the
-local cleanup.
 
 ## Isolation boundary
 
@@ -425,15 +389,13 @@ start — <slug>[, <slug> ...]
 read <slug> — <extract | delete>
 pr <theme | pin-references> — <url> — <slug>[, <slug> ...]
 deleted <slug>
-handoff <slug>
-complete — <N> PRs, <M> direct deletes, <H> handoffs, <K> tickets
+complete — <N> PRs, <M> direct deletes, <K> tickets
 ```
 
 `read` is written when a ticket's classification is settled (step 6); `pr`
 when its branch is pushed and the PR exists (step 11), naming every source
 task it deletes or carries knowledge from; `deleted` after each direct
-`coga delete` lands (step 9); `handoff` at step 12 after the untracked slug's
-disposition is complete (see **Untracked period tickets**);
+`coga delete` lands (step 9);
 `complete` as the run's last action before its final message, only after every
 selected slug has a verified disposition recorded. The final message repeats
 the completion line's numbers.
@@ -441,8 +403,7 @@ the completion line's numbers.
 These receipts are not atomic with remote mutations: a process can die after
 a delete lands or a branch/PR is published but before appending its receipt.
 A `read` line without its route's required receipt means **unknown
-disposition**. For an untracked slug, a knowledge PR receipt does not
-replace the required `handoff`. Before
+disposition**. Before
 retrying, fetch the configured remote base branch and inspect its source
 path and deletion evidence; check remote branches and PRs for any published
 knowledge batch. Use that inspection only to reconcile actions, not to decide
@@ -463,8 +424,7 @@ absolute read-only evidence-snapshot path at `<run-dir>/evidence/`, with its
 writable sibling `<run-dir>/progress.md`. Work from the isolated repo root.
 Resolve each slug to its actual task path; tasks may be single files or
 directories at any depth under `coga/tasks/`. Dream passes every eligible done
-ticket in one run and lists untracked period tickets separately (see
-**Untracked period tickets**). In that run, the skill partitions them into
+ticket in one run. In that run, the skill partitions them into
 coherent PR batches.
 
 Required files:
@@ -487,8 +447,7 @@ python -c "from importlib.resources import files; print(files('coga.resources').
 Stop and ask if the isolated-checkout preflight or machine-local config setup
 fails, the caller root or snapshot path is missing, any task slug is ambiguous,
 any snapshot task is not `status: done`, any required evidence file is missing,
-a selected source task does not exist in the isolated base and the caller did
-not list it as untracked, the untracked list fails the checks above, a
+a selected source task does not exist in the isolated base, a
 single coherent theme cannot be kept within
 the per-PR hard limits, or there is already an open PR adding a `## Retro`
 marker for the same source task.
@@ -546,8 +505,7 @@ marker for the same source task.
    extracted and not bundled into any knowledge PR. Run the **Inbound
    references** search for every source task on the base. For a
    no-durable-knowledge source on the base, use the reference-pin PR when
-   referenced or direct `coga delete <slug>` otherwise (step 9). The
-   untracked sources proceed to handoff at step 12.
+   referenced or direct `coga delete <slug>` otherwise (step 9).
 
 6. **Classify each candidate.**
    Use this table:
@@ -593,11 +551,10 @@ marker for the same source task.
    writes the marker and leaves the directory in place.
 
 9. **Delete processed sources on the base.**
-   Before any deletion or handoff, verify that every unresolved adjacent bug and every
+   Before any deletion, verify that every unresolved adjacent bug and every
    unshipped scope is preserved as required above. A source with an uncovered
    bug or unshipped scope cannot take the direct-delete path, even when it
    contains no other durable knowledge.
-   Apply this step only to sources on the base. Untracked slugs go to step 12.
    A source task that contributed new durable knowledge is deleted inside the PR
    that records its `## Retro` marker, after recording that marker — in its
    theme's knowledge PR, together with the repoint of its inbound references.
@@ -618,8 +575,7 @@ marker for the same source task.
    reference repoints, unless the human explicitly asked for something else.
    Confirm every knowledge-bearing source on the base is deleted in exactly
    one PR, every no-durable-knowledge source on the base is routed to direct
-   deletion or the reference-pin PR, and each untracked source has no marker
-   or deletion in the diff. Re-run
+   deletion or the reference-pin PR. Re-run
    the inbound-reference search against each branch, and against the tree before
    each direct delete. It must find no live-tree reference to any task that the
    branch or delete removes.
@@ -651,10 +607,8 @@ marker for the same source task.
    in `progress.md` is the handoff. If Slack is configured, the caller posts
    one short message per PR from its own checkout, useful without opening
    GitHub: `<PR title>. PR: <url>`.
-   Append the untracked handoff receipts in the order defined under
-   **Untracked period tickets**, then append `complete`. Include the
-   direct-deleted tickets and any reference-pin PR in the result, along with
-   the handoff slugs.
+   Append `complete`. Include the direct-deleted tickets and any
+   reference-pin PR in the result.
 
 ## PR Body
 
@@ -669,7 +623,6 @@ Knowledge PR — use this shape:
 - Tickets: deleted `<task-dir>`, ...
 - Markers: PR history for each deleted ticket records its `## Retro`
   with `status: processed`.
-- Untracked sources: `<slug>` handed back to Dream for local cleanup, ...
 
 ## Classification
 - Moved into context: <bullets>
@@ -700,6 +653,5 @@ enough to review and describe with one clear title — that is what the per-PR
 limits protect. Splitting a run into several focused PRs is correct; a single
 sprawling PR is not. A ticket with no new durable knowledge contributes no
 knowledge edit. A source on the base leaves via direct `coga delete` when
-unreferenced or through the reference-pin PR when referenced. Dream cleans up
-untracked period tickets after verifying the handoff. Never open a marker-only
-PR.
+unreferenced or through the reference-pin PR when referenced. Never open a
+marker-only PR.

@@ -14,8 +14,7 @@ Run the Dream cleanup pass for this Coga repo.
 
 This template owns Dream's procedure and contract. With no `workflow:`,
 it runs as `recurring/body`. The alias `coga dream` launches this recurring
-template; the scheduler runs Dream last so it sees the periods that
-the same sweep finished (see `coga/recurring/scheduling`).
+template.
 
 Dream is Coga's generic cleanup pass. It runs in two halves. The **decide**
 half reads the whole repo while it is still intact and classifies every
@@ -119,7 +118,7 @@ The skill's default safe-repair pass runs `coga validate --json --fix`
 repo-wide. It appends a missing blackboard fence and rendered region to an
 existing ticket, either a standalone Markdown file or a directory's
 `ticket.md`. The repair preserves the ticket's frontmatter and body. It also
-deletes orphan launch tmp areas under the ignored `.coga/tmp/`. The validator
+deletes orphan launch tmp areas in the out-of-checkout launch work root. The validator
 reports successful deletions as machine-local `orphan-tmp` fixes, which the
 worker excludes from commits. It reports failed deletions as warnings.
 
@@ -149,17 +148,15 @@ nothing is indistinguishable from a clean repo. Run each scan like this:
    list; a non-zero exit is a failed run of both scans (`partial`, with the
    block's stderr and a `human-needed` line in the run summary), never an
    empty owned set.
-1. **Create the scan directory** under this Coga workspace's gitignored
-   `.coga/`, never under `/tmp`, `mktemp -d`, or `$TMPDIR`. Pick one run id per
-   Dream run (`date -u +%Y%m%dT%H%M%SZ`). From the directory holding
-   `coga.toml`, create one directory per phase, named for the phase's scan
-   skill (`knowledge-scan`, `contract-audit`):
-   `mkdir -p .coga/dream-scans/<run-id>`, then
-   `mkdir .coga/dream-scans/<run-id>/<phase>`. Keep its absolute path.
-   Temporary storage is reaped
-   underneath long runs by the OS, the agent harness, or the sandbox, which
-   silently empties a live scan and leaves a `partial` result pointing at
-   nothing. Both scans and the shard subagents follow
+1. **Create the scan directory** in this launch's scratch directory,
+   `$TMPDIR`, which Coga points at a token directory it holds locked for the
+   whole launch and removes when the launch ends. Never use bare `/tmp` or
+   `mktemp -d` without `$TMPDIR`: storage outside the launch scope can be
+   reaped underneath a long run, which silently empties a live scan. Never
+   write it inside the checkout. Create one directory per phase, named for the
+   phase's scan skill (`knowledge-scan`, `contract-audit`):
+   `mkdir -p "$TMPDIR/dream-scans/<phase>"`. Keep its absolute path.
+   Both scans and the shard subagents follow
    `bootstrap/dream/scan/scan-protocol`, which defines the directory's
    `manifest.md`, `index.md`, `findings.md`, and `progress.md`. Immediately
    create all four as empty regular files before indexing or launching any
@@ -213,20 +210,19 @@ nothing is indistinguishable from a clean repo. Run each scan like this:
    assignment, append a manifest `supersede <parent> -> <children>` row plus
    smaller attempt-2 child rows and retry those leaves once, in waves as in
    step 3. If an attempt-2
-   leaf still does not complete, the phase result is `partial`: keep the scan
-   directory, and record its absolute path, the unread paths, and a
-   `human-needed` line in the run summary. The path must still resolve when a
-   human reads the summary days later; that is why it lives under `.coga/`.
+   leaf still does not complete, the phase result is `partial`: merge the
+   findings that did land (step 6), and record the unread paths and a
+   `human-needed` line in the run summary. The scan directory is launch
+   scratch and is gone when the launch ends, so everything a human needs from
+   a partial scan goes on the blackboard.
 6. **Merge into the blackboard.** Read `findings.md` and merge it into this
    task's `## Findings`, de-duplicating across shards — two shards may describe
    one underlying issue from different evidence; re-read a named file when you
    are unsure whether two findings are the same. Group the `extract` findings by
    the context/skill area they touch.
 
-Delete the scan directory only after its findings are merged into the
-blackboard, and only when the phase completed; nothing else removes it. Remove
-the `<run-id>` directory once it is empty, so a surviving one always means a
-`partial` phase a human still has to read. Report each scan's result as
+Merge a phase's findings into the blackboard before the launch ends; Coga
+removes the scan directory with the launch scratch. Report each scan's result as
 `reported` with the shard and merged finding counts, `no-op` when every active
 leaf completed and the de-duplicated findings across all attempts total zero,
 or `partial` when any active leaf did not complete. Superseding a shard changes
@@ -277,7 +273,10 @@ A done ticket is eligible when it passes the source checks below and:
   block Retro. A probe that cannot answer (an unreadable branch list, an
   unreachable remote) counts as live; and
 - no open PR is adding its `## Retro` marker or deleting that resolved task
-  directory.
+  directory; and
+- it is not a recurring run (`recurring/<name>`). A finished run is deleted at
+  completion; one still on disk is an open run or a pending exit handoff,
+  which the recurring sweep reports, not Retro input.
 
 A done ticket with a live checkout is retirement debt, not Retro input. Do
 not delegate it to `retro/done-ticket` and do not invoke `coga retire` from
@@ -297,8 +296,7 @@ not infer completion from branch names, stale comments, or old Dream notes —
 only the on-disk directory and open-PR state count.
 
 The `retro/done-ticket` skill owns extraction and the disposition of sources
-present on the base. Read recurring periods' `## Gotchas` before classifying
-them. Unresolved adjacent bugs or unshipped scope are durable knowledge
+present on the base. Unresolved adjacent bugs or unshipped scope are durable knowledge
 unless the owning corpus already preserves them.
 
 Fetch the configured remote base before selecting sources or creating the
@@ -306,8 +304,9 @@ isolated branch. For each candidate, resolve the exact slug to the complete
 repository-relative task artifact (a Markdown file or a directory). Use
 `git ls-tree <remote>/<base> -- <resolved task path>` with the literal path
 to check whether it exists on that base. A successful empty result establishes
-absence. Route candidates absent from the base through **Untracked period
-tickets** below. Record a failed Git probe as `human-needed` and leave the
+absence. Report a candidate absent from the base as `human-needed`, naming
+the slug and path that need reconciliation, leave it in place and omit it
+from the delegation. Record a failed Git probe as `human-needed` and leave the
 affected ticket in place. If no tickets qualify, skip delegation and record
 the deferrals and unresolved tickets in the run summary.
 
@@ -358,10 +357,10 @@ checkout boundary before reading evidence, loads the snapshot/corpus once,
 carries one running delta, and partitions coherent PR batches within the hard
 limits (≤5 source tickets, ≤3 knowledge files, ≤1 new context/skill file, one
 theme). It first appends a `start` line to the writable `progress.md`, before
-any remote mutation, then records each classified ticket, opened PR, landed
-direct delete, and untracked handoff, and finally `complete`. Read that file
+any remote mutation, then records each classified ticket, opened PR and landed
+direct delete, and finally `complete`. Read that file
 when the subagent returns or terminates, before removing any paths. A missing
-required `pr`, `deleted`, or `handoff` receipt means the outcome is unknown:
+required `pr` or `deleted` receipt means the outcome is unknown:
 the remote mutation may have succeeded before
 the worker stopped. Follow the skill's reconciliation checks against the fresh
 remote base branch and branch/PR state before retrying. Without `complete`,
@@ -393,14 +392,7 @@ After the subagent returns, fetch the remote base branch and verify:
 - every direct delete is present on the remote base branch;
 - the isolated checkout holds nothing unlanded, by the check the
   `retro/done-ticket` skill's **Isolation boundary** defines;
-- each delegated untracked slug has one valid `read` and one subsequent
-  `handoff` receipt, and every handoff names a delegated untracked slug.
-  An `extract` handoff requires at least one verified knowledge PR receipt
-  naming that exact slug before the handoff. A reference-pin PR receipt or
-  a `deleted` receipt cannot settle an untracked slug.
-
-After these checks pass, finish and verify the local cleanup in **Untracked
-period tickets** below. Then remove the copied `coga.local.toml` and explicitly
+After these checks pass, remove the copied `coga.local.toml` and explicitly
 remove the linked worktree and its temporary branch, or delete the exact independent-clone
 directory. After recording the verified outcome on Dream's blackboard, delete
 the temporary run directory (snapshot and progress file) too. Agent-native
@@ -419,75 +411,8 @@ the temporary paths after verification.
 This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
-A done `recurring/<name>` ticket from this sweep is eligible like any other
-when it records no feature checkout. Before selecting it, resolve the
-period ticket and check it with `coga.step_scripts.exit_failure(cfg, ref)`.
-This reads the blackboard and honors pre-upgrade markers in linked
-checkouts. If it returns a message, leave the ticket in place and report
-the pending handoff. A period with no
-publication step can exist only in Dream's checkout.
-Period tickets often carry only the notification post or PR they already
-produced. Read the blackboard, including `## Gotchas`, before choosing the
-disposition. Never direct-delete on the ticket's class alone. A period ticket
-with no durable knowledge or inbound references can be deleted with
-`coga delete recurring/<name>`, in Retro's checkout for a source on the base
-or in Dream's checkout for a verified handoff. Leave the template's
-serviced-period record intact. If a completed period ticket survives into a
-later firing, the recurring scanner deletes it before creating that period's
-fresh task. The previous Dream run is removed by that scanner fallback before
-this Dream task is created, so Dream never sees or deletes its own predecessor.
-
-#### Untracked period tickets
-
-An otherwise eligible done `recurring/<name>` ticket absent from the fetched
-base qualifies for the local handoff when
-`git ls-files -- <resolved task path>` and
-`git ls-tree HEAD -- <resolved task path>` both succeed with empty output for
-the literal path, including any directory attachments. Checking `HEAD` covers
-a staged removal of a locally committed ticket.
-Defer a period ticket present in the index or `HEAD` but absent from the base
-to the recurring scanner. Report an ordinary ticket missing from the base as
-`human-needed`, naming the slug and path that need reconciliation. Leave both
-in place and omit them from the delegation.
-
-The owner chose this local route on 2026-11-27 and rejected two alternatives.
-Leaving untracked period tickets to the recurring scanner's prior-period
-fallback would delete them without Retro and lose any `## Gotchas`. Having
-the sweep commit period tickets would make every sweep a Git writer on the
-operator's branch.
-
-Snapshot untracked period tickets with the other eligible tickets. Pass their
-slugs to Retro in the same run, listed separately in the delegation message as
-`untracked: <slug> [<slug> ...]`. Retro classifies them like any other ticket.
-The skill's **Untracked period tickets** section defines the knowledge PR and
-`handoff <slug>` receipt for this route.
-
-After the post-return verification passes, Dream handles each `handoff` slug
-from its own checkout:
-
-1. Immediately before deletion, re-resolve the exact slug. Require the same
-   path, `status: done`, no failed handoff record, successful Git checks for
-   absence from the index, local `HEAD`, and the freshly fetched base, and a
-   byte-for-byte match with the snapshot.
-   Compare the complete artifact, including hidden attachments and directory
-   entries, and the exact slug's creation, launch, completion, and
-   serviced-period audit lines in the live and snapshot logs. A rerun may
-   reuse the path with identical ticket bytes.
-2. Run `coga delete recurring/<name>` only for a verified match, from Dream's
-   checkout. Keep each check and its delete together in the sequential sweep.
-3. Verify that the task path is gone and that
-   `git status --porcelain -- <resolved task path>` prints nothing.
-
-Leave the live ticket in place if it resolves to a different artifact, has
-changed, or fails a recheck before deletion. Record the reason and the
-scanner fallback in the summary. If a delete command or its post-delete check
-fails, stop and use the Phase 4 `partial` recovery path. The snapshot may
-hold the only recoverable copy. Delete the snapshot only after every local
-delete has been verified and the outcome has been recorded.
-
-Summarize each knowledge PR — and the directly-deleted no-knowledge tickets,
-the locally deleted untracked period tickets, any period tickets left for
-the scanner fallback, and unresolved ordinary tickets — in this run's blackboard.
+Summarize each knowledge PR, the directly-deleted no-knowledge tickets, and
+unresolved ordinary tickets in this run's blackboard.
 
 ### Phase 5 — cleanup-orphan-markers
 
@@ -713,8 +638,8 @@ Route each remaining Phase 2 and Phase 3 finding by class:
 - `gap` — reconcile against open tickets before creating anything. The shard
   already searched its own area and wrote `owner: <slug>` when it found one;
   Phase 6 repeats the search with the whole corpus in view, because a shard
-  sees one area and the owner is often filed elsewhere. Grep `coga/tasks/`
-  (bare `.md` files and every `ticket.md`, titles and bodies) for the
+  sees one area and the owner is often filed elsewhere. Grep the titles and
+  bodies in each live-tree `ticket.md` under `coga/tasks/` for the
   finding's target path and two or three of its distinctive terms, read each
   hit's title and description, and treat an open ticket that covers the same
   gap as its owner — including a draft an earlier Dream run filed and one
@@ -766,12 +691,10 @@ pending, the block makes the sweep count the run as a problem.
 
 Otherwise, run `coga mark done <this-dream-task>` once the blackboard is up to
 date and the Slack summary is posted. That is the last action — **do not
-delete this task.** The run's durable artifacts — every PR, draft ticket, and the Slack
-summary — carry the findings, so this `done` task and its blackboard are
-disposable, but Dream does not delete itself mid-run. It sits on disk as a
-done `recurring/dream` ticket; at the next firing, the recurring scanner deletes
-that prior-period artifact and creates a fresh Dream task from this template.
-Git history preserves the completed run.
+delete this task yourself.** The run's durable artifacts — every PR, draft
+ticket, and the Slack summary — carry the findings, so this run ticket and its
+blackboard are disposable: completion's exit step publishes its removal and
+deletes it. Git history preserves the completed run.
 
 <!-- coga:blackboard -->
 
@@ -779,8 +702,7 @@ This blackboard persists across every run of this recurring task. A run reads
 it at the start to pick up where the last run left off, and updates it at the
 end with whatever the next run needs.
 
-Dream's per-period task is disposable after it is marked done, but Dream does
-not delete itself mid-run. Dream keeps no durable state here — every finding
-ends in a PR, a draft ticket, or a recorded marker instead. `coga recurring`
-keeps Dream's serviced-period record in the repo-global `coga/log.md`;
-`log.md` keeps retained human history; [trim-log](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) preserves histories of tickets still on disk.
+Dream's run ticket is deleted at completion. Dream keeps no durable state
+here — every finding ends in a PR, a draft ticket, or a recorded marker
+instead. `coga recurring` keeps Dream's serviced period in this blackboard's
+`## Recurring` section; `log.md` keeps retained human history; [trim-log](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) preserves histories of tickets still on disk.

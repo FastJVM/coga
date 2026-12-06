@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.table import Table
 from coga.config import ConfigError, load_config
 from coga.recurring import TemplateStatus, firing_stamp, list_templates
-from coga.tasks import TaskRef, list_tasks, read_ticket
+from coga.tasks import TaskLayoutError, TaskRef, list_tasks, read_ticket
 from coga.ticket import TicketError
 
 app = typer.Typer(add_completion=False)
@@ -20,10 +20,10 @@ def list_recurring() -> None:
     """List recurring templates with their schedules, plus instantiated tasks.
 
     Read-only — the inspectable counterpart of a bare `coga recurring`, which
-    get-or-creates each due period's task and launches it. This creates
-    nothing and launches nothing (principle 6: a view never mutates). Two
-    tables: every template with its schedule and the current period's state,
-    then the picked tasks — the recurring period tasks already on disk.
+    creates each due template's run ticket and launches it. This creates,
+    deletes and launches nothing (a view never mutates). Two tables: every
+    template with its schedule and the current period's state, then the run
+    tickets already on disk.
     """
     try:
         cfg = load_config(require_user=False)
@@ -31,8 +31,12 @@ def list_recurring() -> None:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
 
-    statuses = list_templates(cfg, include_available=True)
-    picked = [ref for ref in list_tasks(cfg) if ref.directory == "recurring"]
+    try:
+        statuses = list_templates(cfg, include_available=True)
+        picked = [ref for ref in list_tasks(cfg) if ref.directory == "recurring"]
+    except TaskLayoutError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        sys.exit(2)
 
     configured = [
         s for s in statuses
@@ -87,16 +91,20 @@ def _print_templates_table(
             continue
         name = s.name if s.origin != "package" else f"{s.name} [dim](bundled)[/dim]"
         if s.instance is not None and s.stale_done:
+            state = "due" if s.due else "ran this period"
             period = (
-                f"[yellow]stale done run — due, replaced next sweep"
+                f"[yellow]finished run, deleted next sweep — {state}"
                 f" · {s.instance.id_slug}[/yellow]"
             )
         elif s.instance is not None:
-            period = f"{s.instance_status} · {s.instance.id_slug}"
+            period = (
+                f"[red]open run ({s.instance_status}) — skipped until "
+                f"finished or deleted · {s.instance.id_slug}[/red]"
+            )
         elif s.due:
             period = "[green]due — not created[/green]"
         else:
-            period = "[dim]ran this period — task reaped[/dim]"
+            period = "[dim]ran this period[/dim]"
         table.add_row(
             name,
             s.schedule or "-",
@@ -116,10 +124,10 @@ def _print_templates_table(
 
 def _print_picked_table(console: Console, picked: list[TaskRef]) -> None:
     if not picked:
-        console.print("No instantiated recurring tasks.", style="dim")
+        console.print("No recurring run tickets.", style="dim")
         return
     table = Table(
-        title="Picked tasks (instantiated)",
+        title="Run tickets (open or unpublished)",
         title_justify="left",
         show_edge=False,
     )

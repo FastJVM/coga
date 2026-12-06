@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import subprocess
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Union
+from pathlib import Path, PurePosixPath
+from typing import Iterable, Union
 
 from coga.config import Config
 from coga.paths import (
@@ -28,7 +29,17 @@ class BootstrapOverrideError(TaskNotFoundError):
     """
 
 
-class DuplicateTaskSlugError(Exception):
+class TaskLayoutError(Exception):
+    """The live tasks tree has a shape discovery refuses to read.
+
+    The shared base of `DuplicateTaskSlugError` and `FileFormTaskError`, so
+    every front door (`coga validate`, `coga create`, `coga bump`, launch,
+    `coga status`, the runner) reports a malformed tree through one `except`
+    instead of a traceback.
+    """
+
+
+class DuplicateTaskSlugError(TaskLayoutError):
     """Two task directories resolve to the same qualified slug.
 
     The qualified slug is the task's path under `tasks/` (`<dir>/<leaf>`, or
@@ -49,29 +60,113 @@ class DuplicateTaskSlugError(Exception):
         )
 
 
+MIGRATE_COMMAND = "coga launch bootstrap/migrate -- --apply"
+
+
+class FileFormTaskError(TaskLayoutError):
+    """The live tasks tree holds a loose `<slug>.md` ticket.
+
+    Every ticket is a directory holding `ticket.md`; a loose `<slug>.md` is the
+    retired single-file shape. Discovery refuses rather than guess, listing
+    every offending path (relative to `tasks/`) and the fix: run the
+    `bootstrap/migrate` command ticket. When the checkout sits on a `coga/*`
+    ticket branch, the tree is a stale branch cut before the conversion, so the
+    fix is to switch back (or bring the converted base into the branch), not
+    to migrate the branch's tree.
+    """
+
+    def __init__(self, paths: list[str], *, branch: str | None = None) -> None:
+        self.paths = list(paths)
+        self.branch = branch
+        listed = "\n".join(f"  {p}" for p in self.paths)
+        if branch and branch.startswith("coga/"):
+            fix = (
+                f"The checkout is on ticket branch {branch!r}, cut before every "
+                f"ticket became a directory. Switch back to the base branch "
+                f"(`git switch <base>`) and launch again; to keep working on "
+                f"the branch, bring in the converted base first: "
+                f"`git switch {branch} && git rebase <base>` (or "
+                f"`git merge <remote>/<base>` once its PR is pushed), then "
+                f"switch back. Do not run the migration on a ticket branch."
+            )
+        else:
+            fix = (
+                f"Every ticket is a directory holding `ticket.md`. Convert them "
+                f"with: {MIGRATE_COMMAND}"
+            )
+        super().__init__(
+            f"File-form tickets found under tasks/ (a loose `<slug>.md`):\n"
+            f"{listed}\n{fix}"
+        )
+
+
+def _current_branch(cwd: Path) -> str | None:
+    """The checked-out branch at `cwd`, or None (no Git, detached, error)."""
+    try:
+        proc = subprocess.run(
+            ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() or None
+
+
+def loose_ticket_paths(
+    rel_paths: Iterable[str], *, include_parked: bool
+) -> list[str]:
+    """Classify file paths under `tasks/`: return the loose (file-form) tickets.
+
+    `rel_paths` are POSIX paths relative to the tasks root — a work-tree walk
+    or `git ls-tree` output. A loose ticket is a `.md` file other than
+    `README.md` or `ticket.md`, whose name does not start with `_`, and which
+    sits under no directory that holds a `ticket.md` (Markdown attachments of
+    a task are never tickets). With `include_parked=False` every path with a
+    `_`-prefixed component (`_template/`, parked trees such as `_v2/`) is
+    skipped, matching discovery; with `True` those directories are classified
+    too, as the migration does.
+
+    Pure, so the three consumers — `list_tasks`, the `bootstrap/migrate`
+    ticket and `git/ticket-enter`'s stale-branch check — share one rule.
+    """
+    paths = [PurePosixPath(p) for p in rel_paths]
+    task_dirs = {
+        p.parent for p in paths
+        if p.name == "ticket.md" and p.parent != PurePosixPath(".")
+    }
+    loose: list[str] = []
+    for p in paths:
+        if p.suffix != ".md" or p.name in _NON_TASK_FILES or p.name.startswith("_"):
+            continue
+        if not include_parked and any(part.startswith("_") for part in p.parts):
+            continue
+        if any(parent in task_dirs for parent in p.parents):
+            continue
+        loose.append(p.as_posix())
+    return sorted(loose)
+
+
 _BOOTSTRAP_PREFIX = "bootstrap/"
 SCRIPT_ENTRY_POINT = "ticket.py"
 
 
 @dataclass(frozen=True)
 class TaskRef:
-    """A task under `coga/tasks/`, in either of two interchangeable shapes.
+    """A task under `coga/tasks/`: a `<slug>/` directory holding `ticket.md`.
 
-    - **File form** (`file_form=True`): a single `tasks/<slug>.md` file; `path`
-      is that file. Self-contained — no companion directory, so no sibling
-      files (a snapshot or attachment) are possible.
-    - **Directory form** (`file_form=False`): a `tasks/<slug>/` directory
-      holding `ticket.md` plus any siblings; `path` is the directory.
-
-    `ticket_path` abstracts over the two; `task_dir` is the companion directory
-    or `None` for file form. Addressing is always by `id_slug` (the path under
-    `tasks/`), identical for both shapes.
+    `path` is the task directory; `ticket_path` is its `ticket.md`, and any
+    sibling file in the directory is an attachment the task owns. Addressing is
+    always by `id_slug` (the directory's path under `tasks/`).
     """
 
     slug: str
     path: Path
     directory: str | None = None
-    file_form: bool = False
 
     @property
     def id_slug(self) -> str:
@@ -80,8 +175,7 @@ class TaskRef:
         A task directly under `tasks/` is its bare leaf slug; a task in a
         sub-directory is `<directory>/<leaf>` (the relative path, e.g.
         `marketing/social/relaunch`) so it stays unambiguous and reads the same
-        in `coga status`, Slack, and the launch arg. The `.md` suffix of a
-        file-form task is never part of the ref.
+        in `coga status`, Slack, and the launch arg.
         """
         if self.directory:
             return f"{self.directory}/{self.slug}"
@@ -89,15 +183,13 @@ class TaskRef:
 
     @property
     def ticket_path(self) -> Path:
-        """The task's `ticket.md` — the `.md` file itself in file form, or
-        `<dir>/ticket.md` in directory form."""
-        return self.path if self.file_form else self.path / "ticket.md"
+        """The task's `<dir>/ticket.md`."""
+        return self.path / "ticket.md"
 
     @property
-    def task_dir(self) -> Path | None:
-        """The task's companion directory, or `None` for a self-contained
-        file-form task (which has nowhere to put siblings)."""
-        return None if self.file_form else self.path
+    def task_dir(self) -> Path:
+        """The task's directory, which holds `ticket.md` and its attachments."""
+        return self.path
 
 
 @dataclass(frozen=True)
@@ -117,7 +209,7 @@ class BootstrapRef:
 
     @property
     def ticket_path(self) -> Path:
-        """Bootstrap tickets are always directory form."""
+        """A bootstrap ticket's `<dir>/ticket.md`."""
         return self.path / "ticket.md"
 
     @property
@@ -127,47 +219,43 @@ class BootstrapRef:
 
 TargetRef = Union[TaskRef, BootstrapRef]
 
-# `.md` files under `tasks/` that are never a file-form task. `ticket.md` is a
-# directory-form task's own anchor (its directory is the task). `README.md` is
-# the universal "docs for this directory" convention, so a task sub-directory
-# can document itself the way any other directory does — plain `mkdir` +
-# `README.md`, no Coga primitive invented for it (principle 3). Without the
-# skip a directory index is discovered as a phantom task: it shows up in
-# `coga status` with no owner or step, `coga validate` demands ticket
-# frontmatter for it, and the only way to silence either is to delete the
-# documentation or dress it up as a never-launchable draft.
+# `.md` files under `tasks/` that are never a loose ticket. `ticket.md` is a
+# task's own anchor (its directory is the task). `README.md` is the universal
+# "docs for this directory" convention, so a task sub-directory can document
+# itself the way any other directory does — plain `mkdir` + `README.md`, no
+# Coga primitive invented for it (principle 3). Any other `.md` outside a task
+# directory is a retired file-form ticket, which discovery refuses
+# (`FileFormTaskError`).
 _NON_TASK_FILES = frozenset({"ticket.md", "README.md"})
 
 
 def list_tasks(cfg: Config) -> list[TaskRef]:
-    """List all tasks under `coga/tasks/`, in either on-disk shape.
+    """List all tasks under `coga/tasks/`.
 
-    A task is either a directory containing a `ticket.md` (**directory form**,
-    `tasks/<slug>/ticket.md`) or a bare `tasks/<slug>.md` file (**file form**),
-    at any depth under `tasks/`. The task is referenced by its path under
-    `tasks/` (sans `.md` for file form), exposed as `TaskRef.id_slug`;
-    `TaskRef.directory` is the relative parent path, or None at the top level.
-    Plain sub-directories (those without a `ticket.md`) are recursed into. A
-    task directory is never recursed into (no task inside a task). Names that
-    start with `_` (the `_template/` shape, parked trees such as `_v2/`) are
-    skipped at every level, and a
-    `README.md` is documentation for its directory rather than a file-form
-    task (see `_NON_TASK_FILES`).
+    A task is a directory containing a `ticket.md` (`tasks/<slug>/ticket.md`),
+    at any depth under `tasks/`. The task is referenced by its directory's path
+    under `tasks/`, exposed as `TaskRef.id_slug`; `TaskRef.directory` is the
+    relative parent path, or None at the top level. Plain sub-directories
+    (those without a `ticket.md`) are recursed into. A task directory is never
+    recursed into (no task inside a task). Names that start with `_` (the
+    `_template/` shape, parked trees such as `_v2/`) are skipped at every
+    level, and a `README.md` documents its directory (see `_NON_TASK_FILES`).
 
-    Raises `DuplicateTaskSlugError` if two tasks resolve to the same slug —
-    notably a `tasks/<slug>.md` file alongside a `tasks/<slug>/` directory.
+    Raises `FileFormTaskError` if the tree holds any loose `<slug>.md` ticket
+    (classified by `loose_ticket_paths`), and `DuplicateTaskSlugError` if two
+    tasks resolve to the same slug. Both are `TaskLayoutError`s.
     """
     tasks_root = tasks_dir(cfg)
     if not tasks_root.is_dir():
         return []
     found: dict[str, TaskRef] = {}
+    candidates: list[str] = []
 
-    def add(entry: Path, *, file_form: bool) -> None:
-        slug = entry.stem if file_form else entry.name
+    def add(entry: Path) -> None:
         rel = entry.relative_to(tasks_root)
         parent = rel.parent
         directory = None if parent == Path(".") else parent.as_posix()
-        ref = TaskRef(slug=slug, path=entry, directory=directory, file_form=file_form)
+        ref = TaskRef(slug=entry.name, path=entry, directory=directory)
         clash = found.get(ref.id_slug)
         if clash is not None:
             raise DuplicateTaskSlugError(ref.id_slug, [clash.path, entry])
@@ -177,18 +265,21 @@ def list_tasks(cfg: Config) -> list[TaskRef]:
         for entry in sorted(directory.iterdir()):
             if entry.name.startswith("_"):
                 continue
-            if entry.is_file():
-                if entry.suffix == ".md" and entry.name not in _NON_TASK_FILES:
-                    add(entry, file_form=True)  # file-form task
+            if entry.is_file() or (entry.is_symlink() and not entry.is_dir()):
+                if entry.suffix == ".md":
+                    candidates.append(entry.relative_to(tasks_root).as_posix())
                 continue
             if not entry.is_dir():
                 continue
             if (entry / "ticket.md").is_file():
-                add(entry, file_form=False)  # directory-form task — never recurse
+                add(entry)  # a task — never recurse
             else:
                 walk(entry)  # a plain sub-directory — keep descending
 
     walk(tasks_root)
+    stray = loose_ticket_paths(candidates, include_parked=False)
+    if stray:
+        raise FileFormTaskError(stray, branch=_current_branch(tasks_root))
     return sorted(found.values(), key=lambda t: t.id_slug)
 
 
@@ -374,7 +465,11 @@ __all__ = [
     "TargetRef",
     "TaskNotFoundError",
     "BootstrapOverrideError",
+    "TaskLayoutError",
     "DuplicateTaskSlugError",
+    "FileFormTaskError",
+    "MIGRATE_COMMAND",
+    "loose_ticket_paths",
     "UnknownDirectoryError",
     "is_under",
     "list_tasks",

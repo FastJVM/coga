@@ -30,7 +30,6 @@ from coga.create import create_task
 from coga_edge.megalaunch import (
     render_run_summary,
     run_megalaunch,
-    save_selection,
     trim_megalaunch_blackboard_text,
 )
 from coga.ticket import Ticket
@@ -190,11 +189,11 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
             agent="claude",
             status="active",
         )
-        ticket = Ticket.read(dependency["path"])
+        ticket = Ticket.read(dependency["path"] / "ticket.md")
         ticket.frontmatter["status"] = status if status != "human" else "active"
         if status in {"done", "canceled"}:
             ticket.frontmatter.pop("step", None)
-        ticket.write(dependency["path"])
+        ticket.write(dependency["path"] / "ticket.md")
         dependencies.append(dependency)
     blocked = create_task(
         cfg=cfg,
@@ -211,27 +210,27 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
         else f"Depends on {dependencies[1]['slug']}: need its result",
     ]
     for reason in reasons:
-        append_blocker(Path(blocked["path"]), actor="claude", reason=reason)
-    ticket = Ticket.read(blocked["path"])
+        append_blocker(Path(blocked["path"]) / "ticket.md", actor="claude", reason=reason)
+    ticket = Ticket.read(blocked["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    ticket.write(blocked["path"])
+    ticket.write(blocked["path"] / "ticket.md")
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(cfg)
 
-    blockers = read_blockers(Path(blocked["path"]))
+    blockers = read_blockers(Path(blocked["path"]) / "ticket.md")
     assert [blocker.resolved for blocker in blockers] == [True, remaining == "done"]
     assert dependencies[0]["slug"] in (blockers[0].answer or "")
     if remaining == "done":
         assert dependencies[1]["slug"] in (blockers[1].answer or "")
         assert launched == [blocked["slug"]]
-        assert Ticket.read(blocked["path"]).status == "done"
+        assert Ticket.read(blocked["path"] / "ticket.md").status == "done"
         assert run.counts["drained"] == 1
     else:
         assert blockers[1].answer is None
-        assert [blocker.reason for blocker in open_blockers(Path(blocked["path"]))] == reasons[1:]
+        assert [blocker.reason for blocker in open_blockers(Path(blocked["path"]) / "ticket.md")] == reasons[1:]
         assert launched == []
-        assert Ticket.read(blocked["path"]).status == "blocked"
+        assert Ticket.read(blocked["path"] / "ticket.md").status == "blocked"
         assert run.results[0].outcome == "skipped-unresolved-blocker"
 
 
@@ -262,16 +261,16 @@ def test_megalaunch_drain_keeps_ask_open_when_activation_refuses(
         status="active",
     )
     append_blocker(
-        Path(blocked["path"]),
+        Path(blocked["path"]) / "ticket.md",
         actor="claude",
         reason=f"Waiting for {dependency['slug']} to land",
     )
-    ticket = Ticket.read(blocked["path"])
+    ticket = Ticket.read(blocked["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
     # No `workflow:` — activation refuses, so the drain must not resolve.
     ticket.frontmatter.pop("workflow", None)
     ticket.frontmatter.pop("step", None)
-    ticket.write(blocked["path"])
+    ticket.write(blocked["path"] / "ticket.md")
 
     launched = _done_on_spawn(monkeypatch)
 
@@ -287,9 +286,9 @@ def test_megalaunch_drain_keeps_ask_open_when_activation_refuses(
 
     # The ask survives the failed drain: still blocked, still open, still the
     # actionable state `coga unblock` and the blocker reminders work from.
-    after = Ticket.read(blocked["path"])
+    after = Ticket.read(blocked["path"] / "ticket.md")
     assert after.status == "blocked"
-    still_open = open_blockers(Path(blocked["path"]))
+    still_open = open_blockers(Path(blocked["path"]) / "ticket.md")
     assert [b.reason for b in still_open] == [
         f"Waiting for {dependency['slug']} to land"
     ]
@@ -333,13 +332,13 @@ def test_megalaunch_dependency_drain_reaches_fixed_point(
     )
     for ref, dependency in ((last, middle), (middle, first)):
         append_blocker(
-            Path(ref["path"]),
+            Path(ref["path"]) / "ticket.md",
             actor="claude",
             reason=f"Waiting for {dependency['slug']}",
         )
-        ticket = Ticket.read(ref["path"])
+        ticket = Ticket.read(ref["path"] / "ticket.md")
         ticket.frontmatter["status"] = "blocked"
-        ticket.write(ref["path"])
+        ticket.write(ref["path"] / "ticket.md")
 
     launched = _done_on_spawn(monkeypatch)
 
@@ -377,13 +376,13 @@ def test_megalaunch_drain_shares_max_tasks_budget(
         status="active",
     )
     append_blocker(
-        Path(blocked["path"]),
+        Path(blocked["path"]) / "ticket.md",
         actor="claude",
         reason=f"Waiting for {dependency['slug']}",
     )
-    ticket = Ticket.read(blocked["path"])
+    ticket = Ticket.read(blocked["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    ticket.write(blocked["path"])
+    ticket.write(blocked["path"] / "ticket.md")
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(cfg, max_tasks=1)
@@ -391,8 +390,8 @@ def test_megalaunch_drain_shares_max_tasks_budget(
     assert launched == [dependency["slug"]]
     assert run.counts["launched"] == 1
     assert run.counts["drained"] == 0
-    assert Ticket.read(blocked["path"]).status == "blocked"
-    assert len(open_blockers(Path(blocked["path"]))) == 1
+    assert Ticket.read(blocked["path"] / "ticket.md").status == "blocked"
+    assert len(open_blockers(Path(blocked["path"]) / "ticket.md")) == 1
 
 
 def test_megalaunch_drain_normalizes_trailing_slash_directory_scope(
@@ -412,10 +411,10 @@ def test_megalaunch_drain_normalizes_trailing_slash_directory_scope(
         agent="claude",
         status="active",
     )
-    dependency_ticket = Ticket.read(dependency["path"])
+    dependency_ticket = Ticket.read(dependency["path"] / "ticket.md")
     dependency_ticket.frontmatter["status"] = "done"
     dependency_ticket.frontmatter.pop("step", None)
-    dependency_ticket.write(dependency["path"])
+    dependency_ticket.write(dependency["path"] / "ticket.md")
     blocked = create_task(
         cfg=cfg,
         title="Blocked",
@@ -427,20 +426,20 @@ def test_megalaunch_drain_normalizes_trailing_slash_directory_scope(
         status="active",
     )
     append_blocker(
-        Path(blocked["path"]),
+        Path(blocked["path"]) / "ticket.md",
         actor="claude",
         reason=f"Waiting for {dependency['slug']}",
     )
-    ticket = Ticket.read(blocked["path"])
+    ticket = Ticket.read(blocked["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    ticket.write(blocked["path"])
+    ticket.write(blocked["path"] / "ticket.md")
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(cfg, directory="marketing/")
 
     assert launched == [blocked["slug"]]
     assert run.counts["drained"] == 1
-    assert Ticket.read(blocked["path"]).status == "done"
+    assert Ticket.read(blocked["path"] / "ticket.md").status == "done"
 
 
 def test_megalaunch_explicit_selection_does_not_expand_into_dependency_drain(
@@ -469,21 +468,21 @@ def test_megalaunch_explicit_selection_does_not_expand_into_dependency_drain(
         status="active",
     )
     append_blocker(
-        Path(blocked["path"]),
+        Path(blocked["path"]) / "ticket.md",
         actor="claude",
         reason=f"Waiting for {dependency['slug']}",
     )
-    ticket = Ticket.read(blocked["path"])
+    ticket = Ticket.read(blocked["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    ticket.write(blocked["path"])
+    ticket.write(blocked["path"] / "ticket.md")
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(cfg, selection=[dependency["slug"]])
 
     assert launched == [dependency["slug"]]
     assert run.counts["drained"] == 0
-    assert Ticket.read(blocked["path"]).status == "blocked"
-    assert len(open_blockers(Path(blocked["path"]))) == 1
+    assert Ticket.read(blocked["path"] / "ticket.md").status == "blocked"
+    assert len(open_blockers(Path(blocked["path"]) / "ticket.md")) == 1
 
 
 def test_trim_megalaunch_blackboard_replaces_old_summaries() -> None:
@@ -514,7 +513,7 @@ older
     assert "Keep this." in trimmed
 
 
-# --- explicit selection (picker / slug list / --relaunch) --------------------
+# --- explicit selection (picker / slug list) --------------------
 
 
 def _done_on_spawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -553,10 +552,10 @@ def test_megalaunch_selection_reports_unlaunchable_picks(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(done["path"])
+    ticket = Ticket.read(done["path"] / "ticket.md")
     ticket.frontmatter["status"] = "done"
     ticket.frontmatter.pop("step", None)
-    ticket.write(done["path"])
+    ticket.write(done["path"] / "ticket.md")
     canceled = create_task(
         cfg=cfg,
         title="Intentionally declined",
@@ -575,9 +574,9 @@ def test_megalaunch_selection_reports_unlaunchable_picks(
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(workflowless["path"])
+    ticket = Ticket.read(workflowless["path"] / "ticket.md")
     ticket.frontmatter["workflow"] = None
-    ticket.write(workflowless["path"])
+    ticket.write(workflowless["path"] / "ticket.md")
 
     launched = _done_on_spawn(monkeypatch)
 
@@ -641,9 +640,9 @@ def test_megalaunch_selection_activates_draft_and_paused(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(paused["path"])
+    ticket = Ticket.read(paused["path"] / "ticket.md")
     ticket.frontmatter["status"] = "paused"
-    ticket.write(paused["path"])
+    ticket.write(paused["path"] / "ticket.md")
 
     launched = _done_on_spawn(monkeypatch)
 
@@ -651,8 +650,8 @@ def test_megalaunch_selection_activates_draft_and_paused(
 
     assert sorted(launched) == sorted([draft["slug"], paused["slug"]])
     assert run.counts["completed"] == 2
-    assert Ticket.read(draft["path"]).status == "done"
-    assert Ticket.read(paused["path"]).status == "done"
+    assert Ticket.read(draft["path"] / "ticket.md").status == "done"
+    assert Ticket.read(paused["path"] / "ticket.md").status == "done"
 
 
 def _log_lines_for(cfg, slug: str, needle: str) -> list[str]:
@@ -694,12 +693,12 @@ def test_megalaunch_selection_does_not_activate_pick_refused_by_preflight(
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(refused["path"])
+    ticket = Ticket.read(refused["path"] / "ticket.md")
     # Mapping-form `secrets:` is malformed — `build_launch_env` refuses it in
     # the preflight, which the old code only reached after activating.
     ticket.frontmatter["secrets"] = {"stripe_key": "env:STRIPE_SECRET_KEY"}
-    ticket.write(refused["path"])
-    before = Path(refused["path"]).read_bytes()
+    ticket.write(refused["path"] / "ticket.md")
+    before = (Path(refused["path"]) / "ticket.md").read_bytes()
 
     launched = _done_on_spawn(monkeypatch)
 
@@ -710,8 +709,8 @@ def test_megalaunch_selection_does_not_activate_pick_refused_by_preflight(
     assert "secrets" in result.detail
     assert result.launched is False
     # Nothing durable happened: same bytes, same status, no activation logged.
-    assert Path(refused["path"]).read_bytes() == before
-    assert Ticket.read(refused["path"]).status == "draft"
+    assert (Path(refused["path"]) / "ticket.md").read_bytes() == before
+    assert Ticket.read(refused["path"] / "ticket.md").status == "draft"
     assert _log_lines_for(cfg, refused["slug"], "activated") == []
     # The sweep carried on, and the healthy pick activated as it launched.
     assert launched == [healthy["slug"]]
@@ -732,7 +731,7 @@ def test_megalaunch_selection_does_not_activate_pick_without_agent_cli(
         agent="claude",
         status="draft",
     )
-    before = Path(draft["path"]).read_bytes()
+    before = (Path(draft["path"]) / "ticket.md").read_bytes()
     monkeypatch.setattr("coga.launch.shutil.which", lambda name: None)
 
     run = run_megalaunch(cfg, selection=[draft["slug"]])
@@ -742,8 +741,8 @@ def test_megalaunch_selection_does_not_activate_pick_without_agent_cli(
     assert "claude" in result.detail
     assert "Set `cli` in [agents.claude] in coga.toml" in result.detail
     assert "PATH" not in result.detail
-    assert Path(draft["path"]).read_bytes() == before
-    assert Ticket.read(draft["path"]).status == "draft"
+    assert (Path(draft["path"]) / "ticket.md").read_bytes() == before
+    assert Ticket.read(draft["path"] / "ticket.md").status == "draft"
     assert _log_lines_for(cfg, draft["slug"], "activated") == []
 
 
@@ -761,9 +760,9 @@ def test_megalaunch_selection_refuses_invalid_status_before_spawn(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(malformed["path"])
+    ticket = Ticket.read(malformed["path"] / "ticket.md")
     ticket.frontmatter["status"] = "unexpected"
-    ticket.write(malformed["path"])
+    ticket.write(malformed["path"] / "ticket.md")
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(cfg, selection=[malformed["slug"]])
@@ -772,7 +771,7 @@ def test_megalaunch_selection_refuses_invalid_status_before_spawn(
     assert launched == []
     assert result.outcome == "failed"
     assert result.detail == "invalid status 'unexpected'"
-    assert Ticket.read(malformed["path"]).status == "unexpected"
+    assert Ticket.read(malformed["path"] / "ticket.md").status == "unexpected"
 
 
 def test_megalaunch_selection_leaves_picks_beyond_max_tasks_unactivated(
@@ -803,7 +802,7 @@ def test_megalaunch_selection_leaves_picks_beyond_max_tasks_unactivated(
         agent="claude",
         status="draft",
     )
-    before = Path(second["path"]).read_bytes()
+    before = (Path(second["path"]) / "ticket.md").read_bytes()
 
     launched = _done_on_spawn(monkeypatch)
 
@@ -814,8 +813,8 @@ def test_megalaunch_selection_leaves_picks_beyond_max_tasks_unactivated(
     )
 
     assert launched == [first["slug"]]
-    assert Path(second["path"]).read_bytes() == before
-    assert Ticket.read(second["path"]).status == "draft"
+    assert (Path(second["path"]) / "ticket.md").read_bytes() == before
+    assert Ticket.read(second["path"] / "ticket.md").status == "draft"
     assert _log_lines_for(cfg, second["slug"], "activated") == []
 
 
@@ -879,7 +878,7 @@ def test_megalaunch_selection_without_opt_in_skips_authoring(
 
     assert launched == [draft["slug"]]
     assert run.counts["completed"] == 1
-    assert Ticket.read(draft["path"]).status == "done"
+    assert Ticket.read(draft["path"] / "ticket.md").status == "done"
 
 
 def test_megalaunch_selection_draft_unready_after_authoring_is_reported(
@@ -897,9 +896,9 @@ def test_megalaunch_selection_draft_unready_after_authoring_is_reported(
         agent="claude",
         status="draft",
     )
-    t = Ticket.read(draft["path"])
+    t = Ticket.read(draft["path"] / "ticket.md")
     t.frontmatter["workflow"] = None
-    t.write(draft["path"])
+    t.write(draft["path"] / "ticket.md")
 
     # The interview runs but the human leaves without adding a workflow.
     monkeypatch.setattr(
@@ -932,7 +931,7 @@ def test_author_draft_reports_incomplete_bootstrap_override(
         status="draft",
     )
     ref = resolve_task(cfg, draft["slug"])
-    before = Ticket.read(draft["path"]).frontmatter
+    before = Ticket.read(draft["path"] / "ticket.md").frontmatter
     local = repo / "bootstrap/ticket"
     local.mkdir(parents=True)
     (local / "ticket.md").write_text("---\ntitle: Authoring override\n---\n", encoding="utf-8")
@@ -941,10 +940,10 @@ def test_author_draft_reports_incomplete_bootstrap_override(
         pytest.fail("incomplete override launched the authoring child")
 
     monkeypatch.setattr("coga_edge.megalaunch.invoke_ticket_authoring", unexpected_interview)
-    _author_draft(cfg, ref, Ticket.read(draft["path"]))
+    _author_draft(cfg, ref, Ticket.read(draft["path"] / "ticket.md"))
 
     assert "Restore the packaged script entry" in capsys.readouterr().err
-    assert Ticket.read(draft["path"]).frontmatter == before
+    assert Ticket.read(draft["path"] / "ticket.md").frontmatter == before
 
 
 def test_author_draft_prefers_megalaunch_agent_override(
@@ -981,13 +980,13 @@ def test_author_draft_prefers_megalaunch_agent_override(
     _author_draft(
         cfg,
         ref,
-        Ticket.read(draft["path"]),
+        Ticket.read(draft["path"] / "ticket.md"),
         agent_override="codex",
     )
 
     assert captured["launch_agent"] == "codex"
     # `--agent` selects the interviewer only; it never lands on the edited draft.
-    assert Ticket.read(draft["path"]).agent == "claude"
+    assert Ticket.read(draft["path"] / "ticket.md").agent == "claude"
 
 
 def _capture_author_draft(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
@@ -1025,7 +1024,7 @@ def test_author_draft_prefers_draft_agent_over_bootstrap(
     )
     captured = _capture_author_draft(monkeypatch)
 
-    _author_draft(cfg, resolve_task(cfg, draft["slug"]), Ticket.read(draft["path"]))
+    _author_draft(cfg, resolve_task(cfg, draft["slug"]), Ticket.read(draft["path"] / "ticket.md"))
 
     assert captured["launch_agent"] == "codex"
 
@@ -1049,10 +1048,10 @@ def test_author_draft_honors_authoring_agent_env(
     monkeypatch.setenv("COGA_AUTHORING_AGENT", "codex")
     captured = _capture_author_draft(monkeypatch)
 
-    _author_draft(cfg, resolve_task(cfg, draft["slug"]), Ticket.read(draft["path"]))
+    _author_draft(cfg, resolve_task(cfg, draft["slug"]), Ticket.read(draft["path"] / "ticket.md"))
 
     assert captured["launch_agent"] == "codex"
-    assert Ticket.read(draft["path"]).agent == "claude"
+    assert Ticket.read(draft["path"] / "ticket.md").agent == "claude"
 
 
 def test_megalaunch_authoring_reports_unknown_agent_and_continues(
@@ -1075,11 +1074,11 @@ def test_megalaunch_authoring_reports_unknown_agent_and_continues(
             agent="claude",
             status="draft",
         )
-        t = Ticket.read(draft["path"])
+        t = Ticket.read(draft["path"] / "ticket.md")
         t.frontmatter["workflow"] = None
-        t.write(draft["path"])
+        t.write(draft["path"] / "ticket.md")
         drafts.append(draft)
-    before = {d["slug"]: Path(d["path"]).read_bytes() for d in drafts}
+    before = {d["slug"]: (Path(d["path"]) / "ticket.md").read_bytes() for d in drafts}
     monkeypatch.setenv("COGA_AUTHORING_AGENT", "ghost")
     _capture_author_draft(monkeypatch)
     monkeypatch.setattr(
@@ -1097,7 +1096,7 @@ def test_megalaunch_authoring_reports_unknown_agent_and_continues(
     err = capsys.readouterr().err
     for draft in drafts:
         assert f"{draft['slug']}: skipping guided authoring" in err
-        assert Path(draft["path"]).read_bytes() == before[draft["slug"]]
+        assert (Path(draft["path"]) / "ticket.md").read_bytes() == before[draft["slug"]]
     assert "from COGA_AUTHORING_AGENT" in err
     assert "pass --agent" in err
 
@@ -1136,9 +1135,9 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(running["path"])
+    ticket = Ticket.read(running["path"] / "ticket.md")
     ticket.frontmatter["status"] = "active"
-    ticket.write(running["path"])
+    ticket.write(running["path"] / "ticket.md")
     draft = create_task(
         # draft with a workflow — offered (activates inline)
         cfg=cfg,
@@ -1167,9 +1166,9 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(paused["path"])
+    ticket = Ticket.read(paused["path"] / "ticket.md")
     ticket.frontmatter["status"] = "paused"
-    ticket.write(paused["path"])
+    ticket.write(paused["path"] / "ticket.md")
     # done — never offered
     done = create_task(
         cfg=cfg,
@@ -1180,10 +1179,10 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(done["path"])
+    ticket = Ticket.read(done["path"] / "ticket.md")
     ticket.frontmatter["status"] = "done"
     ticket.frontmatter.pop("step", None)
-    ticket.write(done["path"])
+    ticket.write(done["path"] / "ticket.md")
     # canceled — never offered
     canceled = create_task(
         cfg=cfg,
@@ -1206,10 +1205,10 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(human["path"])
+    ticket = Ticket.read(human["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
     ticket.workflow["steps"][0]["assignee"] = "owner"
-    ticket.write(human["path"])
+    ticket.write(human["path"] / "ticket.md")
     # Draft with no workflow — still offered: the prepare phase authors it into
     # shape.
     workflowless = create_task(
@@ -1221,9 +1220,9 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         agent="claude",
         status="draft",
     )
-    ticket = Ticket.read(workflowless["path"])
+    ticket = Ticket.read(workflowless["path"] / "ticket.md")
     ticket.frontmatter["workflow"] = None
-    ticket.write(workflowless["path"])
+    ticket.write(workflowless["path"] / "ticket.md")
 
     offered = {
         ref.id_slug for ref, _ in launchable_candidates(cfg, all_owners=True)
@@ -1263,10 +1262,10 @@ def test_launchable_candidates_blocked_needs_open_asks(repo: Path) -> None:
         agent="claude",
         status="active",
     )
-    append_blocker(Path(with_ask["path"]), actor="claude", reason="Which region?")
-    ticket = Ticket.read(with_ask["path"])
+    append_blocker(Path(with_ask["path"]) / "ticket.md", actor="claude", reason="Which region?")
+    ticket = Ticket.read(with_ask["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    ticket.write(with_ask["path"])
+    ticket.write(with_ask["path"] / "ticket.md")
     askless = create_task(
         cfg=cfg,
         title="Blocked without ask",
@@ -1276,9 +1275,9 @@ def test_launchable_candidates_blocked_needs_open_asks(repo: Path) -> None:
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(askless["path"])
+    ticket = Ticket.read(askless["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    ticket.write(askless["path"])
+    ticket.write(askless["path"] / "ticket.md")
 
     offered = {ref.id_slug for ref, _ in launchable_candidates(cfg)}
 
@@ -1325,20 +1324,6 @@ def test_launchable_candidates_ordered_like_status_updated_first(
         "stale",
         "silent",
     ]
-
-
-def test_save_and_load_selection_roundtrip(repo: Path) -> None:
-    from coga_edge.megalaunch import MegalaunchError, load_selection, save_selection
-
-    cfg = load_config(repo)
-
-    with pytest.raises(MegalaunchError, match="No saved selection"):
-        load_selection(cfg)
-
-    save_selection(cfg, ["a-task", "dir/another"])
-
-    assert load_selection(cfg) == ["a-task", "dir/another"]
-    assert (repo / ".coga" / "megalaunch-selection.json").is_file()
 
 
 def test_decode_key() -> None:
@@ -1408,8 +1393,7 @@ def test_picker_view_fits_the_terminal_at_every_size() -> None:
         return (
             TaskRef(
                 slug=slug,
-                path=Path(f"coga/tasks/{slug}.md"),
-                file_form=True,
+                path=Path(f"coga/tasks/{slug}"),
             ),
             Ticket(
                 frontmatter={
@@ -1573,12 +1557,10 @@ def test_megalaunch_cli_picker_launches_checked_tasks(
 
     assert result.exit_code == 0, result.output
     assert launched == [first["slug"]]
-    assert Ticket.read(first["path"]).status == "done"
-    assert Ticket.read(second["path"]).status == "active"
-    # The confirmed selection is saved for --relaunch.
-    from coga_edge.megalaunch import load_selection
-
-    assert load_selection(cfg) == [first["slug"]]
+    assert Ticket.read(first["path"] / "ticket.md").status == "done"
+    assert Ticket.read(second["path"] / "ticket.md").status == "active"
+    # The confirmed selection is not saved anywhere.
+    assert not (repo / ".coga").exists()
 
 
 def test_megalaunch_cli_pick_prompts_before_authoring_drafts(
@@ -1622,7 +1604,7 @@ def test_megalaunch_cli_pick_prompts_before_authoring_drafts(
         assert result.exit_code == 0, result.output
         assert "run the guided authoring interview" in result.output
         assert (draft["slug"] in authored) is expect_authored
-        assert Ticket.read(draft["path"]).status == "done"
+        assert Ticket.read(draft["path"] / "ticket.md").status == "done"
 
 
 def test_megalaunch_cli_pick_ready_work_is_not_prompted(
@@ -1654,7 +1636,7 @@ def test_megalaunch_cli_pick_ready_work_is_not_prompted(
 
     assert result.exit_code == 0, result.output
     assert "authoring interview" not in result.output
-    assert Ticket.read(ready["path"]).status == "done"
+    assert Ticket.read(ready["path"] / "ticket.md").status == "done"
 
 
 def test_megalaunch_cli_picker_moves_and_toggles(
@@ -1698,7 +1680,7 @@ def test_megalaunch_cli_picker_moves_and_toggles(
 
     assert result.exit_code == 0, result.output
     assert launched == [second["slug"]]
-    assert Ticket.read(first["path"]).status == "active"
+    assert Ticket.read(first["path"] / "ticket.md").status == "active"
 
 
 def test_megalaunch_cli_picker_resize_keeps_state(
@@ -1766,7 +1748,7 @@ def test_megalaunch_cli_quit_launches_nothing(
     assert result.exit_code == 0, result.output
     assert launched == []
     assert "Nothing selected" in result.output
-    assert Ticket.read(ref["path"]).status == "active"
+    assert Ticket.read(ref["path"] / "ticket.md").status == "active"
 
 
 def test_megalaunch_cli_pick_scopes_to_directory(
@@ -1809,73 +1791,19 @@ def test_megalaunch_cli_pick_scopes_to_directory(
 
     assert result.exit_code == 0, result.output
     assert launched == [inside["slug"]]
-    assert Ticket.read(outside["path"]).status == "active"
-
-
-def test_megalaunch_cli_relaunch_replays_saved_selection(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from typer.testing import CliRunner
-
-    from coga_edge.megalaunch import save_selection
-
-    cfg = load_config(repo)
-    saved = create_task(
-        cfg=cfg,
-        title="Saved pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-    )
-    other = create_task(
-        cfg=cfg,
-        title="Never picked",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-    )
-    save_selection(cfg, [saved["slug"], "since-deleted-task"])
-    monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
-    )
-    launched = _done_on_spawn(monkeypatch)
-
-    result = CliRunner().invoke(app, ["megalaunch", "--relaunch"])
-
-    assert result.exit_code == 0, result.output
-    assert launched == [saved["slug"]]
-    assert "since-deleted-task no longer exists" in result.output
-    assert Ticket.read(other["path"]).status == "active"
-
-
-def test_megalaunch_cli_relaunch_without_saved_selection_fails(repo: Path) -> None:
-    from typer.testing import CliRunner
-
-    result = CliRunner().invoke(app, ["megalaunch", "--relaunch"])
-
-    assert result.exit_code == 2
-    assert "No saved selection" in result.output
+    assert Ticket.read(outside["path"] / "ticket.md").status == "active"
 
 
 def test_megalaunch_cli_flag_conflicts(repo: Path) -> None:
-    """--relaunch replays a fixed list — scoping flags alongside it are ambiguous."""
     from typer.testing import CliRunner
 
-    both = CliRunner().invoke(app, ["megalaunch", "--relaunch", "--pick"])
-    assert both.exit_code == 2
-
-    scoped = CliRunner().invoke(app, ["megalaunch", "--relaunch", "marketing"])
-    assert scoped.exit_code == 2
+    retired = CliRunner().invoke(app, ["megalaunch", "--relaunch"])
+    assert retired.exit_code == 2
+    assert "No such option" in retired.output
 
     for argv, needle in (
         (["--owner", "zach", "--all-owners"], "cannot be combined"),
         (["--pick", "--owner", "zach", "--all-owners"], "cannot be combined"),
-        (["--relaunch", "--owner", "zach"], "--relaunch replays"),
-        (["--relaunch", "--all-owners"], "--relaunch replays"),
     ):
         refused = CliRunner().invoke(app, ["megalaunch", *argv])
         assert refused.exit_code == 2, argv
@@ -1901,9 +1829,9 @@ def _owner_tickets(cfg, *, ownerless: bool = False) -> dict[str, dict]:  # type:
         for owner in ("marc", "zach", *(("nobody-yet",) if ownerless else ()))
     }
     if ownerless:
-        ticket = Ticket.read(created["nobody-yet"]["path"])
+        ticket = Ticket.read(created["nobody-yet"]["path"] / "ticket.md")
         ticket.frontmatter.pop("owner", None)
-        ticket.write(created["nobody-yet"]["path"])
+        ticket.write(created["nobody-yet"]["path"] / "ticket.md")
     return created
 
 
@@ -1944,7 +1872,7 @@ def test_megalaunch_owner_sweeps_that_owners_tickets(
     assert [result.slug for result in run.results] == [created["zach"]["slug"]]
     assert run.owner_scope == "zach"
     assert "Owner: zach" in render_run_summary(run)
-    assert Ticket.read(created["marc"]["path"]).status == "active"
+    assert Ticket.read(created["marc"]["path"] / "ticket.md").status == "active"
 
     launched.clear()
     run = run_megalaunch(cfg)
@@ -1987,7 +1915,7 @@ def test_megalaunch_owner_sweep_unknown_owner_is_empty(
     assert result.exit_code == 0, result.output
     assert launched == []
     assert "No launchable tasks owned by unknown-person." in result.output
-    assert Ticket.read(created["marc"]["path"]).status == "active"
+    assert Ticket.read(created["marc"]["path"] / "ticket.md").status == "active"
 
 
 def test_megalaunch_owner_sweep_drains_that_owners_blockers(
@@ -2019,24 +1947,24 @@ def test_megalaunch_owner_sweep_drains_that_owners_blockers(
     )
     for blocked in tickets.values():
         append_blocker(
-            Path(blocked["path"]),
+            Path(blocked["path"]) / "ticket.md",
             actor="claude",
             reason=f"Waiting for {dependency['slug']} to land",
         )
-        ticket = Ticket.read(blocked["path"])
+        ticket = Ticket.read(blocked["path"] / "ticket.md")
         ticket.frontmatter["status"] = "blocked"
-        ticket.write(blocked["path"])
+        ticket.write(blocked["path"] / "ticket.md")
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(cfg, owner="zach")
 
     assert launched == [dependency["slug"], tickets["zach"]["slug"]]
     assert run.counts["drained"] == 1
-    assert read_blockers(Path(tickets["zach"]["path"]))[0].resolved is True
+    assert read_blockers(Path(tickets["zach"]["path"] / "ticket.md"))[0].resolved is True
     # Marc's blocker names the same finished dependency but is outside the
     # filter, so it stays open and blocked.
-    assert read_blockers(Path(tickets["marc"]["path"]))[0].resolved is False
-    assert Ticket.read(tickets["marc"]["path"]).status == "blocked"
+    assert read_blockers(Path(tickets["marc"]["path"] / "ticket.md"))[0].resolved is False
+    assert Ticket.read(tickets["marc"]["path"] / "ticket.md").status == "blocked"
 
 
 def test_megalaunch_owner_flags_refused_with_explicit_selection(repo: Path) -> None:
@@ -2236,8 +2164,6 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
     from typer.testing import CliRunner
 
     import coga_edge.megalaunch as command
-    from coga_edge.megalaunch import MegalaunchError, load_selection
-
     candidates = _picker_candidates(repo)
     fire = _interrupt_once()
     if moment == "idle-poll":
@@ -2269,8 +2195,6 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
     assert "Traceback" not in result.output
     assert "Nothing selected" in result.output
     assert launched == []
-    with pytest.raises(MegalaunchError):
-        load_selection(load_config(repo))
     assert all(Ticket.read(ref.ticket_path).status == "active" for ref, _ in candidates)
 
 
@@ -2325,7 +2249,7 @@ def test_megalaunch_pick_retains_failed_start_and_activates_no_later_pick(
 
     cfg = load_config(repo)
     first, second = _two_tasks(repo, "draft")
-    before = {task["slug"]: Path(task["path"]).read_bytes() for task in (first, second)}
+    before = {task["slug"]: (Path(task["path"]) / "ticket.md").read_bytes() for task in (first, second)}
     spawned = _agent_exec_fails(monkeypatch)
 
     run = run_megalaunch(cfg, selection=[first["slug"], second["slug"]])
@@ -2335,9 +2259,9 @@ def test_megalaunch_pick_retains_failed_start_and_activates_no_later_pick(
     row = run.results[0]
     assert row.outcome == "failed" and row.stops_run and row.launched
     assert "exited with code 127" in row.detail
-    assert Ticket.read(first["path"]).status == "active"
-    assert Path(second["path"]).read_bytes() == before[second["slug"]]
-    assert open_blockers(Path(first["path"])) == []
+    assert Ticket.read(first["path"] / "ticket.md").status == "active"
+    assert (Path(second["path"]) / "ticket.md").read_bytes() == before[second["slug"]]
+    assert open_blockers(Path(first["path"]) / "ticket.md") == []
 
 
 @windows_skip("Uses a real POSIX PTY and a script with a missing interpreter.")
@@ -2351,7 +2275,7 @@ def test_megalaunch_posix_pty_distinguishes_exec_failure_from_agent_exit(
 
     cfg = load_config(repo)
     first, second = _two_tasks(repo, "draft")
-    before = [Path(task["path"]).read_bytes() for task in (first, second)]
+    before = [(Path(task["path"]) / "ticket.md").read_bytes() for task in (first, second)]
     artifact = repo / "work.txt"
     agent = repo / "claude"
     if exit_code is None:
@@ -2383,15 +2307,15 @@ def test_megalaunch_posix_pty_distinguishes_exec_failure_from_agent_exit(
         assert [row.slug for row in run.results] == [first["slug"]]
         assert run.results[0].stops_run
         assert "exited with code 127" in run.results[0].detail
-        assert Ticket.read(first["path"]).status == "active"
-        assert Path(second["path"]).read_bytes() == before[1]
+        assert Ticket.read(first["path"] / "ticket.md").status == "active"
+        assert (Path(second["path"]) / "ticket.md").read_bytes() == before[1]
         assert not artifact.exists()
     else:
         assert artifact.read_text() == "workedworked"
         assert [row.slug for row in run.results] == [first["slug"], second["slug"]]
         assert all(not row.stops_run for row in run.results)
         assert [row.detail for row in run.results] == [f"agent exited with code {exit_code}"] * 2
-        assert all(Ticket.read(task["path"]).status == "active" for task in (first, second))
+        assert all(Ticket.read(task["path"] / "ticket.md").status == "active" for task in (first, second))
 
 
 def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeypatch):
@@ -2430,7 +2354,7 @@ def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeyp
     (row,) = run.results
     assert row.outcome == "failed"
     assert row.detail == "script exited with code 7"
-    assert Ticket.read(created["path"]).step == "1 (compute)"
+    assert Ticket.read(created["path"] / "ticket.md").step == "1 (compute)"
 
 
 def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
@@ -2486,7 +2410,7 @@ def test_megalaunch_script_phase_receives_the_child_scope(
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title="Scripted child", workflow_name="code", contexts=[],
-        owner="marc", agent="claude", status="active", force_directory=True,
+        owner="marc", agent="claude", status="active",
     )
     from coga.tasks import resolve_task
 

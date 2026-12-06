@@ -97,6 +97,8 @@ from coga.slack_response import (
 )
 from coga.tasks import (
     DuplicateTaskSlugError,
+    FileFormTaskError,
+    TaskLayoutError,
     TaskNotFoundError,
     TaskRef,
     list_tasks,
@@ -187,6 +189,27 @@ def _duplicate_slug_issue(exc: DuplicateTaskSlugError) -> Issue:
     )
 
 
+def _loose_ticket_issue(exc: FileFormTaskError) -> Issue:
+    """Render a tree holding loose `<slug>.md` tickets as one report issue.
+
+    Discovery refuses the retired single-file shape; validate reports the
+    refusal (every offending path plus the fix) instead of crashing.
+    """
+    return Issue(
+        kind="file-form-ticket",
+        task="(tasks)",
+        message=str(exc),
+        severity="error",
+    )
+
+
+def _layout_issue(exc: TaskLayoutError) -> Issue:
+    if isinstance(exc, FileFormTaskError):
+        return _loose_ticket_issue(exc)
+    assert isinstance(exc, DuplicateTaskSlugError)
+    return _duplicate_slug_issue(exc)
+
+
 def _missing_user_issue(cfg: Config) -> Issue | None:
     """Point a user-less clone at its machine-local setup without blocking reads."""
     if cfg.current_user:
@@ -232,8 +255,8 @@ def run(
 
     try:
         refs = list_tasks(cfg)
-    except DuplicateTaskSlugError as exc:
-        report.issues.append(_duplicate_slug_issue(exc))
+    except TaskLayoutError as exc:
+        report.issues.append(_layout_issue(exc))
         return report
 
     if fix:
@@ -289,16 +312,6 @@ def _check_run_state(cfg: Config, report: Report, *, fix: bool) -> None:
     except run_state.RunStateError as exc:
         report.issues.append(Issue(kind="launch-work-dir", task="(state)", message=str(exc)))
 
-    for area in run_state.legacy_state(cfg):
-        message = f"{area.path} ({area.size} bytes) remains from a previous Coga version."
-        if area.exit_markers:
-            markers = ", ".join(str(path) for path in area.exit_markers)
-            message += f" Finish pending handoffs before removing these markers: {markers}."
-        report.issues.append(Issue(
-            kind="legacy-state", task="(state)",
-            message=f"{message} Review it before deleting it by hand.", severity="warn",
-        ))
-
 
 def validate_task(
     cfg: Config,
@@ -318,8 +331,8 @@ def validate_task(
         report.issues.append(important_webhook)
     try:
         ref = resolve_task(cfg, slug)
-    except DuplicateTaskSlugError as exc:
-        report.issues.append(_duplicate_slug_issue(exc))
+    except TaskLayoutError as exc:
+        report.issues.append(_layout_issue(exc))
         return report
     except TaskNotFoundError as exc:
         report.issues.append(Issue(
@@ -565,8 +578,6 @@ def _check_script_entry_point(ref: TaskRef) -> list[Issue]:
     deliberately remain outside this check.
     """
 
-    if ref.task_dir is None:
-        return []
     return _check_entry_point_dir(ref.task_dir, ref.id_slug)
 
 
@@ -1430,16 +1441,19 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
         OBSOLETE_SCOPE_REPO,
         SELECTION_DISABLED,
         RecurringError,
+        LegacyLedger,
         Template,
         branch_step_script_violation,
         delegated_workflow_violation,
         iter_template_sources,
         jobs_file_path,
+        serviced_period,
         validate_schedule,
     )
 
     now = datetime.now()
     out = _check_recurring_aliases(cfg)
+    legacy = LegacyLedger(cfg)
     # The same effective catalog the scanners use: enabled definitions (local
     # or packaged) are checked; selection errors and malformed or incomplete
     # repo state (carriers, stray definition files) are reported; disabled,
@@ -1462,6 +1476,22 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                 ),
                 severity="warn",
             ))
+        if source.enabled or (
+            source.selection == SELECTION_DISABLED and (source.state_dir / "ticket.md").is_file()
+        ):
+            # The sweep-owned `## Recurring` / `serviced_period:` must parse, and a
+            # template still carrying old `coga/log.md` ledger records needs the
+            # one-shot migration before it runs (or trim-log erases them).
+            try:
+                serviced_period(cfg, source.name, legacy)
+            except RecurringError as exc:
+                out.append(Issue(
+                    kind="bad-recurring-state",
+                    task=f"recurring/{source.name}",
+                    message=str(exc),
+                    severity="error",
+                ))
+
         if not source.enabled or source.definition_dir is None:
             continue
         path = source.definition_dir
@@ -2079,6 +2109,9 @@ def emit_report(report: Report, *, json_output: bool) -> int:
         }
         json.dump(payload, sys.stdout, indent=2)
         sys.stdout.write("\n")
+        for issue in report.issues:
+            if issue.kind == "file-form-ticket":
+                print(issue.message, file=sys.stderr)
     else:
         for fix_item in report.fixes:
             print(f"[FIX] {fix_item.task}: {fix_item.kind} — {fix_item.message}")
@@ -2087,7 +2120,8 @@ def emit_report(report: Report, *, json_output: bool) -> int:
         else:
             for issue in report.issues:
                 sev = issue.severity.upper()
-                print(f"[{sev}] {issue.task}: {issue.kind} — {issue.message}")
+                stream = sys.stderr if issue.kind == "file-form-ticket" else sys.stdout
+                print(f"[{sev}] {issue.task}: {issue.kind} — {issue.message}", file=stream)
 
     return 1 if any(i.severity == "error" for i in report.issues) else 0
 

@@ -235,15 +235,9 @@ def _prune_onboarding_tickets(coga_os: Path) -> list[str]:
     pruned: list[str] = []
     tasks = coga_os / "tasks"
     for name in _ONBOARDING_TICKET_DIRS:
-        # A delivered onboarding task may be file-form (`tasks/<name>.md`) or
-        # directory-form (`tasks/<name>/`).
         ticket_dir = tasks / name
-        ticket_file = tasks / f"{name}.md"
         if ticket_dir.is_dir():
             shutil.rmtree(ticket_dir)
-            pruned.append(name)
-        elif ticket_file.is_file():
-            ticket_file.unlink()
             pruned.append(name)
     return pruned
 
@@ -260,9 +254,8 @@ def _stamp_user_into_delivered_tickets(coga_os: Path, name: str) -> list[str]:
     """Replace the `new-user` placeholder with `name` in every delivered ticket.
 
     Rewrites `owner:` lines that read `new-user` across
-    every delivered task ticket — both file-form `tasks/<slug>.md` and
-    directory-form `tasks/**/ticket.md` — so the placeholder never ships as a
-    live owner. Returns the slugs that were stamped.
+    every delivered task ticket (`tasks/**/ticket.md`) so the placeholder
+    never ships as a live owner. Returns the slugs that were stamped.
     """
     stamped: list[str] = []
     # JSON string syntax is valid YAML string syntax. Always quote the captured
@@ -273,18 +266,14 @@ def _stamp_user_into_delivered_tickets(coga_os: Path, name: str) -> list[str]:
     tasks = coga_os / "tasks"
     if not tasks.is_dir():
         return stamped
-    # `**/*.md` covers both shapes: a file-form `<slug>.md` and a directory-form
-    # `<dir>/ticket.md` (both end in `.md`).
-    for ticket in sorted(tasks.glob("**/*.md")):
+    for ticket in sorted(tasks.glob("**/ticket.md")):
         text = ticket.read_text(encoding="utf-8")
         new_text, count = _NEW_USER_LINE.subn(
             lambda match: f"{match.group(1)}: {encoded_name}", text
         )
         if count:
             ticket.write_text(new_text, encoding="utf-8", newline="\n")
-            stamped.append(
-                ticket.parent.name if ticket.name == "ticket.md" else ticket.stem
-            )
+            stamped.append(ticket.parent.name)
     return stamped
 
 
@@ -680,7 +669,7 @@ def _stamp_agent_into_delivered_tickets(coga_os: Path, old: str, new: str) -> No
     tasks = coga_os / "tasks"
     if not tasks.is_dir():
         return
-    for ticket in sorted(tasks.glob("**/*.md")):
+    for ticket in sorted(tasks.glob("**/ticket.md")):
         text = ticket.read_text(encoding="utf-8")
         new_text, count = pattern.subn(f"agent: {new}", text)
         if count:

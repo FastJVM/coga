@@ -73,7 +73,7 @@ def test_retro_repoints_inbound_references_before_deleting() -> None:
     assert "git grep -n -F -e '<tasks-root>/<slug>'" in text
     assert "':!<tasks-root>' ':!<coga-os>/log.md'" in text
     assert "-e '<task-leaf>'" in text
-    assert "../tasks/<task-leaf>.md" in text
+    assert "../<task-leaf>/ticket.md" in text
     assert "resolve relative targets from the referring file" in norm
     assert "Honor the repository's search restrictions" in norm
     assert "Existing commit permalinks already preserve the source" in norm
@@ -101,25 +101,18 @@ def test_retro_reference_pin_route_has_no_markers_or_shared_run_branch() -> None
     assert "through the reference-pin PR when referenced" in norm
 
 
-def test_retro_hands_untracked_period_tickets_back_to_the_caller() -> None:
-    """A never-committed period ticket is absent from the isolated base, so
-    Retro classifies it from the snapshot and hands deletion back to Dream."""
+def test_retro_has_no_untracked_period_route() -> None:
+    """Recurring runs are deleted at completion and never reach Retro, so the
+    untracked-period handoff route and its receipts are gone."""
     text = RETRO_SKILL.read_text(encoding="utf-8")
     norm = " ".join(text.replace("**", "").split())
 
-    assert "### Untracked period tickets" in text
-    assert "`untracked: <slug> [<slug> ...]`" in norm
-    assert "Never run `coga delete` on an untracked slug" in norm
-    assert "Do not add a `## Retro` marker or a source deletion" in norm
-    assert "handoff <slug>" in norm
-    assert "<H> handoffs" in norm
-    assert "a knowledge PR receipt does not replace the required `handoff`" in norm
-    assert "For a `read <slug> — extract`, first push and open its knowledge PR and append the matching `pr` receipt" in norm
-    assert "the caller did not list it as untracked" in norm
-    assert "Only the caller assigns this route." in norm
+    assert "Untracked period tickets" not in text
+    assert "untracked slug" not in norm
+    assert "handoff <slug>" not in norm
+    assert "complete — <N> PRs, <M> direct deletes, <K> tickets" in norm
     assert "For each source task on the base that contributed new durable knowledge, append or update" in norm
-    assert "Apply this step only to sources on the base. Untracked slugs go to step 12." in norm
-    assert "Append the untracked handoff receipts in the order defined under Untracked period tickets, then append `complete`" in norm
+    assert "a selected source task does not exist in the isolated base, a single coherent theme" in norm
 
 
 def test_no_surface_promises_retro_for_a_canceled_retire() -> None:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from importlib import import_module
-from report_helpers import command_cli, report_cli
+from report_helpers import report_cli
 
 import json
 import os
@@ -33,6 +33,7 @@ from coga.launch import LaunchBail, LaunchResult
 from coga.config import Config, load_config, parse_inline_secrets
 from coga.create import create_task
 from coga.logfile import append_log, task_log_lines
+from coga.blackboard import append_blackboard_report
 from coga.paths import log_path, tasks_dir
 from coga.period_state import write_snapshot
 from coga.recurring import (
@@ -41,14 +42,11 @@ from coga.recurring import (
     RecurringError,
     Template,
     create_named,
-    format_serviced_log,
     list_templates,
-    read_serviced_ledger,
     scan_due,
-    serviced_periods,
 )
-from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
-from coga.taskfile import read_blackboard, replace_blackboard, upsert_blackboard
+from coga import recurring_state
+from coga.taskfile import read_blackboard, upsert_blackboard
 from coga.tasks import TaskRef, list_tasks
 from coga.ticket import Ticket
 from coga.validate import Issue, TaskValidationError
@@ -58,15 +56,10 @@ from conftest import derived_operator, init_git_repo
 
 
 def read_serviced_period(template_ticket: Path) -> str | None:
-    """The period `recurring/<name>` last serviced, per the repo-global log.
-
-    Takes the template `ticket.md` path so call sites read the same as they did
-    when the ledger was a mark in that file's blackboard; the value now comes
-    from `coga/log.md`.
-    """
+    """The period `recurring/<name>` last serviced, per its `## Recurring`."""
     coga_os = template_ticket.parents[2]
     name = template_ticket.parent.name
-    return serviced_periods(load_config(coga_os)).get(f"recurring/{name}")
+    return recurring_state.read_serviced_period(load_config(coga_os), name).period
 
 
 _TEMPLATES_COGA_OS = (
@@ -90,8 +83,26 @@ def _write(path: Path, text: str) -> None:
     path.write_text(dedent(text).lstrip(), encoding="utf-8", newline="\n")
 
 
-def _write_recurring(company: Path, name: str, text: str) -> None:
-    """Write a recurring task as a ticket-format directory."""
+def _strip_fence(path: Path) -> None:
+    """Remove a template's blackboard fence line, as a run that ate it would."""
+    from coga.taskfile import BLACKBOARD_FENCE
+
+    text = path.read_text(encoding="utf-8").replace(f"{BLACKBOARD_FENCE}\n", "")
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def _write_recurring(company: Path, name: str, text: str, *, fence: bool = True) -> None:
+    """Write a recurring task as a ticket-format directory.
+
+    A template needs its blackboard fence to hold `## Recurring` state (a
+    fenceless one is a template error), so one is added when the text has
+    none, unless `fence=False` asks for the fenceless shape itself.
+    """
+    from coga.taskfile import BLACKBOARD_FENCE
+
+    text = dedent(text).lstrip()
+    if fence and BLACKBOARD_FENCE not in text:
+        text = text.rstrip("\n") + f"\n\n{BLACKBOARD_FENCE}\n"
     _write(company / "recurring" / name / "ticket.md", text)
 
 
@@ -107,50 +118,23 @@ def _write_recurring_script(company: Path, name: str, text: str = "") -> Path:
     return path
 
 
-def _push_competing_serviced_period(git_repo, name: str, period: str) -> None:
-    """Land a rival checkout's serviced-period record straight on control.
-
-    The ledger is the repo-global log, so a competing process that handled the
-    period announces it by appending there — this is what the local scan must
-    notice and defer to.
-    """
-    git_repo.push_competing_commit(
-        "coga/log.md",
-        f"2026-06-08 10:00 [recurring/{name}] [system] "
-        f"created recurring/{name} for {period}\n",
-    )
+def _legacy_ledger_line(name: str, period: str, verb: str = "created") -> str:
+    """One pre-`## Recurring` serviced-period ledger message."""
+    return f"{verb} recurring/{name} for {period}"
 
 
 def _control_serviced_period(git_repo, name: str) -> str | None:
-    """The newest period `recurring/<name>` serviced per the *control* log.
-
-    The cross-checkout ledger is `coga/log.md` on the control branch, so this
-    is what a second checkout reads to decide a period was already handled.
-    """
-    text = git_repo.git("show", "main:coga/log.md", cwd=git_repo.origin)
-    periods = re.findall(
-        rf"\[recurring/{re.escape(name)}\] \[[^\]]*\] "
-        r"(?:created|reused) \S+ for (\S+)",
-        text,
+    """`serviced_period` in the *control* copy of `recurring/<name>`."""
+    text = git_repo.git(
+        "show", f"main:coga/recurring/{name}/ticket.md", cwd=git_repo.origin
     )
-    return max(periods) if periods else None
+    match = re.search(r"^serviced_period: (\S+)$", text, re.MULTILINE)
+    return match.group(1) if match else None
 
 
-def _seed_serviced_period(
-    company: Path, name: str, period: str, *, verb: str = "created"
-) -> None:
-    """Seed the ledger: record that `recurring/<name>` serviced `period`.
-
-    The serviced-period ledger is the repo-global append-only log, so a test
-    that wants a period to read as already handled writes the same line
-    `_record_run` would have written.
-    """
-    append_log(
-        load_config(company),
-        f"recurring/{name}",
-        "system",
-        format_serviced_log(verb, f"recurring/{name}", period),
-    )
+def _seed_serviced_period(company: Path, name: str, period: str) -> None:
+    """Record that `recurring/<name>` serviced `period` in its `## Recurring`."""
+    recurring_state.write_serviced_period(load_config(company), name, period)
 
 
 def _seed_template_blackboard(company: Path, name: str, region: str) -> None:
@@ -215,10 +199,10 @@ def _seed_global_log(git_repo) -> None:
     """Seed the repo-global `coga/log.md` and its union-merge attribute.
 
     The `git_repo` conftest fixture seeds `coga/` but no global log or
-    `.gitattributes`. Period history (`created recurring/<name> for <period>`)
-    now lands in this single repo-global log, which is committed locally and
-    pushed on the same branch (not via the cross-branch task overlay), and is
-    marked `merge=union` so concurrent appends across branches merge cleanly.
+    `.gitattributes`. Recurring outcome lines (`run <period> ok|failed|skipped`)
+    land in this single repo-global log, which the runner publishes with the
+    templates' state, and it is marked `merge=union` so concurrent appends
+    across branches merge cleanly.
     The caller stages/commits — this only writes the files.
     """
     coga_os = git_repo.coga_os
@@ -390,6 +374,20 @@ def _finish_period_task(coga_os: Path, slug: str) -> None:
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter["status"] = "done"
     ticket.write(ticket_path)
+
+
+def _finishing_launch(coga_os: Path, calls: list | None = None, record=None):
+    """A fake child launch that closes the run's step (`done`), as a session
+    that finished its work does; `record(slug, kwargs)` is appended to
+    `calls` first."""
+
+    def launch(slug: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
+        if calls is not None:
+            calls.append(record(slug, kwargs) if record else slug)
+        _finish_period_task(coga_os, slug)
+        return LaunchResult(None)
+
+    return launch
 
 
 @pytest.fixture
@@ -918,12 +916,14 @@ def test_recurring_list_shows_picked_tasks(
     monkeypatch.setenv("COLUMNS", "200")
     result = report_cli(["recurring", "list"])
     assert result.exit_code == 0, result.output
-    assert "Picked tasks" in result.output
+    assert "Run tickets (open or unpublished)" in result.output
     assert "recurring/weekly-check" in result.output
+    assert "open run (active)" in result.output
 
 
 def test_recurring_list_reports_prior_period_done_task_as_due(repo: Path) -> None:
-    """A stale stable-path task must not masquerade as this period's run."""
+    """A `done` leftover is not an open run: the next sweep deletes it, so the
+    template is due exactly when its serviced period is behind."""
     cfg = load_config(repo)
     week_17 = datetime(2026, 4, 22, 10, 0, 0)
     first = scan_due(cfg, now=week_17)
@@ -935,7 +935,9 @@ def test_recurring_list_reports_prior_period_done_task_as_due(repo: Path) -> Non
     current = list_templates(cfg, now=week_17)[0]
     assert current.instance == first.tasks[0].ref
     assert current.instance_status == "done"
-    assert current.stale_done is False
+    assert current.stale_done is True
+    assert current.open_run is False
+    assert current.serviced is True
     assert current.due is False
 
     next_period = list_templates(
@@ -945,25 +947,25 @@ def test_recurring_list_reports_prior_period_done_task_as_due(repo: Path) -> Non
     assert next_period.instance_status == "done"
     assert next_period.stale_done is True
     assert next_period.due is True
-    # The read-only view does not perform the replacement itself.
+    # The read-only view does not delete the leftover itself.
     assert Ticket.read(first.tasks[0].ref.ticket_path).status == "done"
     assert read_serviced_period(
         repo / "recurring" / "weekly-check" / "ticket.md"
     ) == "2026-W17"
 
 
-def test_recurring_list_reports_reaped_serviced_period_as_ran(
+def test_recurring_list_reports_deleted_serviced_run_as_ran(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A serviced period whose task dir Dream reaped is not due.
+    """A serviced period whose run was deleted at completion is not due.
 
-    The sweep skips it as "ran this period" (the template blackboard's
-    high-water mark covers the firing); `list` must agree instead of
-    showing "due — not created"."""
+    The sweep skips it as "ran this period" (the template's `## Recurring`
+    covers the firing); `list` must agree instead of showing "due — not
+    created"."""
     cfg = load_config(repo)
     week_17 = datetime(2026, 4, 22, 10, 0, 0)
     scan = scan_due(cfg, now=week_17)
-    shutil.rmtree(scan.tasks[0].ref.path)  # Dream reaped the finished run
+    shutil.rmtree(scan.tasks[0].ref.path)  # deleted at completion
 
     current = list_templates(cfg, now=week_17)[0]
     assert current.instance is None
@@ -981,7 +983,7 @@ def test_recurring_list_reports_reaped_serviced_period_as_ran(
     from report_helpers import report_module
     result = CliRunner().invoke(report_module("recurring-list").app, [])
     assert result.exit_code == 0, result.output
-    assert "ran this period — task reaped" in result.output
+    assert "ran this period" in result.output
     assert "due — not created" not in result.output
 
 
@@ -1196,60 +1198,6 @@ def test_scan_due_different_period_creates_new(repo: Path) -> None:
     assert len(list_tasks(cfg)) == 1
 
 
-def test_scan_due_replaces_prior_period_done_task(repo: Path) -> None:
-    """A stale done task is deleted before a fresh current-period task."""
-    _write_recurring(
-        repo,
-        "weekly-check",
-        """
-        ---
-        schedule: "0 9 * * 1"
-        title: "Weekly deliverability check"
-        owner: marc
-        state_keys:
-        - cursor
-        ---
-
-        ## Description
-
-        Run the full deliverability diagnostic suite.
-        """,
-    )
-    _seed_template_blackboard(repo, "weekly-check", "cursor: old\n")
-    cfg = load_config(repo)
-    first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
-    ref = first.tasks[0].ref
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "done"
-    ticket.write(ref.ticket_path)
-    replace_blackboard(ref.ticket_path, "\nold run residue\n")
-    _seed_template_blackboard(repo, "weekly-check", "cursor: new\n")
-    _seed_serviced_period(repo, "weekly-check", "2026-W17")
-
-    scan = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
-
-    assert scan.errors == []
-    assert len(scan.tasks) == 1
-    replacement = scan.tasks[0]
-    assert replacement.ref == ref
-    assert replacement.created is True
-    assert replacement.replaced_done is True
-    assert replacement.launchable is True
-    assert replacement in scan.due
-    ticket = Ticket.read(ref.ticket_path)
-    assert ticket.status == "active"
-    assert ticket.step == "1 (execute)"
-    assert "old run residue" not in read_blackboard(ref.ticket_path)
-    assert '"cursor": "new"' in (ref.path / ".state-snapshot.json").read_text(encoding="utf-8")
-    assert read_serviced_period(
-        repo / "recurring" / "weekly-check" / "ticket.md"
-    ) == "2026-W18"
-    log = "\n".join(task_log_lines(cfg, "recurring/weekly-check"))
-    assert "deleted completed prior-period task before 2026-W18" in log
-    assert "created recurring/weekly-check for 2026-W18" in log
-    assert len(list_tasks(cfg)) == 1
-
-
 def _write_stale_done_template(repo: Path, name: str) -> TaskRef:
     """Materialize `name` and `weekly-check` for week 17 and leave both
     `done`, so a week-18 scan takes the replace-done path for each. Templates
@@ -1299,66 +1247,6 @@ def _assert_stale_done_kept_and_sweep_continued(
     assert scan.tasks[0].status == "active"
 
 
-def test_scan_due_keeps_stale_done_task_when_template_workflow_is_missing(
-    repo: Path, capsys
-) -> None:
-    """A template whose `workflow:` no longer resolves is one scan error, not
-    a sweep abort — and its stale done period task is left in place."""
-    ref = _write_stale_done_template(repo, "a-ghost")
-    _write_recurring(
-        repo,
-        "a-ghost",
-        """
-        ---
-        schedule: "0 9 * * 1"
-        title: "Ghost"
-        workflow: does/not-exist
-        owner: marc
-        ---
-
-        ## Description
-
-        Ghost.
-        """,
-    )
-
-    scan = scan_due(load_config(repo), now=datetime(2026, 4, 29, 10, 0, 0))
-
-    _assert_stale_done_kept_and_sweep_continued(repo, "a-ghost", ref, scan)
-    assert str(repo / "workflows" / "does" / "not-exist.md") in scan.errors[0][1]
-    assert "skipping a-ghost" in capsys.readouterr().err
-
-
-def test_scan_due_keeps_stale_done_task_when_step_skill_is_missing(
-    repo: Path,
-) -> None:
-    """Same for a workflow whose step skill is gone: refuse before deleting."""
-    ref = _write_stale_done_template(repo, "a-ghost")
-    _seed_agent_workflow(repo)
-    shutil.rmtree(repo / "skills" / _AGENT_SKILL)
-    _write_recurring(
-        repo,
-        "a-ghost",
-        f"""
-        ---
-        schedule: "0 9 * * 1"
-        title: "Ghost"
-        workflow: {_AGENT_WORKFLOW}
-        owner: marc
-        ---
-
-        ## Description
-
-        Ghost.
-        """,
-    )
-
-    scan = scan_due(load_config(repo), now=datetime(2026, 4, 29, 10, 0, 0))
-
-    _assert_stale_done_kept_and_sweep_continued(repo, "a-ghost", ref, scan)
-    assert _AGENT_SKILL in scan.errors[0][1]
-
-
 def test_scan_due_reports_missing_workflow_on_fresh_create(repo: Path) -> None:
     """The fresh-create path degrades the same way: per-template error."""
     _write_recurring(
@@ -1386,109 +1274,90 @@ def test_scan_due_reports_missing_workflow_on_fresh_create(repo: Path) -> None:
     assert [t.template for t in scan.tasks] == ["weekly-check"]
 
 
-def test_scan_due_keeps_current_period_done_task_finished(repo: Path) -> None:
+def test_scan_due_deletes_a_done_leftover_and_skips_the_serviced_period(
+    repo: Path,
+) -> None:
+    """A `done` run whose deletion did not happen is deleted by the next scan
+    and treated as absent; its period stays serviced."""
     cfg = load_config(repo)
     now = datetime(2026, 4, 22, 10, 0, 0)
     first = scan_due(cfg, now=now)
-    ticket = Ticket.read(first.tasks[0].ref.ticket_path)
+    ref = first.tasks[0].ref
+    ticket = Ticket.read(ref.ticket_path)
     ticket.frontmatter["status"] = "done"
     ticket.frontmatter.pop("step", None)
-    ticket.write(first.tasks[0].ref.ticket_path)
+    ticket.write(ref.ticket_path)
 
     scan = scan_due(cfg, now=now)
 
-    assert scan.tasks[0].status == "done"
-    assert scan.tasks[0].replaced_done is False
+    assert [r.id_slug for r in scan.removed_runs] == ["recurring/weekly-check"]
+    assert not ref.path.exists()
+    assert scan.tasks[0].ref is None  # serviced: "ran this period"
+    assert scan.tasks[0].open_run is False
     assert scan.due == []
+    log = "\n".join(task_log_lines(cfg, "recurring/weekly-check"))
+    assert "deleted finished run left by an earlier completion" in log
+
+    # The next period creates a fresh run.
+    later = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
+    assert later.tasks[0].created is True
+    assert later.removed_runs == []
 
 
-def test_scan_due_keeps_prior_period_paused_task_parked(repo: Path) -> None:
-    cfg = load_config(repo)
-    first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
-    ticket = Ticket.read(first.tasks[0].ref.ticket_path)
-    ticket.frontmatter["status"] = "paused"
-    ticket.write(first.tasks[0].ref.ticket_path)
-
-    scan = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
-
-    assert scan.tasks[0].status == "paused"
-    assert scan.tasks[0].replaced_done is False
-    assert scan.due == []
-    assert read_serviced_period(
-        repo / "recurring" / "weekly-check" / "ticket.md"
-    ) == "2026-W17"
-
-
-def test_recurring_scan_launches_replacement_task(
+def test_scan_due_keeps_a_done_run_with_a_pending_exit_handoff_open(
     repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The runner syncs and launches the fresh replacement task."""
+    """A `done` run carrying `## Step exit failure` is a pending handoff: an
+    open run, never deleted, even under `--force`."""
     cfg = load_config(repo)
     first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
-    ticket = Ticket.read(first.tasks[0].ref.ticket_path)
+    ref = first.tasks[0].ref
+    ticket = Ticket.read(ref.ticket_path)
     ticket.frontmatter["status"] = "done"
     ticket.frontmatter.pop("step", None)
-    ticket.write(first.tasks[0].ref.ticket_path)
-    launched: list[str] = []
+    ticket.write(ref.ticket_path)
+    append_blackboard_report(
+        cfg, ref.ticket_path,
+        "## Step exit failure\n\n2026-04-22T10:00:00\n\nrejected push\n",
+    )
 
-    def fake_launch(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        launched.append(slug)
-        finished = Ticket.read(first.tasks[0].ref.ticket_path)
-        finished.frontmatter["status"] = "done"
-        finished.frontmatter.pop("step", None)
-        finished.write(first.tasks[0].ref.ticket_path)
-
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10, 0, 0))
-    _patch_recurring_command_launch(monkeypatch, repo, fake_launch)
-
-    assert recurring_cmd.run_recurring_scan(cfg) == 0
-
-    assert launched == ["recurring/weekly-check"]
-    assert "Replaced completed recurring/weekly-check" in capsys.readouterr().out
-    assert read_serviced_period(
-        repo / "recurring" / "weekly-check" / "ticket.md"
-    ) == "2026-W18"
+    for force in (False, True):
+        scan = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0), force=force)
+        assert scan.removed_runs == []
+        assert ref.ticket_path.is_file()
+        task = scan.tasks[0]
+        assert task.open_run is True
+        assert task.status == "done"
+        assert "rejected push" in task.detail
+        assert scan.due == []
 
 
-def test_scan_due_resumes_stuck_prior_run_instead_of_new_period(
+def test_scan_due_skips_an_open_run_instead_of_a_new_period(
     repo: Path,
 ) -> None:
-    """A stuck prior-period `active` run is resumed, deferring the new period.
-
-    One live task per template: identity is the `recurring/` directory plus
-    the template leaf slug, so a stale orphan is found and resumed (`created=False`)
-    rather than a fresh current-period task created alongside it.
+    """An `active` run from an earlier period is an open run: the sweep does
+    not resume, replace or relaunch it, and records nothing for the new period.
     """
     cfg = load_config(repo)
     first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))  # week 17
     ref = first.tasks[0].ref
-    ticket = Ticket.read(ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "active"
-    ticket.write(ref.path / "ticket.md")
 
     scan = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))  # week 18
 
     assert scan.errors == []
     assert len(scan.tasks) == 1
-    resumed = scan.tasks[0]
-    # The stale orphan is resumed, not superseded by another task dir.
-    assert resumed.created is False
-    assert resumed.launchable is True
-    assert resumed.ref.id_slug == ref.id_slug
-    assert resumed.ref.id_slug == "recurring/weekly-check"
-    # The resumed prior-period run still owns week 17. Week 18 is not marked
-    # serviced until the stale run is gone and a new run is created.
+    task = scan.tasks[0]
+    assert task.open_run is True
+    assert task.created is False
+    assert task.launchable is False
+    assert task.status == "active"
+    assert task.ref.id_slug == ref.id_slug == "recurring/weekly-check"
+    assert scan.due == []
     assert read_serviced_period(
         repo / "recurring" / "weekly-check" / "ticket.md"
     ) == "2026-W17"
-    # Only the stuck run exists — no duplicate create.
     assert {r.id_slug for r in list_tasks(cfg)} == {"recurring/weekly-check"}
 
-    ticket.frontmatter["status"] = "done"
-    ticket.write(ref.path / "ticket.md")
     shutil.rmtree(ref.path)
     next_scan = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
     assert next_scan.tasks[0].created is True
@@ -1500,12 +1369,12 @@ def test_scan_due_resumes_stuck_prior_run_instead_of_new_period(
 def test_scan_due_does_not_recreate_after_period_task_deleted(
     repo: Path,
 ) -> None:
-    """A completed-this-period task that has been deleted stays completed.
+    """A completed-this-period run that has been deleted stays completed.
 
-    A later Dream retro pass deletes done recurring period tickets; a human
-    `coga delete` is the other case. The repo-global log carries the
-    serviced-period high-water mark, so a successful run isn't silently
-    re-launched by the next `coga recurring`.
+    Finished runs are deleted at completion; a human `coga delete` is the
+    other case. The template's `## Recurring` / `serviced_period:` carries
+    the period, so a successful run isn't silently re-launched by the next
+    `coga recurring`.
     """
     cfg = load_config(repo)
     now = datetime(2026, 4, 22, 10, 0, 0)  # a Wednesday after Monday 9am
@@ -1514,14 +1383,15 @@ def test_scan_due_does_not_recreate_after_period_task_deleted(
     assert first.tasks[0].created is True
     ref = first.tasks[0].ref
 
-    # The load-bearing period state is the append-only log record tagged
-    # `recurring/<name>`.
+    # The load-bearing period state is the template's `## Recurring`; the log
+    # carries no ledger record any more.
     log = "\n".join(task_log_lines(cfg, "recurring/weekly-check"))
     bb_path = repo / "recurring" / "weekly-check" / "ticket.md"
-    assert "created recurring/weekly-check for 2026-W17" in log
+    assert "for 2026-W17" not in log
+    assert "## Recurring\n\nserviced_period: 2026-W17" in bb_path.read_text()
     assert read_serviced_period(bb_path) == "2026-W17"
 
-    # Simulate the run completing and later being deleted by Dream or a human.
+    # Simulate the run completing and being deleted.
     shutil.rmtree(ref.path)
 
     second = scan_due(cfg, now=now)
@@ -1536,42 +1406,8 @@ def test_scan_due_does_not_recreate_after_period_task_deleted(
     assert list_tasks(cfg) == []
 
 
-def test_due_orders_dream_last(repo: Path) -> None:
-    """A bare sweep launches the cleanup template (Dream) after every other
-    due template, so Dream's retro pass reaps this sweep's freshly-`done`
-    period tickets instead of trailing them by a full sweep.
-
-    Alphabetically `dream` sorts between `audit` and `weekly-summary`; the
-    layered `due` key (`is_cleanup` leading) overrides that so it lands last.
-    """
-    # Three due weekly templates whose names bracket `dream` alphabetically.
-    for name in ("audit", "dream", "weekly-summary"):
-        _write_recurring(
-            repo,
-            name,
-            f"""
-            ---
-            schedule: "0 9 * * 1"
-            title: "{name}"
-            owner: marc
-            ---
-
-            ## Description
-
-            Run {name}.
-            """,
-        )
-
-    cfg = load_config(repo)
-    scan = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))  # Wed after Mon 9am
-
-    order = [t.template for t in scan.due]
-    assert order[-1] == "dream"
-    assert set(order) == {"audit", "dream", "weekly-summary", "weekly-check"}
-
-
-def test_scan_due_recognizes_serviced_period_ledger(repo: Path) -> None:
-    """A period recorded in the repo-global ledger is honored."""
+def test_scan_due_recognizes_serviced_period(repo: Path) -> None:
+    """A period recorded in the template's `## Recurring` is honored."""
     now = datetime(2026, 4, 22, 10, 0, 0)  # week 17
     _seed_serviced_period(repo, "weekly-check", "2026-W17")
 
@@ -1694,26 +1530,26 @@ def test_script_template_bypasses_agent_tty_gate(repo: Path) -> None:
     [
         ("active", False),
         ("active", True),
-        ("done", True),
         ("paused", True),
     ],
 )
-def test_headless_scan_classifies_existing_period_from_frozen_script(
+def test_headless_scan_reports_an_existing_run_as_open_not_as_a_script(
     repo: Path, capsys, status: str, force: bool
 ) -> None:
-    """A later template script cannot turn a frozen agent period headless."""
+    """A later template script cannot turn an existing agent run headless.
+
+    The existing run is an open run whatever the admission rules for a new
+    run would say: it is skipped, never launched, and not counted as an
+    agent refusal.
+    """
     cfg = load_config(repo)
     outcome = create_named(
         cfg, "weekly-check", now=datetime(2026, 4, 22, 10, 0, 0)
     )
     ticket = Ticket.read(outcome.ref.ticket_path)
     ticket.frontmatter["status"] = status
-    if status in {"done", "paused"}:
-        ticket.frontmatter.pop("step", None)
     ticket.write(outcome.ref.ticket_path)
 
-    # Dispatch is frozen with the materialized period. Mutating the source
-    # template after creation must not reclassify this existing agent run.
     _write_recurring_script(repo, "weekly-check")
     reason = "temporary control worktree accepts recipe periods only"
 
@@ -1725,21 +1561,21 @@ def test_headless_scan_classifies_existing_period_from_frozen_script(
         agent_unavailable_reason=reason,
     )
 
-    assert all(task.template != "weekly-check" for task in scan.tasks)
-    assert _agent_refusals(scan)["weekly-check"] == reason
+    [task] = [task for task in scan.tasks if task.template == "weekly-check"]
+    assert task.open_run is True
+    assert task.status == status
+    assert task not in scan.due
+    assert "weekly-check" not in _agent_refusals(scan)
+    assert not (outcome.ref.task_dir / "ticket.py").exists()
     assert Ticket.read(outcome.ref.ticket_path).status == status
-    assert "skipping weekly-check" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("status", ["canceled", "blocked"])
 def test_headless_scan_does_not_refuse_unlaunchable_current_period(
     repo: Path, status: str
 ) -> None:
-    """A period a durable checkout would not launch either is not refused.
-
-    Refusing it would report "due but not run" (exit 2 in a control-worktree
-    sweep) on every run for a period nothing was going to launch.
-    """
+    """An existing run nothing would launch is an open run, not an agent
+    refusal, even in a sweep that cannot spawn agents."""
     cfg = load_config(repo)
     outcome = create_named(
         cfg, "weekly-check", now=datetime(2026, 4, 22, 10, 0, 0)
@@ -1759,6 +1595,7 @@ def test_headless_scan_does_not_refuse_unlaunchable_current_period(
     assert scan.errors == []
     [task] = [task for task in scan.tasks if task.template == "weekly-check"]
     assert task.status == status
+    assert task.open_run is True
     assert task not in scan.due
 
 
@@ -2094,66 +1931,19 @@ def test_headless_scan_refuses_delegating_template_at_admission(
     assert "skipping delegate-check" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("starting_status", ["active"])
-def test_headless_scan_skips_resumed_delegated_period_before_launch(
-    repo: Path, capsys, starting_status: str
-) -> None:
-    """A materialized delegate remains TTY-gated on later orphan resumes.
-
-    Admission leaves the live period untouched and still returns later
-    deterministic work, so a bootstrap TTY refusal cannot abort the sweep.
-    """
-    _write_delegating_template(repo, "delegate-check")
-    _write_recurring(
-        repo,
-        "z-script-check",
-        """
-        ---
-        schedule: "0 9 * * *"
-        title: Later deterministic check
-        ---
-
-        ## Description
-
-        Run after the skipped delegated orphan.
-        """,
-    )
-    _write_recurring_script(repo, "z-script-check")
-    cfg = load_config(repo)
-    outcome = create_named(
-        cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0)
-    )
-    period = Ticket.read(outcome.ref.ticket_path)
-    period.frontmatter["status"] = starting_status
-    period.write(outcome.ref.ticket_path)
-
-    scan = scan_due(
-        cfg, now=datetime(2026, 4, 22, 10, 1, 0), allow_interactive=False
-    )
-
-    refusals = _agent_refusals(scan)
-    assert "an agent run requires a TTY" in refusals["delegate-check"]
-    assert all(task.template != "delegate-check" for task in scan.tasks)
-    assert [task.template for task in scan.due] == ["z-script-check"]
-    assert Ticket.read(outcome.ref.ticket_path).status == starting_status
-    assert "skipping delegate-check" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize(
     (
         "starting_status",
         "launch_kind",
-        "continue_after_timeout",
         "expected_code",
         "expected_status",
         "expected_transitions",
     ),
     [
-        ("active", "done", True, 0, "done", ["done"]),
-        ("active", "timeout", True, 0, "paused", ["paused"]),
-        ("active", "timeout", False, _TIMEOUT_EXIT_CODE, "active", []),
-        ("active", "natural", True, 2, "active", []),
-        ("active", "crash", True, 2, "active", []),
+        ("active", "done", 0, "done", ["done", "exit"]),
+        ("active", "timeout", 124, "active", []),
+        ("active", "natural", 2, "active", []),
+        ("active", "crash", 2, "active", []),
     ],
 )
 def test_delegated_task_launches_target_and_owns_lifecycle(
@@ -2161,7 +1951,6 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
     starting_status: str,
     launch_kind: str,
-    continue_after_timeout: bool,
     expected_code: int,
     expected_status: str,
     expected_transitions: list[str],
@@ -2169,8 +1958,8 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
     """The runner owns the delegating period task's lifecycle: it launches the
     bootstrap target in-process (never an agent session on the period task)
     with no start write, then marks `done` only for its done sentinel.
-    A sweep may pause-and-continue after a watchdog timeout; named timeouts and
-    natural/crashed exits fail while leaving the task retryable.
+    A timeout and natural/crashed exits fail and leave the run `active` for
+    the caller (`_launch_period`) to block.
     """
     _write_delegating_template(repo, "delegate-check")
     cfg = load_config(repo)
@@ -2193,13 +1982,6 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
         current.frontmatter.pop("step", None)
         current.write(task_ref.ticket_path)
 
-    def fake_mark_paused(
-        task_cfg, task_ref, current: Ticket, **kwargs  # type: ignore[no-untyped-def]
-    ) -> None:
-        transitions.append("paused")
-        current.frontmatter["status"] = "paused"
-        current.write(task_ref.ticket_path)
-
     def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
         launches.append(
             (
@@ -2215,7 +1997,10 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
         return LaunchResult(launch_kind, 124 if launch_kind == "timeout" else 0)
 
     monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
-    monkeypatch.setattr(recurring_cmd, "mark_paused", fake_mark_paused)
+    monkeypatch.setattr(
+        recurring_cmd, "run_exit_after_transition",
+        lambda *a, **k: transitions.append("exit") or 0,
+    )
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
 
     delegated = recurring_cmd._run_delegated_task(
@@ -2225,7 +2010,6 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
         idle_timeout=900.0,
         max_session=None,
         launch_context="recurring",
-        continue_after_timeout=continue_after_timeout,
     )
 
     assert delegated.exit_code == expected_code
@@ -2284,7 +2068,6 @@ def test_delegated_completion_reloads_post_session_config(
         outcome.ref,
         idle_timeout=900.0,
         max_session=None,
-        continue_after_timeout=True,
     )
 
     assert delegated == recurring_cmd.DelegatedRunResult(0, "done")
@@ -2334,7 +2117,7 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
 
     delegated = recurring_cmd._run_delegated_task(
-        cfg, outcome.ref, idle_timeout=900.0, max_session=None, continue_after_timeout=True,
+        cfg, outcome.ref, idle_timeout=900.0, max_session=None,
     )
 
     assert events == ["enter", "delegate", "done", "exit"]
@@ -2363,20 +2146,27 @@ def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
         "coga.launch.launch_with_before_spawn",
         lambda task, **kwargs: launched.append(task),
     )
+    monkeypatch.setattr(recurring_cmd, "run_exit_after_transition", lambda *a, **k: 0)
     record = recurring_cmd.RunRecord(started=datetime.now(), repo="repo")
+    pub = recurring_cmd._Publication()
 
-    code = recurring_cmd._launch_created(
-        cfg, outcome.ref, interactive=False, agent_override=None, record=record,
-        template="delegate-check", scheduled=True,
+    ok = recurring_cmd._launch_period(
+        cfg, outcome.ref, template="delegate-check", period=outcome.period_key,
+        interactive=False, agent_override=None, record=record, pub=pub,
     )
 
-    assert code == 2
+    assert ok is False
     assert launched == []
-    assert Ticket.read(outcome.ref.ticket_path).status == "paused"
+    # The runner blocks the unfinished run with the refusal as its ask.
+    after = Ticket.read(outcome.ref.ticket_path)
+    assert after.status == "blocked"
+    assert "enter script 'git/recurring-enter' failed (exit 1)" in after.body
     [task_outcome] = record.outcomes
-    assert task_outcome.result == "failed" and task_outcome.exit_code == 2
-    assert task_outcome.detail.startswith(f"Cannot start {outcome.ref.id_slug} step 1")
+    assert task_outcome.result == "unfinished" and task_outcome.exit_code == 2
+    assert f"Cannot start {outcome.ref.id_slug} step 1" in task_outcome.detail
     assert "enter script 'git/recurring-enter' failed (exit 1)" in task_outcome.detail
+    line = task_log_lines(cfg, "recurring/delegate-check")[-1]
+    assert f"run {outcome.period_key} failed (the runner blocked it: Cannot start" in line
 
 
 def test_delegated_period_with_a_failed_exit_record_does_not_start(
@@ -2398,7 +2188,7 @@ def test_delegated_period_with_a_failed_exit_record_does_not_start(
     )
 
     delegated = recurring_cmd._run_delegated_task(
-        cfg, outcome.ref, idle_timeout=900.0, max_session=None, continue_after_timeout=True,
+        cfg, outcome.ref, idle_timeout=900.0, max_session=None,
     )
 
     assert (delegated.exit_code, delegated.kind) == (2, "refused")
@@ -2410,7 +2200,7 @@ def test_delegated_done_refuses_a_malformed_replacement_ticket(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Present but unparsable replacement bytes are not a reaped period."""
+    """Present but unparsable ticket bytes are not a deleted run."""
     _write_delegating_template(repo, "delegate-check")
     cfg = load_config(repo)
     outcome = create_named(
@@ -2439,11 +2229,10 @@ def test_delegated_done_refuses_a_malformed_replacement_ticket(
         outcome.ref,
         idle_timeout=900.0,
         max_session=None,
-        continue_after_timeout=True,
     )
 
     assert (delegated.exit_code, delegated.kind) == (2, "refused")
-    assert delegated.detail.startswith("Cannot finalize delegated period")
+    assert delegated.detail.startswith("Cannot finalize delegated run")
     assert outcome.ref.ticket_path.read_bytes() == malformed
 
 
@@ -2476,7 +2265,6 @@ def test_delegated_preflight_refusal_does_not_start_period(
             idle_timeout=900.0,
             max_session=None,
             launch_context="recurring",
-            continue_after_timeout=True,
         )
 
     assert excinfo.value.code == 2
@@ -2508,12 +2296,16 @@ def test_materialized_delegate_is_frozen_when_template_changes(repo: Path) -> No
     scan = scan_due(
         cfg, now=datetime(2026, 4, 22, 10, 1, 0), allow_interactive=True
     )
-    due = next(task for task in scan.tasks if task.template == "delegate-check")
-    assert due.ref == outcome.ref
-    assert due.delegate == "bootstrap/resolve-conflicts"
+    existing = next(task for task in scan.tasks if task.template == "delegate-check")
+    assert existing.ref == outcome.ref
+    assert existing.open_run is True  # never relaunched by a sweep
+    # The run's own snapshot still names the delegate it was created with.
+    assert Ticket.read(outcome.ref.ticket_path).delegate == (
+        "bootstrap/resolve-conflicts"
+    )
 
 
-def test_launch_due_tasks_skips_a_later_period_reaped_by_an_earlier_child(
+def test_launch_due_tasks_skips_a_later_run_removed_by_an_earlier_child(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A child teardown may remove a later admitted path without aborting."""
@@ -2531,7 +2323,6 @@ def test_launch_due_tasks_skips_a_later_period_reaped_by_an_earlier_child(
             agent="claude",
             status="active",
             slug_override=f"recurring/{name}",
-            force_directory=True,
         )
         ref = next(
             item for item in list_tasks(cfg) if item.id_slug == created["slug"]
@@ -2542,7 +2333,7 @@ def test_launch_due_tasks_skips_a_later_period_reaped_by_an_earlier_child(
                 template=name,
                 ref=ref,
                 last_fire=now,
-                created=False,
+                created=True,
                 status="active",
             )
         )
@@ -2555,20 +2346,18 @@ def test_launch_due_tasks_skips_a_later_period_reaped_by_an_earlier_child(
             refs[1].ticket_path.unlink()
 
     _patch_recurring_command_launch(monkeypatch, repo, fake_ordinary_launch)
-    monkeypatch.setattr(
-        recurring_cmd,
-        "_stop_if_unfinished_after_launch",
-        lambda *args, **kwargs: None,
-    )
+    monkeypatch.setattr(recurring_cmd, "_block_if_unfinished", lambda *a, **k: False)
     records = []
     monkeypatch.setattr(recurring_cmd, "scan_due", lambda *a, **kw: DueScan(due, []))
     monkeypatch.setattr(recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record))
 
     result = recurring_cmd.run_recurring_scan(cfg, interactive=True)
 
-    assert result == 0
+    # The vanished run is not launched; it is reported as refused, not a crash.
+    assert result == 2
     assert launches == [refs[0].id_slug]
-    assert any("later-check was removed during the sweep" in note for note in records[0].notes)
+    outcomes = {o.template: o for o in records[0].outcomes}
+    assert outcomes["later-check"].result == "refused"
 
 
 def test_script_backed_delegate_is_rejected_before_period_creation(
@@ -2642,10 +2431,11 @@ def test_bare_recurring_launches_delegate_target_directly(
 
     assert result.exit_code == 0, result.output
     assert launches == [("bootstrap/resolve-conflicts", None, "recurring")]
-    ticket = Ticket.read(
-        repo / "tasks" / "recurring" / "delegate-check" / "ticket.md"
-    )
-    assert ticket.status == "done"
+    # Finished: the exit script deleted the run (no Git work tree here).
+    assert not (repo / "tasks" / "recurring" / "delegate-check").exists()
+    cfg = load_config(repo)
+    [line] = task_log_lines(cfg, "recurring/delegate-check")[-1:]
+    assert " ok" in line and "run " in line
 
 
 def test_direct_launch_routes_frozen_recurring_delegate(
@@ -2675,44 +2465,15 @@ def test_direct_launch_routes_frozen_recurring_delegate(
 
     assert result.exit_code == 0, result.output
     assert launches == ["bootstrap/resolve-conflicts"]
-    assert Ticket.read(outcome.ref.ticket_path).status == "done"
-
-
-def test_direct_launch_reactivates_a_paused_delegated_period(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Typing ``coga launch`` remains the readiness signal for delegation."""
-    _write_delegating_template(repo, "delegate-check")
-    monkeypatch.chdir(repo)
-    cfg = load_config(repo)
-    outcome = create_named(
-        cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0)
-    )
-    paused = Ticket.read(outcome.ref.ticket_path)
-    paused.frontmatter["status"] = "paused"
-    paused.write(outcome.ref.ticket_path)
-
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        kwargs["before_spawn"]()
-        return LaunchResult("done")
-
-    monkeypatch.setattr(
-        "coga.launch.launch_with_before_spawn", fake_launch
-    )
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *args, **kwargs: 0)
-
-    result = CliRunner().invoke(app, ["launch", outcome.ref.id_slug])
-
-    assert result.exit_code == 0, result.output
-    assert Ticket.read(outcome.ref.ticket_path).status == "done"
+    # Done, then deleted at completion by the exit script.
+    assert not outcome.ref.ticket_path.exists()
 
 
 def test_sweep_records_delegated_timeout_as_timed_out(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A continue-on-timeout sweep keeps exit zero but does not erase the
-    watchdog classification in its durable run record.
-    """
+    """A delegated timeout blocks the run with a specific reason, fails the
+    sweep, and keeps the timeout classification in the run record."""
     shutil.rmtree(repo / "recurring" / "weekly-check")
     _write_delegating_template(repo, "delegate-check")
     monkeypatch.chdir(repo)
@@ -2732,21 +2493,23 @@ def test_sweep_records_delegated_timeout_as_timed_out(
 
     result = CliRunner().invoke(app, ["recurring"])
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 2, result.output
     assert records[-1].outcomes[0].result == "timed-out"
-    assert records[-1].outcomes[0].exit_code is None
     ticket = Ticket.read(
         repo / "tasks" / "recurring" / "delegate-check" / "ticket.md"
     )
-    assert ticket.status == "paused"
+    assert ticket.status == "blocked"
+    assert "timed out after" in ticket.body
+    line = task_log_lines(load_config(repo), "recurring/delegate-check")[-1]
+    assert "failed (the runner blocked it: timed out after" in line
 
 
 def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The one-task entrypoint must not turn a watchdog kill into success or
-    park the task; a second explicit launch can resume the in-progress period.
-    """
+    """The one-task entrypoint must not turn a timeout kill into success:
+    the run is blocked, and a second explicit launch skips the open run
+    instead of relaunching it."""
     shutil.rmtree(repo / "recurring" / "weekly-check")
     _write_delegating_template(repo, "delegate-check")
     monkeypatch.chdir(repo)
@@ -2770,15 +2533,19 @@ def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     monkeypatch.setattr("requests.post", capture_slack)
 
     first = CliRunner().invoke(app, ["recurring", "launch", "delegate-check"])
-    assert first.exit_code == _TIMEOUT_EXIT_CODE, first.output
+    assert first.exit_code == 2, first.output
     ticket_path = (
         repo / "tasks" / "recurring" / "delegate-check" / "ticket.md"
     )
-    assert Ticket.read(ticket_path).status == "active"
+    assert Ticket.read(ticket_path).status == "blocked"
 
     retry = CliRunner().invoke(app, ["recurring", "launch", "delegate-check"])
-    assert retry.exit_code == 0, retry.output
-    assert Ticket.read(ticket_path).status == "done"
+    assert retry.exit_code == 2, retry.output
+    assert "open run (blocked)" in retry.output
+    assert Ticket.read(ticket_path).status == "blocked"
+    assert next(outcomes) == "done"  # the retry launched nothing
+    lines = task_log_lines(load_config(repo), "recurring/delegate-check")
+    assert "skipped (open run (blocked))" in lines[-1]
 
 
 def test_scan_due_explains_removed_megalaunch_skill(repo: Path) -> None:
@@ -2980,7 +2747,8 @@ def test_scan_due_reports_created_task_validation_failure(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A malformed recurring scaffold is retained and reported per template."""
+    """A run that fails validation after create is deleted, reported per
+    template, and its period is not recorded, so the next sweep retries."""
 
     def reject_created_task(  # type: ignore[no-untyped-def]
         cfg, ref, *, action: str
@@ -3012,7 +2780,16 @@ def test_scan_due_reports_created_task_validation_failure(
         )
     ]
     assert "skipping weekly-check" in capsys.readouterr().err
-    assert (repo / "tasks" / "recurring" / "weekly-check" / "ticket.md").is_file()
+    assert not (repo / "tasks" / "recurring" / "weekly-check").exists()
+    template_ticket = repo / "recurring" / "weekly-check" / "ticket.md"
+    assert read_serviced_period(template_ticket) is None
+    assert scan.error_periods["weekly-check"] == "2026-W17"
+
+    monkeypatch.undo()
+    retry = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
+    assert retry.errors == []
+    assert retry.tasks[0].created is True
+    assert read_serviced_period(template_ticket) == "2026-W17"
 
 
 def test_scan_due_reports_create_value_error_per_template(
@@ -3130,634 +2907,51 @@ def test_scan_due_excludes_handled_task(repo: Path) -> None:
     assert second.due == []
 
 
-def test_scan_due_relaunches_an_active_period_left_by_a_dead_sweep(repo: Path) -> None:
-    """A dead sweep's period task is still `active` — the next sweep runs it.
+def test_scan_due_skips_an_active_run_left_by_a_dead_sweep(repo: Path) -> None:
+    """A dead sweep's run is still `active`; the next sweep does not relaunch it.
 
-    A sweep whose supervisor died mid-run (laptop sleep) leaves its in-flight
-    period task `active`, since starting a step writes no status. There is no
-    daemon and no concurrent sweep, so the next bare `coga recurring`
-    re-includes it in `.due` and `coga launch` runs it from its current step.
+    Existence of the run ticket means an open run: the sweep reports it and
+    leaves it for a human to finish or delete.
     """
     cfg = load_config(repo)
     now = datetime(2026, 4, 22, 10, 0, 0)
     scan_due(cfg, now=now)
 
     second = scan_due(cfg, now=now)
-    resumed = second.tasks[0]
-    assert resumed.status == "active"
-    assert resumed.created is False  # get-or-create returned the existing dir
-    assert resumed.launchable is True
-    assert resumed in second.due
+    existing = second.tasks[0]
+    assert existing.status == "active"
+    assert existing.created is False
+    assert existing.open_run is True
+    assert existing.launchable is False
+    assert second.due == []
+    assert second.open_runs == [existing]
 
 
-def test_scan_due_skips_paused_task(repo: Path) -> None:
-    """A `paused` period task stays skipped — a human deliberately parked it."""
+@pytest.mark.parametrize("status", ["paused", "blocked", "canceled", "draft"])
+def test_scan_due_skips_an_open_run_in_any_status_even_under_force(
+    repo: Path, status: str
+) -> None:
+    """Any non-`done` run is an open run: `--force` does not relaunch,
+    reactivate or replace it, and a headless forced sweep does not report it
+    as an agent refusal."""
     cfg = load_config(repo)
     now = datetime(2026, 4, 22, 10, 0, 0)
     first = scan_due(cfg, now=now)
-    task = first.tasks[0]
-
-    ticket = Ticket.read(task.ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "paused"
-    ticket.write(task.ref.path / "ticket.md")
-
-    second = scan_due(cfg, now=now)
-    assert second.tasks[0].status == "paused"
-    assert second.tasks[0].launchable is False
-    assert second.tasks[0].resuming is False
-    assert second.tasks[0].watchdog_paused is False
-    assert second.due == []
-
-    parked = first.tasks[0].ref.ticket_path.read_bytes()
-    headless_force = scan_due(cfg, now=now, force=True, allow_interactive=False)
-    assert headless_force.tasks == []
-    assert "requires a TTY" in _agent_refusals(headless_force)["weekly-check"]
-    assert first.tasks[0].ref.ticket_path.read_bytes() == parked
-
-
-@pytest.mark.parametrize("allow_interactive", [True, False])
-def test_scan_due_reports_watchdog_pause_and_preserves_prior_run(
-    repo: Path, allow_interactive: bool
-) -> None:
-    cfg, ref = _in_progress_period(repo)
-    replace_blackboard(ref.ticket_path, "\nCompleted scan findings to route.\n")
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-    saved_ticket = ref.ticket_path.read_bytes()
-    saved_log = log_path(cfg).read_bytes()
-
-    for now in (datetime(2026, 4, 22, 10), datetime(2026, 4, 29, 10)):
-        scan = scan_due(cfg, now=now, allow_interactive=allow_interactive)
-
-        assert scan.errors == []
-        assert len(scan.tasks) == 1
-        task = scan.tasks[0]
-        assert task.ref == ref
-        assert task.watchdog_paused is True
-        assert "system:watchdog" in task.watchdog_pause
-        assert task.created is False
-        # Resumed by a bare sweep with a terminal; refused (but retained for
-        # the needs-attention report) without one. Scanning mutates nothing.
-        assert task.resumes_pause is True
-        if allow_interactive:
-            assert scan.due == [task]
-            assert task.launch_refusal == ""
-        else:
-            assert scan.due == []
-            assert "requires a TTY" in task.launch_refusal
-        assert ref.ticket_path.read_bytes() == saved_ticket
-        assert log_path(cfg).read_bytes() == saved_log
-
-
-@pytest.mark.parametrize("reverse_lines", [False, True])
-@pytest.mark.parametrize(
-    "later_event",
-    [
-        "[human:marc] paused (active → paused)",
-        "[system] created (status=active)",
-    ],
-)
-def test_old_watchdog_pause_does_not_override_later_park_or_creation(
-    repo: Path, reverse_lines: bool, later_event: str
-) -> None:
-    cfg, ref = _in_progress_period(repo)
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "paused"
-    ticket.write(ref.ticket_path)
-    lines = [
-        f"2026-04-22 10:00 [{ref.id_slug}] [system:watchdog] "
-        "paused (active → paused) — liveness watchdog: REPL timed out\n",
-        f"2026-04-22 11:00 [{ref.id_slug}] {later_event}\n",
-    ]
-    if reverse_lines:
-        lines.reverse()  # merge=union need not preserve timestamp order.
-    log_path(cfg).write_text("".join(lines), encoding="utf-8", newline="\n")
-
-    scan = scan_due(cfg, now=datetime(2026, 4, 22, 12))
-
-    assert scan.tasks[0].watchdog_paused is False
-    assert scan.due == []
-
-
-@pytest.mark.parametrize("another_due", [False, True])
-@pytest.mark.parametrize("force", [False, True])
-def test_headless_sweep_repeatedly_escalates_refused_watchdog_resume(
-    repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys,
-    another_due: bool,
-    force: bool,
-) -> None:
-    """Without a terminal, a watchdog resume is refused but stays loud.
-
-    Bare and forced sweeps share the headless refusal: the period stays
-    paused, every sweep reports it as a problem and notifies, and the sweep
-    exits non-zero.
-    """
-    cfg, ref = _in_progress_period(repo)
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-    saved_ticket = ref.ticket_path.read_bytes()
-    if another_due:
-        _write_recurring(
-            repo, "later-check", (repo / "recurring/weekly-check/ticket.md").read_text(encoding="utf-8")
-        )
-        _write(
-                repo / "recurring/later-check/ticket.py",
-                "# Deterministic phase; the mocked launch below completes it.\n",
-            )
-    monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: False)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10))
-    launched: list[str] = []
-    records: list[recurring_cmd.RunRecord] = []
-    notifications: list[str] = []
-
-    def finish(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        launched.append(slug)
-        path = repo / "tasks" / slug / "ticket.md"
-        ticket = Ticket.read(path)
-        ticket.frontmatter["status"] = "done"
-        ticket.frontmatter.pop("step", None)
-        ticket.write(path)
-
-    _patch_recurring_command_launch(monkeypatch, repo, finish)
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
-    monkeypatch.setattr(
-        recurring_cmd, "notify", lambda cfg, text, **kw: notifications.append(text)
-    )
-    capsys.readouterr()
-
-    for _ in range(2):
-        assert recurring_cmd.run_recurring_scan(cfg, force=force) == 2
-
-    output = capsys.readouterr().out
-    assert "needs attention (watchdog timeout" in output
-    assert f"coga launch {ref.id_slug}" in output
-    assert "skip (paused)" not in output
-    expected_runs = (2 if force else 1) if another_due else 0
-    assert launched == ["recurring/later-check"] * expected_runs
-    assert ref.ticket_path.read_bytes() == saved_ticket
-    assert len([text for text in notifications if "watchdog timeout" in text]) == 2
-    assert len(records) == 2
-    for i, record in enumerate(records):
-        rendered = record.render()
-        assert "- problems: 1" in rendered
-        assert f"- tasks run: {int(another_due and (force or i == 0))}" in rendered
-        assert "## Unresolved recurring failures" in rendered
-        assert f"coga launch {ref.id_slug}" in rendered
-        refused = "Forced recovery refused:" if force else "Recovery refused:"
-        assert refused in rendered
-        assert "requires a TTY" in rendered
-
-
-def test_bare_sweep_retries_watchdog_pause_every_sweep_and_stays_loud(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys
-) -> None:
-    """A bare sweep resumes a watchdog pause with no `--force` and no cap.
-
-    The retry continues the saved step, but the timeout that parked it is
-    still reported: the needs-attention row, a `problems:` entry, a
-    notification and a non-zero exit, on every sweep it recurs.
-    """
-    cfg, ref = _in_progress_period(repo)
-    replace_blackboard(ref.ticket_path, "\nFindings from the interrupted run.\n")
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10))
-    launched: list[str] = []
-    records: list[recurring_cmd.RunRecord] = []
-    notifications: list[str] = []
-
-    def time_out_again(slug: str, **kwargs) -> str:  # type: ignore[no-untyped-def]
-        launched.append(slug)
-        current = Ticket.read(ref.ticket_path)
-        assert current.status == "active"
-        assert "Findings from the interrupted run." in current.body
-        current.frontmatter["status"] = "active"
-        current.write(ref.ticket_path)
-        return "timeout"
-
-    _patch_recurring_command_launch(monkeypatch, repo, time_out_again)
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
-    monkeypatch.setattr(
-        recurring_cmd, "notify", lambda cfg, text, **kw: notifications.append(text)
-    )
-    capsys.readouterr()
-
-    for _ in range(2):
-        assert recurring_cmd.run_recurring_scan(cfg) == 2
-
-    output = capsys.readouterr().out
-    assert output.count("needs attention (watchdog timeout; resuming)") == 2
-    assert launched == [ref.id_slug] * 2
-    assert Ticket.read(ref.ticket_path).status == "paused"
-    assert len([text for text in notifications if "watchdog timeout" in text]) == 2
-    for record in records:
-        rendered = record.render()
-        # The inherited timeout, plus this sweep's retry timing out again.
-        assert "- problems: 2" in rendered
-        assert "This sweep retries it" in rendered
-    log = log_path(cfg).read_text(encoding="utf-8")
-    assert log.count(
-        "[system:recurring] activated (paused → active) to resume a "
-        "watchdog-paused run"
-    ) == 2
-
-
-def _parked_period(
-    repo: Path, *, watchdog: bool = False, open_ask: bool = False
-) -> tuple[Config, TaskRef]:
-    """A period the sweep (or watchdog) parked, optionally after it blocked."""
-    from coga.blackboard import append_blocker
-
-    cfg, ref = _in_progress_period(repo)
-    if open_ask:
-        append_blocker(ref.ticket_path, "agent:claude", "which mirror to sync?")
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=watchdog)
-    assert Ticket.read(ref.ticket_path).status == "paused"
-    return cfg, ref
-
-
-def _run_entry(cfg: Config, entry: str) -> int:
-    if entry == "sweep":
-        return recurring_cmd.run_recurring_scan(cfg)
-    return recurring_cmd.run_recurring_named(cfg, "weekly-check")
-
-
-def _finish_launches(
-    monkeypatch: pytest.MonkeyPatch, repo: Path, ref: TaskRef
-) -> list[str]:
-    launched: list[str] = []
-
-    def finish(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        launched.append(slug)
-        current = Ticket.read(ref.ticket_path)
-        assert current.status == "active"
-        current.frontmatter["status"] = "done"
-        current.frontmatter.pop("step", None)
-        current.write(ref.ticket_path)
-
-    _patch_recurring_command_launch(monkeypatch, repo, finish)
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **kw: None)
-    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **kw: None)
-    return launched
-
-
-@pytest.mark.parametrize("entry", ["sweep", "named"])
-def test_sweep_pause_with_open_asks_waits_for_unblock_then_resumes(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, entry: str
-) -> None:
-    """A run that blocked stays parked until its asks are answered.
-
-    Relaunching an unanswered ask would only block again, so both entry
-    points leave it alone; `coga unblock` resolves the asks while keeping the
-    period paused, and the next sweep (or named launch) resumes it with the
-    answer on its blackboard.
-    """
-    cfg, ref = _parked_period(repo, open_ask=True)
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10))
-    launched = _finish_launches(monkeypatch, repo, ref)
-    capsys.readouterr()
-
-    assert _run_entry(cfg, entry) == 0
-    assert launched == []
-    assert Ticket.read(ref.ticket_path).status == "paused"
-    if entry == "sweep":
-        output = capsys.readouterr().out
-        assert f"skip (paused; open asks — coga unblock {ref.id_slug})" in output
-
-    monkeypatch.chdir(repo)
-    result = command_cli(["unblock", ref.id_slug, "--answer", "the eu mirror"])
-    assert result.returncode == 0, result.stderr
-    assert "still paused" in result.stdout
-    unblocked = Ticket.read(ref.ticket_path)
-    assert unblocked.status == "paused"
-    assert "the eu mirror" in unblocked.body
-    assert "unblocked (asks resolved, still paused): the eu mirror" in (
-        log_path(cfg).read_text(encoding="utf-8")
-    )
-
-    assert _run_entry(cfg, entry) == 0
-    assert launched == [ref.id_slug]
-    assert Ticket.read(ref.ticket_path).status == "done"
-
-
-@pytest.mark.parametrize("entry", ["sweep", "named"])
-@pytest.mark.parametrize("assist", [False, True])
-def test_human_pause_stays_parked(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, entry: str, assist: bool
-) -> None:
-    """`coga mark paused` is a human's park, including from an assist session."""
-    cfg, ref = _in_progress_period(repo)
-    if assist:
-        append_log(
-            cfg, ref.id_slug, "agent:claude", "paused (active → paused)"
-        )
-        ticket = Ticket.read(ref.ticket_path)
-        ticket.frontmatter["status"] = "paused"
-        ticket.write(ref.ticket_path)
-    else:
-        monkeypatch.chdir(repo)
-        result = CliRunner().invoke(app, ["mark", "paused", ref.id_slug])
-        assert result.exit_code == 0, result.output
-    parked = ref.ticket_path.read_bytes()
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10))
-    launched = _finish_launches(monkeypatch, repo, ref)
-
-    assert _run_entry(cfg, entry) == 0
-
-    assert launched == []
-    assert ref.ticket_path.read_bytes() == parked
-
-
-@pytest.mark.parametrize("entry", ["sweep", "named"])
-def test_headless_entry_refuses_agent_backed_sweep_pause_resume(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, entry: str
-) -> None:
-    """A non-forced resume goes through the same no-TTY refusal as `--force`."""
-    cfg, ref = _parked_period(repo)
-    parked = ref.ticket_path.read_bytes()
-    monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: False)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10))
-    launched = _finish_launches(monkeypatch, repo, ref)
-    capsys.readouterr()
-
-    code = _run_entry(cfg, entry)
-
-    captured = capsys.readouterr()
-    assert launched == []
-    assert ref.ticket_path.read_bytes() == parked
-    if entry == "sweep":
-        assert code == 0  # A headless TTY skip is a documented warning.
-        assert "skip (agent needs a TTY)" in captured.out
-    else:
-        assert code == 2
-        assert "requires a TTY" in captured.err
-
-
-@pytest.mark.parametrize("entry", ["sweep", "named"])
-def test_headless_pause_resume_reports_unknown_workflow(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, entry: str
-) -> None:
-    cfg, ref = _parked_period(repo)
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["workflow"] = "code"
-    ticket.write(ref.ticket_path)
-    parked = ref.ticket_path.read_bytes()
-    monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: False)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10))
-    launched = _finish_launches(monkeypatch, repo, ref)
-    capsys.readouterr()
-
-    assert _run_entry(cfg, entry) == 2
-
-    assert "'code' is a workflow group; use one of: code/agent-merge" in capsys.readouterr().err
-    assert launched == []
-    assert ref.ticket_path.read_bytes() == parked
-
-
-@pytest.mark.parametrize("entry", ["sweep", "named"])
-@pytest.mark.parametrize("watchdog", [False, True])
-def test_pause_resume_refuses_missing_agent_without_abandoning_later_tasks(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, entry: str, watchdog: bool
-) -> None:
-    cfg, ref = _parked_period(repo, watchdog=watchdog)
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["agent"] = "removed-agent"
-    ticket.write(ref.ticket_path)
-    parked = ref.ticket_path.read_bytes()
-    _write_recurring(
-        repo, "z-later", (repo / "recurring/weekly-check/ticket.md").read_text(encoding="utf-8")
-    )
-    later = create_named(cfg, "z-later", now=datetime(2026, 4, 29, 10)).ref
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10))
-    launched = _finish_launches(monkeypatch, repo, later)
-    records: list[recurring_cmd.RunRecord] = []
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
-    capsys.readouterr()
-
-    assert _run_entry(cfg, entry) == 2
-
-    assert ref.ticket_path.read_bytes() == parked
-    assert "removed-agent" in capsys.readouterr().err
-    assert launched == ([later.id_slug] if entry == "sweep" else [])
-    if entry == "sweep":
-        refused = next(o for o in records[0].outcomes if o.slug == ref.id_slug)
-        assert refused.result == "refused"
-        assert "not a configured agent type" in refused.detail
-
-
-@pytest.mark.parametrize("entry", ["sweep", "named"])
-@pytest.mark.parametrize("fence_count", [0, 2])
-def test_sweep_pause_with_unreadable_asks_is_reported_without_abandoning_later_tasks(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, entry: str, fence_count: int
-) -> None:
-    cfg, ref = _parked_period(repo, open_ask=True)
-    text = ref.ticket_path.read_text(encoding="utf-8")
-    fence = "<!-- coga:blackboard -->"
-    ref.ticket_path.write_text(
-        text.replace(fence, "\n".join([fence] * fence_count)),
-        encoding="utf-8", newline="\n",
-    )
-    parked = ref.ticket_path.read_bytes()
-    _write_recurring(
-        repo, "z-later", (repo / "recurring/weekly-check/ticket.md").read_text(encoding="utf-8")
-    )
-    later = create_named(cfg, "z-later", now=datetime(2026, 4, 29, 10)).ref
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10))
-    launched = _finish_launches(monkeypatch, repo, later)
-    records: list[recurring_cmd.RunRecord] = []
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
-    capsys.readouterr()
-
-    # Template scan errors are reported but do not change the sweep's exit
-    # code; a named launch returns its refusal directly.
-    assert _run_entry(cfg, entry) == (0 if entry == "sweep" else 2)
-
-    assert ref.ticket_path.read_bytes() == parked
-    assert "cannot read blockers for paused period" in capsys.readouterr().err
-    assert launched == ([later.id_slug] if entry == "sweep" else [])
-    if entry == "sweep":
-        assert len(records[0].scan_errors) == 1
-        assert records[0].scan_errors[0][0] == "weekly-check"
-        assert "- problems: 1" in records[0].render()
-
-
-@pytest.mark.parametrize("force", [False, True])
-def test_explicit_watchdog_recovery_continues_saved_step_and_clears_problem(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, force: bool
-) -> None:
-    cfg, ref = _in_progress_period(repo)
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["workflow"]["steps"].append(
-        {"name": "finish", "skills": ["direct/body"], "assignee": "agent"}
-    )
-    ticket.frontmatter["step"] = "2 (finish)"
-    ticket.write(ref.ticket_path)
-    replace_blackboard(ref.ticket_path, "\nFindings from the interrupted run.\n")
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-    if not force:
-        monkeypatch.chdir(repo)
-        result = CliRunner().invoke(app, ["mark", "active", ref.id_slug])
-        assert result.exit_code == 0, result.output
-
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10))
-    launched: list[str] = []
-    records: list[recurring_cmd.RunRecord] = []
-
-    def finish(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        launched.append(slug)
-        current = Ticket.read(ref.ticket_path)
-        assert current.step == "2 (finish)"
-        assert "Findings from the interrupted run." in current.body
-        current.frontmatter["status"] = "done"
-        current.frontmatter.pop("step", None)
-        current.write(ref.ticket_path)
-
-    _patch_recurring_command_launch(monkeypatch, repo, finish)
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
-
-    assert recurring_cmd.run_recurring_scan(cfg, force=force) == 0
-    assert launched == [ref.id_slug]
-    assert "- problems: 0" in records[0].render()
-    assert "- tasks run: 1" in records[0].render()
-    assert scan_due(cfg, now=datetime(2026, 4, 22, 10)).tasks[0].watchdog_paused is False
-
-
-@pytest.mark.parametrize(
-    ("launch_kind", "expected_result"),
-    [("timeout", "timed-out"), (None, "unfinished")],
-)
-def test_failed_forced_watchdog_recovery_fails_sweep_and_continues(
-    repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    launch_kind: str | None,
-    expected_result: str,
-) -> None:
-    cfg, ref = _in_progress_period(repo)
-    replace_blackboard(ref.ticket_path, "\nFindings still awaiting recovery.\n")
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-    _write_recurring(
-        repo, "zzz-check", (repo / "recurring/weekly-check/ticket.md").read_text(encoding="utf-8")
-    )
-    _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10))
-    launched: list[str] = []
-    records: list[recurring_cmd.RunRecord] = []
-
-    def launch(slug: str, **kwargs) -> str | None:  # type: ignore[no-untyped-def]
-        launched.append(slug)
-        path = repo / "tasks" / slug / "ticket.md"
-        ticket = Ticket.read(path)
-        ticket.frontmatter["status"] = "active" if slug == ref.id_slug else "done"
-        ticket.write(path)
-        return launch_kind if slug == ref.id_slug else None
-
-    _patch_recurring_command_launch(monkeypatch, repo, launch)
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
-
-    assert recurring_cmd.run_recurring_scan(cfg, force=True) == 2
-    assert launched == [ref.id_slug, "recurring/zzz-check"]
-    assert [outcome.result for outcome in records[0].outcomes] == [
-        expected_result, "completed"
-    ]
-    assert "- problems: 1" in records[0].render()
-    assert "- tasks run: 2" in records[0].render()
-    assert Ticket.read(ref.ticket_path).status == "paused"
-    assert "Findings still awaiting recovery." in ref.ticket_path.read_text(encoding="utf-8")
-
-
-def _drop_created_period_at_admission(
-    monkeypatch: pytest.MonkeyPatch, control_move: str
-) -> None:
-    """Make the create sync find control replaced or reaped the new period."""
-
-    def moved_on_control(cfg, template, ref, **kwargs):  # type: ignore[no-untyped-def]
-        if control_move == "handled":
-            shutil.rmtree(ref.path)
-            return False
-        ticket = Ticket.read(ref.ticket_path)
-        ticket.frontmatter["period_generation"] = "replacement-generation"
-        ticket.write(ref.ticket_path)
-        return False
-
-    monkeypatch.setattr(recurring_cmd, "_sync_recurring_create", moved_on_control)
-
-
-def test_watchdog_reminders_ping_the_ticket_owner(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg, ref = _in_progress_period(repo)
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["owner"] = "nina"
-    ticket.write(ref.ticket_path)
-    cfg.slack_users.update({"nina": "U_OWNER"})
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-    messages: list[tuple[str, str]] = []
-
-    def capture(url, json=None, timeout=None):  # type: ignore[no-untyped-def]
-        messages.append((url, json["text"]))
-
-        class Response:
-            status_code = 200
-            text = "ok"
-
-        return Response()
-
-    monkeypatch.setattr("requests.post", capture)
-    monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: False)
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **kw: None)
-
-    for _ in range(2):
-        assert recurring_cmd.run_recurring_scan(cfg) == 2
-
-    assert len(messages) == 2
-    for url, message in messages:
-        assert url == IMPORTANT_WEBHOOK
-        assert "<@U_OWNER>" in message
-        # The owner is the only person a post addresses; there is no cc trailer.
-        assert "(cc " not in message
-        assert f"coga launch {ref.id_slug}" in message
-
-
-def test_scan_due_stale_done_replacement_respects_tty_gate(
-    repo: Path, capsys
-) -> None:
-    """Replacing a stale done run puts an agent run in front of the sweep, so
-    a TTY-less scan refuses it exactly like a fresh create — the stale run
-    stays `done`, untouched."""
-    cfg = load_config(repo)
-    first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))  # week 17
     ref = first.tasks[0].ref
-    ticket = Ticket.read(ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "done"
-    ticket.write(ref.path / "ticket.md")
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["status"] = status
+    ticket.write(ref.ticket_path)
+    parked = ref.ticket_path.read_bytes()
 
-    scan = scan_due(
-        cfg, now=datetime(2026, 4, 29, 10, 0, 0), allow_interactive=False
-    )
-    assert scan.tasks == []
-    assert scan.errors == []
-    assert "an agent run requires a TTY" in _agent_refusals(scan)["weekly-check"]
-    assert Ticket.read(ref.path / "ticket.md").status == "done"
-    assert read_serviced_period(
-        repo / "recurring" / "weekly-check" / "ticket.md"
-    ) == "2026-W17"
+    for kwargs in ({}, {"force": True}, {"force": True, "allow_interactive": False}):
+        scan = scan_due(cfg, now=now, **kwargs)
+        [task] = scan.tasks
+        assert task.status == status
+        assert task.open_run is True
+        assert task.launchable is False
+        assert scan.due == []
+        assert "weekly-check" not in _agent_refusals(scan)
+        assert ref.ticket_path.read_bytes() == parked
 
 
 def test_scan_due_serviced_done_period_skips_without_tty(
@@ -3782,29 +2976,6 @@ def test_scan_due_serviced_done_period_skips_without_tty(
         ("weekly-check", "done", False)
     ]
     assert "requires a TTY" not in capsys.readouterr().err
-
-
-def test_create_named_replaces_stale_done_run(repo: Path) -> None:
-    """`coga recurring launch <name>` (and the `dream` alias) replace a
-    stale done run too — both entry points share `create_template`."""
-    cfg = load_config(repo)
-    first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))  # week 17
-    ref = first.tasks[0].ref
-    ticket = Ticket.read(ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "done"
-    ticket.write(ref.path / "ticket.md")
-
-    outcome = create_named(cfg, "weekly-check", now=datetime(2026, 4, 29, 10, 0, 0))
-    assert outcome.created is True
-    assert outcome.replaced_done is True
-    assert outcome.ref.id_slug == ref.id_slug
-    assert Ticket.read(outcome.ref.path / "ticket.md").status == "active"
-    assert read_serviced_period(
-        repo / "recurring" / "weekly-check" / "ticket.md"
-    ) == "2026-W18"
-
-
-# --- coga recurring launch / the `dream` alias path --------------------------
 
 
 @pytest.fixture
@@ -3846,8 +3017,10 @@ def test_recurring_launch_creates_dream_task(
     )
     result = CliRunner().invoke(app, ["recurring", "launch", "dream"])
 
-    assert result.exit_code == 0, result.output
+    # The fake session ends with the step open, so the runner blocks the run.
+    assert result.exit_code == 2, result.output
     assert "Created recurring/dream" in result.output
+    assert "blocked — agent session ended with the step open" in result.output
 
     cfg = load_config(dream_repo)
     refs = list_tasks(cfg)
@@ -3858,6 +3031,7 @@ def test_recurring_launch_creates_dream_task(
     ticket = Ticket.read(refs[0].path / "ticket.md")
     assert ticket.title == "Dream"
     assert "mode" not in ticket.frontmatter
+    assert ticket.status == "blocked"
     # Dream's template declares no workflow, so it creates with the
     # `direct/body` workflow: it runs its body's ordered phases directly,
     # but is still a workflow-carrying, bumpable, valid active task.
@@ -3876,13 +3050,8 @@ def test_recurring_launch_creates_dream_task(
 def test_recurring_scan_launches_a_create_that_autocrlf_rewrote_on_disk(
     git_repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A line-ending rewrite during the create sync is not a control change.
-
-    With `core.autocrlf=true`, restoring the landed create from control
-    rewrites the same period ticket LF -> CRLF. Comparing raw bytes read that
-    as "changed on the control branch during recurring admission" and silently
-    dropped the period the sweep had just created.
-    """
+    """`core.autocrlf=true` does not stop a sweep from creating, launching,
+    deleting and publishing a run, nor its template's serviced period."""
     coga_os = git_repo.coga_os
     git_repo.git("config", "core.autocrlf", "true")
     _seed_period_task_context(coga_os)
@@ -3899,6 +3068,8 @@ def test_recurring_scan_launches_a_create_that_autocrlf_rewrote_on_disk(
         ## Description
 
         Run the weekly check.
+
+        <!-- coga:blackboard -->
         """,
     )
     _seed_global_log(git_repo)
@@ -3923,61 +3094,17 @@ def test_recurring_scan_launches_a_create_that_autocrlf_rewrote_on_disk(
 
     assert recurring_cmd.run_recurring_scan(cfg) == 0
     assert launched == ["recurring/weekly-check"]
-
-
-def test_recurring_launch_explicit_rerun_bypasses_handled_period_ledger(
-    git_repo, monkeypatch
-) -> None:
-    """Manual `recurring launch` is an explicit same-period rerun override."""
-    coga_os = git_repo.coga_os
-    _seed_period_task_context(coga_os)
-    _write_recurring(
-        coga_os,
-        "weekly-check",
-        """
-        ---
-        schedule: "0 9 * * 1"
-        title: "Weekly check"
-        owner: marc
-        ---
-
-        ## Description
-
-        Run the weekly check.
-        """,
+    assert _control_serviced_period(git_repo, "weekly-check") == "2026-W17"
+    # The fake launch wrote `done` without the exit script, so the run is a
+    # leftover: the next sweep deletes it and publishes the removal.
+    assert Ticket.read(ticket_path).status == "done"
+    assert recurring_cmd.run_recurring_scan(cfg) == 0
+    assert launched == ["recurring/weekly-check"]
+    assert not ticket_path.exists()
+    tree = git_repo.git(
+        "ls-tree", "-r", "--name-only", "main", cwd=git_repo.origin
     )
-    _seed_template_blackboard(coga_os, "weekly-check", "state\n")
-    _seed_global_log(git_repo)
-    git_repo.git("add", "coga/contexts", "coga/recurring/weekly-check")
-    git_repo.git("commit", "-m", "seed recurring template")
-    git_repo.git("push", "origin", "main")
-
-    launch_calls: list[tuple[object, ...]] = []
-    _patch_recurring_command_launch(
-        monkeypatch, coga_os, lambda *a, **k: launch_calls.append(a)
-    )
-    first = CliRunner().invoke(app, ["recurring", "launch", "weekly-check"])
-    assert first.exit_code == 0, first.output
-    cfg = load_config(coga_os)
-    ref = list_tasks(cfg)[0]
-    launch_calls.clear()
-
-    ticket = Ticket.read(ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "done"
-    ticket.write(ref.path / "ticket.md")
-    git_repo.git("add", f"coga/tasks/{ref.id_slug}")
-    git_repo.git("commit", "-m", "complete recurring period")
-    git_repo.git("rm", "-r", f"coga/tasks/{ref.id_slug}")
-    git_repo.git("commit", "-m", "delete completed recurring period")
-    git_repo.git("push", "origin", "main")
-    (coga_os / "tasks").mkdir(exist_ok=True)
-
-    second = CliRunner().invoke(app, ["recurring", "launch", "weekly-check"])
-
-    assert second.exit_code == 0, second.output
-    assert launch_calls == [(ref.id_slug,)]
-    assert (coga_os / "tasks" / ref.id_slug / "ticket.md").is_file()
-    assert not git_repo.origin_tracks(f"coga/tasks/{ref.id_slug}/ticket.md")
+    assert "coga/tasks/recurring/weekly-check/ticket.md" not in tree
 
 
 def test_recurring_launch_defaults_the_main_agent_to_the_configured_default(
@@ -4000,24 +3127,30 @@ def test_recurring_launch_defaults_the_main_agent_to_the_configured_default(
     assert derived_operator(dream_repo, refs[0].id_slug) == "claude"
 
 
-@pytest.mark.parametrize("rerun", [False, True])
 def test_recurring_launch_is_idempotent(
-    dream_repo: Path, monkeypatch: pytest.MonkeyPatch, rerun: bool
+    dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A second named launch while the first run is open skips it (exit 2)
+    instead of creating a second run or relaunching the first."""
+    launches: list[str] = []
     monkeypatch.setattr(
-        "coga.launch.launch_recurring_period", lambda *a, **k: LaunchResult(None)
+        "coga.launch.launch_recurring_period",
+        lambda slug, **k: launches.append(slug) or LaunchResult(None),
     )
     runner = CliRunner()
-    args = ["recurring", "launch", "dream", *(["--rerun"] if rerun else [])]
+    args = ["recurring", "launch", "dream"]
     first = runner.invoke(app, args)
     second = runner.invoke(app, args)
 
-    assert first.exit_code == 0, first.output
-    assert second.exit_code == 0, second.output
+    assert first.exit_code == 2, first.output  # blocked: step left open
+    assert second.exit_code == 2, second.output
     assert "Created recurring/dream" in first.output
-    assert "already created for this period" in second.output
+    assert "recurring/dream is an open run (blocked)" in second.output
+    assert launches == ["recurring/dream"]
     # Idempotent: one task directory, not two.
     assert len(list_tasks(load_config(dream_repo))) == 1
+    lines = task_log_lines(load_config(dream_repo), "recurring/dream")
+    assert "skipped (open run (blocked))" in lines[-1]
 
 
 def test_recurring_launch_and_scan_converge(dream_repo: Path) -> None:
@@ -4028,9 +3161,10 @@ def test_recurring_launch_and_scan_converge(dream_repo: Path) -> None:
     manual = create_named(cfg, "dream", now=now)
     assert manual.created is True
 
-    # The bare-recurring scan, same period, sees the task already exists.
+    # The bare-recurring scan, same period, sees the run already exists.
     scan = scan_due(cfg, now=now)
     assert [t.created for t in scan.tasks] == [False]
+    assert [t.open_run for t in scan.tasks] == [True]
     assert scan.errors == []
     assert len(list_tasks(cfg)) == 1
 
@@ -4038,124 +3172,40 @@ def test_recurring_launch_and_scan_converge(dream_repo: Path) -> None:
 # --- coga recurring --force (forced full run) ----------------------------------
 
 
-def test_scan_due_force_reruns_already_done_period(repo: Path) -> None:
-    """`--force` (`force=True`) surfaces the real `recurring/<name>` task for
-    launch even after it ran and moved to `done` — no `-dbg-` scratch run, and
-    the real task is reused, not duplicated."""
+def test_scan_due_force_replaces_a_done_leftover_with_a_fresh_run(
+    repo: Path,
+) -> None:
+    """`--force` (`force=True`) never reactivates a finished run: the `done`
+    leftover is deleted and a fresh copy of the template created for launch,
+    at the same `recurring/<name>` path — no `-dbg-` scratch run."""
     cfg = load_config(repo)
     now = datetime(2026, 4, 22, 10, 0, 0)
 
-    # The real current-period task exists and has moved past `active`, so the
-    # normal sweep would skip it.
     period = scan_due(cfg, now=now)
     period_slug = period.tasks[0].ref.id_slug
     ticket_path = period.tasks[0].ref.path / "ticket.md"
     t = Ticket.read(ticket_path)
     t.frontmatter["status"] = "done"
     ticket_path.write_text(t.render(), encoding="utf-8", newline="\n")
-    assert scan_due(cfg, now=now).due == []  # nothing launchable normally
 
     forced = scan_due(cfg, now=now, force=True)
     assert forced.errors == []
-    assert len(forced.tasks) == 1
-    run = forced.tasks[0]
-    # The real period task is reused — same slug, no `-dbg-` scratch.
+    assert [r.id_slug for r in forced.removed_runs] == [period_slug]
+    [run] = forced.tasks
     assert run.ref.id_slug == period_slug
     assert "-dbg-" not in run.ref.id_slug
-    # `forced` includes the `done` task (coga launch re-activates it); the
-    # status-filtered `due` list still skips it.
-    assert run.status == "done"
-    assert forced.forced == [run]
-    assert forced.due == []
-    # No second task dir created — the real run is reused, not cloned.
+    assert run.created is True
+    assert run.status == "active"
+    assert forced.due == [run]
+    assert Ticket.read(ticket_path).status == "active"
     assert len(list_tasks(cfg)) == 1
-
-
-def test_forced_recurring_run_refuses_canceled_period(repo: Path) -> None:
-    cfg = load_config(repo)
-    now = datetime(2026, 4, 22, 10, 0, 0)
-    period = scan_due(cfg, now=now)
-    ticket_path = period.tasks[0].ref.path / "ticket.md"
-    ticket = Ticket.read(ticket_path)
-    ticket.frontmatter["status"] = "canceled"
-    ticket.frontmatter.pop("step", None)
-    ticket.write(ticket_path)
-    forced = scan_due(
-        cfg,
-        now=now,
-        force=True,
-        allow_interactive=False,
-        agent_unavailable_reason=(
-            "temporary control worktree accepts deterministic periods only"
-        ),
-    )
-
-    assert forced.errors == []
-    assert forced.forced[0].status == "canceled"
-
-    with pytest.raises(
-        recurring_cmd.RecurringError,
-        match="task is canceled and cannot be reactivated",
-    ):
-        recurring_cmd._prepare_forced_launch(cfg, forced.forced[0])
-
-    assert Ticket.read(ticket_path).status == "canceled"
-
-
-def test_scan_due_force_defers_existing_done_period_until_launch(
-    repo: Path,
-) -> None:
-    """Scan only discovers finished tasks; launch records the forced rerun."""
-    _write_recurring(
-        repo,
-        "weekly-check",
-        """
-        ---
-        schedule: "0 9 * * 1"
-        title: "Weekly deliverability check"
-        owner: marc
-        state_keys:
-        - cursor
-        ---
-
-        ## Description
-
-        Run the full deliverability diagnostic suite.
-        """,
-    )
-    _seed_template_blackboard(repo, "weekly-check", "cursor: old\n")
-    cfg = load_config(repo)
-
-    first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
-    ref = first.tasks[0].ref
-    ticket_path = ref.path / "ticket.md"
-    t = Ticket.read(ticket_path)
-    t.frontmatter["status"] = "done"
-    ticket_path.write_text(t.render(), encoding="utf-8", newline="\n")
-    # Rewrite the template blackboard region to just the cursor. This used to
-    # clobber the W17 high-water the first create wrote; the ledger lives in
-    # the repo-global log now, so nothing a blackboard rewrite can reach.
-    _seed_template_blackboard(repo, "weekly-check", "cursor: new\n")
-
-    forced = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0), force=True)
-
-    assert forced.forced[0].ref == ref
-    # Still W17: the scan discovered the finished task but has not recorded the
-    # forced W18 rerun — that happens when the launch loop reaches it.
-    assert (
-        read_serviced_period(repo / "recurring" / "weekly-check" / "ticket.md")
-        == "2026-W17"
-    )
-    assert '"cursor": "old"' in (ref.path / ".state-snapshot.json").read_text(encoding="utf-8")
-    log = "\n".join(task_log_lines(cfg, "recurring/weekly-check"))
-    assert "reused recurring/weekly-check for 2026-W18" not in log
-    assert "created recurring/weekly-check for 2026-W18" not in log
 
 
 def test_scan_due_force_does_not_advance_live_prior_period_task(
     repo: Path,
 ) -> None:
-    """A force scan relaunches live work without marking a newer period done."""
+    """A force scan neither relaunches an open prior-period run nor records
+    the newer period as serviced; its frozen state snapshot is untouched."""
     _write_recurring(
         repo,
         "weekly-check",
@@ -4183,23 +3233,22 @@ def test_scan_due_force_does_not_advance_live_prior_period_task(
 
     forced = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0), force=True)
 
-    assert forced.forced[0].ref == ref
-    assert forced.forced[0].status == "active"
+    assert forced.open_runs[0].ref == ref
+    assert forced.open_runs[0].status == "active"
+    assert forced.due == []
     assert read_serviced_period(
         repo / "recurring" / "weekly-check" / "ticket.md"
     ) == "2026-W17"
-    log = "\n".join(task_log_lines(cfg, "recurring/weekly-check"))
-    assert "reused recurring/weekly-check for 2026-W18" not in log
     assert '"cursor": "old"' in (ref.path / ".state-snapshot.json").read_text(encoding="utf-8")
 
 
 def test_scan_due_force_recreates_serviced_deleted_period(repo: Path) -> None:
-    """`--force` bypasses the serviced-period ledger: a period that already
-    ran and had its task dir deleted is re-created as a real run."""
+    """`--force` bypasses `serviced_period`: a period that already ran and
+    had its run deleted is re-created as a real run."""
     cfg = load_config(repo)
     now = datetime(2026, 4, 22, 10, 0, 0)
 
-    # First real run, then delete the task dir (as Dream's retro pass would).
+    # First real run, then delete the run (as its completion does).
     first = scan_due(cfg, now=now)
     shutil.rmtree(first.tasks[0].ref.path)
 
@@ -4210,52 +3259,15 @@ def test_scan_due_force_recreates_serviced_deleted_period(repo: Path) -> None:
 
     # Force re-creates the real period task instead.
     forced = scan_due(cfg, now=now, force=True)
-    assert len(forced.forced) == 1
-    run = forced.forced[0]
+    assert len(forced.due) == 1
+    run = forced.due[0]
     assert run.ref is not None
+    assert run.created is True
     assert "-dbg-" not in run.ref.id_slug
     assert run.status == "active"
-    log = "\n".join(task_log_lines(cfg, "recurring/weekly-check"))
-    assert log.count("created recurring/weekly-check for 2026-W17") == 1
-
-
-def test_recurring_force_does_not_service_unreached_existing_task(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A forced done task is serviced only once the launch loop reaches it."""
-    _seed_agent_workflow(repo)
-    _write_recurring_agent(
-        repo, "aaa-first", schedule="0 9 * * 1", title="First check"
-    )
-    _write_recurring_agent(
-        repo, "zzz-second", schedule="0 9 * * 1", title="Second check"
-    )
-    cfg = load_config(repo)
-    second = create_named(cfg, "zzz-second", now=datetime(2026, 4, 22, 10, 0, 0))
-    ticket = Ticket.read(second.ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "done"
-    ticket.frontmatter.pop("step", None)
-    ticket.write(second.ref.path / "ticket.md")
-
-    launched: list[str] = []
-
-    def stop_after_first(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        launched.append(slug)
-        raise RuntimeError("stop sweep before second template")
-
-    _patch_recurring_command_launch(monkeypatch, repo, stop_after_first)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 29, 10, 0, 0))
-    _allow_interactive_recurring(monkeypatch)
-    monkeypatch.chdir(repo)
-
-    result = CliRunner().invoke(app, ["recurring", "--force"])
-
-    assert result.exit_code == 1
-    assert launched == ["recurring/aaa-first"]
     assert read_serviced_period(
-        repo / "recurring" / "zzz-second" / "ticket.md"
+        repo / "recurring" / "weekly-check" / "ticket.md"
     ) == "2026-W17"
-    assert Ticket.read(second.ref.path / "ticket.md").status == "done"
 
 
 def test_recurring_force_launches_every_template(
@@ -4264,7 +3276,7 @@ def test_recurring_force_launches_every_template(
     launched: list[str] = []
     _allow_interactive_recurring(monkeypatch)
     _patch_recurring_command_launch(
-        monkeypatch, repo, lambda slug, **k: launched.append(slug)
+        monkeypatch, repo, _finishing_launch(repo, launched)
     )
     monkeypatch.chdir(repo)
     result = CliRunner().invoke(app, ["recurring", "--force"])
@@ -4295,46 +3307,14 @@ def test_recurring_force_skips_interactive_template_without_tty(
 
     result = CliRunner().invoke(app, ["recurring", "--force"])
 
-    assert result.exit_code == 0, result.output
+    # A refused due template is a problem the sweep reports with exit 2.
+    assert result.exit_code == 2, result.output
     assert launched == []
-    assert "No recurring templates to launch." in result.output
+    assert "No due recurring tasks could be launched." in result.output
     combined = result.output + (result.stderr or "")
     assert "skipping weekly-check" in combined
     assert "an agent run requires a TTY" in combined
     assert list_tasks(load_config(repo)) == []
-
-
-def test_recurring_force_refuses_canceled_agent_period_without_tty(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Headless admission must not hide a forced cancellation refusal."""
-    cfg = load_config(repo)
-    outcome = create_named(
-        cfg, "weekly-check", now=datetime(2026, 4, 22, 10, 0, 0)
-    )
-    ticket = Ticket.read(outcome.ref.ticket_path)
-    ticket.frontmatter["status"] = "canceled"
-    ticket.frontmatter.pop("step", None)
-    ticket.write(outcome.ref.ticket_path)
-
-    launched: list[str] = []
-    monkeypatch.setattr(
-        "coga.recurring_runner.interactive_stdio_has_tty", lambda: False
-    )
-    _patch_recurring_command_launch(
-        monkeypatch, repo, lambda slug, **kwargs: launched.append(slug)
-    )
-    monkeypatch.chdir(repo)
-
-    result = CliRunner().invoke(app, ["recurring", "--force"])
-
-    assert result.exit_code == 2, result.output
-    assert launched == []
-    combined = result.output + (result.stderr or "")
-    assert "task is canceled and cannot be reactivated" in combined
-    assert "No recurring templates to launch." not in combined
-    assert "an agent run requires a TTY" not in combined
-    assert Ticket.read(outcome.ref.ticket_path).status == "canceled"
 
 
 def test_recurring_launch_unknown_template_fails(dream_repo: Path) -> None:
@@ -4356,6 +3336,7 @@ def test_recurring_launch_invokes_launch(
         ticket = Ticket.read(dream_repo / "tasks" / task / "ticket.md")
         assert ticket.status == "active"
         calls.append(task)
+        _finish_period_task(dream_repo, task)
         return LaunchResult(None)
 
     monkeypatch.setattr("coga.launch.launch_recurring_period", fake_launch)
@@ -4387,7 +3368,7 @@ def test_recurring_launch_passes_ephemeral_agent_override(
     seen: list[str | None] = []
     monkeypatch.setattr(
         "coga.launch.launch_recurring_period",
-        lambda task, **kwargs: seen.append(kwargs.get("agent_override")) or LaunchResult(None),
+        _finishing_launch(dream_repo, seen, lambda _s, kw: kw.get("agent_override")),
     )
 
     result = CliRunner().invoke(app, args)
@@ -4420,15 +3401,10 @@ def test_recurring_launch_threads_configured_timeout_limits(
     )
     seen: list[tuple[float | None, float | None, bool]] = []
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        seen.append(
-            (
-                kwargs.get("idle_timeout"),
-                kwargs.get("max_session"),
-                            )
-        )
-        return LaunchResult(None)
-
+    fake_launch = _finishing_launch(
+        dream_repo, seen,
+        lambda _s, kw: (kw.get("idle_timeout"), kw.get("max_session")),
+    )
     monkeypatch.setattr("coga.launch.launch_recurring_period", fake_launch)
 
     result = CliRunner().invoke(app, ["recurring", "launch", "dream"])
@@ -4437,80 +3413,60 @@ def test_recurring_launch_threads_configured_timeout_limits(
     assert seen == [(120.0, 3600.0)]
 
 
-def test_recurring_launch_resumes_an_active_orphan(
+def test_recurring_launch_skips_an_active_orphan(
     dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`coga recurring launch <name>` resumes an orphaned `active` task.
+    """`coga recurring launch <name>` does not relaunch an existing run.
 
-    The on-demand path (the `coga dream` alias) follows the same rule as the
-    bare sweep: an `active` period task left by a dead supervisor is
-    relaunched (resumed), not refused.
+    An `active` run left by a dead supervisor is an open run: the named
+    launch notifies, writes a `skipped` outcome line and exits 2.
     """
     calls: list[str] = []
     monkeypatch.setattr(
         "coga.launch.launch_recurring_period",
         lambda task, **k: calls.append(task) or LaunchResult(None),
     )
-
-    # First call creates the period task (`active`); the stubbed launch
-    # leaves it `active`, as a sweep that died mid-run does.
-    CliRunner().invoke(app, ["recurring", "launch", "dream"])
     cfg = load_config(dream_repo)
-    ref = list_tasks(cfg)[0]
-    calls.clear()
+    orphan = create_named(cfg, "dream")
+    assert Ticket.read(orphan.ref.ticket_path).status == "active"
 
     result = CliRunner().invoke(app, ["recurring", "launch", "dream"])
 
-    assert result.exit_code == 0, result.output
-    assert "Resuming" in result.output
-    assert calls == [ref.id_slug]  # relaunched, not refused
+    assert result.exit_code == 2, result.output
+    assert "recurring/dream is an open run (active)" in result.output
+    assert calls == []
+    assert Ticket.read(orphan.ref.ticket_path).status == "active"
+    line = task_log_lines(cfg, "recurring/dream")[-1]
+    assert "[system:recurring]" in line
+    assert "skipped (open run (active))" in line
 
 
-def test_recurring_launch_refuses_done_task(
+def test_recurring_launch_deletes_a_done_leftover_and_runs_again(
     dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A named launch without `--rerun` still leaves a completed period alone."""
+    """A named launch is an explicit request: a `done` leftover is deleted
+    and the current period runs again, whatever `serviced_period` says."""
     calls: list[str] = []
     monkeypatch.setattr(
-        "coga.launch.launch_recurring_period",
-        lambda task, **k: calls.append(task) or LaunchResult(None),
+        "coga.launch.launch_recurring_period", _finishing_launch(dream_repo, calls)
     )
 
-    CliRunner().invoke(app, ["recurring", "launch", "dream"])
+    first = CliRunner().invoke(app, ["recurring", "launch", "dream"])
+    assert first.exit_code == 0, first.output
     cfg = load_config(dream_repo)
-    ref = list_tasks(cfg)[0]
-    ticket = Ticket.read(ref.path / "ticket.md")
-    ticket.frontmatter["status"] = "done"
-    ticket.write(ref.path / "ticket.md")
-    calls.clear()
+    [ref] = list_tasks(cfg)
+    assert Ticket.read(ref.ticket_path).status == "done"  # leftover
 
     result = CliRunner().invoke(app, ["recurring", "launch", "dream"])
 
     assert result.exit_code == 0, result.output
-    assert "is done; not launching" in result.output
-    assert calls == []
-
-
-@pytest.mark.parametrize("status", ["paused", "canceled"])
-def test_named_rerun_preserves_human_parked_period(
-    dream_repo: Path, monkeypatch: pytest.MonkeyPatch, status: str
-) -> None:
-    cfg = load_config(dream_repo)
-    first = create_named(cfg, "dream")
-    ticket = Ticket.read(first.ref.ticket_path)
-    ticket.frontmatter["status"] = status
-    ticket.write(first.ref.ticket_path)
-    before = first.ref.ticket_path.read_bytes()
-    monkeypatch.setattr(
-        "coga.launch.launch_recurring_period",
-        lambda *a, **k: pytest.fail("rerun launched human-parked work"),
-    )
-
-    result = CliRunner().invoke(app, ["recurring", "launch", "dream", "--rerun"])
-
-    assert result.exit_code == 0, result.output
-    assert f"is {status}; not launching" in result.output
-    assert first.ref.ticket_path.read_bytes() == before
+    assert "Deleted finished run recurring/dream" in result.output
+    assert "Created recurring/dream" in result.output
+    assert calls == ["recurring/dream", "recurring/dream"]
+    period = read_serviced_period(dream_repo / "recurring" / "dream" / "ticket.md")
+    lines = task_log_lines(cfg, "recurring/dream")
+    assert any("deleted finished run left by an earlier completion" in l for l in lines)
+    assert [l for l in lines if f"run {period} ok" in l].__len__() == 2
 
 
 def test_recurring_launch_interactive_leaves_limits_unarmed(
@@ -4520,9 +3476,10 @@ def test_recurring_launch_interactive_leaves_limits_unarmed(
     seen: list[tuple[float | None, float | None]] = []
     monkeypatch.setattr(
         "coga.launch.launch_recurring_period",
-        lambda task, **k: seen.append(
-            (k.get("idle_timeout"), k.get("max_session"))
-        ) or LaunchResult(None),
+        _finishing_launch(
+            dream_repo, seen,
+            lambda _s, k: (k.get("idle_timeout"), k.get("max_session")),
+        ),
     )
 
     result = CliRunner().invoke(
@@ -4623,11 +3580,11 @@ def test_bare_recurring_materializes_dream_with_the_default_agent_key(
     assert seen == ["codex"]
 
 
-def test_forced_dream_rerun_keeps_the_frozen_agent_after_the_default_changes(
+def test_forced_dream_rerun_creates_a_fresh_run_with_the_new_default_agent(
     dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An already-materialized period ticket keeps its `agent:` when a forced
-    rerun reactivates it; the new default applies from the next new period."""
+    """`--force` never reactivates a finished run: it deletes the `done`
+    leftover and creates a fresh copy, stamped with the current default."""
     _dream_with_codex(dream_repo, default_agent=None)
     _allow_interactive_recurring(monkeypatch)
     seen: list[str | None] = []
@@ -4643,7 +3600,8 @@ def test_forced_dream_rerun_keeps_the_frozen_agent_after_the_default_changes(
 
     rerun = CliRunner().invoke(app, ["recurring", "--force"])
     assert rerun.exit_code == 0, rerun.output
-    assert seen == ["claude", "claude"]
+    assert "Deleted finished run recurring/dream" in rerun.output
+    assert seen == ["claude", "codex"]
 
 
 def test_bare_recurring_skips_interactive_without_tty_and_continues(
@@ -4683,17 +3641,14 @@ def test_bare_recurring_skips_interactive_without_tty_and_continues(
         return R()
 
     _patch_recurring_command_launch(
-        monkeypatch, repo, lambda slug, **kwargs: launched.append(slug)
-    )
-    monkeypatch.setattr(
-        "coga.recurring_runner._stop_if_unfinished_after_launch",
-        lambda *args, **kwargs: None,
+        monkeypatch, repo, _finishing_launch(repo, launched)
     )
     monkeypatch.setattr("requests.post", capture_slack)
 
     result = CliRunner().invoke(app, ["recurring"])
 
-    assert result.exit_code == 0, result.output
+    # The refused agent template makes the sweep exit 2 after the script ran.
+    assert result.exit_code == 2, result.output
     assert launched == ["recurring/z-script-check"]
     combined = result.output + (result.stderr or "")
     assert "skipping weekly-check" in combined
@@ -4765,8 +3720,12 @@ def test_bare_recurring_skips_malformed_schedule_and_continues(
 
     result = CliRunner().invoke(app, ["recurring"])
 
-    assert result.exit_code == 0, result.output
+    # Every due template still ran; the template error makes the sweep exit 2.
+    assert result.exit_code == 2, result.output
     assert calls == ["recurring/weekly-check", "recurring/z-agent-check"]
+    bad_lines = task_log_lines(load_config(repo), "recurring/bad-cron")
+    assert len(bad_lines) == 1
+    assert "[system:recurring] run - failed (`schedule` is not a valid cron" in bad_lines[0]
     combined = result.output + (result.stderr or "")
     assert "skipping bad-cron" in combined
     assert "`schedule` is not a valid cron expression" in combined
@@ -4778,11 +3737,10 @@ def test_bare_recurring_skips_malformed_schedule_and_continues(
 def test_bare_recurring_continues_past_unfinished_interactive_task(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Interactive templates do not gate the sweep on `status: done`.
-
-    Exiting the agent without marking done parks the run, not the sweep: the
-    sweep pauses that task under its own actor, prints a note, and proceeds to
-    the next due task. With no open asks, the next sweep resumes both.
+    """An agent session that ends with the step open blocks its run, not the
+    sweep: the runner blocks that run under its own actor with a specific
+    reason and proceeds to the next due run. The next sweep skips both open
+    runs instead of relaunching them.
     """
     _write_recurring(
         repo,
@@ -4805,32 +3763,35 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
 
     def fake_launch(task: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
         calls.append(task)
-        ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
-        ticket.frontmatter["status"] = "active"
-        ticket.write(repo / "tasks" / task / "ticket.md")
 
     _patch_recurring_command_launch(monkeypatch, repo, fake_launch)
 
     result = CliRunner().invoke(app, ["recurring"])
 
-    assert result.exit_code == 0, result.output
-    assert len(calls) == 2
+    assert result.exit_code == 2, result.output
     assert calls == ["recurring/weekly-check", "recurring/z-weekly-check"]
-    assert "Agent recurring launch exited unfinished" in result.output
+    assert "blocked — agent session ended with the step open" in result.output
 
     cfg = load_config(repo)
     refs = list_tasks(cfg)
-    assert {Ticket.read(ref.path / "ticket.md").status for ref in refs} == {"paused"}
+    assert {Ticket.read(ref.path / "ticket.md").status for ref in refs} == {"blocked"}
+    for ref in refs:
+        body = Ticket.read(ref.ticket_path).body
+        assert "agent session ended with the step open" in body
 
     log = log_path(cfg).read_text(encoding="utf-8")
-    assert log.count("[system:recurring] paused (active → paused)") == 2
+    assert log.count(
+        "[system:recurring] blocked: agent session ended with the step open"
+    ) == 2
 
     calls.clear()
     second = CliRunner().invoke(app, ["recurring"])
-    assert second.exit_code == 0, second.output
-    assert calls == ["recurring/weekly-check", "recurring/z-weekly-check"]
-    assert "→ resume" in second.output
-    assert "resuming sweep-paused run" in second.output
+    assert second.exit_code == 2, second.output
+    assert calls == []
+    assert "open run (blocked)" in second.output
+    for name in ("weekly-check", "z-weekly-check"):
+        lines = task_log_lines(cfg, f"recurring/{name}")
+        assert "skipped (open run (blocked))" in lines[-1]
 
 
 def _in_progress_period(repo: Path) -> tuple[Config, TaskRef]:
@@ -4843,115 +3804,154 @@ def _in_progress_period(repo: Path) -> tuple[Config, TaskRef]:
     return cfg, ref
 
 
-def test_watchdog_timeout_uses_important_live_fallback(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg, ref = _in_progress_period(repo)
-    urls: list[str] = []
-
-    def capture(url, json=None, timeout=None):  # type: ignore[no-untyped-def]
-        urls.append(url)
-
-        class Response:
-            status_code = 200
-            text = "ok"
-
-        return Response()
-
-    monkeypatch.setattr("requests.post", capture)
-
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-
-    assert urls == [IMPORTANT_WEBHOOK]
-    assert Ticket.read(ref.ticket_path).status == "paused"
-
-
-def test_non_timeout_unfinished_pause_stays_silent(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cfg, ref = _in_progress_period(repo)
-    urls: list[str] = []
-
-    def capture(url, json=None, timeout=None):  # type: ignore[no-untyped-def]
-        urls.append(url)
-        raise AssertionError("a non-timeout pause must stay silent")
-
-    monkeypatch.setattr("requests.post", capture)
-
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=False)
-
-    assert urls == []
-    assert Ticket.read(ref.ticket_path).status == "paused"
-
-
 @pytest.mark.parametrize(
-    ("script_stopped", "expected_status"),
-    [(True, "blocked"), (False, "paused")],
-    ids=["script-signal", "agent-unfinished"],
+    ("status", "open_ask", "exit_failed", "blocks"),
+    [
+        ("active", False, False, True),
+        ("active", True, False, True),
+        ("blocked", False, False, False),
+        ("paused", False, False, False),
+        ("active", False, True, False),
+    ],
+    ids=["active", "active-with-ask", "script-blocked", "explicit-pause", "exit-failure"],
 )
-def test_only_script_owned_block_is_preserved_after_recurring_launch(
-    repo: Path,
-    script_stopped: bool,
-    expected_status: str,
+def test_block_if_unfinished_blocks_only_an_open_active_run(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+    status: str, open_ask: bool, exit_failed: bool, blocks: bool,
 ) -> None:
-    """A script block is completion; an unfinished agent block is parked."""
-    cfg, ref = _in_progress_period(repo)
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "blocked"
-    ticket.write(ref.ticket_path)
+    """The runner blocks a run the launch left `active` the way `coga block`
+    would; a run its own script already blocked keeps its ask, an existing
+    open ask gets no second one, and a pending exit handoff is left alone."""
+    from coga.blackboard import append_blocker, open_blockers
 
-    recurring_cmd._stop_if_unfinished_after_launch(
-        cfg,
-        ref,
-        timed_out=False,
+    cfg, ref = _in_progress_period(repo)
+    if open_ask:
+        append_blocker(ref.ticket_path, "agent:claude", "which mirror to sync?")
+    if exit_failed:
+        append_blackboard_report(
+            cfg, ref.ticket_path,
+            "## Step exit failure\n\n2026-04-22T10:00:00\n\nrejected push\n",
+        )
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["status"] = status
+    ticket.write(ref.ticket_path)
+    before = ref.ticket_path.read_bytes()
+    exits: list[str] = []
+    monkeypatch.setattr(
+        recurring_cmd, "run_exit_after_transition",
+        lambda c, r, w: exits.append(r.id_slug) or 0,
     )
 
-    assert Ticket.read(ref.ticket_path).status == "blocked"
+    assert recurring_cmd._block_if_unfinished(cfg, ref, "timed out after 900s") is blocks
+
+    after = Ticket.read(ref.ticket_path)
+    if not blocks:
+        assert ref.ticket_path.read_bytes() == before
+        assert exits == []
+        return
+    assert after.status == "blocked"
+    assert exits == [ref.id_slug]
+    asks = open_blockers(ref.ticket_path)
+    assert len(asks) == 1
+    expected = "which mirror to sync?" if open_ask else "timed out after 900s"
+    assert expected in ref.ticket_path.read_text(encoding="utf-8")
+    line = task_log_lines(cfg, ref.id_slug)[-1]
+    assert "[system:recurring] blocked: timed out after 900s" in line
 
 
-def test_bare_recurring_records_liveness_timeout_not_human_pause(
+def test_bare_recurring_blocks_a_timed_out_run(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A launch that ends in a liveness timeout is recorded as a watchdog
-    timeout — not the human-pause masquerade.
-
-    `launch` returns "timeout" when the supervisor tore a wedged REPL down. The
-    sweep must pause the task (so the next scan doesn't relaunch the orphan) but
-    log/broadcast it as a timeout with a system actor, and continue the sweep.
-    """
+    """A launch that ends in a liveness timeout blocks the run with the
+    timeout as its reason, under the runner's actor, and fails the sweep."""
     monkeypatch.chdir(repo)
     calls: list[str] = []
     _allow_interactive_recurring(monkeypatch)
 
     def fake_launch(task: str, **kwargs):  # type: ignore[no-untyped-def]
         calls.append(task)
-        ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
-        ticket.frontmatter["status"] = "active"
-        ticket.write(repo / "tasks" / task / "ticket.md")
         return "timeout"
 
     _patch_recurring_command_launch(monkeypatch, repo, fake_launch)
 
     result = CliRunner().invoke(app, ["recurring"])
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 2, result.output
     assert len(calls) == 1
-    assert "timed out" in result.output
-    assert "liveness watchdog" in result.output
+    assert "blocked — timed out after" in result.output
 
     cfg = load_config(repo)
     ref = list_tasks(cfg)[0]
-    assert Ticket.read(ref.path / "ticket.md").status == "paused"
-    # The durable trace names the watchdog on the pause line, not a human — the
-    # whole point of the fix is that this is distinguishable from a deliberate
-    # human pause (which would log `[human:<user>] paused ...`).
-    pause_lines = [
-        line for line in task_log_lines(cfg, ref.id_slug) if "→ paused" in line
-    ]
-    assert pause_lines, "expected a pause entry in the global log"
-    assert all("[system:watchdog]" in line for line in pause_lines)
-    assert any("timed out before signalling done" in line for line in pause_lines)
-    assert all(f"[human:{cfg.current_user}]" not in line for line in pause_lines)
+    assert Ticket.read(ref.path / "ticket.md").status == "blocked"
+    lines = task_log_lines(cfg, ref.id_slug)
+    assert any("[system:recurring] blocked: timed out after" in l for l in lines)
+    assert all(f"[human:{cfg.current_user}]" not in l for l in lines)
+    [outcome] = task_log_lines(cfg, "recurring/weekly-check")[-1:]
+    assert "run 2026-W" in outcome
+    assert "failed (the runner blocked it: timed out after" in outcome
+
+
+def test_bare_recurring_blocks_a_run_whose_ticket_py_failed(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `ticket.py` that exits non-zero leaves the step open: the runner
+    blocks the run with the script's exit code as the reason."""
+    shutil.rmtree(repo / "recurring" / "weekly-check")
+    _write_recurring(
+        repo,
+        "script-check",
+        """
+        ---
+        schedule: "0 9 * * *"
+        title: Script check
+        owner: marc
+        ---
+
+        ## Description
+
+        Run a deterministic half.
+
+        <!-- coga:blackboard -->
+        """,
+    )
+    _write_recurring_script(repo, "script-check", "raise SystemExit(3)\n")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **k: None)
+    monkeypatch.setattr("coga.recurring_runner.interactive_stdio_has_tty", lambda: False)
+    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
+
+    result = CliRunner().invoke(app, ["recurring"])
+
+    assert result.exit_code == 2, result.output
+    cfg = load_config(repo)
+    ticket = Ticket.read(repo / "tasks" / "recurring" / "script-check" / "ticket.md")
+    assert ticket.status == "blocked"
+    assert "ticket.py exited 3" in ticket.body
+    line = task_log_lines(cfg, "recurring/script-check")[-1]
+    assert "run 2026-04-22 failed (the runner blocked it: ticket.py exited 3" in line
+
+
+def test_a_launch_refused_before_ticket_py_is_not_reported_as_its_exit(
+    repo: Path,
+) -> None:
+    _write_recurring_script(repo, "weekly-check")
+    ref = create_named(
+        load_config(repo), "weekly-check", now=datetime(2026, 4, 22, 10, 0, 0)
+    ).ref
+    assert (ref.task_dir / "ticket.py").is_file()
+
+    reason = recurring_cmd._unfinished_reason(
+        ref, kind=None, code=2, detail="Cannot launch: refused", elapsed=0.0,
+        agent_spawn_refusal=None,
+    )
+
+    assert reason == "Cannot launch: refused"
+    # Only a `ticket.py` phase that ran and failed is named as its exit.
+    reason = recurring_cmd._unfinished_reason(
+        ref, kind="script-failed", code=3, detail="", elapsed=0.0,
+        agent_spawn_refusal=None,
+    )
+    assert reason == "ticket.py exited 3"
 
 
 def test_bare_recurring_interactive_leaves_limits_unarmed(
@@ -5245,9 +4245,7 @@ def test_named_recurring_launch_selects_recurring_conduct(
     cfg = load_config(repo)
     seen: list[dict] = []
 
-    def fake_launch(slug: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        seen.append(kwargs)
-        return LaunchResult(None)
+    fake_launch = _finishing_launch(repo, seen, lambda _slug, kwargs: kwargs)
 
     _allow_interactive_recurring(monkeypatch)
     _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
@@ -5274,9 +4272,9 @@ def _run_promote(
 
 
 def _write_task(company: Path, slug: str, text: str) -> None:
-    """Write a file-form task (`tasks/<slug>.md`), the shape `coga create`
-    produces for a plain ticket."""
-    _write(company / "tasks" / f"{slug}.md", text)
+    """Write a task (`tasks/<slug>/ticket.md`), the shape `coga create`
+    produces for a ticket."""
+    _write(company / "tasks" / slug / "ticket.md", text)
 
 
 def test_promote_moves_task_into_a_valid_recurring_template(
@@ -5316,7 +4314,7 @@ def test_promote_moves_task_into_a_valid_recurring_template(
     result = _run_promote(repo, ["deliverability-review", "--schedule", "0 9 * * 1"])
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert not (repo / "tasks" / "deliverability-review.md").exists()
+    assert not (repo / "tasks" / "deliverability-review").exists()
     ticket_path = repo / "recurring" / "deliverability-review" / "ticket.md"
     template = Template.load(ticket_path.parent)
     assert template.schedule == "0 9 * * 1"
@@ -5507,7 +4505,7 @@ def test_promote_refuses_a_missing_collapsed_workflow_before_deleting_source(
 
     assert result.returncode == 2
     assert "workflow 'removed/weekly'" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "stale-workflow.md").is_file()
+    assert (repo / "tasks" / "stale-workflow" / "ticket.md").is_file()
     assert not (repo / "recurring" / "stale-workflow").exists()
 
 
@@ -5538,7 +4536,7 @@ def test_promote_refuses_an_existing_template_and_leaves_the_task(
 
     assert result.returncode == 2
     assert "already exists" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "weekly-check.md").is_file()
+    assert (repo / "tasks" / "weekly-check" / "ticket.md").is_file()
     assert (repo / "recurring" / "weekly-check" / "ticket.md").read_text(encoding="utf-8") == before
 
 
@@ -5581,7 +4579,7 @@ def test_promote_validates_the_cron_before_moving_anything(
     assert "not a valid cron expression" in (result.stdout + result.stderr)
     if schedule in {"* * * * * *", "@daily"}:
         assert "exactly 5 fields" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "bad-cron.md").is_file()
+    assert (repo / "tasks" / "bad-cron" / "ticket.md").is_file()
     assert not (repo / "recurring" / "bad-cron").exists()
 
 
@@ -5619,7 +4617,7 @@ def test_promote_refuses_a_live_run(
     assert result.returncode == 2
     assert f"is {status!r}" in (result.stdout + result.stderr)
     assert "cannot hold a live" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "mid-flight.md").is_file()
+    assert (repo / "tasks" / "mid-flight" / "ticket.md").is_file()
     assert not (repo / "recurring" / "mid-flight").exists()
 
 
@@ -5836,44 +4834,47 @@ def test_promote_names_a_shadowed_bundled_definition(repo: Path, monkeypatch: py
     assert not (repo / "recurring" / "dream").exists()
 
 
-# --- the ledger is the log ----------------------------------------------------
+# --- the serviced period lives in the template's `## Recurring` ----------------
 
 
-def test_serviced_period_survives_a_blackboard_rewrite(repo: Path) -> None:
-    """The bug this design replaced: a co-writer erasing the template state.
-
-    A run that rewrites its `### Run State` section used to swallow a
-    `last_serviced_period` mark appended after it. Every subsequent
-    `coga recurring` then treated the period as unserviced, deleted the
-    completed task, and reran the job — reposting its result each time.
-    """
-    _write_recurring(
-        repo,
-        "weekly-check",
-        """
-        ---
-        schedule: "0 9 * * 1"
-        title: "Weekly check"
-        owner: marc
-        ---
-
-        ## Description
-
-        Run the weekly check.
-        """,
-    )
+@pytest.mark.parametrize(
+    "rewritten",
+    ["### Run State\n\ncursor: 9\n", "## Recurring\n\nserviced_period: 2020-W01\n",
+     "## Recurring\n\nserviced_period: 2026-W17\nspurious: added\n"],
+    ids=["section-erased", "period-rewritten", "other-section-content-rewritten"],
+)
+def test_run_that_rewrites_recurring_section_is_restored_with_a_note(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, rewritten: str
+) -> None:
+    """`## Recurring` is sweep-owned. A run that rewrites the template
+    blackboard and drops or changes it gets it restored after the launch, and
+    the outcome line says so; the period stays serviced."""
     cfg = load_config(repo)
-    first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
-    assert first.tasks[0].created is True
+    template_ticket = repo / "recurring" / "weekly-check" / "ticket.md"
 
-    # A run rewrites the whole blackboard region, taking any mark with it.
-    _seed_template_blackboard(repo, "weekly-check", "### Run State\n\ncursor: 9\n")
-    _finish_period_task(repo, "recurring/weekly-check")
+    def rewriting_launch(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
+        assert read_serviced_period(template_ticket) == "2026-W17"
+        _seed_template_blackboard(repo, "weekly-check", rewritten)
+        _finish_period_task(repo, slug)
+
+    monkeypatch.chdir(repo)
+    _allow_interactive_recurring(monkeypatch)
+    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
+    _patch_recurring_command_launch(monkeypatch, repo, rewriting_launch)
+
+    assert recurring_cmd.run_recurring_scan(cfg) == 0
+
+    assert read_serviced_period(template_ticket) == "2026-W17"
+    text = template_ticket.read_text(encoding="utf-8")
+    assert text.count("## Recurring") == 1
+    assert "spurious:" not in text
+    if "cursor" in rewritten:
+        assert "cursor: 9" in text  # the run's own state is kept
+    [line] = task_log_lines(cfg, "recurring/weekly-check")[-1:]
+    assert "run 2026-W17 ok (recurring state rewritten by run; restored)" in line
 
     again = scan_due(cfg, now=datetime(2026, 4, 22, 11, 0, 0))
-
     assert again.tasks[0].created is False
-    assert again.tasks[0].replaced_done is False
     assert again.due == []
 
 
@@ -5896,274 +4897,126 @@ def test_repeated_scans_in_one_period_service_it_once(repo: Path) -> None:
     )
     cfg = load_config(repo)
     created = 0
+    removed = 0
     for hour in (10, 11, 12):
         scan = scan_due(cfg, now=datetime(2026, 4, 22, hour, 0, 0))
-        if scan.tasks[0].created or scan.tasks[0].replaced_done:
+        removed += len(scan.removed_runs)
+        if scan.tasks[0].created:
             created += 1
             _finish_period_task(repo, "recurring/daily-report")
 
     assert created == 1
-    log = "\n".join(task_log_lines(cfg, "recurring/daily-report"))
-    assert log.count("for 2026-04-22") == 1
+    assert removed == 1  # the leftover is deleted once, then nothing
+    assert read_serviced_period(
+        repo / "recurring" / "daily-report" / "ticket.md"
+    ) == "2026-04-22"
 
 
-def test_serviced_log_format_is_pinned() -> None:
-    """Dedup parses this line, so its wording is a contract, not prose.
-
-    `serviced_periods` reads back what `_record_run` wrote. If the message is
-    reworded without updating the parser, dedup silently stops working and
-    every period re-fires — so the exact spelling is pinned here.
-    """
-    assert (
-        format_serviced_log("created", "recurring/report", "2026-08-13")
-        == "created recurring/report for 2026-08-13"
-    )
-    assert (
-        format_serviced_log("reused", "recurring/dream", "2026-W33")
-        == "reused recurring/dream for 2026-W33"
-    )
-    with pytest.raises(ValueError):
-        format_serviced_log("advanced", "recurring/report", "2026-08-13")
-    with pytest.raises(ValueError, match="invalid period key 'none'"):
-        format_serviced_log("created", "recurring/report", "none")
-
-
-@pytest.mark.parametrize(
-    "period",
-    ["2026-08", "2026-W33", "2026-08-13", "2026-08-13-17", "20260813T1722"],
-)
-def test_serviced_log_accepts_every_generated_period_shape(period: str) -> None:
-    assert format_serviced_log("created", "recurring/check", period).endswith(
-        f" for {period}"
-    )
-
-
-def test_serviced_periods_reads_the_newest_record_per_template(repo: Path) -> None:
-    """`merge=union` can leave the log unsorted, so the max wins, not the last."""
-    cfg = load_config(repo)
-    for period in ("2026-W20", "2026-W22", "2026-W21"):
-        _seed_serviced_period(repo, "weekly-check", period)
-    _seed_serviced_period(repo, "other-check", "2026-W02")
-
-    serviced = serviced_periods(cfg)
-
-    assert serviced["recurring/weekly-check"] == "2026-W22"
-    assert serviced["recurring/other-check"] == "2026-W02"
-
-
-def test_serviced_periods_orders_mixed_key_shapes_as_calendar_periods(
-    repo: Path,
-) -> None:
-    """A schedule change must not bring lexical period ordering back."""
-    cfg = load_config(repo)
-    _seed_serviced_period(repo, "weekly-check", "2026-12")
-    _seed_serviced_period(repo, "weekly-check", "2026-W01")
-
-    assert serviced_periods(cfg)["recurring/weekly-check"] == "2026-12"
-
-
-@pytest.mark.parametrize(
-    "period",
-    ["none", "2026-13", "2026-W54", "2026-02-30", "2026-01-01-24"],
-)
-def test_serviced_periods_rejects_malformed_period_keys(
-    repo: Path, period: str
-) -> None:
-    cfg = load_config(repo)
-    append_log(
-        cfg,
-        "recurring/weekly-check",
-        "system",
-        f"created recurring/weekly-check for {period}",
-    )
-
-    with pytest.raises(
-        RecurringError,
-        match=rf"invalid serviced period {re.escape(repr(period))}.*weekly-check",
-    ):
-        serviced_periods(cfg)
-
-
-def test_read_serviced_ledger_bounds_its_read_to_the_log_tail(
+def test_create_failure_keeps_template_state_and_retries_next_sweep(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`coga/log.md` grows without bound, so a scan must not walk all of it.
-
-    Once the target period is in the tail, older records cannot change the
-    caller's "at least this period" answer. Reading forward from byte zero would
-    make every repeated same-period sweep pay for the repo's whole history.
-    """
-    cfg = load_config(repo)
-    for note in range(20):
-        append_log(cfg, "ancient", "human:marc", f"ancient note {note}")
-    _seed_serviced_period(repo, "weekly-check", "2026-W20")
-    for note in range(20):
-        append_log(cfg, "recent", "human:marc", f"recent note {note}")
-
-    seen: list[tuple[str, str]] = []
-    real = recurring_module.iter_log_messages_reverse
-
-    def counting(cfg_arg, **kwargs):  # type: ignore[no-untyped-def]
-        for entry in real(cfg_arg, **kwargs):
-            seen.append(entry)
-            yield entry
-
-    monkeypatch.setattr(recurring_module, "iter_log_messages_reverse", counting)
-
-    ledger = read_serviced_ledger(
-        cfg, {"recurring/weekly-check": "2026-W20"}
+    """A creation failure deletes the partial run and leaves the template's
+    blackboard — `state_keys` cursor included — exactly as it was, so the next
+    sweep services the period with the cursor intact."""
+    _seed_agent_workflow(repo)
+    _write_recurring_agent(
+        repo, "weekly-check", schedule="0 9 * * 1", title="Weekly check",
+        extra="state_keys:\n- cursor",
     )
+    _seed_template_blackboard(repo, "weekly-check", "cursor: 41\n")
+    template_ticket = repo / "recurring" / "weekly-check" / "ticket.md"
+    before = template_ticket.read_bytes()
+    cfg = load_config(repo)
 
-    assert ledger.periods == {"recurring/weekly-check": "2026-W20"}
-    assert ("ancient", "ancient note 0") not in seen
-    assert len(seen) < 41
+    def reject(cfg, ref, *, action):  # type: ignore[no-untyped-def]
+        raise TaskValidationError(
+            [Issue(kind="broken-ref", task=ref.id_slug, message="bad", severity="error")],
+            action=action,
+        )
+
+    with monkeypatch.context() as patched:
+        patched.setattr("coga.validate.assert_task_valid", reject)
+        failed = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
+    assert [name for name, _ in failed.errors] == ["weekly-check"]
+    assert not (repo / "tasks" / "recurring" / "weekly-check").exists()
+    assert template_ticket.read_bytes() == before
+
+    retry = scan_due(cfg, now=datetime(2026, 4, 22, 10, 5, 0))
+    assert retry.errors == []
+    [run] = retry.tasks
+    assert run.created is True and run in retry.due
+    assert read_serviced_period(template_ticket) == "2026-W17"
+    assert "cursor: 41" in template_ticket.read_text(encoding="utf-8")
+    snapshot = (run.ref.path / ".state-snapshot.json").read_text(encoding="utf-8")
+    assert '"cursor": "41"' in snapshot
 
 
-def test_read_serviced_ledger_does_not_stop_at_an_older_union_merged_record(
-    repo: Path,
+def test_sweep_writes_exactly_one_outcome_line_per_considered_template(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An arbitrary tail window cannot make an unordered ledger correct.
-
-    A long-lived branch can append an old period at EOF after more than any
-    fixed number of unrelated union-merged lines. The older hit must leave the
-    ref pending until the target period is found; otherwise dedup can re-fire
-    already-serviced work.
-    """
+    """Created-and-finished, created-and-blocked, open run, serviced, template
+    error and agent refusal: each template the sweep considered gets one
+    `run <period> ok|failed|skipped` line; a serviced one gets none."""
+    _seed_agent_workflow(repo)
+    for name in ("b-blocks", "c-open", "d-serviced"):
+        _write_recurring_agent(repo, name, schedule="0 9 * * 1", title=name)
+    _write(repo / "recurring" / "e-broken" / "ticket.md", "no frontmatter\n")
     cfg = load_config(repo)
-    _seed_serviced_period(repo, "weekly-check", "2026-W22")
-    for note in range(600):
-        append_log(cfg, f"noise/{note}", "system", "union-merged note")
-    _seed_serviced_period(repo, "weekly-check", "2026-W21")
-
-    ledger = read_serviced_ledger(
-        cfg, {"recurring/weekly-check": "2026-W22"}
-    )
-
-    assert ledger.periods == {"recurring/weekly-check": "2026-W22"}
-
-
-def test_scan_does_not_refire_past_an_older_union_merged_tail_record(
-    repo: Path,
-) -> None:
-    """The target-aware read must protect the real scan, not only its parser."""
-    cfg = load_config(repo)
-    _seed_serviced_period(repo, "weekly-check", "2026-W24")
-    for note in range(600):
-        append_log(cfg, f"noise/{note}", "system", "union-merged note")
-    _seed_serviced_period(repo, "weekly-check", "2026-W23")
-
-    scan = scan_due(cfg, now=datetime(2026, 6, 8, 10, 0, 0))
-
-    assert len(scan.tasks) == 1
-    assert scan.tasks[0].period_key == "2026-W24"
-    assert scan.tasks[0].ref is None
-    assert scan.tasks[0].created is False
-    assert not (tasks_dir(cfg) / "recurring" / "weekly-check").exists()
-
-
-def _seed_recurring_ledger_sweep(git_repo, names: tuple[str, ...]) -> Config:
-    coga_os = git_repo.coga_os
-    _seed_period_task_context(coga_os)
-    _seed_agent_workflow(coga_os)
-    for name in names:
-        _write_recurring_agent(coga_os, name, schedule="0 9 * * 1", title=name)
-    _seed_global_log(git_repo)
-    git_repo.git("add", "coga")
-    git_repo.git("commit", "-m", "seed recurring templates")
-    git_repo.git("push", "origin", "main")
-    return load_config(coga_os)
-
-
-def test_read_serviced_ledger_ignores_templates_the_caller_did_not_request(
-    repo: Path,
-) -> None:
-    """One template's bad ledger state must not answer for another's."""
-    cfg = load_config(repo)
-    _seed_serviced_period(repo, "weekly-check", "2026-W20")
-    append_log(
-        cfg,
-        "recurring/other-check",
-        "system",
-        "created recurring/other-check for none",
-    )
-
-    ledger = read_serviced_ledger(
-        cfg, {"recurring/weekly-check": "2026-W20"}
-    )
-
-    assert ledger.periods == {"recurring/weekly-check": "2026-W20"}
-    assert ledger.errors == {}
-
-
-def test_read_serviced_ledger_stops_each_ref_after_its_target_resolves(
-    repo: Path,
-) -> None:
-    """One unresolved template must not expose another's healed history."""
-    cfg = load_config(repo)
-    _seed_serviced_period(repo, "other-check", "2026-W20")
-    append_log(
-        cfg,
-        "recurring/weekly-check",
-        "system",
-        "created recurring/weekly-check for none",
-    )
-    _seed_serviced_period(repo, "weekly-check", "2026-W20")
-
-    ledger = read_serviced_ledger(
-        cfg,
-        {
-            "recurring/weekly-check": "2026-W20",
-            "recurring/other-check": "2026-W20",
-        },
-    )
-
-    assert ledger.periods == {
-        "recurring/weekly-check": "2026-W20",
-        "recurring/other-check": "2026-W20",
+    now = datetime(2026, 4, 22, 10, 0, 0)
+    create_named(cfg, "c-open", now=now)  # an open run from before
+    _seed_serviced_period(repo, "d-serviced", "2026-W17")
+    before = {
+        name: len(task_log_lines(cfg, f"recurring/{name}"))
+        for name in ("weekly-check", "b-blocks", "c-open", "d-serviced", "e-broken")
     }
-    assert ledger.errors == {}
+
+    def launch(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
+        if slug == "recurring/weekly-check":
+            _finish_period_task(repo, slug)
+
+    monkeypatch.chdir(repo)
+    _allow_interactive_recurring(monkeypatch)
+    _freeze_recurring_now(monkeypatch, now)
+    _patch_recurring_command_launch(monkeypatch, repo, launch)
+    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **k: None)
+
+    assert recurring_cmd.run_recurring_scan(cfg) == 2
+
+    def new_lines(name: str) -> list[str]:
+        lines = task_log_lines(cfg, f"recurring/{name}")[before[name]:]
+        return [line for line in lines if "] run " in line]
+
+    expected = {
+        "weekly-check": "run 2026-W17 ok",
+        "b-blocks": "run 2026-W17 failed (the runner blocked it: agent session ended",
+        "c-open": "run 2026-W17 skipped (open run (active))",
+        "e-broken": "run - failed (",
+    }
+    for name, text in expected.items():
+        [line] = new_lines(name)
+        assert "[system:recurring]" in line and text in line, (name, line)
+    assert new_lines("d-serviced") == []
 
 
-def test_rolled_back_create_re_fires_once_its_ledger_line_is_gone(
-    repo: Path,
+def test_headless_sweep_writes_a_skipped_line_for_an_agent_refusal(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Removing a create's audit line must re-fire the period, not wedge it.
-
-    The ledger *is* the audit line now, so the two states a rollback can leave
-    behind are both checked here. With the line intact and the task reaped, the
-    period reads as handled — that is the reaped-task case, not a bug. With the
-    line removed as well (reverting the create), the next scan must behave as
-    if the period never ran and create the task again.
-    """
     cfg = load_config(repo)
-    now = datetime(2026, 6, 8, 10, 0, 0)
-    first = scan_due(cfg, now=now)
-    assert first.tasks[0].created
-    period_key = first.tasks[0].period_key
-
-    task_dir = tasks_dir(cfg) / "recurring" / "weekly-check"
-    shutil.rmtree(task_dir)
-
-    reaped = scan_due(cfg, now=now)
-    assert reaped.tasks[0].created is False
-    assert reaped.tasks[0].ref is None
-
-    log_file = log_path(cfg)
-    log_file.write_text(
-        "".join(
-            f"{line}\n"
-            for line in log_file.read_text(encoding="utf-8").splitlines()
-            if format_serviced_log("created", "recurring/weekly-check", period_key)
-            not in line
-        ),
-        encoding="utf-8", newline="\n",
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        "coga.recurring_runner.interactive_stdio_has_tty", lambda: False
     )
+    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **k: None)
 
-    rolled_back = scan_due(cfg, now=now)
+    assert recurring_cmd.run_recurring_scan(cfg) == 2
 
-    assert rolled_back.tasks[0].created
-    assert task_dir.is_dir()
-    assert serviced_periods(cfg)["recurring/weekly-check"] == period_key
+    [line] = task_log_lines(cfg, "recurring/weekly-check")
+    assert re.search(r"\[system:recurring\] run \d{4}-W\d{2} skipped \(.*TTY", line)
+    assert list_tasks(cfg) == []
+
+
+def _write_malformed_serviced_period(repo: Path, name: str = "weekly-check") -> None:
+    _seed_template_blackboard(repo, name, "## Recurring\n\nserviced_period: none\n")
 
 
 def test_scan_due_reports_malformed_period_and_continues(
@@ -6184,53 +5037,148 @@ def test_scan_due_reports_malformed_period_and_continues(
         Run the daily check.
         """,
     )
+    _write_malformed_serviced_period(repo)
     cfg = load_config(repo)
-    append_log(
-        cfg,
-        "recurring/weekly-check",
-        "system",
-        "created recurring/weekly-check for none",
-    )
 
     scan = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
 
     assert [task.template for task in scan.tasks] == ["daily-check"]
     assert len(scan.errors) == 1
     assert scan.errors[0][0] == "weekly-check"
-    assert "invalid serviced period 'none'" in scan.errors[0][1]
+    assert "invalid serviced_period 'none'" in scan.errors[0][1]
     assert "recurring/weekly-check" in scan.errors[0][1]
     assert "skipping weekly-check" in capsys.readouterr().err
+    assert not (repo / "tasks" / "recurring" / "weekly-check").exists()
+
+
+def test_scan_due_reports_a_recurring_section_without_a_period(repo: Path) -> None:
+    _seed_template_blackboard(repo, "weekly-check", "## Recurring\n\nnote: hi\n")
+    scan = scan_due(load_config(repo), now=datetime(2026, 4, 22, 10, 0, 0))
+    assert scan.tasks == []
+    [(name, message)] = scan.errors
+    assert name == "weekly-check"
+    assert "has no `serviced_period:` value" in message
 
 
 def test_recurring_views_render_malformed_period_as_error(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _write_malformed_serviced_period(repo)
     cfg = load_config(repo)
-    append_log(
-        cfg,
-        "recurring/weekly-check",
-        "system",
-        "created recurring/weekly-check for none",
-    )
     monkeypatch.chdir(repo)
     monkeypatch.setenv("COLUMNS", "240")
 
     statuses = list_templates(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
     assert len(statuses) == 1
     assert statuses[0].error is not None
-    assert "invalid serviced period 'none'" in statuses[0].error
+    assert "invalid serviced_period 'none'" in statuses[0].error
 
     # `recurring list` keeps the error row; `status` names the template and
     # its diagnostic under its one-line summary instead of a healthy count.
     for argv, expected in (
-        (["recurring", "list"], "error: invalid serviced period 'none'"),
-        (["status"], "error: weekly-check — invalid serviced period 'none'"),
+        (["recurring", "list"], "error: invalid serviced_period 'none'"),
+        (["status"], "error: weekly-check — invalid serviced_period 'none'"),
     ):
         result = report_cli(argv)
         assert result.exit_code == 0, result.output
         assert expected in result.output
         assert "ran this period" not in result.output
     assert "1 template · 0 due · 1 error" in result.output
+
+
+# --- unmigrated serviced-period ledgers ----------------------------------------
+
+
+def test_scan_due_refuses_a_template_with_an_unmigrated_ledger(repo: Path) -> None:
+    """A template with legacy ledger lines and no `## Recurring` is an error
+    naming the migration command — never "never serviced", so it cannot rerun
+    a period the ledger says already ran."""
+    cfg = load_config(repo)
+    append_log(
+        cfg, "recurring/weekly-check", "system",
+        _legacy_ledger_line("weekly-check", "2026-W17"),
+    )
+
+    scan = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
+
+    assert scan.tasks == []
+    [(name, message)] = scan.errors
+    assert name == "weekly-check"
+    assert recurring_module.MIGRATION_HINT in message
+    assert list_tasks(cfg) == []
+    [status] = list_templates(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
+    assert status.error is not None
+    assert recurring_module.MIGRATION_HINT in status.error
+
+    # Once migrated, the ledger lines no longer matter.
+    _seed_serviced_period(repo, "weekly-check", "2026-W17")
+    migrated = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
+    assert migrated.errors == []
+    assert migrated.due == []
+
+
+def test_sweep_with_an_unmigrated_ledger_fails_that_template_and_continues(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_agent_workflow(repo)
+    _write_recurring_agent(repo, "z-check", schedule="0 9 * * 1", title="z")
+    cfg = load_config(repo)
+    append_log(
+        cfg, "recurring/weekly-check", "system",
+        _legacy_ledger_line("weekly-check", "2026-W16", verb="reused"),
+    )
+    launched: list[str] = []
+    monkeypatch.chdir(repo)
+    _allow_interactive_recurring(monkeypatch)
+    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
+    _patch_recurring_command_launch(monkeypatch, repo, _finishing_launch(repo, launched))
+    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **k: None)
+
+    assert recurring_cmd.run_recurring_scan(cfg) == 2
+
+    assert launched == ["recurring/z-check"]
+    line = task_log_lines(cfg, "recurring/weekly-check")[-1]
+    assert "run 2026-W17 failed (" in line
+    assert "still holds serviced-period ledger records" in line
+
+
+def test_named_launch_with_an_unmigrated_ledger_is_refused(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = load_config(repo)
+    append_log(
+        cfg, "recurring/weekly-check", "system",
+        _legacy_ledger_line("weekly-check", "2026-W17"),
+    )
+    launched: list[str] = []
+    _allow_interactive_recurring(monkeypatch)
+    _patch_recurring_command_launch(monkeypatch, repo, _finishing_launch(repo, launched))
+    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **k: None)
+
+    assert recurring_cmd.run_recurring_named(cfg, "weekly-check") == 2
+
+    assert launched == []
+    assert list_tasks(cfg) == []
+    assert recurring_module.MIGRATION_HINT in capsys.readouterr().err
+    assert "failed (" in task_log_lines(cfg, "recurring/weekly-check")[-1]
+
+
+def test_creation_log_line_is_not_mistaken_for_a_legacy_ledger(repo: Path) -> None:
+    """The run's own `created (status=active)` line must not trip the guard."""
+    cfg = load_config(repo)
+    now = datetime(2026, 4, 22, 10, 0, 0)
+    first = scan_due(cfg, now=now)
+    assert any(
+        "created" in line for line in task_log_lines(cfg, "recurring/weekly-check")
+    )
+    template_ticket = repo / "recurring" / "weekly-check" / "ticket.md"
+    # Remove the section: with no ledger lines the template is never-serviced.
+    _seed_template_blackboard(repo, "weekly-check", "")
+    shutil.rmtree(first.tasks[0].ref.path)
+    again = scan_due(cfg, now=now)
+    assert again.errors == []
+    assert again.tasks[0].created is True
+    assert read_serviced_period(template_ticket) == "2026-W17"
 
 
 def test_list_templates_walks_the_task_tree_once(
@@ -6284,20 +5232,63 @@ def test_scan_due_compares_serviced_periods_after_schedule_change(repo: Path) ->
     assert scan.tasks[0].created is True
 
 
-def test_serviced_periods_ignores_other_log_lines(repo: Path) -> None:
-    """Ordinary history for the same ref must not parse as a ledger record."""
+def test_scan_does_not_silently_add_a_fence_to_a_fenceless_template(
+    repo: Path,
+) -> None:
+    from coga.validate import run as validate_run
+
+    template_ticket = repo / "recurring" / "weekly-check" / "ticket.md"
+    _strip_fence(template_ticket)
+    assert "coga:blackboard" not in template_ticket.read_text(encoding="utf-8")
     cfg = load_config(repo)
-    append_log(cfg, "recurring/weekly-check", "system", "started (active → active)")
-    append_log(cfg, "recurring/weekly-check", "system", "deleted completed prior-period task before 2026-W17")
-    append_log(cfg, "some-task", "system", "created some-task for 2026-W30")
+    kinds = lambda: {i.kind for i in validate_run(load_config(repo)).issues}
+    assert "recurring-template-fence" in kinds()
 
-    serviced = serviced_periods(cfg)
+    scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
 
-    assert "recurring/weekly-check" not in serviced
-    assert "some-task" not in serviced  # not a recurring ref
+    assert "recurring-template-fence" in kinds()
 
 
-# --- servicing an off-control checkout from a temp control worktree ------------
+def _seed_fenceless_agent_templates(git_repo, names: tuple[str, ...]) -> Config:
+    """Commit and push agent templates written without a blackboard fence."""
+    coga_os = git_repo.coga_os
+    _seed_period_task_context(coga_os)
+    _seed_agent_workflow(coga_os)
+    for name in names:
+        _write_recurring_agent(coga_os, name, schedule="0 9 * * 1", title=name)
+        _strip_fence(coga_os / "recurring" / name / "ticket.md")
+    _seed_global_log(git_repo)
+    git_repo.git("add", "coga")
+    git_repo.git("commit", "-m", "seed recurring templates")
+    git_repo.git("push", "origin", "main")
+    return load_config(coga_os)
+
+
+def test_sweep_refuses_a_template_committed_without_a_fence(
+    git_repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fenceless template cannot hold `## Recurring` state: a template error
+    every sweep (exit 2), no run created, and no fence added on its behalf."""
+    cfg = _seed_fenceless_agent_templates(git_repo, ("fenceless",))
+    template = git_repo.coga_os / "recurring" / "fenceless" / "ticket.md"
+    before = template.read_bytes()
+    _allow_interactive_recurring(monkeypatch)
+    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
+    launched: list[str] = []
+    _patch_recurring_command_launch(
+        monkeypatch, git_repo.coga_os, _finishing_launch(git_repo.coga_os, launched)
+    )
+    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **k: None)
+
+    code = recurring_cmd.run_recurring_scan(cfg)
+
+    assert code == 2
+    assert launched == []
+    assert not (git_repo.coga_os / "tasks" / "recurring" / "fenceless").exists()
+    assert template.read_bytes() == before
+    log = (git_repo.coga_os / "log.md").read_text(encoding="utf-8")
+    assert "[recurring/fenceless] [system:recurring] run 2026-W17 failed (" in log
+    assert "exactly one blackboard fence" in log
 
 
 def _seed_recipe_template_on_control(git_repo, name: str = "z-script-check") -> None:
@@ -6305,7 +5296,7 @@ def _seed_recipe_template_on_control(git_repo, name: str = "z-script-check") -> 
 
     The temp-worktree run is a real subprocess whose clock this process cannot
     freeze, so the schedule fires whatever the wall time is and the assertions
-    read the ledger rather than a fixed period key.
+    read the outcome lines rather than a fixed period key.
     """
     coga_os = git_repo.coga_os
     # Gitignored, so the temp worktree only has it because the run copies it —
@@ -6329,6 +5320,8 @@ def _seed_recipe_template_on_control(git_repo, name: str = "z-script-check") -> 
         ## Description
 
         Run {name}.
+
+        <!-- coga:blackboard -->
         """,
     )
     # The deterministic half completes its own step, exactly as the shipped
@@ -6370,14 +5363,12 @@ def _checkout_state(git_repo) -> tuple[str, str, str, str]:
 def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
     git_repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Period creation from CRLF `ticket.py` copies must land as `git add` would.
+    """Runs copied from CRLF `ticket.py` templates publish as `git add` would.
 
     Under `core.autocrlf=input` a template's working `ticket.py` can be CRLF
-    while its blob is LF. Publishing the period copy's raw bytes put a CRLF
-    blob on control while the index staged LF, so every child's refresh
-    could not fast-forward ("local changes would be overwritten"): each
-    launch bailed with exit 2 before its recipe ran, and the period files and
-    log lines stayed staged. Nothing is stubbed but the autofix analyst.
+    while its blob is LF. Every run must still launch its recipe, be
+    published and removed, and leave nothing staged. Nothing is stubbed but
+    the autofix analyst.
     """
     git_repo.git("config", "core.autocrlf", "input")
     names = ("a-script-check", "b-script-check")
@@ -6400,9 +5391,15 @@ def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
     ]
     assert git_repo.git("diff", "--cached", "--name-only") == ""
     for name in names:
-        assert (git_repo.coga_os / "tasks" / "recurring" / name / "ticket.md").is_file()
-        # `git/recurring-exit` published each period to the base.
-        assert git_repo.origin_tracks(f"coga/tasks/recurring/{name}/ticket.md")
+        # Finished: `git/recurring-exit` published the removal, then deleted
+        # the run; the runner published the template's serviced period.
+        assert not (git_repo.coga_os / "tasks" / "recurring" / name).exists()
+        assert not git_repo.origin_tracks(f"coga/tasks/recurring/{name}/ticket.md")
+        assert _control_serviced_period(git_repo, name) is not None
+        [line] = [
+            l for l in task_log_lines(cfg, f"recurring/{name}") if "] run " in l
+        ]
+        assert " ok" in line
 
 
 def test_sweep_records_why_a_child_launch_bailed_before_its_recipe(
@@ -6434,9 +5431,14 @@ def test_sweep_records_why_a_child_launch_bailed_before_its_recipe(
     assert recurring_cmd.run_recurring_scan(cfg) == 2
 
     [outcome] = records[0].outcomes
-    assert (outcome.result, outcome.exit_code) == ("failed", 2)
-    assert outcome.detail == reason
-    assert f"- note: {reason}" in records[0].render()
+    # The run is left open, so the runner blocks it with the refusal as reason.
+    assert (outcome.result, outcome.exit_code) == ("unfinished", 2)
+    assert outcome.detail.startswith("the runner blocked it: ")
+    assert outcome.detail.endswith(reason)
+    assert reason in records[0].render()
+    ticket = git_repo.coga_os / "tasks" / "recurring" / "z-script-check" / "ticket.md"
+    assert Ticket.read(ticket).status == "blocked"
+    assert reason in ticket.read_text(encoding="utf-8")
 
 
 # --- the approved delegated-workflow bound ------------------------------------
@@ -6575,9 +5577,7 @@ def test_delegated_period_refuses_an_edited_snapshot_before_dispatch(
         lambda *a, **k: LaunchResult(launched.append("spawned") or "done"),
     )
 
-    result = recurring_cmd._run_delegated_task(
-        cfg, outcome.ref, continue_after_timeout=False
-    )
+    result = recurring_cmd._run_delegated_task(cfg, outcome.ref)
 
     assert (result.exit_code, result.kind) == (2, "refused")
     assert launched == [], "no target may be spawned by a refused period"
@@ -6718,17 +5718,16 @@ def test_inactive_sweep_leaves_periods_untouched_and_skips_autofix(
     cfg = load_config(repo)
     if status != "absent":
         cfg, ref = _in_progress_period(repo)
-        if status == "paused":
-            recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-        else:
-            ticket = Ticket.read(ref.ticket_path)
-            ticket.frontmatter["status"] = status
-            ticket.write(ref.ticket_path)
+        ticket = Ticket.read(ref.ticket_path)
+        ticket.frontmatter["status"] = status
+        ticket.write(ref.ticket_path)
     saved = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()}
     monkeypatch.setattr(recurring_cmd, "check_activity", lambda *a: RepoActivity(date(2026, 9, 4), True))
     monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **kw: pytest.fail("autofix ran"))
-    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **kw: pytest.fail("watchdog notified"))
-    monkeypatch.setattr(recurring_cmd, "_launch_created", lambda *a, **kw: pytest.fail("launched"))
+    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **kw: pytest.fail("notified"))
+    monkeypatch.setattr(
+        "coga.launch.launch_recurring_period", lambda *a, **kw: pytest.fail("launched")
+    )
     assert recurring_cmd.run_recurring_scan(cfg) == 0
     output = capsys.readouterr().out
     assert "skip (repo inactive since 2026-09-04)" in output
@@ -6737,7 +5736,7 @@ def test_inactive_sweep_leaves_periods_untouched_and_skips_autofix(
     assert "needs attention" not in output
     assert {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()} == saved
     scan = scan_due(cfg, inactive_since="2026-09-04")
-    assert not scan.tasks and not scan.admission_skips and not scan.errors
+    assert not scan.tasks and not scan.agent_refusals and not scan.errors
     assert "skip (repo inactive since 2026-09-04)" in scan_lines_for_record(scan)[0]
 
 
@@ -6787,28 +5786,6 @@ def test_shipped_inactivity_exemptions() -> None:
     assert exempt == ["trim-log"]
 
 
-@pytest.mark.parametrize("exempt", [False, True])
-def test_inactive_watchdog_exemption_escalates_without_autofix(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, exempt: bool,
-) -> None:
-    from datetime import date
-    from coga.recurring_activity import RepoActivity
-
-    cfg, ref = _in_progress_period(repo)
-    recurring_cmd._stop_if_unfinished_after_launch(cfg, ref, timed_out=True)
-    if exempt:
-        path = repo / "recurring/weekly-check/ticket.md"
-        path.write_text(path.read_text(encoding="utf-8").replace('schedule:', 'run_when_inactive: true\nschedule:', 1), encoding="utf-8", newline="\n")
-    saved = ref.ticket_path.read_bytes()
-    notifications = []
-    monkeypatch.setattr(recurring_cmd, "check_activity", lambda *a: RepoActivity(date(2026, 9, 4), True))
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **kw: pytest.fail("autofix without outcome"))
-    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **kw: notifications.append(a))
-    assert recurring_cmd.run_recurring_scan(cfg) == (2 if exempt else 0)
-    assert len(notifications) == (1 if exempt else 0)
-    assert ref.ticket_path.read_bytes() == saved
-
-
 def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     from coga.recurring_activity import RepoActivity
 
@@ -6830,85 +5807,12 @@ def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pyte
     assert capsys.readouterr().err.count("Recurring activity unknown") == 1
 
 
-@pytest.mark.parametrize("marker", ["", "v1 "])
-def test_watchdog_pause_reader_accepts_both_header_formats(repo: Path, marker: str) -> None:
-    from coga.recurring import _pause_origins
-
-    cfg = load_config(repo)
-    log_path(cfg).write_text(
-        f"2026-06-01 10:00 {marker}[alpha] [system:watchdog] paused (timeout)\n"
-        "legacy continuation\n"
-        "2026-06-01 10:01 [beta] [system:watchdog] paused (timeout)\n"
-        "2026-06-01 10:02 v1 [beta] [human:marc] created anew\n",
-        encoding="utf-8", newline="\n",
-    )
-    pauses = _pause_origins(cfg, {"alpha", "beta"})
-    assert set(pauses) == {"alpha"}
-    assert pauses["alpha"][0] == "watchdog"
-    assert "paused (timeout)" in pauses["alpha"][1]
 
 
-@pytest.mark.parametrize(
-    ("event", "origin"),
-    [
-        pytest.param(
-            "[system:watchdog] paused (active → paused) — liveness "
-            "watchdog: REPL timed out before signalling done",
-            "watchdog",
-            id="watchdog",
-        ),
-        pytest.param(
-            "[system:recurring] paused (blocked → paused) — Agent recurring "
-            "launch exited unfinished",
-            "sweep",
-            id="sweep",
-        ),
-        pytest.param(
-            "[human:nicktoper] paused (blocked → paused) — Agent recurring "
-            "launch exited unfinished",
-            "sweep",
-            id="legacy-sweep",
-        ),
-        pytest.param("[human:marc] paused (active → paused)", "", id="human"),
-        pytest.param(
-            "[agent:claude] paused (active → paused) — waiting on vendor",
-            "",
-            id="human-in-assist",
-        ),
-        pytest.param(
-            "[agent:claude] paused (blocked → paused) — Agent recurring launch "
-            "exited unfinished",
-            "",
-            id="assist-with-sweep-suffix",
-        ),
-        pytest.param(
-            "[human:marc] paused (active → paused) — later", "", id="unknown-human"
-        ),
-        pytest.param("[system] paused (active → paused)", "", id="unknown-system"),
-    ],
-)
-def test_pause_origin_resumes_only_positively_identified_machine_pauses(
-    repo: Path, event: str, origin: str
-) -> None:
-    """Only a watchdog or sweep pause is resumable; anything else is human.
-
-    An assist session's `coga mark paused` logs `agent:<name>`, and a legacy
-    sweep pause logged `human:<user>`, so the actor prefix alone proves
-    nothing: the legacy form also needs the sweep's exact suffix. A later
-    `unblocked` event leaves the pause's provenance alone.
-    """
-    from coga.recurring import _pause_origins
-
-    cfg = load_config(repo)
-    log_path(cfg).write_text(
-        "2026-06-01 09:00 [recurring/alpha] [system] created (status=active)\n"
-        f"2026-06-01 10:00 [recurring/alpha] {event}\n"
-        "2026-06-01 11:00 [recurring/alpha] [human:marc] unblocked "
-        "(asks resolved, still paused): yes\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-
-    pauses = _pause_origins(cfg, {"recurring/alpha"})
-
-    assert pauses.get("recurring/alpha", ("", ""))[0] == origin
+def test_creation_failure_preserves_existing_directory(repo: Path) -> None:
+    attachment = repo / "tasks/recurring/weekly-check/child/ticket.md"
+    _write(attachment, "independent work")
+    scan = scan_due(load_config(repo))
+    assert scan.errors and "already exists" in scan.errors[0][1]
+    assert attachment.read_text() == "independent work"
+    assert read_serviced_period(repo / "recurring/weekly-check/ticket.md") is None

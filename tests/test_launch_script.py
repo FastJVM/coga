@@ -88,7 +88,6 @@ def _create_script_task(
         agent="claude",
         status="active",
         secrets=secrets,
-        force_directory=True,
     )
     ref = resolve_task(cfg, created["slug"])
     assert ref.task_dir is not None
@@ -135,7 +134,6 @@ def _create_two_step_script_task(
         owner="marc",
         agent="claude",
         status="active",
-        force_directory=True,
     )
     ref = resolve_task(cfg, created["slug"])
     assert ref.task_dir is not None
@@ -156,15 +154,15 @@ def test_classifier_reserves_only_ticket_py_in_a_task_directory(
     cfg = load_config(script_repo)
     created = create_task(
         cfg=cfg,
-        title="File form",
+        title="No script",
         workflow_name="direct/body",
         contexts=[],
         owner="marc",
         agent="claude",
         status="draft",
     )
-    file_ref = resolve_task(cfg, created["slug"])
-    assert script_entry_point(file_ref) is None
+    plain_ref = resolve_task(cfg, created["slug"])
+    assert script_entry_point(plain_ref) is None
 
     directory_ref = _create_script_task(script_repo, "print('ok')\n")
     assert directory_ref.task_dir is not None
@@ -865,7 +863,6 @@ def test_script_chain_stops_when_next_step_hands_off_to_human(
         owner="marc",
         agent="claude",
         status="active",
-        force_directory=True,
     )
     ref = resolve_task(cfg, created["slug"])
     assert ref.task_dir is not None
@@ -1487,7 +1484,7 @@ def test_packaged_reports_preserve_dirty_git_checkout(
         git_command("checkout", "-b", branch)
     # Dirty tracked log plus untracked ticket, context and full local definition.
     _write(read_only_repo / "log.md", "unpublished audit\n")
-    _write(read_only_repo / "tasks" / "sample.md",
+    _write(read_only_repo / "tasks" / "sample" / "ticket.md",
            "---\ntitle: Sample\nstatus: draft\n---\n\n## Description\nSample\n\n<!-- coga:blackboard -->\n")
     _write(read_only_repo / "contexts" / "dirty.md", "unpublished context\n")
     source = _SOURCE_ROOT / "src/coga/resources/templates/coga/bootstrap" / name
@@ -1775,7 +1772,7 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
     )
     slug = created["slug"]
     ref = resolve_task(cfg, slug)
-    assert ref.task_dir is None
+    assert ref.task_dir == created["path"]
     assert not (script_repo.parent / ".git").exists()
 
     if entry == "launch":
@@ -1804,8 +1801,10 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
             """,
         )
         result = CliRunner().invoke(app, ["recurring", "launch", "script-check"])
-        assert result.exit_code == 0, result.output
+        assert result.exit_code == 2, result.output
         ref = resolve_task(cfg, "recurring/script-check")
+        assert Ticket.read(ref.ticket_path).status == "blocked"
+        assert "workflow step needs action from marc" in Ticket.read(ref.ticket_path).body
     assert Ticket.read(ref.ticket_path).step == "2 (inspect)"
     assert "[system] advanced" in (script_repo / "log.md").read_text(encoding="utf-8")
 
@@ -1862,7 +1861,7 @@ def test_cli_lifecycle_in_a_directory_without_git(tmp_path, monkeypatch):
     cli("create", "Local check", "--description", "Exercise the local lifecycle.", "--workflow", "local")
     cli("mark", "active", slug)
     cli("launch", slug)
-    path = root / "tasks" / f"{slug}.md"
+    path = root / "tasks" / slug / "ticket.md"
     assert Ticket.read(path).step == "2 (inspect)"
     cli("bump", slug)
     assert Ticket.read(path).step == "3 (finish)"

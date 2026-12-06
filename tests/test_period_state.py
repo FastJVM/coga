@@ -254,6 +254,8 @@ def test_create_without_state_keys_writes_no_snapshot(tmp_path: Path) -> None:
         ## Description
 
         No state.
+
+        <!-- coga:blackboard -->
         """,
     )
     seed_direct_body_workflow(company)
@@ -350,8 +352,8 @@ def test_period_state_important_failure_does_not_undo_mark_done(
 
     assert result.exit_code == 0, result.output
     assert urls == [FLOW_WEBHOOK]
-    ref = next(ref for ref in list_tasks(load_config(repo)) if ref.id_slug == slug)
-    assert Ticket.read(ref.ticket_path).status == "done"
+    # Completed: the exit script deleted the finished run.
+    assert all(ref.id_slug != slug for ref in list_tasks(load_config(repo)))
     assert "important_webhook" in result.output
     assert "[period-state] FYI broadcast failed" in result.output
 
@@ -388,7 +390,13 @@ def test_mark_done_plain_task_unaffected(repo: Path, monkeypatch) -> None:
 def test_validate_flags_done_stuck_cursor(repo: Path, monkeypatch) -> None:
     monkeypatch.chdir(repo)
     slug = _create_period(repo)
-    CliRunner().invoke(app, ["mark", "done", slug])  # cursor never advanced
+    # A done leftover the sweep has not deleted yet (`mark done` itself would
+    # delete the run through its exit script); its cursor never advanced.
+    ref = next(ref for ref in list_tasks(load_config(repo)) if ref.id_slug == slug)
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["status"] = "done"
+    ticket.frontmatter.pop("step", None)
+    ticket.write(ref.ticket_path)
 
     from coga import validate as validate_mod
 
