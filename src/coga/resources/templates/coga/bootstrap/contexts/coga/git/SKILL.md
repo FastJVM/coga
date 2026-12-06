@@ -78,12 +78,25 @@ across the switch, including any attachment deletions.
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
   branch) and `remote:` (the base's upstream remote or `origin`).
+  If the base tip still tracks loose tickets, commit their conversion on
+  the base and launch again. A new branch inherits that committed tree.
 - Already on the recorded branch (a session ended without a step change), it
-  does nothing.
+  checks the tree at `HEAD`.
 - It refuses a detached `HEAD`, a `branch:` without `base:` or `remote:`, a
   recorded branch that exists neither locally nor as `<remote>/<branch>`, and
   local and remote-tracking tips that have diverged. A refusal fails the step
   before any agent starts.
+- It never switches onto a branch whose tree still tracks a file-form ticket
+  (a loose `<slug>.md`, from before every ticket became a directory; see
+  [discovery](../tickets/discovery/SKILL.md)). It checks the target's tree
+  before switching, so the refusal leaves the checkout on the starting branch
+  with the live ticket intact, and checks `HEAD` when already on the branch.
+  Recover by bringing the converted base into the branch: commit or stash
+  the live ticket state, then `git switch <branch> && git rebase
+  <remote>/<base>` (or `git merge <remote>/<base>` once the branch's PR is
+  pushed), switch back and launch again. Ticket state is never committed on
+  a ticket branch, so this brings in the renames without ticket conflicts.
+  Do not run `bootstrap/migrate` on a ticket branch.
 
 An older workflow with a `git/open-branch` step uses the checked-out branch
 as its base. It uses the default branch when the checkout is on another
@@ -103,8 +116,8 @@ changes to those paths before creating the branch.
    it refuses.
 2. It publishes one commit on `<remote>/<base>`, built in a temporary index
    from that ref: this ticket's files and its own new `coga/log.md` lines.
-   For a directory-form task it includes tracked and non-ignored attachments
-   and leaves nested tickets alone. Other tickets' edits and unpushed local
+   It includes the task directory's tracked and non-ignored attachments and
+   leaves nested tickets alone. Other tickets' edits and unpushed local
    base commits are never published.
 3. It fast-forwards the local base when it can. The working audit log keeps
    the base's entries and any unpublished local appends. Edits to existing

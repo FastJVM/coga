@@ -72,7 +72,7 @@ def build_task_env(
     """
     env = {
         "COGA_TASK_SLUG": ref.id_slug,
-        "COGA_TASK_DIR": str((ref.task_dir or ref.path.parent).resolve()),
+        "COGA_TASK_DIR": str(ref.task_dir.resolve()),
         "COGA_TASK_TICKET": str(ref.ticket_path.resolve()),
         "COGA_COGA_OS_ROOT": str(cfg.repo_root.resolve()),
         "COGA_REPO_ROOT": str(host_repo_root(cfg).resolve()),

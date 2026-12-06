@@ -77,12 +77,11 @@ def repo(git_repo, monkeypatch):
 
 
 def _ticket(repo, title: str, workflow: str, *, status: str = "active", step: int | None = None,
-            edit=None, force_directory: bool = False):  # type: ignore[no-untyped-def]
+            edit=None):  # type: ignore[no-untyped-def]
     cfg = load_config(repo.coga_os)
     created = create_task(
         cfg=cfg, title=title, workflow_name=workflow, contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status=status,
-        force_directory=force_directory,
     )
     path = resolve_task(cfg, created["slug"]).ticket_path
     ticket = Ticket.read(path)
@@ -214,7 +213,7 @@ def test_path_rewrites_one_work_tree_ticket_in_place(repo, capsys):
     assert "needs no change" in capsys.readouterr().out
 
 
-def _advance_legacy_branch(repo, path, *, base="main"):
+def _advance_legacy_branch(repo, path, *, base="main", attachment=False):
     repo.git("switch", "-c", "legacy")
     ticket = Ticket.read(path)
     ticket.frontmatter.update(status="active", step="3 (review)")
@@ -227,7 +226,7 @@ def _advance_legacy_branch(repo, path, *, base="main"):
         stream.write(f"2026-11-25 14:00 v1 [{slug}] [system] advanced from the branch\n")
         stream.write("2026-11-25 14:00 v1 [unrelated] [system] unrelated note\n")
     (repo.root / "feature.txt").write_text("feature\n", encoding="utf-8")
-    if path.name == "ticket.md":
+    if attachment:
         (path.parent / "old.txt").unlink()
         (path.parent / "new.txt").write_text("new attachment\n", encoding="utf-8")
     repo.git("add", "-A")
@@ -236,14 +235,14 @@ def _advance_legacy_branch(repo, path, *, base="main"):
     repo.git("switch", "main")
 
 
-@pytest.mark.parametrize("directory", [False, True])
-def test_migration_moves_live_branch_state_and_keeps_only_code_in_pr(repo, directory):
-    path = _ticket(repo, "Legacy branch", "old", step=1, force_directory=directory)
+@pytest.mark.parametrize("attachment", [False, True])
+def test_migration_moves_live_branch_state_and_keeps_only_code_in_pr(repo, attachment):
+    path = _ticket(repo, "Legacy branch", "old", step=1)
     rel = path.relative_to(repo.root).as_posix()
-    if directory:
+    if attachment:
         (path.parent / "old.txt").write_text("old attachment\n", encoding="utf-8")
     _seed(repo)
-    _advance_legacy_branch(repo, path)
+    _advance_legacy_branch(repo, path, attachment=attachment)
     old_branch = repo.git("rev-parse", "origin/legacy").strip()
     old_base = repo.git("rev-parse", "origin/main").strip()
 
@@ -262,7 +261,7 @@ def test_migration_moves_live_branch_state_and_keeps_only_code_in_pr(repo, direc
     log = repo.git("show", "origin/main:coga/log.md")
     assert "[legacy-branch] [system] advanced from the branch" in log
     assert "unrelated note" not in log
-    if directory:
+    if attachment:
         prefix = path.parent.relative_to(repo.root).as_posix()
         assert repo.git("show", f"origin/main:{prefix}/new.txt") == "new attachment\n"
         assert "old.txt" not in repo.git("ls-tree", "origin/main", f"{prefix}/")
@@ -310,7 +309,8 @@ def test_migration_refuses_to_drop_unpublished_branch_ticket_state(repo, capsys)
     _seed(repo)
     _advance_legacy_branch(repo, path)
     repo.git("switch", "legacy")
-    draft = path.parent / "unrelated-draft.md"
+    draft = path.parent.parent / "unrelated-draft" / "ticket.md"
+    draft.parent.mkdir()
     draft.write_text("---\ntitle: Unrelated draft\nstatus: draft\n---\n", encoding="utf-8")
     repo.git("add", "-A")
     repo.git("commit", "-qm", "Add an unrelated draft on the branch")

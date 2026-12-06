@@ -141,28 +141,27 @@ def promote_task(
     _validate_promoted_workflow(cfg, frontmatter)
     above, blackboard = split_body(ticket.body, blackboard_required=False)
 
-    source_files = [ref.ticket_path] if ref.file_form else [
+    source_files = [
         path for path in ref.path.rglob("*") if path.is_symlink() or not path.is_dir()
     ]
     dest.mkdir(parents=True)
     try:
-        # Directory-form attachments travel with the ticket — the promote is a
+        # Attachments travel with the ticket — the promote is a
         # move, not a rewrite. The state snapshot is the one exception: it is a
         # period task's create-time baseline, not template state.
-        if not ref.file_form:
-            for sibling in sorted(ref.path.iterdir()):
-                if sibling.name in ("ticket.md", ".state-snapshot.json"):
-                    continue
-                sibling_dest = dest / sibling.name
-                if sibling.is_symlink():
-                    sibling_dest.symlink_to(
-                        sibling.readlink(),
-                        target_is_directory=sibling.is_dir(),
-                    )
-                elif sibling.is_dir():
-                    shutil.copytree(sibling, sibling_dest, symlinks=True)
-                else:
-                    shutil.copy2(sibling, sibling_dest)
+        for sibling in sorted(ref.path.iterdir()):
+            if sibling.name in ("ticket.md", ".state-snapshot.json"):
+                continue
+            sibling_dest = dest / sibling.name
+            if sibling.is_symlink():
+                sibling_dest.symlink_to(
+                    sibling.readlink(),
+                    target_is_directory=sibling.is_dir(),
+                )
+            elif sibling.is_dir():
+                shutil.copytree(sibling, sibling_dest, symlinks=True)
+            else:
+                shutil.copy2(sibling, sibling_dest)
         ticket_path = dest / "ticket.md"
         ticket_path.write_text(
             _render_template_text(frontmatter, join_task_body(above, _PROMOTED_BLACKBOARD)),

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -1133,7 +1134,6 @@ def test_launch_routes_materialized_recurring_delegate_from_ticket(
         agent="claude",
         status="active",
         slug_override="recurring/delegate-check",
-        force_directory=True,
         delegate="bootstrap/resolve-conflicts",
     )
     calls: list[tuple[str, str]] = []
@@ -1166,7 +1166,6 @@ def test_direct_recurring_launch_uses_local_control_without_a_remote(
         agent="claude",
         status="active",
         slug_override="recurring/local-delegate-check",
-        force_directory=True,
         delegate="bootstrap/resolve-conflicts",
     )
     git_repo.git("add", "-A")
@@ -1206,7 +1205,6 @@ def test_direct_recurring_task_enforces_recurring_launch_gates_before_dispatch(
         agent="claude",
         status="active",
         slug_override="recurring/delegate-check",
-        force_directory=True,
         delegate="bootstrap/resolve-conflicts",
     )
     ticket_path = Path(created["path"]) / "ticket.md"
@@ -1249,7 +1247,6 @@ def test_direct_recurring_delegate_rejects_period_ticket_script(
         agent="claude",
         status="active",
         slug_override="recurring/delegate-check",
-        force_directory=True,
         delegate="bootstrap/resolve-conflicts",
     )
     task_dir = Path(created["path"])
@@ -1696,8 +1693,8 @@ def test_launch_handles_agent_self_deleting_task(
     own task directory as a final action. Launch must treat the missing
     ticket.md as a clean terminal state, not crash reading the ticket back."""
     _allow_interactive_tty(monkeypatch)
-    # File-form task: the whole ticket lives in `tasks/<slug>.md`.
-    ticket_md = active_task / "tasks" / "fix-retry-logic.md"
+    task_dir = active_task / "tasks" / "fix-retry-logic"
+    ticket_md = task_dir / "ticket.md"
     assert ticket_md.exists()
 
     class _Result:
@@ -1705,7 +1702,7 @@ def test_launch_handles_agent_self_deleting_task(
 
     def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
         # Simulate the agent deleting its own task before exit.
-        ticket_md.unlink()
+        shutil.rmtree(task_dir)
         return _Result()
 
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
@@ -1714,7 +1711,7 @@ def test_launch_handles_agent_self_deleting_task(
     runner = CliRunner()
     result = runner.invoke(app, ["launch", "fix-retry-logic"])
     assert result.exit_code == 0, result.output
-    assert not ticket_md.exists()
+    assert not task_dir.exists()
 
 
 def test_launch_marks_llm_session_supervised(
@@ -1744,7 +1741,7 @@ def test_launch_marks_llm_session_supervised(
     assert envs[0].get("COGA_SUPERVISED") == "1"
     assert envs[0].get(EXPECTED_STEP_ENV) == "1 (execute)"
     assert Path(envs[0].get(EXPECTED_TASK_ENV, "")).as_posix().endswith(
-        "/tasks/fix-retry-logic.md"
+        "/tasks/fix-retry-logic"
     )
 
 
@@ -1840,7 +1837,7 @@ def test_launch_llm_chains_consecutive_agent_steps(
     assert len(calls) == 2
 
     from coga.ticket import Ticket
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.step == "3 (review)"
 
 
@@ -1861,7 +1858,7 @@ def test_launch_agent_override_follows_consecutive_agent_role_steps(
     if activate_draft:
         # Park it as a draft carrying a bare workflow ref, so the launch has to
         # freeze the snapshot and seed step 1 before it can route at all.
-        ticket_path = Path(ref["path"])
+        ticket_path = Path(ref["path"]) / "ticket.md"
         ticket = Ticket.read(ticket_path)
         ticket.frontmatter["status"] = "draft"
         ticket.frontmatter["workflow"] = "chain"
@@ -1907,7 +1904,7 @@ def test_launch_agent_override_follows_consecutive_agent_role_steps(
 
     assert result.exit_code == 0, result.output
     assert [call[0] for call in calls] == ["codex", "codex"]
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.step == "3 (review)"
     assert ticket.current_step()["assignee"] == "owner"
     # Ephemeral: the ticket's own main-agent choice is untouched.
@@ -1959,7 +1956,7 @@ def test_launch_override_refuses_when_the_main_agent_is_unconfigured(
     assert "is not a configured agent type" in combined
     assert "cannot repair an invalid routing input" in combined
     # Refused before dispatch: no lifecycle mutation.
-    assert Ticket.read(Path(ref["path"])).status == "active"
+    assert Ticket.read(Path(ref["path"]) / "ticket.md").status == "active"
 
 
 def test_launch_chains_when_ticket_has_ticket_level_skills(
@@ -2014,7 +2011,7 @@ def test_launch_chains_when_ticket_has_ticket_level_skills(
     slug = str(ref["slug"])
 
     from coga.ticket import Ticket
-    assert Ticket.read(Path(ref["path"])).skills == ["code/implement"]
+    assert Ticket.read(Path(ref["path"]) / "ticket.md").skills == ["code/implement"]
 
     calls: list[list[str]] = []
     _allow_slack(monkeypatch)
@@ -2036,7 +2033,7 @@ def test_launch_chains_when_ticket_has_ticket_level_skills(
     assert result.exit_code == 0, result.output
     # Step 1 (agent) chains to step 2 (agent); stops at step 3 (human).
     assert len(calls) == 2
-    assert Ticket.read(Path(ref["path"])).step == "3 (review)"
+    assert Ticket.read(Path(ref["path"]) / "ticket.md").step == "3 (review)"
 
 
 def test_launch_harness_stops_when_next_skilled_step_changes_assignee(
@@ -2098,7 +2095,7 @@ def test_launch_harness_stops_when_next_skilled_step_changes_assignee(
     assert len(calls) == 1
 
     from coga.ticket import Ticket
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.step == "2 (human-check)"
     assert ticket.current_step()["assignee"] == "owner"
 
@@ -2132,7 +2129,7 @@ def test_launch_harness_stops_on_agent_block(
     assert result.exit_code == 0, result.output
     assert len(calls) == 1
     assert "task status is 'blocked'" in result.output
-    assert "test block" in read_blackboard(Path(ref["path"]))
+    assert "test block" in read_blackboard(Path(ref["path"]) / "ticket.md")
 
 
 # --- launching a blocked ticket -------------------------------------------------
@@ -2167,7 +2164,7 @@ def test_launch_blocked_interactive_resumes_with_preamble(
 
     def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
         calls.append(cmd)
-        ticket = Ticket.read(Path(ref["path"]))
+        ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
         assert ticket.status == "blocked"
         return _Result()
 
@@ -2177,10 +2174,10 @@ def test_launch_blocked_interactive_resumes_with_preamble(
     result = CliRunner().invoke(app, ["launch", slug])
     assert result.exit_code == 0, result.output
 
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "blocked"
     assert ticket.step == "1 (implement)"
-    assert "- [ ]" in read_blackboard(Path(ref["path"]))
+    assert "- [ ]" in read_blackboard(Path(ref["path"]) / "ticket.md")
 
     # The composed prompt leads with the resolve-or-re-block preamble,
     # carrying the ask verbatim and both recording commands.
@@ -2211,10 +2208,10 @@ def test_launch_blocked_timeout_reblocks_unresolved_ask(
     result = CliRunner().invoke(app, ["launch", slug])
     assert result.exit_code == _TIMEOUT_EXIT_CODE
 
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "blocked"
     assert ticket.step == "1 (implement)"
-    assert "- [ ]" in read_blackboard(Path(ref["path"]))
+    assert "- [ ]" in read_blackboard(Path(ref["path"]) / "ticket.md")
 
 
 # --- unsignalled-advance advisory (coga-dev/internals/agent-spawn) -----------------
@@ -2239,7 +2236,7 @@ def _session_edits_ticket(
 
     def fake_supervisor(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
         if edit is not None:
-            edit(Path(ref["path"]))
+            edit(Path(ref["path"]) / "ticket.md")
         return outcome
 
     monkeypatch.setattr("coga.launch.run_with_done_marker", fake_supervisor)
@@ -2285,7 +2282,7 @@ def test_launch_warns_when_ticket_advances_without_done_signal(
         )
         assert "to active @ 3 (review)" in result.output
         assert 'launch_args = "--no-daemon" under [agents.codex]' in result.output
-    assert Ticket.read(Path(ref["path"])).step == "3 (review)"
+    assert Ticket.read(Path(ref["path"]) / "ticket.md").step == "3 (review)"
 
 
 def test_launch_does_not_warn_when_ticket_is_unchanged(
@@ -2340,7 +2337,7 @@ def test_launch_supervisor_reblock_is_not_reported_as_an_agent_change(
     result = CliRunner().invoke(app, ["launch", slug])
 
     assert result.exit_code == 0, result.output
-    assert Ticket.read(Path(ref["path"])).status == "blocked"
+    assert Ticket.read(Path(ref["path"]) / "ticket.md").status == "blocked"
     assert _UNSIGNALLED not in result.output
 
 
@@ -2365,7 +2362,7 @@ def test_launch_blocked_without_tty_still_refuses(
     assert "it is blocked" in result.output
 
     from coga.ticket import Ticket
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "blocked"
     assert ticket.step == "1 (implement)"
 
@@ -2378,9 +2375,9 @@ def test_launch_blocked_without_open_ask_refuses(
     slug = str(ref["slug"])
     _allow_interactive_tty(monkeypatch)
 
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    ticket.write(Path(ref["path"]))
+    ticket.write(Path(ref["path"]) / "ticket.md")
 
     def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
         raise AssertionError("a blocked ticket with no ask must not spawn")
@@ -2392,7 +2389,7 @@ def test_launch_blocked_without_open_ask_refuses(
     assert result.exit_code == 2
     assert "no open blocker asks" in result.output
 
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "blocked"
     assert ticket.step == "1 (implement)"
 
@@ -2417,10 +2414,10 @@ def test_launch_blocked_preflight_failure_leaves_ticket_blocked(
     assert result.exit_code == 2
     assert "Agent CLI" in result.output
 
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "blocked"
     assert ticket.step == "1 (implement)"
-    assert "- [ ]" in read_blackboard(Path(ref["path"]))
+    assert "- [ ]" in read_blackboard(Path(ref["path"]) / "ticket.md")
 
 
 def test_launch_blocked_session_records_resolution_in_flight(
@@ -2464,10 +2461,10 @@ def test_launch_blocked_session_records_resolution_in_flight(
     assert len(calls) == 1
 
     from coga.ticket import Ticket
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "active"
     assert ticket.step == "1 (implement)"
-    blackboard = read_blackboard(Path(ref["path"]))
+    blackboard = read_blackboard(Path(ref["path"]) / "ticket.md")
     assert "- [x]" in blackboard
     assert "cap at 5 minutes" in blackboard
 
@@ -2502,7 +2499,7 @@ def test_launch_auto_activates_draft_and_paused(
 
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_md = Path(ref["path"])
+    ticket_md = Path(ref["path"]) / "ticket.md"
     t = Ticket.read(ticket_md)
     t.frontmatter["status"] = prior
     t.write(ticket_md)
@@ -2531,7 +2528,7 @@ def test_launch_uses_step_one_role_after_freezing_draft(
     """
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_path = Path(ref["path"])
+    ticket_path = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter["status"] = "draft"
     ticket.frontmatter["workflow"] = "chain"
@@ -2572,7 +2569,7 @@ def test_launch_does_not_enter_assist_handling_for_a_human_to_agent_draft(
     """
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_path = Path(ref["path"])
+    ticket_path = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter["status"] = "draft"
     ticket.frontmatter["workflow"] = "chain"
@@ -2597,7 +2594,7 @@ def test_launch_preflights_resolved_step_one_agent_before_activation(
 ) -> None:
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_path = Path(ref["path"])
+    ticket_path = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter["status"] = "draft"
     ticket.frontmatter["workflow"] = "chain"
@@ -2639,7 +2636,7 @@ def test_launch_refusal_leaves_draft_unactivated(
     _allow_interactive_tty(monkeypatch)
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_md = Path(ref["path"])
+    ticket_md = Path(ref["path"]) / "ticket.md"
     t = Ticket.read(ticket_md)
     t.frontmatter["status"] = prior
     t.frontmatter["secrets"] = [{"stripe_key": "op://vault/stripe/key"}]
@@ -2677,7 +2674,7 @@ def test_launch_refuses_unsynthesized_draft_blackboard(
 ) -> None:
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_md = Path(ref["path"])
+    ticket_md = Path(ref["path"]) / "ticket.md"
     t = Ticket.read(ticket_md)
     t.frontmatter["status"] = "draft"
     t.write(ticket_md)
@@ -2711,7 +2708,7 @@ def test_launch_refuses_done_ticket(
 
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_md = Path(ref["path"])
+    ticket_md = Path(ref["path"]) / "ticket.md"
     t = Ticket.read(ticket_md)
     t.frontmatter["status"] = "done"
     t.frontmatter.pop("step", None)  # mark done clears the step
@@ -2738,7 +2735,7 @@ def test_launch_refuses_canceled_ticket(
 ) -> None:
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    ticket_md = Path(ref["path"])
+    ticket_md = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_md)
     ticket.frontmatter["status"] = "canceled"
     ticket.frontmatter.pop("step", None)
@@ -3009,7 +3006,7 @@ def test_launch_prompt_report_prints_layers_without_launching(
     assert "Total composed prompt" in result.output
 
     from coga.ticket import Ticket
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "draft"
     assert "launched in agent mode" not in _read_log(active_task)
 
@@ -3683,7 +3680,6 @@ def _seed_single_checkout_human_review(
     title: str,
     status: str,
     branch: str = "feature/review",
-    force_directory: bool = False,
     keep_steps: int | None = None,
 ) -> tuple[dict[str, str], Path]:
     cfg = load_config(git_repo.coga_os)
@@ -3695,12 +3691,9 @@ def _seed_single_checkout_human_review(
         owner="marc",
         agent="claude",
         status="active",
-        force_directory=force_directory,
     )
     created_path = Path(created["path"])
-    ticket_path = (
-        created_path / "ticket.md" if created_path.is_dir() else created_path
-    )
+    ticket_path = created_path / "ticket.md"
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter["status"] = status
     ticket.frontmatter["step"] = "2 (review)"
@@ -4011,7 +4004,7 @@ def test_launch_interactive_rotates_across_agents(
     assert calls[1][0] == "codex"
 
     from coga.ticket import Ticket
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.step == "3 (review)"
     assert ticket.current_step()["assignee"] == "owner"
 
@@ -4082,7 +4075,7 @@ def test_launch_rotation_stops_when_next_agent_cli_missing(
     assert "http" not in result.output
 
     from coga.ticket import Ticket
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.step == "2 (peer)"
     assert ticket.current_step()["assignee"] == "other-agent"
 
@@ -4537,12 +4530,11 @@ def test_launch_without_a_remote_keeps_its_checkout(
     assert _branch_and_tip(git_repo)[0] == "feature/x"
 
 
-@pytest.mark.parametrize("file_form", [False, True])
 @pytest.mark.parametrize("status", ["done", "canceled"])
 def test_terminal_status_probe_waits_for_stable_exact_ticket(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_form: bool, status: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
-    ref = TaskRef("dream", tmp_path / ("dream.md" if file_form else "dream"), file_form=file_form)
+    ref = TaskRef("dream", tmp_path / "dream")
     _write(ref.ticket_path, "---\nstatus: active\nperiod_generation: current\n---\n")
     now = [10.0]
     monkeypatch.setattr("coga.launch.time.monotonic", lambda: now[0])
@@ -4550,7 +4542,7 @@ def test_terminal_status_probe_waits_for_stable_exact_ticket(
         SimpleNamespace(repo_root=tmp_path, git_enabled=False), ref, Ticket.read(ref.ticket_path)
     )
     assert probe is not None
-    _write(tmp_path / "other.md", "---\nstatus: done\n---\n")
+    _write(tmp_path / "other" / "ticket.md", "---\nstatus: done\n---\n")
     assert probe() is None
     _write(ref.ticket_path, f"---\nstatus: {status}\nperiod_generation: current\n---\n")
     assert probe() is None  # Cached until the one-second poll.
@@ -4646,7 +4638,7 @@ def test_owner_step_assist_credits_the_agent_without_a_git_record(active_task, m
     from unittest.mock import patch
 
     created = _create_chain_task(active_task)
-    ticket_path = Path(created["path"])
+    ticket_path = Path(created["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter.update(status="active", step="3 (review)")
     ticket.write(ticket_path)

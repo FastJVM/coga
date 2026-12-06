@@ -142,10 +142,7 @@ def test_finalize_authored_preserves_local_changes(
     cfg = load_config(repo)
     target = _create_task(repo, "Target")
     sibling = _create_task(repo, "Sibling")
-    directory = sibling.path.with_suffix("")
-    directory.mkdir()
-    sibling.path.replace(directory / "ticket.md")
-    sibling = resolve_task(cfg, sibling.id_slug)
+    directory = sibling.path
     attachment = directory / "notes.txt"
     _write(attachment, "committed\n")
     git_repo.git("add", "coga/tasks")
@@ -176,26 +173,22 @@ def test_finalize_authored_preserves_local_changes(
 
 
 @pytest.mark.parametrize("bootstrap", [False, True])
-@pytest.mark.parametrize("change", ["promotion", "deletion", "attachment_deletion"])
+@pytest.mark.parametrize("change", ["attachment_addition", "deletion", "attachment_deletion"])
 def test_finalize_authored_keeps_sibling_moves_and_removals_local(git_repo, bootstrap, change):
 
     cfg = load_config(git_repo.coga_os)
     target = _create_task(git_repo.coga_os, "Target")
     sibling = _create_task(git_repo.coga_os, "Sibling")
-    directory = sibling.path.with_suffix("")
+    directory = sibling.path
     attachment = directory / "notes.txt"
-    if change != "promotion":
-        directory.mkdir()
-        sibling.path.replace(directory / "ticket.md")
+    if change != "attachment_addition":
         _write(attachment, "original\n")
     git_repo.git("add", "coga/tasks", "coga/log.md")
     git_repo.git("commit", "-m", "seed tickets")
     git_repo.git("push", "origin", "main")
     tip = git_repo.git("rev-parse", "main").strip()
     before = snapshot_authoring_state(cfg)
-    if change == "promotion":
-        directory.mkdir()
-        sibling.path.replace(directory / "ticket.md")
+    if change == "attachment_addition":
         _write(attachment, "authored\n")
     elif change == "deletion":
         shutil.rmtree(directory)
@@ -211,7 +204,7 @@ def test_finalize_authored_keeps_sibling_moves_and_removals_local(git_repo, boot
 
     assert git_repo.git("rev-parse", "main", cwd=git_repo.origin).strip() == tip
     assert support.is_file()
-    if change == "promotion":
+    if change == "attachment_addition":
         assert (directory / "ticket.md").is_file() and attachment.is_file()
     elif change == "deletion":
         assert not directory.exists()

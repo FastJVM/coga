@@ -713,8 +713,8 @@ Route each remaining Phase 2 and Phase 3 finding by class:
 - `gap` — reconcile against open tickets before creating anything. The shard
   already searched its own area and wrote `owner: <slug>` when it found one;
   Phase 6 repeats the search with the whole corpus in view, because a shard
-  sees one area and the owner is often filed elsewhere. Grep `coga/tasks/`
-  (bare `.md` files and every `ticket.md`, titles and bodies) for the
+  sees one area and the owner is often filed elsewhere. Grep the titles and
+  bodies in each live-tree `ticket.md` under `coga/tasks/` for the
   finding's target path and two or three of its distinctive terms, read each
   hit's title and description, and treat an open ticket that covers the same
   gap as its owner — including a draft an earlier Dream run filed and one

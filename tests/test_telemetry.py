@@ -95,9 +95,9 @@ def test_disabled_has_no_identity_worker_or_receipt_and_reenable_counts_gap(repo
 
 def test_inventory_scope_and_exact_zero_statuses(repo, monkeypatch):
     for index, status in enumerate(sorted(t.VALID_STATUSES)):
-        name = f"tasks/v2/{status}.md" if index % 2 else f"tasks/{status}/ticket.md"
+        name = f"tasks/v2/{status}/ticket.md" if index % 2 else f"tasks/{status}/ticket.md"
         _write(repo/name, f"---\nstatus: {status}\ntitle: {PRIVATE}\n---\n{PRIVATE}\n")
-    for name in ("tasks/recurring/a.md", "tasks/_template/ticket.md", "tasks/README.md", "tasks/active/attachment.md"):
+    for name in ("tasks/recurring/a/ticket.md", "tasks/_template/ticket.md", "tasks/README.md", "tasks/active/attachment.md"):
         _write(repo/name, "not a ticket")
     props = _run(repo, monkeypatch)[0][1]["properties"]
     assert all(props[f"tickets_{s}"] == 1 for s in t.VALID_STATUSES)
@@ -108,16 +108,16 @@ def test_inventory_scope_and_exact_zero_statuses(repo, monkeypatch):
     assert all(props[f"tickets_{s}"] == 0 for s in t.VALID_STATUSES)
 
 
-@pytest.mark.parametrize("bad", ["bad-status", "duplicate", "malformed"])
+@pytest.mark.parametrize("bad", ["bad-status", "file-form", "malformed"])
 def test_invalid_inventory_preserves_cursor_identity_but_advances_run(repo, monkeypatch, bad, capsys):
     _run(repo, monkeypatch)
     before = _state(repo)
     (repo / "log.md").write_bytes(_line())
-    _write(repo/"tasks/work.md", "---\nstatus: draft\n---\n")
-    if bad == "duplicate":
-        _write(repo/"tasks/work/ticket.md", "---\nstatus: draft\n---\n")
+    _write(repo/"tasks/work/ticket.md", "---\nstatus: draft\n---\n")
+    if bad == "file-form":
+        _write(repo/"tasks/stray.md", "---\nstatus: draft\n---\n")
     else:
-        _write(repo/"tasks/work.md", "---\nstatus: bogus\n---\n" if bad == "bad-status" else "---\nbad: [\n---\n")
+        _write(repo/"tasks/work/ticket.md", "---\nstatus: bogus\n---\n" if bad == "bad-status" else "---\nbad: [\n---\n")
     assert _run(repo, monkeypatch) == []
     after = _state(repo)
     assert after == {**before, "run": before["run"] + 1}
@@ -216,7 +216,7 @@ def test_cursor_complete_events_dedup_unsorted_and_rewrites():
 
 
 def test_exact_http_envelope_and_provenance(repo, monkeypatch):
-    _write(repo/"tasks/private.md", f"---\nstatus: draft\ntitle: {PRIVATE}\n---\n{PRIVATE}\n")
+    _write(repo/"tasks/private/ticket.md", f"---\nstatus: draft\ntitle: {PRIVATE}\n---\n{PRIVATE}\n")
     (repo/"log.md").write_bytes(_line("task done — "+PRIVATE))
     monkeypatch.setattr(t, "version", lambda name: "0.3.2+test" if name == "coga" else pytest.fail("metadata source"))
     monkeypatch.setattr(t.platform, "release", lambda: "6.8.0-"+PRIVATE)

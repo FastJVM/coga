@@ -61,8 +61,7 @@ stdout instead of into a packaged `bootstrap/<name>/ticket.md`. It never
 advances the Dream task.
 
 The default safe-repair pass runs `coga validate --json --fix` repo-wide.
-It repairs missing blackboard fences in standalone Markdown tickets and in
-directory-form `ticket.md` files. It reports successful orphan launch tmp
+It repairs missing blackboard fences in `ticket.md` files. It reports successful orphan launch tmp
 deletions as `orphan-tmp` fixes and failed deletions as warnings. To publish
 the ticket repairs from a Dream repair branch, run the worker manually with
 `--commit-and-push`. It stages only repaired ticket files and pushes the

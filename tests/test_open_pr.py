@@ -183,7 +183,6 @@ def test_open_branch_preserves_directory_ticket_attachment_metadata(git_ticket, 
     created = create_task(
         cfg=cfg, title="Ticket with attachments", workflow_name="direct/body", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
-        force_directory=True,
     )
     ref = resolve_task(cfg, created["slug"])
     attachment = ref.ticket_path.parent / "helper"
@@ -245,9 +244,10 @@ def test_push_and_open_pr(git_ticket, monkeypatch, mode):
         repo.git("commit", "-m", "Change reviewed file", "--", "change.txt")
         source.write_text("reviewed change", encoding="utf-8")
         repo.git("commit", "-m", "Restore reviewed file", "--", "change.txt")
-    other_ticket = repo.coga_os / "tasks" / "other-ticket.md"
+    other_ticket = repo.coga_os / "tasks" / "other-ticket" / "ticket.md"
     if mode == "create":
         # Another ticket's uncommitted edit in the shared checkout.
+        other_ticket.parent.mkdir(parents=True)
         other_ticket.write_text("---\ntitle: Other\n---\n", encoding="utf-8")
     script = _script("git/push-and-open-pr")
     real_run = subprocess.run

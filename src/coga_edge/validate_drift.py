@@ -339,6 +339,18 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             ),
         )
 
+    if kind == "file-form-ticket":
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=(
+                "Ask the owner to convert the listed loose `<slug>.md` tickets "
+                "on the base branch with `coga launch bootstrap/migrate -- "
+                "--apply` and commit the renames; on a stale `coga/*` ticket "
+                "branch, bring the converted base into the branch instead."
+            ),
+        )
+
     if kind == "duplicate-task-number":
         return ClassifiedIssue(
             issue=issue,
@@ -357,9 +369,7 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
                 "Ask the owner to choose the `coga/blackboard` remedy. "
                 "For done tickets, use Dream's Retro/retirement route instead "
                 "of slimming; recurring writer state needs its owner's "
-                "decision. For live tickets, promote a file-form task to "
-                "directory form (a task that "
-                "already has `<slug>/ticket.md` keeps its directory), move "
+                "decision. For live tickets, move "
                 "dated evidence into sibling attachments, move abandoned "
                 "designs into the single `## Superseded designs` section "
                 "(it does not count toward the size), move material several "
@@ -708,12 +718,9 @@ def infer_task_slug_from_blackboard(cfg: Config, blackboard: Path | None) -> str
     except ValueError:
         return None
     parts = rel.parts
-    # Directory form: tasks/<slug>/ticket.md (v2) or .../blackboard.md (legacy).
+    # tasks/<slug>/ticket.md (or a legacy .../blackboard.md).
     if len(parts) == 2 and parts[1] in ("ticket.md", "blackboard.md"):
         return parts[0]
-    # File form: tasks/<slug>.md.
-    if len(parts) == 1 and parts[0].endswith(".md"):
-        return parts[0][:-3]
     return None
 
 

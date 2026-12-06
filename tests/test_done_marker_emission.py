@@ -95,7 +95,7 @@ def _make_task(
         agent="claude",
         status=status,
     )
-    return ref["slug"], ref["path"]
+    return ref["slug"], ref["path"] / "ticket.md"
 
 
 def _write_workflow_less_task(
@@ -389,7 +389,7 @@ def test_sentinel_scope_is_checkout_independent(repo: Path) -> None:
     # The resolved paths (the pre-fix scope key) genuinely diverge — that
     # divergence is exactly the mismatch that used to hang the REPL.
     assert primary_ref.path.resolve() != worktree_ref.path.resolve()
-    assert primary_ref.path.resolve() == primary_path.resolve()
+    assert primary_ref.ticket_path.resolve() == primary_path.resolve()
 
 
 @pytest.mark.parametrize("channel", ["working", "missing", "unwritable"])

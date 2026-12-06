@@ -395,7 +395,7 @@ published to main on their own, and the old hook's
 runs no old exit.
 
 The live apply is owned by
-[`migrate-in-flight-branch-tickets-after-step-script`](migrate-in-flight-branch-tickets-after-step-script.md),
+[`migrate-in-flight-branch-tickets-after-step-script`](../migrate-in-flight-branch-tickets-after-step-script/ticket.md),
 published on `main` in `9604f74b4`. Apply after the feature merge so that the
 checkout running migrated tickets has the step-script implementation.
 

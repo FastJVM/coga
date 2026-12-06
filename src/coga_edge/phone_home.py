@@ -40,7 +40,7 @@ from coga.paths import log_path
 from coga.runner import run_reported
 from coga.task_env import blackboard_from_env
 from coga.taskfile import read_blackboard, replace_blackboard
-from coga.tasks import DuplicateTaskSlugError, list_tasks, read_ticket
+from coga.tasks import TaskLayoutError, list_tasks, read_ticket
 from coga.ticket import TicketError
 
 # Public write-only project 606347 key; rotation requires a release.
@@ -268,7 +268,7 @@ def run_phone_home(
     if admitted:
         try:
             counts = _inventory(cfg)
-        except (TicketError, TelemetryError, DuplicateTaskSlugError, OSError, UnicodeError):
+        except (TicketError, TelemetryError, TaskLayoutError, OSError, UnicodeError):
             warnings.append("invalid task inventory; snapshot skipped; identity and cursor preserved")
     if not admitted or counts is not None:
         try:

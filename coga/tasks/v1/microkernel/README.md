@@ -97,12 +97,12 @@ contracts live in the topics that PR updated, chiefly `coga-dev/microkernel`.
 
 | Ticket | State (2026-11-20) | Objectives advanced |
 | --- | --- | --- |
-| [Editable packaged behavior](12-make-packaged-behavior-discoverable-and-editable.md) | At owner review; its PR #1239 was closed without merging | All three |
-| [Ticket authoring](13-move-ticket-authoring-to-a-command-ticket.md) | Design awaiting owner review. Split from 08; moves `coga ticket` into `bootstrap/ticket` | All three |
-| [Skill management](14-move-skill-management-to-command-tickets.md) | Design awaiting owner review. Split from 08; moves the `coga skill` family into one command ticket | All three |
-| [Lifecycle operations](15-lifecycle-verbs-to-ticket-operations.md) | Design awaiting owner review. Retain proven transition/completion operations; separate bulk/procedure policy where useful | Smaller kernel responsibility, editable procedure, less duplicate state handling |
-| [Recipe migration, part 5 (parked)](16-second-pass-move-branch-sweep-and-autofix-repl.md) | Design awaiting owner review. Branch-sweep and autofix replay adapters wait for a stateless publication contract | Ticket ownership, hackability, simpler registry/reporting |
-| [Recipe migration, part 3](17-move-autoclose-to-the-edge.md) | At owner review; its PR #1273 was closed without merging | Ticket ownership, hackability, simpler registry/reporting |
+| [Editable packaged behavior](12-make-packaged-behavior-discoverable-and-editable/ticket.md) | At owner review; its PR #1239 was closed without merging | All three |
+| [Ticket authoring](13-move-ticket-authoring-to-a-command-ticket/ticket.md) | Design awaiting owner review. Split from 08; moves `coga ticket` into `bootstrap/ticket` | All three |
+| [Skill management](14-move-skill-management-to-command-tickets/ticket.md) | Design awaiting owner review. Split from 08; moves the `coga skill` family into one command ticket | All three |
+| [Lifecycle operations](15-lifecycle-verbs-to-ticket-operations/ticket.md) | Design awaiting owner review. Retain proven transition/completion operations; separate bulk/procedure policy where useful | Smaller kernel responsibility, editable procedure, less duplicate state handling |
+| [Recipe migration, part 5 (parked)](16-second-pass-move-branch-sweep-and-autofix-repl/ticket.md) | Design awaiting owner review. Branch-sweep and autofix replay adapters wait for a stateless publication contract | Ticket ownership, hackability, simpler registry/reporting |
+| [Recipe migration, part 3](17-move-autoclose-to-the-edge/ticket.md) | At owner review; its PR #1273 was closed without merging | Ticket ownership, hackability, simpler registry/reporting |
 
 Each child owns its detailed dependency and acceptance contract. There is no
 blanket ordering among them beyond what those tickets state.
