@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -278,12 +278,11 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 <!-- coga:blackboard -->
 ## Dev
 
+reviewed: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
 branch: coga/simplify-log-1-make-every-ticket-directory-form
 base: main
 remote: origin
 
-
-The blackboard is a notepad to be written to often as the human and agent works through a task.
 
 ## Owner decisions (2026-12-05)
 
@@ -302,7 +301,7 @@ Done in the owner's attended authoring session, before implement was relaunched:
 - Ticket-state commit `679fa9e13`, then the rename-only commit `36ec5dd81` (239 tracked `git mv`, 0 insertions/deletions; 120 live + 119 `_v2/`), pushed to `origin/main`. The untracked draft `megalaunch-strands-the-checkout-on-a-ticket-branch` was moved to `<slug>/ticket.md` and left untracked. Before the commit, the old code's `coga validate --json` reported no errors, and `coga status` showed the same 51 tasks.
 - In-flight branches: a rebase failed on `simplify/1` and `simplify/7`, whose histories contain merge commits that reconcile earlier PR rebases. All four (`simplify/1`, `simplify/3`, `simplify/6`, `simplify/7`) were therefore **merged with `main`** instead (clean merges) and pushed as fast-forwards. That deviates from option (a)'s "rebase and force-push", but it rewrites no history and has the same effect. Each merged tree has no loose ticket outside `_` trees.
 - 11 live tickets' branches with no commits of their own, this ticket's branch included, were fast-forwarded to `main`, local and `origin`.
-- Not done yet: the link repairs (acceptance criteria) belong to the implement step. Branches of done or canceled tickets were left alone.
+- Branches of done or canceled tickets were left alone. The implementation handoff records link repairs.
 
 ## Evaluator review
 
@@ -341,40 +340,44 @@ Notes for review:
 - `validate_drift` classifies `file-form-ticket` as human-needed.
 - With the owner's OK, I deleted the stale local ref `refs/worktree/coga/published`. It pointed at a missing object and was breaking every fetch.
 
+## Peer-review corrections
+
+Codex independently reviewed the original Claude implementation and wrote the owner-approved corrections. The initial review at `fafa355b3` reproduced unintended writes in a second workspace, under read-only launch and through a linked tasks root. First entry could create a branch whose committed tree still contained loose tickets. Parked create bypassed refusal, guided authoring emitted a traceback, validate used the wrong stream and packaged instructions still described two shapes.
+
+The corrected migration reads the launch-selected workspace, refuses read-only apply and linked roots, and names skipped linked groups so their owning workspace can be migrated. Tests exercise those cases and the base-conversion commit required before starting a branch. CLI coverage also distinguishes a Markdown-suffixed directory from a loose ticket and a dangling ticket link. The focused CLI, Git and instruction checks passed on `21ad301ae` (70 tests). The cutover and fixture commits contain 239 and 15 exact renames respectively.
+
 ## PR
 
 ```yaml
 title: Make every ticket a directory and refuse file-form tickets
 author: claude
 author_evidence: >-
-  Attended implement session on claude-opus-5-5; four Claude subagents converted
-  test files to the directory shape under its direction.
-head: 2972532cdc2a223c3d465a3396c6f3bac1d9867b
-base: a6c70b2ff91c923199e3f79294539e86cf1ea9f5
+  Claude implemented the change in an attended session with four Claude
+  subagents assisting with fixture and test conversions. Codex authored
+  the peer-review corrections.
+head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
 depth: deep
 rationale: >-
-  Removes a ticket shape across discovery, create, carry/publish, delete and
-  promote, adds a refusing discovery error every command reaches, a stale-branch
-  refusal in ticket-enter, and a new packaged migration. Broad behavior change
-  with self-review only.
+  Directory-only discovery affects every operator command that resolves a
+  ticket. Review the migration's write boundaries and the committed-tree
+  checks that precede a Git branch switch.
 implementation: >-
-  tasks.loose_ticket_paths is the shared classifier (list_tasks, ticket-enter,
-  bootstrap/migrate). list_tasks raises FileFormTaskError (a TaskLayoutError with
-  DuplicateTaskSlugError); cli._run_app and the packaged command scripts report it
-  with exit 2. create_task always writes <slug>/ticket.md. ticket-enter checks the
-  target branch tree with git ls-tree before switching. bootstrap/migrate is a
-  packaged ticket.py with ordered plan/apply steps.
+  Create, discover, carry, publish and delete tickets as directories.
+  Discovery, migration and branch entry share the loose-ticket classifier.
+  The migration plans all moves before writing, uses the workspace selected
+  at launch and reports skipped linked groups. Branch entry checks both
+  recorded branches and the starting commit for a new branch.
 deviations: >-
-  Link repairs to other tickets under coga/tasks are a separate link-only commit in
-  the PR (the spec allows it); the implement skill otherwise keeps coga/tasks out of
-  branch commits. coga validate prints the file-form-ticket issue in its report on
-  stdout, as for every validate issue, not on stderr. Deleted the stale local ref
-  refs/worktree/coga/published (missing object) with the owner's approval so fetch
-  could run.
+  The base cutover merged converted main into four existing feature branches
+  to preserve their history. Link repairs have a separate commit. The
+  implementation session removed a broken local Git ref with owner approval.
+  Peer review published the rebased ticket branch with an exact lease after
+  verifying patch equivalence for all three previously published commits.
 limitations: >-
-  Nine pre-existing broken relative links in parked and v1 tickets were left (their
-  targets never existed). Megalaunch refusal is covered by code, not by a CLI test,
-  because its picker needs a TTY. Windows and macOS not run (release-only tiers).
+  Nine pre-existing broken links in parked and v1 tickets are documented in
+  the implementation handoff. The interactive megalaunch picker was reviewed
+  in code. Native Windows and macOS verification is deferred to release.
 files:
   coga/tasks/_v2/README.md: "Link repair after the directory-form rename (link-only commit)."
   coga/tasks/_v2/marketing/demo-hackability-ask-claude-to-add-a-command-live/ticket.md: "Link repair after the directory-form rename (link-only commit)."
@@ -496,38 +499,57 @@ files:
   tests/test_ticket_enter_exit.py: "Stale-tree branch refusal, recovery and converted-branch tests."
   tests/test_trim_log.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
   tests/test_validate.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  docs/contexts/coga-dev/project-stage/SKILL.md: "Identify the packaged ticket migration as a bounded compatibility change."
+  src/coga/resources/prompt.md: "Tell every launched agent where to find the ticket and its attachments."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Describe final validation of the directory ticket."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: "Search ticket.md files across the live tree when checking for an open owner."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md: "Identify the files that receive blackboard fence repairs."
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md: "Describe the layout check on a resumed branch."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Search current ticket paths during reconciliation."
+  tests/test_dream_worker_templates.py: "Verify the whole-tree ticket search in the shipped scan instructions."
+  tests/test_retro_skill_template.py: "Verify the directory-ticket example in the inbound reference check."
 review:
-  reviewer: claude
-  kind: self
+  reviewer: codex
+  kind: independent
   status: passed
-  head: 2972532cdc2a223c3d465a3396c6f3bac1d9867b
-  base: a6c70b2ff91c923199e3f79294539e86cf1ea9f5
+  head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+  base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
   detail: >-
-    Self-review of the src diff by the implementing session; no independent
-    review yet, which peer review provides.
+    Codex reviewed the complete branch diff, independently of the original
+    Claude session, and reproduced the migration and branch-entry failures
+    in disposable workspaces. Codex authored and reviewed the corrections
+    and verified the resulting head. No outstanding review findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: "TERM=dumb PYTHONPATH=\"$PWD/src\" TMPDIR=\"$TMPDIR/verified-suite\" .venv/bin/python -m pytest -q -p no:cacheprovider"
     status: passed
-    head: 2972532cdc2a223c3d465a3396c6f3bac1d9867b
-    base: a6c70b2ff91c923199e3f79294539e86cf1ea9f5
-    detail: 3224 passed, 29 skipped in 182s.
-  - command: coga validate --json
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Pop!_OS 24.04 LTS on Linux, Python 3.12.12. 3230 passed, 29 skipped in 201.78s (0:03:21)."
+  - command: "TERM=dumb PYTHONPATH=\"$PWD/src\" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_migrate.py tests/test_ticket_enter_exit.py tests/test_dream_worker_templates.py tests/test_retro_skill_template.py"
     status: passed
-    head: 2972532cdc2a223c3d465a3396c6f3bac1d9867b
-    base: a6c70b2ff91c923199e3f79294539e86cf1ea9f5
-    detail: >-
-      Exit 0, 0 errors; same 77 warnings as before the change.
-  - command: grep -rnE "file_form|task_is_dir" src/
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Pop!_OS 24.04 LTS on Linux, Python 3.12.12. 70 passed in 22.30s."
+  - command: "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli validate --json"
     status: passed
-    head: 2972532cdc2a223c3d465a3396c6f3bac1d9867b
-    base: a6c70b2ff91c923199e3f79294539e86cf1ea9f5
-    detail: No matches.
-  - command: coga launch bootstrap/migrate
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Validated 124 tasks with zero errors and 77 warnings. A fresh clone of converted main at the recorded base discovered 123 tasks and passed validation with the reviewed package."
+  - command: "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli launch bootstrap/migrate"
     status: passed
-    head: 2972532cdc2a223c3d465a3396c6f3bac1d9867b
-    base: a6c70b2ff91c923199e3f79294539e86cf1ea9f5
-    detail: >-
-      Nothing to do. on this repo (already converted by the main commit).
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Exit 0. Nothing to do in this checkout."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Clean."
+  - command: "rg -n \"file_form|task_is_dir|force_directory\" src"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "No matches."
 ```
 
 ## Blockers
