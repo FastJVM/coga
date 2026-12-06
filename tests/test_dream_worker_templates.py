@@ -481,9 +481,9 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
     for seed in (
         '"coga/coga.toml"', '"coga/log.md"', '"coga/context.md"', '"coga/.gitignore"',
         '"coga/.gitattributes"', '"coga/contexts/.gitignore"',
-        '"coga/recurring/digest/spool.md"',
     ):
         assert seed in protocol_text
+    assert "digest/spool.md" not in protocol_text
     assert 'parts[0] == "tasks"' in protocol_text
     assert 'files("coga.resources").joinpath("templates", "coga")' in protocol_text
     assert "COGA_PY=$(python3 -c 'from pathlib import Path; from shutil import which;" in protocol_text
