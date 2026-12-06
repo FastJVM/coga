@@ -100,8 +100,8 @@ default agent, so under an override (seen with `coga dream --agent codex`,
 agent-run `coga create` in the same runs logged `[human:<user>]`, because its
 actor comes from `created_by`. Before spawning the agent, `_supervise_steps` calls
 `run_state.apply_tmp_env` with the launch scope. The same helper redirects
-temp variables for scripts, megalaunch children, clone-scoped recurring
-runs, and guided ticket interviews. It also clears inherited
+temp variables for scripts, megalaunch children and guided ticket
+interviews. It also clears inherited
 `COGA_DATA_DIR` and `COGA_TASK_DATA_DIR`. [Run state](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#run-state)
 Secrets are minted per step from the freshly read config and ticket.
 

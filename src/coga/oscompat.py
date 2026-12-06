@@ -399,7 +399,7 @@ class ProcessTree:
     """A child plus every descendant, even after the child exits.
 
     Callers retain their own POSIX timeout/TERM/KILL policy. Windows uses
-    the clone runner's kill-on-close Job Object; ``kill``/``terminate`` end
+    a kill-on-close Job Object; ``kill``/``terminate`` end
     the whole Job. ``identity`` can be persisted for conservative recovery
     after a crash.
 
@@ -407,8 +407,8 @@ class ProcessTree:
     ``interactive`` runs the signal-ignoring, lossless-exit wrapper (with
     ``shell`` as its batch-file transport), ``gate`` holds that wrapper after
     it joins the Job until ``release``, and ``new_process_group`` lets
-    ``interrupt`` deliver CTRL_BREAK to the tree. Recurring and clone callers
-    use none of them and keep their hard-kill semantics.
+    ``interrupt`` deliver CTRL_BREAK to the tree. Non-interactive callers
+    use the ordinary job wrapper.
     """
 
     def __init__(

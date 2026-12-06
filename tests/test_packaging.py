@@ -292,7 +292,7 @@ def test_repo_selects_packaged_trim_log() -> None:
         assert (definition / name).is_file(), name
     template = Template.load(definition, now=datetime(2026, 11, 8))
     assert template.frontmatter["schedule"] == "0 4 * * 1"
-    assert template.frontmatter["scope"] == "repo"
+    assert "scope" not in template.frontmatter
     assert template.frontmatter["run_when_inactive"] is True
     assert template.frontmatter["workflow"] == "trim-log/run"
     assert (REPO_ROOT / PACKAGED_ROOT / "bootstrap/workflows/trim-log/run.md").is_file()
@@ -1442,7 +1442,7 @@ for name in names:
 # only outward work and lifecycle subprocesses stubbed.
 import os, runpy
 from coga.compose import compose_prompt
-from coga.recurring import frozen_task_delegate, scan_clone_due
+from coga.recurring import frozen_task_delegate
 from coga.tasks import read_ticket
 from coga.runner import RECIPES
 from coga_edge import blocker_reminders, trim_log
@@ -1463,24 +1463,16 @@ def recipe(name):
         return 0
     return run
 for name in sorted(names - {"phone-home"}):
-    template = sources[name].load()
-    if template.clone_scoped:
-        due = scan_clone_due(cfg, only=name).due
-        assert len(due) == 1 and due[0].template.path == template.path
-        script = template.script_entry_point
-        task_env = {}
-        assert not Path("coga/recurring", name).exists()
-    else:
-        outcome = create_named(cfg, name)
-        assert outcome.created
-        ticket = read_ticket(outcome.ref)
-        delegate = frozen_task_delegate(outcome.ref, ticket)
-        target = resolve_bootstrap(cfg, delegate) if delegate else outcome.ref
-        prompt = compose_prompt(cfg, target, read_ticket(target))
-        assert prompt and (delegate is None or "installed" in str(target.path))
-        script = outcome.ref.task_dir / "ticket.py"
-        task_env = {"COGA_TASK_SLUG": outcome.ref.id_slug,
-                    "COGA_TASK_BLACKBOARD": str(outcome.ref.ticket_path)}
+    outcome = create_named(cfg, name)
+    assert outcome.created
+    ticket = read_ticket(outcome.ref)
+    delegate = frozen_task_delegate(outcome.ref, ticket)
+    target = resolve_bootstrap(cfg, delegate) if delegate else outcome.ref
+    prompt = compose_prompt(cfg, target, read_ticket(target))
+    assert prompt and (delegate is None or "installed" in str(target.path))
+    script = outcome.ref.task_dir / "ticket.py"
+    task_env = {"COGA_TASK_SLUG": outcome.ref.id_slug,
+                "COGA_TASK_BLACKBOARD": str(outcome.ref.ticket_path)}
     if script and script.is_file():
         with patch.dict(os.environ, task_env), patch.dict(RECIPES, {key: recipe(key) for key in RECIPES}), \
              patch.object(blocker_reminders, "run_blocker_reminders", recipe("blocker-reminders")), \

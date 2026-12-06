@@ -1,7 +1,6 @@
 ---
 schedule: "0 4 * * 1"
 title: Trim retained audit history
-scope: repo
 run_when_inactive: true
 workflow: trim-log/run
 ---

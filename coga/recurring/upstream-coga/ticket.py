@@ -285,19 +285,18 @@ def main(cfg: Config, *, out: TextIO = sys.stdout) -> int:
 
 
 if __name__ == "__main__":
-    # `scope: clone`: this runs in every clone that sweeps, with no period task.
-    # Only a clone whose `coga.local.toml` names checkouts files anything; the
-    # `upstream-id` dedupe keeps two such clones from filing twice. A Coga that
-    # predates clone scope still runs this as a shared period task, which the
-    # script must close itself, so bump exactly when there is a task to bump.
+    # The deterministic phase of the period task, run on the recurring owner's
+    # host in its primary checkout, where `coga.local.toml` names the client
+    # checkouts. With none configured it prints a note and files nothing. On
+    # success it closes the period itself.
     code = main(load_config())
-    slug = os.environ.get("COGA_TASK_SLUG")
-    if code or not slug:
+    if code:
         sys.exit(code)
     # Complete the step through the CLI: calling a Typer command function
     # in-process would pass `OptionInfo` sentinels instead of real defaults.
     sys.exit(
         subprocess.run(
-            [sys.executable, "-m", "coga.cli", "bump", slug], check=False
+            [sys.executable, "-m", "coga.cli", "bump", os.environ["COGA_TASK_SLUG"]],
+            check=False,
         ).returncode
     )

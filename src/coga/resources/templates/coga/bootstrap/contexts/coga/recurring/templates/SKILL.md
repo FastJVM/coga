@@ -80,11 +80,9 @@ An absent or repeated fence requires repair. [State publication](../SKILL.md#pub
   no `mode:` field; a leftover `recipe:` key is inert. A `ticket.py` template's
   step still says `assignee: agent` — that is the agent a hybrid run falls
   through to, not an error.
-- `scope` — `repo` (default) or `clone`. A clone-scoped template runs its
-  `ticket.py` in every clone with no run ticket; it requires `ticket.py` and
-  rejects `delegate`, `state_keys` and `workflow`. The transform, promotion
-  and cross-run surfaces below are repo-scope only. See
-  [scheduling](../scheduling/SKILL.md#repo-scope-and-clone-scope).
+- `scope` — removed. Every template is an ordinary repo job on one host.
+  `scope: clone` is a template error; a leftover `scope: repo` is inert and
+  `coga validate` reports it as `obsolete-key`.
 - `delegate: bootstrap/<name>` — optional, mutually exclusive with `ticket.py`;
   see [delegation](../delegation/SKILL.md).
 - `workflow` defaults to the one-step `recurring/body`. A custom workflow

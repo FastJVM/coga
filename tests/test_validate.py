@@ -461,6 +461,48 @@ def test_validate_accepts_a_recurring_template_with_one_fence(repo: Path) -> Non
     ]
 
 
+def _scoped_template(repo: Path, scope: str) -> None:
+    _write(repo / "recurring" / "scoped" / "ticket.md", f"""
+        ---
+        schedule: "0 8 * * 1"
+        title: Scoped
+        scope: {scope}
+        ---
+
+        ## Description
+
+        Fires weekly.
+
+        <!-- coga:blackboard -->
+    """)
+
+
+def test_validate_rejects_removed_clone_scope(repo: Path) -> None:
+    _scoped_template(repo, "clone")
+
+    issues = [
+        issue for issue in run(load_config(repo)).issues
+        if issue.task == "recurring/scoped"
+    ]
+
+    assert [(i.kind, i.severity) for i in issues] == [
+        ("bad-recurring-template", "error")
+    ]
+    assert "`scope: clone` was removed" in issues[0].message
+
+
+def test_validate_warns_on_obsolete_repo_scope(repo: Path) -> None:
+    _scoped_template(repo, "repo")
+
+    issues = [
+        issue for issue in run(load_config(repo)).issues
+        if issue.task == "recurring/scoped"
+    ]
+
+    assert [(i.kind, i.severity) for i in issues] == [("obsolete-key", "warn")]
+    assert "'scope'" in issues[0].message
+
+
 def test_validate_reports_recurring_template_without_a_schedule(repo: Path) -> None:
     """A template with no `schedule:` never fires. Catch it statically instead
     of letting the next sweep skip it with a stderr warning."""

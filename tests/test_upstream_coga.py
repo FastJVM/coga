@@ -135,8 +135,8 @@ def test_live_job_is_shaped_like_the_other_script_backed_jobs() -> None:
     assert (LIVE_JOB / "ticket.py").is_file()
     text = (LIVE_JOB / "ticket.md").read_text(encoding="utf-8")
     assert "schedule:" in text
-    # Machine-local `[upstream]` config: every clone runs it, no period task.
-    assert "scope: clone" in text
+    # An ordinary repo job: the removed `scope` key is gone.
+    assert "scope:" not in text
     assert "workflow:" not in text
     assert "## Upstream cursors" in text
     packaged = REPO_ROOT / "src" / "coga" / "resources" / "templates" / "coga"

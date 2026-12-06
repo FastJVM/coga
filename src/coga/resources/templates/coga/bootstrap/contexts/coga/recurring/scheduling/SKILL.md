@@ -1,6 +1,6 @@
 ---
 name: coga/recurring/scheduling
-description: How a recurring sweep runs due work — period keys and the serviced period, repo and clone scope, per-template decisions, launch order, the sweep variants and gates, TTY admission, failures and the exit code; repo inactivity lives in its leaf.
+description: How a recurring sweep runs due work — period keys and the serviced period, per-template decisions, launch order, the sweep variants and gates, TTY admission, failures and the exit code; repo inactivity lives in its leaf.
 ---
 
 # Recurring scheduling and sweeps
@@ -33,13 +33,6 @@ Current period only: missed periods are not chased, so a monthly run of a
 weekly template produces one run. A new template's first sweep services the
 most recent past firing ([templates](../templates/SKILL.md#first-firing-is-retroactive)).
 
-## Repo scope and clone scope
-
-Repo-scoped jobs create a run ticket and record `serviced_period:` in the
-template. Clone-scoped jobs use a machine-local ledger and launch their
-template script directly. A configured recurring owner selects who runs the
-repo's jobs.
-
 ## What a sweep does per template
 
 A sweep walks the effective catalog, not the local directory: every
@@ -67,7 +60,8 @@ before launching.
 and scans each one in its own checkout. `--force` ignores the schedule and
 `serviced_period:`, never an open run. `coga recurring launch <name>` runs a
 named template for the current period, refused only by an open run.
-`--interactive` uses attended conduct for agent work.
+`--interactive` uses attended conduct for agent work. Every variant runs on
+one host: a configured recurring owner selects who runs the repo's jobs.
 
 ## Admission
 

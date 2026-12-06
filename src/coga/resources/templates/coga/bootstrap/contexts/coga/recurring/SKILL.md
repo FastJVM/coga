@@ -15,11 +15,6 @@ task lifecycle ([periods](scheduling/SKILL.md#periods-and-the-serviced-period)).
 The model is a daily, attended `coga recurring` the owner starts in a
 terminal. Unattended cron is a later goal, not designed for yet.
 
-That is the default `scope: repo`. A `scope: clone` template instead runs its
-`ticket.py` once per period in every clone, with no period task, for work on
-clone- or machine-local state such as local branches
-([scheduling](scheduling/SKILL.md#repo-scope-and-clone-scope)).
-
 Templates live outside `tasks/` on purpose: anything with a `ticket.md` under
 `coga/tasks/` is a task, and a template has no `status:`, is never launched
 directly, and survives across periods. A directory whose name starts with `_`
@@ -98,9 +93,11 @@ serviced period or trim the evidence.
 
 ## Checkout policy
 
-Run recurring work from a disposable clone or linked Git worktree in a visible,
-run-specific directory under `/tmp`. Verify that it has the intended branch
-and revision before launching jobs. Before creating a period, the sweep checks
+When a job requires the owner's primary checkout, run it there on the base
+branch so it can read local configuration and leave drafts for the owner. This applies to a sweep that includes that job as well as a named
+launch. For other runs, use a disposable clone or linked Git worktree in a
+visible, run-specific directory under `/tmp`. Verify the branch and revision
+before launching jobs. The sweep checks
 that the checkout is on the expected base. Each period publishes onto the
 remote tip, so the local base must equal `<remote>/<base>` or be behind it.
 [Recurring step scripts](../git/SKILL.md#recurring-step-scripts) describes how
@@ -109,13 +106,12 @@ including Dream and Retro when the recurring run invokes them.
 Switch branches there when a job needs another branch.
 
 Each run's step changes and the runner's state commit publish to the base
-remote ([publication](#publication)), so use a
-linked worktree or a clone of the hosting remote, not of the local
-repository. Keep run reports and state needed by later runs in visible paths
+remote ([publication](#publication)), so a disposable checkout must be
+a linked worktree or a clone of the hosting remote. Keep run reports and state needed by later runs in visible paths
 in the original repository. If an exit leaves an unpublished transition,
 preserve the checkout and report its path for
-[handoff recovery](../workflows/SKILL.md#step-scripts). Otherwise remove the
-checkout and its temporary directory at the end of the run. Report the path
+[handoff recovery](../workflows/SKILL.md#step-scripts). Remove a disposable
+checkout and its temporary directory after a successful handoff. Report the path
 if cleanup fails so an operator can inspect it.
 
 ## Commands
@@ -139,7 +135,7 @@ contains an invalid value.
   the template-to-run transform, promotion, cross-run state surfaces, the
   `ticket.py` authoring and reporting contract.
 - [coga/recurring/scheduling](scheduling/SKILL.md) — period keys and the
-  serviced period, repo and clone scope, sweep order, the command variants
+  serviced period, sweep order, the command variants
   and gates, TTY admission; its leaf [inactivity](scheduling/inactivity/SKILL.md)
   owns the repo-inactivity gate.
 - [coga/recurring/delegation](delegation/SKILL.md) — `delegate:` periods
@@ -152,9 +148,7 @@ contains an invalid value.
   phases; REM for repo-specific maintenance.
 - Internals:
   [recurring-admission](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-admission/SKILL.md)
-  (scan selection, routing and `--all`),
-  [recurring-clone](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-clone/SKILL.md)
-  (clone-scoped runs) and
+  (scan selection, routing and `--all`) and
   [recurring-autofix](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-autofix/SKILL.md)
   (analyst spawning and parsing).
 

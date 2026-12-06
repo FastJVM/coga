@@ -1438,6 +1438,7 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
     # for `TaskValidationError`, so a top-level import would be circular.
     from coga.recurring import (
         DEFAULT_PERIOD_WORKFLOW,
+        OBSOLETE_SCOPE_REPO,
         SELECTION_DISABLED,
         RecurringError,
         LegacyLedger,
@@ -1569,6 +1570,19 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                     ),
                     severity="error",
                 ))
+
+        # `scope: repo` was the default of the removed clone scope; it is now
+        # inert. Any other `scope` value fails `Template.load` below.
+        if ticket.frontmatter.get("scope") == OBSOLETE_SCOPE_REPO:
+            out.append(Issue(
+                kind="obsolete-key",
+                task=f"recurring/{path.name}",
+                message=(
+                    f"Remove obsolete frontmatter key 'scope' from {ticket_path}: "
+                    "every recurring template is an ordinary repo job"
+                ),
+                severity="warn",
+            ))
 
         # A template's `ticket.py` is copied into every period task it
         # creates, so a broken one is a broken *run* — and the file's presence
