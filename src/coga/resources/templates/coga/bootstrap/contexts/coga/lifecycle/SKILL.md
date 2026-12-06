@@ -22,7 +22,7 @@ Values: `draft`, `active`, `paused`, `blocked`, and the terminal outcomes
 | `done` | `coga mark done`, or final-step `coga bump` (clears `step:`) | `active` |
 | `canceled` | `coga mark canceled --message <reason>` (clears `step:`) | any non-terminal |
 | `blocked` | `coga block --task <ref> --reason ...` (keeps `step:`) | `active`, `blocked` |
-| `blocked → active` | `coga unblock` (keeps `step:`; on `active` or a paused `recurring/` period it only resolves asks) | `blocked` |
+| `blocked → active` | `coga unblock` (keeps `step:`; on `active` or a paused `recurring/` run it only resolves asks) | `blocked` |
 
 Each writer reads and updates the ticket in the current checkout.
 
@@ -73,8 +73,8 @@ Launch leaves the ticket blocked, including when the session exits without
 an answer. A blocked script requires an answer before launch.
 
 `coga unblock <id> --answer "<answer>"` records the answer and returns a
-blocked ticket to `active`. A paused recurring period's existing pause is
-preserved when its asks are resolved. The [unblock command ticket](../../../unblock/ticket.md)
+blocked ticket to `active`. A paused recurring run stays paused when its
+asks are resolved; `coga launch` resumes it. The [unblock command ticket](../../../unblock/ticket.md)
 owns the interactive prompts, batch selection and instructions for customizing them.
 
 ## Step: where in the workflow

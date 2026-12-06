@@ -10,9 +10,13 @@ frontmatter, the reserved own-line marker, then exactly one blackboard fence
 and the saved blackboard. It has no schedule, instructions, workflow or script.
 A local parent with a genuine full definition remains its own state owner.
 
-Shared by creation/snapshots, completion, phone-home and audit
-retention. The write path always derives from `cfg.repo_root`, never from a
-resolved definition directory.
+Shared by creation/snapshots, completion and phone-home. The write path
+always derives from `cfg.repo_root`, never from a resolved definition
+directory.
+
+The sweep owns one section of that blackboard, `## Recurring`, holding the
+latest period it serviced (`serviced_period:`). The key name cannot collide
+with a job's own `state_keys` cursor such as `period`.
 """
 
 from __future__ import annotations
@@ -21,9 +25,16 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from coga.blackboard import has_section, read_section_fields, set_section_fields, update_blackboard
 from coga.config import Config
 from coga.paths import IGNORABLE_OVERRIDE_ENTRIES, recurring_dir
-from coga.taskfile import BLACKBOARD_FENCE, TaskFileError, fence_count, read_blackboard
+from coga.taskfile import (
+    BLACKBOARD_FENCE,
+    TaskFileError,
+    body_sections,
+    fence_count,
+    read_blackboard,
+)
 
 
 STATE_MARKER = "<!-- coga:recurring-state -->"
@@ -220,6 +231,124 @@ def ensure_parent_state(
     return path
 
 
+RECURRING_HEADING = "Recurring"
+SERVICED_PERIOD_KEY = "serviced_period"
+_RECURRING_KEYS = frozenset({SERVICED_PERIOD_KEY})
+
+
+@dataclass(frozen=True)
+class ServicedState:
+    """What a template's `## Recurring` section says.
+
+    `section` is False when the state ticket or the section is absent (never
+    serviced). `period` is the raw `serviced_period:` value, None when the
+    section has no usable value; callers validate its shape.
+    """
+
+    path: Path
+    section: bool
+    period: str | None
+
+
+def _state_region(path: Path, name: str) -> str | None:
+    if not path.exists() and not path.is_symlink():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+        if fence_count(text) != 1:
+            # Never add one here: a template without its fence may be one a
+            # run overwrote, and its repair needs a human (`coga validate`,
+            # `recurring-template-fence`). It is a template error until then.
+            raise RecurringStateError(
+                f"recurring/{name}: {path} must contain exactly one blackboard "
+                f"fence ({BLACKBOARD_FENCE!r}) to hold recurring state; see "
+                "`coga validate` (recurring-template-fence) before repairing it"
+            )
+        return read_blackboard(path)
+    except (OSError, UnicodeError, TaskFileError) as exc:
+        raise RecurringStateError(
+            f"cannot read recurring/{name} state {path}: {exc}"
+        ) from exc
+
+
+def read_serviced_period(cfg: Config, name: str) -> ServicedState:
+    """Read `name`'s `## Recurring` section from its repo state ticket."""
+    path = parent_state_path(cfg, name)
+    region = _state_region(path, name)
+    if region is None or not has_section(region, RECURRING_HEADING):
+        return ServicedState(path, False, None)
+    fields = read_section_fields(region, RECURRING_HEADING, _RECURRING_KEYS)
+    return ServicedState(path, True, fields.get(SERVICED_PERIOD_KEY))
+
+
+def write_serviced_period(
+    cfg: Config, name: str, period: str, *, seed_ticket: Path | None = None,
+) -> Path:
+    """Record `period` as `name`'s latest serviced period.
+
+    A plain read-modify-write of the state ticket's blackboard: recurring runs
+    on one host and the sweep is sequential, so no lock is taken. Only the
+    `serviced_period:` line changes; every other line, a job's own
+    `state_keys` cursors included, is preserved.
+    """
+    path = ensure_parent_state(cfg, name, seed_ticket=seed_ticket)
+    if not path.is_file():
+        raise RecurringStateError(
+            f"recurring/{name} has no state ticket at {path} to record "
+            f"its serviced period"
+        )
+    _state_region(path, name)  # refuses a state ticket without its fence
+    try:
+        update_blackboard(path, lambda region: set_section_fields(
+            region, RECURRING_HEADING, _RECURRING_KEYS,
+            **{SERVICED_PERIOD_KEY: period},
+        ))
+    except (OSError, UnicodeError, TaskFileError, ValueError) as exc:
+        raise RecurringStateError(
+            f"cannot record recurring/{name}'s serviced period in {path}: {exc}"
+        ) from exc
+    return path
+
+
+def snapshot_recurring_section(cfg: Config, name: str) -> tuple[Path, str | None]:
+    """Capture the sweep-owned section, including its heading."""
+    path = parent_state_path(cfg, name)
+    region = _state_region(path, name) or ""
+    section = next((s for s in body_sections(region) if s.heading == RECURRING_HEADING), None)
+    return path, region[section.start:section.end] if section else None
+
+
+def restore_recurring_section(path: Path, snapshot: str | None) -> bool:
+    """Restore the section while keeping the rest of the job's blackboard."""
+    if snapshot is None:
+        return False
+
+    def restore(region: str) -> str | None:
+        sections = body_sections(region)
+        matches = [s for s in sections if s.heading == RECURRING_HEADING]
+        if matches:
+            first, *duplicates = matches
+            if not duplicates and region[first.start:first.end].rstrip() == snapshot.rstrip():
+                return None
+            for section in reversed(duplicates):
+                region = region[:section.start] + region[section.end:]
+            start, end = first.start, first.end
+        else:
+            start = end = sections[0].start if sections else len(region)
+        before, after = region[:start], region[end:]
+        if not before:
+            before = "\n\n"
+        elif not before.endswith("\n\n"):
+            before = before.rstrip("\r\n") + "\n\n"
+        return before + snapshot.rstrip("\r\n") + ("\n\n" if after else "\n") + after
+
+    try:
+        return update_blackboard(path, restore) is not None
+    except (FileNotFoundError, UnicodeError, TaskFileError):
+        # The independent template damage check reports a lost file or fence.
+        return False
+
+
 __all__ = [
     "ABSENT",
     "CARRIER",
@@ -230,7 +359,10 @@ __all__ = [
     "CARRIER_PREFIX",
     "RUNTIME_STATE_FILES",
     "ParentDir",
+    "RECURRING_HEADING",
     "RecurringStateError",
+    "SERVICED_PERIOD_KEY",
+    "ServicedState",
     "active_parent_dir",
     "carrier_problem",
     "ensure_parent_state",
@@ -239,5 +371,9 @@ __all__ = [
     "is_carrier_file",
     "parent_state_path",
     "parked_parent_dir",
+    "read_serviced_period",
     "render_carrier",
+    "restore_recurring_section",
+    "snapshot_recurring_section",
+    "write_serviced_period",
 ]

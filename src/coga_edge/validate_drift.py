@@ -164,6 +164,17 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             remediation=f"Review the repository configuration: {message}",
         )
 
+    if kind == "bad-recurring-state":
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=(
+                "Ask the owner to run the recurring-state migration or set "
+                "`serviced_period:` under `## Recurring` by hand. The serviced "
+                f"period is sweep-owned state; do not guess one: {message}"
+            ),
+        )
+
     if kind == "stale-workflow":
         return ClassifiedIssue(
             issue=issue,

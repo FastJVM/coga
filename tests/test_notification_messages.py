@@ -368,10 +368,17 @@ def test_slack_fyi_includes_title(
 # --- recurring create -------------------------------------------------------
 
 
+def _report_scan_notes(cfg, scan):  # type: ignore[no-untyped-def]
+    """Run the sweep's scan report with a throwaway record and publication."""
+    from coga.recurring_autofix import RunRecord
+    from coga.recurring_runner import _Publication, _report_scan
+
+    return _report_scan(cfg, scan, RunRecord(started=datetime(2026, 6, 9)), _Publication())
+
+
 def test_recurring_create_is_silent(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from coga.recurring_runner import _report_scan_notes
     from coga.recurring import DueScan, DueTask
     from coga.tasks import TaskRef
 
@@ -400,7 +407,6 @@ def test_recurring_scan_error_posts_live_to_important(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coga.recurring import DueScan
-    from coga.recurring_runner import _report_scan_notes
 
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
@@ -420,7 +426,7 @@ def test_recurring_scan_error_without_important_webhook_does_not_abort(
 ) -> None:
     """A repo with no resolved important webhook must still finish its sweep.
 
-    Regression: `_report_scan_notes` sent the skipped-template summary with an
+    Regression: the scan report sent the skipped-template summary with an
     unwrapped `important=True`, so the channel's configuration refusal
     propagated out of the scan phase — which runs before the launch loop — and
     took the whole sweep down over a report already on stderr and in the scan
@@ -428,7 +434,6 @@ def test_recurring_scan_error_without_important_webhook_does_not_abort(
     omitting the key.
     """
     from coga.recurring import DueScan
-    from coga.recurring_runner import _report_scan_notes
 
     monkeypatch.delenv("COGA_IMPORTANT_WEBHOOK_URL")
     urls: list[str] = []

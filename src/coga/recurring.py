@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import shutil
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +15,6 @@ import tomllib
 
 import yaml
 
-from coga.blackboard import open_blockers
 from coga.create import create_task
 from coga.config import Config, ConfigError
 from coga.delete_task import DeleteTaskError, run_delete_task
@@ -24,19 +23,15 @@ from coga.launch_script import (
     resolve_step_script,
     script_entry_point as resolve_script_entry_point,
 )
-from coga.logfile import (
-    append_log,
-    iter_log_messages,
-    iter_log_messages_reverse,
-)
+from coga.logfile import append_log, iter_log_messages
 from coga.paths import (
-    log_path,
     missing_skill_message,
     packaged_template_path,
     recurring_dir,
     resolve_skill_path,
     skill_unresolved,
     load_workflow,
+    tasks_dir,
 )
 from coga.period_state import write_snapshot
 from coga.recurring_state import (
@@ -45,11 +40,15 @@ from coga.recurring_state import (
     DEFINITION,
     INCOMPLETE,
     STATE_ONLY,
+    RECURRING_HEADING,
+    SERVICED_PERIOD_KEY,
     RecurringStateError,
     active_parent_dir,
     ensure_parent_state,
     inspect_parent_dir,
     parked_parent_dir,
+    read_serviced_period,
+    write_serviced_period,
 )
 from coga.recurring_clone import (
     SCOPE_CLONE,
@@ -84,10 +83,6 @@ class AgentUnavailableError(RecurringError):
     Not a template fault: `scan_due` gives it a scan row instead of filing it
     with genuine template errors (see `DueScan.agent_refusals`).
     """
-
-
-class PendingPeriodHandoff(RecurringError):
-    """A period's local transition still needs to be published."""
 
 
 def _normalize_delegate(value: Any) -> str:
@@ -373,9 +368,9 @@ class Template:
     """A recurring task — a ticket-format directory under `recurring/<name>/`.
 
     `ticket.md` carries the schedule and run body; its blackboard region
-    (below the fence) persists across runs for task-specific forward state.
-    The serviced-period high-water mark lives in the append-only repo-global
-    `coga/log.md`, tagged `recurring/<name>`.
+    (below the fence) persists across runs for task-specific forward state,
+    including the sweep-owned `## Recurring` / `serviced_period:` section
+    (`recurring_state`).
     """
 
     path: Path  # the selected *definition* directory (local or packaged)
@@ -503,8 +498,7 @@ class Template:
 
         Its blackboard region (below the `<!-- coga:blackboard -->` fence)
         holds task-specific working state composed into each run's prompt.
-        The serviced-period ledger lives in the repo-global log (see
-        `_record_run`), which is never composed.
+        For a package-backed template the repo state lives in `state_path`.
         """
         return self.path / "ticket.md"
 
@@ -840,48 +834,29 @@ def load_effective_template(
 
 @dataclass
 class CreateOutcome:
-    """Result of creating one recurring template for a given firing.
+    """Result of asking for one template's run ticket.
 
-    `created` is False when a task already exists for the template — the
-    create is idempotent, so two `coga recurring` runs converge on the
-    stable `tasks/recurring/<name>/` directory. `replaced_done` identifies a
-    prior-period completed task that was deleted before this fresh creation.
-    `replaced_done_ticket_bytes` holds the bytes of the completed ticket that
-    was removed. `period_key` identifies the period this call chose, whether
-    it created or reused the stable task. `prior_serviced_period` records the
-    ledger's answer for this template before the call could append its own record.
+    `created` is True when this call created the run ticket and recorded its
+    period as serviced. Otherwise `ref` is a run ticket that already exists —
+    an open run — and `status` is its status (`unknown` when unreadable):
+    nothing was created, resumed, replaced or recorded.
     """
 
     ref: TaskRef
     created: bool
     period_key: str
-    replaced_done: bool = False
-    replaced_done_ticket_bytes: bytes | None = None
-    prior_serviced_period: str | None = None
-
-
-# The cleanup template runs last in a bare sweep so its retro/cleanup pass acts
-# on the period tickets the *same* sweep just produced. Dream is Coga's
-# recurring janitor: its Phase-4 retro pass is the sole deleter of `done`
-# recurring period tickets, so if it launched before the templates it reaps
-# (alphabetical order put it mid-rotation), the sweep's own freshly-`done`
-# tickets weren't cleaned up until the *next* Dream run — cleanup lagged a full
-# sweep. Hardcoding the name here keeps the ordering legible at the cost of
-# making Dream load-bearing in the engine; see `DueScan.due`.
-_CLEANUP_TEMPLATE = "dream"
+    status: str = "active"
 
 
 @dataclass
 class DueTask:
-    """One recurring template's current-period task, after get-or-create.
+    """One recurring template's run for this sweep.
 
-    `coga recurring` materializes this for every template, then launches the
-    `launchable` (`active`) ones — see `launchable`. `last_fire` is the scheduled firing this task covers —
-    used to report "ready" vs "overdue" and to order launches.
-
-    `ref` is `None` when the period was already serviced earlier and the task
-    directory has since been removed. The repo-global log carries the
-    serviced-period high-water mark used for that decision.
+    `ref` is None when the template already serviced the current period (its
+    `## Recurring` / `serviced_period:` covers it). `open_run` marks a run
+    ticket that already existed: the template is skipped and its owner
+    notified until a human finishes or deletes that run. `detail` explains an
+    open run that needs more than its status (a pending exit handoff).
     """
 
     template: str
@@ -891,77 +866,13 @@ class DueTask:
     status: str
     delegate: str | None = None
     period_key: str = ""
-    replaced_done: bool = False
-    replaced_done_ticket_bytes: bytes | None = None
-    watchdog_pause: str = ""
-    # The audit line of a sweep's own pause after an unfinished run, and
-    # whether that period still has open `## Blockers` asks. See
-    # `_pause_origins` for how a pause is attributed.
-    sweep_pause: str = ""
-    open_asks: bool = False
-    launch_refusal: str = ""
-    # Set when this sweep created (or replaced) the period and then read back a
-    # ticket that cannot be that create: it is already closed, or its failed
-    # sync left a different copy in its place. The task stays in `tasks` so
-    # both scan renderers report it, but it is never launched.
-    period_contradiction: str = ""
-
-    @property
-    def watchdog_paused(self) -> bool:
-        """A still-paused run whose latest pause was written by the watchdog."""
-        return self.status == "paused" and bool(self.watchdog_pause)
-
-    @property
-    def sweep_paused(self) -> bool:
-        """A still-paused run the sweep parked after it returned unfinished."""
-        return self.status == "paused" and bool(self.sweep_pause)
-
-    @property
-    def resumes_pause(self) -> bool:
-        """A paused period a sweep resumes without `--force`.
-
-        A watchdog pause is always retried. A sweep pause is retried once its
-        open asks are resolved (`coga unblock`): relaunching an unanswered ask
-        would only block again. Any other pause is a human's and stays parked.
-        """
-        return self.watchdog_paused or (self.sweep_paused and not self.open_asks)
+    open_run: bool = False
+    detail: str = ""
 
     @property
     def launchable(self) -> bool:
-        # `active` → created-and-not-yet-run (created this scan or carried
-        # over from one that never launched it), or a *past* sweep died
-        # mid-run and left it on its current `step:`. `coga recurring` is a
-        # foreground command — no daemon, no concurrent sweep in normal use —
-        # so an `active` recurring task at scan time is never a live session.
-        # `coga launch` runs it from its current `step:`. Worst case a
-        # relaunch redoes a step the human then catches — cheaper than a
-        # liveness mechanism. The task need not be the *current* period's —
-        # identity is the `recurring` directory plus the template leaf slug,
-        # so a stale leftover is found and resumed too (and defers the next
-        # period until it reaches a closed/paused state: one live task per
-        # template).
-        # `done` → finished work, never re-run normally. `canceled` →
-        # intentionally abandoned and never reactivated. `paused` → parked;
-        # the sweep reactivates the non-human ones (`resumes_pause`) only when
-        # its launch loop reaches them, so they are not launchable here.
-        return self.status == "active"
-
-    @property
-    def resuming(self) -> bool:
-        """A period being resumed from its recorded step, not a fresh launch.
-
-        True for a non-human pause the sweep resumes. Drives the "→ resume" vs
-        "→ launch" distinction in the scan table and the resume-first launch
-        order.
-        """
-        return self.resumes_pause
-
-    @property
-    def is_cleanup(self) -> bool:
-        """True for the cleanup template (Dream), which `DueScan.due` orders
-        last so its retro pass sees this sweep's freshly-`done` period tickets.
-        """
-        return self.template == _CLEANUP_TEMPLATE
+        """A run this sweep created and has not yet launched."""
+        return self.created and self.status == "active"
 
 
 @dataclass
@@ -970,21 +881,12 @@ class DueScan:
 
     tasks: list[DueTask]
     errors: list[tuple[str, str]]  # (template_filename, error_message)
-    # Target-bounded ledger state captured before this scan creates anything.
-    ledger_periods: dict[str, str] = field(default_factory=dict, repr=False)
-    ledger_errors: dict[str, str] = field(default_factory=dict, repr=False)
-    period_targets: dict[str, str] = field(default_factory=dict, repr=False)
-    # Periods this scan created that the runner then refused at admission, with
-    # the reason. Kept out of `tasks` so nothing launches them, but rendered as a
-    # skip so the scan table and run record never lose a period it created.
-    admission_skips: list[tuple[DueTask, str]] = field(
-        default_factory=list, repr=False
-    )
-    # `(id_slug, detail)` for period handoff failures. The runner counts
-    # them as problems without stopping other templates.
-    sync_problems: list[tuple[str, str]] = field(
-        default_factory=list, repr=False
-    )
+    # The period an errored template was deciding, when it loaded far enough
+    # to have one; outcome lines use `-` otherwise.
+    error_periods: dict[str, str] = field(default_factory=dict)
+    # `done` runs this scan deleted (a completion whose deletion did not
+    # happen). The runner publishes their removal with its state commit.
+    removed_runs: list[TaskRef] = field(default_factory=list)
 
     # No DueTask exists for these skips: no creation, recovery or escalation.
     # The firing is None when the unvalidated schedule yields none.
@@ -1003,63 +905,27 @@ class DueScan:
 
     @property
     def due(self) -> list[DueTask]:
-        """Launchable tasks in launch order: non-cleanup templates first, the
-        cleanup template (Dream) last; within each group, resumes (non-human
-        pauses) first, then `active` launches,
-        each most-overdue first. A resumable pause refused at admission (no
-        agent-capable terminal) is retained only for reporting.
-
-        The sort key is layered. `is_cleanup` leads so Dream lands at the end of
-        the sweep — its retro pass then reaps the period tickets the *same*
-        sweep just drove to `done`, instead of trailing them by a full sweep.
-        Underneath that, resuming a parked run before any other launch keeps a
-        stuck recurring task ahead of new work. (A resuming Dream still sorts
-        last: cleanup-after-the-rest wins over resume-first for the janitor
-        itself, which is what we want.)
-        """
-        return _order_for_launch(
-            t
-            for t in self.tasks
-            if (t.launchable or (t.resumes_pause and not t.launch_refusal))
-            and not t.period_contradiction
+        """Runs this scan created, most-overdue first."""
+        return sorted(
+            (t for t in self.tasks if t.launchable), key=lambda t: t.last_fire
         )
 
     @property
-    def forced(self) -> list[DueTask]:
-        """Every materialized template task in launch order — for `coga
-        recurring --force`.
-
-        Unlike `due`, this does **not** filter to launchable status: a `done`,
-        `canceled`, or `paused` period task is still included. The force runner
-        reactivates done/paused tasks but refuses canceled tasks; they
-        must be deleted before a fresh run. The same Dream-last / resume-first
-        ordering as `due` applies. A watchdog failure retained only for
-        reporting after an admission refusal is never launched.
-        """
-        return _order_for_launch(
-            t
-            for t in self.tasks
-            if t.ref is not None
-            and not t.launch_refusal
-            and not t.period_contradiction
-        )
-
-
-def _order_for_launch(tasks: Iterable[DueTask]) -> list[DueTask]:
-    """Sort tasks into sweep launch order: Dream last, orphan-resumes before
-    fresh launches, each group most-overdue first."""
-    return sorted(
-        tasks, key=lambda t: (t.is_cleanup, not t.resuming, t.last_fire)
-    )
+    def open_runs(self) -> list[DueTask]:
+        """Templates skipped because a run ticket already exists."""
+        return [t for t in self.tasks if t.open_run]
 
 
 _AGENT_NEEDS_TTY = (
     "an agent run requires a TTY (stdin and stdout must both be terminals). "
     "Run `coga recurring --interactive` from a real shell. New unattended "
-    f"periods require a `{SCRIPT_ENTRY_POINT}` deterministic half in the "
-    "template; an existing period must already carry its frozen copy."
+    f"runs require a `{SCRIPT_ENTRY_POINT}` deterministic half in the "
+    "template."
 )
 _AGENT_NEEDS_TTY_LABEL = "agent needs a TTY"
+
+SWEEP_ACTOR = "system:recurring"
+"""Audit actor for the sweep's outcome lines and the blocks it writes."""
 
 
 def scan_due(
@@ -1072,59 +938,41 @@ def scan_due(
     agent_unavailable_label: str = _AGENT_NEEDS_TTY_LABEL,
     inactive_since: str | None = None,
 ) -> DueScan:
-    """Scan every recurring template and get-or-create its current-period task.
+    """Scan every recurring template and create the run tickets that are due.
 
-    For each recurring task directory under `coga/recurring/` (skipping
-    `_`-prefixed directories), this resolves the most recent scheduled firing,
-    get-or-creates the task for that period, and records its status.
-    Idempotent: a template whose current-period task already exists is a
-    no-op. The caller (`coga recurring`) launches the `active` results
-    sequentially.
+    For each enabled template (skipping `_`-prefixed directories) this
+    resolves the latest scheduled firing and its period key, then:
 
-    `force` (the `coga recurring --force` knob) bypasses the
-    "period already serviced this period" skip, so every template's real
-    `recurring/<name>` task is get-or-created and surfaced for launch even when
-    it already ran — `coga launch` re-activates a finished one. It does not
-    invent a separate scratch task; `--force` is a real run, not a sandbox.
+    - an existing run ticket at `recurring/<name>` is an **open run**: nothing
+      is created, resumed or replaced, and the caller skips and notifies. A
+      `done` leftover (a completion whose deletion did not happen) is deleted
+      first and treated as absent, unless it carries a pending exit handoff;
+    - a template whose `## Recurring` / `serviced_period:` already covers the
+      period is skipped as serviced;
+    - otherwise the run ticket is created `active` and the period recorded.
+
+    `force` (the `coga recurring --force` knob) ignores the schedule and the
+    serviced period, never an open run.
 
     `agent_unavailable_reason` replaces the default "requires a TTY" text on
     every template dropped by `allow_interactive=False`.
     `agent_unavailable_label` sets the short scan-row text. Each refusal goes
-    into `DueScan.agent_refusals` for display in the scan table. A frozen `ticket.py`
-    admits only that deterministic phase: it may be hybrid and leave agent
-    work open, so the caller must carry the same refusal through launch rather
-    than treating file presence as proof that the whole period is script-only.
+    into `DueScan.agent_refusals` for display in the scan table.
     """
-    # A non-None value is a local ISO date or "never" for machine-only history.
     now = now or datetime.now()
     root = recurring_dir(cfg)
     sources = iter_template_sources(cfg)
-    if not root.is_dir() and not any(src.enabled for src in sources):
-        return DueScan(tasks=[], errors=[])
-
-    inactivity_skips: list[tuple[str, datetime | None]] = []
-    agent_refusals: list[tuple[str, datetime, str]] = []
-    tasks: list[DueTask] = []
-    errors: list[tuple[str, str]] = []
-    sync_problems: list[tuple[str, str]] = []
-    unknown_workflow = False
-    # One reverse log pass for every template in this scan, then kept current
-    # in-place as creates record their periods. A ref stops only at the period
-    # this sweep is deciding; an older union-merged hit remains pending, while
-    # a repeated same-period scan resolves from the tail. Malformed records
-    # stay attached to their template so one bad high-water mark cannot hide
-    # itself as "already serviced" or prevent healthy templates from running.
-    period_targets = _template_period_targets(
-        sources, now, skip_inactive=inactive_since is not None and not force
+    scan = DueScan(
+        tasks=[],
+        errors=[],
+        inactive_since=inactive_since,
+        agent_refusal_label=agent_unavailable_label,
     )
-    ledger = read_serviced_ledger(cfg, period_targets)
-    # `_advance_serviced_period` mutates `ledger.periods` in place as this scan
-    # creates tasks. Preserve the pre-create view separately so the result
-    # reports the ledger as the scan found it.
-    ledger_periods_before_scan = dict(ledger.periods)
-    ledger_errors_before_scan = dict(ledger.errors)
-    serviced = ledger.periods
-    for legacy in _legacy_single_file_templates(root):
+    if not root.is_dir() and not any(src.enabled for src in sources):
+        return scan
+
+    legacy = LegacyLedger(cfg)
+    for legacy_file in _legacy_single_file_templates(root):
         # A recurring task is now a ticket-format directory, not a single
         # file. Flag a leftover `<name>.md` loudly so the migration to
         # `<name>/ticket.md` is not silently skipped.
@@ -1132,12 +980,12 @@ def scan_due(
             "legacy single-file recurring template — recurring tasks "
             "are now directories (recurring/<name>/ticket.md)"
         )
-        sys.stderr.write(f"[recurring] skipping {legacy.name}: {msg}\n")
-        errors.append((legacy.name, msg))
+        sys.stderr.write(f"[recurring] skipping {legacy_file.name}: {msg}\n")
+        scan.errors.append((legacy_file.name, msg))
     for src in sources:
         if src.error is not None:
             sys.stderr.write(f"[recurring] skipping {src.name}: {src.error}\n")
-            errors.append((src.name, src.error))
+            scan.errors.append((src.name, src.error))
             continue
         if not src.enabled:
             # Disabled, parked, and unselected bundled jobs are not scheduled
@@ -1155,252 +1003,259 @@ def scan_due(
                 # nobody works on; it surfaces when the repo wakes.
                 exempt, skipped_fire = _read_inactivity_fields(path, now)
                 if not exempt:
-                    inactivity_skips.append((src.name, skipped_fire))
+                    scan.inactivity_skips.append((src.name, skipped_fire))
                     continue
             template = src.load(now=now)
         except RecurringError as exc:
             sys.stderr.write(f"[recurring] skipping {src.name}: {exc}\n")
-            errors.append((src.name, str(exc)))
-            continue
-
-        ledger_error = ledger.errors.get(_recurring_slug(template.name))
-        if ledger_error is not None:
-            sys.stderr.write(
-                f"[recurring] skipping {template.name}: {ledger_error}\n"
-            )
-            errors.append((template.name, ledger_error))
+            scan.errors.append((src.name, str(exc)))
             continue
 
         last_fire = _last_firing(template.schedule, now)
         period_key = _period_key(template.schedule, last_fire)
-        target_slug = _recurring_slug(template.name)
-
-        # One live task per template. A live (`active`) recurring
-        # task for this template — even from a *prior* period — is resumed by
-        # `create_template` below rather than superseded by a fresh period;
-        # so the "already ran" skip only applies when nothing is live.
-        #
-        # The repo-global log carries the serviced-period high-water mark. If
-        # it has advanced through this period and the task directory is gone,
-        # the period was handled — do not re-create what already ran. `--force`
-        # overrides this and re-runs every template for real.
-        if (
-            not force
-            and _live_task_for_template(cfg, template.name) is None
-            and _task_with_slug(cfg, target_slug) is None
-            and _period_already_serviced(cfg, template, period_key, serviced)
-        ):
-            tasks.append(
-                DueTask(
-                    template=template.name,
-                    ref=None,
-                    last_fire=last_fire,
-                    delegate=None,
-                    period_key=period_key,
-                    created=False,
-                    status="done",
-                )
-            )
-            continue
-
         try:
+            serviced = serviced_period(cfg, template.name, legacy)
+            run, removed = existing_run(cfg, template.name)
+            if removed is not None:
+                scan.removed_runs.append(removed)
+            if run is not None:
+                status, detail = run_status(cfg, run)
+                scan.tasks.append(
+                    DueTask(
+                        template=template.name,
+                        ref=run,
+                        last_fire=last_fire,
+                        period_key=period_key,
+                        created=False,
+                        status=status,
+                        open_run=True,
+                        detail=detail,
+                    )
+                )
+                continue
+            if (
+                not force
+                and serviced is not None
+                and period_key_at_least(serviced, period_key)
+            ):
+                scan.tasks.append(
+                    DueTask(
+                        template=template.name,
+                        ref=None,
+                        last_fire=last_fire,
+                        period_key=period_key,
+                        created=False,
+                        status="done",
+                    )
+                )
+                continue
             outcome = create_template(
                 cfg,
                 template,
                 now,
                 allow_agent=allow_interactive,
                 agent_unavailable_reason=agent_unavailable_reason,
-                # A canceled period never reaches an agent phase. Keep it in
-                # a forced scan even when agents are unavailable so the
-                # sequential runner can report the terminal-status refusal
-                # (and fail the sweep) instead of misclassifying it as an
-                # unavailable agent template.
-                retain_canceled=force,
-                # Inspect parked agent periods even without a TTY. Reporting
-                # an existing failure requires no executable phase. Forced
-                # admission refusals are classified after pause provenance.
-                retain_paused=True,
-                # Forced scans defer every status/period mutation until the
-                # sequential launch loop actually reaches that template.
-                replace_done=not force,
-                serviced=serviced,
             )
+            if not outcome.created:
+                status, detail = run_status(cfg, outcome.ref)
+                scan.tasks.append(
+                    DueTask(
+                        template=template.name,
+                        ref=outcome.ref,
+                        last_fire=last_fire,
+                        period_key=period_key,
+                        created=False,
+                        status=status,
+                        open_run=True,
+                        detail=detail,
+                    )
+                )
+                continue
             ticket = read_ticket(outcome.ref)
             delegate = frozen_task_delegate(outcome.ref, ticket)
         except AgentUnavailableError as exc:
             sys.stderr.write(f"[recurring] skipping {template.name}: {exc}\n")
-            agent_refusals.append((template.name, last_fire, str(exc)))
+            scan.agent_refusals.append((template.name, last_fire, str(exc)))
+            scan.error_periods[template.name] = period_key
             continue
         except (RecurringError, WorkflowNotFoundError) as exc:
             # Don't let one bad template block the rest. Stderr keeps an
             # interactive `coga recurring` honest; the command also posts a
-            # Slack summary so the failure is never silent.
+            # notification so the failure is never silent.
             sys.stderr.write(f"[recurring] skipping {template.name}: {exc}\n")
-            errors.append((template.name, str(exc)))
-            if isinstance(exc, PendingPeriodHandoff):
-                sync_problems.append((target_slug, str(exc)))
+            scan.errors.append((template.name, str(exc)))
+            scan.error_periods[template.name] = period_key
             if isinstance(exc, WorkflowNotFoundError) or isinstance(
                 exc.__cause__, WorkflowNotFoundError
             ):
-                unknown_workflow = True
+                scan.unknown_workflow = True
             continue
 
-        tasks.append(
+        scan.tasks.append(
             DueTask(
                 template=template.name,
                 ref=outcome.ref,
                 last_fire=last_fire,
                 delegate=delegate,
                 period_key=period_key,
-                created=outcome.created,
+                created=True,
                 status=ticket.status,
-                replaced_done=outcome.replaced_done,
-                replaced_done_ticket_bytes=outcome.replaced_done_ticket_bytes,
             )
         )
-    pauses = _pause_origins(
-        cfg,
-        {t.ref.id_slug for t in tasks if t.ref is not None and t.status == "paused"},
-    )
-    for task in list(tasks):
-        if task.ref is not None:
-            origin, evidence = pauses.get(task.ref.id_slug, ("", ""))
-            if origin == PAUSE_WATCHDOG:
-                task.watchdog_pause = evidence
-            elif origin == PAUSE_SWEEP:
-                task.sweep_pause = evidence
-                try:
-                    task.open_asks = _paused_period_has_open_asks(task.ref)
-                except RecurringError as exc:
-                    tasks.remove(task)
-                    sys.stderr.write(f"[recurring] skipping {task.template}: {exc}\n")
-                    errors.append((task.template, str(exc)))
-                    continue
-        # A forced or non-human resume reactivates a parked period, so it
-        # needs the same agent-capable terminal as any other agent launch.
-        if (
-            (force or task.resumes_pause)
-            and not allow_interactive
-            and task.status == "paused"
-            and task.ref is not None
-        ):
-            try:
-                entry = resolve_script_entry_point(task.ref, read_ticket(task.ref), cfg=cfg)
-            except WorkflowError as exc:
-                tasks.remove(task)
-                sys.stderr.write(f"[recurring] skipping {task.template}: {exc}\n")
-                errors.append((task.template, str(exc)))
-                unknown_workflow |= isinstance(exc, WorkflowNotFoundError)
-                continue
-            if entry is not None:
-                continue
-            reason = agent_unavailable_reason or _AGENT_NEEDS_TTY
-            if task.watchdog_paused:
-                task.launch_refusal = reason
-            else:
-                tasks.remove(task)
-                sys.stderr.write(f"[recurring] skipping {task.template}: {reason}\n")
-                agent_refusals.append((task.template, task.last_fire, reason))
-    return DueScan(
-        tasks=tasks,
-        errors=errors,
-        unknown_workflow=unknown_workflow,
-        inactivity_skips=inactivity_skips,
-        inactive_since=inactive_since,
-        agent_refusals=agent_refusals,
-        agent_refusal_label=agent_unavailable_label,
-        ledger_periods=ledger_periods_before_scan,
-        ledger_errors=ledger_errors_before_scan,
-        period_targets=period_targets,
-        sync_problems=sync_problems,
+    return scan
+
+
+# --- legacy serviced-period ledger --------------------------------------------
+#
+# Before `## Recurring`, the serviced period lived in `coga/log.md` as
+# `created|reused <ref> for <period>` lines. Those lines are now plain
+# history. A template that still has them but no `## Recurring` section has
+# not been migrated: treating it as "never serviced" would re-run a period
+# that already ran, so the sweep, a named launch, validation and trim-log
+# refuse it until the one-shot migration has run. The operator runs the migration explicitly.
+MIGRATION_HINT = "run `python -m coga_edge.migrate_recurring_state --apply`"
+_LEGACY_LEDGER_RE = re.compile(r"^(?:created|reused)\s+\S+\s+for(?:\s|$)")
+
+
+class LegacyLedger:
+    """Which `recurring/<name>` refs still have old ledger records.
+
+    The log is read once, lazily: only a template with no `## Recurring`
+    section needs the answer.
+    """
+
+    def __init__(self, cfg: Config) -> None:
+        self._cfg = cfg
+        self._refs: frozenset[str] | None = None
+
+    @property
+    def refs(self) -> frozenset[str]:
+        if self._refs is None:
+            self._refs = frozenset(
+                ref
+                for ref, message in iter_log_messages(self._cfg)
+                if ref.startswith("recurring/") and _LEGACY_LEDGER_RE.match(message)
+            )
+        return self._refs
+
+    def has(self, name: str) -> bool:
+        return _recurring_slug(name) in self.refs
+
+
+def unmigrated_message(name: str, path: Path) -> str:
+    return (
+        f"coga/log.md still holds serviced-period ledger records for "
+        f"recurring/{name}, but {path} has no `## Recurring` section; "
+        f"{MIGRATION_HINT} before the next sweep or trim-log"
     )
 
 
-PAUSE_WATCHDOG = "watchdog"
-PAUSE_SWEEP = "sweep"
-# Audit actor for the sweep's own pause after an unfinished run, and for the
-# reactivation that resumes it. Distinct from `human:` so a sweep pause is
-# never mistaken for a human `coga mark paused` (or vice versa).
-SWEEP_ACTOR = "system:recurring"
-WATCHDOG_ACTOR = "system:watchdog"
-# Suffix the sweep logged on its pause before it had a dedicated actor.
-SWEEP_PAUSE_SUFFIX = "Agent recurring launch exited unfinished"
+def unmigrated_templates(cfg: Config) -> list[tuple[str, str]]:
+    """`(name, message)` for each active template or state file the migration has not reached.
 
-
-def _pause_origin(actor: str, line: str) -> str:
-    """Classify one `paused` audit line; "" means a human (or unknown) pause.
-
-    Only positively identified machine pauses are resumable. An assist
-    session's `coga mark paused` logs `agent:<name>`, and a pre-`system:
-    recurring` sweep logged `human:<user>`, so neither actor prefix alone
-    proves anything: the legacy sweep form also needs its exact suffix.
+    A parked template that keeps its state ticket is included: its old ledger
+    lines are still the only serviced-period record until it is migrated.
     """
-    if actor == WATCHDOG_ACTOR:
-        return PAUSE_WATCHDOG
-    if actor == SWEEP_ACTOR:
-        return PAUSE_SWEEP
-    if actor.startswith("human:") and line.rstrip().endswith(f"— {SWEEP_PAUSE_SUFFIX}"):
-        return PAUSE_SWEEP
-    return ""
+    legacy = LegacyLedger(cfg)
+    out: list[tuple[str, str]] = []
+    for src in iter_template_sources(cfg):
+        if src.definition_dir is None:
+            continue
+        if not src.enabled and not (src.state_dir / "ticket.md").is_file():
+            continue
+        try:
+            state = read_serviced_period(cfg, src.name)
+        except RecurringStateError as exc:
+            if legacy.has(src.name):
+                out.append((src.name, f"cannot verify migration for recurring/{src.name}: {exc}"))
+            continue
+        if not state.section and legacy.has(src.name):
+            out.append((src.name, unmigrated_message(src.name, state.path)))
+    return out
 
 
-def _pause_origins(cfg: Config, refs: set[str]) -> dict[str, tuple[str, str]]:
-    """Read pause provenance for the few parked periods in one log pass.
+def serviced_period(
+    cfg: Config, name: str, legacy: LegacyLedger | None = None
+) -> str | None:
+    """The latest period `name` serviced, or None when it never ran.
 
-    Returns `{ref: (origin, audit line)}` for each ref whose latest pause was
-    written by the watchdog (`PAUSE_WATCHDOG`) or by the sweep itself
-    (`PAUSE_SWEEP`); a human or unidentifiable pause is absent. Reuse the
-    durable audit actor instead of inventing another status or duplicating
-    lifecycle state in the blackboard. Audit timestamps win over file order
-    because a merged log may hold older events after newer ones; same-minute
-    ties follow append order. A newer creation clears old-period provenance at
-    the stable task path. Other events (an `unblocked` that leaves the period
-    paused) do not change who paused it. No paused periods means no log read.
+    Read from the template's `## Recurring` / `serviced_period:` (local
+    definition or package-backed carrier). A malformed value, or an unmigrated
+    legacy ledger, is a template error — never "serviced".
     """
-    if not refs or not log_path(cfg).exists():
-        return {}
-    event_re = re.compile(
-        r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) (?:v1 )?\[([^\]]+)\] "
-        r"\[([^\]]+)\] (paused|created) .*$"
-    )
-    latest: dict[str, tuple[str, str, str]] = {}
-    with log_path(cfg).open(encoding="utf-8") as stream:
-        for line in stream:
-            match = event_re.match(line)
-            if match is None:
-                continue
-            stamp, ref, actor, event = match.groups()
-            if ref not in refs or stamp < latest.get(ref, ("", "", ""))[0]:
-                continue
-            origin = _pause_origin(actor, line) if event == "paused" else ""
-            latest[ref] = (stamp, origin, line.strip() if origin else "")
-    return {
-        ref: (origin, evidence)
-        for ref, (_, origin, evidence) in latest.items()
-        if origin
-    }
-
-
-def resumable_pause(cfg: Config, ref: TaskRef) -> str:
-    """Why a paused period may be resumed without a human, or "" if not.
-
-    Returns `PAUSE_WATCHDOG`, or `PAUSE_SWEEP` when the sweep's pause has no
-    open asks left. The named-launch counterpart of `DueTask.resumes_pause`.
-    """
-    origin, _ = _pause_origins(cfg, {ref.id_slug}).get(ref.id_slug, ("", ""))
-    if origin == PAUSE_SWEEP and _paused_period_has_open_asks(ref):
-        return ""
-    return origin
-
-
-def _paused_period_has_open_asks(ref: TaskRef) -> bool:
-    """Refuse unreadable asks without mistaking them for an empty blocker list."""
     try:
-        return bool(open_blockers(ref.ticket_path))
-    except (TaskFileError, OSError, UnicodeError) as exc:
+        state = read_serviced_period(cfg, name)
+    except RecurringStateError as exc:
+        raise RecurringError(str(exc)) from exc
+    if not state.section:
+        if (legacy or LegacyLedger(cfg)).has(name):
+            raise RecurringError(unmigrated_message(name, state.path))
+        return None
+    if state.period is None:
         raise RecurringError(
-            f"cannot read blockers for paused period {ref.id_slug}: {exc}"
+            f"`## {RECURRING_HEADING}` in {state.path} has no "
+            f"`{SERVICED_PERIOD_KEY}:` value; restore it from git history or "
+            "delete the section to treat the template as never serviced"
+        )
+    try:
+        _period_key_position(state.period)
+    except ValueError:
+        raise RecurringError(
+            f"invalid {SERVICED_PERIOD_KEY} {state.period!r} for recurring/{name} "
+            f"in {state.path}; {_PERIOD_KEY_EXPECTATION}"
+        ) from None
+    return state.period
+
+
+# --- run tickets ---------------------------------------------------------------
+
+
+def run_status(cfg: Config, ref: TaskRef) -> tuple[str, str]:
+    """`(status, detail)` of an existing run ticket, for the open-run row.
+
+    `detail` names a pending exit handoff; an unreadable ticket is `unknown`.
+    """
+    try:
+        status = read_ticket(ref).status
+    except (TicketError, TaskFileError, OSError, UnicodeError) as exc:
+        return "unknown", f"unreadable ticket: {exc}"
+    if not isinstance(status, str) or not status:
+        status = "unknown"
+    failure = exit_failure(cfg, ref)
+    return status, failure or ""
+
+
+def existing_run(
+    cfg: Config, name: str
+) -> tuple[TaskRef | None, TaskRef | None]:
+    """`(open run, removed leftover)` for template `name`.
+
+    A `done` run at `recurring/<name>` is a completion whose deletion did not
+    happen (for example a workflow with no `exit` script). It is deleted here
+    and reported as the removed leftover, unless it carries a pending exit
+    handoff (`## Step exit failure`, legacy marker included): that run is
+    still open. Any other existing run, `canceled` included, is open.
+    """
+    ref = _task_with_slug(cfg, _recurring_slug(name))
+    if ref is None:
+        return None, None
+    try:
+        status = read_ticket(ref).status
+    except (TicketError, TaskFileError, OSError, UnicodeError):
+        return ref, None
+    if status != "done" or exit_failure(cfg, ref) is not None:
+        return ref, None
+    try:
+        run_delete_task(cfg, ref)
+    except DeleteTaskError as exc:
+        raise RecurringError(
+            f"could not delete finished run {ref.id_slug}: {exc}"
         ) from exc
+    append_log(
+        cfg, ref.id_slug, SWEEP_ACTOR,
+        "deleted finished run left by an earlier completion",
+    )
+    return None, ref
 
 
 @dataclass
@@ -1426,7 +1281,7 @@ def _clone_period_serviced(entry: CloneLedgerEntry | None, period_key: str) -> b
         return False
     try:
         return period_key_at_least(entry.period, period_key)
-    except RecurringError:
+    except (RecurringError, ValueError):
         # An unreadable period re-runs the idempotent per-clone job rather
         # than skipping it indefinitely.
         return False
@@ -1495,15 +1350,16 @@ def scan_clone_due(
 
 
 def create_named(
-    cfg: Config, name: str, now: datetime | None = None, *, rerun: bool = False
+    cfg: Config, name: str, now: datetime | None = None, *,
+    removed_runs: list[TaskRef] | None = None,
 ) -> CreateOutcome:
-    """Create the named recurring task now, ignoring its schedule.
+    """Create the named template's run ticket now, ignoring its schedule.
 
-    `name` is the directory name under `coga/recurring/`. The task slug is
-    the stable qualified `recurring/<name>`, so a manual `coga
-    recurring launch <name>` and a bare `coga recurring` converge on one
-    instantiated task directory. `rerun` replaces a completed current-period
-    task as well; live and human-parked tasks are still reused unchanged.
+    `name` is the directory name under `coga/recurring/`. A named launch is an
+    explicit request: it runs the template's current period whatever
+    `serviced_period` says and records that period as serviced. Only an open
+    run refuses it; the outcome then describes that run.
+    Report any deleted leftover before attempting to create its replacement.
     """
     now = now or datetime.now()
     src = resolve_template_source(cfg, name)
@@ -1519,7 +1375,11 @@ def create_named(
             f"recurring/{name} is `scope: clone`; it runs per clone with no "
             "period task"
         )
-    return create_template(cfg, template, now, rerun_done=rerun)
+    serviced_period(cfg, template.name)
+    _, removed = existing_run(cfg, template.name)
+    if removed is not None and removed_runs is not None:
+        removed_runs.append(removed)
+    return create_template(cfg, template, now)
 
 
 def create_template(
@@ -1528,142 +1388,30 @@ def create_template(
     now: datetime,
     *,
     allow_agent: bool = True,
-    replace_done: bool = True,
-    rerun_done: bool = False,
-    serviced: dict[str, str] | None = None,
     agent_unavailable_reason: str | None = None,
-    retain_canceled: bool = False,
-    retain_paused: bool = False,
 ) -> CreateOutcome:
-    """Create one recurring template for `now`'s firing. Idempotent.
+    """Create one template's run ticket for `now`'s firing.
 
-    `serviced` is the caller's prefetched valid-period map when it is walking
-    every template; None reads and validates this template's ledger state.
-
-    `rerun_done` lets an explicit rerun replace a completed task even when
-    the period was already serviced. Scheduled scans keep deduplicating.
+    Refuses (returns the open run, `created=False`) when any ticket exists at
+    `recurring/<name>`. Otherwise validates, creates the run `active` through
+    `create_task`, copies `ticket.py` and the `state_keys` snapshot, and only
+    then records the period in the template's `## Recurring` section. Any
+    failure on the way deletes the partial run directory and records nothing,
+    so the next sweep retries the period.
 
     `agent_unavailable_reason` overrides the refusal text raised when
     `allow_agent` is false; None keeps the default no-TTY explanation.
-
-    `retain_canceled` lets a forced scan return an already materialized
-    canceled period even when no agent may run. It does not make that period
-    launchable; the force runner consumes it only to issue the canceled-task
-    refusal and a non-zero sweep result.
-
-    `retain_paused` lets a scan inspect parked periods without an agent-capable
-    terminal. The scanner must retain that admission refusal if force-running.
     """
     assert_template_step_scripts(cfg, template)
     last_fire = _last_firing(template.schedule, now)
     period_key = _period_key(template.schedule, last_fire)
     target_slug = _recurring_slug(template.name)
-    if serviced is None:
-        ledger = read_serviced_ledger(cfg, {target_slug: period_key})
-        ledger_error = ledger.errors.get(target_slug)
-        if ledger_error is not None:
-            raise RecurringError(ledger_error)
-        serviced = ledger.periods
-    prior_serviced_period = serviced.get(target_slug)
 
     existing = _task_with_slug(cfg, target_slug)
-    if existing is not None and (failure := exit_failure(cfg, existing)) is not None:
-        raise PendingPeriodHandoff(failure)
-
-    # One live task per template: an `active` instance — current
-    # period or a dead sweep's prior-period orphan — is *the* live run. Return
-    # it (resume) instead of creating a competing new period. A stuck run
-    # therefore defers the next period until it reaches a terminal/paused state; that
-    # is deliberate — finish the in-flight run before piling another on.
-    #
-    # A live period is returned rather than duplicated. A headless caller must
-    # admit the deterministic phase from the materialized task's frozen
-    # `ticket.py`, not from a template that may have changed since creation,
-    # and skip every period with no such phase before the launch loop. Presence
-    # does not prove the script will complete a hybrid period; the runner also
-    # carries its hard no-agent boundary through shared launch.
-    live = _live_task_for_template(cfg, template.name)
-    if live is not None:
-        if not allow_agent and resolve_script_entry_point(live, read_ticket(live), cfg=cfg) is None:
-            raise AgentUnavailableError(agent_unavailable_reason or _AGENT_NEEDS_TTY)
-        return CreateOutcome(
-            ref=live,
-            created=False,
-            period_key=period_key,
-            prior_serviced_period=prior_serviced_period,
-        )
-
     if existing is not None:
-        ticket = read_ticket(existing)
-        if (
-            replace_done
-            and ticket.status == "done"
-            and (
-                rerun_done
-                or not _period_already_serviced(cfg, template, period_key, serviced)
-            )
-        ):
-            # Replace a completed run through the canonical deletion path,
-            # then start at step one with the current template. This covers
-            # both an older period and an explicitly requested same-period rerun.
-            if template.delegate is not None:
-                assert_template_delegation(cfg, template)
-            if not allow_agent and not _has_template_script(cfg, template):
-                raise AgentUnavailableError(agent_unavailable_reason or _AGENT_NEEDS_TTY)
-            # Delete only once the replacement is known to be creatable: a
-            # template whose workflow no longer resolves must not orphan the
-            # prior period by deleting its task and then failing to create.
-            assert_template_workflow(cfg, template)
-            replaced_done_ticket_bytes = existing.ticket_path.read_bytes()
-            try:
-                run_delete_task(cfg, existing)
-            except DeleteTaskError as exc:
-                raise RecurringError(
-                    f"could not delete stale done task {target_slug}: {exc}"
-                ) from exc
-            outcome = _create_at_slug(
-                cfg,
-                template,
-                target_slug=target_slug,
-                title=_extract_title(template),
-                period_key=period_key,
-                prior_serviced_period=prior_serviced_period,
-            )
-            outcome.replaced_done = True
-            outcome.replaced_done_ticket_bytes = replaced_done_ticket_bytes
-            append_log(
-                cfg,
-                target_slug,
-                "system",
-                (
-                    f"deleted completed task before requested rerun for {period_key}"
-                    if rerun_done
-                    else f"deleted completed prior-period task before {period_key}"
-                ),
-            )
-            _advance_serviced_period(
-                cfg, template, period_key, outcome, now, serviced
-            )
-            return outcome
-        # A live period returned above, so without `--force` (`replace_done`)
-        # this one is not launchable (done, canceled, blocked, ...): nothing
-        # will launch and no agent is refused. Return it with its status even
-        # when it predates its template's `ticket.py` and froze no copy;
-        # refusing it would report a period as "due but not run" when a
-        # durable checkout would not run it either.
-        if (
-            not allow_agent
-            and not replace_done
-            and not (retain_canceled and ticket.status == "canceled")
-            and not (retain_paused and ticket.status == "paused")
-            and resolve_script_entry_point(existing, ticket, cfg=cfg) is None
-        ):
-            raise AgentUnavailableError(agent_unavailable_reason or _AGENT_NEEDS_TTY)
+        status, _ = run_status(cfg, existing)
         return CreateOutcome(
-            ref=existing,
-            created=False,
-            period_key=period_key,
-            prior_serviced_period=prior_serviced_period,
+            ref=existing, created=False, period_key=period_key, status=status
         )
 
     if template.delegate is not None:
@@ -1676,30 +1424,29 @@ def create_template(
         target_slug=target_slug,
         title=_extract_title(template),
         period_key=period_key,
-        prior_serviced_period=prior_serviced_period,
     )
-    _advance_serviced_period(cfg, template, period_key, outcome, now, serviced)
+    try:
+        write_serviced_period(cfg, template.name, period_key)
+    except RecurringStateError as exc:
+        _discard_partial_run(cfg, target_slug)
+        raise RecurringError(str(exc)) from exc
     return outcome
 
 
 @dataclass
 class TemplateStatus:
-    """Read-only view of one recurring template and its current-period task.
+    """Read-only view of one recurring template and its run ticket.
 
-    Produced by `list_templates`. Unlike `scan_due` it creates
+    Produced by `list_templates`. Unlike `scan_due` it creates and deletes
     nothing and never touches git, so it is safe behind a pure `coga
-    recurring list`. `instance` is the live (`active`) task for
-    this template if one exists — current period or a resumable prior-period
-    orphan — else the task at the stable slug if one is already on disk, else
-    `None` (due, not yet created). `stale_done` marks an `instance` that is a
-    prior-period `done` leftover Dream never reaped: the next sweep deletes it
-    and creates this period's task fresh, so it is reported as due rather than
-    as serviced. `serviced` marks a template with no task on disk whose
-    serviced-period ledger already covers the current period — the run
-    happened and Dream reaped the task dir, so it is *not* due (the sweep
-    would skip it as "ran this period"). `error` is set for a template that
-    failed to load (e.g. missing `schedule`), with the other fields left
-    `None`.
+    recurring list`. `instance` is the run ticket at `recurring/<name>` if one
+    exists, else `None`. `stale_done` marks an `instance` that is a `done`
+    run whose deletion did not happen: the next sweep deletes it and treats
+    the template as having no run. `serviced` marks a template whose
+    `## Recurring` / `serviced_period:` already covers the current period.
+    `error` is set for a template that failed to load (e.g. missing
+    `schedule`) or whose serviced state is malformed or unmigrated, with the
+    other fields left `None`.
     """
 
     name: str
@@ -1723,16 +1470,19 @@ class TemplateStatus:
     reason: str | None = None
 
     @property
-    def due(self) -> bool:
-        """No live/current instance covers the latest firing — a bare
-        `coga recurring` would create and launch this template now.
+    def open_run(self) -> bool:
+        """A run ticket the next sweep would skip the template for."""
+        return self.instance is not None and not self.stale_done
 
-        A stale prior-period `done` instance counts as due: the next sweep
-        deletes it and creates this period's task fresh. A template with no
-        task but a serviced high-water mark does not: the sweep skips it, so
-        `list` must agree instead of over-reporting dueness."""
-        return self.error is None and self.selection == SELECTION_ENABLED and (
-            self.stale_done or (self.instance is None and not self.serviced)
+    @property
+    def due(self) -> bool:
+        """A bare `coga recurring` would create and launch this template now:
+        no open run, and the current period is not yet serviced."""
+        return (
+            self.error is None
+            and self.selection == SELECTION_ENABLED
+            and not self.open_run
+            and not self.serviced
         )
 
 
@@ -1742,22 +1492,34 @@ def list_templates(
     """Read-only scan of every recurring template. Creates nothing.
 
     For each `recurring/<name>/` template (skipping `_`-prefixed entries) this
-    resolves the schedule's last/next firing and the current period's task
-    slug, then looks up whether a task for it already exists — without the
-    get-or-create side effect `scan_due` carries. Powers `coga recurring
-    list`, which must be inspectable like `coga status` (principle 6: a
-    read-only view never mutates).
+    resolves the schedule's last/next firing and the current period, reads
+    the template's serviced period, and looks up its run ticket — without the
+    create/delete side effects `scan_due` carries. Powers `coga recurring
+    list` and the `coga status` footer, which must be inspectable without
+    mutating anything.
     """
     now = now or datetime.now()
     out: list[TemplateStatus] = []
     sources = iter_template_sources(cfg)
     if not sources:
         return out
-    ledger = read_serviced_ledger(cfg, _template_period_targets(sources, now))
-    serviced = ledger.periods
+    legacy = LegacyLedger(cfg)
     # One read-only walk serves every template's lookups; the scan creates
     # nothing, so the tree cannot change underneath it.
     refs = list_tasks(cfg)
+
+    def failed(name: str, error: str) -> TemplateStatus:
+        return TemplateStatus(
+            name=name,
+            schedule=None,
+            last_fire=None,
+            next_fire=None,
+            period_key=None,
+            target_slug=None,
+            instance=None,
+            instance_status=None,
+            error=error,
+        )
 
     for src in sources:
         if src.selection == SELECTION_PARKED and not include_available:
@@ -1792,24 +1554,12 @@ def list_templates(
         try:
             template = src.load(now=now)
         except RecurringError as exc:
-            out.append(
-                TemplateStatus(
-                    name=src.name,
-                    schedule=None,
-                    last_fire=None,
-                    next_fire=None,
-                    period_key=None,
-                    target_slug=None,
-                    instance=None,
-                    instance_status=None,
-                    error=str(exc),
-                )
-            )
+            out.append(failed(src.name, str(exc)))
             continue
 
+        last_fire = _last_firing(template.schedule, now)
+        period_key = _period_key(template.schedule, last_fire)
         if template.clone_scoped:
-            last_fire = _last_firing(template.schedule, now)
-            period_key = _period_key(template.schedule, last_fire)
             entry = read_clone_ledger(cfg, template.name)
             out.append(
                 TemplateStatus(
@@ -1829,71 +1579,34 @@ def list_templates(
             )
             continue
 
-        ledger_error = ledger.errors.get(_recurring_slug(template.name))
-        if ledger_error is not None:
-            out.append(
-                TemplateStatus(
-                    name=template.name,
-                    schedule=None,
-                    last_fire=None,
-                    next_fire=None,
-                    period_key=None,
-                    target_slug=None,
-                    instance=None,
-                    instance_status=None,
-                    error=ledger_error,
-                )
-            )
+        try:
+            serviced = serviced_period(cfg, template.name, legacy)
+        except RecurringError as exc:
+            out.append(failed(template.name, str(exc)))
             continue
-
-        last_fire = _last_firing(template.schedule, now)
-        next_fire = _next_firing(template.schedule, now)
-        period_key = _period_key(template.schedule, last_fire)
         target_slug = _recurring_slug(template.name)
-        instance = _live_task_for_template(cfg, template.name, refs)
+        instance = _task_with_slug(cfg, target_slug, refs)
         instance_status: str | None = None
         stale_done = False
-        period_handled = False
-        if instance is None:
-            candidate = _task_with_slug(cfg, target_slug, refs)
-            if candidate is None:
-                # No task on disk at all — the period still counts as handled
-                # when the log records this template servicing it (the run
-                # happened and Dream reaped the task dir).
-                period_handled = _period_already_serviced(
-                    cfg, template, period_key, serviced
-                )
-            if candidate is not None:
-                try:
-                    instance_status = read_ticket(candidate).status
-                except Exception:  # half-written / unreadable ticket
-                    instance_status = "unknown"
-                instance = candidate
-                # A prior-period `done` task will be replaced by scan_due;
-                # it is not evidence that the current period has run.
-                # Surface it as stale instead of letting "done" read as
-                # serviced.
-                stale_done = instance_status == "done" and not (
-                    _period_already_serviced(cfg, template, period_key, serviced)
-                )
-        if instance is not None and instance_status is None:
-            try:
-                instance_status = read_ticket(instance).status
-            except Exception:  # half-written / unreadable ticket — report unknown
-                instance_status = "unknown"
+        if instance is not None:
+            instance_status, _ = run_status(cfg, instance)
+            stale_done = (
+                instance_status == "done" and exit_failure(cfg, instance) is None
+            )
         out.append(
             TemplateStatus(
                 name=template.name,
                 schedule=template.schedule,
                 last_fire=last_fire,
-                next_fire=next_fire,
+                next_fire=_next_firing(template.schedule, now),
                 period_key=period_key,
                 target_slug=target_slug,
                 instance=instance,
                 instance_status=instance_status,
                 error=None,
                 stale_done=stale_done,
-                serviced=period_handled,
+                serviced=serviced is not None
+                and period_key_at_least(serviced, period_key),
                 origin=template.origin,
             )
         )
@@ -1917,11 +1630,13 @@ def _create_at_slug(
     target_slug: str,
     title: str,
     period_key: str,
-    prior_serviced_period: str | None,
 ) -> CreateOutcome:
-    """Create one recurring task at an explicit slug. Shared by period and
-    debug creating — the only differences are the slug and ledger handling,
-    which the callers own."""
+    """Create one run ticket at an explicit slug, fully or not at all.
+
+    Any failure after `create_task` wrote files (validation, the `ticket.py`
+    copy, the carrier seed, the `state_keys` snapshot) deletes the partial
+    run directory before raising, so nothing half-created is left for the
+    next sweep to mistake for an open run."""
     # Every period task gets `coga/period-task` auto-attached so the run
     # learns where persistent state lives (the parent's blackboard, not
     # its own). The convention applies to every period task by definition —
@@ -1929,6 +1644,10 @@ def _create_at_slug(
     contexts = list(template.frontmatter.get("contexts") or [])
     if "coga/period-task" not in contexts:
         contexts.append("coga/period-task")
+
+    destination = tasks_dir(cfg) / target_slug
+    if destination.exists() or destination.is_symlink():
+        raise RecurringError(f"Task directory already exists: {destination}")
 
     try:
         ref = create_task(
@@ -1964,7 +1683,9 @@ def _create_at_slug(
             body=template.body,
             created_by="system",
         )
-    except (TaskValidationError, ValueError, WorkflowError, ConfigError) as exc:
+    except FileExistsError as exc:
+        raise RecurringError(str(exc)) from exc
+    except (OSError, TaskValidationError, ValueError, WorkflowError, ConfigError) as exc:
         # create_task fails with TaskValidationError post-write, plain
         # ValueError pre-write (unknown contexts, slug collision, missing step
         # skill, ...), WorkflowError when `workflow:` itself does not load,
@@ -1972,58 +1693,57 @@ def _create_at_slug(
         # (symlinked, ignored, outside the contexts root); all must become
         # RecurringError so scan_due skips and reports this template instead
         # of aborting the whole sweep.
+        _discard_partial_run(cfg, target_slug)
         raise RecurringError(str(exc)) from exc
     out_ref = _task_with_slug(cfg, ref["slug"])
     if out_ref is None:
         raise RecurringError(f"created task disappeared: {ref['slug']}")
 
-    # A template's deterministic half travels with the period task it creates.
-    # Only the reserved name: every other sibling (a note, a fixture) belongs
-    # to the template and stays there.
-    entry = template.script_entry_point
-    if entry is not None:
-        shutil.copyfile(entry, out_ref.task_dir / SCRIPT_ENTRY_POINT)
+    try:
+        # A template's deterministic half travels with the run it creates.
+        # Only the reserved name: every other sibling (a note, a fixture)
+        # belongs to the template and stays there.
+        entry = template.script_entry_point
+        if entry is not None:
+            shutil.copyfile(entry, out_ref.task_dir / SCRIPT_ENTRY_POINT)
 
-    # A package-backed parent's repo state is created on its first admitted
-    # run, before its keys are snapshotted; existing state is never reseeded.
-    ensure_template_state(cfg, template)
+        # A package-backed parent's repo state is created on its first
+        # admitted run, before its keys are snapshotted; existing state is
+        # never reseeded.
+        ensure_template_state(cfg, template)
 
-    # If the template declares the blackboard keys it owns, snapshot their
-    # current values into the period task. `coga mark done` later diffs this
-    # baseline against the live parent blackboard to catch a run that finished
-    # without advancing a declared key (a stale cursor → duplicate next firing).
-    _write_state_snapshot(template, out_ref)
+        # If the template declares the blackboard keys it owns, snapshot their
+        # current values into the run. `coga mark done` later diffs this
+        # baseline against the live parent blackboard to catch a run that
+        # finished without advancing a declared key (a stale cursor → duplicate
+        # next firing).
+        _write_state_snapshot(template, out_ref)
+    except (RecurringError, OSError, UnicodeError, TaskFileError, ValueError) as exc:
+        _discard_partial_run(cfg, target_slug)
+        if isinstance(exc, RecurringError):
+            raise
+        raise RecurringError(
+            f"could not finish creating {out_ref.id_slug}: {exc}"
+        ) from exc
 
-    return CreateOutcome(
-        ref=out_ref,
-        created=True,
-        period_key=period_key,
-        prior_serviced_period=prior_serviced_period,
-    )
+    return CreateOutcome(ref=out_ref, created=True, period_key=period_key)
+
+
+def _discard_partial_run(cfg: Config, target_slug: str) -> None:
+    """Delete a run directory this sweep started but could not finish."""
+    ref = _task_with_slug(cfg, target_slug)
+    if ref is not None:
+        try:
+            run_delete_task(cfg, ref)
+        except DeleteTaskError as exc:
+            sys.stderr.write(f"[recurring] could not delete partial {target_slug}: {exc}\n")
+        return
+    leftover = tasks_dir(cfg) / target_slug
+    if leftover.is_dir() and not leftover.is_symlink():
+        shutil.rmtree(leftover, ignore_errors=True)
 
 
 # --- helpers ------------------------------------------------------------------
-
-
-def _advance_serviced_period(
-    cfg: Config,
-    template: Template,
-    period_key: str,
-    outcome: CreateOutcome,
-    now: datetime,
-    serviced: dict[str, str] | None = None,
-) -> None:
-    """Record that this template serviced `period_key`.
-
-    The log line *is* the ledger — there is no separate mark to keep in step
-    with it. Re-recording an already-serviced period is skipped so the log does
-    not accumulate a duplicate line per invocation.
-    """
-    if _period_already_serviced(cfg, template, period_key, serviced):
-        return
-    _record_run(cfg, template, outcome, period_key)
-    if serviced is not None:
-        serviced[_recurring_slug(template.name)] = period_key
 
 
 def _write_state_snapshot(template: Template, ref: TaskRef) -> None:
@@ -2048,25 +1768,6 @@ def ensure_template_state(cfg: Config, template: Template) -> Path:
         )
     except RecurringStateError as exc:
         raise RecurringError(str(exc)) from exc
-
-
-def _record_run(
-    cfg: Config, template: Template, outcome: CreateOutcome, period_key: str
-) -> None:
-    """Append this template's serviced-period line to the repo-global log.
-
-    This line is the load-bearing dedup record, not just history: `coga
-    recurring` reads it back through `serviced_periods` to decide whether a
-    period has already run. It is tagged `recurring/<name>` and lands in the
-    global log, which is never composed into a run prompt.
-    """
-    verb = "created" if outcome.created else "reused"
-    append_log(
-        cfg,
-        _recurring_slug(template.name),
-        "system",
-        format_serviced_log(verb, outcome.ref.id_slug, period_key),
-    )
 
 
 def firing_stamp(when: datetime | None) -> str:
@@ -2159,36 +1860,11 @@ def _period_bucket(cron: str, fire_time: datetime) -> str:
     return fire_time.strftime("%Y%m%dT%H%M")
 
 
-# --- the serviced-period ledger ----------------------------------------------
-#
-# "Has this period already run?" is answered from the repo-global append-only
-# log, not from a mark in the template blackboard. The blackboard is shared
-# free text, so any co-writer that rewrites a region of it can destroy a mark
-# living there — a recurring run rewriting its own state section did exactly
-# that, and every `coga recurring` then re-fired an already-serviced period
-# and reposted its result. An appended
-# line cannot be clobbered that way, it outlives the period task (Dream reaps
-# those), and its high-water evidence survives log merges and retention.
-#
-# Because dedup now depends on this wording, the format has one writer and one
-# reader, both here. Changing it breaks `test_recurring.py`'s format pin rather
-# than silently disabling dedup.
-SERVICED_LOG_VERBS = ("created", "reused")
-_SERVICED_LOG_RE = re.compile(
-    rf"^(?:{'|'.join(SERVICED_LOG_VERBS)})\s+\S+\s+for(?:\s+(?P<period>.*))?$"
-)
+# --- period keys -------------------------------------------------------------
 _PERIOD_KEY_EXPECTATION = (
     "expected YYYY-MM, YYYY-Www, YYYY-MM-DD, YYYY-MM-DD-HH, or "
     "YYYYMMDDTHHMM with valid calendar values"
 )
-
-
-@dataclass
-class ServicedPeriodLedger:
-    """Valid high-water marks plus malformed records, keyed by template ref."""
-
-    periods: dict[str, str]
-    errors: dict[str, str]
 
 
 def _period_key_position(period_key: str) -> datetime:
@@ -2224,156 +1900,6 @@ def period_key_at_least(period_key: str, other: str) -> bool:
     return _period_key_position(period_key) >= _period_key_position(other)
 
 
-class _LedgerAccumulator:
-    """Fold log entries into high-water marks, in either file direction.
-
-    Shared by the whole-log forward read and the bounded tail read so both
-    agree on what counts as a ledger line, what counts as malformed, and which
-    of two records for one template wins.
-    """
-
-    def __init__(self) -> None:
-        self.periods: dict[str, str] = {}
-        self.errors: dict[str, str] = {}
-        self._positions: dict[str, tuple[datetime, str]] = {}
-
-    def add(self, ref: str, message: str) -> None:
-        if not ref.startswith("recurring/"):
-            return
-        match = _SERVICED_LOG_RE.match(message)
-        if match is None:
-            return
-        period = (match.group("period") or "").strip()
-        try:
-            position = _period_key_position(period)
-        except ValueError:
-            error = (
-                f"invalid serviced period {period!r} for {ref} in coga/log.md; "
-                f"{_PERIOD_KEY_EXPECTATION}"
-            )
-            current_error = self.errors.get(ref)
-            if current_error is None or error < current_error:
-                self.errors[ref] = error
-            return
-        candidate = (position, period)
-        current = self._positions.get(ref)
-        if current is None or candidate > current:
-            self.periods[ref] = period
-            self._positions[ref] = candidate
-
-    def ledger(self) -> ServicedPeriodLedger:
-        return ServicedPeriodLedger(periods=self.periods, errors=self.errors)
-
-
-def parse_serviced_period_entries(
-    entries: Iterable[tuple[str, str]],
-) -> ServicedPeriodLedger:
-    """Parse log `(ref, message)` entries into typed high-water marks.
-
-    A malformed ledger-looking line is retained as a per-template error rather
-    than ignored or compared as text. Valid records still accumulate for other
-    templates so scan and status can isolate the bad state to its owner.
-    """
-    accumulator = _LedgerAccumulator()
-    for ref, message in entries:
-        accumulator.add(ref, message)
-    return accumulator.ledger()
-
-
-def parse_serviced_period_entries_reverse(
-    entries: Iterable[tuple[str, str]], resolve_at: Mapping[str, str]
-) -> ServicedPeriodLedger:
-    """Resolve target periods from newest-to-oldest ledger entries.
-
-    Each ref stops accumulating as soon as a valid record proves the caller's
-    at-least target. That per-ref stop matters when another requested template
-    keeps the shared pass open: older malformed history for an already-resolved
-    ref must remain unreachable rather than becoming an unrelated template's
-    error.
-    """
-    targets = dict(resolve_at)
-    if not targets:
-        return ServicedPeriodLedger(periods={}, errors={})
-    for period_key in targets.values():
-        _period_key_position(period_key)
-
-    accumulator = _LedgerAccumulator()
-    pending = set(targets)
-    for ref, message in entries:
-        # A resolved ref is intentionally ignored even if some other target
-        # still requires older lines from this one shared file.
-        if ref not in pending:
-            continue
-        accumulator.add(ref, message)
-        period = accumulator.periods.get(ref)
-        if period is not None and period_key_at_least(period, targets[ref]):
-            pending.remove(ref)
-            if not pending:
-                break
-    return accumulator.ledger()
-
-
-def format_serviced_log(verb: str, task_ref: str, period_key: str) -> str:
-    """The one spelling of a serviced-period log message."""
-    if verb not in SERVICED_LOG_VERBS:
-        raise ValueError(f"unknown serviced-period verb {verb!r}")
-    _period_key_position(period_key)
-    return f"{verb} {task_ref} for {period_key}"
-
-
-def read_serviced_ledger(
-    cfg: Config, resolve_at: Mapping[str, str] | None = None
-) -> ServicedPeriodLedger:
-    """Read serviced-period state while preserving per-template errors.
-
-    `resolve_at` maps each `recurring/<name>` ref the caller is deciding to the
-    exact period that would count as handled. Given it, the log is read
-    **backwards** in one pass. A ref resolves only after a valid record reaches
-    that target, at which point any unseen record is irrelevant to the caller's
-    "at least this period" question; the read stops once every ref resolves.
-
-    That target is the proof that makes the early stop safe. `log.md` keeps physical event order, which need not be chronological and an arbitrary older
-    hit cannot bound the true maximum. If a target is absent — the normal first
-    scan of a new period — that ref stays pending and the pass reaches the
-    beginning of the file. Repeated scans after the period is recorded stop at
-    the tail. A malformed record encountered before resolution remains a
-    per-template error; older unreachable malformed history is ignored.
-
-    `None` keeps the whole-log forward read for callers that need the exact
-    high-water mark for every template rather than an at-least decision.
-    """
-    if resolve_at is None:
-        return parse_serviced_period_entries(iter_log_messages(cfg))
-    return parse_serviced_period_entries_reverse(
-        iter_log_messages_reverse(cfg), resolve_at
-    )
-
-
-def serviced_periods(
-    cfg: Config, resolve_at: Mapping[str, str] | None = None
-) -> dict[str, str]:
-    """Map each `recurring/<name>` ref to a serviced period.
-
-    One pass over the log for every requested template at once; scanning per
-    template would re-read the one file Coga lets grow without bound. Pass
-    `resolve_at` for a safe, target-bounded at-least read — see
-    `read_serviced_ledger`.
-
-    Without `resolve_at`, this returns the exact latest calendar period rather
-    than the last line seen: `log.md` preserves physical order, so concurrent appends
-    can leave the file unsorted. With targets, each value is only promised to
-    be at or after its target; that is sufficient for dedup and permits the safe
-    early stop. Malformed ledger state raises instead of returning a partial
-    map; scan/status use `read_serviced_ledger` to attach each error to its
-    template while continuing past it.
-    """
-    ledger = read_serviced_ledger(cfg, resolve_at)
-    if ledger.errors:
-        first_ref = sorted(ledger.errors)[0]
-        raise RecurringError(ledger.errors[first_ref])
-    return ledger.periods
-
-
 def _recurring_slug(template_name: str) -> str:
     return f"recurring/{template_name}"
 
@@ -2383,7 +1909,11 @@ def _read_template_source(path: Path) -> tuple[dict[str, Any], str]:
     ticket = path / "ticket.md"
     if not ticket.is_file():
         raise RecurringError("missing ticket.md")
-    match = _FM_RE.match(ticket.read_text(encoding="utf-8"))
+    try:
+        text = ticket.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise RecurringError(f"cannot read {ticket}: {exc}") from exc
+    match = _FM_RE.match(text)
     if not match:
         raise RecurringError("ticket.md missing YAML frontmatter")
     try:
@@ -2435,35 +1965,6 @@ def _legacy_single_file_templates(root: Path) -> list[Path]:
     ]
 
 
-def _template_period_targets(
-    sources: Sequence[TemplateSource], now: datetime, *, skip_inactive: bool = False
-) -> dict[str, str]:
-    """Map each valid enabled template to the period a scan is deciding now.
-
-    Invalid templates are diagnosed by the ordinary scan/list loop. They have
-    no trustworthy target with which to bound a ledger read, so they are left
-    out here rather than guessed from a directory name.
-    """
-    targets: dict[str, str] = {}
-    for src in sources:
-        if not src.enabled or src.definition_dir is None:
-            continue
-        path = src.definition_dir
-        if _declares_clone_scope(path):
-            continue
-        try:
-            if skip_inactive and not _read_inactivity_fields(path, now)[0]:
-                continue
-            template = src.load(now=now)
-        except RecurringError:
-            continue
-        last_fire = _last_firing(template.schedule, now)
-        targets[_recurring_slug(template.name)] = _period_key(
-            template.schedule, last_fire
-        )
-    return targets
-
-
 def _task_with_slug(
     cfg: Config, target_slug: str, refs: list[TaskRef] | None = None
 ) -> TaskRef | None:
@@ -2471,45 +1972,6 @@ def _task_with_slug(
         if ref.id_slug == target_slug:
             return ref
     return None
-
-
-def _live_task_for_template(
-    cfg: Config, template_name: str, refs: list[TaskRef] | None = None
-) -> TaskRef | None:
-    """The template's single live (`active`) recurring task.
-
-    Identity is the qualified slug `recurring/<name>`. That is what lets
-    a stale leftover be found and resumed from its step.
-    """
-    for ref in list_tasks(cfg) if refs is None else refs:
-        if ref.directory != "recurring" or ref.slug != template_name:
-            continue
-        if read_ticket(ref).status == "active":
-            return ref
-    return None
-
-
-def _period_already_serviced(
-    cfg: Config, template: Template, period_key: str, serviced: dict[str, str] | None
-) -> bool:
-    """Has this template already serviced `period_key`?
-
-    `serviced` is a prefetched `serviced_periods` map when the caller is
-    walking every template; None makes this read the log itself.
-    """
-    if serviced is None:
-        ref = _recurring_slug(template.name)
-        serviced = serviced_periods(cfg, {ref: period_key})
-    last = serviced.get(_recurring_slug(template.name))
-    if last is None:
-        return False
-    try:
-        return period_key_at_least(last, period_key)
-    except ValueError as exc:
-        raise RecurringError(
-            f"invalid serviced-period comparison for "
-            f"{_recurring_slug(template.name)}: {exc}"
-        ) from exc
 
 
 def _extract_title(template: Template) -> str:
@@ -2524,22 +1986,18 @@ __all__ = [
     "CreateOutcome",
     "DueTask",
     "DueScan",
+    "LegacyLedger",
+    "MIGRATION_HINT",
+    "SWEEP_ACTOR",
     "scan_due",
     "create_named",
     "create_template",
-    "resumable_pause",
-    "PAUSE_SWEEP",
-    "PAUSE_WATCHDOG",
-    "SWEEP_ACTOR",
+    "existing_run",
+    "run_status",
+    "serviced_period",
+    "unmigrated_templates",
     "valid_template_name",
     "validate_schedule",
-    "serviced_periods",
-    "read_serviced_ledger",
-    "parse_serviced_period_entries",
-    "parse_serviced_period_entries_reverse",
     "period_key_at_least",
-    "ServicedPeriodLedger",
-    "format_serviced_log",
-    "SERVICED_LOG_VERBS",
     "RecurringError",
 ]

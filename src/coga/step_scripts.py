@@ -145,7 +145,7 @@ def run_exit_script(
         try:
             update_blackboard(
                 ref.ticket_path,
-                lambda region: _record_exit_failure(region, message, hint),
+                lambda region: record_exit_failure(region, message, hint),
             )
         except (TaskFileError, OSError, UnicodeError) as error:
             typer.secho(f"{ref.id_slug}: cannot record the failure: {error}",
@@ -166,7 +166,7 @@ def _clear_exit_failure(region: str) -> str | None:
     return cleared if cleared != region else None
 
 
-def _record_exit_failure(region: str, message: str, hint: str) -> str:
+def record_exit_failure(region: str, message: str, hint: str) -> str:
     cleared = _clear_exit_failure(region)
     if cleared is not None:
         region = cleared
@@ -217,6 +217,7 @@ __all__ = [
     "exit_failure",
     "finish_transition",
     "preflight_exit",
+    "record_exit_failure",
     "run_enter_before_step",
     "run_exit_after_transition",
     "run_exit_script",

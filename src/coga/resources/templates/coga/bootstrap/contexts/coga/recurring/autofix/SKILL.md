@@ -16,12 +16,12 @@ The console output is unchanged.
 
 ## The loop
 
-1. **The run record is built, not scraped.** Per period task: how the launch
+1. **The run record is built, not scraped.** Per run: how the launch
    ended (clean, timed out, failing `ticket.py`, unfinished, refused by
-   `--force`, or `damaged-template`), the status afterwards, and the period
+   `--force`, or `damaged-template`), the status afterwards, and the run
    **blackboard**, plus templates that failed to load, failures observed
    outside the launch loop (on a `coga recurring` sweep: periods created but
-   never launched, watchdog pauses) under
+   never launched, open runs) under
    `## Unresolved recurring failures`, and sweep notes. Console output is not
    captured, so the blackboard — the only durable per-run channel — is what
    carries detail.

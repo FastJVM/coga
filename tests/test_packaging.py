@@ -1067,6 +1067,7 @@ def test_packaged_workflow_scripts_have_their_canonical_paths() -> None:
         "bootstrap/skills/git/push-and-open-pr/run.py",
         "bootstrap/skills/git/recurring-enter/run.py",
         "bootstrap/skills/git/recurring-exit/run.py",
+        "bootstrap/skills/git/recurring-publish/run.py",
         "bootstrap/skills/git/ticket-enter/run.py",
         "bootstrap/skills/git/ticket-exit/run.py",
     }

@@ -1801,8 +1801,10 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
             """,
         )
         result = CliRunner().invoke(app, ["recurring", "launch", "script-check"])
-        assert result.exit_code == 0, result.output
+        assert result.exit_code == 2, result.output
         ref = resolve_task(cfg, "recurring/script-check")
+        assert Ticket.read(ref.ticket_path).status == "blocked"
+        assert "workflow step needs action from marc" in Ticket.read(ref.ticket_path).body
     assert Ticket.read(ref.ticket_path).step == "2 (inspect)"
     assert "[system] advanced" in (script_repo / "log.md").read_text(encoding="utf-8")
 

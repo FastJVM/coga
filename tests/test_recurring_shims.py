@@ -188,7 +188,8 @@ def test_period_task_runs_its_shim_headlessly_and_closes_its_own_step(
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 0, result.output
-    assert read_ticket(ref).status == "done"
+    # Finished: the exit script deletes the run (no Git here to publish to).
+    assert not ref.path.exists()
     audit = (seeded / "log.md").read_text(encoding="utf-8")
     assert audit.count("[system] task done") == 1
     assert "[human:marc] task done" not in audit
@@ -284,10 +285,10 @@ def test_phone_home_real_suppressed_shim_updates_parent_and_finishes(seeded, cap
     assert parent.read_text(encoding="utf-8").startswith("---\n{}\n---\n<!-- coga:recurring-state -->")
     result = CliRunner().invoke(app, ["launch", outcome.ref.id_slug])
     assert result.exit_code == 0, result.output
-    assert read_ticket(outcome.ref).status == "done"
+    assert not outcome.ref.path.exists()
+    assert "[recurring/phone-home] [system] task done" in (seeded / "log.md").read_text(encoding="utf-8")
     state, _ = _state(read_blackboard(seeded / "recurring/phone-home/ticket.md"))
     assert state["run"] == 1 and state["repo_id"] is None
-    assert "capture suppressed" in read_blackboard(outcome.ref.ticket_path)
     assert "stale" not in capfd.readouterr().err.lower()
 
 

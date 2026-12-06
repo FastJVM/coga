@@ -45,8 +45,8 @@ def unblock(
 ) -> None:
     """Resolve open blockers and resume work locally.
 
-    A paused recurring period with open asks has them resolved and stays
-    `paused`; the next sweep or named launch resumes it.
+    A paused recurring run with open asks has them resolved and stays
+    `paused`; resume it with `coga launch`.
     """
     if os.environ.get("COGA_SCRIPT_HELP") == "1":
         raise typer.Exit(2)

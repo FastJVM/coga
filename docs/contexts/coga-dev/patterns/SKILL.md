@@ -32,8 +32,8 @@ durable-file model (`coga/architecture`).
   serviced only when an operator or an external scheduler runs
   `coga recurring`; Coga ships no daemon of its own.
 - **Cross-run state lives beside the template, not in the period task.**
-  `coga/recurring/<job>/` persists across runs; each period task is gone next
-  period.
+  `coga/recurring/<job>/` persists across runs; each run ticket is deleted
+  when it finishes.
 - **Stay correct by shape under concurrent writers.** Coga allows several
   processes and clones to write state at once. Atomic file replacement is
   crash-safety, not a lock; `merge=union` resolves only pure appends. A

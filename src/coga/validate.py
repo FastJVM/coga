@@ -1440,16 +1440,19 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
         DEFAULT_PERIOD_WORKFLOW,
         SELECTION_DISABLED,
         RecurringError,
+        LegacyLedger,
         Template,
         branch_step_script_violation,
         delegated_workflow_violation,
         iter_template_sources,
         jobs_file_path,
+        serviced_period,
         validate_schedule,
     )
 
     now = datetime.now()
     out = _check_recurring_aliases(cfg)
+    legacy = LegacyLedger(cfg)
     # The same effective catalog the scanners use: enabled definitions (local
     # or packaged) are checked; selection errors and malformed or incomplete
     # repo state (carriers, stray definition files) are reported; disabled,
@@ -1472,6 +1475,22 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                 ),
                 severity="warn",
             ))
+        if source.enabled or (
+            source.selection == SELECTION_DISABLED and (source.state_dir / "ticket.md").is_file()
+        ):
+            # The sweep-owned `## Recurring` / `serviced_period:` must parse, and a
+            # template still carrying old `coga/log.md` ledger records needs the
+            # one-shot migration before it runs (or trim-log erases them).
+            try:
+                serviced_period(cfg, source.name, legacy)
+            except RecurringError as exc:
+                out.append(Issue(
+                    kind="bad-recurring-state",
+                    task=f"recurring/{source.name}",
+                    message=str(exc),
+                    severity="error",
+                ))
+
         if not source.enabled or source.definition_dir is None:
             continue
         path = source.definition_dir

@@ -55,17 +55,20 @@ def test_legacy_continuations_and_v1_escaping_remain_byte_exact():
     assert select(raw, RetentionSnapshot(frozenset()), datetime(2026, 1, 1)).mutation.postimage == retained.replace(b"\n", b"\r\n")
 
 
-def test_ledger_greatest_period_duplicates_pause_ties_and_reset_survive():
-    earlier = _line(ref="recurring/parked", message="reused recurring/parked for 2025-W01")
-    greatest = _line(ref="recurring/parked", message="created recurring/parked for 2025-12-31")
+def test_recurring_lines_are_ordinary_history():
+    # Old ledger records, pauses and outcome lines get no special retention:
+    # the serviced period now lives in the template's `## Recurring` section.
+    ledger = _line(ref="recurring/parked", message="created recurring/parked for 2025-12-31")
+    malformed = _line(ref="recurring/parked", message="reused recurring/parked for invalid")
     pause = _line(ref="recurring/parked", message="paused (active → paused)")
-    reset = _line(ref="recurring/parked", message="created (status=active)")
-    raw = greatest + earlier + greatest + pause + reset
+    outcome = _line(ref="recurring/parked", message="run 2025-12-31 ok")
+    recent = _line("2030-01-01 00:00", ref="recurring/parked", message="run 2029-W52 skipped (open run (blocked))")
+    raw = ledger + malformed + pause + outcome + recent
     kept = select(raw, RetentionSnapshot(frozenset()), datetime(2026, 1, 1)).mutation.postimage
-    assert kept == greatest + greatest + reset
-    bad = _line(ref="recurring/parked", message="reused recurring/parked for invalid")
-    with pytest.raises(RetentionError, match="invalid serviced period"):
-        select(bad + raw, RetentionSnapshot(frozenset()), datetime(2026, 1, 1))
+    assert kept == recent
+    # A run ticket that still exists keeps its whole history, like any task.
+    kept = select(raw, RetentionSnapshot(frozenset({"recurring/parked"})), datetime(2026, 1, 1)).mutation.postimage
+    assert kept == raw
 
 
 def test_cursor_migration_unread_dedup_crlf_and_repeated_removal():
@@ -88,7 +91,6 @@ def test_all_existing_history_readers_and_service_order_are_unchanged(tmp_path):
     import io
     from rich.console import Console
     from coga import logfile
-    from coga.recurring import _pause_origins, read_serviced_ledger
     from coga.config import Config
     from coga.service_order import service_order
     from coga.tasks import list_tasks
@@ -111,7 +113,6 @@ def test_all_existing_history_readers_and_service_order_are_unchanged(tmp_path):
                 logfile.last_activity_map(cfg)["a"],
                 [v for v in logfile.iter_log_messages(cfg) if v[0] == "a"],
                 [v for v in logfile.iter_log_messages_reverse(cfg) if v[0] == "a"],
-                _pause_origins(cfg, {"recurring/gone"}), read_serviced_ledger(cfg),
                 service_order(list_tasks(cfg), logfile.first_activity_map(cfg)), console.file.getvalue())
     before = readers()
     path.write_bytes(select(raw, RetentionSnapshot(frozenset({"a", "b"})), datetime(2026, 9, 27)).mutation.postimage)
