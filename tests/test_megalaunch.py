@@ -104,6 +104,37 @@ def test_megalaunch_help_describes_drain_order() -> None:
 
 
 
+def test_drain_order_follows_created_without_a_log(repo: Path) -> None:
+    """Queue order needs no `coga/log.md`: `created:` orders, blocks kept."""
+    from coga_edge.megalaunch import _tasks_in_service_order
+    from coga.paths import log_path
+
+    def ticket(rel: str, created: str | None) -> None:
+        stamp = f"created: {created}\n" if created else ""
+        _write(
+            repo / "tasks" / rel / "ticket.md",
+            "---\ntitle: X\nstatus: active\nowner: marc\n"
+            f"{stamp}agent: claude\nworkflow: null\n---\n\n## Description\n",
+        )
+
+    ticket("late", "2026-06-05 10:00")
+    ticket("early", "2026-06-01 10:00")
+    ticket("v2/2-migrate", "2026-06-02 10:00")
+    ticket("v2/1-schema", "2026-06-04 10:00")
+    ticket("undated", None)
+    cfg = load_config(repo)
+    if log_path(cfg).exists():
+        log_path(cfg).unlink()
+
+    assert [ref.id_slug for ref in _tasks_in_service_order(cfg)] == [
+        "early",
+        "v2/1-schema",
+        "v2/2-migrate",
+        "late",
+        "undated",
+    ]
+
+
 def _no_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*args, **kwargs):  # type: ignore[no-untyped-def]
         raise AssertionError("megalaunch launched work control had already moved on")

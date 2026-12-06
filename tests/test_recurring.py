@@ -1420,6 +1420,36 @@ def test_scan_due_recognizes_serviced_period(repo: Path) -> None:
     assert list_tasks(cfg) == []  # not re-created
 
 
+def test_scan_due_honors_serviced_period_without_a_log(repo: Path) -> None:
+    """The serviced period lives in template state, not `coga/log.md`."""
+    now = datetime(2026, 4, 22, 10, 0, 0)  # week 17
+    _seed_serviced_period(repo, "weekly-check", "2026-W17")
+    cfg = load_config(repo)
+    if log_path(cfg).exists():
+        log_path(cfg).unlink()
+
+    scan = scan_due(cfg, now=now)
+
+    assert scan.errors == []
+    assert [task.created for task in scan.tasks] == [False]
+    assert scan.due == []
+    assert list_tasks(cfg) == []
+    assert not log_path(cfg).exists()  # a skip writes nothing to the log
+
+
+def test_legacy_ledger_is_empty_without_a_log(repo: Path) -> None:
+    """The migration guard reads nothing, and never raises, once the log is gone."""
+    from coga.recurring import LegacyLedger
+
+    cfg = load_config(repo)
+    if log_path(cfg).exists():
+        log_path(cfg).unlink()
+
+    ledger = LegacyLedger(cfg)
+    assert ledger.refs == frozenset()
+    assert ledger.has("weekly-check") is False
+
+
 def test_scan_due_skips_bad_template(repo: Path, capsys) -> None:
     _write(repo / "recurring" / "bad" / "ticket.md", "no frontmatter here\n")
     cfg = load_config(repo)

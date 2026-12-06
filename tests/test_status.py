@@ -331,6 +331,58 @@ def test_status_order_by_created_reverse_lists_newest_first(repo: Path) -> None:
     assert result.output.index("alpha") < result.output.index("beta")
 
 
+def _dated_task(company: Path, rel: str, created: str) -> None:
+    task_dir = company / "tasks" / rel
+    task_dir.mkdir(parents=True)
+    _write(
+        task_dir / "ticket.md",
+        TICKET.replace("owner: marc\n", f"owner: marc\ncreated: {created}\n"),
+    )
+
+
+def test_status_order_by_created_follows_the_field_without_a_log(
+    repo: Path,
+) -> None:
+    """With `coga/log.md` gone, `created:` alone orders, numbered blocks kept."""
+    from coga.paths import log_path
+
+    _dated_task(repo, "alpha", "2026-06-03 10:00")
+    _dated_task(repo, "beta", "2026-06-01 10:00")
+    # Numbered block anchored at its oldest member (06-02), run by number.
+    _dated_task(repo, "v2/1-schema", "2026-06-04 10:00")
+    _dated_task(repo, "v2/2-migrate", "2026-06-02 10:00")
+    _task(repo, "undated")
+    assert not log_path(load_config(repo)).exists()
+
+    result = report_cli(["status", "--order-by", "created"])
+
+    assert result.exit_code == 0, result.output
+    out = result.output
+    positions = [
+        out.index(name)
+        for name in ("beta", "1-schema", "2-migrate", "alpha", "undated")
+    ]
+    assert positions == sorted(positions)
+
+
+def test_status_order_by_created_field_beats_log_lines(repo: Path) -> None:
+    from coga.paths import log_path
+
+    _dated_task(repo, "alpha", "2026-06-01 10:00")
+    _task(repo, "beta")
+    # The log says alpha is newer, but alpha's field wins; beta falls back.
+    log_path(load_config(repo)).write_text(
+        "2026-06-05 10:00 [alpha] [human:marc] created\n"
+        "2026-06-02 10:00 [beta] [human:marc] created\n",
+        encoding="utf-8", newline="\n",
+    )
+
+    result = report_cli(["status", "--order-by", "created"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.index("alpha") < result.output.index("beta")
+
+
 # --- updated column: git fallback ------------------------------------------
 
 

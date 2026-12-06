@@ -223,12 +223,12 @@ def last_activity_map(cfg: Config) -> dict[str, datetime]:
 def first_activity_map(cfg: Config) -> dict[str, datetime]:
     """Map each task ref to the timestamp of its earliest log line.
 
-    The mirror of `last_activity_map`: the earliest parseable line per ref is
-    the draft/create entry, so this is "creation time" as committed content —
-    it survives clone/checkout, unlike file mtimes. The minimum timestamp is
-    kept rather than the first line seen because cross-checkout publication
-    can leave the log unsorted. Megalaunch's oldest-first drain order and
-    `coga status --order-by created` both read it.
+    The mirror of `last_activity_map`. This is the legacy creation-time
+    fallback for tickets without a `created:` field: the earliest parseable
+    line of any kind per ref, normally the draft/create entry.
+    `coga.service_order.creation_times` consults it only for refs that lack
+    the field. The minimum timestamp is kept rather than the first line seen
+    because cross-checkout publication can leave the log unsorted.
     """
     path = log_path(cfg)
     out: dict[str, datetime] = {}

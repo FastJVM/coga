@@ -40,8 +40,9 @@ The TTY is transport, not an approval gate: a package-backed megalaunch prompt
 directive tells the agent to announce its plan and continue, or to use
 `coga block` when a real human decision or capability is unavailable.
 
-Tasks are serviced oldest-first (first `coga/log.md` line per ref — committed
-content, so the order survives clones where file mtimes don't), except that a
+Tasks are serviced oldest-first (by the `created:` field, falling back to the
+first `coga/log.md` line for older tickets — committed content, so the order
+survives clones where file mtimes don't), except that a
 sub-directory holding `1-`/`2-`/`3-` prefixed tasks runs as one contiguous
 block in number order, anchored where its oldest task would have run. See
 `coga.service_order` for the key. The `--pick` list *displays* like the
@@ -91,7 +92,7 @@ from coga.launch_script import run_script_phase, script_entry_point
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
 from coga.config import Config, ConfigError, find_checkout_root, load_config
 from coga.paths import log_path, tasks_dir
-from coga.logfile import append_log, first_activity_map
+from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.mark import (
     PREPARE_ACTIVE_ERRORS as _PREPARE_ACTIVE_ERRORS,
@@ -116,7 +117,7 @@ from coga.task_env import TASK_ENV_KEYS
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard, split_body, with_blackboard
-from coga.service_order import service_order
+from coga.service_order import creation_times, service_order
 from coga.tasks import (
     BootstrapOverrideError,
     TaskLayoutError,
@@ -1110,7 +1111,8 @@ def _tasks_in_service_order(cfg: Config) -> list[TaskRef]:
     --order-by created` read the same order. The picker displays status order
     instead, but a confirmed selection still launches in this drain order.
     """
-    return service_order(list_tasks(cfg), first_activity_map(cfg))
+    refs = list_tasks(cfg)
+    return service_order(refs, creation_times(cfg, refs))
 
 
 def _candidate_result(
@@ -1990,7 +1992,8 @@ def megalaunch(
 ) -> None:
     """Drain launchable tasks sequentially.
 
-    Tasks drain oldest-first by their first `coga/log.md` entry. Naming tasks
+    Tasks drain oldest-first by `created:` (the first `coga/log.md` entry for
+    older tickets). Naming tasks
     in a sub-directory with numeric prefixes such as `1-`, `2-`, `3-`
     sequences that directory as one contiguous block in number order; this is
     a naming convention, not a flag.
