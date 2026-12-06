@@ -1962,10 +1962,6 @@ def _create_at_slug(
             # Carry the template body verbatim so sections beyond `## Description`
             # reach the period task instead of being dropped at create time.
             body=template.body,
-            # Recurring period tasks stay directory-form: they may carry a
-            # `.state-snapshot.json` sibling (state-key tracking), and the sweep's
-            # cross-branch sync addresses them as a directory.
-            force_directory=True,
             created_by="system",
         )
     except (TaskValidationError, ValueError, WorkflowError, ConfigError) as exc:
@@ -1986,14 +1982,6 @@ def _create_at_slug(
     # to the template and stays there.
     entry = template.script_entry_point
     if entry is not None:
-        # `force_directory=True` above guarantees the companion directory; say
-        # so loudly rather than dropping the deterministic half silently, which
-        # would turn a script template into an agent launch.
-        if out_ref.task_dir is None:
-            raise RecurringError(
-                f"created task {out_ref.id_slug} has no directory to hold "
-                f"`{SCRIPT_ENTRY_POINT}`"
-            )
         shutil.copyfile(entry, out_ref.task_dir / SCRIPT_ENTRY_POINT)
 
     # A package-backed parent's repo state is created on its first admitted

@@ -72,7 +72,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _ref(repo: Path, slug: str) -> TaskRef:
     directory, _, leaf = slug.rpartition("/")
-    return TaskRef(leaf, repo / "tasks" / f"{slug}.md", directory or None, file_form=True)
+    return TaskRef(leaf, repo / "tasks" / slug, directory or None)
 
 
 def _age(path: Path, seconds: float) -> None:
@@ -514,7 +514,7 @@ def test_validate_ignores_retired_areas_and_only_repairs_new_orphans(
 ) -> None:
     """Retired `.coga/` contents are operator data: never read, reported or removed."""
     cfg = load_config(repo)
-    _ticket(repo / "tasks" / "live.md")
+    _ticket(repo / "tasks" / "live" / "ticket.md")
     marker = repo / ".coga/data/tasks/live/step-exit-failed"
     _write(marker, "failure")
     legacy_tmp = repo / ".coga/tmp"

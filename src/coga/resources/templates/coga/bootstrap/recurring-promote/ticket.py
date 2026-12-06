@@ -9,7 +9,7 @@ import typer
 from coga.config import ConfigError, load_config
 from coga.recurring import RecurringError
 from coga.taskfile import TaskFileError
-from coga.tasks import TaskNotFoundError, resolve_task
+from coga.tasks import TaskLayoutError, TaskNotFoundError, resolve_task
 from coga.ticket import TicketError
 
 from promotion import RetainedPromotionError, promote_task
@@ -48,7 +48,7 @@ def promote(
 
     try:
         ref = resolve_task(cfg, task)
-    except TaskNotFoundError as exc:
+    except (TaskNotFoundError, TaskLayoutError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
 

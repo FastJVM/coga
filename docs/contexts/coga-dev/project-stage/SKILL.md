@@ -31,6 +31,8 @@ expires.
   tickets by hand), no "rename but keep the old name working", no feature flags
   gating new behavior.
 - A bounded migration for a surface Coga itself shipped is acceptable.
+  The [ticket migration](../../../../src/coga/resources/templates/coga/bootstrap/migrate/ticket.md)
+  moves older tickets into the directory layout that discovery reads.
 
 ## No premature generality
 

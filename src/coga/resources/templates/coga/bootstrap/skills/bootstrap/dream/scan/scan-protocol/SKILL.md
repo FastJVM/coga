@@ -127,7 +127,6 @@ SKIP = {".coga", ".venv", ".agent-skills", ".claude", ".codex", "__pycache__"}
 CARVE_OUTS = {
     "coga/coga.toml", "coga/log.md", "coga/context.md", "coga/.gitignore",
     "coga/.gitattributes", "coga/contexts/.gitignore",
-    "coga/recurring/digest/spool.md",
 }
 owned = set()
 for path in sorted(root.rglob("*")):

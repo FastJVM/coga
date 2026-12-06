@@ -227,7 +227,7 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     # Hole 3: both halves — the shard searches for an owner before emitting a
     # gap, and Phase 6 reconciles again with the whole corpus in view.
     assert "check whether the gap already has an owner" in scan_norm
-    assert "not only your shard's paths" in scan_norm
+    assert "all live-tree `ticket.md` files under `coga/tasks/`" in scan_norm
     assert "`owner: <slug>`" in scan_text
     assert "Still write the finding" in scan_norm
     assert "reconcile against open tickets before creating anything" in norm
@@ -479,9 +479,9 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
     for seed in (
         '"coga/coga.toml"', '"coga/log.md"', '"coga/context.md"', '"coga/.gitignore"',
         '"coga/.gitattributes"', '"coga/contexts/.gitignore"',
-        '"coga/recurring/digest/spool.md"',
     ):
         assert seed in protocol_text
+    assert "digest/spool.md" not in protocol_text
     assert 'parts[0] == "tasks"' in protocol_text
     assert 'files("coga.resources").joinpath("templates", "coga")' in protocol_text
     assert "COGA_PY=$(python3 -c 'from pathlib import Path; from shutil import which;" in protocol_text

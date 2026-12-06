@@ -131,10 +131,7 @@ def script_entry_point(
                 raise ConfigError(f"{ref.id_slug}: an owner step cannot declare run")
             return resolve_step_script(cfg, run)
 
-    task_dir = ref.task_dir
-    if task_dir is None:
-        return None
-    candidate = task_dir / SCRIPT_ENTRY_POINT
+    candidate = ref.task_dir / SCRIPT_ENTRY_POINT
     return candidate if candidate.is_file() else None
 
 

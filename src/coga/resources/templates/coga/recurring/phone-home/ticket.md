@@ -100,7 +100,7 @@ unused packaged seed. State changes never need a definition-divergence entry.
 Inventory uses `tasks.list_tasks` and `read_ticket`: both ticket shapes, every
 status, including drafts, parked v2 work and terminal tickets still on disk.
 Exclude refs equal to `recurring` or starting `recurring/`; normal discovery
-excludes templates, READMEs and attachments. Explicit zeros for all seven
+excludes templates, READMEs and attachments. Explicit zeros for all six
 `lifecycle.VALID_STATUSES`. Never send partial counts from invalid inventory.
 
 Movement counts complete valid timestamp/ref/actor audit envelopes for work

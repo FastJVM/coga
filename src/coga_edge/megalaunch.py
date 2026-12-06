@@ -119,6 +119,7 @@ from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard, sp
 from coga.service_order import service_order
 from coga.tasks import (
     BootstrapOverrideError,
+    TaskLayoutError,
     TaskNotFoundError,
     TaskRef,
     filter_tasks_under,
@@ -2458,6 +2459,9 @@ def main(argv: list[str]) -> int:
         app(args=argv, prog_name="coga megalaunch")
     except SystemExit as exc:
         return int(exc.code or 0)
+    except TaskLayoutError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        return 2
     return 0
 
 

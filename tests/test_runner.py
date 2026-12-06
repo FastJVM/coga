@@ -385,7 +385,7 @@ def test_cwd_recipe_failure_uses_the_target_blackboard_and_barrier(
 
     target = repo.parent / "target"
     _write(target / "coga.toml", 'version = 1\n')
-    ticket = target / "tasks" / "period.md"
+    ticket = target / "tasks" / "period" / "ticket.md"
     _write(ticket, period_blackboard.read_text(encoding="utf-8"))
     monkeypatch.setenv("COGA_TASK_BLACKBOARD", str(ticket))
     before = period_blackboard.read_bytes()
@@ -412,7 +412,8 @@ def test_cwd_recipe_failure_uses_the_target_blackboard_and_barrier(
 def test_unresolvable_blackboard_preserves_the_recipe_failure(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, raises: bool
 ) -> None:
-    blackboard = repo / "tasks" / "loop.md"
+    blackboard = repo / "tasks" / "loop" / "ticket.md"
+    blackboard.parent.mkdir(parents=True)
     blackboard.symlink_to(blackboard.name)
     monkeypatch.setenv("COGA_TASK_BLACKBOARD", str(blackboard))
     original = RuntimeError("original recipe failure")
@@ -496,7 +497,7 @@ def test_render_failure_section_survives_the_run_record_budget() -> None:
 
 
 def _period_ticket(coga_os: Path, slug: str = "recurring/job") -> Path:
-    ticket = coga_os / "tasks" / f"{slug}.md"
+    ticket = coga_os / "tasks" / slug / "ticket.md"
     _write(
         ticket,
         """
@@ -521,7 +522,7 @@ def _as_script_task(monkeypatch: pytest.MonkeyPatch, ticket: Path, slug: str) ->
     """Export the task namespace the way launch's script phase does."""
     monkeypatch.setenv("COGA_TASK_SLUG", slug)
     monkeypatch.setenv("COGA_TASK_BLACKBOARD", str(ticket))
-    monkeypatch.setenv("COGA_SCRIPT_TASK", str(ticket.resolve()))
+    monkeypatch.setenv("COGA_SCRIPT_TASK", str(ticket.parent.resolve()))
 
 
 @pytest.fixture
@@ -568,7 +569,7 @@ def test_entry_never_completes_an_inherited_task(
     if script_task is None:
         monkeypatch.delenv("COGA_SCRIPT_TASK")
     else:
-        monkeypatch.setenv("COGA_SCRIPT_TASK", str(other.resolve()))
+        monkeypatch.setenv("COGA_SCRIPT_TASK", str(other.parent.resolve()))
 
     code = run_entry("job", lambda cfg, argv: 0, [], scheduled=True)
 

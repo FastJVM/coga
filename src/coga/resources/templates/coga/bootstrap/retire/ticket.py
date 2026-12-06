@@ -18,6 +18,7 @@ from coga.delete_task import DeleteTaskError, run_delete_task
 from coga.paths import read_packaged_resource
 from coga.slugify import slugify
 from coga.tasks import (
+    TaskLayoutError,
     TaskNotFoundError,
     read_ticket,
     resolve_task,
@@ -64,7 +65,7 @@ def retire(
 
     try:
         ref = resolve_task(cfg, task)
-    except TaskNotFoundError as exc:
+    except (TaskNotFoundError, TaskLayoutError) as exc:
         _bail(str(exc))
 
     typer.echo(f"Retire: target task {ref.id_slug} at {ref.path}")

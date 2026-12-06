@@ -10,7 +10,9 @@ from rich.rule import Rule
 
 from coga.config import Config, ConfigError, load_config
 from coga.logfile import task_log_lines
-from coga.tasks import BootstrapRef, TaskNotFoundError, read_ticket, resolve_target
+from coga.tasks import (
+    BootstrapRef, TaskLayoutError, TaskNotFoundError, read_ticket, resolve_target,
+)
 from coga.ticket import TicketError
 from coga.views import operator_cell
 
@@ -87,7 +89,7 @@ def show(
 
     try:
         render_show(cfg, task)
-    except TaskNotFoundError as exc:
+    except (TaskNotFoundError, TaskLayoutError) as exc:
         _bail(str(exc))
 
 

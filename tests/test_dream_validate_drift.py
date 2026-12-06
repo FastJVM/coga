@@ -242,9 +242,10 @@ def test_classifies_large_blackboard_as_owner_state_edit() -> None:
     assert "no branch or PR" in classified.remediation
     assert "done" in classified.remediation
     assert "retirement" in classified.remediation
-    # Directory-form tasks (like this example) already have `<slug>/ticket.md`;
-    # the remedy must not tell Dream to promote them again.
-    assert "promote a file-form task" in classified.remediation
+    # Every task already is `<slug>/ticket.md`; the remedy must not tell Dream
+    # to promote one into a directory.
+    assert "file-form" not in classified.remediation
+    assert "promote" not in classified.remediation
     assert "sibling attachments" in classified.remediation
     assert "unattached context" in classified.remediation
     assert "## Superseded designs" in classified.remediation
@@ -752,7 +753,7 @@ def test_recipe_consumes_real_module_entry_with_fix_and_thresholds(
     from coga_edge.validate_drift import run_validate_json
     root = tmp_path / "coga"
     _write(root / "coga.toml", 'version = 1\n[git]\nenabled = false\n[notification]\nchannels = []\n')
-    _write(root / "tasks" / "sample.md",
+    _write(root / "tasks" / "sample" / "ticket.md",
            '---\ntitle: Sample\nstatus: ' + ('invalid' if broken else 'draft') + '\nowner: tester\nworkflow: null\n---\n\n## Description\nSample.\n')
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)

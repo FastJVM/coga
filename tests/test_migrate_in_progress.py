@@ -68,7 +68,7 @@ def _legacy_task(repo: Path, title: str) -> Path:
         status="active",
         description="Do the work.",
     )
-    path = Path(ref["path"])
+    path = Path(ref["path"]) / "ticket.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(
         text.replace("status: active", "status: in_progress", 1)

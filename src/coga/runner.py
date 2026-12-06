@@ -24,7 +24,7 @@ from coga.task_env import (
     blackboard_from_env,
     is_script_task,
 )
-from coga.tasks import DuplicateTaskSlugError, TaskNotFoundError, resolve_task
+from coga.tasks import TaskLayoutError, TaskNotFoundError, resolve_task
 from coga.text import strip_ansi
 
 
@@ -227,7 +227,7 @@ def _bump_script_task(cfg: Config, name: str) -> int:
         return 0
     try:
         ref = resolve_task(cfg, slug)
-    except (TaskNotFoundError, DuplicateTaskSlugError) as exc:
+    except (TaskNotFoundError, TaskLayoutError) as exc:
         sys.stderr.write(f"{name}: cannot complete script task {slug!r}: {exc}\n")
         return 1
     if not is_script_task(ref):

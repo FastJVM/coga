@@ -70,7 +70,7 @@ def _make_task(
         agent="claude",
         status=status,
     )
-    return ref["slug"], ref["path"]
+    return ref["slug"], ref["path"] / "ticket.md"
 
 
 def _read_log(repo: Path) -> str:

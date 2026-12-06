@@ -131,16 +131,18 @@ def install_env(tmp_path: Path, monkeypatch) -> dict[str, str]:
         if [ "$1" = ticket ] || [ "$1" = build ]; then
             [ -t 0 ] && [ -t 1 ] || exit 19
         fi
-        # init seeds the onboarding ticket; build bumps its first step.
+        # init seeds the onboarding ticket; build bumps its first step. An
+        # older release wrote the file-form `coga/tasks/coga-build.md`.
+        onboarding=${COGA_TEST_ONBOARDING:-coga/tasks/coga-build/ticket.md}
         if [ "$1" = init ]; then
-            mkdir -p coga/tasks
+            mkdir -p "${onboarding%/*}"
             printf -- '---\nstatus: active\nstep: 1 (gather-and-spec)\n---\nstep: body\n' \
-                > coga/tasks/coga-build.md
+                > "$onboarding"
             echo '2026-10-13 10:00 v1 [coga-build] [human:first-user] created' > coga/log.md
         fi
         if [ "$1" = build ]; then
             printf -- '---\nstatus: active\nstep: 2 (generate-batch)\n---\n' \
-                > coga/tasks/coga-build.md
+                > "$onboarding"
             echo '2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped' >> coga/log.md
             echo '2026-10-13 10:05 v1 [other] [agent:claude] waiting on [coga-build] idea' >> coga/log.md
             echo '2026-10-13 10:05 v1 [coga-build] [system] {"request":"secret idea"}' >> coga/log.md
@@ -277,7 +279,15 @@ def test_clean_install_ticket_keeps_terminal_stdio(install_env: dict[str, str]) 
     assert "ticket_exit_code=0" in (evidence / "ticket.txt").read_text(encoding="utf-8")
 
 
-def test_clean_install_build_records_onboarding_outcome(install_env: dict[str, str]) -> None:
+@pytest.mark.parametrize(
+    "onboarding",
+    ["coga/tasks/coga-build/ticket.md", "coga/tasks/coga-build.md"],
+    ids=["directory-form", "older-release-file-form"],
+)
+def test_clean_install_build_records_onboarding_outcome(
+    install_env: dict[str, str], onboarding: str,
+) -> None:
+    install_env["COGA_TEST_ONBOARDING"] = onboarding
     assert _run(install_env, "pypi", "first-user").returncode == 0
     assert _run_attended(install_env, "build", "--agent", "claude") == 0
     evidence = Path(install_env["HOME"]) / "clean-install/evidence"
@@ -299,7 +309,7 @@ def test_clean_install_build_records_failure_and_removed_ticket(
     install_env: dict[str, str],
 ) -> None:
     assert _run(install_env, "pypi", "first-user").returncode == 0
-    (Path(install_env["HOME"]) / "clean-install/repo/coga/tasks/coga-build.md").unlink()
+    (Path(install_env["HOME"]) / "clean-install/repo/coga/tasks/coga-build/ticket.md").unlink()
     install_env["COGA_TEST_FAIL"] = "build"
     assert _run_attended(install_env, "build") == 17
     record = (Path(install_env["HOME"]) / "clean-install/evidence/build.txt").read_text(encoding="utf-8")

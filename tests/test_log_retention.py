@@ -97,7 +97,8 @@ def test_all_existing_history_readers_and_service_order_are_unchanged(tmp_path):
     cfg = Config(repo_root=tmp_path, current_user="a", default_status="draft", agents={}, slack_webhook=None, slack_enabled=False)
     (tmp_path / "tasks").mkdir()
     for ref, status in [("a", "canceled"), ("b", "draft")]:
-        (tmp_path / "tasks" / f"{ref}.md").write_text(f"---\ntitle: {ref}\nstatus: {status}\nowner: a\nworkflow: null\n---\n\n<!-- coga:blackboard -->\n")
+        (tmp_path / "tasks" / ref).mkdir()
+        (tmp_path / "tasks" / ref / "ticket.md").write_text(f"---\ntitle: {ref}\nstatus: {status}\nowner: a\nworkflow: null\n---\n\n<!-- coga:blackboard -->\n")
     raw = (_line(ref="a", version="") + b"legacy\n" + _line(ref="retired")
            + _line("2026-10-27 00:00", ref="a", message="task canceled — no longer needed")
            + _line(ref="b") + _line(ref="recurring/gone", message="paused (active → paused)"))

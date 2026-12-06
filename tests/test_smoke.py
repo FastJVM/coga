@@ -71,12 +71,12 @@ def test_lifecycle(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         agent="claude",
         status="active",
     )
-    # File-form task: the result path is the self-contained `tasks/<slug>.md`
-    # ticket (with a blackboard fence) — no companion directory or siblings.
-    task_path = ref["path"]
-    assert task_path == seeded / "tasks" / "fix-retry-logic.md"
+    # Every task is a directory: the result path is `tasks/<slug>/`, holding a
+    # self-contained `ticket.md` (with a blackboard fence) and no siblings.
+    assert ref["path"] == seeded / "tasks" / "fix-retry-logic"
+    task_path = ref["path"] / "ticket.md"
     assert task_path.is_file()
-    assert not (seeded / "tasks" / "fix-retry-logic").exists()
+    assert [p.name for p in ref["path"].iterdir()] == ["ticket.md"]
     assert fence_count(task_path.read_text(encoding="utf-8")) == 1
 
     # Discovery sees both the created top-level task and the seeded
@@ -173,10 +173,10 @@ def test_lifecycle(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         "--reason", "need prod DNS access to reproduce",
     ])
     assert r.exit_code == 0, r.output
-    bb = read_blackboard(ref2["path"])
+    bb = read_blackboard(ref2["path"] / "ticket.md")
     assert "need prod DNS access to reproduce" in bb
     assert "## Blockers" in bb
-    assert Ticket.read(ref2["path"]).status == "blocked"
+    assert Ticket.read(ref2["path"] / "ticket.md").status == "blocked"
 
     # `coga slack` is the `bootstrap/slack` script; call its edge module.
     from coga_edge.slack import main as slack_main

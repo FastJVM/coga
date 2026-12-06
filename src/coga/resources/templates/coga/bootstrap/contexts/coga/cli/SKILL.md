@@ -39,6 +39,7 @@ output. State files use UTF-8 and LF.
 | `promote-recurring` → `launch bootstrap/recurring-promote --` | packaged `bootstrap/recurring-promote/ticket.md` |
 | `retire` → `launch bootstrap/retire --` | packaged `bootstrap/retire/ticket.md` |
 | `resolve-conflicts`, `address-pr-comments` → `launch bootstrap/...` | [coga/git](../git/SKILL.md) |
+| `launch bootstrap/migrate -- [--apply]` (no alias; after an upgrade) | [command ticket](../../../migrate/ticket.md) |
 
 ## Running work
 

@@ -66,7 +66,7 @@ covers changing the procedure itself.
 
 After the interviewer exits successfully, the command validates new and
 changed local tickets and resolves the named target again to validate it
-even when unchanged or promoted to directory form. A draft left without a
+even when unchanged. A draft left without a
 workflow fails validation. Validation failures exit 2 and retain edits.
 A failed interview returns its process status and skips validation. Drafts,
 edits and the interview audit stay local for the operator's Git workflow.
