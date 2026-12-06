@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -205,6 +205,25 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 ## Open Questions
 
 - An adopter that already declares `[ticket.fields.created]` will now get a config error from the canonical-name reservation. The spec accepts this as a loud failure. Should ticket 5's migration mention it?
+
+## Evaluator review
+
+The ledger is ready for verification only. `recurring.serviced_period` reads template state first, and `logfile.iter_log_messages` returns immediately when the log is absent. The creation-time helper also has two confirmed consumers. Resolve the following points at owner review before implementation.
+
+### Must fix
+
+1. **Define the parse-failure boundary for `invalid-created`.** With the checkout's `Ticket.parse`, unquoted `created: 2026-02-30` raises `ValueError` inside PyYAML. The proposed schema check never sees the field, and `validate._check_one_task` catches only `TicketError`. Require a regression case through validation and a structured diagnostic that lets the scan continue. Decide whether YAML construction failures may report `bad-frontmatter` or must retain the field-specific kind. For successfully loaded strings, pass the raw value to the shared parser. `Ticket.delegate` strips whitespace, so copying that accessor would let the ordering reader accept a quoted, padded timestamp that validation rejects.
+2. **Specify Dream's response to the new issue.** `tests/test_dream_validate_drift.py::test_classifier_explicitly_covers_every_emitted_validator_kind` enumerates kinds from the validator source. Adding `invalid-created` alone fails that test. Include `src/coga_edge/validate_drift.py::classify_issue` in scope. Human review is an appropriate disposition when the original timestamp is unknown.
+3. **Give the inventory correction a publication path.** The frozen workflow's `git/ticket-exit/run.py::commit_code` excludes the entire tasks tree. Its base publisher takes only the current ticket directory and log lines. The required group README is outside that directory. Following `coga/git` (“Branch to merge”), deliver the inventory change in a separate base commit and keep the shipped documentation in the implementation PR. Update the same-PR criterion to reflect that split.
+4. **Define a passing repository validation receipt.** Before implementation, `.venv/bin/coga validate --json` exited 0 with 66 existing warnings (55 obsolete keys, eight unfrozen workflows and three empty descriptions). Require zero errors and no new warnings relative to the baseline. A literal zero-issue requirement would pull unrelated ticket repairs into this change.
+
+### Recommendations
+
+- Update the shipped help in `src/coga_edge/megalaunch.py::megalaunch` and the module docstring. Both currently say the first log entry determines age. `tests/test_megalaunch.py::test_megalaunch_help_describes_drain_order` already covers that help text.
+- Qualify “sorts last” to match `service_order.service_order`. An undated top-level ticket sorts after dated groups. An undated `v2/1-schema` still runs before dated `v2/2-migrate` inside their block. Preserve that case in the ordering test.
+- Record the backfill decision for ticket 5. Its Description currently selects the first *created* event. This ticket's fallback selects the minimum timestamp of *any* event. An older non-creation event, or a retained log without a creation event, can change a ticket's rank at backfill.
+
+Baseline verification passed all 11 cases in `tests/test_service_order.py`, `tests/test_recurring.py::test_scan_due_recognizes_serviced_period` and the Dream classifier coverage test above.
 
 ## Dev
 
