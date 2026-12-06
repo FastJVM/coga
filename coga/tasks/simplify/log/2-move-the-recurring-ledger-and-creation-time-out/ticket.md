@@ -1,6 +1,6 @@
 ---
 title: 2 Move the recurring ledger and creation time out of the audit log
-status: draft
+status: active
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -38,12 +38,61 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
+agent: claude
 ---
 
 ## Description
 
-Two pieces of correctness state are read from `coga/log.md` today and must survive the log no longer being shared. The first is the recurring serviced-period ledger: `recurring.read_serviced_ledger` decides whether a period already ran, and `recurring_runner._append_forced_reused_log` deduplicates against it. The second is each ticket's creation time: `logfile.first_activity_map` orders megalaunch via `service_order` and `coga status --order-by created`. Give each a durable home outside the shared log. The ledger goes in a file owned by the recurring template under `coga/recurring/<name>/`, published by `git/recurring-exit`. Creation time becomes a `created:` frontmatter field written by `coga create`. Done when both readers work with `coga/log.md` absent, the recurring dedupe and megalaunch ordering tests pass, and the docs that own these contracts are updated in the same PR.
+Two pieces of correctness state were read from `coga/log.md` and must survive the log no longer being shared.
+
+**The recurring serviced-period ledger has already moved.** Commit `e18db97f4` (2026-12-04, "Rebuild recurring on copied run tickets and template state") moved it into the `## Recurring` / `serviced_period:` section of the template's repo state ticket: a full local definition, or a state-only carrier at `coga/recurring/<name>/ticket.md`. `git/recurring-exit publish-state` publishes it. The symbols this ticket was filed against (`read_serviced_ledger`, `parse_serviced_period_entries`, `format_serviced_log`, `recurring_runner._append_forced_reused_log`) no longer exist, and neither does the bounded-read test. The only remaining log reader is `recurring.LegacyLedger`, a migration guard. It refuses a template whose old `created|reused … for <period>` lines were never migrated, and it reads nothing when `coga/log.md` is absent. The owner decided (design session, 2026-12-05) that this half is **verify only**: prove with tests that the readers work without the log, correct the stale inventory, and leave `LegacyLedger` in place as a guard over the frozen legacy log. Ticket 5's general migration absorbs it.
+
+**Creation time is the real work.** `logfile.first_activity_map` (the earliest log line per ref) is still the only source of a ticket's creation time. It feeds `service_order.service_order`, which sets megalaunch's drain order (`coga_edge.megalaunch._tasks_in_service_order`) and `coga status --order-by created` (`bootstrap/status/ticket.py`). Once ticket 3 moves events into per-ticket logs, and whenever a ticket is moved, so that its log lines keep the old ref, this source breaks. Creation time becomes a kernel frontmatter field, `created:`, written once by `create.create_task`. Readers prefer it and fall back to the log for tickets created before this change, until ticket 5 backfills them.
+
+### Acceptance criteria
+
+- [ ] `create.create_task`, and so every creation path (`coga create`, `coga ticket`, recurring run materialization, `bootstrap/retire`, recurring autofix, `coga_edge.recurring_publication`), writes `created: YYYY-MM-DD HH:MM`. The value is local time at minute precision, the same format and clock as `logfile.append_log`. It is placed right after `owner:` and parses as a plain YAML string (unquoted).
+- [ ] `created` is a canonical kernel key: it is in `ticket.CANONICAL_TICKET_KEYS` and `validate.OPTIONAL_TASK_KEYS`, so it renders above the extensions marker, is never reported as `orphan-extension`, and `[ticket.fields.created]` is refused as a canonical-name collision by `config.py`'s existing reserved-name check.
+- [ ] `coga validate` accepts an absent `created`. It reports an error (new kind `invalid-created`) when the value is not a string matching `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$` that `datetime.strptime(..., "%Y-%m-%d %H:%M")` accepts.
+- [ ] A new shared helper gives the creation-time map: it uses each ref's `created:` when that value is valid, and falls back to `logfile.first_activity_map` only for refs without one. It reads the log at most once, and only when some ref needs the fallback. Megalaunch and `coga status --order-by created` both use it, and neither imports `first_activity_map` any more.
+- [ ] With `coga/log.md` deleted, megalaunch's queue order and `coga status --order-by created` follow `created:` and keep numbered sub-directory blocks (test).
+- [ ] When a ticket has `created:` and also has log lines, `created:` wins (test). A ticket with neither still sorts last (existing `_NO_TIMESTAMP` behavior, test).
+- [ ] With `coga/log.md` absent, `recurring.scan_due` still skips a template whose `serviced_period:` covers the current period, and `LegacyLedger(cfg).refs` is empty without raising (tests in `tests/test_recurring.py`).
+- [ ] Existing tests still pass, notably `tests/test_service_order.py`, `tests/test_megalaunch.py`, `tests/test_status.py`, `tests/test_log_retention.py::test_all_existing_history_readers_and_service_order_are_unchanged`, `tests/test_recurring.py` and `tests/test_packaging.py`. Fix any exact-frontmatter assertion broken by the new line by adding the expected `created:` line, never by dropping the check.
+- [ ] Docs change in the same PR: `coga/tickets` (frontmatter validation and who writes what), the ticket template guide `src/coga/resources/ticket.md`, `coga/megalaunch` "Order", and the `service_order` and `logfile.first_activity_map` docstrings. Also correct the reader table in `coga/tasks/simplify/log/README.md` so it lists the ledger row as moved, with `LegacyLedger` as a migration guard only.
+- [ ] `coga validate --json` is clean on this repo, and `python -m pytest` passes.
+
+### Proposed shape
+
+1. **`src/coga/ticket.py`**: add `"created"` to `CANONICAL_TICKET_KEYS`. Add `CREATED_FORMAT = "%Y-%m-%d %H:%M"`, a `parse_created(value: Any) -> datetime | None` that returns `None` for absent or invalid values, and a raw `Ticket.created` property that mirrors `delegate`. Keeping the format next to the key makes it the single source for the writer, the validator and the reader.
+2. **`src/coga/create.py`, `create_task()`**: when building `fm`, insert `fm["created"] = datetime.now().strftime(CREATED_FORMAT)` right after `owner`. Do not copy it from a template body or frontmatter: `recurring._create_at_slug` passes selected fields only, so a run gets its own materialization time.
+3. **`src/coga/validate.py`**: add `"created"` to `OPTIONAL_TASK_KEYS`. In `_check_frontmatter_schema()`, emit `Issue(kind="invalid-created", severity="error")` when the key is present and `parse_created` returns `None`, or when the raw value is not a `str`. A YAML-parsed `datetime`, such as an ISO stamp a person typed, fails with a message naming the expected format.
+4. **`src/coga/service_order.py`**: add `creation_times(cfg: Config, refs: Sequence[TaskRef]) -> dict[str, datetime]`. It reads each ref's ticket, skipping a `TicketError` the way other readers do, and uses `parse_created(ticket.created)`. It collects the refs still missing and, only if there are any, calls `logfile.first_activity_map(cfg)` once to fill them. Export it in `__all__`. Update the module docstring's "Age" rule to "the `created:` field, falling back to the first `coga/log.md` line for tickets that predate it".
+5. **Callers**: `coga_edge/megalaunch.py` `_tasks_in_service_order()` becomes `refs = list_tasks(cfg); return service_order(refs, creation_times(cfg, refs))`; drop the `first_activity_map` import. In `bootstrap/status/ticket.py`, replace `first_activity_map(cfg)` with `creation_times(cfg, refs)` under `order_by == "created"`, and drop the import.
+6. **`src/coga/logfile.py`**: keep `first_activity_map` unchanged, including its earliest-line-of-any-kind semantics, so the fallback orders exactly as today. Change its docstring to say it is the legacy fallback for tickets without `created:`.
+7. **Tests**:
+   - `tests/test_create.py` (or wherever `create_task` frontmatter is asserted): `created` is present, well-formed and near now.
+   - `tests/test_service_order.py`: unit tests for `creation_times`. A field beats the log, a missing field falls back, an absent log does not raise, and the log is not read when every ref has `created`.
+   - `tests/test_megalaunch.py` and `tests/test_status.py`: ordering with the log deleted.
+   - `tests/test_validate*.py`: valid, absent, malformed string and YAML-datetime cases.
+   - `tests/test_recurring.py`: dedupe and `LegacyLedger` with the log deleted.
+8. **Fixtures**: give at least one `tests/fixtures/seeded-repo/coga/tasks/**/ticket.md` a `created:` so the seeded smoke path exercises the field. Leave the others without it so the fallback stays exercised.
+9. **Docs** (same PR):
+   - `coga/tickets` SKILL.md "Frontmatter validation": `created:` is set once by the create path, CLI-owned, never rewritten, optional on older tickets until the migration backfills it, and its format is enforced by validate.
+   - `src/coga/resources/ticket.md` guide FRONTMATTER example: a `created:` line commented "Set by `coga create`; CLI-owned."
+   - `coga/megalaunch` "Order": "Oldest first by `created:` (falling back to the first `coga/log.md` line for older tickets)".
+   - Check `coga/tickets/authoring` for a sentence that lists what `coga create` writes.
+   - The group README reader table.
+
+### Out of scope
+
+- Backfilling `created:` on existing tickets from the log, and making `created` required. Both belong to ticket 5's migration. Validate must not warn on an absent `created` here, because every existing ticket would warn.
+- Removing `LegacyLedger`, `unmigrated_templates`, `MIGRATION_HINT` or `coga_edge.migrate_recurring_state` (tickets 5 and 6).
+- Any further change to where the serviced period lives or how `git/recurring-exit` publishes it.
+- Other log readers: `last_activity_map` and the `updated` column, `recurring_activity.check_activity`, paused provenance, `usage`, `task_log_lines`, phone-home and trim-log (ticket 3 onward).
+- Time zones. `created:` uses the same local clock as the log. Making both unambiguous is a separate decision.
+- A `created:` on recurring template parents (`coga/recurring/<name>/ticket.md`) or bootstrap tickets. `service_order` only orders `list_tasks` refs.
 
 ## Context
 
@@ -136,12 +185,29 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 
 ### Pointers
 
-- Ledger: `recurring.read_serviced_ledger`, `parse_serviced_period_entries`, `format_serviced_log`, `recurring_runner._append_forced_reused_log`. Ledger lines are tagged `recurring/<name>`, **which is also the ref of the period ticket** (`coga/tasks/recurring/<name>/ticket.md`), so tell ledger lines apart by message, not by ref.
-- `coga/recurring` (cited: `src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md`, ledger sections) and `coga/git` "Recurring step scripts" (cited) own the contract. Update both in the same PR.
-- `coga/recurring/<name>/` holds the state carriers that `tests/test_packaging.py` checks as "exactly a state-only carrier". A carrier is created only on a job's first admitted run. The ledger file must pass that check and must work before any carrier exists.
-- `tests/test_recurring.py::test_read_serviced_ledger_bounds_its_read_to_the_log_tail` protects a bounded read. Keep reads bounded in the new home.
-- Creation time: a ticket with no `created:` falls back to its first `created` log line until ticket 5 backfills it from the same source. `created:` is a new kernel frontmatter field; update `coga/tickets`, `coga validate` and the ticket template guide.
+- Ledger, as it is now: `src/coga/recurring_state.py` `read_serviced_period()` / `write_serviced_period()` read and write `## Recurring` / `serviced_period:` in `parent_state_path(cfg, name)`. `recurring.serviced_period()` wraps the read, and `recurring.scan_due()` and `list_templates()` compare it with `period_key_at_least()`. `recurring.create_template()` calls `write_serviced_period` after a run is fully created. `git/recurring-exit/run.py publish-state` (via `coga_edge.recurring_publication.publish_state`) publishes the state ticket.
+- Remaining log reader on that side: `recurring.LegacyLedger.refs` iterates `logfile.iter_log_messages`, which returns nothing when `log_path(cfg)` is not a file. Its consumers are `serviced_period()`, `unmigrated_templates()` (used by `coga_edge.trim_log`) and the validate check that imports `LegacyLedger` in `src/coga/validate.py`. Ledger lines are tagged `recurring/<name>`, which is also a period ticket's ref, so `_LEGACY_LEDGER_RE` tells them apart by message.
+- `coga/recurring` SKILL.md already documents `## Recurring` and "Upgrading from the log ledger", and `coga/git` "Recurring step scripts" already says the runner publishes template state. Re-read both and change them only if something is stale.
+- Creation time, as it is now: `logfile.first_activity_map(cfg)` → `service_order.service_order(refs, created)`. Callers are `coga_edge/megalaunch.py` `_tasks_in_service_order()` and `src/coga/resources/templates/coga/bootstrap/status/ticket.py` (the `order_by == "created"` branch). `service_order._age` sorts refs missing from the map last.
+- Every ticket creation goes through `src/coga/create.py` `create_task()`, which builds `fm` in canonical order, writes it, then calls `append_log(... "created (status=…)")` and `assert_task_valid`. Its callers are `create_draft` (`coga create`, `coga_edge.authoring`), `recurring._create_at_slug`, `recurring_autofix`, `bootstrap/retire/ticket.py` and `coga_edge.recurring_publication`.
+- Frontmatter schema: `ticket.CANONICAL_TICKET_KEYS` decides render placement. `config.py` reserves `CANONICAL_TICKET_KEYS | REJECTED_TICKET_KEYS` against `[ticket.fields.*]`. `validate.OPTIONAL_TASK_KEYS` plus `_check_frontmatter_schema()` decide what counts as an orphan extension.
+- Format check: PyYAML safe-loads `created: 2026-12-05 22:41` as a `str` (YAML timestamps need seconds) and `yaml.safe_dump` writes it back unquoted. An ISO stamp with `T…Z` would load as a `datetime`.
+- `tests/test_log_retention.py::test_all_existing_history_readers_and_service_order_are_unchanged` calls `first_activity_map` directly and must keep passing. That is why `first_activity_map` stays unchanged.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Design decisions (2026-12-05, owner present)
+
+- The ledger half has already been done by `e18db97f4`. Owner chose **verify only**: tests with the log absent and an inventory fix. `LegacyLedger` stays as a migration guard until ticket 5.
+- `created:` format: owner chose **log-style local time** (`YYYY-MM-DD HH:MM`). It is a plain YAML string, compares directly with the log fallback during the transition, and ticket 5 can copy the log value verbatim. Tradeoff accepted: it is ambiguous across time zones, as the log already is.
+- Fallback keeps `first_activity_map`'s earliest-line-of-any-kind semantics (not "first `created` line"), so ordering of existing tickets does not change.
+
+## Open Questions
+
+- An adopter that already declares `[ticket.fields.created]` will now get a config error from the canonical-name reservation. The spec accepts this as a loud failure. Should ticket 5's migration mention it?
+
+## Dev
+
+branch: coga/simplify-log-2-move-the-recurring-ledger-and-cre
+base: main
+remote: origin

@@ -4166,3 +4166,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-05 16:13 v1 [simplify/log/1-make-every-ticket-directory-form] [system] advanced to step 7 (review) → nicktoper
 2026-12-05 16:13 v1 [simplify/log/1-make-every-ticket-directory-form] [system] script exited with code 0
 2026-12-05 17:02 v1 [bootstrap/orient] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-05 22:41 v1 [simplify/log/2-move-the-recurring-ledger-and-creation-time-out] [human:nicktoper] activated (draft → active) — auto on launch
+2026-12-05 22:41 v1 [simplify/log/2-move-the-recurring-ledger-and-creation-time-out] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-05 22:49 v1 [simplify/log/2-move-the-recurring-ledger-and-creation-time-out] [agent:claude] advanced to step 2 (evaluate-design) → codex
