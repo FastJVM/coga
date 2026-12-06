@@ -47,7 +47,7 @@ step: 1 (design)
 Complete the general migration that ticket 1 started, so that **any** repo, adopters included, moves onto the new layout with one idempotent command (`python -m coga_edge.<module>`; it reports by default and writes with `--apply`). Steps, each safe to re-run:
 1. Convert file-form tickets (shipped by ticket 1).
 2. Split `coga/log.md` into per-ticket `events.log` files by ref tag. Lines for refs with no live ticket go to `coga/log/retired/<ref>.log`. Untagged lines and bootstrap/`system` lines go to a legacy session log under `coga/log/`.
-3. Backfill `created:` from each ticket's first `created` log line.
+3. Backfill `created:` with each ticket's earliest log line of any kind, copied verbatim. That is the `logfile.first_activity_map` value ticket 2's ordering fallback already uses, so the backfill changes no ticket's rank (a first *created* line could be later than an older event).
 4. Seed each recurring template's ledger from its serviced-period lines.
 5. Fold uncommitted appends in a checkout's `coga/log.md` into the split.
 6. Freeze `coga/log.md`.

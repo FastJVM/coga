@@ -57,13 +57,13 @@ has its own file, that problem goes away.
 - **Docs change in the PR that changes the behavior.** Ticket 6 only removes
   leftovers.
 
-## Readers of `coga/log.md` today (verified 2026-12-04)
+## Readers of `coga/log.md` today (verified 2026-12-04, ticket 2 rows updated 2026-12-06)
 
 | Reader | Use |
 |---|---|
 | `usage.load_records` | token and cost reporting |
-| `recurring.read_serviced_ledger`, `recurring_runner._append_forced_reused_log` | whether a recurring period already ran (correctness; ticket 2) |
-| `logfile.first_activity_map` → `service_order` | megalaunch order, `coga status --order-by created` (ticket 2) |
+| `recurring.LegacyLedger` | **moved** (`e18db97f4`): the serviced period now lives in the template's `## Recurring` / `serviced_period:` state. `LegacyLedger` only guards against an unmigrated legacy ledger and reads nothing when the log is absent; tickets 5 and 6 retire it |
+| `logfile.first_activity_map` → `service_order.creation_times` | megalaunch order, `coga status --order-by created`. **Fallback only** (ticket 2): `created:` frontmatter wins; the log is read for tickets that predate the field until ticket 5 backfills them |
 | `logfile.last_activity_map` → `recurring_activity.check_activity` | idle-repo detection |
 | `views.last_updated_map` | `coga status` updated column |
 | `logfile.task_log_lines` | `coga show` history |
