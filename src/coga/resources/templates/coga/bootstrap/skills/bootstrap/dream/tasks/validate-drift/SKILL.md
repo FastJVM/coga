@@ -27,8 +27,7 @@ It then classifies every validator issue into one of three buckets:
 - May change: a missing `<!-- coga:blackboard -->` fence + blackboard region
   in an existing ticket file, and orphan launch scratch areas for this
   checkout under the launch work directory (`[launch] work_dir`, the system
-  temporary directory by default), which it deletes. A retired `.coga/tmp/`
-  inside the checkout is reported as `legacy-state` and left alone. The worker runs both repairs repo-wide by
+  temporary directory by default), which it deletes. The worker runs both repairs repo-wide by
   default. Repaired ticket files may be committed and pushed when
   `--commit-and-push` is passed manually. The worker excludes machine-local
   `orphan-tmp` fixes from commits.

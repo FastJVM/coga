@@ -102,7 +102,7 @@ holds local Coga-dev knowledge. There are no forwarding files or symlink mirrors
   reasons fail. Repo-only jobs and attachments have no packaged counterpart
   and stay local.
 - Authoring starters may exist only as ignored, untracked materializations.
-  `.coga/` (run records and the megalaunch selection), `.venv/`,
+  Machine-local `.coga/` files, `.venv/`,
   generated agent views, bytecode caches and local config are machine-local
   artifacts outside the definition inventory.
 - Navigation reads actual package-relative links and inbound links from local

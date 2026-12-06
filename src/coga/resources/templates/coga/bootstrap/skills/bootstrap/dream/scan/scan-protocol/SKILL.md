@@ -22,15 +22,15 @@ ends by stating how many it found — including zero.
 
 Dream creates one scan directory per phase and passes its absolute path to every
 shard subagent along with that shard's assignment. The directory lives at
-`.coga/dream-scans/<run-id>/<phase>/` under the Coga workspace root (the
-directory holding `coga.toml`), which is gitignored machine-local state — never
-under `/tmp`, `mktemp -d`, or `$TMPDIR`. Temporary storage can be reaped
-underneath a running scan by the OS, the agent harness, or the sandbox, and a
-reap between the shards' writes and Dream's merge turns real findings into an
-empty `findings.md` that reads as a clean `no-op`. The directory is deleted only
-where this protocol says: after a completed phase's findings are merged. A
-`partial` phase keeps it, so the path in the run summary still resolves when a
-human reads it.
+`$TMPDIR/dream-scans/<phase>/`, inside the launch scratch directory that Coga
+holds locked for the whole Dream launch and removes when it ends — never in
+the checkout, and never under bare `/tmp` or a `mktemp -d` outside `$TMPDIR`.
+Storage outside the launch scope can be reaped underneath a running scan by
+the OS, the agent harness, or the sandbox, and a reap between the shards'
+writes and Dream's merge turns real findings into an empty `findings.md` that
+reads as a clean `no-op`. Because the directory does not outlive the launch,
+Dream merges every phase's findings, complete or `partial`, into its
+blackboard before the launch ends.
 
 It holds four files:
 
@@ -356,9 +356,8 @@ superseded. Supersession changes coverage expectations, never delivery:
   and retries those children **once**. Use a single child when one indivisible
   file merely needs a fresh attempt. A superseded parent's late completion does
   not satisfy or invalidate its children. If any attempt-2 leaf still does not
-  complete, the phase result is `partial` and the unread paths and the scan
-  directory's absolute path go into the run summary as `human-needed`; the
-  directory is kept, not deleted.
+  complete, the phase result is `partial`: the findings that did land are
+  merged and the unread paths go into the run summary as `human-needed`.
 
 ### Two rules that make reconciliation mean what it says
 

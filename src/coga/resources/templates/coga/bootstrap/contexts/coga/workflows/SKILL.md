@@ -61,11 +61,7 @@ scripts: launch runs the selected skill's `run.py` the same way it runs a
   which runs `exit` on demand without writing lifecycle state. Or finish the
   failed handoff and delete the section by hand. When rerunning a publishing
   script directly, remove the section before the retry so the cleared ticket
-  is published. Restore the section if the retry fails. Pre-upgrade
-  `step-exit-failed` files still block a launch or recurring rerun,
-  including when a linked worktree finds the file in its primary checkout.
-  Finish the handoff and remove the legacy marker at the reported path by
-  hand.
+  is published. Restore the section if the retry fails.
 
 The kernel only runs the named scripts; the Git work lives in them. The
 shipped `code/*` and `docs/with-review` workflows declare `git/ticket-enter`

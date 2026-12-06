@@ -30,7 +30,6 @@ from coga.create import create_task
 from coga_edge.megalaunch import (
     render_run_summary,
     run_megalaunch,
-    save_selection,
     trim_megalaunch_blackboard_text,
 )
 from coga.ticket import Ticket
@@ -514,7 +513,7 @@ older
     assert "Keep this." in trimmed
 
 
-# --- explicit selection (picker / slug list / --relaunch) --------------------
+# --- explicit selection (picker / slug list) --------------------
 
 
 def _done_on_spawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -1327,20 +1326,6 @@ def test_launchable_candidates_ordered_like_status_updated_first(
     ]
 
 
-def test_save_and_load_selection_roundtrip(repo: Path) -> None:
-    from coga_edge.megalaunch import MegalaunchError, load_selection, save_selection
-
-    cfg = load_config(repo)
-
-    with pytest.raises(MegalaunchError, match="No saved selection"):
-        load_selection(cfg)
-
-    save_selection(cfg, ["a-task", "dir/another"])
-
-    assert load_selection(cfg) == ["a-task", "dir/another"]
-    assert (repo / ".coga" / "megalaunch-selection.json").is_file()
-
-
 def test_decode_key() -> None:
     from coga_edge.megalaunch import _decode_key
 
@@ -1574,10 +1559,8 @@ def test_megalaunch_cli_picker_launches_checked_tasks(
     assert launched == [first["slug"]]
     assert Ticket.read(first["path"] / "ticket.md").status == "done"
     assert Ticket.read(second["path"] / "ticket.md").status == "active"
-    # The confirmed selection is saved for --relaunch.
-    from coga_edge.megalaunch import load_selection
-
-    assert load_selection(cfg) == [first["slug"]]
+    # The confirmed selection is not saved anywhere.
+    assert not (repo / ".coga").exists()
 
 
 def test_megalaunch_cli_pick_prompts_before_authoring_drafts(
@@ -1811,70 +1794,16 @@ def test_megalaunch_cli_pick_scopes_to_directory(
     assert Ticket.read(outside["path"] / "ticket.md").status == "active"
 
 
-def test_megalaunch_cli_relaunch_replays_saved_selection(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from typer.testing import CliRunner
-
-    from coga_edge.megalaunch import save_selection
-
-    cfg = load_config(repo)
-    saved = create_task(
-        cfg=cfg,
-        title="Saved pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-    )
-    other = create_task(
-        cfg=cfg,
-        title="Never picked",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-    )
-    save_selection(cfg, [saved["slug"], "since-deleted-task"])
-    monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
-    )
-    launched = _done_on_spawn(monkeypatch)
-
-    result = CliRunner().invoke(app, ["megalaunch", "--relaunch"])
-
-    assert result.exit_code == 0, result.output
-    assert launched == [saved["slug"]]
-    assert "since-deleted-task no longer exists" in result.output
-    assert Ticket.read(other["path"] / "ticket.md").status == "active"
-
-
-def test_megalaunch_cli_relaunch_without_saved_selection_fails(repo: Path) -> None:
-    from typer.testing import CliRunner
-
-    result = CliRunner().invoke(app, ["megalaunch", "--relaunch"])
-
-    assert result.exit_code == 2
-    assert "No saved selection" in result.output
-
-
 def test_megalaunch_cli_flag_conflicts(repo: Path) -> None:
-    """--relaunch replays a fixed list — scoping flags alongside it are ambiguous."""
     from typer.testing import CliRunner
 
-    both = CliRunner().invoke(app, ["megalaunch", "--relaunch", "--pick"])
-    assert both.exit_code == 2
-
-    scoped = CliRunner().invoke(app, ["megalaunch", "--relaunch", "marketing"])
-    assert scoped.exit_code == 2
+    retired = CliRunner().invoke(app, ["megalaunch", "--relaunch"])
+    assert retired.exit_code == 2
+    assert "No such option" in retired.output
 
     for argv, needle in (
         (["--owner", "zach", "--all-owners"], "cannot be combined"),
         (["--pick", "--owner", "zach", "--all-owners"], "cannot be combined"),
-        (["--relaunch", "--owner", "zach"], "--relaunch replays"),
-        (["--relaunch", "--all-owners"], "--relaunch replays"),
     ):
         refused = CliRunner().invoke(app, ["megalaunch", *argv])
         assert refused.exit_code == 2, argv
@@ -2235,8 +2164,6 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
     from typer.testing import CliRunner
 
     import coga_edge.megalaunch as command
-    from coga_edge.megalaunch import MegalaunchError, load_selection
-
     candidates = _picker_candidates(repo)
     fire = _interrupt_once()
     if moment == "idle-poll":
@@ -2268,8 +2195,6 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
     assert "Traceback" not in result.output
     assert "Nothing selected" in result.output
     assert launched == []
-    with pytest.raises(MegalaunchError):
-        load_selection(load_config(repo))
     assert all(Ticket.read(ref.ticket_path).status == "active" for ref, _ in candidates)
 
 

@@ -11,7 +11,7 @@ that ask with an explicit automatic answer. The dependent relaunches only
 when no open asks remain. Each
 drain launch restarts the walk; a full pass with no launch ends the run.
 
-An **explicit selection** (the `--pick` picker or `--relaunch`) runs only the
+An **explicit selection** (the `--pick` picker) runs only the
 named tasks — whatever their owner; the owner flags only shape the list the
 picker offers, which defaults to the operator's own tickets — and reaches wider —
 any non-terminal status — by staging the run in three phases so every
@@ -51,7 +51,6 @@ confirmed set still launches in this drain order.
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 import subprocess
@@ -1104,45 +1103,6 @@ def launchable_candidates(
     return candidates
 
 
-def _selection_path(cfg: Config) -> Path:
-    """Machine-local home of the last confirmed selection.
-
-    Lives under the gitignored `.coga/` (vendored CLI, worktrees) because the
-    selection is operator/machine state, not team state — committing it would
-    make one person's `--relaunch` queue everyone's.
-    """
-    return cfg.repo_root / ".coga" / "megalaunch-selection.json"
-
-
-def save_selection(cfg: Config, slugs: list[str]) -> None:
-    """Persist a confirmed selection for a later `--relaunch`."""
-    path = _selection_path(cfg)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "selected": list(slugs),
-        "saved_at": datetime.now(timezone.utc).isoformat(),
-    }
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
-
-
-def load_selection(cfg: Config) -> list[str]:
-    """Read the last confirmed selection; `MegalaunchError` when there is none."""
-    path = _selection_path(cfg)
-    if not path.is_file():
-        raise MegalaunchError(
-            "No saved selection to relaunch — confirm a picker run first "
-            "(`coga megalaunch --pick`)."
-        )
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        slugs = payload["selected"]
-    except (json.JSONDecodeError, KeyError, TypeError) as exc:
-        raise MegalaunchError(f"Unreadable saved selection at {path}: {exc}") from exc
-    if not isinstance(slugs, list) or not all(isinstance(s, str) for s in slugs):
-        raise MegalaunchError(f"Unreadable saved selection at {path}: not a slug list")
-    return slugs
-
-
 def _tasks_in_service_order(cfg: Config) -> list[TaskRef]:
     """All tasks in drain order — oldest first, numbered sub-trees in sequence.
 
@@ -1939,10 +1899,8 @@ __all__ = [
     "MegalaunchResult",
     "MegalaunchRun",
     "launchable_candidates",
-    "load_selection",
     "render_run_summary",
     "run_megalaunch",
-    "save_selection",
     "trim_megalaunch_blackboard_text",
     "write_run_summary",
 ]
@@ -1986,15 +1944,11 @@ def megalaunch(
             "nothing pre-checked; the confirmed set is prepared (a batch "
             "prompt offers to run the authoring interview on picked drafts), "
             "checked, then launched — each pick is activated as its own launch "
-            "starts — and is saved for --relaunch."
+            "starts. The selection is not saved; for a repeatable batch, "
+            "put the tasks in one directory and run `coga megalaunch <DIR>`."
             " Selection filters the service-ordered queue; the order tasks "
             "are picked does not set their run order."
         ),
-    ),
-    relaunch: bool = typer.Option(
-        False,
-        "--relaunch",
-        help="Re-run the last confirmed picker selection.",
     ),
     owner: str | None = typer.Option(
         None,
@@ -2060,7 +2014,6 @@ def megalaunch(
             cfg,
             directory,
             pick=pick,
-            relaunch=relaunch,
             owner=owner,
             all_owners=all_owners,
         )
@@ -2144,7 +2097,6 @@ def _resolve_selection(
     directory: str | None,
     *,
     pick: bool,
-    relaunch: bool,
     owner: str | None = None,
     all_owners: bool = False,
 ) -> list[str] | None:
@@ -2155,19 +2107,6 @@ def _resolve_selection(
     """
     if owner is not None and all_owners:
         raise MegalaunchError("--owner and --all-owners cannot be combined.")
-    if relaunch and (pick or directory is not None):
-        raise MegalaunchError(
-            "--relaunch replays the last saved selection; combining it with "
-            "--pick or a directory is ambiguous."
-        )
-    if relaunch and (owner is not None or all_owners):
-        raise MegalaunchError(
-            "--relaunch replays the last saved selection as-is; combining it "
-            "with --owner or --all-owners is ambiguous."
-        )
-
-    if relaunch:
-        return _saved_selection_still_on_disk(cfg)
     if not pick:
         # Default: the non-interactive sweep of launchable active tasks.
         return None
@@ -2194,31 +2133,10 @@ def _resolve_selection(
     selection = _pick_selection(candidates)
     if selection:
         run_state.preflight_work_dir(cfg)
-        save_selection(cfg, selection)
         typer.echo(f"Picked: {', '.join(selection)}")
     else:
         typer.echo("Nothing selected — nothing launched.")
     return selection
-
-
-def _saved_selection_still_on_disk(cfg: Config) -> list[str]:
-    """The saved selection minus tasks that no longer exist, reported loudly."""
-    saved = load_selection(cfg)
-    existing = {ref.id_slug for ref in list_tasks(cfg)}
-    kept = [slug for slug in saved if slug in existing]
-    for slug in saved:
-        if slug not in existing:
-            typer.secho(
-                f"Saved selection: {slug} no longer exists — skipped.",
-                fg=typer.colors.YELLOW,
-                err=True,
-            )
-    if not kept:
-        raise MegalaunchError(
-            "None of the saved selection's tasks exist anymore — run the "
-            "picker again."
-        )
-    return kept
 
 
 def _decode_key(data: bytes) -> str:

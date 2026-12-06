@@ -246,46 +246,6 @@ def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkey
     assert "## Step exit failure" not in _remote_ticket(repo, ref).body
 
 
-def test_recurring_rerun_honors_primary_checkout_legacy_marker(rec, monkeypatch):
-    repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
-    recurring = repo.coga_os / "recurring"
-    recurring.mkdir(exist_ok=True)
-    (recurring / "jobs.toml").write_text("[jobs]\nblackboard-size = true\n", encoding="utf-8")
-    runner = CliRunner()
-    named = ["recurring", "launch", "blackboard-size"]
-    initial = runner.invoke(app, named)
-    assert initial.exit_code == 0, initial.output
-
-    cfg = load_config(repo.coga_os)
-    ref = resolve_task(cfg, "recurring/blackboard-size")
-    marker = repo.coga_os / ".coga/data/tasks/recurring/blackboard-size/step-exit-failed"
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("pending legacy handoff\n", encoding="utf-8")
-    before = ref.ticket_path.read_bytes()
-    result = runner.invoke(app, [*named, "--rerun"])
-    assert result.exit_code == 2 and str(marker) in result.output
-    assert ref.ticket_path.read_bytes() == before
-
-    linked = repo.root.parent / "legacy-linked"
-    # The sweep preflight needs the base checked out, so move the primary
-    # checkout off `main` and give `main` to the linked worktree.
-    assert repo.git("rev-parse", "main") == repo.git("rev-parse", "origin/main")
-    repo.git("switch", "--detach")
-    repo.git("worktree", "add", str(linked), "main")
-    linked_root = linked / "coga"
-    (linked_root / "coga.local.toml").write_bytes((repo.coga_os / "coga.local.toml").read_bytes())
-    (linked_root / "recurring").mkdir(exist_ok=True)
-    (linked_root / "recurring/jobs.toml").write_bytes((recurring / "jobs.toml").read_bytes())
-    linked_ref = resolve_task(load_config(linked_root), ref.id_slug)
-    linked_before = linked_ref.ticket_path.read_bytes()
-    monkeypatch.chdir(linked)
-    result = runner.invoke(app, [*named, "--rerun"])
-    assert result.exit_code == 2 and str(marker) in result.output
-    assert linked_ref.ticket_path.read_bytes() == linked_before
-    assert marker.read_text(encoding="utf-8") == "pending legacy handoff\n"
-
-
 @pytest.mark.parametrize("args", [[], ["launch", "blackboard-size"]])
 def test_recurring_refuses_bad_work_dir_before_materializing_period(rec, args):
     repo, _, _ = rec
