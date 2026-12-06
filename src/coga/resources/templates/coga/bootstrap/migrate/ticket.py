@@ -13,7 +13,6 @@ stages them.
 from __future__ import annotations
 
 import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -22,6 +21,7 @@ import typer
 
 from coga.config import Config, ConfigError, load_config
 from coga.paths import tasks_dir
+from coga.task_env import SCRIPT_READ_ONLY_ENV
 from coga.tasks import loose_ticket_paths
 
 app = typer.Typer(add_completion=False)
@@ -39,6 +39,7 @@ class Change:
 class Plan:
     changes: list[Change] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -51,16 +52,33 @@ class Step:
 # --- tickets-to-directories ---------------------------------------------------
 
 
-def _tree_files(root: Path) -> list[str]:
-    """Every file (and file symlink) under `root`, as POSIX paths relative to it.
-
-    Directory symlinks are listed as entries but never followed.
-    """
+def _tree_files(root: Path, plan: Plan) -> list[str]:
+    """List relative file paths, pruning task contents and linked directories."""
     files: list[str] = []
-    for current, dirs, names in os.walk(root, followlinks=False):
+
+    def report_error(exc: OSError) -> None:
+        plan.conflicts.append(str(exc))
+
+    for current, dirs, names in os.walk(root, followlinks=False, onerror=report_error):
         base = Path(current)
-        for name in (*names, *(d for d in dirs if (base / d).is_symlink())):
-            files.append((base / name).relative_to(root).as_posix())
+        if base != root and (base / "ticket.md").is_file():
+            files.append((base / "ticket.md").relative_to(root).as_posix())
+            dirs.clear()
+            continue
+        for name in dirs:
+            entry = base / name
+            if entry.is_symlink():
+                rel = entry.relative_to(root).as_posix()
+                if entry.suffix == ".md" and name not in {"README.md", "ticket.md"}:
+                    files.append(rel)
+                else:
+                    plan.notes.append(
+                        f"Skipped linked directory {rel}. Migrate its tickets in the owning workspace."
+                    )
+        files.extend(
+            (base / name).relative_to(root).as_posix()
+            for name in names if name != "ticket.md"
+        )
     return files
 
 
@@ -74,9 +92,12 @@ def plan_tickets_to_directories(cfg: Config) -> Plan:
     """
     root = tasks_dir(cfg)
     plan = Plan()
+    if root.is_symlink():
+        plan.conflicts.append(f"{_show(cfg, root)} is a symlink; run the migration in the owning workspace")
+        return plan
     if not root.is_dir():
         return plan
-    for rel in loose_ticket_paths(_tree_files(root), include_parked=True):
+    for rel in loose_ticket_paths(_tree_files(root, plan), include_parked=True):
         source = root / rel
         target_dir = source.with_suffix("")
         if source.is_symlink():
@@ -95,7 +116,11 @@ def plan_tickets_to_directories(cfg: Config) -> Plan:
 def apply_tickets_to_directories(changes: list[Change]) -> None:
     for change in changes:
         change.target.parent.mkdir()
-        os.replace(change.source, change.target)
+        try:
+            os.replace(change.source, change.target)
+        except OSError:
+            change.target.parent.rmdir()
+            raise
 
 
 STEPS: tuple[Step, ...] = (
@@ -126,13 +151,19 @@ def migrate(
     """Report, or with --apply perform, the migrations this repo still needs."""
     if os.environ.get("COGA_SCRIPT_HELP") == "1":
         raise typer.Exit(2)
+    if apply and os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
+        typer.echo("--apply requires ordinary launch. Omit --read-only to perform the migration.", err=True)
+        raise typer.Exit(2)
     try:
-        cfg = load_config(require_user=False)
+        cfg = load_config(Path(os.environ["COGA_COGA_OS_ROOT"]), require_user=False)
     except ConfigError as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(2)
 
     plans = [(step, step.plan(cfg)) for step in STEPS]
+    for _, plan in plans:
+        for note in sorted(plan.notes):
+            typer.echo(note, err=True)
     total = sum(len(plan.changes) for _, plan in plans)
     conflicts = [(step, c) for step, plan in plans for c in plan.conflicts]
 
@@ -146,6 +177,7 @@ def migrate(
         typer.echo("Conflicts (resolve by hand, then run again):", err=True)
         for step, conflict in conflicts:
             typer.echo(f"  {step.name}: {conflict}", err=True)
+        typer.echo(f"{total} move(s) planned, {len(conflicts)} conflict(s).", err=True)
         if apply:
             typer.echo("Nothing was changed.", err=True)
         raise typer.Exit(1)
@@ -156,7 +188,11 @@ def migrate(
     verb = "moved" if apply else "would move"
     for step, plan in plans:
         if apply:
-            step.apply(plan.changes)
+            try:
+                step.apply(plan.changes)
+            except OSError as exc:
+                typer.echo(f"{step.name}: {exc}. Inspect the changes and run again.", err=True)
+                raise typer.Exit(1)
         for change in plan.changes:
             typer.echo(
                 f"{step.name}: {verb} {_show(cfg, change.source)} -> "

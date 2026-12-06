@@ -233,6 +233,7 @@ def create_task(
     # may reuse the leaf, so only clear slugs already living in the SAME
     # directory. A parked (`_`-prefixed) directory is invisible to
     # `list_tasks`, so its leaves are read off disk instead.
+    live_tasks = list_tasks(cfg)
     if is_parked_dir(directory):
         parked = tasks_dir(cfg) / directory
         existing_slugs = (
@@ -241,7 +242,7 @@ def create_task(
             else set()
         )
     else:
-        existing_slugs = {t.slug for t in list_tasks(cfg) if t.directory == directory}
+        existing_slugs = {t.slug for t in live_tasks if t.directory == directory}
     slug = base_slug
     n = 2
     while slug in existing_slugs:

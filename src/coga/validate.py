@@ -2086,6 +2086,9 @@ def emit_report(report: Report, *, json_output: bool) -> int:
         }
         json.dump(payload, sys.stdout, indent=2)
         sys.stdout.write("\n")
+        for issue in report.issues:
+            if issue.kind == "file-form-ticket":
+                print(issue.message, file=sys.stderr)
     else:
         for fix_item in report.fixes:
             print(f"[FIX] {fix_item.task}: {fix_item.kind} — {fix_item.message}")
@@ -2094,7 +2097,8 @@ def emit_report(report: Report, *, json_output: bool) -> int:
         else:
             for issue in report.issues:
                 sev = issue.severity.upper()
-                print(f"[{sev}] {issue.task}: {issue.kind} — {issue.message}")
+                stream = sys.stderr if issue.kind == "file-form-ticket" else sys.stdout
+                print(f"[{sev}] {issue.task}: {issue.kind} — {issue.message}", file=stream)
 
     return 1 if any(i.severity == "error" for i in report.issues) else 0
 

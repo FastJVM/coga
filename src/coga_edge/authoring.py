@@ -594,6 +594,9 @@ app.command()(ticket)
 def main(argv: list[str]) -> int:
     try:
         app(args=argv, prog_name="coga ticket")
+    except TaskLayoutError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        return 2
     except SystemExit as exc:
         return int(exc.code or 0)
     return 0

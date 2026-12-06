@@ -11,11 +11,12 @@ Discovery walks `coga/tasks/` at any depth:
 
 - **A task is a directory** holding `ticket.md`, plus any attachments the
   ticket owns. `coga create` always writes `<slug>/ticket.md`. A task
-  directory is never recursed into (no task inside a task).
+  directory owns its descendants. Discovery stops at that directory.
 - **No file form.** A loose `<slug>.md` outside a task directory is the
   retired single-file shape. Discovery refuses the whole tree with
-  `FileFormTaskError`, listing every such path, and every command exits
-  nonzero; `coga validate` reports it as one `file-form-ticket` error.
+  `FileFormTaskError`, listing every such path. Commands that discover tasks
+  exit nonzero. Plain `coga validate` prints the refusal on stderr and
+  `coga validate --json` includes one `file-form-ticket` error in its report.
   Convert the tree with `coga launch bootstrap/migrate -- --apply`
   ([`bootstrap/migrate`](../../../../migrate/ticket.md)). On a `coga/*`
   ticket branch cut before the conversion, the refusal names the

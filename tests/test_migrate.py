@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import pytest
 
 from coga.config import load_config
 from coga.tasks import MIGRATE_COMMAND, list_tasks
+from conftest import windows_skip
 
 
 TICKET = """
@@ -55,14 +57,13 @@ def repo(tmp_path: Path) -> Path:
     return coga_os
 
 
-def _migrate(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run the migration through the real CLI and `coga launch`."""
+def _cli(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     source = str(Path(__file__).resolve().parents[1] / "src")
     existing = env.get("PYTHONPATH")
     env["PYTHONPATH"] = source if not existing else source + os.pathsep + existing
     return subprocess.run(
-        [sys.executable, "-m", "coga.cli", "launch", "bootstrap/migrate", "--", *args],
+        [sys.executable, "-m", "coga.cli", *args],
         cwd=repo,
         env=env,
         check=False,
@@ -70,6 +71,10 @@ def _migrate(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         encoding="utf-8",
     )
+
+
+def _migrate(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return _cli(repo, "launch", "bootstrap/migrate", "--", *args)
 
 
 def _file_form_tree(repo: Path) -> None:
@@ -148,7 +153,7 @@ def test_a_colliding_target_refuses_and_writes_nothing(repo: Path, kind: str) ->
     assert "Nothing was changed." in result.stderr
 
 
-@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+@windows_skip("Creating a file symlink requires privileges on Windows.")
 def test_a_symlinked_ticket_is_a_conflict(repo: Path, tmp_path: Path) -> None:
     outside = tmp_path / "elsewhere.md"
     outside.write_text(dedent(TICKET).lstrip(), encoding="utf-8")
@@ -162,23 +167,67 @@ def test_a_symlinked_ticket_is_a_conflict(repo: Path, tmp_path: Path) -> None:
     assert (repo / "tasks" / "linked.md").is_symlink()
 
 
-def test_status_refuses_a_file_form_tree_naming_the_migration(repo: Path) -> None:
-    _file_form_tree(repo)
-    env = os.environ.copy()
-    source = str(Path(__file__).resolve().parents[1] / "src")
-    env["PYTHONPATH"] = source + os.pathsep + env.get("PYTHONPATH", "")
+def test_apply_uses_the_workspace_selected_by_launch(repo: Path) -> None:
+    host = repo.parent
+    for name in ("coga.toml", "coga.local.toml"):
+        (host / name).write_bytes((repo / name).read_bytes())
+    _write(host / "tasks" / "outer.md", TICKET)
+    _write(repo / "tasks" / "inner.md", TICKET)
 
+    result = _migrate(repo, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    assert (repo / "tasks/inner/ticket.md").is_file()
+    assert (host / "tasks/outer.md").is_file()
+
+
+def test_read_only_launch_can_report_and_refuses_apply(repo: Path) -> None:
+    _write(repo / "tasks/loose.md", TICKET)
+    args = ("launch", "--read-only", "bootstrap/migrate", "--")
+    report = _cli(repo, *args)
+    refused = _cli(repo, *args, "--apply")
+
+    assert report.returncode == 0 and "tasks/loose.md" in report.stdout
+    assert refused.returncode == 2 and "--read-only" in refused.stderr
+    assert (repo / "tasks/loose.md").is_file()
+    assert not (repo / "tasks/loose").exists()
+
+
+@windows_skip("Creating a directory symlink requires privileges on Windows.")
+def test_migration_refuses_linked_root_and_identifies_skipped_groups(repo: Path) -> None:
+    outside = repo.parent / "outside"
+    _write(outside / "older.md", TICKET)
+    tasks = repo / "tasks"
+    tasks.symlink_to(outside, target_is_directory=True)
+    refused = _migrate(repo, "--apply")
+
+    assert refused.returncode == 1 and "symlink" in refused.stderr
+    tasks.unlink()
+    tasks.mkdir()
+    (tasks / "group").symlink_to(outside, target_is_directory=True)
+    _write(tasks / "local.md", TICKET)
+    applied = _migrate(repo, "--apply")
+
+    assert applied.returncode == 0, applied.stderr
+    assert "Skipped linked directory group" in applied.stderr and "owning workspace" in applied.stderr
+    assert (tasks / "local/ticket.md").is_file()
+    assert (outside / "older.md").is_file()
+
+
+def test_commands_refuse_a_file_form_tree_naming_the_migration(repo: Path) -> None:
+    _file_form_tree(repo)
     for args in (("status",), ("validate",), ("bump", "loose"),
                  ("create", "New thing"), ("launch", "loose"), ("recurring", "list"),
-                 ("show", "loose")):
-        result = subprocess.run(
-            [sys.executable, "-m", "coga.cli", *args],
-            cwd=repo, env=env, check=False, capture_output=True, text=True,
-            encoding="utf-8",
-        )
+                 ("show", "loose"), ("create", "_v2/New thing"), ("ticket", "loose")):
+        result = _cli(repo, *args)
 
         assert result.returncode != 0, args
         assert "Traceback" not in result.stderr, (args, result.stderr)
-        combined = result.stdout + result.stderr
-        assert "loose.md" in combined, (args, combined)
-        assert MIGRATE_COMMAND in combined, (args, combined)
+        assert "loose.md" in result.stderr, args
+        assert "team/nested.md" in result.stderr, args
+        assert MIGRATE_COMMAND in result.stderr, args
+    assert not (repo / "tasks/_v2/new-thing").exists()
+    report = _cli(repo, "validate", "--json")
+    assert report.returncode == 1 and MIGRATE_COMMAND in report.stderr
+    issues = json.loads(report.stdout)["issues"]
+    assert len([issue for issue in issues if issue["kind"] == "file-form-ticket"]) == 1

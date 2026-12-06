@@ -78,8 +78,10 @@ across the switch, including any attachment deletions.
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
   branch) and `remote:` (the base's upstream remote or `origin`).
+  If the base tip still tracks loose tickets, commit their conversion on
+  the base and launch again. A new branch inherits that committed tree.
 - Already on the recorded branch (a session ended without a step change), it
-  does nothing.
+  checks the tree at `HEAD`.
 - It refuses a detached `HEAD`, a `branch:` without `base:` or `remote:`, a
   recorded branch that exists neither locally nor as `<remote>/<branch>`, and
   local and remote-tracking tips that have diverged. A refusal fails the step

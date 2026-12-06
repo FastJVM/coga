@@ -14,8 +14,7 @@ and reconciliation before handoff. Preserve unique work and stop on Git errors.
 ## The ticket and blackboard
 
 The composed header gives the exact task path. Use it; do not reconstruct it
-from the slug. A task is either a `.md` ticket or a directory containing
-`ticket.md`; directory-form tasks may also carry attachments.
+from the slug. Read `ticket.md` in that directory. Its siblings are task attachments.
 
 After YAML frontmatter, a normal ticket has two regions separated by exactly
 `<!-- coga:blackboard -->`:
@@ -57,7 +56,7 @@ contexts:
 ## State and scratch
 
 Keep durable state visible in Git. Use the ticket body, blackboard, or
-directory-form attachments for task state. Use Git branches, stash, or reflog
+task attachments for task state. Use Git branches, stash, or reflog
 to recover work after a rebase or cleanup. Keep durable records in tracked
 files that people can read.
 

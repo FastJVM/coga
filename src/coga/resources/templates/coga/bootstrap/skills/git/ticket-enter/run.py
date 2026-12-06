@@ -96,6 +96,12 @@ def refuse_stale_tree(
     if not stray:
         return
     shown = ", ".join(stray[:3]) + (f" and {len(stray) - 3} more" if len(stray) > 3 else "")
+    if branch == base:
+        raise TicketGitError(
+            f"The tip of `{base}` still tracks loose tickets under "
+            f"{paths.tasks_rel}/ ({shown}). Commit the ticket conversions on "
+            f"`{base}` before creating the ticket branch, then launch again."
+        )
     back = f"`git switch {start}`" if start != branch else f"`git switch {base}`"
     raise TicketGitError(
         f"`{branch}` still tracks {len(stray)} file-form ticket(s) under "
@@ -153,6 +159,7 @@ def enter() -> int:
     remote = out(
         "for-each-ref", "--format=%(upstream:remotename)", f"refs/heads/{start}"
     ) or "origin"
+    refuse_stale_tree(paths, "HEAD", branch=start, base=start, remote=remote, start=start)
     name = f"coga/{branch_slug_part(slug)}"
     taken = ref_tip(f"refs/heads/{name}") or ref_tip(f"refs/remotes/{remote}/{name}")
     branch = fresh_branch_name(slug, remote, str(paths.top)) if taken else name

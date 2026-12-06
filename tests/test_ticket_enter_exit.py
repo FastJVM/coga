@@ -959,3 +959,26 @@ def test_enter_passes_a_converted_branch(te):
 
     assert entered.returncode == 0, entered.stderr
     assert _branch(repo) == "coga/converted"
+
+
+def test_first_enter_waits_for_base_conversion_commit(te):
+    repo, ref, _ = te
+    loose = repo.coga_os / "tasks/old.md"
+    loose.write_bytes(ref.ticket_path.read_bytes())
+    repo.git("add", _rel(repo, loose))
+    repo.git("commit", "-qm", "Legacy ticket")
+    converted = loose.with_suffix("") / "ticket.md"
+    converted.parent.mkdir()
+    repo.git("mv", _rel(repo, loose), _rel(repo, converted))
+    before = ref.ticket_path.read_bytes()
+
+    refused = _rebase_script(repo, ref)
+
+    assert refused.returncode == 1
+    assert "old.md" in refused.stderr and "Commit the ticket conversions" in refused.stderr
+    assert _branch(repo) == "main" and ref.ticket_path.read_bytes() == before
+    assert not repo.git("branch", "--list", "coga/branch-work").strip()
+    repo.git("commit", "-qm", "Convert ticket on main")
+    entered = _rebase_script(repo, ref)
+    assert entered.returncode == 0, entered.stderr
+    assert _branch(repo) == "coga/branch-work"

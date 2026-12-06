@@ -11,8 +11,9 @@ branch), after upgrading. Launch executes the sibling `ticket.py` with the
 trailing arguments, including `--help`. This command has no agent phase,
 workflow, task or blackboard.
 
-By default it prints the planned changes and writes nothing. `--apply`
-performs them. A second `--apply` reports `Nothing to do.` and exits 0. When
+By default it prints the planned changes in the workspace selected at launch.
+Report mode also works with `launch --read-only`. Use ordinary launch with
+`--apply` to perform the changes. A second `--apply` reports `Nothing to do.` and exits 0. When
 any step reports a conflict, both modes list it on stderr and exit 1, and
 `--apply` writes nothing. Configuration and argument errors exit 2. The
 migration does not use Git or task discovery, so it runs on a tree that
@@ -26,7 +27,9 @@ Steps, in order:
   `tasks/**/<slug>.md` (not `README.md` or `ticket.md`, and not inside a task
   directory), parked `_`-prefixed trees included, moves to
   `<slug>/ticket.md`. Ticket refs do not change. A conflict is a `<slug>`
-  that already exists as a file or a directory, or a symlinked ticket.
+  that already exists as a file or a directory, a symlinked ticket, or a
+  symlink at the tasks root. The walk skips linked groups. Run the migration
+  from their owning workspace to convert tickets there.
 
 The migration does not rewrite ticket branches. A branch cut before the
 conversion is refused by `git/ticket-enter`, which names the recovery
