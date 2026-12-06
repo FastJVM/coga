@@ -31,7 +31,7 @@ from coga.repl_supervisor import AgentCliNotFound
 from coga.task_env import SCRIPT_READ_ONLY_ENV, SCRIPT_TASK_ENV
 from coga.tasks import (
     BootstrapRef,
-    DuplicateTaskSlugError,
+    TaskLayoutError,
     TaskNotFoundError,
     TaskRef,
     list_tasks,
@@ -322,8 +322,6 @@ def _resolve_or_create_target(
         except (TaskValidationError, ValueError, WorkflowError) as exc:
             _bail(str(exc))
         typer.echo(f"{result['slug']}: created (draft)")
-        # Re-resolve through discovery so the TaskRef carries the correct shape
-        # (file-form vs directory-form) — create may land a bare `<slug>.md`.
         ref = resolve_task(cfg, str(result["slug"]))
         typer.echo(f"{ref.id_slug}: launching guided ticket authoring")
         return ref, read_ticket(ref), True
@@ -566,15 +564,13 @@ def finalize_authored(
             )
     try:
         authored_refs = authored_task_refs(cfg, changed_paths, before_snapshot.tasks)
-    except DuplicateTaskSlugError as exc:
+    except TaskLayoutError as exc:
         # Discovery is part of validation: an incomplete promotion must not
         # escape the command's refusal handler.
         raise AuthoringError(f"Authored ticket discovery failed: {exc}") from exc
     if isinstance(ref, TaskRef):
-        # The interview may promote a flat task to directory form so it can
-        # carry attachments. Re-resolve by the shape-independent id_slug:
-        # the TaskRef captured before the session still points at the removed
-        # `<slug>.md` and would otherwise look like an intentional deletion.
+        # Re-resolve by id_slug so a ticket deleted during the session is
+        # skipped rather than validated from a stale TaskRef.
         try:
             authored_ref = resolve_task(cfg, ref.id_slug)
         except TaskNotFoundError:
@@ -598,6 +594,9 @@ app.command()(ticket)
 def main(argv: list[str]) -> int:
     try:
         app(args=argv, prog_name="coga ticket")
+    except TaskLayoutError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        return 2
     except SystemExit as exc:
         return int(exc.code or 0)
     return 0

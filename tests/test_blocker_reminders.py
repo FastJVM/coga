@@ -99,7 +99,7 @@ def _task_with_blocker(
     )
     if resolved:
         body += "  resolved: [2026-06-30 09:30] [human:marc] cap at 5 minutes\n"
-    replace_blackboard(ref["path"], body)
+    replace_blackboard(ref["path"] / "ticket.md", body)
     return ref["slug"]
 
 
@@ -220,7 +220,7 @@ def test_remind_blocked_tasks_posts_once_and_records_watermark(
     assert "retry ceiling unspecified" in posts[0]
     assert f'`coga unblock {slug} --answer "..."`' in posts[0]
 
-    ticket_path = repo / "tasks" / f"{slug}.md"
+    ticket_path = repo / "tasks" / slug / "ticket.md"
     blackboard = read_blackboard(ticket_path)
     assert "## Blocker reminders" in blackboard
     assert "last_reminded: 2026-06-30 10:00" in blackboard
@@ -248,7 +248,7 @@ def test_failed_watermark_write_retries_the_reminder_next_run(
     slug = _task_with_blocker(repo)
     posts = _capture_posts(monkeypatch)
     cfg = load_config(repo)
-    ticket_path = repo / "tasks" / f"{slug}.md"
+    ticket_path = repo / "tasks" / slug / "ticket.md"
     real_update = blocker_reminders.update_blackboard
 
     def refuse(*args, **kwargs):  # type: ignore[no-untyped-def]

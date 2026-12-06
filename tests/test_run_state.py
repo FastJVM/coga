@@ -19,6 +19,7 @@ from conftest import windows_skip
 from coga import oscompat, run_state
 from coga.compose import write_prompt_file
 from coga.config import load_config
+from coga.step_scripts import exit_failure
 from coga.tasks import TaskRef
 from coga.validate import emit_report, run as validate_run, validate_task
 
@@ -71,7 +72,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _ref(repo: Path, slug: str) -> TaskRef:
     directory, _, leaf = slug.rpartition("/")
-    return TaskRef(leaf, repo / "tasks" / f"{slug}.md", directory or None, file_form=True)
+    return TaskRef(leaf, repo / "tasks" / slug, directory or None)
 
 
 def _age(path: Path, seconds: float) -> None:
@@ -480,9 +481,6 @@ def test_linked_worktrees_have_separate_areas_and_sweeps(tmp_path: Path) -> None
     assert primary_orphan.parent != linked_orphan.parent
     assert [item.path for item in run_state.sweep_orphans(cfg).removed] == [primary_orphan]
     assert linked_orphan.exists()
-    marker = primary / "coga/.coga/data/tasks/example/step-exit-failed"
-    _write(marker, "failure")
-    assert run_state.legacy_exit_marker(linked_cfg, "example") == marker
 
 
 @pytest.mark.parametrize("kind", ["mismatch", "area link", "record link", "unowned"])
@@ -511,11 +509,12 @@ def test_validate_fix_refuses_unverified_area(repo: Path, tmp_path: Path, kind: 
         run_state.preflight_work_dir(cfg)
 
 
-def test_validate_reports_retired_areas_and_only_repairs_new_orphans(
+def test_validate_ignores_retired_areas_and_only_repairs_new_orphans(
     repo: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """Retired `.coga/` contents are operator data: never read, reported or removed."""
     cfg = load_config(repo)
-    _ticket(repo / "tasks" / "live.md")
+    _ticket(repo / "tasks" / "live" / "ticket.md")
     marker = repo / ".coga/data/tasks/live/step-exit-failed"
     _write(marker, "failure")
     legacy_tmp = repo / ".coga/tmp"
@@ -525,16 +524,13 @@ def test_validate_reports_retired_areas_and_only_repairs_new_orphans(
     emit_report(validate_run(cfg), json_output=True)
     payload = json.loads(capsys.readouterr().out)
     assert "state" not in payload
-    legacy = [i for i in payload["issues"] if i["kind"] == "legacy-state"]
-    assert len(legacy) == 2
-    assert all(i["severity"] == "warn" for i in legacy)
-    assert str(marker) in legacy[0]["message"] and "7 bytes" in legacy[0]["message"]
-    assert str(legacy_tmp) in legacy[1]["message"] and "6 bytes" in legacy[1]["message"]
+    assert not any(i["kind"] == "legacy-state" for i in payload["issues"])
+    assert exit_failure(cfg, _ref(repo, "live")) is None
     assert any(i["kind"] == "orphan-tmp" for i in payload["issues"])
 
     scoped = validate_task(cfg, "live", fix=True)
     assert orphan.is_dir()
-    assert not any(i.kind in {"orphan-tmp", "legacy-state"} for i in scoped.issues)
+    assert not any(i.kind == "orphan-tmp" for i in scoped.issues)
 
     fixed = validate_run(cfg, fix=True)
     assert not orphan.exists()

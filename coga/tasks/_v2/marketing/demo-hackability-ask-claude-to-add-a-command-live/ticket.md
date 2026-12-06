@@ -71,8 +71,8 @@ does not gate v1 publication. The earlier 1.0 candidate and rehearsal criteria
 below are retained design history; choose the relevant release when explicitly
 pulling the ticket forward.
 
-Use [README.md](../../../../README.md) for current public positioning and
-[`coga-dev/principles`](../../../../docs/contexts/coga-dev/principles/SKILL.md) for the
+Use [README.md](../../../../../README.md) for current public positioning and
+[`coga-dev/principles`](../../../../../docs/contexts/coga-dev/principles/SKILL.md) for the
 design principles. Read the live
 [idea-piece claim limits](../../v1/42-idea-piece.md#claim-and-wording-limits) before
 drafting the script and the [launch plan](../../v1/44-build-the-launch-plan.md) before

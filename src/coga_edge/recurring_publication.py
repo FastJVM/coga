@@ -111,8 +111,8 @@ def retry_publication() -> int:
     ref = resolve_task(cfg, os.environ["COGA_TASK_SLUG"])
     body, _ = split_body(read_ticket(ref).body)
     section = next((s for s in body_sections(body) if s.key == "context"), None)
-    if not ref.file_form or section is None:
-        raise TicketGitError("expected the single-file recovery ticket with its publication context")
+    if section is None:
+        raise TicketGitError("expected the recovery ticket with its publication context")
     manifest = json.loads(body[section.content_start:section.end])
     _publish(cfg, manifest["base"], manifest["remote"], manifest["args"])
     # Sync clears the failure marker before calling us and rewrites it on

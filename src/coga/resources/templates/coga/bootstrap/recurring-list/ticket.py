@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.table import Table
 from coga.config import ConfigError, load_config
 from coga.recurring import TemplateStatus, firing_stamp, list_templates
-from coga.tasks import TaskRef, list_tasks, read_ticket
+from coga.tasks import TaskLayoutError, TaskRef, list_tasks, read_ticket
 from coga.ticket import TicketError
 
 app = typer.Typer(add_completion=False)
@@ -31,8 +31,12 @@ def list_recurring() -> None:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
 
-    statuses = list_templates(cfg, include_available=True)
-    picked = [ref for ref in list_tasks(cfg) if ref.directory == "recurring"]
+    try:
+        statuses = list_templates(cfg, include_available=True)
+        picked = [ref for ref in list_tasks(cfg) if ref.directory == "recurring"]
+    except TaskLayoutError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        sys.exit(2)
 
     configured = [
         s for s in statuses

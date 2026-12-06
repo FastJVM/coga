@@ -185,7 +185,9 @@ def test_trim_preserves_all_discovered_statuses(git_repo):
     raw = b"".join(_line(status) for status in sorted(VALID_STATUSES)) + _line("removed")
     cfg, path = _seed(git_repo, raw)
     for status in VALID_STATUSES:
-        (cfg.repo_root / "tasks" / f"{status}.md").write_text(
+        ticket = cfg.repo_root / "tasks" / status / "ticket.md"
+        ticket.parent.mkdir(parents=True, exist_ok=True)
+        ticket.write_text(
             f"---\ntitle: Retained {status}\nstatus: {status}\nowner: marc\nworkflow: null\n---\n\n<!-- coga:blackboard -->\n"
         )
     git_repo.git("add", "coga/tasks")

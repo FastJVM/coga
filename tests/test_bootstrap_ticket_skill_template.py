@@ -114,7 +114,10 @@ def test_bootstrap_ticket_skill_authors_agent_tasks_only() -> None:
     assert "**Script execution (conditional)**" not in text
     assert "script:" not in text
     assert "Execution:" not in text
-    assert "convert it to directory form only when it needs\nattachments" in text
+    assert (
+        "A new draft lands at\n`coga/tasks/<slug>/ticket.md`; attachments go beside it"
+        in text
+    )
     assert "coga launch <slug> --prompt-report" in text
 
 

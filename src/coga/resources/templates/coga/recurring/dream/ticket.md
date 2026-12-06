@@ -118,7 +118,7 @@ The skill's default safe-repair pass runs `coga validate --json --fix`
 repo-wide. It appends a missing blackboard fence and rendered region to an
 existing ticket, either a standalone Markdown file or a directory's
 `ticket.md`. The repair preserves the ticket's frontmatter and body. It also
-deletes orphan launch tmp areas under the ignored `.coga/tmp/`. The validator
+deletes orphan launch tmp areas in the out-of-checkout launch work root. The validator
 reports successful deletions as machine-local `orphan-tmp` fixes, which the
 worker excludes from commits. It reports failed deletions as warnings.
 
@@ -148,17 +148,15 @@ nothing is indistinguishable from a clean repo. Run each scan like this:
    list; a non-zero exit is a failed run of both scans (`partial`, with the
    block's stderr and a `human-needed` line in the run summary), never an
    empty owned set.
-1. **Create the scan directory** under this Coga workspace's gitignored
-   `.coga/`, never under `/tmp`, `mktemp -d`, or `$TMPDIR`. Pick one run id per
-   Dream run (`date -u +%Y%m%dT%H%M%SZ`). From the directory holding
-   `coga.toml`, create one directory per phase, named for the phase's scan
-   skill (`knowledge-scan`, `contract-audit`):
-   `mkdir -p .coga/dream-scans/<run-id>`, then
-   `mkdir .coga/dream-scans/<run-id>/<phase>`. Keep its absolute path.
-   Temporary storage is reaped
-   underneath long runs by the OS, the agent harness, or the sandbox, which
-   silently empties a live scan and leaves a `partial` result pointing at
-   nothing. Both scans and the shard subagents follow
+1. **Create the scan directory** in this launch's scratch directory,
+   `$TMPDIR`, which Coga points at a token directory it holds locked for the
+   whole launch and removes when the launch ends. Never use bare `/tmp` or
+   `mktemp -d` without `$TMPDIR`: storage outside the launch scope can be
+   reaped underneath a long run, which silently empties a live scan. Never
+   write it inside the checkout. Create one directory per phase, named for the
+   phase's scan skill (`knowledge-scan`, `contract-audit`):
+   `mkdir -p "$TMPDIR/dream-scans/<phase>"`. Keep its absolute path.
+   Both scans and the shard subagents follow
    `bootstrap/dream/scan/scan-protocol`, which defines the directory's
    `manifest.md`, `index.md`, `findings.md`, and `progress.md`. Immediately
    create all four as empty regular files before indexing or launching any
@@ -212,20 +210,19 @@ nothing is indistinguishable from a clean repo. Run each scan like this:
    assignment, append a manifest `supersede <parent> -> <children>` row plus
    smaller attempt-2 child rows and retry those leaves once, in waves as in
    step 3. If an attempt-2
-   leaf still does not complete, the phase result is `partial`: keep the scan
-   directory, and record its absolute path, the unread paths, and a
-   `human-needed` line in the run summary. The path must still resolve when a
-   human reads the summary days later; that is why it lives under `.coga/`.
+   leaf still does not complete, the phase result is `partial`: merge the
+   findings that did land (step 6), and record the unread paths and a
+   `human-needed` line in the run summary. The scan directory is launch
+   scratch and is gone when the launch ends, so everything a human needs from
+   a partial scan goes on the blackboard.
 6. **Merge into the blackboard.** Read `findings.md` and merge it into this
    task's `## Findings`, de-duplicating across shards — two shards may describe
    one underlying issue from different evidence; re-read a named file when you
    are unsure whether two findings are the same. Group the `extract` findings by
    the context/skill area they touch.
 
-Delete the scan directory only after its findings are merged into the
-blackboard, and only when the phase completed; nothing else removes it. Remove
-the `<run-id>` directory once it is empty, so a surviving one always means a
-`partial` phase a human still has to read. Report each scan's result as
+Merge a phase's findings into the blackboard before the launch ends; Coga
+removes the scan directory with the launch scratch. Report each scan's result as
 `reported` with the shard and merged finding counts, `no-op` when every active
 leaf completed and the de-duplicated findings across all attempts total zero,
 or `partial` when any active leaf did not complete. Superseding a shard changes
@@ -641,8 +638,8 @@ Route each remaining Phase 2 and Phase 3 finding by class:
 - `gap` — reconcile against open tickets before creating anything. The shard
   already searched its own area and wrote `owner: <slug>` when it found one;
   Phase 6 repeats the search with the whole corpus in view, because a shard
-  sees one area and the owner is often filed elsewhere. Grep `coga/tasks/`
-  (bare `.md` files and every `ticket.md`, titles and bodies) for the
+  sees one area and the owner is often filed elsewhere. Grep the titles and
+  bodies in each live-tree `ticket.md` under `coga/tasks/` for the
   finding's target path and two or three of its distinctive terms, read each
   hit's title and description, and treat an open ticket that covers the same
   gap as its owner — including a draft an earlier Dream run filed and one

@@ -1,6 +1,6 @@
 ---
 name: coga/tickets/discovery
-description: Where tickets live and how they are named — task discovery, file versus directory form, parked and group directories, task refs, deleting a task, finding a retired task in Git, and the reserved `ticket.py` sibling.
+description: Where tickets live and how they are named — task discovery, the one ticket shape (a directory holding `ticket.md`), parked and group directories, task refs, deleting a task, finding a retired task in Git, and the reserved `ticket.py` sibling.
 ---
 
 # Where tasks live and how they are named
@@ -9,11 +9,18 @@ Part of [coga/tickets](../SKILL.md).
 
 Discovery walks `coga/tasks/` at any depth:
 
-- **Directory form**: a directory holding `ticket.md`, plus any attachments.
-  A task directory is never recursed into (no task inside a task).
-- **File form**: a bare `tasks/<slug>.md`, for a self-contained task with no
-  siblings. Promote with `mkdir <slug>/ && mv <slug>.md <slug>/ticket.md`.
-- `<slug>.md` and `<slug>/` must not both exist.
+- **A task is a directory** holding `ticket.md`, plus any attachments the
+  ticket owns. `coga create` always writes `<slug>/ticket.md`. A task
+  directory owns its descendants. Discovery stops at that directory.
+- **No file form.** A loose `<slug>.md` outside a task directory is the
+  retired single-file shape. Discovery refuses the whole tree with
+  `FileFormTaskError`, listing every such path. Commands that discover tasks
+  exit nonzero. Plain `coga validate` prints the refusal on stderr and
+  `coga validate --json` includes one `file-form-ticket` error in its report.
+  Convert the tree with `coga launch bootstrap/migrate -- --apply`
+  ([`bootstrap/migrate`](../../../../migrate/ticket.md)). On a `coga/*`
+  ticket branch cut before the conversion, the refusal names the
+  switch-back-or-rebase recovery instead (see [coga/git](../../git/SKILL.md)).
 - `README.md` is never a task; it documents its directory. Names starting
   with `_` are skipped at every level: `_template` is reserved (below), and
   any other `_`-prefixed directory is **parked**.
@@ -32,7 +39,7 @@ Discovery walks `coga/tasks/` at any depth:
   splitting work, give every deliverable to a real sibling ticket, then
   [delete the original](#deleting-a-task). Pick a group path other than
   the original's own path: `coga create` refuses to nest a ticket inside a
-  directory-form task. Do not put `ticket.md` at a group root; that makes it a
+  task. Do not put `ticket.md` at a group root; that makes it a
   task, and discovery stops there. Coga deliberately has no split contract
   (no split skill, roster section, or cross-link convention): agents rarely
   used the added instructions, so they were prompt noise. Reopen only on
@@ -60,23 +67,24 @@ git log <control> --diff-filter=D --name-only -- \
 git show <commit>^:<path>
 ```
 
-The pathspecs name the slug exactly, in both the `<slug>.md` and `<slug>/`
-forms at any group depth, so a task whose slug merely starts with `<slug>` is
-not matched. The newest hit that deletes `<slug>.md` or
-`<slug>/ticket.md` is the retirement; older hits are a `.md` ↔ `<slug>/`
-format conversion or an attachment removed earlier. Older directory-form
-tasks kept the blackboard in a sibling `blackboard.md`; read it the same way.
+The pathspecs name the slug exactly at any group depth, so a task whose slug
+merely starts with `<slug>` is not matched. They keep the `<slug>.md` form
+because history holds both shapes: tickets were single `<slug>.md` files
+(file form) until every ticket became a directory. The newest hit that
+deletes `<slug>/ticket.md` (or, for an older retirement, `<slug>.md`) is the
+retirement; older hits are the `<slug>.md` → `<slug>/ticket.md` conversion or
+an attachment removed earlier. Older tasks kept the blackboard in a sibling
+`blackboard.md`; read it the same way.
 
-A directory-form task may reserve the exact sibling `ticket.py` as its
+A task may reserve the exact sibling `ticket.py` as its
 deterministic phase ([coga/script-tickets](../../script-tickets/SKILL.md)); no
 other attachment changes dispatch. Attachments are never composed.
 
 ## Deleting a task
 
 `coga delete <ref>` (or the `coga run delete-task <ref>` recipe) removes one
-task from the working tree regardless of status. For a directory-form task
-this removes the whole task directory and its attachments. For a file-form
-task it removes only the ticket file. The command makes no commit or audit
+task from the working tree regardless of status: the whole task directory
+and its attachments. The command makes no commit or audit
 entry. After an unstaged deletion, `git restore -- <path>` recovers tracked
 files. Use [`coga retire`](../../../../retire/ticket.md) for routine cleanup of
 a `done` or `canceled` ticket.

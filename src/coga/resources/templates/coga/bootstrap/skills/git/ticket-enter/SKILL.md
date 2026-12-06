@@ -10,7 +10,7 @@ list it as a workflow step. See `coga/git` ("Branch step scripts").
 
 - With a `branch:` recorded under `## Dev`, it switches there (tracking
   `<remote>/<branch>` when only the remote ref exists). Already on it, it
-  does nothing. It refuses a detached `HEAD`, an incomplete record, a
+  checks the committed ticket layout. It refuses a detached `HEAD`, an incomplete record, a
   missing branch and diverged local and remote tips.
 - Without one, it creates `coga/<slug-part>` (a suffixed name when taken)
   from the current `HEAD` and records `branch`, `base` (the current branch)

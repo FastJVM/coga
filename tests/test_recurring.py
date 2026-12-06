@@ -2280,7 +2280,6 @@ def test_launch_due_tasks_skips_a_later_run_removed_by_an_earlier_child(
             agent="claude",
             status="active",
             slug_override=f"recurring/{name}",
-            force_directory=True,
         )
         ref = next(
             item for item in list_tasks(cfg) if item.id_slug == created["slug"]
@@ -4230,9 +4229,9 @@ def _run_promote(
 
 
 def _write_task(company: Path, slug: str, text: str) -> None:
-    """Write a file-form task (`tasks/<slug>.md`), the shape `coga create`
-    produces for a plain ticket."""
-    _write(company / "tasks" / f"{slug}.md", text)
+    """Write a task (`tasks/<slug>/ticket.md`), the shape `coga create`
+    produces for a ticket."""
+    _write(company / "tasks" / slug / "ticket.md", text)
 
 
 def test_promote_moves_task_into_a_valid_recurring_template(
@@ -4272,7 +4271,7 @@ def test_promote_moves_task_into_a_valid_recurring_template(
     result = _run_promote(repo, ["deliverability-review", "--schedule", "0 9 * * 1"])
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert not (repo / "tasks" / "deliverability-review.md").exists()
+    assert not (repo / "tasks" / "deliverability-review").exists()
     ticket_path = repo / "recurring" / "deliverability-review" / "ticket.md"
     template = Template.load(ticket_path.parent)
     assert template.schedule == "0 9 * * 1"
@@ -4463,7 +4462,7 @@ def test_promote_refuses_a_missing_collapsed_workflow_before_deleting_source(
 
     assert result.returncode == 2
     assert "workflow 'removed/weekly'" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "stale-workflow.md").is_file()
+    assert (repo / "tasks" / "stale-workflow" / "ticket.md").is_file()
     assert not (repo / "recurring" / "stale-workflow").exists()
 
 
@@ -4494,7 +4493,7 @@ def test_promote_refuses_an_existing_template_and_leaves_the_task(
 
     assert result.returncode == 2
     assert "already exists" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "weekly-check.md").is_file()
+    assert (repo / "tasks" / "weekly-check" / "ticket.md").is_file()
     assert (repo / "recurring" / "weekly-check" / "ticket.md").read_text(encoding="utf-8") == before
 
 
@@ -4537,7 +4536,7 @@ def test_promote_validates_the_cron_before_moving_anything(
     assert "not a valid cron expression" in (result.stdout + result.stderr)
     if schedule in {"* * * * * *", "@daily"}:
         assert "exactly 5 fields" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "bad-cron.md").is_file()
+    assert (repo / "tasks" / "bad-cron" / "ticket.md").is_file()
     assert not (repo / "recurring" / "bad-cron").exists()
 
 
@@ -4575,7 +4574,7 @@ def test_promote_refuses_a_live_run(
     assert result.returncode == 2
     assert f"is {status!r}" in (result.stdout + result.stderr)
     assert "cannot hold a live" in (result.stdout + result.stderr)
-    assert (repo / "tasks" / "mid-flight.md").is_file()
+    assert (repo / "tasks" / "mid-flight" / "ticket.md").is_file()
     assert not (repo / "recurring" / "mid-flight").exists()
 
 

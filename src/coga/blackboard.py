@@ -500,8 +500,7 @@ def append_blocker(
 ) -> Blocker:
     """Write a timestamped blocker entry to the blackboard's Blockers section.
 
-    `ticket_path` is the task's `ticket.md` (file-form: the `.md` file itself;
-    directory-form: `<dir>/ticket.md`)."""
+    `ticket_path` is the task's `<dir>/ticket.md`."""
     entry, blocker = _new_blocker_entry(actor, reason)
     append_to_section(
         ticket_path,

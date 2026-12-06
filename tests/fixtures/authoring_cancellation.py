@@ -33,7 +33,7 @@ if role == "agent":
             "COGA_LAUNCH_SECRET_NAMES", "SCOPED_SECRET", "OP_SERVICE_ACCOUNT_TOKEN",
         }),
     })
-    sibling = coga_root / "tasks/sibling.md"
+    sibling = coga_root / "tasks/sibling/ticket.md"
     ticket = Ticket.read(sibling)
     ticket.body += "\nSibling handoff.\n"
     if settings["failure"] == "validation":

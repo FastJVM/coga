@@ -133,7 +133,7 @@ src/coga/resources/templates/coga/recurring/trim-log/operations.md
 src/coga/resources/templates/coga/recurring/trim-log/ticket.md
 src/coga/resources/templates/coga/recurring/trim-log/ticket.py
 src/coga/resources/templates/coga/skills/_template/SKILL.md
-src/coga/resources/templates/coga/tasks/coga-build.md
+src/coga/resources/templates/coga/tasks/coga-build/ticket.md
 src/coga/resources/templates/coga/workflows/_template.md
 src/coga/resources/ticket.md
 src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.md
@@ -146,6 +146,8 @@ src/coga/resources/templates/coga/bootstrap/usage/ticket.md
 src/coga/resources/templates/coga/bootstrap/usage/ticket.py
 src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.md
 src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.py
+src/coga/resources/templates/coga/bootstrap/migrate/ticket.md
+src/coga/resources/templates/coga/bootstrap/migrate/ticket.py
 src/coga/resources/templates/coga/bootstrap/skills/git/open-branch/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/open-branch/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/push-and-open-pr/SKILL.md

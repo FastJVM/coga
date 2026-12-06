@@ -789,7 +789,6 @@ def create_autofix_ticket(
         status="active",
         directory=AUTOFIX_DIRECTORY,
         description=_ticket_description(analysis),
-        force_directory=True,
         created_by="system",
     )
     task_dir = Path(result["path"])

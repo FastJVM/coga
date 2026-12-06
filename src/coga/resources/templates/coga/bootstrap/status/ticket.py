@@ -20,7 +20,7 @@ from coga.recurring import TemplateStatus, list_templates
 from coga.service_order import service_order
 from coga.taskfile import TaskFileError
 from coga.tasks import (
-    UnknownDirectoryError, filter_tasks_under, list_task_dirs, list_tasks, read_ticket,
+    TaskLayoutError, UnknownDirectoryError, filter_tasks_under, list_task_dirs, list_tasks, read_ticket,
 )
 from coga.ticket import TicketError
 from coga.views import last_updated_map, operator_cell
@@ -511,7 +511,7 @@ def status(
             dirs=dirs,
             blocked=blocked,
         )
-    except (ViewError, UnknownDirectoryError) as exc:
+    except (ViewError, UnknownDirectoryError, TaskLayoutError) as exc:
         _bail(str(exc))
 
 

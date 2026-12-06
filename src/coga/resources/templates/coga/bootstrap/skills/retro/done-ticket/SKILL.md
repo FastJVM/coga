@@ -48,7 +48,7 @@ checkout.
   independent-clone fallback provide the boundary. The run partitions the
   tickets into coherent PR batches itself.
 - Inputs: a caller-created read-only snapshot of each source task's complete
-  resolved artifact (bare Markdown file or full directory, including sibling
+  resolved artifact (its full task directory, including sibling
   attachments), the repo-global `coga/log.md`, Dream's live `## Findings` when
   present, and every local context/skill file; plus the packaged
   `bootstrap/contexts/` and `bootstrap/skills/` corpus. Load the snapshot and
@@ -229,9 +229,9 @@ context, skill, or code comment. The open-PR and live-checkout gates do not
 see these references, and a navigation test goes red on the base branch the
 moment the delete lands. Before choosing a base source's deletion path, search the
 isolated checkout's tracked files for both the task's path relative to the
-Git root and its final slug component (`<task-leaf>`, without `.md`). The
-leaf search also catches relative links such as `../tasks/<task-leaf>.md`
-and `../<task-leaf>/ticket.md` that omit the full task-root prefix. Leave
+Git root and its final slug component (`<task-leaf>`). The leaf search also
+catches relative links such as `../<task-leaf>/ticket.md` that omit the
+full task-root prefix. Leave
 out the task root and the log:
 
 ```bash

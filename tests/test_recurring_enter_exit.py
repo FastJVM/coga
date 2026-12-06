@@ -270,52 +270,6 @@ def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkey
     assert all(line.endswith("skipped (open run (done))") for line in lines[1:])
 
 
-def test_recurring_launch_honors_primary_checkout_legacy_marker(rec, monkeypatch):
-    repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
-    _enable_jobs(repo, "blackboard-size")
-    recurring = repo.coga_os / "recurring"
-    cfg = load_config(repo.coga_os)
-    ref = create_named(cfg, "blackboard-size").ref
-    done = read_ticket(ref)
-    done.frontmatter["status"] = "done"
-    done.frontmatter.pop("step", None)
-    done.write(ref.ticket_path)
-    repo.git("add", "-A")
-    repo.git("commit", "-qm", "unpublished done run")
-    repo.git("push", "-q", "origin", "main")
-    runner = CliRunner()
-    named = ["recurring", "launch", "blackboard-size"]
-
-    marker = repo.coga_os / ".coga/data/tasks/recurring/blackboard-size/step-exit-failed"
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("pending legacy handoff\n", encoding="utf-8")
-    before = ref.ticket_path.read_bytes()
-    result = runner.invoke(app, named)
-    assert result.exit_code == 2 and str(marker) in result.output
-    assert "open run (done)" in result.output
-    assert ref.ticket_path.read_bytes() == before
-
-    linked = repo.root.parent / "legacy-linked"
-    # The sweep preflight needs the base checked out, so move the primary
-    # checkout off `main` and give `main` to the linked worktree.
-    repo.git("fetch", "-q", "origin")
-    repo.git("switch", "--detach")
-    repo.git("branch", "-f", "main", "origin/main")
-    repo.git("worktree", "add", str(linked), "main")
-    linked_root = linked / "coga"
-    (linked_root / "coga.local.toml").write_bytes((repo.coga_os / "coga.local.toml").read_bytes())
-    (linked_root / "recurring").mkdir(exist_ok=True)
-    (linked_root / "recurring/jobs.toml").write_bytes((recurring / "jobs.toml").read_bytes())
-    linked_ref = resolve_task(load_config(linked_root), ref.id_slug)
-    linked_before = linked_ref.ticket_path.read_bytes()
-    monkeypatch.chdir(linked)
-    result = runner.invoke(app, named)
-    assert result.exit_code == 2 and str(marker) in result.output
-    assert linked_ref.ticket_path.read_bytes() == linked_before
-    assert marker.read_text(encoding="utf-8") == "pending legacy handoff\n"
-
-
 @pytest.mark.parametrize("args", [[], ["launch", "blackboard-size"]])
 def test_recurring_refuses_bad_work_dir_before_materializing_period(rec, args):
     repo, _, _ = rec

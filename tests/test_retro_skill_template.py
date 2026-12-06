@@ -73,7 +73,7 @@ def test_retro_repoints_inbound_references_before_deleting() -> None:
     assert "git grep -n -F -e '<tasks-root>/<slug>'" in text
     assert "':!<tasks-root>' ':!<coga-os>/log.md'" in text
     assert "-e '<task-leaf>'" in text
-    assert "../tasks/<task-leaf>.md" in text
+    assert "../<task-leaf>/ticket.md" in text
     assert "resolve relative targets from the referring file" in norm
     assert "Honor the repository's search restrictions" in norm
     assert "Existing commit permalinks already preserve the source" in norm

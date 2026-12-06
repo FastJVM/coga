@@ -130,8 +130,7 @@ notes. The bundled `blackboard-size` recurring job, when selected in
 reports the same findings weekly: each flagged ticket's ref, measured size and the threshold. Its alert
 is informational. It creates no ticket, review or block, and an exceptional
 large blackboard may stay as it is. When `coga launch --prompt-report` shows the blackboard as the
-largest layer, do not delete history. Promote a file-form task to directory
-form, move dated evidence into sibling attachments (`tasks/<slug>/<topic>.md`,
+largest layer, do not delete history. Move dated evidence into sibling attachments (`tasks/<slug>/<topic>.md`,
 opening with an HTML comment naming the task and move date), and leave the
 current handoff, worklist and verification with a pointer to each. Keep
 `## Dev` and `## Blockers` in place, since CLI readers do not follow links.

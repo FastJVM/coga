@@ -96,15 +96,14 @@ class TicketPaths:
     top: Path
     ticket: Path            # absolute ticket file
     ticket_rel: str         # the ticket file
-    task_rel: str           # the task: the ticket file, or its directory
-    task_is_dir: bool
+    task_rel: str           # the task's directory
     tasks_rel: str          # <coga root>/tasks
     log_rel: str            # <coga root>/log.md
 
     @property
     def carried(self) -> tuple[str, ...]:
         """Ticket state whose working copy crosses a branch switch."""
-        attachments = _task_files(self, with_head=True) if self.task_is_dir else []
+        attachments = _task_files(self, with_head=True)
         return tuple(dict.fromkeys((self.ticket_rel, self.log_rel, *attachments)))
 
 
@@ -120,13 +119,16 @@ def ticket_paths() -> TicketPaths:
         except ValueError as exc:
             raise TicketGitError(f"{path} is outside the Git work tree {top}") from exc
 
-    task_is_dir = ticket.name == "ticket.md" and ticket.parent == task_dir
+    if ticket != task_dir / "ticket.md":
+        raise TicketGitError(
+            f"COGA_TASK_TICKET {ticket} is not {task_dir / 'ticket.md'}: every "
+            f"ticket is a directory holding `ticket.md`"
+        )
     return TicketPaths(
         top=top,
         ticket=ticket,
         ticket_rel=rel(ticket),
-        task_rel=rel(task_dir if task_is_dir else ticket),
-        task_is_dir=task_is_dir,
+        task_rel=rel(task_dir),
         tasks_rel=rel(coga_root / "tasks"),
         log_rel=rel(coga_root / "log.md"),
     )
@@ -308,8 +310,6 @@ def _task_files(
     paths: TicketPaths, env: dict[str, str] | None = None, *, with_head: bool = False,
 ) -> list[str]:
     """Select tracked and non-ignored ticket paths using the publication index."""
-    if not paths.task_is_dir:
-        return [paths.ticket_rel] if paths.ticket.is_file() else []
     entries = set(out(
         "ls-files", "--cached", "--others", "--exclude-standard", "--full-name",
         *(["--with-tree=HEAD"] if with_head else []),

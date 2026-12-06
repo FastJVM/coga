@@ -68,7 +68,7 @@ EXPECTED_FILES = {
     "coga/contexts/_template/SKILL.md",
     "coga/skills/_template/SKILL.md",
     "coga/workflows/_template.md",
-    "coga/tasks/coga-build.md",
+    "coga/tasks/coga-build/ticket.md",
     "coga/recurring/jobs.toml",
     # Single-file format: the repo-global audit log + its union-merge attribute
     # ship at the coga root; tasks no longer carry per-dir blackboard.md/log.md.
@@ -962,7 +962,7 @@ def test_init_ships_build_ticket_template(
     assert result.exit_code == 0, result.output
 
     tasks = target / "coga" / "tasks"
-    ticket = tasks / "coga-build.md"
+    ticket = tasks / "coga-build/ticket.md"
     text = ticket.read_text(encoding="utf-8")
     assert "status: active" in text
     assert "name: build/onboarding" in text
@@ -977,8 +977,9 @@ def test_init_ships_build_ticket_template(
     from coga.taskfile import fence_count
 
     assert fence_count(text) == 1
-    # File-form task: a self-contained `.md`, no companion directory.
-    assert not (tasks / "coga-build").exists()
+    # Directory-form task: `ticket.md` alone, no stray file-form sibling.
+    assert sorted(p.name for p in (tasks / "coga-build").iterdir()) == ["ticket.md"]
+    assert not (tasks / "coga-build.md").exists()
     assert not (tasks / "coga-build" / "blackboard.md").exists()
     assert not (tasks / "coga-build" / "log.md").exists()
     # The onboarding workflow is a packaged definition resolved at launch,
@@ -1033,7 +1034,7 @@ def test_init_stamps_new_user_out_of_every_delivered_ticket(
     assert result.exit_code == 0, result.output
 
     tasks = target / "coga" / "tasks"
-    # File-form tasks are `<slug>.md`; dir-form (the `_template`) keep `ticket.md`.
+    # Every ticket (and the `_template`) is a directory holding `ticket.md`.
     for ticket in tasks.glob("**/*.md"):
         assert "new-user" not in ticket.read_text(encoding="utf-8"), f"new-user survived in {ticket}"
 
@@ -1049,7 +1050,7 @@ def test_init_empty_repo_seeds_onboarding_and_points_at_build(
     assert result.exit_code == 0, result.output
 
     tasks = target / "coga" / "tasks"
-    assert (tasks / "coga-build.md").is_file()
+    assert (tasks / "coga-build/ticket.md").is_file()
     cfg = load_config(target / "coga")
     # The human-owned workflows are bootstrap batteries too: Dream files
     # drafts with `--workflow brief-for-human`, so they must resolve from the
@@ -1078,7 +1079,7 @@ def test_init_filled_repo_skips_onboarding_and_points_at_ticket(
     assert result.exit_code == 0, result.output
 
     tasks = target / "coga" / "tasks"
-    assert not (tasks / "coga-build.md").exists()  # onboarding pruned
+    assert not (tasks / "coga-build/ticket.md").exists()  # onboarding pruned
     assert 'coga ticket "' in result.output
     assert "Skipped the onboarding ticket" in result.output
     assert "Run `coga build`" not in result.output
@@ -1099,7 +1100,7 @@ def test_init_hosting_scaffold_repo_seeds_onboarding(
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
     assert result.exit_code == 0, result.output
 
-    assert (target / "coga" / "tasks" / "coga-build.md").is_file()
+    assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file()
     assert "[coga-build] [coga:init] created" in (
         target / "coga" / "log.md"
     ).read_text(encoding="utf-8")
@@ -1128,7 +1129,7 @@ def test_init_tolerates_bare_slack_webhook_env_on_both_paths(
     assert "$SLACK_WEBHOOK_URL is already set, so opting in is one step" in (
         result.output
     )
-    assert (target / "coga" / "tasks" / "coga-build.md").is_file() is not filled
+    assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file() is not filled
     log = (target / "coga" / "log.md").read_text(encoding="utf-8")
     assert ("[coga-build] [coga:init] created" in log) is not filled
     # The tolerance is scoped to init's one internal read: the variable is
@@ -1228,7 +1229,7 @@ def test_init_filled_repo_ignores_coga_managed_files(
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
     assert result.exit_code == 0, result.output
 
-    assert (target / "coga" / "tasks" / "coga-build.md").is_file()
+    assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file()
     assert "Run `coga build`" in result.output
 
 
@@ -1336,7 +1337,7 @@ def test_stamp_user_into_delivered_tickets(tmp_path: Path) -> None:
 @pytest.mark.parametrize("name", ["Jane: Doe", "yes", "Nick #1", "[alice]"])
 def test_stamp_user_quotes_yaml_sensitive_names(tmp_path: Path, name: str) -> None:
     coga_os = tmp_path / "coga"
-    ticket_path = coga_os / "tasks" / "coga-build.md"
+    ticket_path = coga_os / "tasks" / "coga-build/ticket.md"
     ticket_path.parent.mkdir(parents=True)
     ticket_path.write_text("---\nowner: new-user\n---\n", encoding="utf-8", newline="\n")
 
@@ -1488,7 +1489,7 @@ def test_init_into_subdir_of_git_repo(
     assert ".claude/skills/coga" in host_gi
     # A nested init sits in an established host project: onboarding is never
     # seeded, even though the subdir itself started empty.
-    assert not (target / "coga" / "tasks" / "coga-build.md").exists()
+    assert not (target / "coga" / "tasks" / "coga-build/ticket.md").exists()
     assert "Run `coga build`" not in result.output
     assert 'coga ticket "' in result.output
 
@@ -2450,7 +2451,7 @@ def test_init_declares_the_agents_the_scan_found(
     if declared:
         assert load_config(target / "coga").default_agent().name == declared[0]
 
-    onboarding = Ticket.read(target / "coga" / "tasks" / "coga-build.md")
+    onboarding = Ticket.read(target / "coga" / "tasks" / "coga-build/ticket.md")
     assert onboarding.frontmatter["agent"] == build_agent
 
     assert f"Run `coga build` with {init_cmd.agent_label(build_agent)}" in result.output
@@ -2577,7 +2578,7 @@ def test_init_warns_and_keeps_the_packaged_toml_when_configuring_fails(
     assert "commented out" not in result.output
     assert "uncomment its [agents.*] table" not in result.output
     # Nothing stamped: the delivered ticket keeps the template default.
-    onboarding = Ticket.read(target / "coga" / "tasks" / "coga-build.md")
+    onboarding = Ticket.read(target / "coga" / "tasks" / "coga-build/ticket.md")
     assert onboarding.frontmatter["agent"] == "claude"
 
 

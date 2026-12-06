@@ -21,7 +21,7 @@ from coga.recurring_state import CARRIER, INCOMPLETE, parent_state_path, inspect
 from coga.runner import run_reported
 from coga.task_env import blackboard_from_env
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard
-from coga.tasks import DuplicateTaskSlugError, list_tasks, read_ticket
+from coga.tasks import TaskLayoutError, list_tasks, read_ticket
 from coga.ticket import TicketError
 
 
@@ -125,7 +125,7 @@ def run_trim_log(cfg: Config, argv: list[str]) -> int:
         raise RetentionError("trim-log takes no arguments and requires the period task environment")
     try:
         result = trim(cfg)
-    except (RetentionError, MovementError, TicketError, ConfigError, DuplicateTaskSlugError, TaskFileError, UnicodeError, OSError) as exc:
+    except (RetentionError, MovementError, TicketError, ConfigError, TaskLayoutError, TaskFileError, UnicodeError, OSError) as exc:
         _report(cfg, "Trim failed: " + str(exc))
         print(str(exc), file=sys.stderr)
         return 2

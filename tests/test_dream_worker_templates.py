@@ -205,7 +205,7 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     # Hole 3: both halves — the shard searches for an owner before emitting a
     # gap, and Phase 6 reconciles again with the whole corpus in view.
     assert "check whether the gap already has an owner" in scan_norm
-    assert "not only your shard's paths" in scan_norm
+    assert "all live-tree `ticket.md` files under `coga/tasks/`" in scan_norm
     assert "`owner: <slug>`" in scan_text
     assert "Still write the finding" in scan_norm
     assert "reconcile against open tickets before creating anything" in norm
@@ -368,7 +368,7 @@ def test_dream_shards_and_reconciles_the_scan_phases() -> None:
     assert "### Decide-half scan mechanics (Phases 2 and 3)" in text
     assert "bounded shards writing durable findings to disk" in norm
     assert "`bootstrap/dream/scan/scan-protocol`" in text
-    assert ".coga/dream-scans/<run-id>/<phase>" in text
+    assert '$TMPDIR/dream-scans/<phase>' in text
     assert "manifest.md" in text and "index.md" in text
     assert "Immediately create all four as empty regular files" in norm
     assert (
@@ -394,30 +394,28 @@ def test_dream_shards_and_reconciles_the_scan_phases() -> None:
     assert "sharded corpus read; classifies every finding" in text
 
 
-def test_dream_roots_scan_directories_in_gitignored_coga_state() -> None:
-    """A scan directory under `/tmp` was reaped mid-run, which empties a live
-    scan into a false `no-op` and leaves a `partial` result's recorded path
-    pointing at nothing. Template and protocol agree it lives under `.coga/`."""
+def test_dream_roots_scan_directories_in_launch_scratch() -> None:
+    """A scan directory under bare `/tmp` was reaped mid-run, which empties a
+    live scan into a false `no-op`. It lives in the launch's locked `$TMPDIR`
+    scratch — never in the checkout — and a `partial` phase records what it
+    needs on the blackboard because the directory ends with the launch."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     norm = " ".join(text.replace("**", "").split())
     protocol = (SCAN_TEMPLATES / "scan-protocol" / "SKILL.md").read_text(encoding="utf-8")
     protocol_norm = " ".join(protocol.split())
 
-    assert "`mkdir .coga/dream-scans/<run-id>/<phase>`" in norm
-    assert "never under `/tmp`, `mktemp -d`, or `$TMPDIR`" in norm
+    assert '`mkdir -p "$TMPDIR/dream-scans/<phase>"`' in norm
+    assert "Never write it inside the checkout" in norm
     assert "`mktemp -d` one directory per phase" not in norm
-    assert "record its absolute path, the unread paths" in norm
-    assert "nothing else removes it" in norm
-    assert "Remove the `<run-id>` directory once it is empty" in norm
+    assert "record the unread paths and a `human-needed` line" in norm
+    assert "Coga removes the scan directory with the launch scratch" in norm
+    assert ".coga" not in text
 
-    assert "`.coga/dream-scans/<run-id>/<phase>/`" in protocol_norm
-    assert "never under `/tmp`, `mktemp -d`, or `$TMPDIR`" in protocol_norm
+    assert "`$TMPDIR/dream-scans/<phase>/`" in protocol_norm
+    assert "never in the checkout" in protocol_norm
     assert "empty `findings.md` that reads as a clean `no-op`" in protocol_norm
-    assert "the directory is kept, not deleted" in protocol_norm
-
-    # `.coga/` is the state the packaged gitignore already keeps out of git.
-    gitignore = (RESOURCES / "templates" / "coga" / ".gitignore").read_text(encoding="utf-8")
-    assert ".coga/" in gitignore.splitlines()
+    assert "complete or `partial`, into its blackboard" in protocol_norm
+    assert "dream-scans/<run-id>" not in protocol_norm
 
 
 def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
@@ -459,9 +457,9 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
     for seed in (
         '"coga/coga.toml"', '"coga/log.md"', '"coga/context.md"', '"coga/.gitignore"',
         '"coga/.gitattributes"', '"coga/contexts/.gitignore"',
-        '"coga/recurring/digest/spool.md"',
     ):
         assert seed in protocol_text
+    assert "digest/spool.md" not in protocol_text
     assert 'parts[0] == "tasks"' in protocol_text
     assert 'files("coga.resources").joinpath("templates", "coga")' in protocol_text
     assert "COGA_PY=$(python3 -c 'from pathlib import Path; from shutil import which;" in protocol_text

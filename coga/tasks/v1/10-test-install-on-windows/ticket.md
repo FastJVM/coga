@@ -62,7 +62,7 @@ provenance and evidence conventions, but its Windows Server install/init
 smoke does not replace Zach's attended native Windows walk on his own PC.
 Follow the public README and linked user documentation during the walk;
 record any undocumented intervention as friction. See
-[the numbered queue](README.md) for release ordering: the native Windows
+[the numbered queue](../README.md) for release ordering: the native Windows
 interactive-launch work must land before this complete first-task check.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.

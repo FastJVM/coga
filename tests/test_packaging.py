@@ -123,7 +123,7 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/workflows/_template.md",
     "coga/resources/templates/coga/recurring/dream/ticket.md",
     "coga/resources/templates/coga/recurring/blocker-reminders/ticket.py",
-    "coga/resources/templates/coga/tasks/coga-build.md",
+    "coga/resources/templates/coga/tasks/coga-build/ticket.md",
     "coga/resources/templates/coga/bootstrap/skills/direct/body/SKILL.md",
 )
 
@@ -917,7 +917,7 @@ def test_executable_context_instructions_honor_layout_override() -> None:
     ).read_text(encoding="utf-8")
     onboarding = (repo_root / PACKAGED_ROOT / "bootstrap/workflows/build/onboarding.md").read_text(encoding="utf-8")
     onboarding_ticket = (
-        repo_root / "src/coga/resources/templates/coga/tasks/coga-build.md"
+        repo_root / "src/coga/resources/templates/coga/tasks/coga-build/ticket.md"
     ).read_text(encoding="utf-8")
 
     assert "coga/contexts/**/SKILL.md" not in knowledge_scan
@@ -1298,10 +1298,10 @@ def test_installed_unblock_and_local_override(tmp_path: Path) -> None:
     assert help_result.returncode == 0, help_result.stderr
     assert "--all" in help_result.stdout
     root = repo / "coga"
-    (root / "tasks").mkdir(parents=True)
+    (root / "tasks" / "example").mkdir(parents=True)
     (root / "coga.toml").write_text("version = 1\n", encoding="utf-8")
     (root / "coga.local.toml").write_text('user = "tester"\n', encoding="utf-8")
-    path = root / "tasks" / "example.md"
+    path = root / "tasks" / "example" / "ticket.md"
     ticket = (
         "---\ntitle: Example\nstatus: active\n---\n"
         "## Description\n\nExample.\n\n<!-- coga:blackboard -->\n"
@@ -1516,7 +1516,8 @@ assert '"recurring/' not in result.output or "bad-recurring-template" not in res
 import shutil
 
 def promote(slug):
-    source = Path("coga/tasks", slug + ".md")
+    source = Path("coga/tasks", slug, "ticket.md")
+    source.parent.mkdir(parents=True)
     source.write_text(
         "---\ntitle: Wheel promotion\nstatus: draft\n---\n\n"
         "## Description\n\nPromote this task.\n\n<!-- coga:blackboard -->\n",
@@ -1528,7 +1529,7 @@ def promote(slug):
         text=True, capture_output=True, timeout=15,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert not source.exists()
+    assert not source.parent.exists()
     return Path("coga/recurring", slug, "ticket.md").read_text(encoding="utf-8")
 
 assert "Wheel promotion" in promote("from-wheel")

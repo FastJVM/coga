@@ -324,9 +324,9 @@ folded into the body or dropped at cleanup. The human accepts or rejects on revi
 
 ## Step 5 — Write the ticket
 
-Edit the exact ticket path from the composed prompt. A new draft normally starts
-as `coga/tasks/<slug>.md`; convert it to directory form only when it needs
-attachments. The base prompt's frontmatter rules apply, with this interview's exception:
+Edit the exact ticket path from the composed prompt. A new draft lands at
+`coga/tasks/<slug>/ticket.md`; attachments go beside it in the same
+directory. The base prompt's frontmatter rules apply, with this interview's exception:
 
 - For a draft, set `workflow:` to the workflow name you picked (e.g.
   `code/with-review`). This is required — a ticket with no workflow can't be

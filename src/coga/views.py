@@ -16,19 +16,15 @@ def _git_updated_by_slug(
 ) -> dict[str, datetime]:
     """Fold `tasks/`-relative commit times onto the task that owns each path.
 
-    A commit under a directory-form task touches `<slug>/ticket.md` (or a
-    sibling attachment), never the task directory itself, so
-    each path is walked up to the nearest enclosing task. A file-form task is
-    its own path. Paths belonging to no live task — a deleted or renamed-away
+    A commit under a task touches `<slug>/ticket.md` (or a sibling attachment),
+    never the task directory itself, so each path is walked up to the nearest
+    enclosing task directory. Paths belonging to no live task — a deleted or renamed-away
     ticket — simply have no owner and drop out.
 
     Resolution is per path rather than per task so the whole fold is one pass
     over the commit map instead of a scan per row.
     """
-    owners = {
-        (f"{ref.id_slug}.md" if ref.file_form else ref.id_slug): ref.id_slug
-        for ref in refs
-    }
+    owners = {ref.id_slug: ref.id_slug for ref in refs}
     out: dict[str, datetime] = {}
     for path, stamp in commit_times.items():
         candidate = PurePosixPath(path)
