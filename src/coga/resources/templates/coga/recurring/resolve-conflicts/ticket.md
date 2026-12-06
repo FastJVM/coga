@@ -20,7 +20,7 @@ conflicting heads onto `origin/main`, resolve semantic conflicts with agent
 judgment, verify before an explicit lease-safe force-push, print one line per
 PR, and post the final Slack roll-up.
 
-The period ticket freezes the `delegate:` target it uses for sweeps, named
+The run ticket freezes the `delegate:` target it uses for sweeps, named
 retries, and direct `coga launch recurring/resolve-conflicts`. See
 [coga/recurring/delegation](../../bootstrap/contexts/coga/recurring/delegation/SKILL.md)
 for preflight, lifecycle transitions, and failure handling.
@@ -33,6 +33,6 @@ this recurring template.
 
 <!-- coga:blackboard -->
 
-`coga recurring` keeps the serviced-period high-water mark in the
-repo-global log. Run results remain stateless: stdout plus the command's
+`coga recurring` keeps the serviced-period high-water mark in this
+template's `## Recurring` section. Run results remain stateless: stdout plus the command's
 one-line Slack roll-up, never this blackboard.

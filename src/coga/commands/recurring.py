@@ -40,13 +40,11 @@ def main(
     force: bool = typer.Option(
         False,
         "--force",
-        help="Force a real, full run of EVERY template: bypass the schedule "
-        "and the already-serviced/done/paused status filter, then get-or-create "
-        "and launch each template's real `recurring/<name>` task. Identical to a "
-        "bare `coga recurring` (real Slack, git sync, "
-        "serviced-period ledger advance) — just forced. A template that already "
-        "ran this period is re-launched. A canceled period task is refused; "
-        "delete it before starting a fresh run.",
+        help="Run EVERY enabled template now: ignore the schedule and each "
+        "template's serviced period, then create and launch its run. Identical "
+        "to a bare `coga recurring` (real notifications, publication, serviced "
+        "period recorded) — just forced. A template with an open run ticket is "
+        "still skipped; finish or delete that run first.",
     ),
     agent: str | None = typer.Option(
         None,
@@ -105,12 +103,6 @@ def launch(
         ...,
         help="Recurring task name — the directory under coga/recurring/.",
     ),
-    rerun: bool = typer.Option(
-        False,
-        "--rerun",
-        help="Start a fresh run even if this period already finished. "
-        "Human-paused and canceled runs stay parked.",
-    ),
     interactive: bool = typer.Option(
         False,
         "--interactive",
@@ -125,7 +117,12 @@ def launch(
         "assignee is not rewritten.",
     ),
 ) -> None:
-    """Create a named recurring template now and launch it."""
+    """Run a named recurring template now, whatever its schedule.
+
+    Runs the template's current period even when it was already serviced, and
+    records it as serviced. Refused while a run ticket for the template is
+    open (finish or delete it first).
+    """
     inherited_agent = (ctx.obj or {}).get("agent_override")
     if (
         agent is not None
@@ -148,7 +145,7 @@ def launch(
         sys.exit(2)
 
     code = run_recurring_named(
-        cfg, name, rerun=rerun, interactive=interactive, agent_override=agent_override
+        cfg, name, interactive=interactive, agent_override=agent_override
     )
     if code:
         sys.exit(code)

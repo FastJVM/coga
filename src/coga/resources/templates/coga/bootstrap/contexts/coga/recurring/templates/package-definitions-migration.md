@@ -20,8 +20,7 @@ a migration branch reviewed as a PR.
 4. Back up every local definition being considered, with supporting files.
    Save `coga/recurring/` completely: full blackboards, attachments, parked
    `_name/` directories, `retires.md`, and the prior `jobs.toml` or its absence.
-   Also save frozen `coga/tasks/recurring/` periods, `coga/log.md`, and each
-   clone's `coga/.coga/recurring-clone/` ledgers/logs. Keep verified backups
+   Also save frozen `coga/tasks/recurring/` periods and `coga/log.md`. Keep verified backups
    outside the checkout. For example, with `backup_dir` set to durable
    backup storage:
 
@@ -115,8 +114,7 @@ the **current** blackboard. Re-inventory that parent before retrying.
 A parent with no useful state may have no local ticket
 until first use. Verify removed paths separately in the resulting commit. On
 conflict preserve both sides and reconcile newer state
-before retrying. Frozen periods, copied scripts, worklists, shared log and
-clone ledgers stay intact.
+before retrying. Frozen periods, copied scripts, worklists and the shared log stay intact.
 
 ## 5. Other reusable definitions
 
@@ -136,7 +134,7 @@ For files in the retired `<coga root>/resources/` directory, follow the
 
 The effective catalog shows converted jobs as bundled and overrides as local,
 with unchanged selection/parking. Validate recurring definitions and compare
-saved blackboards, worklists, frozen periods and clone ledgers. Freshen all
+saved blackboards, worklists and frozen periods. Freshen all
 participating checkouts before resuming writers so stale local definitions
 cannot be committed again.
 
@@ -152,8 +150,7 @@ Keep writers quiesced. Restore each converted definition and reviewed sibling
 from verified backups, placing the carrier's **current** blackboard below the
 restored ticket's fence. State may have advanced: never overwrite it with backup
 state. Restore previous selection (or its absence) through an ordinary reviewed
-commit. Retain current worklists, frozen periods, audit history and
-all clone ledgers. Never replay or recreate periods; the ledger already records
+commit. Retain current worklists, frozen periods and audit history. Never replay or recreate periods; the ledger already records
 what ran. Compare restored definitions against the backup, blackboards against
 their pre-rollback bytes, and the effective catalog before resuming writers.
 Rehearse this while writers remain paused; rollback still requires compatible

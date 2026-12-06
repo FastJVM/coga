@@ -24,8 +24,13 @@ is `coga status` and the ticket bodies; stage posture is
   locks or `coga sync`; the owner is a ticket's single writer; unclean
   operations stop rather than recover; `git.py` goes. This reverses the
   publication and claim guarantees that the microkernel work preserved, and
-  cancels the `git-sync/` group. The change landed in #1279. Design and decisions:
-  [`v1/03-use-git-like-everyone-remove-coga-s-publication-ab`](../../../../coga/tasks/v1/03-use-git-like-everyone-remove-coga-s-publication-ab.md).
+  cancels the `git-sync/` group. Two consequences are accepted, not gaps to
+  fix: there is no one-session-per-checkout guard (two sessions in one
+  checkout are the human's business, like two editors on one repo), and with
+  no lock or mutex of any kind, two local commands racing on one ticket can
+  lose an update. The change landed in #1279. The design ticket was
+  `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`, since deleted
+  ([last revision](https://github.com/FastJVM/coga/blob/2120cf207ba4b27557db10ed2370ec6ece4b8bdc/coga/tasks/v1/03-use-git-like-everyone-remove-coga-s-publication-ab.md)).
   **Amended 2026-11-25 (owner):** a workflow may declare `enter:` / `exit:`
   step scripts. The kernel stays Git-agnostic: it runs the named skill's
   `run.py` before each step starts and once after each step change (`coga
@@ -37,14 +42,14 @@ is `coga status` and the ticket bodies; stage posture is
   `git: ticket-branch` launch mode and reverses v1/03's "the final bump on
   the branch reaches main with the PR merge" and C3's ticket commit in the PR
   script. Design:
-  [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the.md);
+  [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the/ticket.md);
   contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#branch-step-scripts).
   **Amended 2026-11-25 (owner):** `coga sync <ticket>` returns as the
   manual publish path, a thin caller of the ticket workflow's `exit` script
   (for example after a rejected push or offline work). It writes no
   lifecycle state and refuses a workflow with no `exit`. This reverses
   v1/03's removal of the name only; the kernel still does no Git work. Design:
-  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual.md);
+  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
   contract: [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#manual-publish-coga-sync).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The
@@ -52,8 +57,8 @@ is `coga status` and the ticket bodies; stage posture is
   and [checkout policy](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#checkout-policy)
   apply across Coga. [Recurring runs](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md#checkout-policy)
   are the sole exception to using the original checkout. Implementation
-  needs to give each recurring run one disposable checkout, keep records
-  visible across runs, and replace paths that create separate worktrees.
+  keeps each run in the checkout selected for its jobs and its records
+  visible across runs.
 - **V1 ships for first users and ships hackable (2026-10-27, amended 2026-11-12).**
   The owner requires easy installation and working first-task paths on macOS
   and native Windows, a finished README with matching user documentation, and

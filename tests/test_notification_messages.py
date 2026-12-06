@@ -125,7 +125,6 @@ def _make_task(
     assignee: str | None = "claude",
     on_final: bool = False,
     pr_url: str | None = None,
-    force_directory: bool = False,
 ) -> tuple[str, Path]:
     cfg = load_config(repo)
     if workflow is None and status != "draft":
@@ -143,13 +142,9 @@ def _make_task(
             contexts=[],
             owner="marc",
             status=status,
-            force_directory=force_directory,
         )
     path = ref["path"]
-    # `create_task` yields a file-form task (`tasks/<slug>.md`), while the
-    # workflow-less helper writes a dir-form task; resolve the ticket file for
-    # either shape.
-    ticket_path = path if path.is_file() else path / "ticket.md"
+    ticket_path = path / "ticket.md"
     if workflow and on_final:
         t = Ticket.read(ticket_path)
         steps = t.workflow["steps"]
@@ -300,25 +295,25 @@ def test_completion_identity_requires_matching_execution_context(
     slug, path = _make_task(repo, status="active", on_final=action == "finish")
     if caller == "metadata":
         monkeypatch.setenv("COGA_TASK_SLUG", slug)
-        monkeypatch.setenv("COGA_TASK_TICKET", str(path))
+        monkeypatch.setenv("COGA_TASK_TICKET", str(path / "ticket.md"))
         monkeypatch.setenv("COGA_ASSIST_AGENT", "claude")
     elif caller.endswith("supervised"):
         monkeypatch.setenv("COGA_SUPERVISED", "1")
         monkeypatch.setenv(
             "COGA_EXPECTED_TASK",
             str(
-                repo / "tasks" / "other.md"
+                repo / "tasks" / "other"
                 if caller == "other-supervised"
                 else path
             ),
         )
-        monkeypatch.setenv("COGA_EXPECTED_STEP", Ticket.read(path).step)
+        monkeypatch.setenv("COGA_EXPECTED_STEP", Ticket.read(path / "ticket.md").step)
         if caller == "override-supervised":
             monkeypatch.setenv("COGA_EXPECTED_AGENT", "codex")
     elif caller.endswith("script"):
         monkeypatch.setenv(
             "COGA_SCRIPT_TASK",
-            str(path if caller == "script" else repo / "tasks" / "other.md"),
+            str(path if caller == "script" else repo / "tasks" / "other"),
         )
     posts = _capture(monkeypatch)
     command = ["mark", "done", slug] if action == "mark-done" else ["bump", slug]
@@ -373,19 +368,21 @@ def test_slack_fyi_includes_title(
 # --- recurring create -------------------------------------------------------
 
 
+def _report_scan_notes(cfg, scan):  # type: ignore[no-untyped-def]
+    """Run the sweep's scan report with a throwaway record and publication."""
+    from coga.recurring_autofix import RunRecord
+    from coga.recurring_runner import _Publication, _report_scan
+
+    return _report_scan(cfg, scan, RunRecord(started=datetime(2026, 6, 9)), _Publication())
+
+
 def test_recurring_create_is_silent(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from coga.recurring_runner import _report_scan_notes
     from coga.recurring import DueScan, DueTask
     from coga.tasks import TaskRef
 
-    # Recurring period tasks are always directory-form because they may carry
-    # deterministic and state-snapshot siblings. The `TaskRef` below must agree:
-    # with `file_form=True`, `ticket_path` returns the directory itself and
-    # `_report_scan_notes`'s period-lease read raises IsADirectoryError before the
-    # notification assertion is ever reached.
-    slug, path = _make_task(repo, status="active", force_directory=True)
+    slug, path = _make_task(repo, status="active")
     posts = _capture(monkeypatch)
     cfg = load_config(repo)
 
@@ -393,7 +390,7 @@ def test_recurring_create_is_silent(
         tasks=[
             DueTask(
                 template="weekly",
-                ref=TaskRef(slug=slug, path=path, file_form=False),
+                ref=TaskRef(slug=slug, path=path),
                 last_fire=datetime(2026, 6, 9),
                 period_key="2026-W24",
                 created=True,
@@ -410,7 +407,6 @@ def test_recurring_scan_error_posts_live_to_important(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coga.recurring import DueScan
-    from coga.recurring_runner import _report_scan_notes
 
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
@@ -430,7 +426,7 @@ def test_recurring_scan_error_without_important_webhook_does_not_abort(
 ) -> None:
     """A repo with no resolved important webhook must still finish its sweep.
 
-    Regression: `_report_scan_notes` sent the skipped-template summary with an
+    Regression: the scan report sent the skipped-template summary with an
     unwrapped `important=True`, so the channel's configuration refusal
     propagated out of the scan phase — which runs before the launch loop — and
     took the whole sweep down over a report already on stderr and in the scan
@@ -438,7 +434,6 @@ def test_recurring_scan_error_without_important_webhook_does_not_abort(
     omitting the key.
     """
     from coga.recurring import DueScan
-    from coga.recurring_runner import _report_scan_notes
 
     monkeypatch.delenv("COGA_IMPORTANT_WEBHOOK_URL")
     urls: list[str] = []

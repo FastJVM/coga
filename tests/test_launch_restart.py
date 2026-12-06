@@ -391,6 +391,6 @@ def test_session_uses_local_ticket_when_remote_advances(
     )
     assert primary_ticket.status == "done"
     assert "status: active" in git_chain_repo.git(
-        "show", f"main:coga/tasks/{slug}.md", cwd=git_chain_repo.origin,
+        "show", f"main:coga/tasks/{slug}/ticket.md", cwd=git_chain_repo.origin,
     )
     assert not (git_chain_repo.coga_os / "tasks" / "rival" / "ticket.md").exists()

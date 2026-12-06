@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 7 (review)
 agent: claude
 ---
 
@@ -69,7 +69,7 @@ Why it matters: two task shapes double every path computation that touches ticke
 
 ### Proposed shape
 
-**0. Cutover (owner decision 2026-12-05): rename on `main` first, no PR.** Today's code already reads directory form, so the renames can land before the code that refuses file form, and no window exists where `main` holds file-form tickets under refusing code.
+**0. Cutover (owner decision 2026-12-05): rename on `main` first, no PR. Done 2026-12-05 in `36ec5dd81`; see the blackboard.** Today's code already reads directory form, so the renames can land before the code that refuses file form, and no window exists where `main` holds file-form tickets under refusing code.
 - The owner (or an attended session at the owner's request) does §0 before this ticket is unblocked and launched, never the implementing agent: by then enter has already switched to the stale branch. First commit any pending ticket-state edits as their own commit, so the rename commit stays pure. On a clean `main` checkout, outside any ticket launch, `git mv` every loose `coga/tasks/**/<slug>.md` (rule in §4, parked `_v2/` included, `README.md` excluded) to `<slug>/ticket.md`. Commit only the renames, with no content edits so `--follow` history survives, and push straight to `origin/main`. Leave the untracked draft `coga/tasks/megalaunch-strands-the-checkout-on-a-ticket-branch.md` untracked, but move it too. Do not touch an unrelated local `coga/log.md` edit.
 - Before committing, run `coga validate --json` and `coga status` with the old code to confirm they still pass on the converted tree.
 - This is a one-off `git mv` loop, not the `bootstrap/migrate` ticket, which does not exist yet. On this repo the migration later reports nothing to do.
@@ -278,12 +278,12 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1335
+reviewed: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
 branch: coga/simplify-log-1-make-every-ticket-directory-form
 base: main
 remote: origin
 
-
-The blackboard is a notepad to be written to often as the human and agent works through a task.
 
 ## Owner decisions (2026-12-05)
 
@@ -295,6 +295,14 @@ All earlier Open Questions and evaluator must-fix #1 are answered, and the spec 
 - Migration: packaged `bootstrap/migrate` command ticket, not `coga_edge.migrate`, matching ticket `simplify/2` (§4).
 
 Both evaluator reviews are folded into §0, §1, §4, §5, the acceptance criteria and Context. Second-review must-fix #1 (other ticket branches) is settled as option (a) in §0.
+
+## §0 cutover done (2026-12-05)
+
+Done in the owner's attended authoring session, before implement was relaunched:
+- Ticket-state commit `679fa9e13`, then the rename-only commit `36ec5dd81` (239 tracked `git mv`, 0 insertions/deletions; 120 live + 119 `_v2/`), pushed to `origin/main`. The untracked draft `megalaunch-strands-the-checkout-on-a-ticket-branch` was moved to `<slug>/ticket.md` and left untracked. Before the commit, the old code's `coga validate --json` reported no errors, and `coga status` showed the same 51 tasks.
+- In-flight branches: a rebase failed on `simplify/1` and `simplify/7`, whose histories contain merge commits that reconcile earlier PR rebases. All four (`simplify/1`, `simplify/3`, `simplify/6`, `simplify/7`) were therefore **merged with `main`** instead (clean merges) and pushed as fast-forwards. That deviates from option (a)'s "rebase and force-push", but it rewrites no history and has the same effect. Each merged tree has no loose ticket outside `_` trees.
+- 11 live tickets' branches with no commits of their own, this ticket's branch included, were fast-forwarded to `main`, local and `origin`.
+- Branches of done or canceled tickets were left alone. The implementation handoff records link repairs.
 
 ## Evaluator review
 
@@ -317,6 +325,233 @@ Second cold review (2026-12-05), after the owner decisions. The first review's m
 - Scope is large but coherent; §5 is the natural split if peer review struggles, and it must merge no later than the refusal.
 - Prompt size: Description 38%. Trim the blackboard once the blocker is resolved.
 - Add a fresh-clone discovery check and an implement-to-peer-review handoff on the reset branch.
+
+## Implement handoff (2026-12-05)
+
+Commits on the branch, rebased onto `origin/main` (`a6c70b2ff`):
+- `5b7bad3fd`: rename-only commit for the fixtures and the packaged `coga-build` ticket (§6).
+- `cc8b18a22`: implementation, tests and docs (§1–§5, §7, §8).
+- `2972532cd`: link-only repairs. That is 69 links: `<slug>.md` → `<slug>/ticket.md`, and the extra `../` that renamed tickets now need. The commit covers `coga-dev/current-direction` plus 8 files under `coga/tasks/`. Nine relative links in `_v2/` and `v1/` tickets were already broken before the rename, because their targets never existed. They are left as they were.
+
+Notes for review:
+- `cli._run_app` is the single CLI catch for `TaskLayoutError`, which exits 2. These packaged command scripts also catch it: status, show, unblock, retire, recurring-promote and recurring-list. Megalaunch's `main` catches it too.
+- `FileFormTaskError` checks the current branch (`git symbolic-ref`) only on the error path. On a `coga/*` branch it gives the rebase recovery instead of the migration command.
+- `ticket-enter` checks the recorded branch's tip (local, else remote-tracking) with `git ls-tree --full-tree` before `switch_carrying`, and checks `HEAD` when already on the branch. The recovery is tested end to end in `tests/test_ticket_enter_exit.py`.
+- In `bootstrap/migrate`, every step is planned before any step is applied. Ticket 5's log steps may need sequential plan/apply if they depend on this step's moves.
+- `validate_drift` classifies `file-form-ticket` as human-needed.
+- With the owner's OK, I deleted the stale local ref `refs/worktree/coga/published`. It pointed at a missing object and was breaking every fetch.
+
+## Peer-review corrections
+
+Codex independently reviewed the original Claude implementation and wrote the owner-approved corrections. The initial review at `fafa355b3` reproduced unintended writes in a second workspace, under read-only launch and through a linked tasks root. First entry could create a branch whose committed tree still contained loose tickets. Parked create bypassed refusal, guided authoring emitted a traceback, validate used the wrong stream and packaged instructions still described two shapes.
+
+The corrected migration reads the launch-selected workspace, refuses read-only apply and linked roots, and names skipped linked groups so their owning workspace can be migrated. Tests exercise those cases and the base-conversion commit required before starting a branch. CLI coverage also distinguishes a Markdown-suffixed directory from a loose ticket and a dangling ticket link. The focused CLI, Git and instruction checks passed on `21ad301ae` (70 tests). The cutover and fixture commits contain 239 and 15 exact renames respectively.
+
+## PR
+
+```yaml
+title: Make every ticket a directory and refuse file-form tickets
+author: claude
+author_evidence: >-
+  Claude implemented the change in an attended session with four Claude
+  subagents assisting with fixture and test conversions. Codex authored
+  the peer-review corrections.
+head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+depth: deep
+rationale: >-
+  Directory-only discovery affects every operator command that resolves a
+  ticket. Review the migration's write boundaries and the committed-tree
+  checks that precede a Git branch switch.
+implementation: >-
+  Create, discover, carry, publish and delete tickets as directories.
+  Discovery, migration and branch entry share the loose-ticket classifier.
+  The migration plans all moves before writing, uses the workspace selected
+  at launch and reports skipped linked groups. Branch entry checks both
+  recorded branches and the starting commit for a new branch.
+deviations: >-
+  The base cutover merged converted main into four existing feature branches
+  to preserve their history. Link repairs have a separate commit. The
+  implementation session removed a broken local Git ref with owner approval.
+  Peer review published the rebased ticket branch with an exact lease after
+  verifying patch equivalence for all three previously published commits.
+limitations: >-
+  Nine pre-existing broken links in parked and v1 tickets are documented in
+  the implementation handoff. The interactive megalaunch picker was reviewed
+  in code. Native Windows and macOS verification is deferred to release.
+files:
+  coga/tasks/_v2/README.md: "Link repair after the directory-form rename (link-only commit)."
+  coga/tasks/_v2/marketing/demo-hackability-ask-claude-to-add-a-command-live/ticket.md: "Link repair after the directory-form rename (link-only commit)."
+  coga/tasks/run-a-workflow-step-script-that-publishes-only-the/ticket.md: "Link repair after the directory-form rename (link-only commit)."
+  coga/tasks/v1/10-test-install-on-windows/ticket.md: "Link repair after the directory-form rename (link-only commit)."
+  coga/tasks/v1/14-publish-coga-1-0-as-the-final-v1-step/ticket.md: "Link repair after the directory-form rename (link-only commit)."
+  coga/tasks/v1/README.md: "Link repair after the directory-form rename (link-only commit)."
+  coga/tasks/v1/microkernel/15-lifecycle-verbs-to-ticket-operations/ticket.md: "Link repair after the directory-form rename (link-only commit)."
+  coga/tasks/v1/microkernel/README.md: "Link repair after the directory-form rename (link-only commit)."
+  docs/contexts/coga-dev/codebase/SKILL.md: "Source map: one ticket shape, the shared classifier and bootstrap/migrate."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Link repair after the directory-form rename (link-only commit)."
+  scripts/clean-install/container.sh: "Read coga-build/ticket.md, falling back to an older release's coga-build.md."
+  src/coga/blackboard.py: "Docstring for the single ticket shape."
+  src/coga/cli.py: "Report TaskLayoutError from any command on stderr with exit 2, no traceback."
+  src/coga/commands/init.py: "Onboarding prune and owner/agent stamping use <slug>/ticket.md only."
+  src/coga/commands/update.py: "Managed onboarding scaffold is the tasks/coga-build directory."
+  src/coga/create.py: "create_task always writes <slug>/ticket.md; drops force_directory; refuses beside a stray <slug>.md."
+  src/coga/delete_task.py: "Always remove the task directory; refuse a non-ticket.md path."
+  src/coga/launch_script.py: "Drop the file-form guard in default-script resolution."
+  src/coga/logfile.py: "ref_tag_for_path no longer strips a file-form .md suffix (callers pass task directories)."
+  src/coga/recurring.py: "Drop force_directory and the task_dir None raise for period tickets."
+  src/coga/recurring_autofix.py: "Drop force_directory."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/migrate/ticket.md: "New bootstrap/migrate command ticket: invocation, modes, steps."
+  src/coga/resources/templates/coga/bootstrap/migrate/ticket.py: "New migration: tickets-to-directories step, report/--apply, conflicts refuse."
+  src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.py: "Report TaskLayoutError cleanly (exit 2, no traceback)."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: "Attachments always travel with the promoted ticket."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py: "Report TaskLayoutError cleanly (exit 2, no traceback)."
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: "Report TaskLayoutError cleanly (exit 2, no traceback)."
+  src/coga/resources/templates/coga/bootstrap/show/ticket.py: "Report TaskLayoutError cleanly (exit 2, no traceback)."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/run.py: "Refuse a stale-tree branch before switching (and when already on it); rebase snapshot filter drops task_is_dir."
+  src/coga/resources/templates/coga/bootstrap/skills/retro/done-ticket/SKILL.md: "Docs: directory form is the only ticket shape."
+  src/coga/resources/templates/coga/bootstrap/status/ticket.py: "Report TaskLayoutError cleanly (exit 2, no traceback)."
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.py: "Report TaskLayoutError cleanly (exit 2, no traceback)."
+  src/coga/resources/templates/coga/tasks/coga-build.md: "Rename-only move of the packaged onboarding ticket to directory form."
+  src/coga/resources/templates/coga/tasks/coga-build/ticket.md: "Rename-only move of the packaged onboarding ticket to directory form."
+  src/coga/runner.py: "Catch TaskLayoutError instead of DuplicateTaskSlugError."
+  src/coga/task_env.py: "COGA_TASK_DIR is always the task directory."
+  src/coga/tasks.py: "TaskLayoutError, FileFormTaskError, loose_ticket_paths; TaskRef loses file_form; list_tasks refuses loose tickets."
+  src/coga/validate.py: "Report a file-form tree as one file-form-ticket error; drop the task_dir None guard."
+  src/coga/views.py: "Fold commit times onto task directories only."
+  src/coga_edge/authoring.py: "Catch TaskLayoutError; drop file-form re-resolve comments."
+  src/coga_edge/megalaunch.py: "Report TaskLayoutError instead of a traceback."
+  src/coga_edge/migrate_in_progress.py: "Docstring example uses <slug>/ticket.md."
+  src/coga_edge/migrate_step_scripts.py: "Docstring example uses <slug>/ticket.md."
+  src/coga_edge/phone_home.py: "Catch TaskLayoutError."
+  src/coga_edge/ticket_git.py: "Drop task_is_dir; carried always includes attachments; refuse a ticket that is not <dir>/ticket.md."
+  src/coga_edge/trim_log.py: "Catch TaskLayoutError."
+  src/coga_edge/validate_drift.py: "Classify file-form-ticket; drop file-form remediation text and slug inference."
+  tests/fixtures/authoring_cancellation.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-granted.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-granted/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-inwindow.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-inwindow/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-needsfiling.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-needsfiling/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-unreadable.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-cand-unreadable/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-idea-lookalike.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/candidate/patent-idea-lookalike/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/not-a-patent.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/not-a-patent/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-between.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-between/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-nograntdate.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-nograntdate/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-w1-paid.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-w1-paid/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-w1-unpaid.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-w1-unpaid/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-w2-flag.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/reminders/tasks/maintenance/patent-w2-flag/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/seeded-repo/coga/tasks/auto/triage-inbound-email.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/seeded-repo/coga/tasks/auto/triage-inbound-email/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/seeded-repo/coga/tasks/declined-dream-finding.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/fixtures/seeded-repo/coga/tasks/declined-dream-finding/ticket.md: "Rename-only fixture/packaged ticket conversion to <slug>/ticket.md."
+  tests/required_package_resources.txt: "Require bootstrap/migrate and the moved coga-build ticket."
+  tests/test_authoring.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_blocker_reminders.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_bootstrap_ticket_skill_template.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_clean_install_harness.py: "Stub seeds coga-build/ticket.md; cover the older file-form release path."
+  tests/test_commands.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_compose.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_create.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_done_marker_emission.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_dream_validate_drift.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_init.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_launch.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_launch_restart.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_launch_script.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_log_retention.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_logfile.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_mark.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_megalaunch.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_migrate.py: "Migration report/apply/idempotency/conflicts/symlink and front-door refusals on a file-form tree."
+  tests/test_migrate_in_progress.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_migrate_step_scripts.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_notification_messages.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_open_pr.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_owner.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_packaging.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_recurring.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_retire.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_run_state.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_runner.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_smoke.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_status.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_tasks.py: "Refusal, classifier and single-shape TaskRef tests replace file-form discovery."
+  tests/test_telemetry.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_ticket.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_ticket_enter_exit.py: "Stale-tree branch refusal, recovery and converted-branch tests."
+  tests/test_trim_log.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  tests/test_validate.py: "Tests write and read <slug>/ticket.md; file-form assertions converted or removed."
+  docs/contexts/coga-dev/project-stage/SKILL.md: "Identify the packaged ticket migration as a bounded compatibility change."
+  src/coga/resources/prompt.md: "Tell every launched agent where to find the ticket and its attachments."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Describe final validation of the directory ticket."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: "Search ticket.md files across the live tree when checking for an open owner."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md: "Identify the files that receive blackboard fence repairs."
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md: "Describe the layout check on a resumed branch."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Search current ticket paths during reconciliation."
+  tests/test_dream_worker_templates.py: "Verify the whole-tree ticket search in the shipped scan instructions."
+  tests/test_retro_skill_template.py: "Verify the directory-ticket example in the inbound reference check."
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+  base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+  detail: >-
+    Codex reviewed the complete branch diff, independently of the original
+    Claude session, and reproduced the migration and branch-entry failures
+    in disposable workspaces. Codex authored and reviewed the corrections
+    and verified the resulting head. No outstanding review findings.
+checks:
+  - command: "TERM=dumb PYTHONPATH=\"$PWD/src\" TMPDIR=\"$TMPDIR/verified-suite\" .venv/bin/python -m pytest -q -p no:cacheprovider"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Pop!_OS 24.04 LTS on Linux, Python 3.12.12. 3230 passed, 29 skipped in 201.78s (0:03:21)."
+  - command: "TERM=dumb PYTHONPATH=\"$PWD/src\" .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_migrate.py tests/test_ticket_enter_exit.py tests/test_dream_worker_templates.py tests/test_retro_skill_template.py"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Pop!_OS 24.04 LTS on Linux, Python 3.12.12. 70 passed in 22.30s."
+  - command: "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli validate --json"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Validated 124 tasks with zero errors and 77 warnings. A fresh clone of converted main at the recorded base discovered 123 tasks and passed validation with the reviewed package."
+  - command: "PYTHONPATH=\"$PWD/src\" .venv/bin/python -m coga.cli launch bootstrap/migrate"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Exit 0. Nothing to do in this checkout."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "Clean."
+  - command: "rg -n \"file_form|task_is_dir|force_directory\" src"
+    status: passed
+    head: 21ad301ae5d9c44bceabe70ab8548439f1dbbeb9
+    base: ad9f65f2bdfe4fdbbd214598ff7faa892c67998c
+    detail: "No matches."
+```
 
 ## Blockers
 

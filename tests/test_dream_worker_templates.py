@@ -46,48 +46,26 @@ def test_dream_ships_as_a_recurring_template() -> None:
     assert "\n## Description\n" in text
 
 
-def test_dream_and_scheduler_cleanup_done_recurring_tickets() -> None:
-    """Dream cleans this sweep; the scheduler replaces stale completed runs."""
+def test_dream_leaves_recurring_runs_to_their_own_lifecycle() -> None:
+    """Finished runs are deleted at completion; Retro never takes them."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     # Prose wraps across lines; normalize whitespace and bold markers so phrase
     # assertions don't depend on where the line breaks fall.
     norm = " ".join(text.replace("**", "").split())
 
-    # Phase 4 cleans completed recurring tasks produced earlier in this sweep.
-    assert "A done `recurring/<name>` ticket from this sweep is eligible" in norm
-    assert "Never direct-delete on the ticket's class alone" in norm
-    assert "in Retro's checkout for a source on the base or in Dream's checkout for a verified handoff" in norm
-
-    # Never-committed period tickets are absent from the isolated base: Retro
-    # classifies them, then Dream deletes them in its own checkout.
-    assert "#### Untracked period tickets" in text
-    assert "`git ls-files -- <resolved task path>` and `git ls-tree HEAD -- <resolved task path>` both succeed with empty output" in norm
+    # Phase 4 excludes recurring runs; the untracked-period route is gone.
+    assert "it is not a recurring run (`recurring/<name>`)" in norm
+    assert "Untracked period tickets" not in text
+    assert "`untracked: <slug> [<slug> ...]`" not in norm
     assert "`git ls-tree <remote>/<base> -- <resolved task path>`" in norm
     assert "A successful empty result establishes absence" in norm
-    assert "`untracked: <slug> [<slug> ...]`" in norm
-    assert "`git status --porcelain -- <resolved task path>` prints nothing" in norm
-    assert "Report an ordinary ticket missing from the base as `human-needed`" in norm
+    assert "Report a candidate absent from the base as `human-needed`" in norm
+    assert "Dream last" not in norm and "runs Dream last" not in norm
 
-    verify_pr = norm.index("An `extract` handoff requires at least one verified knowledge PR receipt")
-    verify_artifact = norm.index("a byte-for-byte match with the snapshot")
-    verify_firing = norm.index("serviced-period audit lines in the live and snapshot logs")
-    delete = norm.index("Run `coga delete recurring/<name>` only for a verified match")
-    verify_delete = norm.index("Verify that the task path is gone")
-    remove_snapshot = norm.index("Delete the snapshot only after every local delete has been verified")
-    assert verify_pr < verify_artifact < verify_firing < delete < verify_delete < remove_snapshot
-    assert "After these checks pass, finish and verify the local cleanup in Untracked period tickets below. Then remove" in norm
-
-    # The scanner is the liveness fallback: it deletes an unreaped completed
-    # artifact before creating the next period's fresh task. Dream therefore
-    # never needs to reactivate or self-delete its predecessor.
-    assert "the recurring scanner deletes it before creating" in norm
-    assert "The previous Dream run is removed by that scanner fallback" in norm
-
-    # Phase 6 marks the Dream task done and STOPS — it must not self-delete.
-    assert "do not delete this task" in norm
-    assert "the recurring scanner deletes that prior-period artifact" in norm
-    assert "creates a fresh Dream task from this template" in norm
-    # The old self-delete instruction is gone.
+    # Phase 6 marks the Dream task done and STOPS — it must not self-delete;
+    # completion's exit step deletes the run.
+    assert "do not delete this task yourself" in norm
+    assert "completion's exit step publishes its removal and deletes it" in norm
     assert "coga delete <this-dream-task>" not in text
     assert "Dream cleans up after itself in the same run" not in text
 
@@ -95,9 +73,9 @@ def test_dream_and_scheduler_cleanup_done_recurring_tickets() -> None:
 
     blackboard = read_blackboard(DREAM_BLACKBOARD)
     blackboard_norm = " ".join(blackboard.split())
-    assert "Dream's per-period task is disposable after it is marked done" in blackboard_norm
+    assert "Dream's run ticket is deleted at completion" in blackboard_norm
     assert "Dream keeps no durable state here" in blackboard_norm
-    assert "not delete itself mid-run" in blackboard_norm
+    assert "`## Recurring` section" in blackboard_norm
     assert "deletes itself" not in blackboard
     assert "self-deleted" not in blackboard
 
@@ -227,7 +205,7 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     # Hole 3: both halves — the shard searches for an owner before emitting a
     # gap, and Phase 6 reconciles again with the whole corpus in view.
     assert "check whether the gap already has an owner" in scan_norm
-    assert "not only your shard's paths" in scan_norm
+    assert "all live-tree `ticket.md` files under `coga/tasks/`" in scan_norm
     assert "`owner: <slug>`" in scan_text
     assert "Still write the finding" in scan_norm
     assert "reconcile against open tickets before creating anything" in norm
@@ -390,7 +368,7 @@ def test_dream_shards_and_reconciles_the_scan_phases() -> None:
     assert "### Decide-half scan mechanics (Phases 2 and 3)" in text
     assert "bounded shards writing durable findings to disk" in norm
     assert "`bootstrap/dream/scan/scan-protocol`" in text
-    assert ".coga/dream-scans/<run-id>/<phase>" in text
+    assert '$TMPDIR/dream-scans/<phase>' in text
     assert "manifest.md" in text and "index.md" in text
     assert "Immediately create all four as empty regular files" in norm
     assert (
@@ -416,30 +394,28 @@ def test_dream_shards_and_reconciles_the_scan_phases() -> None:
     assert "sharded corpus read; classifies every finding" in text
 
 
-def test_dream_roots_scan_directories_in_gitignored_coga_state() -> None:
-    """A scan directory under `/tmp` was reaped mid-run, which empties a live
-    scan into a false `no-op` and leaves a `partial` result's recorded path
-    pointing at nothing. Template and protocol agree it lives under `.coga/`."""
+def test_dream_roots_scan_directories_in_launch_scratch() -> None:
+    """A scan directory under bare `/tmp` was reaped mid-run, which empties a
+    live scan into a false `no-op`. It lives in the launch's locked `$TMPDIR`
+    scratch — never in the checkout — and a `partial` phase records what it
+    needs on the blackboard because the directory ends with the launch."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     norm = " ".join(text.replace("**", "").split())
     protocol = (SCAN_TEMPLATES / "scan-protocol" / "SKILL.md").read_text(encoding="utf-8")
     protocol_norm = " ".join(protocol.split())
 
-    assert "`mkdir .coga/dream-scans/<run-id>/<phase>`" in norm
-    assert "never under `/tmp`, `mktemp -d`, or `$TMPDIR`" in norm
+    assert '`mkdir -p "$TMPDIR/dream-scans/<phase>"`' in norm
+    assert "Never write it inside the checkout" in norm
     assert "`mktemp -d` one directory per phase" not in norm
-    assert "record its absolute path, the unread paths" in norm
-    assert "nothing else removes it" in norm
-    assert "Remove the `<run-id>` directory once it is empty" in norm
+    assert "record the unread paths and a `human-needed` line" in norm
+    assert "Coga removes the scan directory with the launch scratch" in norm
+    assert ".coga" not in text
 
-    assert "`.coga/dream-scans/<run-id>/<phase>/`" in protocol_norm
-    assert "never under `/tmp`, `mktemp -d`, or `$TMPDIR`" in protocol_norm
+    assert "`$TMPDIR/dream-scans/<phase>/`" in protocol_norm
+    assert "never in the checkout" in protocol_norm
     assert "empty `findings.md` that reads as a clean `no-op`" in protocol_norm
-    assert "the directory is kept, not deleted" in protocol_norm
-
-    # `.coga/` is the state the packaged gitignore already keeps out of git.
-    gitignore = (RESOURCES / "templates" / "coga" / ".gitignore").read_text(encoding="utf-8")
-    assert ".coga/" in gitignore.splitlines()
+    assert "complete or `partial`, into its blackboard" in protocol_norm
+    assert "dream-scans/<run-id>" not in protocol_norm
 
 
 def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
@@ -481,9 +457,9 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
     for seed in (
         '"coga/coga.toml"', '"coga/log.md"', '"coga/context.md"', '"coga/.gitignore"',
         '"coga/.gitattributes"', '"coga/contexts/.gitignore"',
-        '"coga/recurring/digest/spool.md"',
     ):
         assert seed in protocol_text
+    assert "digest/spool.md" not in protocol_text
     assert 'parts[0] == "tasks"' in protocol_text
     assert 'files("coga.resources").joinpath("templates", "coga")' in protocol_text
     assert "COGA_PY=$(python3 -c 'from pathlib import Path; from shutil import which;" in protocol_text

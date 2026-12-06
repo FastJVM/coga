@@ -139,7 +139,7 @@ create sibling tokens. `COGA_SYSTEM_TMPDIR` preserves the system temp for
 Coga's own per-user locks, prompt files, sentinels, and skill scratch.
 An attended or delegated launch holds one scope through its step chain,
 including the script phase and step-start hooks. Megalaunch opens a scope
-per child chain, recurring clone scripts one per run, and guided
+per child chain, and guided
 `coga ticket` one per interview. Exit hooks run with their own scope.
 Read-only dispatch uses one scope and skips sweeping. Prompt reports and
 parser-only script help create no scratch area.
@@ -158,12 +158,6 @@ directories at least 60 seconds old when checked under a new lock.
 Repo-wide `coga validate` reports the same leftovers as `orphan-tmp` and
 `coga validate --fix` removes them. If purged scratch contained a linked
 worktree, `git worktree prune` clears its stale metadata.
-
-Repo-wide validation reports one `legacy-state` warning for each retired
-`.coga/data` or `.coga/tmp` area present in the Coga root. Each warning gives
-the size and names any pending exit markers. Review the files and finish
-pending handoffs before removing the retired areas by hand.
-[Step scripts](../workflows/SKILL.md#step-scripts)
 
 If the absolute token directory path exceeds 64 bytes, each launch warns
 once on stderr and uses the configured path. Unix socket paths have a

@@ -8,7 +8,7 @@ title: List recurring work
 Launch executes the sibling `ticket.py` with trailing arguments, including
 `--help`. This command has no agent phase, workflow, task or blackboard.
 
-Show the effective local and package catalog, selection and load errors, firing times, clone ledger state and instantiated period tasks. Unselected bundled definitions are summarized as available. This inspects schedules without admitting or launching work.
+Show the effective local and package catalog, selection and load errors, firing times, serviced periods and instantiated period tasks. Unselected bundled definitions are summarized as available. This inspects schedules without admitting or launching work.
 
 Successful reports exit 0; argument and configuration errors exit 2. The
 read-only invocation needs existing valid configuration, but no configured

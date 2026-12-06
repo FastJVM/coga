@@ -11,7 +11,7 @@ coga/
   coga.local.toml    machine-local config (gitignored; user, overrides)
   context.md         repo-context layer of every composed prompt
   log.md             repo-global audit log (CLI-managed)
-  tasks/             tickets: <slug>.md, or <slug>/ticket.md plus attachments,
+  tasks/             tickets: <slug>/ticket.md plus attachments,
                      at any sub-directory depth
   recurring/<name>/  local recurring definitions or package-backed state
   recurring/jobs.toml explicit recurring activation choices

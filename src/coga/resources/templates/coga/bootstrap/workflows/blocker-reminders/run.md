@@ -12,8 +12,8 @@ steps:
 
 ## remind
 
-Script-backed recurring task. `coga launch` runs the period task's reserved
-`ticket.py`, which scans blocked tasks and paused recurring periods with open asks,
+Script-backed recurring task. `coga launch` runs the run ticket's reserved
+`ticket.py`, which scans blocked tasks and paused recurring runs with open asks,
 posts owner reminders for unresolved blockers without a matching
 `## Blocker reminders` watermark, and records that watermark on the task.
 The scan leaves lifecycle state untouched; eligibility, recovery guidance

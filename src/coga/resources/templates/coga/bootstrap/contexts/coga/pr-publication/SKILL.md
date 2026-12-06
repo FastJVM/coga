@@ -6,11 +6,12 @@ description: Open a reviewable PR using the declared Git workflow script and the
 # Open the ticket's PR
 
 Use `run: git/push-and-open-pr` in a code workflow. It reads the ticket's
-`## Dev` record and commits, pushes, and opens the PR from the current branch.
+`## Dev` record, pushes the recorded branch, opens or reuses its PR, records
+`pr:`, and bumps; it makes no commit itself.
 The human and agent responsibilities are in [coga/git](../git/SKILL.md).
 
-The script requires committed implementation changes. It pushes state and
-checks GitHub for a PR on the recorded branch. It reuses an open PR on the
+The script requires committed implementation changes. It pushes the branch
+and checks GitHub for a PR on the recorded branch. It reuses an open PR on the
 recorded base and readies a draft. A closed PR, wrong base, or failed Git or
 GitHub operation stops the step. An already pushed branch or open PR can be
 reused when retrying a partial run. Configure push access and authenticate

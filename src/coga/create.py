@@ -28,7 +28,7 @@ from coga.taskfile import (
     join_task_body,
     split_body,
 )
-from coga.tasks import TaskRef, list_tasks
+from coga.tasks import MIGRATE_COMMAND, TaskRef, list_tasks
 from coga.ticket import Ticket
 from coga.workflow import Workflow
 
@@ -152,10 +152,11 @@ def create_task(
     description: str | None = None,
     body: str | None = None,
     secrets: Any = None,
-    force_directory: bool = False,
     created_by: str = "human",
 ) -> dict[str, Any]:
-    """Create a task directory. Returns dict with {slug, path}.
+    """Create a task directory holding `ticket.md`.
+
+    Returns dict with {slug, path}; `path` is the new `<slug>/` directory.
 
     Pass `description` for the common case — the body is built as the canonical
     `ticket.md` resource, including its field guide. Pass `body` instead to write a
@@ -225,22 +226,23 @@ def create_task(
 
     directory = _normalize_create_dir(cfg, directory)
     base_slug = slug_override or slugify(title)
-    # Creates land at the top level by default (`tasks/<slug>.md` or
-    # `tasks/<slug>/`), or under `tasks/<directory>/` when a sub-directory is
+    # Creates land at the top level by default (`tasks/<slug>/ticket.md`), or
+    # under `tasks/<directory>/` when a sub-directory is
     # given (the `<dir>/<leaf>` positional path). Slug uniqueness is
     # per-directory — a task in a different sub-directory (or the top level)
     # may reuse the leaf, so only clear slugs already living in the SAME
     # directory. A parked (`_`-prefixed) directory is invisible to
     # `list_tasks`, so its leaves are read off disk instead.
+    live_tasks = list_tasks(cfg)
     if is_parked_dir(directory):
         parked = tasks_dir(cfg) / directory
         existing_slugs = (
-            {p.stem if p.is_file() else p.name for p in parked.iterdir()}
+            {p.name for p in parked.iterdir() if p.is_dir()}
             if parked.is_dir()
             else set()
         )
     else:
-        existing_slugs = {t.slug for t in list_tasks(cfg) if t.directory == directory}
+        existing_slugs = {t.slug for t in live_tasks if t.directory == directory}
     slug = base_slug
     n = 2
     while slug in existing_slugs:
@@ -251,30 +253,25 @@ def create_task(
     blackboard = render_blackboard(title)
     ticket_template = read_packaged_resource("ticket.md") if body is None else None
 
-    # A task is a single `tasks/<slug>.md` file unless a caller explicitly
-    # needs siblings (recurring period tasks carry a `.state-snapshot.json`).
-    needs_dir = force_directory
-    file_form = not needs_dir
-    if needs_dir:
-        task_dir = base_dir / slug
-        if task_dir.exists():
-            raise ValueError(f"Task directory already exists: {task_dir}")
-        task_dir.mkdir(parents=True)
-        ticket_path = task_dir / "ticket.md"
-        result_path = task_dir
-    else:
-        ticket_path = base_dir / f"{slug}.md"
-        if ticket_path.exists() or (base_dir / slug).is_dir():
-            raise ValueError(f"Task already exists: {ticket_path}")
-        ticket_path.parent.mkdir(parents=True, exist_ok=True)
-        result_path = ticket_path
+    # Every task is a `<slug>/` directory holding `ticket.md`, so it can own
+    # attachments (a recurring period's `.state-snapshot.json`, a script).
+    task_dir = base_dir / slug
+    if task_dir.exists():
+        raise ValueError(f"Task directory already exists: {task_dir}")
+    stray = base_dir / f"{slug}.md"
+    if stray.is_file() or (stray.is_symlink() and not stray.is_dir()):
+        raise ValueError(
+            f"A file-form ticket already sits at {stray}. Every ticket is now a "
+            f"directory; convert it with: {MIGRATE_COMMAND}"
+        )
+    ticket_path = task_dir / "ticket.md"
 
     # The TaskRef discovery will report for this new task. Its `id_slug` is the
     # canonical task reference; the path is the only identity, so nothing is
     # copied into frontmatter to drift from it. A sub-directory create qualifies
     # the slug with it.
     qualified_slug = slug if directory is None else f"{directory}/{slug}"
-    created_ref = _task_ref_for_created(qualified_slug, result_path, file_form=file_form)
+    created_ref = _task_ref_for_created(qualified_slug, task_dir)
 
     # Canonical frontmatter order. Optional declarations are written only when
     # they say something: an empty `contexts`/`skills`/`secrets` list is
@@ -345,6 +342,7 @@ def create_task(
     # One file per task: body + fence + blackboard, no sibling blackboard.md /
     # log.md. Audit history goes to the repo-global log.
     full_body = join_task_body(ticket_body, blackboard)
+    task_dir.mkdir(parents=True)
     Ticket(frontmatter=fm, body=full_body).write(ticket_path)
 
     actor = f"{created_by}:{cfg.current_user}" if created_by == "human" else created_by
@@ -352,7 +350,7 @@ def create_task(
 
     assert_task_valid(cfg, created_ref, action="create")
 
-    return {"slug": created_ref.id_slug, "path": result_path}
+    return {"slug": created_ref.id_slug, "path": task_dir}
 
 
 def is_parked_dir(directory: str | None) -> bool:
@@ -428,16 +426,15 @@ def _normalize_create_dir(cfg: Config, directory: str | None) -> str | None:
     return normalized
 
 
-def _task_ref_for_created(slug: str, path: Path, *, file_form: bool) -> TaskRef:
+def _task_ref_for_created(slug: str, path: Path) -> TaskRef:
     """Build the same TaskRef that discovery will report for a new task.
 
-    `path` is the `.md` file for a file-form task, or the task directory for a
-    directory-form one.
+    `path` is the new task directory.
     """
     head, sep, leaf = slug.rpartition("/")
     if sep and head:
-        return TaskRef(slug=leaf, path=path, directory=head, file_form=file_form)
-    return TaskRef(slug=slug, path=path, file_form=file_form)
+        return TaskRef(slug=leaf, path=path, directory=head)
+    return TaskRef(slug=slug, path=path)
 
 
 def _select_main_agent(cfg: Config, agent: str | None, *, status: str) -> str | None:

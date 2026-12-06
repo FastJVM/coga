@@ -72,6 +72,22 @@ def fence_count(text: str) -> int:
     return len(_fence_matches(text))
 
 
+def split_at_fence(text: str) -> tuple[str, str]:
+    """Split raw ticket text into (everything through the fence, blackboard).
+
+    Byte-exact like `replace_blackboard`: the first part keeps the frontmatter
+    and body verbatim. Raises `TaskFileError` unless there is exactly one fence.
+    """
+    matches = _fence_matches(text)
+    if len(matches) != 1:
+        raise TaskFileError(
+            f"expected exactly one blackboard fence ({BLACKBOARD_FENCE!r}); "
+            f"found {len(matches)}"
+        )
+    end = matches[0].end()
+    return text[:end], text[end:]
+
+
 class TaskFileError(Exception):
     """Raised when a task `ticket.md` is malformed for the single-file format.
 
@@ -401,6 +417,7 @@ def join_task_body(body_above: str, blackboard_text: str) -> str:
 __all__ = [
     "BLACKBOARD_FENCE",
     "fence_count",
+    "split_at_fence",
     "TaskFileError",
     "TaskFile",
     "split_body",

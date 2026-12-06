@@ -3,13 +3,8 @@
 Both `coga delete` and `coga run delete-task` remove the resolved local
 task. Recovery is via `git restore` when the task was committed.
 
-Both task shapes are handled, keyed off the resolved ticket path:
-
-- **Directory form** (`<dir>/ticket.md`) — removes that one task directory and
-  nothing else, after confirming it holds the ticket.
-- **File form** (`tasks/<slug>.md`) — removes that single file only. It never
-  touches the parent (a shared `tasks/` subtree), so a self-contained task can
-  be deleted without risking its neighbours.
+A task is a `<slug>/` directory holding `ticket.md`; deletion removes that
+one task directory and nothing else, after confirming it holds the ticket.
 """
 
 from __future__ import annotations
@@ -32,12 +27,12 @@ def run_delete_task(cfg: Config, ref: TaskRef) -> str:
     try:
         if not ticket.is_file():
             raise DeleteTaskError(f"{ticket} is not a file — refusing to delete")
-        if ticket.name == "ticket.md":
-            target = ticket.parent
-            shutil.rmtree(target)
-        else:
-            target = ticket
-            ticket.unlink()
+        if ticket.name != "ticket.md":
+            raise DeleteTaskError(
+                f"{ticket} is not a task's `ticket.md` — refusing to delete"
+            )
+        target = ticket.parent
+        shutil.rmtree(target)
     except OSError as exc:
         raise DeleteTaskError(f"could not delete {ticket}: {exc}") from exc
 

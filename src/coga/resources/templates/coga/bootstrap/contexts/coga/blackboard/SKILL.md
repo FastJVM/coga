@@ -90,7 +90,7 @@ reports the same error. The stock placeholder (packaged resource
 durable requirements into `## Description` / `## Context` first. A
 `## Production notes` section marks remaining content as intentional launch
 material and exempts it; `## Superseded designs` is excluded without
-exempting other notes. Later reactivations and forced recurring reruns do not
+exempting other notes. Later reactivations do not
 recheck. An `## Evaluator review` written by a live workflow step is working
 state for the next owner gate, not residue.
 
@@ -130,8 +130,7 @@ notes. The bundled `blackboard-size` recurring job, when selected in
 reports the same findings weekly: each flagged ticket's ref, measured size and the threshold. Its alert
 is informational. It creates no ticket, review or block, and an exceptional
 large blackboard may stay as it is. When `coga launch --prompt-report` shows the blackboard as the
-largest layer, do not delete history. Promote a file-form task to directory
-form, move dated evidence into sibling attachments (`tasks/<slug>/<topic>.md`,
+largest layer, do not delete history. Move dated evidence into sibling attachments (`tasks/<slug>/<topic>.md`,
 opening with an HTML comment naming the task and move date), and leave the
 current handoff, worklist and verification with a pointer to each. Keep
 `## Dev` and `## Blockers` in place, since CLI readers do not follow links.
@@ -161,9 +160,9 @@ Edit the local ticket. Follow [coga/git](../git/SKILL.md) to share it.
   the body keeps at most a one-line pointer. Keep rationale still needed for
   current work in live notes.
 - A resolved blocker keeps its ask.
-- A period task's blackboard is deleted at Dream's retro cleanup: durable
-  gotchas go under `## Gotchas` for extraction and last-run state goes on the
-  parent template's blackboard ([coga/period-task](../period-task/SKILL.md)).
+- A recurring run's blackboard is deleted when the run finishes: last-run
+  state goes on the parent template's blackboard and anything durable into a
+  doc before closing ([coga/period-task](../period-task/SKILL.md)).
 
 ## Concurrent writers
 

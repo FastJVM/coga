@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 
@@ -51,8 +52,15 @@ def carry_log_appends(before: str, working: str, published: str) -> str:
     """Append pending audit lines missing from the incoming log."""
     if not working.startswith(before):
         raise GitCarryError("local edits to existing audit lines")
-    present = set(published.splitlines())
-    pending = [line for line in working[len(before):].splitlines() if line and line not in present]
+    # Each identical event is a separate append. Compare only occurrences
+    # added since the common local base.
+    added = Counter(published.splitlines()) - Counter(before.splitlines())
+    pending = []
+    for line in working[len(before):].splitlines():
+        if added[line]:
+            added[line] -= 1
+        elif line:
+            pending.append(line)
     if pending and published and not published.endswith("\n"):
         published += "\n"
     return published + "".join(f"{line}\n" for line in pending)

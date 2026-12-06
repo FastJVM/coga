@@ -113,7 +113,7 @@ def test_ticket_title_creates_draft_and_launches_authoring(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prompts: list[str] = []
-    ticket_path = repo / "tasks" / "investigate-retries.md"
+    ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
 
     def author_workflow() -> None:
         # Simulate the bootstrap/ticket skill picking a workflow: guided
@@ -147,7 +147,7 @@ def test_ticket_path_title_drafts_in_subdirectory(
 ) -> None:
     """`coga ticket "v2/<title>"` drafts under tasks/v2/, same path syntax as create."""
     prompts: list[str] = []
-    ticket_path = repo / "tasks" / "v2" / "build-the-flow.md"
+    ticket_path = repo / "tasks" / "v2" / "build-the-flow" / "ticket.md"
 
     def author_workflow() -> None:
         t = Ticket.read(ticket_path)
@@ -197,7 +197,7 @@ def test_ticket_authoring_does_not_inject_coga_secrets(
         cfg=load_config(repo), title="Investigate retries", workflow_name="direct/body",
         contexts=[], owner="marc", agent="claude", status="draft",
     )
-    ticket_path = Path(created["path"])
+    ticket_path = Path(created["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter["secrets"] = [
         {"STRIPE_KEY": "env:STRIPE_SECRET_KEY"},
@@ -236,7 +236,7 @@ def test_ticket_authoring_scrubs_1password_auth(
     for key, value in op_auth.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("UNRELATED_VAR", "kept")
-    ticket_path = repo / "tasks" / "investigate-retries.md"
+    ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
     captured_env: dict[str, str] = {}
 
     class _Result:
@@ -341,7 +341,7 @@ def test_ticket_uses_discussion_template_when_agent_configures_one(
 
         """,
     )
-    ticket_path = repo / "tasks" / "investigate-retries.md"
+    ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
     captured: dict[str, object] = {}
 
     class _Result:
@@ -393,7 +393,7 @@ def test_ticket_agent_override_codex_gets_kickoff(
 
         """,
     )
-    ticket_path = repo / "tasks" / "investigate-retries.md"
+    ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
     captured: dict[str, object] = {}
 
     class _Result:
@@ -445,7 +445,7 @@ def test_ticket_refuses_draft_left_without_workflow(
     assert result.exit_code == 2, result.output
     assert "no workflow" in result.output
 
-    ticket = Ticket.read(repo / "tasks" / "investigate-retries.md")
+    ticket = Ticket.read(repo / "tasks" / "investigate-retries" / "ticket.md")
     assert ticket.workflow is None
 
 
@@ -455,7 +455,7 @@ def test_ticket_reports_post_exit_validation_errors(
 ) -> None:
     """Schema breakage authored by the interview fails before returning."""
     prompts: list[str] = []
-    ticket_path = repo / "tasks" / "investigate-retries.md"
+    ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
 
     def author_broken_ticket() -> None:
         t = Ticket.read(ticket_path)
@@ -554,7 +554,7 @@ def test_authoring_subprocess_dispatch_from_nested_directory(
         assert not (repo / "tasks").exists()
     else:
         ref, kickoff = "group/build-the-flow", "Begin (new ticket)"
-        draft = Ticket.read(repo / "tasks" / f"{ref}.md")
+        draft = Ticket.read(repo / "tasks" / ref / "ticket.md")
         assert draft.status == "draft" and draft.agent is None
         assert draft.workflow == (None if exit_code else "direct/body")
         assert draft.owner == "marc"
@@ -630,8 +630,8 @@ def test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state(
     for name in ("Duplicate", "Sibling"):
         create_task(cfg=cfg, title=name, workflow_name="direct/body", contexts=[],
                     owner="marc", agent="claude", status="active")
-    target = git_repo.coga_os / "tasks/duplicate.md"
-    sibling = git_repo.coga_os / "tasks/sibling.md"
+    target = git_repo.coga_os / "tasks/duplicate/ticket.md"
+    sibling = git_repo.coga_os / "tasks/sibling/ticket.md"
     ticket = Ticket.read(sibling)
     ticket.frontmatter["workflow"] = {
         "name": "design", "steps": [{"name": "review-design", "assignee": "owner"}],
@@ -698,7 +698,7 @@ def test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state(
         assert "missing/context" in output
     else:
         assert "missing/context" not in output
-    remote = git_repo.git("show", "main:coga/tasks/sibling.md", cwd=git_repo.origin)
+    remote = git_repo.git("show", "main:coga/tasks/sibling/ticket.md", cwd=git_repo.origin)
     assert "Sibling handoff." not in remote
     assert Ticket.read(target).status == "canceled"
     assert "Sibling handoff." in sibling.read_text(encoding="utf-8")
@@ -709,7 +709,7 @@ def test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state(
     support = git_repo.coga_os / "contexts/team/SKILL.md"
     assert support.is_file()
     assert not git_repo.origin_tracks("coga/contexts/team/SKILL.md")
-    assert "coga/tasks/sibling.md" in git_repo.git("status", "--porcelain")
+    assert "coga/tasks/sibling/ticket.md" in git_repo.git("status", "--porcelain")
 
 
 def test_ticket_requires_tty_before_spawning(
@@ -751,7 +751,7 @@ def test_ticket_existing_active_task_is_editable_without_status_change(
     result = CliRunner().invoke(app, ["queued-work"])
     assert result.exit_code == 0, result.output
 
-    ticket = Ticket.read(Path(ref["path"]))
+    ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "active"
     assert ticket.skills == []
     assert "Status: active" in prompts[0]
@@ -772,7 +772,7 @@ def test_ticket_reports_compose_error_for_broken_editable_task(
         agent="claude",
         status="active",
     )
-    ticket_path = Path(ref["path"])
+    ticket_path = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
     ticket.frontmatter["contexts"] = ["email/ghost"]
     ticket.write(ticket_path)
@@ -815,7 +815,7 @@ def test_ticket_edits_active_task(
 
     result = CliRunner().invoke(app, ["running-work"])
     assert result.exit_code == 0, result.output
-    assert Ticket.read(ref["path"]).status == "active"
+    assert Ticket.read(ref["path"] / "ticket.md").status == "active"
     assert len(prompts) == 1
 
 
@@ -833,10 +833,10 @@ def test_ticket_edits_blocked_task_without_unblocking(
         agent="claude",
         status="blocked",
     )
-    original_step = Ticket.read(ref["path"]).step
+    original_step = Ticket.read(ref["path"] / "ticket.md").step
     assert original_step is not None
     append_blocker(
-        Path(ref["path"]),
+        Path(ref["path"]) / "ticket.md",
         "agent:claude",
         "Which retry ceiling should the ticket specify?",
     )
@@ -846,7 +846,7 @@ def test_ticket_edits_blocked_task_without_unblocking(
     result = CliRunner().invoke(app, ["waiting-work"])
 
     assert result.exit_code == 0, result.output
-    authored = Ticket.read(ref["path"])
+    authored = Ticket.read(ref["path"] / "ticket.md")
     assert authored.status == "blocked"
     assert authored.step == original_step
     assert len(prompts) == 1
@@ -870,16 +870,16 @@ def test_ticket_repairs_invalid_status_with_terminal_shape(
         agent="claude",
         status="active",
     )
-    ticket = Ticket.read(ref["path"])
+    ticket = Ticket.read(ref["path"] / "ticket.md")
     assert ticket.step is not None
     ticket.frontmatter["status"] = "cancelld"
-    ticket.write(ref["path"])
+    ticket.write(ref["path"] / "ticket.md")
 
     def repair_lifecycle_shape() -> None:
-        authored = Ticket.read(ref["path"])
+        authored = Ticket.read(ref["path"] / "ticket.md")
         authored.frontmatter["status"] = "canceled"
         authored.frontmatter.pop("step", None)
-        authored.write(ref["path"])
+        authored.write(ref["path"] / "ticket.md")
 
     prompts: list[str] = []
     _allow_ticket_launch(
@@ -891,7 +891,7 @@ def test_ticket_repairs_invalid_status_with_terminal_shape(
     result = CliRunner().invoke(app, ["typoed-lifecycle"])
 
     assert result.exit_code == 0, result.output
-    authored = Ticket.read(ref["path"])
+    authored = Ticket.read(ref["path"] / "ticket.md")
     assert authored.status == "canceled"
     assert authored.step is None
     assert "Status: cancelld" in prompts[0]
@@ -917,7 +917,7 @@ def test_ticket_can_edit_canceled_task_without_reopening(
     result = CliRunner().invoke(app, ["declined-work"])
 
     assert result.exit_code == 0, result.output
-    assert Ticket.read(ref["path"]).status == "canceled"
+    assert Ticket.read(ref["path"] / "ticket.md").status == "canceled"
     assert len(prompts) == 1
 
 
@@ -1041,8 +1041,8 @@ def test_ticket_nested_bare_leaf_edits_existing_not_duplicate(
     assert captured["cmd"][-1] == "Begin (editing existing ticket)"
     assert "Coga task — marketing/relaunch" in _prompt_arg(captured["cmd"])
     # ...and did NOT scaffold a duplicate top-level draft.
-    assert not (repo / "tasks" / "relaunch.md").exists()
-    assert (repo / "tasks" / "marketing" / "relaunch.md").is_file()
+    assert not (repo / "tasks" / "relaunch").exists()
+    assert (repo / "tasks" / "marketing" / "relaunch" / "ticket.md").is_file()
 
 
 def test_ticket_ambiguous_bare_leaf_bails_without_launching(
@@ -1081,7 +1081,7 @@ def test_ticket_ambiguous_bare_leaf_bails_without_launching(
     assert "marketing/relaunch" in combined
     assert not called
     # No duplicate top-level draft was scaffolded.
-    assert not (repo / "tasks" / "relaunch.md").exists()
+    assert not (repo / "tasks" / "relaunch").exists()
 
 
 # --- authoring-agent resolution and `--pick-agent` -----------------------------
@@ -1221,7 +1221,7 @@ def test_ticket_authoring_agent_precedence(
     assert result.exit_code == 0, result.output
     assert captured["cmd"][0] == expected
     # The choice selects the interviewer only; the ticket keeps its agent.
-    assert Ticket.read(repo / "tasks" / f"{slug}.md").agent == "claude"
+    assert Ticket.read(repo / "tasks" / slug / "ticket.md").agent == "claude"
 
 
 @pytest.mark.parametrize(
@@ -1279,7 +1279,7 @@ def test_ticket_pick_agent_requires_tty_before_scaffolding(
     result = CliRunner().invoke(app, ["Picked title", "--pick-agent"])
     assert result.exit_code == 2
     assert "requires a TTY" in result.output + (result.stderr or "")
-    assert not (repo / "tasks" / "picked-title.md").exists()
+    assert not (repo / "tasks" / "picked-title").exists()
 
 
 @pytest.mark.parametrize("args", [[], ["--pick-agent"]])
@@ -1294,7 +1294,7 @@ def test_ticket_preflights_new_interviewer_before_writing_draft(repo, monkeypatc
     result = CliRunner().invoke(app, ["New draft", *args])
     assert result.exit_code == 2, result.output
     assert "Windows cannot represent this agent command" in result.output
-    assert not (repo / "tasks" / "new-draft.md").exists()
+    assert not (repo / "tasks" / "new-draft").exists()
 
 
 def test_ticket_pick_agent_lists_marks_and_uses_answer(

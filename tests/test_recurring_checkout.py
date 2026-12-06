@@ -127,7 +127,7 @@ def test_recurring_all_child_skips_its_own_checkout_preparation(
         lambda argv, **kwargs: captured.append(argv) or subprocess.CompletedProcess(argv, 0),
     )
     assert runner._run_repo_recurring(
-        tmp_path, force=False, interactive=False, agent_override=None, clone_only=False,
+        tmp_path, force=False, interactive=False, agent_override=None,
     ) == 0
     assert captured[0][-1] == "--checkout-prepared"
 

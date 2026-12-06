@@ -52,7 +52,7 @@ misses normally also get a `slack` line in `coga/log.md` for a ticket; the
 
 An explicit send such as `coga slack` exits with status 1 when it cannot
 post. An announcement of a transition already written — a block, a bump
-FYI, done or canceled, a watchdog pause, recurring alerts — reports and
+FYI, done or canceled, recurring alerts — reports and
 returns even when the webhook is missing. The markdown remains the source
 of truth; a failed announcement does not undo the transition.
 
