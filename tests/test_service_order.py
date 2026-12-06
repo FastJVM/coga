@@ -5,8 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from coga.service_order import leading_number, service_order
-from coga.tasks import TaskRef
+import pytest
+
+from coga.config import load_config
+from coga.paths import log_path
+from coga.service_order import creation_times, leading_number, service_order
+from coga.tasks import TaskRef, list_tasks
 
 
 def ref(id_slug: str) -> TaskRef:
@@ -130,3 +134,104 @@ def test_tasks_with_no_log_line_sort_last_stable_by_slug() -> None:
         ["zeta", "alpha", "known"],
         {"known": "2026-06-09 10:00"},
     ) == ["known", "alpha", "zeta"]
+
+
+def test_undated_numbered_member_still_runs_in_its_block() -> None:
+    """"Sorts last" is per slot: an undated `1-` still precedes a dated `2-`."""
+    assert order(
+        ["solo", "v2/2-migrate", "v2/1-schema", "undated"],
+        {
+            "solo": "2026-06-03 10:00",
+            "v2/2-migrate": "2026-06-01 10:00",
+        },
+    ) == ["v2/1-schema", "v2/2-migrate", "solo", "undated"]
+
+
+# --- creation_times --------------------------------------------------------
+
+
+def _repo(tmp_path: Path) -> Path:
+    company = tmp_path / "coga"
+    company.mkdir()
+    (company / "coga.toml").write_text(
+        'version = 1\ndefault_status = "draft"\n'
+        '[agents.claude]\ncli = "claude"\nfile = "CLAUDE.md"\n',
+        encoding="utf-8",
+    )
+    (company / "coga.local.toml").write_text('user = "marc"\n', encoding="utf-8")
+    return company
+
+
+def _ticket(company: Path, rel: str, created: str | None = None) -> None:
+    task_dir = company / "tasks" / rel
+    task_dir.mkdir(parents=True)
+    stamp = f"created: {created}\n" if created is not None else ""
+    (task_dir / "ticket.md").write_text(
+        "---\ntitle: X\nstatus: draft\nowner: marc\n"
+        f"{stamp}workflow: null\n---\n\n## Description\n",
+        encoding="utf-8",
+    )
+
+
+def _stamp(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%d %H:%M")
+
+
+def test_creation_times_field_beats_the_log_and_missing_field_falls_back(
+    tmp_path: Path,
+) -> None:
+    company = _repo(tmp_path)
+    _ticket(company, "dated", "2026-06-05 10:00")
+    _ticket(company, "legacy")
+    _ticket(company, "nowhere")
+    _ticket(company, "garbled", "'2026-06-05 10:00 '")  # padded: not a stamp
+    cfg = load_config(company)
+    log_path(cfg).write_text(
+        "2026-06-01 10:00 [dated] [human:marc] created\n"
+        "2026-06-02 10:00 [legacy] [human:marc] bumped\n"
+        "2026-06-03 10:00 [legacy] [human:marc] created\n"
+        "2026-06-04 10:00 [garbled] [human:marc] created\n",
+        encoding="utf-8",
+    )
+
+    times = creation_times(cfg, list_tasks(cfg))
+
+    assert times == {
+        "dated": _stamp("2026-06-05 10:00"),
+        # Earliest line of any kind, exactly as `first_activity_map` reads it.
+        "legacy": _stamp("2026-06-02 10:00"),
+        "garbled": _stamp("2026-06-04 10:00"),
+    }
+
+
+def test_creation_times_tolerates_an_absent_log(tmp_path: Path) -> None:
+    company = _repo(tmp_path)
+    _ticket(company, "dated", "2026-06-05 10:00")
+    _ticket(company, "legacy")
+    cfg = load_config(company)
+    assert not log_path(cfg).exists()
+
+    assert creation_times(cfg, list_tasks(cfg)) == {
+        "dated": _stamp("2026-06-05 10:00"),
+    }
+
+
+def test_creation_times_skips_the_log_when_every_ref_is_dated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    company = _repo(tmp_path)
+    _ticket(company, "a", "2026-06-05 10:00")
+    _ticket(company, "b", "2026-06-04 10:00")
+    cfg = load_config(company)
+    calls: list[object] = []
+    monkeypatch.setattr(
+        "coga.service_order.first_activity_map",
+        lambda cfg: calls.append(cfg) or {},
+    )
+
+    creation_times(cfg, list_tasks(cfg))
+    assert calls == []
+
+    _ticket(company, "c")
+    creation_times(cfg, list_tasks(cfg))
+    assert len(calls) == 1  # read once, however many refs need it

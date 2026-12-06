@@ -2832,3 +2832,91 @@ def test_snapshot_with_open_branch_step_warns(repo: Path) -> None:
     _write_frozen_ticket(repo, "branchy", open_branch=True, workflow="code/with-review")
     _write_frozen_ticket(repo, "plain", workflow="code/with-review")
     assert _stale_workflow(run(load_config(repo))) == ["branchy"]
+
+
+# --- created: ---------------------------------------------------------------
+
+
+def _created_issues(repo: Path, created_line: str | None) -> list:
+    cfg = load_config(repo)
+    made = create_task(
+        cfg=cfg,
+        title="Stamped",
+        workflow_name="code/with-review",
+        contexts=[],
+        owner="marc",
+        agent="claude",
+        status="draft",
+        description="Described.",
+    )
+    path = Path(made["path"]) / "ticket.md"
+    lines = [
+        line for line in path.read_text(encoding="utf-8").splitlines(keepends=True)
+        if not line.startswith("created:")
+    ]
+    if created_line is not None:
+        at = next(i for i, line in enumerate(lines) if line.startswith("owner:"))
+        lines.insert(at + 1, created_line + "\n")
+    path.write_text("".join(lines), encoding="utf-8", newline="\n")
+    report = run(cfg)
+    return [issue for issue in report.issues if issue.task == made["slug"]]
+
+
+def test_validate_accepts_created_written_by_create(repo: Path) -> None:
+    assert _created_issues(repo, "created: 2026-12-05 22:41") == []
+
+
+def test_validate_accepts_an_absent_created(repo: Path) -> None:
+    # Older tickets carry no `created:` until the log migration backfills it.
+    assert _created_issues(repo, None) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "created: 2026-12-5 22:41",  # not zero-padded
+        "created: '2026-12-05 22:41 '",  # quoted with padding
+        "created: 2026-13-05 22:41",  # string-shaped but not a real time
+        "created: 2026-12-05T22:41:00Z",  # YAML loads an ISO stamp as datetime
+        "created: 20261205",  # int
+    ],
+)
+def test_validate_reports_invalid_created(repo: Path, line: str) -> None:
+    issues = _created_issues(repo, line)
+    assert [(i.kind, i.severity) for i in issues] == [("invalid-created", "error")]
+    assert "YYYY-MM-DD HH:MM" in issues[0].message
+
+
+def test_validate_reports_impossible_yaml_date_and_keeps_scanning(
+    repo: Path,
+) -> None:
+    """`created: 2026-02-30` fails inside PyYAML's date constructor."""
+    cfg = load_config(repo)
+    sibling = create_task(
+        cfg=cfg,
+        title="Sibling",
+        workflow_name="code/with-review",
+        contexts=[],
+        owner="marc",
+        agent="claude",
+        status="draft",
+        description="Described.",
+    )
+    sibling_path = Path(sibling["path"]) / "ticket.md"
+    sibling_path.write_text(
+        sibling_path.read_text(encoding="utf-8").replace(
+            "status: draft\n", "status: draft\nbogus: 1\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    issues = _created_issues(repo, "created: 2026-02-30")
+
+    assert [i.kind for i in issues] == ["bad-frontmatter"]
+    # The scan continued past the broken ticket.
+    report = run(cfg)
+    assert any(
+        i.task == sibling["slug"] and i.kind == "orphan-extension"
+        for i in report.issues
+    )

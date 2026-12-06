@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ from coga.taskfile import (
     split_body,
 )
 from coga.tasks import MIGRATE_COMMAND, TaskRef, list_tasks
-from coga.ticket import Ticket
+from coga.ticket import CREATED_FORMAT, Ticket
 from coga.workflow import Workflow
 
 # Shape of one `tasks/` sub-directory path component: slug-like, the kind of
@@ -276,11 +277,14 @@ def create_task(
     # Canonical frontmatter order. Optional declarations are written only when
     # they say something: an empty `contexts`/`skills`/`secrets` list is
     # indistinguishable from an absent one, so the minimal draft is four lines
-    # plus its workflow rather than a screen of empty scaffolding.
+    # plus its workflow rather than a screen of empty scaffolding. `created`
+    # is this materialization's own time, never copied from a template, and
+    # is written once here: no later writer touches it.
     fm: dict[str, Any] = {
         "title": title,
         "status": status,
         "owner": owner,
+        "created": datetime.now().strftime(CREATED_FORMAT),
     }
     if agent is not None:
         fm["agent"] = agent

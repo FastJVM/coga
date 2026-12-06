@@ -175,6 +175,18 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             ),
         )
 
+    if kind == "invalid-created":
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=(
+                "`created:` is written once by `coga create` and only the "
+                "original value is right. Ask the owner to restore it from git "
+                "history (or the ticket's first `coga/log.md` line) in the "
+                f"`YYYY-MM-DD HH:MM` form; do not guess one: {message}"
+            ),
+        )
+
     if kind == "stale-workflow":
         return ClassifiedIssue(
             issue=issue,

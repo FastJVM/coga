@@ -2,6 +2,7 @@
 title: Blackboard state cleanup
 status: draft
 owner: marc
+created: 2026-04-20 09:15
 agent: claude
 workflow:
   name: brief-for-human

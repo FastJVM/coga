@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ CANONICAL_TICKET_KEYS: frozenset[str] = frozenset({
     "title",
     "status",
     "owner",
+    "created",
     "agent",
     "workflow",
     "step",
@@ -72,6 +74,29 @@ REJECTED_TICKET_KEYS: frozenset[str] = frozenset({
 
 EXTENSION_MARKER = "# --- extensions ---"
 
+# `created:` is written once by `coga.create.create_task` in the same local,
+# minute-precision clock `coga.logfile.append_log` stamps log lines with, so a
+# ticket's field and the legacy log fallback compare directly. The format is
+# unquoted YAML that safe-loads as a plain string (YAML timestamps need
+# seconds). Writer, validator and ordering reader all use this one pair.
+CREATED_FORMAT = "%Y-%m-%d %H:%M"
+_CREATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+
+
+def parse_created(value: Any) -> datetime | None:
+    """Parse a raw `created:` value, or return None when absent or invalid.
+
+    Only an exact `YYYY-MM-DD HH:MM` string that is also a real calendar time
+    passes; nothing is stripped or coerced, so `coga validate` and every
+    reader agree on which tickets carry a usable creation time.
+    """
+    if not isinstance(value, str) or not _CREATED_RE.match(value):
+        return None
+    try:
+        return datetime.strptime(value, CREATED_FORMAT)
+    except ValueError:
+        return None
+
 @dataclass
 class Ticket:
     frontmatter: dict[str, Any]
@@ -87,7 +112,10 @@ class Ticket:
         fm_text, body = match.group(1), match.group(2)
         try:
             fm = yaml.load(fm_text, Loader=_SafeLoader) or {}
-        except yaml.YAMLError as exc:
+        except (yaml.YAMLError, ValueError) as exc:
+            # PyYAML's timestamp constructor raises a bare ValueError for a
+            # date-shaped scalar that is not a real date (`2026-02-30`).
+            # Report it as malformed frontmatter so validation keeps scanning.
             raise TicketError(f"Invalid YAML frontmatter: {exc}") from exc
         if not isinstance(fm, dict):
             raise TicketError("Frontmatter must be a YAML mapping")
@@ -185,6 +213,15 @@ class Ticket:
         return value.strip()
 
     @property
+    def created(self) -> Any:
+        """Raw `created:` value, absent on tickets that predate the field.
+
+        Kept raw, not stripped or parsed, so `coga validate` can report a
+        malformed value; readers pass it to `parse_created`.
+        """
+        return self.frontmatter.get("created")
+
+    @property
     def secrets(self) -> Any:
         """Raw `secrets:` frontmatter value.
 
@@ -247,8 +284,10 @@ def _omit_empty_optional(key: str, value: Any) -> bool:
 
 __all__ = [
     "CANONICAL_TICKET_KEYS",
+    "CREATED_FORMAT",
     "REJECTED_TICKET_KEYS",
     "Ticket",
     "TicketError",
+    "parse_created",
     "TicketNotFoundError",
 ]
