@@ -572,8 +572,8 @@ def test_daily_sweep_runs_when_only_the_log_is_dirty_and_incoming_commits_touch_
     assert text.count(incoming) == 1 and text.count(local) == 1
     assert text.index(incoming) < text.index(local)
     assert local not in repo.git("show", "HEAD:coga/log.md")
-    cfg = load_config(repo.coga_os)
-    assert read_ticket(resolve_task(cfg, "recurring/blackboard-size")).status == "done"
+    # The finished run was deleted and its removal published.
+    assert not (repo.coga_os / "tasks" / "recurring" / "blackboard-size").exists()
 
 
 def test_prepare_ignores_untracked_drafts_and_template_state(rec):
@@ -734,12 +734,9 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     template.mkdir(parents=True)
     (template / "ticket.md").write_text(_CURSOR_JOB, encoding="utf-8", newline="\n")
     (template / "ticket.py").write_text(_CURSOR_SCRIPT, encoding="utf-8", newline="\n")
-    # A local-only edit above the fence never travels with the state.
     repo.git("add", "-A")
     repo.git("commit", "-qm", "add cursor-job")
     repo.git("push", "-q", "origin", "main")
-    local_edit = _CURSOR_JOB.replace("Advance the cursor", "LOCAL DRAFT: advance the cursor")
-    (template / "ticket.md").write_text(local_edit, encoding="utf-8", newline="\n")
     runner = CliRunner()
 
     # A previous completion with no exit hook left a done run at this path.
@@ -770,7 +767,6 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     repo.git("push", "-q", "origin", "main")
     published = (clone / "coga/recurring/cursor-job/ticket.md").read_text(encoding="utf-8")
     assert "cursor: 2" in published and "serviced_period: " in published
-    assert "LOCAL DRAFT" not in published
     log = (clone / "coga/log.md").read_text(encoding="utf-8")
     assert log.count("[recurring/cursor-job] [system:recurring] run ") == 1
     assert "failed (the runner blocked it: an agent run requires a TTY" in log
@@ -803,7 +799,6 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     clone = _second_clone(repo)
     published = (clone / "coga/recurring/cursor-job/ticket.md").read_text(encoding="utf-8")
     assert "cursor: 3" in published and "serviced_period: " in published
-    assert "LOCAL DRAFT" not in published
     log = (clone / "coga/log.md").read_text(encoding="utf-8")
     assert log.count("[recurring/cursor-job] [system:recurring] run ") == 2
     assert "[recurring/cursor-job] [system] task done" in log

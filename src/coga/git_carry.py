@@ -38,6 +38,14 @@ def clear_carried_changes(top: Path, carried: tuple[str, ...], *, staged: bool =
         )
         if result.returncode:
             raise GitCarryError(f"git restore failed: {result.stderr.strip()}")
+        # With `core.autocrlf`, a restored file can keep a stale index stat and
+        # still read as modified, so a fast-forward refuses to overwrite it.
+        # Re-add the restored paths: their content now equals the index blob.
+        result = subprocess.run(
+            ["git", "add", "--", *tracked], cwd=top, text=True, capture_output=True,
+        )
+        if result.returncode:
+            raise GitCarryError(f"git add failed: {result.stderr.strip()}")
 
 
 def restore_carried_files(top: Path, carried: tuple[str, ...], backup: Path) -> None:
