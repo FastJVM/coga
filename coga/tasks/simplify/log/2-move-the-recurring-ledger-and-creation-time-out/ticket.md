@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -202,6 +202,14 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 - `created:` format: owner chose **log-style local time** (`YYYY-MM-DD HH:MM`). It is a plain YAML string, compares directly with the log fallback during the transition, and ticket 5 can copy the log value verbatim. Tradeoff accepted: it is ambiguous across time zones, as the log already is.
 - Fallback keeps `first_activity_map`'s earliest-line-of-any-kind semantics (not "first `created` line"), so ordering of existing tickets does not change.
 
+## Must-fix resolutions (2026-12-06, owner confirmed at implement)
+
+1. `Ticket.parse` also catches `ValueError` from YAML construction (e.g. `created: 2026-02-30`) and raises `TicketError`, so validate reports `bad-frontmatter` and continues. Loaded strings go raw (no strip) to `parse_created`: exact regex plus `strptime`.
+2. `validate_drift.classify_issue`: `invalid-created` → human review (original timestamp unknown; Dream does not guess).
+3. Group README inventory fix goes in a separate commit pushed to `main`; shipped docs stay in the implementation PR.
+4. Validate receipt: zero errors and no new warnings relative to the 66-warning baseline.
+- Recommendations accepted too: megalaunch help/docstring, "sorts last" qualified, ticket-5 backfill note.
+
 ## Open Questions
 
 - An adopter that already declares `[ticket.fields.created]` will now get a config error from the canonical-name reservation. The spec accepts this as a loud failure. Should ticket 5's migration mention it?
@@ -224,6 +232,88 @@ The ledger is ready for verification only. `recurring.serviced_period` reads tem
 - Record the backfill decision for ticket 5. Its Description currently selects the first *created* event. This ticket's fallback selects the minimum timestamp of *any* event. An older non-creation event, or a retained log without a creation event, can change a ticket's rank at backfill.
 
 Baseline verification passed all 11 cases in `tests/test_service_order.py`, `tests/test_recurring.py::test_scan_due_recognizes_serviced_period` and the Dream classifier coverage test above.
+
+## Implementation handoff (2026-12-06)
+
+- Implementation commit `3817add79` on the branch; all acceptance criteria met. `created:` is placed after `owner:`. Nothing else in the code rewrites it, and recurring runs get their own materialization time.
+- The README inventory fix and ticket 5's backfill rule landed on `main` as `cb224381d` (must-fix 3). Ticket 5 step 3 now backfills from the earliest log line of any kind, which matches the fallback.
+- No existing exact-frontmatter assertion broke, so no existing test needed a `created:` line.
+- `coga/tickets/authoring` has no sentence listing what `coga create` writes. Left unchanged.
+- Still open: the `[ticket.fields.created]` adopter collision question above (for ticket 5).
+
+## PR
+
+```yaml
+title: Write created at ticket creation and order megalaunch and status by it
+author: claude
+author_evidence: >-
+  Implement step session c894730b (Claude Opus 5.5) wrote commit 3817add79.
+head: 3817add7926c94d2f40d1ed203d6bc67548777d5
+base: cb224381d0642aa1a41d3d2d9dfccfd254cb5dcf
+depth: skim
+rationale: >-
+  Bounded change. One new kernel frontmatter field and one ordering helper,
+  with the legacy log kept as fallback so existing order is unchanged. Read the
+  description for the Ticket.parse ValueError widening, which affects every
+  field, and for the new invalid-created validation error.
+implementation: >-
+  create_task writes created (local, minute precision) after owner. ticket.py
+  owns CREATED_FORMAT, parse_created and the raw Ticket.created accessor.
+  validate adds created as an optional canonical key with an invalid-created
+  error, and Ticket.parse maps YAML date-construction ValueError to
+  bad-frontmatter. service_order.creation_times prefers the field and reads
+  first_activity_map at most once for refs without it. Megalaunch and
+  status --order-by created use it. Dream classifies invalid-created as
+  human-needed.
+deviations: >-
+  Per owner decision, the group README inventory fix and ticket 5's backfill
+  rule went to main separately (cb224381d), because step exit excludes
+  coga/tasks. The validate bar is zero errors and no warnings beyond the
+  66-warning baseline, not literally clean.
+limitations: >-
+  Older tickets still order by the log until ticket 5 backfills created.
+  created uses the same zone-ambiguous local clock as the log. An adopter
+  declaring [ticket.fields.created] now gets a config error.
+files:
+  src/coga/create.py: Write created once in create_task, right after owner.
+  src/coga/logfile.py: Docstring marks first_activity_map as the legacy fallback.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Order section reads created first, log as fallback.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: Frontmatter validation documents created.
+  src/coga/resources/templates/coga/bootstrap/status/ticket.py: Order by creation_times instead of first_activity_map.
+  src/coga/resources/ticket.md: Guide example shows the CLI-owned created line.
+  src/coga/service_order.py: Add creation_times and update the Age rule docs.
+  src/coga/ticket.py: Canonical created key, CREATED_FORMAT, parse_created, accessor, ValueError to TicketError.
+  src/coga/validate.py: created is optional, with an invalid-created error.
+  src/coga_edge/megalaunch.py: Drain order uses creation_times; help and docstring updated.
+  src/coga_edge/validate_drift.py: Classify invalid-created as human-needed.
+  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/ticket.md: Seeded smoke path carries a created field.
+  tests/test_create.py: created present, unquoted, after owner and near now.
+  tests/test_megalaunch.py: Drain order with the log deleted follows created and keeps numbered blocks.
+  tests/test_recurring.py: scan_due dedupe and LegacyLedger with the log absent.
+  tests/test_service_order.py: creation_times precedence, fallback, absent log and single read; undated numbered member.
+  tests/test_status.py: Order by created without a log, and the field beats log lines.
+  tests/test_validate.py: Valid, absent, malformed and impossible-YAML-date created cases.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    No code review yet; the workflow's next step is an independent
+    peer-review.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 3817add7926c94d2f40d1ed203d6bc67548777d5
+    base: cb224381d0642aa1a41d3d2d9dfccfd254cb5dcf
+    detail: 3197 passed, 27 skipped (after rebase onto cb224381d).
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: 3817add7926c94d2f40d1ed203d6bc67548777d5
+    base: cb224381d0642aa1a41d3d2d9dfccfd254cb5dcf
+    detail: >-
+      Exit 0 with no errors. 66 warnings (55 obsolete-key, 8
+      unfrozen-workflow, 3 empty-description), all present before this change.
+```
 
 ## Dev
 
