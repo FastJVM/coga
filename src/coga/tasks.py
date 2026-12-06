@@ -265,7 +265,7 @@ def list_tasks(cfg: Config) -> list[TaskRef]:
         for entry in sorted(directory.iterdir()):
             if entry.name.startswith("_"):
                 continue
-            if entry.is_file():
+            if entry.is_file() or (entry.is_symlink() and not entry.is_dir()):
                 if entry.suffix == ".md":
                     candidates.append(entry.relative_to(tasks_root).as_posix())
                 continue

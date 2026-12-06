@@ -259,7 +259,7 @@ def create_task(
     if task_dir.exists():
         raise ValueError(f"Task directory already exists: {task_dir}")
     stray = base_dir / f"{slug}.md"
-    if stray.exists():
+    if stray.is_file() or (stray.is_symlink() and not stray.is_dir()):
         raise ValueError(
             f"A file-form ticket already sits at {stray}. Every ticket is now a "
             f"directory; convert it with: {MIGRATE_COMMAND}"

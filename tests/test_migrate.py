@@ -154,17 +154,28 @@ def test_a_colliding_target_refuses_and_writes_nothing(repo: Path, kind: str) ->
 
 
 @windows_skip("Creating a file symlink requires privileges on Windows.")
-def test_a_symlinked_ticket_is_a_conflict(repo: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("dangling", [False, True])
+def test_a_symlinked_ticket_is_a_conflict(repo: Path, tmp_path: Path, dangling: bool) -> None:
     outside = tmp_path / "elsewhere.md"
-    outside.write_text(dedent(TICKET).lstrip(), encoding="utf-8")
+    if not dangling:
+        outside.write_text(dedent(TICKET).lstrip(), encoding="utf-8")
     (repo / "tasks").mkdir()
     (repo / "tasks" / "linked.md").symlink_to(outside)
 
     result = _migrate(repo, "--apply")
 
+    refused = _cli(repo, "validate")
+    assert refused.returncode == 1 and "linked.md" in refused.stderr
     assert result.returncode == 1
     assert "symlinked ticket" in result.stderr
     assert (repo / "tasks" / "linked.md").is_symlink()
+
+
+def test_create_beside_a_group_named_with_md_suffix(repo: Path) -> None:
+    _write(repo / "tasks/research.md/child/ticket.md", TICKET)
+    created = _cli(repo, "create", "Research")
+    assert created.returncode == 0, created.stderr
+    assert (repo / "tasks/research/ticket.md").is_file()
 
 
 def test_apply_uses_the_workspace_selected_by_launch(repo: Path) -> None:
