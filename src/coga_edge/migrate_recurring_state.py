@@ -108,7 +108,7 @@ def migrate_repo(cfg: Config, *, apply: bool) -> tuple[list[str], int]:
         if src.error is not None or src.definition_dir is None:
             lines.append(f"{ref}: {src.refusal()}; skipped")
             continue
-        if not src.enabled and (src.selection == "parked" or not (src.state_dir / "ticket.md").is_file()):
+        if not src.enabled and not (src.state_dir / "ticket.md").is_file():
             lines.append(f"{ref}: template is {src.selection}; skipped")
             continue
         period = ledger.periods.get(ref)

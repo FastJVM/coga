@@ -186,3 +186,16 @@ def test_disabled_local_definition_keeps_its_ledger_before_trim(repo: Path) -> N
     )
     migrate.migrate_repo(cfg, apply=True)
     assert read_serviced_period(cfg, "local-job").period == "2026-W04"
+
+
+def test_parked_template_keeps_its_ledger_until_migrated(repo: Path) -> None:
+    (repo / "recurring" / "local-job").rename(repo / "recurring" / "_local-job")
+    cfg = load_config(repo)
+    assert "local-job" in dict(unmigrated_templates(cfg))
+    with pytest.raises(RetentionError, match="python -m coga_edge.migrate_recurring_state"):
+        trim_log.trim(cfg)
+    migrate.migrate_repo(cfg, apply=True)
+    state = read_serviced_period(cfg, "local-job")
+    assert state.path == repo / "recurring" / "_local-job" / "ticket.md"
+    assert state.period == "2026-W04"
+    assert "local-job" not in dict(unmigrated_templates(cfg))

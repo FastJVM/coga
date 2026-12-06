@@ -872,7 +872,9 @@ def _block_if_unfinished(cfg: Config, ref: TaskRef, reason: str) -> bool:
         ticket = read_ticket(ref)
     except (TicketError, OSError, UnicodeError):
         return False
-    if ticket.status in {"done", "blocked", "canceled"} or exit_failure(cfg, ref) is not None:
+    # Only a run still `active` is unfinished: an explicit pause (or any
+    # other lifecycle transition made during the launch) is left as is.
+    if ticket.status != "active" or exit_failure(cfg, ref) is not None:
         return False
     try:
         preflight_exit(cfg, ticket.workflow)

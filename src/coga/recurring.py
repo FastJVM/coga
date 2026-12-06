@@ -1151,11 +1151,15 @@ def unmigrated_message(name: str, path: Path) -> str:
 
 
 def unmigrated_templates(cfg: Config) -> list[tuple[str, str]]:
-    """`(name, message)` for each active template or local state file the migration has not reached."""
+    """`(name, message)` for each active template or state file the migration has not reached.
+
+    A parked template that keeps its state ticket is included: its old ledger
+    lines are still the only serviced-period record until it is migrated.
+    """
     legacy = LegacyLedger(cfg)
     out: list[tuple[str, str]] = []
     for src in iter_template_sources(cfg):
-        if src.definition_dir is None or src.selection == SELECTION_PARKED:
+        if src.definition_dir is None:
             continue
         if not src.enabled and not (src.state_dir / "ticket.md").is_file():
             continue

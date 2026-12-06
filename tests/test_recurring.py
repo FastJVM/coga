@@ -3768,9 +3768,10 @@ def _in_progress_period(repo: Path) -> tuple[Config, TaskRef]:
         ("active", False, False, True),
         ("active", True, False, True),
         ("blocked", False, False, False),
+        ("paused", False, False, False),
         ("active", False, True, False),
     ],
-    ids=["active", "active-with-ask", "script-blocked", "exit-failure"],
+    ids=["active", "active-with-ask", "script-blocked", "explicit-pause", "exit-failure"],
 )
 def test_block_if_unfinished_blocks_only_an_open_active_run(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
