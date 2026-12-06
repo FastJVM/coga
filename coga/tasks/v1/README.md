@@ -23,7 +23,6 @@ listed; done and canceled tickets keep their old numbers until deleted.
 | | **Security** |
 | 02 | [webhook for slack is public](02-webhook-for-slack-is-public/ticket.md) |
 | | **Architecture: plain Git and one executor model** |
-| 03 | [Use Git like everyone: remove Coga's publication abstraction](03-use-git-like-everyone-remove-coga-s-publication-ab/ticket.md) |
 | 04 | [Script or agent: one executor model and one launch loop](04-script-or-agent-one-executor-model-and-one-launch/ticket.md) (after 03) |
 | 05 | [Launch on a stale feature branch leaves projected state](05-launch-on-a-stale-feature-branch-leaves-projected/ticket.md): likely moot under 03; re-check before work |
 | — | [Microkernel group](microkernel/README.md): remaining placements 12–17, re-scoped against 03 |
