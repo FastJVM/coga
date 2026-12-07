@@ -1,6 +1,6 @@
 ---
 title: Dream template follow-ups after PR 1298 and PR 1302
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
