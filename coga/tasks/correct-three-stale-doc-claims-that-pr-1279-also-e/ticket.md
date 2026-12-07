@@ -1,6 +1,6 @@
 ---
 title: Correct three stale doc claims that PR 1279 also edits
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
@@ -130,7 +129,7 @@ ordinary ticket.
 
 pr: https://github.com/FastJVM/coga/pull/1308
 branch: coga/correct-three-stale-doc-claims-that-pr-1279-also-abb6b6
-base: coga/v1-no-weird-state-in-personal-dir-d9bd4b
+base: main
 remote: origin
 reviewed: 5edf21b45b76c636aa90c7cbace2824b3f90e5e5
 

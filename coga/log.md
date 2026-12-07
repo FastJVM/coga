@@ -4195,3 +4195,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 10:15 v1 [simplify/6-remove-recurring-clone-scope] [human:nicktoper] task done
 2026-12-07 10:15 v1 [simplify/7-prepare-recurring-checkout-and-dedupe-all-by-rep] [human:nicktoper] task done
 2026-12-07 10:15 v1 [simplify/log/1-make-every-ticket-directory-form] [human:nicktoper] task done
+2026-12-07 10:14 v1 [correct-three-stale-doc-claims-that-pr-1279-also-e] [human:nicktoper] task done
