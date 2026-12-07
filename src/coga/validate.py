@@ -105,7 +105,13 @@ from coga.tasks import (
     resolve_bootstrap,
     resolve_task,
 )
-from coga.ticket import REJECTED_TICKET_KEYS, Ticket, TicketError
+from coga.ticket import (
+    CREATED_FORMAT,
+    REJECTED_TICKET_KEYS,
+    Ticket,
+    TicketError,
+    parse_created,
+)
 from coga.step_gate import known_gate_tokens
 from coga.workflow import (
     VALID_ASSIGNEE_ROLES,
@@ -134,6 +140,7 @@ OPTIONAL_TASK_KEYS: frozenset[str] = frozenset(
         "skills",
         "secrets",
         "delegate",
+        "created",
     }
 )
 _NON_EMPTY_STRING_KEYS: tuple[str, ...] = (
@@ -751,6 +758,21 @@ def _check_frontmatter_schema(
                 "the `[ticket.fields]` entry"
             ),
             severity="warn",
+        ))
+
+    # `created:` is optional until the log migration backfills older tickets,
+    # so absence is silent; a present value must be the exact writer format.
+    if "created" in fm and parse_created(fm["created"]) is None:
+        out.append(Issue(
+            kind="invalid-created",
+            task=task_label,
+            message=(
+                f"frontmatter `created:` must be an unquoted local time in the "
+                f"form YYYY-MM-DD HH:MM ({CREATED_FORMAT!r}), got "
+                f"{fm['created']!r}. `coga create` writes it once; restore the "
+                "original value rather than guessing one"
+            ),
+            severity="error",
         ))
 
     for field_name, spec in cfg.ticket_fields.items():

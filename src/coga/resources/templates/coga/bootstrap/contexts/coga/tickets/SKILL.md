@@ -37,6 +37,15 @@ ticket carries it.
 - Removed keys are errors (validate kind `removed-ticket-field`). Every writer
   refuses such a ticket; there is no compatibility reader. Recurring templates
   reject them at load.
+- `created` is the ticket's creation time, local and minute-precision in the
+  same `YYYY-MM-DD HH:MM` form as `coga/log.md` lines, written unquoted.
+  The shared task creator writes it once. On an empty repo, `coga init`
+  stamps the onboarding ticket when it copies the scaffold. The field is
+  CLI-owned. Each recurring run gets its own creation time.
+  Older tickets may omit it. Megalaunch and `coga status --order-by created`
+  then fall back to the ticket's earliest `coga/log.md` timestamp. Any other
+  value fails validation (kind `invalid-created`); a date YAML itself cannot
+  construct (`2026-02-30`) is `bad-frontmatter`.
 - Extension fields are strings only, with no nesting and no canonical-name
   collisions. `coga validate` fails on a missing declared field or enum
   violation and only warns on an undeclared orphan key. Extensions reach

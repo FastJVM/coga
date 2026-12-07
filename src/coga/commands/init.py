@@ -14,6 +14,7 @@ that half and commits nothing.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from importlib.resources.abc import Traversable
 import json
 import os
@@ -54,6 +55,7 @@ from coga.dependencies import (
     agent_label,
 )
 from coga.logfile import append_log
+from coga.ticket import CREATED_FORMAT
 
 
 LOCAL_TOML_TEMPLATE = """\
@@ -251,25 +253,23 @@ _NEW_USER_LINE = re.compile(r"^(owner):[ \t]*new-user[ \t]*$", re.M)
 
 
 def _stamp_user_into_delivered_tickets(coga_os: Path, name: str) -> list[str]:
-    """Replace the `new-user` placeholder with `name` in every delivered ticket.
-
-    Rewrites `owner:` lines that read `new-user` across
-    every delivered task ticket (`tasks/**/ticket.md`) so the placeholder
-    never ships as a live owner. Returns the slugs that were stamped.
-    """
+    """Set owner and creation time on fresh scaffold tickets. Return their slugs."""
     stamped: list[str] = []
     # JSON string syntax is valid YAML string syntax. Always quote the captured
     # name so values such as ``yes``, ``Jane: Doe``, and ``Nick #1`` remain the
     # exact string written to coga.local.toml instead of becoming a boolean,
     # invalid YAML, or a value truncated by a YAML comment.
     encoded_name = json.dumps(name, ensure_ascii=False)
+    created = datetime.now().strftime(CREATED_FORMAT)
     tasks = coga_os / "tasks"
     if not tasks.is_dir():
         return stamped
     for ticket in sorted(tasks.glob("**/ticket.md")):
         text = ticket.read_text(encoding="utf-8")
         new_text, count = _NEW_USER_LINE.subn(
-            lambda match: f"{match.group(1)}: {encoded_name}", text
+            lambda match: f"{match.group(1)}: {encoded_name}\ncreated: {created}",
+            text,
+            count=1,
         )
         if count:
             ticket.write_text(new_text, encoding="utf-8", newline="\n")
@@ -1051,9 +1051,7 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
             )
 
         if is_empty:
-            # The template cannot know when this repo is initialized. Record
-            # the seeded onboarding task through the ordinary audit writer so
-            # its creation time is real rather than baked into every install.
+            # The fresh onboarding ticket also gets an ordinary creation event.
             append_log(
                 _load_scaffolded_config(coga_os),
                 ONBOARDING_TASK,

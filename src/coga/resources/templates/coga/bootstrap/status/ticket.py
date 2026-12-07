@@ -14,10 +14,9 @@ from rich.table import Table
 
 from coga.blackboard import Blocker, open_blockers
 from coga.config import Config, ConfigError, load_config
-from coga.logfile import first_activity_map
 from coga.lifecycle import STATUS_DISPLAY_ORDER, TERMINAL_STATUSES
 from coga.recurring import TemplateStatus, list_templates
-from coga.service_order import service_order
+from coga.service_order import creation_times, service_order
 from coga.taskfile import TaskFileError
 from coga.tasks import (
     TaskLayoutError, UnknownDirectoryError, filter_tasks_under, list_task_dirs, list_tasks, read_ticket,
@@ -105,9 +104,9 @@ def render_status(
     narrow = console.width < NARROW_WIDTH
 
     updated = last_updated_map(cfg, refs)
-    # Creation timestamps (earliest log line per ref) — the exact order the
-    # megalaunch drain services tickets in. Only needed for this sort column.
-    created = first_activity_map(cfg) if order_by == "created" else {}
+    # Creation timestamps (`created:`, else the earliest log line) — the exact
+    # order the megalaunch drain services tickets in. Only needed for this sort.
+    created = creation_times(cfg, refs) if order_by == "created" else {}
 
     rows = []
     blocked_rows = []

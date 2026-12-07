@@ -139,6 +139,38 @@ def test_create_minimal(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert removed not in ticket.frontmatter
 
 
+def test_create_writes_created_once_after_owner(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`created:` is the materialization time, log-style, right after `owner:`."""
+    from datetime import datetime, timedelta
+
+    from coga.ticket import parse_created
+
+    monkeypatch.chdir(repo)
+    cfg = load_config(repo)
+    before = datetime.now().replace(second=0, microsecond=0)
+    ref = create_task(
+        cfg=cfg,
+        title="Stamp me",
+        workflow_name=None,
+        contexts=[],
+        owner=None,
+        status=None,
+    )
+    after = datetime.now()
+    text = (ref["path"] / "ticket.md").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    owner_at = lines.index("owner: marc")
+    created_line = lines[owner_at + 1]
+    # Unquoted, so it safe-loads as a plain string in the log's clock format.
+    assert created_line.startswith("created: ")
+    assert "'" not in created_line and '"' not in created_line
+    raw = Ticket.read(ref["path"] / "ticket.md").created
+    assert isinstance(raw, str)
+    stamp = parse_created(raw)
+    assert stamp is not None
+    assert before <= stamp <= after + timedelta(minutes=1)
+
+
 def test_create_canceled_ticket_has_no_workflow_step(repo: Path) -> None:
     cfg = load_config(repo)
 

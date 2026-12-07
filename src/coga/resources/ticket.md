@@ -19,6 +19,7 @@ keys are title, status, owner, and workflow. A minimal draft has workflow: null.
     title: Fix retry diagnostics           # What the work is called; identity comes from the file path.
     status: draft                          # CLI state: draft, active, paused, blocked, done, canceled.
     owner: human-name                      # Accountable human; receives notifications and owner gates.
+    created: 2026-12-05 22:41              # Set by `coga create`; CLI-owned.
     agent: codex                           # Optional configured main agent; activation supplies the default if absent.
     contexts:                              # Optional facts to include in every launch; attach only what is needed.
       - service/retries

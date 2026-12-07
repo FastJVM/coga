@@ -93,8 +93,10 @@ run the dependency drain, so they cannot expand into unpicked work.
 
 ## Order
 
-Oldest first by each ref's first `coga/log.md` line (committed, so clones
-agree). A sub-directory with at least one `<n>-` task runs as one block
+Oldest first by `created:`, falling back to the ref's first `coga/log.md`
+line for tickets that predate the field (both committed, so clones agree). A
+ticket with neither sorts after every dated slot, though inside a numbered
+block it still runs by its number. A sub-directory with at least one `<n>-` task runs as one block
 anchored at its oldest task, numbered tasks by number (`02-` == `2-`, `10-`
 after `9-`), then unnumbered siblings by age. Top-level tasks never form a
 block; `2fa-login` is not numbered. `coga status --order-by created` shows the
