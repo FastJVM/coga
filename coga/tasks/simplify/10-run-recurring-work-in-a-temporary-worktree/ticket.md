@@ -1,5 +1,5 @@
 ---
-title: 9 Run recurring work in a temporary worktree
+title: 10 Run recurring work in a temporary worktree
 status: draft
 owner: nicktoper
 created: 2026-12-07 11:55
