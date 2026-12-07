@@ -524,10 +524,24 @@ amended here.
 - OQ3: accept. A local `coga/skills/git/_lib/` replaces the packaged lib as a
   whole directory, for every git script.
 - OQ4: no validate check. Stale shims already fail loudly.
-- OQ5: **land this ticket first.** simplify/1 (blocked) then ships its
-  migration as `bootstrap/migrate-recurring-state` and reconciles
-  `blocker_reminders`' use of `_pause_origins` in its new home
-  `recurring/blocker-reminders/ticket.py`. *Owner: confirm the order.*
+- OQ5: **overtaken (2026-12-07).** simplify/1's code merged to `origin/main`
+  first (`dd7e5caec`; that ticket is still at step 7 review). Main now has two
+  `coga_edge` modules that the inventory does not cover:
+  `migrate_recurring_state` (tested by `tests/test_migrate_recurring_state.py`)
+  and `recurring_publication` (imported by the packaged
+  `git/recurring-exit/run.py` and `git/recurring-publish/run.py`; it imports
+  `coga_edge.ticket_git`). Proposed homes:
+  `bootstrap/migrate-recurring-state/{ticket.md,ticket.py}` (same treatment as
+  the other two migrations), and `git/_lib/recurring_publication.py` (because
+  it has two git-skill consumers and depends on `ticket_git`). This branch must
+  rebase onto main before starting.
+
+### Relaunch 2026-12-07
+
+Megalaunch auto-resolved the blocker because the dependency slug in its
+reason finished. That did not answer any owner question. The agent re-blocked
+without implementing. Owner decisions 2 and 3 are still open, along with the
+two new homes in OQ5.
 
 **Evaluator items**
 1. Accept. The "Dissolving `coga_edge`" section also inventories
@@ -573,4 +587,7 @@ amended here.
 
 ## Blockers
 
-- [ ] [2026-12-04 12:53] [agent:claude] id=20261204T125313 Implementation needs owner answers first: the evaluator's 7 must-fix items and Open Questions 1-5 were not resolved at review-design. Proposed answers are on the blackboard under '## Implement: blocked on owner decisions'. Owner calls: (OQ5) land this before simplify/1-simplify-recurring-around-copied-run-tickets; (2) trim-log compares only live phone-home periods' bytes; (3) migrations require a configured user via coga launch, --path relative to invocation cwd. Reply 'ok' to accept all, or amend per item.
+- [x] [2026-12-04 12:53] [agent:claude] id=20261204T125313 Implementation needs owner answers first: the evaluator's 7 must-fix items and Open Questions 1-5 were not resolved at review-design. Proposed answers are on the blackboard under '## Implement: blocked on owner decisions'. Owner calls: (OQ5) land this before simplify/1-simplify-recurring-around-copied-run-tickets; (2) trim-log compares only live phone-home periods' bytes; (3) migrations require a configured user via coga launch, --path relative to invocation cwd. Reply 'ok' to accept all, or amend per item.
+  resolved: [2026-12-07 10:36] [system] Coga megalaunch automatically resolved this blocker after dependency simplify/1-simplify-recurring-around-copied-run-tickets finished.
+
+- [ ] [2026-12-07 10:37] [agent:claude] id=20261207T103705 Still need owner answers; the 2026-12-07 auto-unblock came from a dependency finishing, not a reply. Decide: (2) trim-log compares phone-home bytes only for live periods; (3) the migrations run only via coga launch with a configured user, and --path resolves against the invocation cwd; (OQ5, new) homes for the two modules added to coga_edge on main: migrate_recurring_state -> bootstrap/migrate-recurring-state, recurring_publication -> git/_lib. Details are under '## Implement: blocked on owner decisions'. Reply 'ok' to accept all, or amend by number.
