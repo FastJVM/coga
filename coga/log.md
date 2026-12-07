@@ -4184,3 +4184,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 10:01 v1 [simplify/log/2-move-the-recurring-ledger-and-creation-time-out] [system] advanced to step 7 (review) → nicktoper
 2026-12-07 10:01 v1 [simplify/log/2-move-the-recurring-ledger-and-creation-time-out] [system] script exited with code 0
 2026-12-07 10:14 v1 [simplify/log/2-move-the-recurring-ledger-and-creation-time-out] [human:nicktoper] task done
+2026-12-07 10:14 v1 [add-coga-sync-to-run-a-ticket-s-exit-script-manual] [human:nicktoper] task done
