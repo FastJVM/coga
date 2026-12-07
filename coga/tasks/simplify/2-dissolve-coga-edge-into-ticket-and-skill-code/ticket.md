@@ -40,7 +40,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -430,6 +430,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+reviewed: bd41e54c9d63de35a7c4c90bd68f949328956146
 branch: coga/simplify-2-dissolve-coga-edge-into-ticket-and-sk
 base: main
 remote: origin
@@ -442,47 +443,6 @@ Decided with the owner in a `coga chat` session (2026-12-04):
 - Considered and rejected: moving `ticket_git` into core (would make Git
   policy kernel); a repo-wide default enter/exit hook (owner prefers
   per-workflow hooks).
-- Open for design: bundled-fallback mechanics for recurring tickets; skill
-  library loading mechanism; fate of the migration modules.
-
-## Open Questions
-
-1. **Dream workers as skill `run.py`, not Dream ticket attachments.** The
-   Origin placement said "the Dream ticket's attachments". The spec instead
-   puts them beside the skills that already own their contracts
-   (`bootstrap/dream/tasks/{validate-drift,cleanup-orphan-markers}`). An agent
-   cannot locate a packaged Dream attachment: it lives in site-packages, and
-   recurring creation copies only `ticket.py` into the period. A skill
-   `run.py` is reachable local-first through `coga/.agent-skills/`.
-   Choosing attachments would need either a new env var exporting the
-   template's definition dir or copying more siblings into periods. Confirm
-   the skill placement.
-2. **Copy-at-creation vs resolve-at-launch for recurring `ticket.py`.** The
-   spec keeps today's copy, now of the full implementation, so a wheel
-   upgrade reaches the *next* period and an in-flight period keeps its frozen
-   code. The alternative stops copying and has launch resolve the template's
-   effective `ticket.py` for `recurring/<name>` tasks, so even in-flight
-   periods get new code. That costs core changes in `launch_script` plus a
-   migration of existing copies. It matters more under simplify/1, where a
-   broken run stays `blocked` and holds the template until a human clears
-   it. Is copy acceptable?
-3. **`git/_lib` override granularity.** The spec resolves `git/_lib`
-   local-first as a whole directory (`coga/skills/git/_lib/` replaces the
-   packaged lib for every git script, packaged or local). A local override
-   of a single `git/*` skill keeps using the packaged lib, as it uses
-   `coga_edge` today. OK, or should a local `_lib` apply only to local
-   scripts?
-4. **Validate check for stale shims.** Should `coga validate` warn on any
-   task/template `ticket.py` that still imports `coga_edge`, so a stale shim
-   is caught before its period fails? It is currently out of scope; the
-   failure is already loud at run time.
-5. **Ordering with simplify/1.** Simplify/1 (at review-design) plans a new
-   `python -m coga_edge.migrate_recurring_state` and deletes
-   `recurring._pause_origins`, which `blocker_reminders` imports. If this
-   ticket lands first, simplify/1 should ship its migration as
-   `bootstrap/migrate-recurring-state` and drop the `blocker_reminders`
-   dependency. If simplify/1 lands first, this ticket moves its module
-   too. Which order?
 
 ## Evaluator review
 
@@ -576,40 +536,51 @@ also decides whether Coga gets a "one-time recurring task".
 
 ---
 
+## Peer review
+
+Claude's implementation at d920012b initially passed in the author's checkout.
+Codex's first full Linux run on the same commit had 3,114 passes, 27 skips
+and two failures in 184.68s. Both failures reproduced with ignored bytecode
+from the old checkout. The owner approved corrections in this attended session.
+
+Commit 3651ac60e covers both older reminder shims, preserves the recurring
+blackboard when returning to the package, defers Git helper imports through
+argument and dispatch checks, and runs the Dream worker regressions with
+the test interpreter. Artifact assertions tolerate leftover bytecode.
+Commit bd41e54c9 runs the documented commands on fixtures with a valid frozen
+step and checks that each worker produces its report.
+The final merge includes the base's ticket changes and preserves the
+published feature branch's history. The rebase helper produced the same tree.
+
 ## PR
 
 ```yaml
 title: Dissolve coga_edge into ticket and skill code
 author: claude
-author_evidence: Implement session ran Claude Opus 5.5 (attended, with the owner).
-head: d920012b5d9c1e1b70c9a1db57199ae47ae01c76
-base: c5b0fef084c68adac1169e9608fabdc0143e1329
+author_evidence: >-
+  Claude Opus 5.5 implemented the change. Codex authored and verified the
+  owner-approved corrections during peer review.
+head: bd41e54c9d63de35a7c4c90bd68f949328956146
+base: 056a60ced172da643c8c417cf6e6cba692192930
 depth: deep
 rationale: >-
-  Breaking package change. It removes coga_edge and phone-home, moves the Git
-  helpers to a local-first skill library, and turns the migrations into
-  command tickets. Any local shim that imports coga_edge stops working until
-  its owner follows the upgrade procedure. Peer review has not run yet.
+  Removing an importable package breaks stock local shims and freezes the
+  implementation of full local copies. Review the upgrade procedure before
+  rolling this out to existing installations.
 implementation: >-
-  Each coga_edge module now lives beside its owner under resources/templates as
-  that file's full implementation. git/_lib is loaded via
-  coga.paths.script_skill_library. Dream Phase 1/5 run each worker's run.py.
-  The migrations are bootstrap/migrate-* command tickets: a relative --path
-  resolves against COGA_INVOCATION_CWD, and --apply is refused under
-  --read-only. Phone-home, its workflow, and the movement cursor are deleted;
-  [telemetry] is inert but still accepted. trim-log retains by age only. The
-  edge-code-upgrades.md section "Dissolving coga_edge" and the
-  dissolve-coga-edge release note document the upgrade.
+  The surviving scripts live with their tickets or skills. Git workflows
+  resolve git/_lib as one directory. Each recurring run copies the selected
+  implementation when created. Dream resolves its workers from their skills.
+  The three migration commands honor invocation-relative paths and dispatch
+  guards. The upgrade guide covers all three reminder shim generations.
 deviations: >-
-  The owner widened scope on 2026-12-07: phone-home is deleted rather than
-  moved, and trim-log drops the phone-home guard. The Dream Phase 1/5 commands
-  are now inline rather than fenced, so the upgrade doc can quote them as
-  exact passages.
+  The owner retired the phone-home job and movement cursor. Trim-log keeps
+  age-based retention with the existing task-history and parsing protections.
+  Existing telemetry configuration remains accepted and inert.
 limitations: >-
-  Linux only; Windows and macOS checks are release-only. The follow-up draft
-  simplify/9-delete-the-one-shot-migrations-after-migrating-e shares the
-  number 9 with upstream simplify/9-run-recurring-work-in-a-temporary-worktree.
-  The full slugs differ, so the draft was not renamed.
+  Verification ran on Linux with Python 3.12.12. Native Windows and macOS
+  checks are deferred to release. Existing installations require manual
+  reconciliation of customized scripts and preserved recurring state.
 files:
   AGENTS.md: "Microkernel rule: two tiers, beside the owner or in core."
   coga/recurring/jobs.toml: "This repo drops its phone-home selection and carrier."
@@ -753,22 +724,46 @@ files:
   tests/test_ticket.py: "Retargeted to the packaged scripts; phone-home cases removed."
   tests/test_ticket_enter_exit.py: "Retargeted to the packaged scripts; phone-home cases removed."
   tests/test_trim_log.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  src/coga_edge/cleanup_orphan_markers.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  src/coga_edge/git_workflow.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  src/coga_edge/migrate_in_progress.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  src/coga_edge/migrate_recurring_state.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  src/coga_edge/migrate_step_scripts.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  src/coga_edge/recurring_publication.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  src/coga_edge/ticket_git.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  src/coga_edge/validate_drift.py: "Moved to the owning command ticket, Dream skill, or Git skill library."
+  tests/fixtures/edge-migration/dream-old.md: "Model a resumable legacy Dream period with a frozen workflow step."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the workflow's next step (peer-review).
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: bd41e54c9d63de35a7c4c90bd68f949328956146
+  base: 056a60ced172da643c8c417cf6e6cba692192930
+  detail: >-
+    Codex independently reviewed Claude's full change against the recorded
+    base, compared moved modules with their original sources, exercised the
+    public CLI and checked the upgrade instructions against legacy copies.
+    Codex wrote and reviewed the corrections in 3651ac60e and bd41e54c9. The final pass
+    found no outstanding must-fix issues.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: 'UV_CACHE_DIR="$TMPDIR/uv-cache" TERM=dumb PYTHONPATH="$PWD:$PWD/src" uv run --no-sync pytest -q -p no:cacheprovider'
     status: passed
-    head: d920012b5d9c1e1b70c9a1db57199ae47ae01c76
-    base: c5b0fef084c68adac1169e9608fabdc0143e1329
-    detail: 3116 passed, 27 skipped (Linux, Python 3.12).
-  - command: .venv/bin/coga validate
+    head: bd41e54c9d63de35a7c4c90bd68f949328956146
+    base: 056a60ced172da643c8c417cf6e6cba692192930
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12. 3120 passed, 27 skipped,
+      0 failed in 199.67s. Includes installed-wheel, fork and migration checks.
+  - command: '.venv/bin/coga validate --json'
     status: passed
-    head: d920012b5d9c1e1b70c9a1db57199ae47ae01c76
-    base: c5b0fef084c68adac1169e9608fabdc0143e1329
-    detail: Exit 0; only pre-existing obsolete-key, unfrozen-workflow and empty-description warnings.
+    head: bd41e54c9d63de35a7c4c90bd68f949328956146
+    base: 056a60ced172da643c8c417cf6e6cba692192930
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12. Exit 0 with 67 warnings and no errors.
+  - command: 'git diff --check origin/main...HEAD'
+    status: passed
+    head: bd41e54c9d63de35a7c4c90bd68f949328956146
+    base: 056a60ced172da643c8c417cf6e6cba692192930
+    detail: "Exit 0. The full branch diff passes the whitespace check."
 ```
 
 ## Blockers
