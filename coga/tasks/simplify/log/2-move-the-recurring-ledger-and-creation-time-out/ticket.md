@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -347,6 +347,7 @@ checks:
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1338
 reviewed: 517efb12f4b2cd346a5de80588ab0bf96fbcdd08
 branch: coga/simplify-log-2-move-the-recurring-ledger-and-cre
 base: main
