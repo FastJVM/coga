@@ -1004,7 +1004,9 @@ def test_init_records_onboarding_creation_at_runtime(
     fake_vendor,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The seeded task's audit event records this init, not a template date."""
+    """The seeded ticket keeps its init time after the audit log is removed."""
+    from coga.service_order import creation_times
+    from coga.tasks import list_tasks
 
     class FrozenDateTime(datetime):
         @classmethod
@@ -1012,6 +1014,7 @@ def test_init_records_onboarding_creation_at_runtime(
             return cls(2031, 2, 3, 4, 5, tzinfo=tz)
 
     monkeypatch.setattr(logfile, "datetime", FrozenDateTime)
+    monkeypatch.setattr(init_cmd, "datetime", FrozenDateTime)
     target = _make_git_repo(tmp_path / "company")
 
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
@@ -1021,6 +1024,11 @@ def test_init_records_onboarding_creation_at_runtime(
         "2031-02-03 04:05 v1 [coga-build] [coga:init] "
         "created (mode=interactive, status=active)\n"
     )
+    (target / "coga" / "log.md").unlink()
+    cfg = load_config(target / "coga")
+    refs = list_tasks(cfg)
+    assert Ticket.read(refs[0].ticket_path).created == "2031-02-03 04:05"
+    assert creation_times(cfg, refs) == {"coga-build": datetime(2031, 2, 3, 4, 5)}
 
 
 def test_init_stamps_new_user_out_of_every_delivered_ticket(

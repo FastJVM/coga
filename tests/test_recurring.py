@@ -4321,6 +4321,7 @@ def test_promote_moves_task_into_a_valid_recurring_template(
         title: Deliverability review
         status: draft
         owner: marc
+        created: 2026-04-22 10:00
         agent: claude
         contexts:
         - coga/period-task
@@ -4354,7 +4355,7 @@ def test_promote_moves_task_into_a_valid_recurring_template(
     # than making every future period re-pick the configured default.
     assert template.frontmatter["agent"] == "claude"
     # Per-run state never reaches a template; the creator re-derives it.
-    for dropped in ("status", "step", "skills", "assignee", "human", "watchers"):
+    for dropped in ("status", "step", "created", "skills", "assignee", "human", "watchers"):
         assert dropped not in template.frontmatter
     # An empty/`null` passthrough is omitted rather than written as `null`.
     assert "workflow" not in template.frontmatter

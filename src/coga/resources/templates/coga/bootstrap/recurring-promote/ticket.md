@@ -11,7 +11,7 @@ The trailing `--` passes command options to the script.
 `coga promote-recurring <task> --schedule "<cron>" [--name <name>]` moves a task to `coga/recurring/<name>/ticket.md` —
 also the "recurring from creation" path (`coga create`, write the body,
 promote). The body above the fence travels verbatim; the blackboard resets to
-cross-run state. `status`, `step`, `period_generation` and `launch_generation` drop; a frozen workflow
+cross-run state. Promotion drops `status`, `step`, and `created`. A frozen workflow
 collapses to its name (none stays none); `title`, `owner`, `agent`, `contexts`
 (minus `coga/period-task`), `secrets` and extension fields pass through;
 ticket `skills:` drop with a warning. Directory-form attachments are copied
