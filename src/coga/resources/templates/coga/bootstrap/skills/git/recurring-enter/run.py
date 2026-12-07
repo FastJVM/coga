@@ -25,7 +25,10 @@ from coga.recurring_checkout import (
     require_base_branch,
 )
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard
-from coga_edge.ticket_git import TicketGitError, dev_record, ticket_paths
+from coga.paths import script_skill_library
+
+sys.path.insert(0, str(script_skill_library("git/_lib")))
+from ticket_git import TicketGitError, dev_record, ticket_paths
 
 PREFIX = "recurring-enter"
 

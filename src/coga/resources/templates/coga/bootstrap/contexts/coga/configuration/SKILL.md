@@ -98,7 +98,7 @@ explained beside the key in the shipped `coga.toml`.
 | `[autofix]` | `agent`, `contexts` | shared only ([coga/recurring/autofix](../recurring/autofix/SKILL.md)) |
 | `[upstream]` | `checkouts` | local only |
 | `[authoring]` | `agent` | local only ([coga/tickets/authoring](../tickets/authoring/SKILL.md)) |
-| `[telemetry]` | `enabled` (boolean only) | both; local overrides shared, including local true over shared false |
+| `[telemetry]` | `enabled` (boolean only) | both; retired: accepted and shape-checked so old configs load, but inert |
 
 `[launch].work_dir` is an absolute path string with `~` expanded at
 config load. Both files are checked for shape. Launch checks whether the
@@ -135,7 +135,7 @@ generic check, so the actionable message survives:
 - `[assignees]` and `[megalaunch]` in `coga.toml`;
 - `[secrets]` in `coga.local.toml` (secrets are declared inline on tickets);
 - `[authoring]` in `coga.toml` (machine-local; the install-level default is
-  `agent:` in a [local bootstrap override with the stock shim](../tickets/authoring/SKILL.md));
+  `agent:` in a [local bootstrap override](../tickets/authoring/SKILL.md));
 - `[slack]` in either file (moved under `[notification.slack]`);
 - `auto`, `skip_permissions`, `skip_permissions_argv` in any
   `[agents.<name>]`, reported against the file that contains them.
@@ -156,11 +156,9 @@ fail-loud path.
 owned by [coga/recurring](../recurring/SKILL.md). `[aliases]` expand to
 Coga argv ([coga/cli](../cli/SKILL.md)).
 
-Telemetry defaults on. Both `[telemetry]` layers are
-validated even when overridden. No endpoint, key, cadence, or test bypass is
-configurable. Delivery, state and payload belong to
-[phone-home ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md); git and notification switches remain
-independent.
+`[telemetry]` is retired with the phone-home job. Coga sends no telemetry and
+reads no `[telemetry]` value; the table is still shape-checked so existing
+configs load. Delete it at your convenience.
 
 `[recurring].idle_days` is team policy and cannot be overridden locally.
 Booleans, negative values and non-integers raise `ConfigError`. The activity

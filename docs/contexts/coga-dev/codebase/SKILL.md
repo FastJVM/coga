@@ -8,33 +8,34 @@ description: Overview of the Coga source tree and contribution rules, with links
 The repo separates implementation from the OS it operates:
 
 - **`src/coga/`**: the kernel package and CLI.
-- **`src/coga_edge/`**: edge job implementations shipped in the same wheel;
-  placement is owned by [coga-dev/microkernel](../microkernel/SKILL.md).
+- **`src/coga/resources/templates/coga/`**: packaged definitions, including
+  edge code beside its owning ticket or skill; placement is owned by
+  [coga-dev/microkernel](../microkernel/SKILL.md).
 - **`coga/`** plus the configured contexts root (`docs/contexts/` in this
   repo): the Coga OS this repo operates on. Layout is owned by
   [coga/context-layout](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md).
 
 ## Source map
 
-- `src/coga_edge/phone_home.py`: the default telemetry implementation behind
-  the repo shim; [phone-home ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md) owns its contract.
-- `src/coga_edge/validate_drift.py`, `src/coga_edge/cleanup_orphan_markers.py`:
-  Dream's Phase 1 and Phase 5 workers, run by the packaged
-  [Dream ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) as `python -m coga_edge.<worker>`
-  through `runner.run_entry` (they never bump); their
-  `bootstrap/dream/tasks/*` skills own the contracts.
-- `src/coga_edge/blackboard_size.py`: the weekly oversized-blackboard report
-  behind the `blackboard-size` shim; its [template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md) owns the contract.
-- `src/coga_edge/blocker_reminders.py` implements the scheduled reminder report.
-  The [blocker-reminders](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
-  template owns the schedule and report contract.
-- `src/coga_edge/slack.py`: the `coga slack` FYI behind the
-  `bootstrap/slack` shim; stateless completion is `commands/mark.py`
-  `_finish_stateless_command`.
+Packaged edge code (paths under `src/coga/resources/templates/coga/`):
 
-- `src/coga_edge/authoring.py`: guided interview and local validation behind
-  the `bootstrap/ticket` shim. `coga.authoring.resolve_authoring_agent` also
-  serves megalaunch, and `coga.create.create_draft` also serves `coga create`.
+- `bootstrap/skills/bootstrap/dream/tasks/{validate-drift,cleanup-orphan-markers}/run.py`:
+  Dream's Phase 1 and Phase 5 workers, run by the packaged
+  [Dream ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) through
+  `coga.paths.script_skill_library` and `runner.run_entry` (they never bump);
+  their `SKILL.md` files own the contracts.
+- `recurring/blackboard-size/ticket.py`: the weekly oversized-blackboard
+  report; its [template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md) owns the contract.
+- `recurring/blocker-reminders/ticket.py` implements the scheduled reminder
+  report. The [blocker-reminders](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
+  template owns the schedule and report contract.
+- `recurring/trim-log/ticket.py`: age-based log trimming.
+- `bootstrap/slack/ticket.py`: the `coga slack` FYI; stateless completion is
+  `commands/mark.py` `_finish_stateless_command`.
+- `bootstrap/ticket/ticket.py`: guided interview and local validation.
+  `coga.authoring.resolve_authoring_agent` also serves megalaunch, and
+  `coga.create.create_draft` also serves `coga create`.
+- `bootstrap/megalaunch/ticket.py`: the editable queue policy.
 
 - `src/coga/commands/`: one Typer entrypoint per command. Thin entrypoints
   with no business logic are the target; `init.py` still carries substantial
@@ -57,13 +58,19 @@ The repo separates implementation from the OS it operates:
   indirection, for the two Slack webhook keys.
 - The Git workflow scripts live in the packaged `git/ticket-enter`,
   `git/ticket-exit`, `git/push-and-open-pr` and `code/merge-pr` skills
-  (`git/open-branch` remains for older snapshots). The step scripts share
-  helpers in `coga_edge/ticket_git.py`; the PR and merge scripts share
-  `coga_edge/git_workflow.py`. `coga_edge/migrate_step_scripts.py` rewrites
-  the older Git workflow snapshots documented in
-  [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md).
-  `coga_edge/migrate_in_progress.py` applies the status migration from
-  [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md).
+  (`git/open-branch` remains for older snapshots). They import shared
+  helpers from `bootstrap/skills/git/_lib/` (`ticket_git.py`,
+  `git_workflow.py`, `recurring_publication.py`), found with
+  `paths.script_skill_library("git/_lib")`. `_lib` has no `SKILL.md` and is
+  not a skill ref. The temporary `bootstrap/migrate-step-scripts` command
+  ticket rewrites the older Git workflow snapshots documented in
+  [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md);
+  `bootstrap/migrate-in-progress` applies the status migration from
+  [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md),
+  and `bootstrap/migrate-recurring-state` the recurring state migration from
+  [coga/recurring](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md).
+  Their relative `--path` operands resolve through
+  `task_env.invocation_path`.
   The packaged `bootstrap/migrate` command ticket (`ticket.py`, an ordered
   list of plan/apply steps) converts file-form tickets to directories.
 - `runner.py`: the fixed `coga run` registry; recipes live in focused modules
@@ -83,7 +90,7 @@ The repo separates implementation from the OS it operates:
   (`COGA_TASK_*`), `repl_supervisor.py` with its native Windows backend
   and command planner `repl_supervisor_nt.py` (imported only on Windows by
   the shared entry),
-  `coga_edge/megalaunch.py` (editable queue policy) plus `service_order.py` (drain), `session_limits.py` (shared liveness parsing), `process_relay.py`
+  `service_order.py` (drain), `session_limits.py` (shared liveness parsing), `process_relay.py`
   (foreground command/relay waits), `recurring_runner.py`, `recurring_autofix.py`,
   `recurring_checkout.py` (shared base-branch checks,
   sweep preparation and repository identity), and `git_carry.py` (selected
@@ -91,9 +98,12 @@ The repo separates implementation from the OS it operates:
   catalog (`iter_template_sources`, `resolve_template_source`, `jobs.toml`
   selection); `recurring_state.py` classifies parent directories and owns
   state-only carriers (`parent_state_path`, `ensure_parent_state`), so
-  definition lookup and repo-local state writes stay separate. Definition
-  resolution for other refs (`resolve_skill_path`, `local_definition_entry`)
-  is in `paths.py`. Task-to-template promotion lives in the packaged
+  definition lookup and repo-local state writes stay separate. A package-backed period copies the installed `ticket.py` when it is
+  created (`recurring._create_at_slug`). Definition
+  resolution for other refs (`resolve_skill_path`, `local_definition_entry`,
+  and whole-directory `resolve_skill_library` / `script_skill_library`)
+  is in `paths.py`; `launch_script.resolve_step_script` uses
+  `resolve_skill_library`. Task-to-template promotion lives in the packaged
   `bootstrap/recurring-promote` command ticket.
 - `dependencies.py` (supporting-tool install manifest, supported agent CLI
   scan order, and the shared missing-agent requirement).

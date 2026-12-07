@@ -2108,14 +2108,16 @@ def test_upstream_in_shared_toml_rejected(repo: Path) -> None:
         load_config(repo)
 
 
-@pytest.mark.parametrize("shared,local,expected", [(None,None,True),(False,None,False),(True,False,False),(False,True,True)])
-def test_telemetry_precedence(repo, shared, local, expected):
+@pytest.mark.parametrize("shared,local", [(None, None), (False, None), (True, False), (False, True)])
+def test_retired_telemetry_table_still_loads(repo, shared, local):
+    """phone-home is gone; configs written by an earlier init keep loading."""
     for filename, value in (("coga.toml",shared),("coga.local.toml",local)):
         if value is not None:
             p = repo/filename
             p.write_text(p.read_text(encoding="utf-8")+f"\n[telemetry]\nenabled = {str(value).lower()}\n", encoding="utf-8", newline="\n")
-    assert load_config(repo).telemetry_enabled is expected
-    assert load_config(repo).slack_enabled is True
+    cfg = load_config(repo)
+    assert not hasattr(cfg, "telemetry_enabled")
+    assert cfg.slack_enabled is True
 
 
 @pytest.mark.parametrize("filename", ["coga.toml", "coga.local.toml"])

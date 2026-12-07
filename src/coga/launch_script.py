@@ -29,7 +29,7 @@ from coga.config import (
 )
 from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES
-from coga.paths import bootstrap_skill_dir, load_workflow, skill_dir
+from coga.paths import load_workflow, resolve_skill_library
 from coga.notification import post
 from coga.repl_supervisor import (
     EXPECTED_AGENT_ENV,
@@ -92,9 +92,10 @@ def resolve_step_script(cfg: Config, run: str) -> Path:
     """Resolve and check the selected skill's script."""
     if any(part in {"", ".", ".."} for part in run.split("/")) or "\\" in run or ":" in run:
         raise ConfigError(f"Invalid workflow script ref {run!r}")
-    local = skill_dir(cfg, run)
-    directory = local if local.exists() or local.is_symlink() else bootstrap_skill_dir(cfg, run)
-    candidate = directory / "run.py"
+    try:
+        candidate = resolve_skill_library(cfg.repo_root, run) / "run.py"
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Cannot read workflow script {run}/run.py: {exc}") from exc
     try:
         if not candidate.is_file():
             raise FileNotFoundError(candidate)

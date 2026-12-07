@@ -46,8 +46,8 @@ Inventory active, parked, disabled and deleted jobs. For every local directory:
   attachments, record the reason, and let its owner decide. Never silently
   delete unknown work or mix a local body with a packaged script.
 
-The entire blackboard is state, including notes/worklists without `state_keys`
-and phone-home's complete `period_state`. It is excluded from definition
+The entire blackboard is state, including notes/worklists without `state_keys`.
+It is excluded from definition
 comparison. Check unfinished and paused periods for frozen instructions that
 require attachments you would remove. Drain those periods or defer the job;
 never rewrite a frozen workflow or discard a period to finish migration.
@@ -79,7 +79,7 @@ without exiting your interactive shell:
 ```sh
 (
 set -e
-name=phone-home   # example: both named siblings have been reviewed as stock
+name=trim-log     # example: both named siblings have been reviewed as stock
 python - "$name" ticket.py operations.md <<'PY'
 import sys
 from coga.config import load_config

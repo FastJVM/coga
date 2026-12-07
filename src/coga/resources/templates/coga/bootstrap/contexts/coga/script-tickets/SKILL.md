@@ -13,8 +13,8 @@ repository-independent command surface (`coga/extension-model`); a script may
 call them through `runner.run_recipe`, or run edge code through
 `runner.run_entry`.
 
-A repo script can be a thin import of a wheel-owned edge implementation or a
-full local fork; distribution and adoption are in
+A packaged `ticket.py` is the job's full implementation; a local copy is a
+fork. Distribution, forks and upgrades are in
 [coga/edge-code](../edge-code/SKILL.md). Classification below is unchanged.
 
 ## Classifier
@@ -43,8 +43,9 @@ host root can hold a second Coga workspace above the selected one, a command
 script loads its configuration from `COGA_COGA_OS_ROOT` rather than
 rediscovering it from the working directory. A script and its siblings import
 only the standard library, the dependencies declared in Coga's
-`[project.dependencies]`, public `coga` modules, the wheel-owned
-`coga_edge` implementations a shim selects, and bare-name siblings; a
+`[project.dependencies]`, public `coga` modules, and bare-name siblings
+(packaged Git scripts also import the `git/_lib` helpers through
+`coga.paths.script_skill_library`; see [coga/edge-code](../edge-code/SKILL.md)); a
 package that is merely installed transitively (such as `click` under `typer`)
 is not guaranteed in the launched interpreter. The launcher checks secrets before executing code
 and records the local outcome. A nonzero exit ends the phase and reports

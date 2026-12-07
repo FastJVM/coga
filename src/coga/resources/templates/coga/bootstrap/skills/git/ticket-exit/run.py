@@ -21,7 +21,10 @@ import sys
 
 from coga.taskfile import TaskFileError
 from coga.ticket import Ticket, TicketError
-from coga_edge.ticket_git import (
+from coga.paths import script_skill_library
+
+sys.path.insert(0, str(script_skill_library("git/_lib")))
+from ticket_git import (
     TicketGitError,
     TicketPaths,
     current_branch,

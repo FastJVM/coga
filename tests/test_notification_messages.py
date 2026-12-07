@@ -353,7 +353,7 @@ def test_slack_fyi_includes_title(
     slug, _ = _make_task(repo, status="active")
     urls: list[str] = []
     posts = _capture(monkeypatch, urls=urls)
-    from coga_edge.slack import main as slack_main
+    from packaged.slack import main as slack_main
 
     assert slack_main(["--task", slug, "--message", "tests still flaky"]) == 0
     assert urls == [FLOW_WEBHOOK]

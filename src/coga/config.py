@@ -123,7 +123,6 @@ class Config:
     # the keys are user data, not schema.
     extensions: dict[str, object] = field(default_factory=dict)
     ticket_fields: dict[str, TicketField] = field(default_factory=dict)
-    telemetry_enabled: bool = True
     obsolete_git_config: bool = False
     # Liveness limits for the interactive REPLs `coga recurring` spawns, from
     # the shared `[launch]` table. None = no limit from config. The idle timeout
@@ -408,7 +407,8 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     aliases = _parse_aliases(shared.get("aliases", {}))
     extensions = _parse_extensions(shared.get("extensions", {}))
     ticket_fields = _parse_ticket_fields(shared.get("ticket"))
-    telemetry_enabled = _resolve_telemetry_enabled(shared.get("telemetry"), local.get("telemetry"))
+    # Retired with phone-home: still validated so existing configs load, but inert.
+    _resolve_telemetry_enabled(shared.get("telemetry"), local.get("telemetry"))
     (
         launch_idle_timeout,
         launch_idle_timeout_present,
@@ -460,7 +460,6 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         aliases=aliases,
         extensions=extensions,
         ticket_fields=ticket_fields,
-        telemetry_enabled=telemetry_enabled,
         obsolete_git_config="git" in shared or "git" in local,
         launch_idle_timeout=launch_idle_timeout,
         launch_idle_timeout_present=launch_idle_timeout_present,
@@ -1223,7 +1222,11 @@ def _parse_slack_users(
 
 
 def _resolve_telemetry_enabled(shared: dict | None, local: dict | None) -> bool:
-    """Validate both layers even when overridden; local wins, default True."""
+    """Validate the retired `[telemetry]` table; local wins, default True.
+
+    No job reads the result since phone-home was removed. The table stays
+    accepted so configs written by earlier `coga init` keep loading.
+    """
     enabled = True
     for table in (shared, local):
         if table is not None:

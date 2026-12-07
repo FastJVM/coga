@@ -22,9 +22,11 @@ editing `bootstrap/workflows/code/*.md` changes what `mark_active` freezes into
 Coga's own tickets. Check which side is live before assuming an edit is
 downstream-only.
 
-The four report command directories (`show`, `status`, `usage`,
-`recurring-list`) ship both `ticket.md` and their full `ticket.py`
-implementations. The required-resource manifest pins these owners; wheel
+Command and recurring directories that run code (for example `show`,
+`status`, `megalaunch`, `slack`, `ticket`, `trim-log`, `blocker-reminders`)
+ship both `ticket.md` and their full `ticket.py` implementations; there is no
+separate edge package. The Git step scripts' shared helpers ship in
+`bootstrap/skills/git/_lib/`, a directory with no `SKILL.md`. The required-resource manifest pins these owners; wheel
 verification exercises local overrides without a live repository mirror.
 
 ## Distribution states for a context
@@ -93,8 +95,7 @@ holds local Coga-dev knowledge. There are no forwarding files or symlink mirrors
   definition siblings. `LAZY_STATE_CARRIER_COUNTERPARTS` names the adopted
   trim-log and blackboard-size parents, which may be absent until its first admitted run creates
   state; any present copy still requires the exact carrier shape. Arbitrary
-  blackboard notes remain state even without declared `state_keys`;
-  phone-home's complete cursor is independently parsed.
+  blackboard notes remain state even without declared `state_keys`.
 - `LOCAL_DEFINITION_OVERRIDES` requires a reason for every retained definition
   counterpart. It is currently empty. An ambiguous customization is retained
   for owner review, never silently deleted. All exception entries must name
@@ -127,8 +128,9 @@ The Coga repo keeps only root `AGENTS.md`; Claude Code reads it when no
 ## Wheel packaging
 
 `[tool.hatch.build.targets.wheel]` in `pyproject.toml` walks
-`packages = ["src/coga", "src/coga_edge"]` and force-includes pure-data trees. Hatchling's walk
-silently drops no-`.py` skill directories, so `bootstrap/` and
+`packages = ["src/coga"]` and force-includes pure-data trees. Hatchling's walk
+silently drops no-`.py` skill directories, so `bootstrap/` (including
+`skills/git/_lib/`) and
 `skills/_template` are excluded from the walk and force-included as their
 single shipper. A walk and a force-include of the same file abort the build
 ("A second file is being added to the wheel archive at the same path").

@@ -94,7 +94,7 @@ def test_run_command_rejects_unknown_recipe_with_known_names(monkeypatch) -> Non
     "name", ["blocker-reminders", "validate-drift", "cleanup-orphan-markers"]
 )
 def test_edge_jobs_left_the_registry_without_a_stub(monkeypatch, name: str) -> None:
-    # Their jobs run from `coga_edge`; the old spelling takes the ordinary
+    # Their jobs run beside their ticket or skill; the old spelling takes the ordinary
     # unknown-recipe exit rather than forwarding.
     monkeypatch.setattr(run_command, "load_config", lambda: cast(Config, object()))
 
@@ -336,7 +336,7 @@ def test_unwritable_blackboard_never_outranks_the_recipe_failure(
 
 
 def _run_drift_worker(cfg: Config, argv: list[str]) -> int:
-    from coga_edge import validate_drift
+    from packaged import validate_drift
 
     return runner_module.run_reported(
         cfg, "validate-drift", validate_drift.run_validate_drift_recipe, argv,
@@ -364,7 +364,7 @@ def test_failure_respects_cwd_blackboard_containment(
     def fail(**kwargs: object) -> None:
         raise RuntimeError("target configuration is invalid")
 
-    monkeypatch.setattr("coga_edge.validate_drift.run_validate_json", fail)
+    monkeypatch.setattr("packaged.validate_drift.run_validate_json", fail)
     argv = (
         [cwd_option + str(target)]
         if cwd_option.endswith("=")
@@ -399,7 +399,7 @@ def test_cwd_recipe_failure_uses_the_target_blackboard_and_barrier(
     def fail(**kwargs: object) -> None:
         raise RuntimeError("target worker failed")
 
-    monkeypatch.setattr("coga_edge.validate_drift.run_validate_json", fail)
+    monkeypatch.setattr("packaged.validate_drift.run_validate_json", fail)
     monkeypatch.setattr(runner, "append_blackboard_report", record)
     assert _run_drift_worker(load_config(repo), ["--cwd", str(target)]) == 2
     assert reporting_roots == [target]

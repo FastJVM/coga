@@ -9,7 +9,7 @@ from textwrap import dedent
 
 import pytest
 
-from coga_edge import validate_drift
+from packaged import validate_drift
 
 VALIDATE_DRIFT = (
     Path(__file__).resolve().parents[1]
@@ -28,6 +28,10 @@ VALIDATE_DRIFT = (
 VALIDATE_SOURCE = (
     Path(__file__).resolve().parents[1] / "src" / "coga" / "validate.py"
 )
+
+from packaged_code import packaged_path
+
+VALIDATE_DRIFT_RUN = packaged_path("bootstrap", "skills", "bootstrap", "dream", "tasks", "validate-drift", "run.py")
 
 
 def _source_pythonpath() -> str:
@@ -404,8 +408,7 @@ def test_worker_appends_validate_result_to_blackboard(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            "-m",
-            "coga_edge.validate_drift",
+            str(VALIDATE_DRIFT_RUN),
             "--cwd",
             str(tmp_path),
             "--no-fix",
@@ -465,8 +468,7 @@ def test_worker_refuses_blackboard_outside_tasks_tree(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            "-m",
-            "coga_edge.validate_drift",
+            str(VALIDATE_DRIFT_RUN),
             "--cwd",
             str(tmp_path),
             "--no-fix",
@@ -513,8 +515,7 @@ def test_worker_refuses_blackboard_from_another_checkout(tmp_path: Path) -> None
     result = subprocess.run(
         [
             sys.executable,
-            "-m",
-            "coga_edge.validate_drift",
+            str(VALIDATE_DRIFT_RUN),
             "--cwd",
             str(tmp_path),
             "--no-fix",
@@ -599,8 +600,7 @@ def test_worker_fix_repairs_missing_files_and_posts_summary(tmp_path: Path) -> N
     result = subprocess.run(
         [
             sys.executable,
-            "-m",
-            "coga_edge.validate_drift",
+            str(VALIDATE_DRIFT_RUN),
             "--cwd",
             str(tmp_path),
         ],
@@ -750,7 +750,7 @@ def test_commit_and_push_main_passes_configured_remote(
 def test_recipe_consumes_real_module_entry_with_fix_and_thresholds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: bool,
 ) -> None:
-    from coga_edge.validate_drift import run_validate_json
+    from packaged.validate_drift import run_validate_json
     root = tmp_path / "coga"
     _write(root / "coga.toml", 'version = 1\n[git]\nenabled = false\n[notification]\nchannels = []\n')
     _write(root / "tasks" / "sample" / "ticket.md",

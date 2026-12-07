@@ -111,6 +111,21 @@ def apply_task_env(
     return updated
 
 
+def invocation_path(given: Path) -> Path:
+    """Resolve a command-ticket path operand against the caller's directory.
+
+    Launch runs a stateless command's script from the host repo root and
+    exports the invocation directory as `COGA_INVOCATION_CWD`. An absolute or
+    `~` path is used as given; without the variable a relative path stays
+    relative to the process directory.
+    """
+    path = given.expanduser()
+    caller = os.environ.get(INVOCATION_CWD_ENV)
+    if not path.is_absolute() and caller:
+        path = Path(caller) / path
+    return path
+
+
 def discover_coga_os_root(cwd: Path | None) -> Path | None:
     """The Coga OS root a recipe run from `cwd` operates on, or `None`.
 

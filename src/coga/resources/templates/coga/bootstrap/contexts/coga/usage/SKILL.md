@@ -6,9 +6,8 @@ description: Where Coga's agent-session usage records live and how coga usage re
 # Agent session usage
 
 Every Coga-launched agent session appends one usage record to the repo's own
-`coga/log.md`, and `coga usage` rolls those records up. The audit log travels with ordinary Git commits. Session activity and
-token records are excluded from the weekly aggregate telemetry snapshot;
-[`coga/recurring/phone-home/ticket.md`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md) owns that separate external boundary.
+`coga/log.md`, and `coga usage` rolls those records up. The audit log travels with ordinary Git commits. Coga sends no records
+off the machine.
 
 Consumers (agent autorouting, report views) are separate work. This primitive
 ships the records and the reader and deliberately defines no budget cap, no

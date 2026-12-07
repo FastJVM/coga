@@ -13,7 +13,7 @@ import pytest
 from conftest import append_test_usage, hold_by_agent, hold_by_owner, windows_skip
 import typer
 from coga.cli import app as cli_app
-from coga_edge.megalaunch import megalaunch
+from packaged.megalaunch import megalaunch
 
 # Exercise the policy parser directly; alias subprocess coverage lives in
 # test_launch_script and test_cli.
@@ -27,7 +27,7 @@ from coga.launch import AgentSessionResult
 from coga.compose import compose_prompt
 from coga.config import load_config
 from coga.create import create_task
-from coga_edge.megalaunch import (
+from packaged.megalaunch import (
     render_run_summary,
     run_megalaunch,
     trim_megalaunch_blackboard_text,
@@ -85,7 +85,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # The engine refuses to run without a TTY (it spawns interactive REPLs);
     # pytest has none, so stub the check for the launch-path tests.
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     return company
 
@@ -106,7 +106,7 @@ def test_megalaunch_help_describes_drain_order() -> None:
 
 def test_drain_order_follows_created_without_a_log(repo: Path) -> None:
     """Queue order needs no `coga/log.md`: `created:` orders, blocks kept."""
-    from coga_edge.megalaunch import _tasks_in_service_order
+    from packaged.megalaunch import _tasks_in_service_order
     from coga.paths import log_path
 
     def ticket(rel: str, created: str | None) -> None:
@@ -139,10 +139,10 @@ def _no_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*args, **kwargs):  # type: ignore[no-untyped-def]
         raise AssertionError("megalaunch launched work control had already moved on")
 
-    monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", refuse)
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", refuse)
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
-    monkeypatch.setattr("coga_edge.megalaunch.notification.post", lambda cfg, msg: None)
-    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.megalaunch.notification.post", lambda cfg, msg: None)
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
 
 
 
@@ -164,10 +164,10 @@ def test_megalaunch_requires_tty(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Headless runs fail loud — the interactive REPLs need a real terminal."""
-    from coga_edge.megalaunch import MegalaunchError
+    from packaged.megalaunch import MegalaunchError
 
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: False
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: False
     )
     cfg = load_config(repo)
 
@@ -270,7 +270,7 @@ def test_megalaunch_drain_keeps_ask_open_when_activation_refuses(
 ) -> None:
     """A drained ticket that cannot activate keeps its ask and stays reportable."""
     from coga.blackboard import append_blocker, open_blockers
-    from coga_edge.blocker_reminders import scan_blocker_reminders
+    from packaged.blocker_reminders import scan_blocker_reminders
 
     cfg = load_config(repo)
     blocked = create_task(
@@ -565,7 +565,7 @@ def _done_on_spawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         updated.write(ref_obj.ticket_path)
         return _Session()
 
-    monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
     return launched
 
 
@@ -902,7 +902,7 @@ def test_megalaunch_selection_without_opt_in_skips_authoring(
     ):
         raise AssertionError("authoring must not run without opt-in")
 
-    monkeypatch.setattr("coga_edge.megalaunch._author_draft", boom)
+    monkeypatch.setattr("packaged.megalaunch._author_draft", boom)
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(cfg, selection=[draft["slug"]])  # author_drafts defaults off
@@ -933,7 +933,7 @@ def test_megalaunch_selection_draft_unready_after_authoring_is_reported(
 
     # The interview runs but the human leaves without adding a workflow.
     monkeypatch.setattr(
-        "coga_edge.megalaunch._author_draft",
+        "packaged.megalaunch._author_draft",
         lambda cfg_, ref, ticket, *, agent_override=None: None,
     )
     launched = _done_on_spawn(monkeypatch)
@@ -948,7 +948,7 @@ def test_megalaunch_selection_draft_unready_after_authoring_is_reported(
 def test_author_draft_reports_incomplete_bootstrap_override(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from coga_edge.megalaunch import _author_draft
+    from packaged.megalaunch import _author_draft
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
@@ -970,7 +970,7 @@ def test_author_draft_reports_incomplete_bootstrap_override(
     def unexpected_interview(*args, **kwargs):
         pytest.fail("incomplete override launched the authoring child")
 
-    monkeypatch.setattr("coga_edge.megalaunch.invoke_ticket_authoring", unexpected_interview)
+    monkeypatch.setattr("packaged.megalaunch.invoke_ticket_authoring", unexpected_interview)
     _author_draft(cfg, ref, Ticket.read(draft["path"] / "ticket.md"))
 
     assert "Restore the packaged script entry" in capsys.readouterr().err
@@ -982,7 +982,7 @@ def test_author_draft_prefers_megalaunch_agent_override(
 ) -> None:
     """The megalaunch override also selects the picked draft's authoring
     assistant, without changing the ticket's persisted assignee."""
-    from coga_edge.megalaunch import _author_draft
+    from packaged.megalaunch import _author_draft
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
@@ -1001,10 +1001,10 @@ def test_author_draft_prefers_megalaunch_agent_override(
     # Reusing the draft as the bootstrap ref gives the fallback path a Claude
     # main agent. The explicit Codex override must still win.
     monkeypatch.setattr(
-        "coga_edge.megalaunch.resolve_bootstrap", lambda cfg_, name: ref
+        "packaged.megalaunch.resolve_bootstrap", lambda cfg_, name: ref
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.invoke_ticket_authoring",
+        "packaged.megalaunch.invoke_ticket_authoring",
         lambda cfg, ref, *, agent_name: captured.update(launch_agent=agent_name) or 0,
     )
 
@@ -1029,7 +1029,7 @@ def _capture_author_draft(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
     monkeypatch.setattr("typer.prompt", no_prompt)
     monkeypatch.setattr(
-        "coga_edge.megalaunch.invoke_ticket_authoring",
+        "packaged.megalaunch.invoke_ticket_authoring",
         lambda cfg, ref, *, agent_name: captured.update(launch_agent=agent_name) or 0,
     )
     return captured
@@ -1040,7 +1040,7 @@ def test_author_draft_prefers_draft_agent_over_bootstrap(
 ) -> None:
     """The picked draft's own `agent:` beats the packaged bootstrap/ticket's
     `agent: claude`."""
-    from coga_edge.megalaunch import _author_draft
+    from packaged.megalaunch import _author_draft
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
@@ -1063,7 +1063,7 @@ def test_author_draft_prefers_draft_agent_over_bootstrap(
 def test_author_draft_honors_authoring_agent_env(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from coga_edge.megalaunch import _author_draft
+    from packaged.megalaunch import _author_draft
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
@@ -1113,7 +1113,7 @@ def test_megalaunch_authoring_reports_unknown_agent_and_continues(
     monkeypatch.setenv("COGA_AUTHORING_AGENT", "ghost")
     _capture_author_draft(monkeypatch)
     monkeypatch.setattr(
-        "coga_edge.megalaunch.invoke_ticket_authoring",
+        "packaged.megalaunch.invoke_ticket_authoring",
         lambda *args, **kwargs: pytest.fail("no interview may spawn"),
     )
     launched = _done_on_spawn(monkeypatch)
@@ -1133,7 +1133,7 @@ def test_megalaunch_authoring_reports_unknown_agent_and_continues(
 
 
 def test_megalaunch_selection_unknown_slug_fails_loud(repo: Path) -> None:
-    from coga_edge.megalaunch import MegalaunchError
+    from packaged.megalaunch import MegalaunchError
 
     cfg = load_config(repo)
 
@@ -1145,7 +1145,7 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
     repo: Path,
 ) -> None:
     """With --all-owners the picker offers every explicitly launchable task."""
-    from coga_edge.megalaunch import launchable_candidates
+    from packaged.megalaunch import launchable_candidates
 
     cfg = load_config(repo)
     active = create_task(
@@ -1281,7 +1281,7 @@ def test_launchable_candidates_blocked_needs_open_asks(repo: Path) -> None:
     `skipped-unlaunchable` rather than hiding it from the operator.
     """
     from coga.blackboard import append_blocker
-    from coga_edge.megalaunch import launchable_candidates
+    from packaged.megalaunch import launchable_candidates
 
     cfg = load_config(repo)
     with_ask = create_task(
@@ -1324,7 +1324,7 @@ def test_launchable_candidates_ordered_like_status_updated_first(
     activity in a trailing bucket — not drain order. Display only: the engine
     re-derives the launch queue in drain order from the confirmed set.
     """
-    from coga_edge.megalaunch import launchable_candidates
+    from packaged.megalaunch import launchable_candidates
     from coga.paths import log_path
 
     cfg = load_config(repo)
@@ -1358,7 +1358,7 @@ def test_launchable_candidates_ordered_like_status_updated_first(
 
 
 def test_decode_key() -> None:
-    from coga_edge.megalaunch import _decode_key
+    from packaged.megalaunch import _decode_key
 
     assert _decode_key(b"\x1b[A") == "up"
     assert _decode_key(b"k") == "up"
@@ -1377,7 +1377,7 @@ def test_decode_key() -> None:
 
 def test_picker_window_keeps_cursor_visible() -> None:
     """Long lists window to a viewport that always contains the cursor."""
-    from coga_edge.megalaunch import _picker_window
+    from packaged.megalaunch import _picker_window
 
     # Short list: no windowing, everything is shown.
     assert _picker_window(total=5, cursor=0, rows=10) == (0, 5)
@@ -1408,7 +1408,7 @@ def test_picker_view_fits_the_terminal_at_every_size() -> None:
     """
     from rich.console import Console
 
-    from coga_edge.megalaunch import _picker_view
+    from packaged.megalaunch import _picker_view
     from coga.tasks import TaskRef
 
     def candidate(
@@ -1520,7 +1520,7 @@ def test_read_key_resize_beats_pending_keypress(
     import tty
     import types
 
-    from coga_edge.megalaunch import _read_key
+    from packaged.megalaunch import _read_key
 
     master, slave = pty.openpty()
     resize_read, resize_write = os.pipe()
@@ -1544,7 +1544,7 @@ def _feed_keys(monkeypatch: pytest.MonkeyPatch, keys: list[str]) -> None:
     pending = iter(keys)
     for source in ("_PosixKeys", "_WindowsKeys"):
         monkeypatch.setattr(
-            f"coga_edge.megalaunch.{source}.read", lambda self: next(pending)
+            f"packaged.megalaunch.{source}.read", lambda self: next(pending)
         )
 
 
@@ -1575,10 +1575,10 @@ def test_megalaunch_cli_picker_launches_checked_tasks(
     )
 
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
     launched = _done_on_spawn(monkeypatch)
 
@@ -1604,10 +1604,10 @@ def test_megalaunch_cli_pick_prompts_before_authoring_drafts(
     cfg = load_config(repo)
 
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
 
     for answer, expect_authored in (("y", True), ("n", False)):
@@ -1622,7 +1622,7 @@ def test_megalaunch_cli_pick_prompts_before_authoring_drafts(
         )
         authored: list[str] = []
         monkeypatch.setattr(
-            "coga_edge.megalaunch._author_draft",
+            "packaged.megalaunch._author_draft",
             lambda cfg_, ref, ticket, *, agent_override=None, _a=authored: (
                 _a.append(ref.id_slug)
             ),
@@ -1655,10 +1655,10 @@ def test_megalaunch_cli_pick_ready_work_is_not_prompted(
         status="active",
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
     _done_on_spawn(monkeypatch)
 
@@ -1698,10 +1698,10 @@ def test_megalaunch_cli_picker_moves_and_toggles(
         status="active",
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
     launched = _done_on_spawn(monkeypatch)
 
@@ -1737,10 +1737,10 @@ def test_megalaunch_cli_picker_resize_keeps_state(
         status="active",
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
     launched = _done_on_spawn(monkeypatch)
     handler_before = signal.getsignal(picker_signal)
@@ -1769,7 +1769,7 @@ def test_megalaunch_cli_quit_launches_nothing(
         status="active",
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     launched = _done_on_spawn(monkeypatch)
 
@@ -1809,10 +1809,10 @@ def test_megalaunch_cli_pick_scopes_to_directory(
         status="active",
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
     launched = _done_on_spawn(monkeypatch)
 
@@ -1869,7 +1869,7 @@ def _owner_tickets(cfg, *, ownerless: bool = False) -> dict[str, dict]:  # type:
 def test_launchable_candidates_filters_by_ticket_owner(repo: Path) -> None:
     """The picker defaults to the operator's tickets; --owner retargets it,
     --all-owners lists everyone's (owner-less included)."""
-    from coga_edge.megalaunch import MegalaunchError, launchable_candidates
+    from packaged.megalaunch import MegalaunchError, launchable_candidates
 
     cfg = load_config(repo)
     created = _owner_tickets(cfg, ownerless=True)
@@ -1938,7 +1938,7 @@ def test_megalaunch_owner_sweep_unknown_owner_is_empty(
     created = _owner_tickets(cfg)
     launched = _done_on_spawn(monkeypatch)
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
 
     result = CliRunner().invoke(app, ["megalaunch", "--owner", "unknown-person"])
@@ -1999,7 +1999,7 @@ def test_megalaunch_owner_sweep_drains_that_owners_blockers(
 
 
 def test_megalaunch_owner_flags_refused_with_explicit_selection(repo: Path) -> None:
-    from coga_edge.megalaunch import MegalaunchError
+    from packaged.megalaunch import MegalaunchError
 
     cfg = load_config(repo)
     with pytest.raises(MegalaunchError, match="explicit selection"):
@@ -2029,10 +2029,10 @@ def test_megalaunch_cli_picker_offers_owner_filtered_list(
     cfg = load_config(repo)
     created = _owner_tickets(cfg)
     monkeypatch.setattr(
-        "coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True
+        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.notification.post", lambda cfg, msg: None
+        "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
     offered: list[str] = []
 
@@ -2040,7 +2040,7 @@ def test_megalaunch_cli_picker_offers_owner_filtered_list(
         offered.extend(ref.id_slug for ref, _ in candidates)
         return list(offered)
 
-    monkeypatch.setattr("coga_edge.megalaunch._pick_selection", pick_everything)
+    monkeypatch.setattr("packaged.megalaunch._pick_selection", pick_everything)
     launched = _done_on_spawn(monkeypatch)
 
     result = CliRunner().invoke(app, ["megalaunch", "--pick", *flags])
@@ -2055,7 +2055,7 @@ def test_megalaunch_cli_picker_requires_tty(repo: Path, monkeypatch: pytest.Monk
     """--pick without a terminal fails loud instead of hanging on the prompt."""
     from typer.testing import CliRunner
 
-    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: False)
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: False)
     result = CliRunner().invoke(app, ["megalaunch", "--pick"])
 
     assert result.exit_code == 2
@@ -2086,7 +2086,7 @@ def _windows_picker(monkeypatch: pytest.MonkeyPatch, msvcrt, sleep=None):
     import sys
     import types
 
-    import coga_edge.megalaunch as command
+    import packaged.megalaunch as command
 
     modes: list[str] = []
 
@@ -2109,7 +2109,7 @@ def _windows_picker(monkeypatch: pytest.MonkeyPatch, msvcrt, sleep=None):
 
 
 def test_windows_keys_resize_and_extended_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    import coga_edge.megalaunch as command
+    import packaged.megalaunch as command
 
     msvcrt = _FakeMsvcrt(["\xe0", "H", "\xe0", "P", "\x00", "P", " ", "j", "k",
                           "a", "n", "\r", "\x1b", "q", "\x03", "\xe0", "M"])
@@ -2145,7 +2145,7 @@ def test_windows_picker_restores_handler_and_modes(
 ) -> None:
     import signal
 
-    from coga_edge.megalaunch import _pick_selection
+    from packaged.megalaunch import _pick_selection
 
     modes = _windows_picker(monkeypatch, _FakeMsvcrt(chars))
     previous = signal.getsignal(signal.SIGINT)
@@ -2159,7 +2159,7 @@ def test_windows_picker_restores_after_a_render_failure(
 ) -> None:
     import signal
 
-    import coga_edge.megalaunch as command
+    import packaged.megalaunch as command
 
     modes = _windows_picker(monkeypatch, _FakeMsvcrt([]))
     previous = signal.getsignal(signal.SIGINT)
@@ -2194,7 +2194,7 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
     """A processed Ctrl+C is a SIGINT, not a key: it cancels at any moment."""
     from typer.testing import CliRunner
 
-    import coga_edge.megalaunch as command
+    import packaged.megalaunch as command
     candidates = _picker_candidates(repo)
     fire = _interrupt_once()
     if moment == "idle-poll":
@@ -2376,7 +2376,7 @@ def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeyp
         contexts=[], owner="marc", agent="claude", status="draft",
     )
     monkeypatch.setattr(
-        "coga_edge.megalaunch.spawn_agent_session",
+        "packaged.megalaunch.spawn_agent_session",
         lambda *args, **kwargs: pytest.fail("agent spawned after script failure"),
     )
 
@@ -2422,7 +2422,7 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
         updated.write(ref_obj.ticket_path)
         return _Session()
 
-    monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
 
     run = run_megalaunch(cfg, selection=[created["slug"]])
 
@@ -2457,7 +2457,7 @@ def test_megalaunch_script_phase_receives_the_child_scope(
         assert scope.path.is_dir()
         return ScriptPhaseResult(exit_code=3, ticket=ticket, cfg=cfg, ref=ref)
 
-    monkeypatch.setattr("coga_edge.megalaunch.run_script_phase", fake_phase)
+    monkeypatch.setattr("packaged.megalaunch.run_script_phase", fake_phase)
 
     run = run_megalaunch(cfg, selection=[created["slug"]])
 

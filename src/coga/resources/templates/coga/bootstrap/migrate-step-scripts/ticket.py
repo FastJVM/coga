@@ -8,9 +8,9 @@ not follow its definition, so a ticket frozen earlier keeps the old shape.
 
 Run from the repo, after upgrading coga::
 
-    python -m coga_edge.migrate_step_scripts            # report only
-    python -m coga_edge.migrate_step_scripts --apply    # publish one commit
-    python -m coga_edge.migrate_step_scripts --path coga/tasks/<slug>/ticket.md
+    coga launch bootstrap/migrate-step-scripts                # report only
+    coga launch bootstrap/migrate-step-scripts -- --apply     # publish one commit
+    coga launch bootstrap/migrate-step-scripts -- --path coga/tasks/<slug>/ticket.md
 
 The default form reads the base tickets and checks their branches for newer
 state. `--apply` publishes the rewrites on the base and removes legacy ticket
@@ -49,8 +49,13 @@ from coga.lifecycle import TERMINAL_STATUSES
 from coga.paths import resolve_workflow_path
 from coga.taskfile import TaskFileError, split_body
 from coga.ticket import Ticket, TicketError
+from coga.paths import script_skill_library
+from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
 from coga.workflow import Workflow, WorkflowError
-from coga_edge.ticket_git import (
+
+# Outside a checkout this is the packaged lib, so `--help` still works.
+sys.path.insert(0, str(script_skill_library("git/_lib")))
+from ticket_git import (  # noqa: E402
     TicketGitError,
     current_branch,
     git,
@@ -402,7 +407,7 @@ def report(plan: dict[str, Rewrite]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m coga_edge.migrate_step_scripts",
+        prog="coga launch bootstrap/migrate-step-scripts --",
         description="Migrate in-flight branch tickets to enter/exit step scripts.",
     )
     parser.add_argument("--remote", default="origin")
@@ -412,9 +417,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--path", type=Path,
                         help="rewrite this one work-tree ticket in place instead")
     args = parser.parse_args(argv)
+    if os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
+        print(f"{PREFIX}: requires ordinary launch (it fetches and may write); "
+              "omit --read-only", file=sys.stderr)
+        return 2
     try:
         cfg = load_config(require_user=False)
         if args.path is not None:
+            args.path = invocation_path(args.path)
             text = args.path.read_text(encoding="utf-8")
             rewrite = migrate_text(text, cfg)
             if rewrite is None or rewrite.text == text:
@@ -472,4 +482,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

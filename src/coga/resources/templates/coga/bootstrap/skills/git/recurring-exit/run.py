@@ -35,8 +35,11 @@ from coga.delete_task import DeleteTaskError, run_delete_task
 from coga.taskfile import TaskFileError
 from coga.tasks import TaskNotFoundError, resolve_task
 from coga.ticket import Ticket, TicketError
-from coga_edge.recurring_publication import publish_state
-from coga_edge.ticket_git import (
+from coga.paths import script_skill_library
+
+sys.path.insert(0, str(script_skill_library("git/_lib")))
+from recurring_publication import publish_state
+from ticket_git import (
     TicketGitError,
     branch_remote,
     current_branch,

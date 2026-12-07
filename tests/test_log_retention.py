@@ -9,7 +9,6 @@ import pytest
 from coga.config import ConfigError, load_config
 from coga.log_retention import RetentionError, RetentionSnapshot, cutoff_at, select
 from coga.logfile import parse_events
-from coga.movement_cursor import MovementError, cursor, migrate, movements
 
 
 def _line(stamp="2020-01-01 00:00", ref="retired", message="task done", version="v1 "):
@@ -69,22 +68,6 @@ def test_recurring_lines_are_ordinary_history():
     # A run ticket that still exists keeps its whole history, like any task.
     kept = select(raw, RetentionSnapshot(frozenset({"recurring/parked"})), datetime(2026, 1, 1)).mutation.postimage
     assert kept == raw
-
-
-def test_cursor_migration_unread_dedup_crlf_and_repeated_removal():
-    import hashlib
-    first, second = _line(ref="a"), _line(ref="b")
-    seed = {"schema": 1, "run": 7, "repo_id": "dd2433c0-7277-4a63-8640-c73089700480", "offset": len(first), "digest": hashlib.sha256(first).hexdigest()}
-    migrated, reset = migrate(first + second, seed)
-    assert migrated["run"] == 7 and not reset
-    assert set(migrated["seen_movements"]) == movements(first)
-    hashes, count, reset = cursor(first + second + second, migrated, baseline=False)
-    assert count == 1 and not reset
-    state = {**migrated, "seen_movements": hashes}
-    assert cursor(second.replace(b"\n", b"\r\n"), state, baseline=False)[1:] == (0, False)
-    assert cursor(b"", state, baseline=False)[1:] == (0, False)
-    with pytest.raises(MovementError, match="prefix is invalid"):
-        migrate(second, seed)
 
 
 def test_all_existing_history_readers_and_service_order_are_unchanged(tmp_path):

@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 
 from conftest import seed_direct_body_workflow, windows_skip, write_executable
 from coga.blackboard import append_blocker
-from coga_edge.authoring import app
+from packaged.authoring import app
 from coga.config import load_config
 from coga.create import create_task
 from coga.logfile import task_log_lines
@@ -103,8 +103,8 @@ def _allow_ticket_launch(
             on_run()
         return _Result()
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
 
@@ -213,8 +213,8 @@ def test_ticket_authoring_does_not_inject_coga_secrets(
         captured_env.update(env or {})
         return _Result()
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, ["investigate-retries"])
@@ -249,8 +249,8 @@ def test_ticket_authoring_scrubs_1password_auth(
         t.write(ticket_path)
         return _Result()
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, ["Investigate retries"])
@@ -298,8 +298,8 @@ def test_ticket_authoring_purges_scratch(
         (scratch / "scratch.txt").touch()
         return Result()
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, args)
@@ -354,8 +354,8 @@ def test_ticket_uses_discussion_template_when_agent_configures_one(
         t.write(ticket_path)
         return _Result()
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, ["Investigate retries"])
@@ -406,8 +406,8 @@ def test_ticket_agent_override_codex_gets_kickoff(
         t.write(ticket_path)
         return _Result()
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(
@@ -514,10 +514,13 @@ def test_authoring_subprocess_dispatch_from_nested_directory(
     _write(hooks / "sitecustomize.py", f"""
         import json
         from pathlib import Path
+        import coga.launch
         from coga.launch import AgentSessionResult
-        from coga_edge import authoring
+        from coga.tasks import read_ticket
 
-        authoring.interactive_stdio_has_tty = lambda: True
+        # The command ticket runs as `__main__` and binds these names from
+        # `coga.launch` when it imports, after this hook has patched them.
+        coga.launch.interactive_stdio_has_tty = lambda: True
 
         def observe(cfg, ref, projected, agent, *, kickoff, stateless_identity, **kwargs):
             with Path({str(observation)!r}).open("a", encoding="utf-8") as stream:
@@ -525,12 +528,12 @@ def test_authoring_subprocess_dispatch_from_nested_directory(
                     str(Path.cwd()), ref.id_slug, agent.name, kickoff, stateless_identity[0]
                 ]) + "\\n")
             if ref.id_slug == "group/build-the-flow" and not {exit_code}:
-                ticket = authoring.read_ticket(ref)
+                ticket = read_ticket(ref)
                 ticket.frontmatter["workflow"] = "direct/body"
                 ticket.write(ref.ticket_path)
             return AgentSessionResult({exit_code}, "natural")
 
-        authoring.spawn_agent_session = observe
+        coga.launch.spawn_agent_session = observe
     """)
 
     nested = repo / "nested"
@@ -722,7 +725,7 @@ def test_ticket_requires_tty_before_spawning(
         nonlocal called
         called = True
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: False)
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: False)
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, [])
@@ -783,8 +786,8 @@ def test_ticket_reports_compose_error_for_broken_editable_task(
         nonlocal called
         called = True
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, ["broken-context"])
@@ -939,8 +942,8 @@ def _capture_ticket_launch(
             on_run()
         return _Result()
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
 
@@ -994,7 +997,7 @@ def test_ticket_existing_draft_greets_as_edit_not_create(
 def test_picked_ticket_requires_exact_slug(
     repo: Path, capsys: pytest.CaptureFixture[str], title: str, directory: str | None,
 ) -> None:
-    from coga_edge.authoring import _resolve_or_create_target
+    from packaged.authoring import _resolve_or_create_target
 
     cfg = load_config(repo)
     created = create_task(
@@ -1070,8 +1073,8 @@ def test_ticket_ambiguous_bare_leaf_bails_without_launching(
         nonlocal called
         called = True
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = CliRunner().invoke(app, ["relaunch"])
@@ -1274,7 +1277,7 @@ def test_ticket_pick_agent_requires_tty_before_scaffolding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _authoring_setup(repo)
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: False)
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: False)
 
     result = CliRunner().invoke(app, ["Picked title", "--pick-agent"])
     assert result.exit_code == 2
@@ -1289,8 +1292,8 @@ def test_ticket_preflights_new_interviewer_before_writing_draft(repo, monkeypatc
     def refuse(*args, **kwargs):
         raise LaunchBail(2, "Windows cannot represent this agent command")
 
-    monkeypatch.setattr("coga_edge.authoring.interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr("coga_edge.authoring.require_representable_agent_command", refuse)
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.require_representable_agent_command", refuse)
     result = CliRunner().invoke(app, ["New draft", *args])
     assert result.exit_code == 2, result.output
     assert "Windows cannot represent this agent command" in result.output

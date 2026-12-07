@@ -8,8 +8,9 @@ workflow: trim-log/run
 ## Description
 
 Run the reserved `ticket.py` headlessly every Monday at 04:00 in the sweeping
-process's local timezone, including inactive repos. It invokes the installed
-`coga_edge.trim_log` and completes disabled, empty and unchanged periods too.
+process's local timezone, including inactive repos. The packaged `ticket.py` is the full implementation;
+each period runs the copy taken when it was created. It completes disabled,
+empty and unchanged periods too.
 
 ### Retention
 
@@ -20,37 +21,32 @@ archive file is created. This is a soft age bound. Keep the exact boundary,
 future events, and these exceptions:
 
 - Complete history of every discovered ticket still on disk, in every status.
-- All occurrences of each recurring ref's greatest valid serviced period,
-  including absent or parked templates; its latest creation/pause evidence
-  also survives, ordered by timestamp and physical order for same-minute ties.
-- Movement still unread by an installed phone-home cursor with an identity.
 - Opaque, malformed, invalid-encoding and incomplete data, and the event
   boundary needed to keep task-history attribution unchanged.
 
 Legacy continuations travel with their event. Surviving bytes, order,
-duplicates and v1 escaping stay intact. A malformed ledger, inventory or
-incompatible cursor refuses and records a prerequisite. Local calendar days
+duplicates and v1 escaping stay intact. `recurring/<name>` lines are
+ordinary history. A malformed inventory refuses and
+records a prerequisite, and so does any enabled template whose old
+serviced-period ledger lines are not yet migrated into its `## Recurring`
+section ([upgrading](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md#upgrading-from-the-log-ledger)),
+so trimming never erases them first. Local calendar days
 match the timezone-free log envelope; this is not an elapsed-hour guarantee
 across DST or writers in different zones. Usage still filters by JSON `ts`.
 Reports before the window can be incomplete and do not read Git automatically.
 
 ### Transaction and completion
 
-Publish pending events before deleting any; every removal must already be
-recoverable from reachable control history. Disabled Git and confirmed non-Git
-runs report a non-destructive skip. A remote-less repo can use verified local
-control history. The state lock covers snapshot, cursor migration and local
-replacement. Exact guards pin the log, config, inventory and phone-home parent
-on every publication attempt. Cursor migration and deletion commit together.
-Never hold the parent lock while invoking the CLI bump subprocess.
+Trim plans removals from one read of the local audit log, then replaces it
+atomically with `replace_log`: events appended since planning are kept, and a
+log whose planned prefix changed is refused. There is no publication,
+control history or receipt; commit the result with ordinary Git. Any failure
+appends `Trim failed: ...` to the period blackboard and exits 2 without
+completing the step; success bumps the period through the CLI.
 
-A checkout-local Git receipt prevents an interrupted deletion from becoming an
-ordinary append publication. Exit 75 retains uncertain output for recovery;
-no successful completion or agent fallthrough occurs. Successful maintenance
-uses `Log: recurring/trim-log — ...`, which does not count as repo activity.
 The run report includes removed and retained counts/bytes; no-change needs no
 maintenance commit. See the persistent
-[operations guide](https://github.com/FastJVM/coga/blob/main/coga/recurring/trim-log/operations.md)
+[operations guide](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/operations.md)
 for explicit adoption, native Git conflict recovery and interrupted runs.
 
 <!-- coga:blackboard -->

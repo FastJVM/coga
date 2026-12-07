@@ -1,8 +1,8 @@
 """Dream's cleanup-orphan-markers worker: report processed done tickets left behind.
 
-Dream's Phase 5 runs it as ``python -m coga_edge.cleanup_orphan_markers``; a
-full local Dream fork may instead run a copy of this file beside its ticket.
-It is report-only and imports only the standard library and shared
+Dream's Phase 5 runs this skill's ``run.py`` from the effective skill
+directory, so a local ``coga/skills/bootstrap/dream/tasks/cleanup-orphan-markers/``
+override replaces it. It is report-only and imports only the standard library and shared
 ``coga`` infrastructure.
 """
 

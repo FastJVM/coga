@@ -10,7 +10,7 @@ frontmatter, the reserved own-line marker, then exactly one blackboard fence
 and the saved blackboard. It has no schedule, instructions, workflow or script.
 A local parent with a genuine full definition remains its own state owner.
 
-Shared by creation/snapshots, completion and phone-home. The write path
+Shared by creation/snapshots and completion. The write path
 always derives from `cfg.repo_root`, never from a resolved definition
 directory.
 

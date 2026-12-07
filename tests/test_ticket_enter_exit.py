@@ -466,10 +466,10 @@ def test_sync_republishes_after_a_rejected_publish_without_a_step_change(te, mon
 
 
 def test_megalaunch_stops_when_an_entered_step_leaves_the_branch_checked_out(te, monkeypatch):
-    from coga_edge.megalaunch import run_megalaunch
+    from packaged.megalaunch import run_megalaunch
 
     repo, ref, other = te
-    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
     started = []
 
     def fake_spawn(cfg, task, ticket, agent, **kwargs):
@@ -477,7 +477,7 @@ def test_megalaunch_stops_when_an_entered_step_leaves_the_branch_checked_out(te,
         (repo.root / "uncommitted-feature.txt").write_text("wip\n", encoding="utf-8")
         return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
 
     assert started == [ref.id_slug]
@@ -691,10 +691,10 @@ def test_shipped_branch_workflows_declare_enter_and_exit():
 
 
 def test_megalaunch_returns_to_the_start_branch_between_tickets(te, monkeypatch):
-    from coga_edge.megalaunch import run_megalaunch
+    from packaged.megalaunch import run_megalaunch
 
     repo, ref, other = te
-    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
     started: list[tuple[str, str]] = []
 
     def fake_spawn(cfg, task, ticket, agent, **kwargs):
@@ -704,7 +704,7 @@ def test_megalaunch_returns_to_the_start_branch_between_tickets(te, monkeypatch)
         repo.git("switch", "-q", "-c", f"coga/stray-{len(started)}")
         return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
 
     assert [result.stops_run for result in run.results] == [False, False]
@@ -716,10 +716,10 @@ def test_megalaunch_returns_to_the_start_branch_between_tickets(te, monkeypatch)
 
 
 def test_megalaunch_refuses_to_start_on_a_ticket_branch(te, monkeypatch):
-    from coga_edge.megalaunch import MegalaunchError, run_megalaunch
+    from packaged.megalaunch import MegalaunchError, run_megalaunch
 
     repo, ref, _ = te
-    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
     repo.git("switch", "-q", "-c", "coga/elsewhere")
     with pytest.raises(MegalaunchError, match="coga/elsewhere"):
         run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
@@ -727,7 +727,7 @@ def test_megalaunch_refuses_to_start_on_a_ticket_branch(te, monkeypatch):
 
 
 def test_return_to_start_branch_syncs_and_keeps_live_ticket_state(te):
-    from coga_edge.megalaunch import return_to_start_branch
+    from packaged.megalaunch import return_to_start_branch
 
     repo, ref, other = te
     log = repo.coga_os / "log.md"
@@ -763,7 +763,7 @@ def test_enter_refuses_to_base_a_new_ticket_on_another_ticket_branch(te, monkeyp
 
 
 def test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch(te):
-    from coga_edge.megalaunch import return_to_start_branch
+    from packaged.megalaunch import return_to_start_branch
 
     repo, ref, other = te
     log = repo.coga_os / "log.md"
@@ -785,8 +785,8 @@ def test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch(te):
 
 
 def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
-    import coga_edge.megalaunch as megalaunch_module
-    from coga_edge.megalaunch import StartBranchError, run_megalaunch
+    import packaged.megalaunch as megalaunch_module
+    from packaged.megalaunch import StartBranchError, run_megalaunch
 
     repo, ref, other = te
     monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
@@ -817,7 +817,7 @@ def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
 @pytest.mark.parametrize("switch", [False, True])
 def test_return_to_start_branch_keeps_untracked_symlink_attachments(te, switch):
-    from coga_edge.megalaunch import return_to_start_branch
+    from packaged.megalaunch import return_to_start_branch
 
     repo, ref, _ = te
     if switch:
@@ -837,8 +837,8 @@ def test_return_to_start_branch_keeps_untracked_symlink_attachments(te, switch):
 
 
 def test_megalaunch_reloads_config_after_enter_switches_checkouts(te, monkeypatch):
-    import coga_edge.megalaunch as megalaunch_module
-    from coga_edge.megalaunch import run_megalaunch
+    import packaged.megalaunch as megalaunch_module
+    from packaged.megalaunch import run_megalaunch
 
     repo, ref, _ = te
     monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)

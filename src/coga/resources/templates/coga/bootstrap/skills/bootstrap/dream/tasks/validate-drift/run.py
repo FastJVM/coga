@@ -1,8 +1,8 @@
 """Dream's validate-drift worker: classify validator drift and report it.
 
-Dream's Phase 1 runs it as ``python -m coga_edge.validate_drift``; a full
-local Dream fork may instead run a copy of this file beside its ticket. It
-imports only the standard library and shared ``coga`` infrastructure.
+Dream's Phase 1 runs this skill's ``run.py`` from the effective skill
+directory, so a local ``coga/skills/bootstrap/dream/tasks/validate-drift/``
+override replaces it. It imports only the standard library and shared ``coga`` infrastructure.
 """
 
 from __future__ import annotations
@@ -194,8 +194,8 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             remediation=(
                 "A live ticket's frozen workflow predates step scripts, so its "
                 "state is never published. Ask the owner to review "
-                "`python -m coga_edge.migrate_step_scripts` and rerun it with "
-                "`--apply`; the migration pushes to the base and can rewrite "
+                "`coga launch bootstrap/migrate-step-scripts` and rerun it "
+                "with `-- --apply`; the migration pushes to the base and can rewrite "
                 "a code branch, so Dream does not run it."
             ),
         )

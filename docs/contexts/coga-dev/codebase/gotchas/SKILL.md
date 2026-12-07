@@ -18,8 +18,8 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
 - **Activation splits at `prepare_active` / `mark_active`.** `prepare_active`
   validates, freezes the workflow ref, selects the main agent, re-derives the
   operator, and mutates an in-memory copy without writing. `mark_active`
-  validates that copy, writes it, and audits it. `coga_edge.megalaunch` imports
-  `mark.PREPARE_ACTIVE_ERRORS`, which
+  validates that copy, writes it, and audits it. `bootstrap/megalaunch/ticket.py`
+  imports `mark.PREPARE_ACTIVE_ERRORS`, which
   encodes the division: `WorkflowMissing`, `WorkflowError`,
   `RequiredExtensionMissing`, `BlackboardNeedsSynthesis`, and
   `MainAgentUnavailable` refuse before any
@@ -65,15 +65,13 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
 - **Recipes report to the repo under test.** Pass the discovered root to
   `task_env.blackboard_from_env(coga_os_root)`; it refuses a blackboard
   outside that root's `tasks/` tree and fails closed to stdout.
-- **Shipped recurring `ticket.py` shims call `coga_edge` modules.**
-  Each imports its module's `main` and calls it. `blackboard-size` and
-  `blocker-reminders` reach `runner.run_entry`, which records
-  failures and bumps a launched script task once on success. `phone-home` and
-  `trim-log` call `runner.run_reported` and bump their own step. The placement
-  rule is in [coga/edge-code](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md#wheel-owned-edge-implementations).
-  `tests/test_recurring_shims.py` pins the import-and-call shape only for the
-  templates in `EDGE_SHIMMED_TEMPLATES` (blocker-reminders)
-  and tests phone-home's failure report separately.
+- **Shipped recurring `ticket.py` files are the whole job.** Each is a
+  complete implementation, not a wrapper. `blackboard-size` and
+  `blocker-reminders` reach `runner.run_entry`, which records failures and
+  bumps a launched script task once on success. `trim-log` calls
+  `runner.run_reported` and bumps its own step. A period copies the file when
+  it is created, so editing the packaged file changes only later periods
+  ([coga/edge-code](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md#upgrades)).
 - **`reminders.py` is only `run()` plus `SweepResult`** for downstream sweep
   scripts: it parses `--today` / `--tasks-dir` / `--dry-run`, prints the
   report, and posts alerts through `coga slack` by default (a `ticket.py` gets
@@ -108,7 +106,7 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   tag with the branch's name makes the latter return `heads/<name>`. Fail
   closed when the probe errors instead of treating it as an empty branch.
   The packaged `git/open-branch` and `git/push-and-open-pr` runners,
-  `code/merge-pr` and `coga_edge.validate_drift` all use `--show-current`;
+  `code/merge-pr` and Dream's `validate-drift/run.py` all use `--show-current`;
   keep new branch probes on that form.
 - **Prompt resources are the only copy of a rule most agents see.**
   `src/coga/resources/prompt*.md` compose into every launch, while contexts
@@ -179,7 +177,7 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   example back-to-back `coga block` calls) share an `id=`. Never key
   resolution, deduplication or lookup on `Blocker.id` alone:
   `resolve_blockers_text` takes `dict[Blocker, str]` and matches whole frozen
-  `Blocker` records, and `blocker_reminders` fingerprints id, stamp, actor and
+  `Blocker` records, and blocker-reminders' `ticket.py` fingerprints id, stamp, actor and
   reason together. ID generation is unchanged and no follow-up ticket exists;
   a consumer that must address blockers by id first has to make ids unique
   (for example with a sub-second or counter suffix).

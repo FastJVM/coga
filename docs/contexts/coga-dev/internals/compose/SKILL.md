@@ -113,13 +113,13 @@ the ticket regions and the blackboard, whose first heading is content. The
 conduct layer's title is `_leading_heading` of its resource.
 
 Guided `coga ticket` authoring composes the projection from
-`coga_edge.authoring._authoring_ticket`: `skills:` becomes only
+`_authoring_ticket` in `bootstrap/ticket/ticket.py`: `skills:` becomes only
 `bootstrap/ticket`, `step:` is
 removed, and `include_blocker_preamble=False`.
 
 Known limits, left out of scope by the 2026-11-15 defect fix and not tracked
 by any ticket: the CLI-maintained `## Blocker reminders` blackboard section
-(`blocker_reminders.REMINDERS_HEADING`, reminder fingerprints rather than
+(`REMINDERS_HEADING` in blocker-reminders' `ticket.py`, reminder fingerprints rather than
 working state) still composes as a demoted heading; and a `---` thematic break
 inside a ticket or blackboard region is indistinguishable from the
 `\n\n---\n\n` layer separator `PromptComposition.prompt` joins with. Changing

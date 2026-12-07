@@ -110,7 +110,6 @@ src/coga/resources/templates/coga/bootstrap/workflows/code/with-self-review.md
 src/coga/resources/templates/coga/bootstrap/workflows/direct/body.md
 src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md
 src/coga/resources/templates/coga/bootstrap/workflows/draft-for-human.md
-src/coga/resources/templates/coga/bootstrap/workflows/phone-home/run.md
 src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md
 src/coga/resources/templates/coga/bootstrap/workflows/recurring/publish-state.md
 src/coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md
@@ -125,9 +124,6 @@ src/coga/resources/templates/coga/recurring/blackboard-size/ticket.py
 src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md
 src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py
 src/coga/resources/templates/coga/recurring/dream/ticket.md
-src/coga/resources/templates/coga/recurring/phone-home/operations.md
-src/coga/resources/templates/coga/recurring/phone-home/ticket.md
-src/coga/resources/templates/coga/recurring/phone-home/ticket.py
 src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md
 src/coga/resources/templates/coga/recurring/trim-log/operations.md
 src/coga/resources/templates/coga/recurring/trim-log/ticket.md
@@ -164,3 +160,14 @@ src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/run.py
+src/coga/resources/templates/coga/bootstrap/skills/git/_lib/ticket_git.py
+src/coga/resources/templates/coga/bootstrap/skills/git/_lib/git_workflow.py
+src/coga/resources/templates/coga/bootstrap/skills/git/_lib/recurring_publication.py
+src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py
+src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py
+src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.md
+src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py
+src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.md
+src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py
+src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.md
+src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py

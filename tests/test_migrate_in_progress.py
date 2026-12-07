@@ -1,6 +1,10 @@
-"""`python -m coga_edge.migrate_in_progress` rewrites removed-status tickets."""
+"""`coga launch bootstrap/migrate-in-progress` rewrites removed-status tickets."""
 
 from __future__ import annotations
+
+import os
+import subprocess
+import sys
 
 from pathlib import Path
 from textwrap import dedent
@@ -11,7 +15,7 @@ from coga.config import load_config
 from coga.create import create_task
 from coga.ticket import Ticket
 from coga.validate import run
-from coga_edge import migrate_in_progress as migrate
+from packaged import migrate_in_progress as migrate
 
 
 def _write(path: Path, text: str) -> None:
@@ -159,3 +163,49 @@ def test_apply_preserves_crlf_and_the_rest_of_the_ticket(
     assert migrate.main(["--apply"]) == 0
 
     assert path.read_bytes() == before.replace(b"status: in_progress", b"status: active", 1)
+
+
+NAME = "bootstrap/migrate-in-progress"
+
+
+def _launch(cwd: Path, *args: str, read_only: bool = False) -> subprocess.CompletedProcess[str]:
+    """Run the migration through `coga launch`, as an operator would."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_") and k != "SLACK_WEBHOOK_URL"}
+    env.update(CI="true", PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+    launch = ["launch", "--read-only"] if read_only else ["launch"]
+    return subprocess.run(
+        [sys.executable, "-m", "coga.cli", *launch, NAME, "--", *args],
+        cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )
+
+
+def test_launch_resolves_a_relative_path_against_the_invocation_directory(repo: Path) -> None:
+    first = _legacy_task(repo, "First")
+    second = _legacy_task(repo, "Second")
+    untouched = second.read_bytes()
+    sub = repo / "tasks"
+    relative = os.path.relpath(first, sub)
+
+    result = _launch(sub, "--apply", "--path", relative)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert Ticket.read(first).status == "active"
+    assert second.read_bytes() == untouched
+
+
+def test_launch_help_and_read_only_apply_refusal(repo: Path) -> None:
+    first = _legacy_task(repo, "First")
+    before = first.read_bytes()
+
+    help_ = _launch(repo, "--help")
+    assert help_.returncode == 0, help_.stdout + help_.stderr
+    assert "coga launch bootstrap/migrate-in-progress --" in help_.stdout
+
+    refused = _launch(repo, "--apply", read_only=True)
+    assert refused.returncode == 2
+    assert "--apply requires ordinary launch" in refused.stdout + refused.stderr
+    assert first.read_bytes() == before
+
+    report = _launch(repo, read_only=True)
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert first.read_bytes() == before

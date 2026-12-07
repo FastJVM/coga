@@ -77,9 +77,8 @@ scan-error and watchdog alerts, deliberately stay best-effort. No caller passes
 
 A configuration refusal raises before `fail()`, so it is never logged.
 `record_failure=False` keeps a delivery miss on stderr only, so a receipt
-whose own audit line would be noise writes none. Its caller is the phone-home receipt
-(`src/coga_edge/phone_home.py` `_receipt`, through the phone-home `ticket.py`
-shim).
+whose own audit line would be noise writes none. No production caller passes it
+today.
 
 ## Redaction
 
@@ -100,10 +99,10 @@ webhook call sites.
 down, so grep for the real call before editing a producer row:
 
 - Live: `mark.py` `mark_blocked` and the stale-period warning;
-  `coga_edge/blocker_reminders.py` `remind_blocked_tasks`;
-  `coga_edge/slack.py`; `bump.py` `advance_step` (`notify_slack=True`);
-  `launch_script.py`; `coga_edge/validate_drift.py`; `coga_edge/megalaunch.py`;
-  `coga_edge/phone_home.py` `_receipt` (`record_failure=False`);
+  `recurring/blocker-reminders/ticket.py` `remind_blocked_tasks`;
+  `bootstrap/slack/ticket.py`; `bump.py` `advance_step` (`notify_slack=True`);
+  `launch_script.py`; Dream's `validate-drift/run.py`;
+  `bootstrap/megalaunch/ticket.py`;
   the repo-local `coga/recurring/usage-report/ticket.py` (`important=True,
   fatal=False`);
   `recurring_autofix.py` `run_autofix`; the `bootstrap/autofix-analyze` command
@@ -126,7 +125,7 @@ enough to notice a change. The user topic does not advertise that carve-out.
 
 ## Message format
 
-Strings are built at the call sites (`commands/*.py`, `mark.py`, `coga_edge/*.py`, …);
+Strings are built at the call sites (`commands/*.py`, `mark.py`, packaged `ticket.py` / `run.py` files, …);
 `post`/`notify` never reformat. Every post gets the `[<project>] [<owner>]`
 prefix from `SlackChannel.render_text`. For per-ticket posts:
 

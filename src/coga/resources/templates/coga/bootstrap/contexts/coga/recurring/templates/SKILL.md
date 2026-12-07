@@ -117,7 +117,10 @@ Each firing goes through the ordinary task creator. It:
 - freezes `delegate:`;
 - copies only the reserved `ticket.py` from the selected definition; other
   siblings stay with the definition (the package's directory for a bundled
-  job), so instructions name supporting files by their resolved location;
+  job), so instructions name supporting files by their resolved location.
+  A bundled job's period copies the installed package's file, so after a
+  wheel upgrade the next period runs the new code while existing periods keep
+  their frozen copy ([coga/edge-code](../../edge-code/SKILL.md#upgrades));
 - writes a `state_keys` snapshot when keys are declared;
 - records the period in the template's `serviced_period:` once the run ticket
   is complete; a failure at any step deletes the partial run.
@@ -173,10 +176,3 @@ to detect concurrent change, preserve the region's leading newline, and if the
 file ends at the fence with no newline, start your text with one (those helpers
 do not add it). Own only your keys ([coga/period-task](../../period-task/SKILL.md));
 test both orderings and repeated alternating writes against the other writers.
-
-The trim-log maintenance job has one narrow cross-parent write: before deleting
-history it may migrate phone-home's valid schema-1 cursor to schema 2 without
-sending, minting an identity or advancing `run`. The joint guarded publication
-preserves all unrelated parent content; subsequent trims only read the cursor.
-The [phone-home ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md)
-owns migration and unread movement semantics.

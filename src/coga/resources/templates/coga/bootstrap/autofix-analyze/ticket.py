@@ -19,6 +19,7 @@ import typer
 
 from coga.config import Config, ConfigError, load_config
 from coga.notification import post
+from coga.task_env import invocation_path
 from coga.recurring_autofix import (
     AutofixUnavailable,
     analyze_record,
@@ -109,10 +110,7 @@ def resolve_run_log(cfg: Config, given: str | None) -> Path | None:
     ``COGA_INVOCATION_CWD``.
     """
     if given:
-        path = Path(given).expanduser()
-        caller = os.environ.get("COGA_INVOCATION_CWD")
-        if not path.is_absolute() and caller:
-            path = Path(caller) / path
+        path = invocation_path(Path(given))
         return path if path.is_file() else None
     runs = cfg.repo_root / ".coga" / "recurring-runs"
     if not runs.is_dir():

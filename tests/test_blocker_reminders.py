@@ -8,7 +8,7 @@ from textwrap import dedent
 
 import pytest
 
-from coga_edge.blocker_reminders import (
+from packaged.blocker_reminders import (
     record_reminder,
     remind_blocked_tasks,
     scan_blocker_reminders,
@@ -243,7 +243,7 @@ def test_failed_watermark_write_retries_the_reminder_next_run(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The watermark follows the post, so a lost write means one more reminder."""
-    from coga_edge import blocker_reminders
+    from packaged import blocker_reminders
 
     slug = _task_with_blocker(repo)
     posts = _capture_posts(monkeypatch)
@@ -280,7 +280,7 @@ def test_main_runs_from_the_edge_and_bumps_only_a_launched_script_task(
 
     from coga import runner
     from coga.cli import app
-    from coga_edge import blocker_reminders
+    from packaged import blocker_reminders
 
     slug = _task_with_blocker(repo)
     _capture_posts(monkeypatch)
@@ -301,3 +301,45 @@ def test_main_runs_from_the_edge_and_bumps_only_a_launched_script_task(
     assert bumps == ([slug] if scheduled else [])
     assert blocker_reminders.main(["--now"], scheduled=scheduled) == 2
     assert bumps == ([slug] if scheduled else [])
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_script_entry_point_bumps_unless_manual(
+    repo: Path, tmp_path: Path, manual: bool,
+) -> None:
+    """`python ticket.py` is the scheduled entry; `--manual` never bumps."""
+    import os
+    import subprocess
+    import sys
+
+    import packaged_code
+
+    slug = _task_with_blocker(repo)
+    ref = resolve_task(load_config(repo), slug)
+    hook = tmp_path / "hook"
+    hook.mkdir()
+    bumps = tmp_path / "bumps.txt"
+    (hook / "sitecustomize.py").write_text(
+        "from pathlib import Path\nimport coga.runner as runner\n"
+        f"runner._bump = lambda slug: (Path({str(bumps)!r}).open('a').write(slug + '\\n'), 0)[1]\n"
+        "import coga.notification as notification\n"
+        "notification.post = lambda *a, **k: True\n",
+        encoding="utf-8", newline="\n",
+    )
+    src = Path(__file__).resolve().parents[1] / "src"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_") and k != "SLACK_WEBHOOK_URL"}
+    env.update(
+        PYTHONPATH=os.pathsep.join((str(hook), str(src))),
+        COGA_TASK_SLUG=slug,
+        COGA_SCRIPT_TASK=str(ref.path),
+    )
+    script = packaged_code.packaged_path("recurring", "blocker-reminders", "ticket.py")
+    args = ["--manual"] if manual else []
+
+    result = subprocess.run([sys.executable, str(script), *args], cwd=repo, env=env,
+                            capture_output=True, text=True, timeout=60)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "[blockers]" in result.stdout
+    recorded = bumps.read_text().split() if bumps.exists() else []
+    assert recorded == ([] if manual else [slug])

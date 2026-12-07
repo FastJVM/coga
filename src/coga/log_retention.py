@@ -1,6 +1,6 @@
 """Pure event selection shared by maintenance and publication reconciliation.
 
-Callers supply the pinned inventory/cursor snapshot and a local calendar
+Callers supply the pinned task inventory snapshot and a local calendar
 cutoff. This module performs no repository discovery or Git operations.
 """
 from __future__ import annotations
@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from coga.logfile import LogEvent, LogMutation, parse_events
-from coga.movement_cursor import fingerprint
 
 
 class RetentionError(ValueError):
@@ -19,7 +18,6 @@ class RetentionError(ValueError):
 @dataclass(frozen=True)
 class RetentionSnapshot:
     existing_refs: frozenset[str]
-    unread_movements: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -56,7 +54,5 @@ def select(raw: bytes, snapshot: RetentionSnapshot, cutoff: datetime) -> Selecti
             reasons[i].add("recent")
         if event.ref in snapshot.existing_refs:
             reasons[i].add("existing-task")
-        if fingerprint(event) in snapshot.unread_movements:
-            reasons[i].add("unread-movement")
     return Selection(events, tuple(frozenset(r) for r in reasons),
                      LogMutation(raw, tuple(i for i, r in enumerate(reasons) if not r)))

@@ -205,12 +205,14 @@ Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`, or no `enter:`/`exit:` while their workflow now
 declares them) never publish their state; `coga validate` warns
 `stale-workflow` for each live one. They are rewritten by
-`python -m coga_edge.migrate_step_scripts`. Review the report before running
-with `--apply`. When a branch holds the live ticket, the migration publishes
+`coga launch bootstrap/migrate-step-scripts`, a temporary command ticket.
+Review the report before running with `-- --apply`. When a branch holds the live ticket, the migration publishes
 that state to the base and restores the branch's task and audit-log paths to
 their merge-base versions in one atomic push. Reconcile any reported
 conflicts, unpublished branch work or different recorded base first.
-`--path <ticket>` rewrites a ticket in the working tree for manual recovery.
+`-- --path <ticket>` rewrites a ticket in the working tree for manual
+recovery; a relative path resolves against the directory `coga` was run
+from.
 
 ## Shared audit log
 

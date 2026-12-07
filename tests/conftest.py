@@ -22,6 +22,10 @@ from textwrap import dedent
 
 import pytest
 
+import packaged_code
+
+packaged_code.install()
+
 from coga.config import LAUNCH_SECRET_NAMES_ENV
 from coga.repl_supervisor import (
     EXPECTED_AGENT_ENV,
@@ -657,16 +661,3 @@ def hold_by_agent(ticket: "Ticket", role: str = "agent") -> None:
     step["assignee"] = role
 
 
-def load_phone_home() -> ModuleType:
-    """One canonical module object, shared with imports from repo shims."""
-    return importlib.import_module("coga_edge.phone_home")
-
-
-@pytest.fixture(autouse=True)
-def _reject_production_telemetry(monkeypatch):
-    """Tests must intercept transport explicitly; subprocesses inherit pytest/CI."""
-    def reject(body):
-        raise AssertionError("production telemetry transport called by a test")
-    phone_home = load_phone_home()
-    monkeypatch.setattr(phone_home, "_post_http", reject)
-    monkeypatch.setattr(phone_home, "POSTHOG_CAPTURE_KEY", "test-capture-key")

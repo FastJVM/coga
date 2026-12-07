@@ -43,7 +43,7 @@ from coga.validate import _check_recurring_templates
 NOW = datetime(2026, 4, 22, 10, 0, 0)
 BUNDLED = (
     "address-pr-comments", "blackboard-size", "blocker-reminders",
-    "dream", "phone-home", "resolve-conflicts", "trim-log",
+    "dream", "resolve-conflicts", "trim-log",
 )
 
 
@@ -147,7 +147,7 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
     from report_helpers import report_module
     _print_templates_table = report_module("recurring-list")._print_templates_table
 
-    _jobs(repo, "[jobs]\nbranch-sweep = true\nphone-home = true\ndream = false\ntrim-log = true\n")
+    _jobs(repo, "[jobs]\nbranch-sweep = true\nblackboard-size = true\ndream = false\ntrim-log = true\n")
     _write(repo / "recurring/_trim-log/ticket.md", render_carrier("\ncursor: 1\n"))
     output = StringIO()
     _print_templates_table(
@@ -156,9 +156,9 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
     )
     text = output.getvalue()
     table = text.split("Recurring templates", 1)[1].split("dream:", 1)[0]
-    for name in ("branch-sweep", "phone-home", "dream", "trim-log"):
+    for name in ("branch-sweep", "dream", "trim-log"):
         assert name in table
-    assert "0 7 * * 1" in table
+    assert "0 8 * * 1" in table
     assert "disabled" in table and "parked" in table
     assert "…" not in table
     # The note names an absolute tmp path, which Rich may wrap mid-word.
@@ -251,20 +251,20 @@ def test_parked_jobs_stay_parked_and_keep_their_state(repo: Path) -> None:
 def test_ambiguous_active_and_parked_configurations_are_errors(repo: Path) -> None:
     _write(repo / "recurring" / "dream" / "ticket.md", LOCAL_JOB)
     _write(repo / "recurring" / "_dream" / "ticket.md", LOCAL_JOB)
-    _write(repo / "recurring" / "phone-home" / "ticket.md", render_carrier("\n"))
-    _write(repo / "recurring" / "_phone-home" / "ticket.md", render_carrier("\n"))
+    _write(repo / "recurring" / "blackboard-size" / "ticket.md", render_carrier("\n"))
+    _write(repo / "recurring" / "_blackboard-size" / "ticket.md", render_carrier("\n"))
     sources = _sources(repo)
     assert "parked" in sources["dream"].error
-    assert "reconcile their cursors" in sources["phone-home"].error
+    assert "reconcile their cursors" in sources["blackboard-size"].error
     with pytest.raises(RecurringStateError):
-        parent_state_path(load_config(repo), "phone-home")
+        parent_state_path(load_config(repo), "blackboard-size")
 
 
 def test_carrier_shape_and_incomplete_forks_fail_visibly(repo: Path) -> None:
-    _jobs(repo, "[jobs]\nphone-home = true\nbranch-sweep = true\ndream = true\n")
+    _jobs(repo, "[jobs]\nblackboard-size = true\nbranch-sweep = true\ndream = true\n")
     # A script beside a carrier is an incomplete fork, never inherited.
-    _write(repo / "recurring" / "phone-home" / "ticket.md", render_carrier("\nperiod_state: {}\n"))
-    _write(repo / "recurring" / "phone-home" / "ticket.py", "raise SystemExit(0)\n")
+    _write(repo / "recurring" / "blackboard-size" / "ticket.md", render_carrier("\nperiod_state: {}\n"))
+    _write(repo / "recurring" / "blackboard-size" / "ticket.py", "raise SystemExit(0)\n")
     # A marked file carrying definition fields is malformed.
     _write(
         repo / "recurring" / "branch-sweep" / "ticket.md",
@@ -274,13 +274,13 @@ def test_carrier_shape_and_incomplete_forks_fail_visibly(repo: Path) -> None:
     _write(repo / "recurring" / "dream" / "ticket.md", render_carrier("\n"))
     _write(repo / "recurring" / "dream" / "retires.md", "# Retire follow-ups\n")
     sources = _sources(repo)
-    assert "incomplete fork" in sources["phone-home"].error
+    assert "incomplete fork" in sources["blackboard-size"].error
     assert "state-only carrier" in sources["branch-sweep"].error
     assert sources["dream"].enabled and sources["dream"].origin == "package"
     issues = [i for i in _check_recurring_templates(load_config(repo)) if i.kind == "bad-recurring-template"]
-    assert {i.task for i in issues} == {"recurring/phone-home", "recurring/branch-sweep"}
+    assert {i.task for i in issues} == {"recurring/blackboard-size", "recurring/branch-sweep"}
     with pytest.raises(RecurringError, match="incomplete fork"):
-        create_named(load_config(repo), "phone-home")
+        create_named(load_config(repo), "blackboard-size")
 
 
 def test_unmarked_ticket_without_schedule_is_not_a_quiet_fallback(repo: Path) -> None:
@@ -325,16 +325,16 @@ def test_dangling_selection_never_restores_local_only_activation(repo: Path) -> 
 
 
 def test_cache_only_directory_does_not_shadow_the_package(repo: Path) -> None:
-    _jobs(repo, "[jobs]\nphone-home = true\n")
-    cache = repo / "recurring" / "phone-home" / "__pycache__"
+    _jobs(repo, "[jobs]\nblackboard-size = true\n")
+    cache = repo / "recurring" / "blackboard-size" / "__pycache__"
     cache.mkdir(parents=True)
     (cache / "ticket.cpython-312.pyc").write_bytes(b"")
-    source = resolve_template_source(load_config(repo), "phone-home")
+    source = resolve_template_source(load_config(repo), "blackboard-size")
     assert source.enabled and source.origin == "package"
 
 
 def test_unreadable_override_does_not_hide_healthy_jobs(repo, monkeypatch):
-    _jobs(repo, "[jobs]\ndream = true\nphone-home = true\n")
+    _jobs(repo, "[jobs]\ndream = true\nblackboard-size = true\n")
     bad = repo / "recurring/dream"
     bad.mkdir()
     original = Path.iterdir
@@ -345,38 +345,7 @@ def test_unreadable_override_does_not_hide_healthy_jobs(repo, monkeypatch):
     monkeypatch.setattr(Path, "iterdir", denied)
     sources = _sources(repo)
     assert "unreadable parent" in sources["dream"].error
-    assert sources["phone-home"].enabled
-
-
-def test_direct_phone_home_refuses_malformed_carrier_before_writing(repo, monkeypatch):
-    from coga_edge import phone_home
-
-    seed = read_blackboard(packaged_template_path("recurring", "phone-home", "ticket.md"))
-    parent = repo / "recurring/phone-home/ticket.md"
-    _write(parent, render_carrier(seed).replace("{}", "schedule: invalid", 1))
-    before = parent.read_bytes()
-    monkeypatch.setattr(phone_home, "_admitted", lambda cfg: False)
-    with pytest.raises(RecurringStateError, match="state-only carrier"):
-        phone_home.run_phone_home(load_config(repo), [])
-    assert parent.read_bytes() == before
-
-
-@pytest.mark.parametrize("parked", [False, True])
-def test_direct_phone_home_preserves_disabled_or_parked_state(repo, monkeypatch, parked):
-    from coga_edge import phone_home
-
-    _jobs(repo, "[jobs]\nphone-home = false\n")
-    name = "_phone-home" if parked else "phone-home"
-    parent = repo / "recurring" / name / "ticket.md"
-    seed = read_blackboard(packaged_template_path("recurring", "phone-home", "ticket.md"))
-    _write(parent, render_carrier(seed + "\nother: keep\n"))
-    monkeypatch.setattr(phone_home, "_admitted", lambda cfg: False)
-    for _ in range(2):
-        assert phone_home.run_phone_home(load_config(repo), []) == 0
-    assert phone_home._state(read_blackboard(parent))[0]["run"] == 2
-    assert "other: keep" in read_blackboard(parent)
-    if parked:
-        assert not (repo / "recurring/phone-home/ticket.md").exists()
+    assert sources["blackboard-size"].enabled
 
 
 def test_invalid_local_skill_and_bootstrap_overrides_never_select_stock(repo: Path) -> None:
@@ -400,23 +369,19 @@ def test_invalid_local_skill_and_bootstrap_overrides_never_select_stock(repo: Pa
 
 @pytest.mark.parametrize("feature", [False, True])
 def test_first_package_period_creates_carrier_and_serviced_period_locally(git_repo, feature):
-    from coga_edge import phone_home
-
-    _jobs(git_repo.coga_os, "[jobs]\nphone-home = true\n")
+    _jobs(git_repo.coga_os, "[jobs]\nblackboard-size = true\n")
     git_repo.git("add", "coga/recurring/jobs.toml")
-    git_repo.git("commit", "-m", "select packaged phone-home")
+    git_repo.git("commit", "-m", "select packaged blackboard-size")
     git_repo.git("push", "origin", "main")
     if feature:
         git_repo.checkout_branch("feature/test")
     cfg = load_config(git_repo.coga_os)
-    outcome = create_named(cfg, "phone-home", now=NOW)
-    parent_rel = "coga/recurring/phone-home/ticket.md"
+    outcome = create_named(cfg, "blackboard-size", now=NOW)
+    parent_rel = "coga/recurring/blackboard-size/ticket.md"
     assert not git_repo.origin_tracks(parent_rel)
     assert (git_repo.root / parent_rel).is_file()
-    assert (outcome.ref.task_dir / ".state-snapshot.json").is_file()
     assert (outcome.ref.task_dir / "ticket.py").is_file()
     parent_text = (git_repo.root / parent_rel).read_text()
     assert f"## Recurring\n\nserviced_period: {outcome.period_key}\n" in parent_text
-    assert "period_state:" in parent_text
-    assert phone_home.run_phone_home(cfg, []) == 0
-    assert phone_home._state(read_blackboard(git_repo.coga_os / "recurring/phone-home/ticket.md"))[0]["run"] == 1
+    assert (outcome.ref.task_dir / "ticket.py").read_bytes() == packaged_template_path(
+        "recurring", "blackboard-size", "ticket.py").read_bytes()

@@ -19,6 +19,7 @@ keep a deliberate local override of the same ref.
   text. A lone `ticket.py` beside a state carrier is an incomplete fork.
 - **trim-log adoption** (`python -m coga_edge.trim_log --install`) now records
   the selection and the `/log.md -merge` attribute instead of copying files.
+  (Since dissolve-coga-edge: see [dissolve-coga-edge](dissolve-coga-edge.md).)
 
 Moving an existing repo's stock copies onto the package is optional and
 manual: follow the

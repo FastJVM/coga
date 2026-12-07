@@ -65,7 +65,7 @@ before ordinary invocation setup. It uses `run_script_phase` with an
 explicit effect policy, not a second subprocess implementation.
 
 Ordinary launch selects discussion delivery for `bootstrap/orient`. Guided
-ticket authoring uses `coga_edge.authoring` to start a discussion session
+ticket authoring uses `bootstrap/ticket/ticket.py` to start a discussion session
 with its own interview kickoff.
 
 ## Order inside one call
@@ -94,7 +94,7 @@ authority to it. Megalaunch mints the same pair. Both also pin
 override included), so `bump` and `mark done` from that session credit
 `agent:<who ran>` rather than the step's routed operator. Known gap
 (unresolved, no follow-up ticket): `coga slack` does not read it.
-`coga_edge/slack.py` builds its actor from `current_operator`, the routed or
+`bootstrap/slack/ticket.py` builds its actor from `current_operator`, the routed or
 default agent, so under an override (seen with `coga dream --agent codex`,
 2026-09-24) it logs `[agent:claude]` and posts "claude on <slug>"; an
 agent-run `coga create` in the same runs logged `[human:<user>]`, because its
@@ -250,7 +250,7 @@ works from the unsigned code. An untouched child is `natural` with its raw
 code. A stopped one reports 0 or 124. An NTSTATUS error (≥ 0xC0000000)
 other than STATUS_CONTROL_C_EXIT is a `crash` with its raw code either way.
 `ReplOutcome`, `AgentSessionResult` and launch errors keep unsigned codes, and
-the launch CLI and the `coga_edge.authoring` script convert through
+the launch CLI and the `bootstrap/ticket/ticket.py` script convert through
 `oscompat.process_exit_status` at their process exits. Idle-timeout is not
 measurable without the agent's output: an armed value prints one
 `[coga watcher]` warning and is ignored, and `coga launch --idle-timeout`

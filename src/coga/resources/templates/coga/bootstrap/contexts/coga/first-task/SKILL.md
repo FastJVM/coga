@@ -53,7 +53,7 @@ warns when `user` is unset. The network probe is opt-in:
 
 Validation remains a core command. Its CLI and `python -m coga.validate`
 entry share execution and JSON/text rendering; Dream's
-`coga_edge.validate_drift` worker consumes the module entry. Both need no configured user and never publish, including
+`validate-drift` worker consumes the module entry. Both need no configured user and never publish, including
 `--fix`. Its only ticket repair appends a missing blackboard fence and region;
 it never rewrites frontmatter or existing body. A repo-wide `--fix` (no `--task`) also
 removes orphan launch tmp areas ([coga/launch](../launch/SKILL.md#run-state)).

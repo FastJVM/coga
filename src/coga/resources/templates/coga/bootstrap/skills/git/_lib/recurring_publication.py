@@ -17,7 +17,7 @@ from coga.recurring_checkout import require_base_branch
 from coga.step_scripts import record_exit_failure
 from coga.taskfile import body_sections, split_body
 from coga.tasks import read_ticket, resolve_task
-from coga_edge.ticket_git import (
+from ticket_git import (
     CarriedPaths, TicketGitError, branch_remote, current_branch, fast_forward_base,
     git, inside_work_tree, out, publish_recurring_state,
 )

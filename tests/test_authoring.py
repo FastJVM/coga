@@ -10,7 +10,7 @@ import pytest
 from conftest import windows_skip
 
 from conftest import seed_direct_body_workflow
-from coga_edge.authoring import (
+from packaged.authoring import (
     AuthoringError,
     finalize_authored,
     snapshot_authoring_state,
@@ -213,7 +213,7 @@ def test_finalize_authored_keeps_sibling_moves_and_removals_local(git_repo, boot
 
 
 def test_public_authoring_invocation_keeps_cli_argv_and_isolates_outer_session(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from coga_edge.megalaunch import invoke_ticket_authoring
+    from packaged.megalaunch import invoke_ticket_authoring
     from coga.task_env import TASK_ENV_KEYS
     import sys
 
@@ -232,7 +232,7 @@ def test_public_authoring_invocation_keeps_cli_argv_and_isolates_outer_session(r
         assert not any(key in env for key in TASK_ENV_KEYS)
         assert "COGA_SUPERVISED" not in env and "COGA_DONE_SENTINEL" not in env
         return 75, False
-    monkeypatch.setattr("coga_edge.megalaunch.run_foreground_child", run)
+    monkeypatch.setattr("packaged.megalaunch.run_foreground_child", run)
     assert invoke_ticket_authoring(cfg, ref, agent_name="claude") == 75
 
 
@@ -240,7 +240,7 @@ def test_authoring_invocation_refuses_a_vanished_pick_without_creating(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str],
 ) -> None:
     """The queue's adapter never scaffolds a draft for a ref that moved away."""
-    from coga_edge.megalaunch import invoke_ticket_authoring
+    from packaged.megalaunch import invoke_ticket_authoring
     from coga.tasks import list_tasks
 
     cfg = load_config(repo)

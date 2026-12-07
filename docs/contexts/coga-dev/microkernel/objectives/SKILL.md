@@ -75,7 +75,7 @@ command-specific branches as the architecture changes. Reuse shared primitives
 when there are real callers to simplify. A new abstraction earns its place by
 replacing existing complexity.
 
-Count the whole system: kernel, edge modules, and ticket or skill scripts.
+Count the whole system: kernel and ticket or skill scripts.
 Moving code into another directory can improve ownership, but does not by
 itself reduce the amount or complexity of code maintained. There is no
 arbitrary line-count quota; preserve useful behavior, deterministic execution,
