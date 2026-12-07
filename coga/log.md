@@ -4187,3 +4187,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 10:14 v1 [add-coga-sync-to-run-a-ticket-s-exit-script-manual] [human:nicktoper] task done
 2026-12-07 10:14 v1 [dream-template-follow-ups-after-pr-1298-and-pr-130] [human:nicktoper] task done
 2026-12-07 10:15 v1 [drop-the-lease-and-publication-promise-from-the-ad] [human:nicktoper] task done
+2026-12-07 10:15 v1 [move-launch-temporaries-out-of-hidden-coga-into-a] [human:nicktoper] task done
