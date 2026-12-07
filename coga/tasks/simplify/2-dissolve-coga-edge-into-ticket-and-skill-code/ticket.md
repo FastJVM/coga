@@ -40,7 +40,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -430,6 +430,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1339
 reviewed: bd41e54c9d63de35a7c4c90bd68f949328956146
 branch: coga/simplify-2-dissolve-coga-edge-into-ticket-and-sk
 base: main
