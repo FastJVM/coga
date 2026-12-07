@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -241,82 +241,113 @@ Baseline verification passed all 11 cases in `tests/test_service_order.py`, `tes
 - `coga/tickets/authoring` has no sentence listing what `coga create` writes. Left unchanged.
 - Still open: the `[ticket.fields.created]` adopter collision question above (for ticket 5).
 
+## Peer review
+
+The owner approved both review fixes. Fresh init now stamps the copied
+`coga-build` ticket at materialization. Recurring promotion drops the source
+task's `created` before writing the template. Both regression assertions
+failed on the implementation head and passed with the fixes. A second check
+used the installed CLI and package scaffolds in a disposable directory:
+after deleting the log, the onboarding ref still had its creation time;
+promoting a new task produced a template with no `created` key.
+
+The published feature commit remains an ancestor of the reconciled branch.
+Codex reviewed Claude's implementation independently and wrote both review
+corrections. Verification receipts for the approved head follow.
+
 ## PR
 
 ```yaml
 title: Write created at ticket creation and order megalaunch and status by it
 author: claude
 author_evidence: >-
-  Implement step session c894730b (Claude Opus 5.5) wrote commit 3817add79.
-head: 3817add7926c94d2f40d1ed203d6bc67548777d5
-base: cb224381d0642aa1a41d3d2d9dfccfd254cb5dcf
+  Claude Opus 5.5 implemented the feature in session c894730b. Codex added the two
+  owner-approved review fixes.
+head: 517efb12f4b2cd346a5de80588ab0bf96fbcdd08
+base: aec589e88302cdaa4f333dc9aa39164b1b1d2c4e
 depth: skim
 rationale: >-
-  Bounded change. One new kernel frontmatter field and one ordering helper,
-  with the legacy log kept as fallback so existing order is unchanged. Read the
-  description for the Ticket.parse ValueError widening, which affects every
-  field, and for the new invalid-created validation error.
+  The full Linux suite and fresh-repo checks cover both creation paths, ordering with mixed
+  ticket ages, promotion and recurring deduplication. Older tickets still depend on the
+  legacy log for their age.
 implementation: >-
-  create_task writes created (local, minute precision) after owner. ticket.py
-  owns CREATED_FORMAT, parse_created and the raw Ticket.created accessor.
-  validate adds created as an optional canonical key with an invalid-created
-  error, and Ticket.parse maps YAML date-construction ValueError to
-  bad-frontmatter. service_order.creation_times prefers the field and reads
-  first_activity_map at most once for refs without it. Megalaunch and
-  status --order-by created use it. Dream classifies invalid-created as
-  human-needed.
+  create_task writes created (local, minute precision) after owner. ticket.py owns
+  CREATED_FORMAT, parse_created and the raw Ticket.created accessor. validate adds created
+  as an optional canonical key with an invalid-created error, and Ticket.parse maps YAML
+  date-construction ValueError to bad-frontmatter. service_order.creation_times prefers the
+  field and reads first_activity_map at most once for refs without it. Megalaunch and status
+  --order-by created use it. Dream classifies invalid-created as human-needed. Fresh init
+  stamps the copied onboarding ticket. Promotion drops the task timestamp when it writes a
+  template.
 deviations: >-
-  Per owner decision, the group README inventory fix and ticket 5's backfill
-  rule went to main separately (cb224381d), because step exit excludes
-  coga/tasks. The validate bar is zero errors and no warnings beyond the
-  66-warning baseline, not literally clean.
+  Per owner decision, the group README inventory fix and ticket 5's backfill rule went to
+  main separately (cb224381d), because step exit excludes coga/tasks. The validate bar is
+  zero errors and no warnings beyond the 66-warning baseline, not literally clean.
 limitations: >-
-  Older tickets still order by the log until ticket 5 backfills created.
-  created uses the same zone-ambiguous local clock as the log. An adopter
-  declaring [ticket.fields.created] now gets a config error.
+  Older tickets still order by the log until ticket 5 backfills created. created uses the
+  same zone-ambiguous local clock as the log. An adopter declaring [ticket.fields.created]
+  now gets a config error.
 files:
-  src/coga/create.py: Write created once in create_task, right after owner.
-  src/coga/logfile.py: Docstring marks first_activity_map as the legacy fallback.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Order section reads created first, log as fallback.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: Frontmatter validation documents created.
-  src/coga/resources/templates/coga/bootstrap/status/ticket.py: Order by creation_times instead of first_activity_map.
-  src/coga/resources/ticket.md: Guide example shows the CLI-owned created line.
-  src/coga/service_order.py: Add creation_times and update the Age rule docs.
-  src/coga/ticket.py: Canonical created key, CREATED_FORMAT, parse_created, accessor, ValueError to TicketError.
-  src/coga/validate.py: created is optional, with an invalid-created error.
-  src/coga_edge/megalaunch.py: Drain order uses creation_times; help and docstring updated.
-  src/coga_edge/validate_drift.py: Classify invalid-created as human-needed.
-  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/ticket.md: Seeded smoke path carries a created field.
-  tests/test_create.py: created present, unquoted, after owner and near now.
-  tests/test_megalaunch.py: Drain order with the log deleted follows created and keeps numbered blocks.
-  tests/test_recurring.py: scan_due dedupe and LegacyLedger with the log absent.
-  tests/test_service_order.py: creation_times precedence, fallback, absent log and single read; undated numbered member.
-  tests/test_status.py: Order by created without a log, and the field beats log lines.
-  tests/test_validate.py: Valid, absent, malformed and impossible-YAML-date created cases.
+  src/coga/commands/init.py: "Stamp fresh onboarding tickets at scaffold materialization."
+  src/coga/create.py: "Write created once in create_task, right after owner."
+  src/coga/logfile.py: "Docstring marks first_activity_map as the legacy fallback."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Order section reads created first, log as fallback."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Frontmatter validation documents created."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: "Drop the source task’s creation time when writing a recurring template."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: "Document the task-only fields that promotion drops."
+  src/coga/resources/templates/coga/bootstrap/status/ticket.py: "Order by creation_times instead of first_activity_map."
+  src/coga/resources/ticket.md: "Guide example shows the CLI-owned created line."
+  src/coga/service_order.py: "Add creation_times and update the Age rule docs."
+  src/coga/ticket.py: "Canonical created key, CREATED_FORMAT, parse_created, accessor, ValueError to TicketError."
+  src/coga/validate.py: "created is optional, with an invalid-created error."
+  src/coga_edge/megalaunch.py: "Drain order uses creation_times; help and docstring updated."
+  src/coga_edge/validate_drift.py: "Classify invalid-created as human-needed."
+  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/ticket.md: "Seeded smoke path carries a created field."
+  tests/test_create.py: "created present, unquoted, after owner and near now."
+  tests/test_init.py: "Verify the onboarding timestamp survives log removal."
+  tests/test_megalaunch.py: "Drain order with the log deleted follows created and keeps numbered blocks."
+  tests/test_recurring.py: "Exercise deduplication and the migration guard with no log, and verify promotion drops created."
+  tests/test_service_order.py: "creation_times precedence, fallback, absent log and single read; undated numbered member."
+  tests/test_status.py: "Order by created without a log, and the field beats log lines."
+  tests/test_validate.py: "Valid, absent, malformed and impossible-YAML-date created cases."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 517efb12f4b2cd346a5de80588ab0bf96fbcdd08
+  base: aec589e88302cdaa4f333dc9aa39164b1b1d2c4e
   detail: >-
-    No code review yet; the workflow's next step is an independent
-    peer-review.
+    Codex (GPT-6) independently reviewed Claude’s implementation, traced creation and
+    promotion, and reproduced two defects with the CLI. Codex wrote and reviewed both
+    owner-approved fixes. Both regression assertions failed before the fixes and passed
+    afterward. A fresh-repo CLI check also verified the packaged scaffold and promotion. The
+    final diff has no outstanding findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: "PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider"
     status: passed
-    head: 3817add7926c94d2f40d1ed203d6bc67548777d5
-    base: cb224381d0642aa1a41d3d2d9dfccfd254cb5dcf
-    detail: 3197 passed, 27 skipped (after rebase onto cb224381d).
-  - command: .venv/bin/coga validate --json
-    status: passed
-    head: 3817add7926c94d2f40d1ed203d6bc67548777d5
-    base: cb224381d0642aa1a41d3d2d9dfccfd254cb5dcf
+    head: 517efb12f4b2cd346a5de80588ab0bf96fbcdd08
+    base: aec589e88302cdaa4f333dc9aa39164b1b1d2c4e
     detail: >-
-      Exit 0 with no errors. 66 warnings (55 obsolete-key, 8
-      unfrozen-workflow, 3 empty-description), all present before this change.
+      Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 3197 passed, 27 skipped, 0 failed in 203.49s.
+      Native Windows and macOS checks are deferred to release.
+  - command: "PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_init.py::test_init_records_onboarding_creation_at_runtime tests/test_recurring.py::test_promote_moves_task_into_a_valid_recurring_template"
+    status: passed
+    head: 517efb12f4b2cd346a5de80588ab0bf96fbcdd08
+    base: aec589e88302cdaa4f333dc9aa39164b1b1d2c4e
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12. Both regression tests passed in 0.46s.
+  - command: ".venv/bin/coga validate --json"
+    status: passed
+    head: 517efb12f4b2cd346a5de80588ab0bf96fbcdd08
+    base: aec589e88302cdaa4f333dc9aa39164b1b1d2c4e
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12. Exit 0 with zero errors and 66 baseline warnings (55
+      obsolete-key, 8 unfrozen-workflow, 3 empty-description).
 ```
 
 ## Dev
 
+reviewed: 517efb12f4b2cd346a5de80588ab0bf96fbcdd08
 branch: coga/simplify-log-2-move-the-recurring-ledger-and-cre
 base: main
 remote: origin
