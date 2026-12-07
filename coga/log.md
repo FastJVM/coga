@@ -4245,3 +4245,21 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 13:10 v1 [recurring/blocker-reminders] [system] created (status=active)
 2026-12-07 13:31 v1 [recurring/blocker-reminders] [system] launched as a script (ticket.py)
 2026-12-07 13:31 v1 [recurring/blocker-reminders] [system] task done
+2026-12-07 13:10 v1 [recurring/usage-report] [system] created (status=active)
+2026-12-07 13:10 v1 [recurring/phone-home] [system:recurring] run - failed (/home/n/Code/claude/coga/coga/recurring/jobs.toml enables 'phone-home', but neither a local recurring/phone-home/ticket.md nor a bundled definition exists. Remove the stale entry or provide a local definition.)
+2026-12-07 13:10 v1 [recurring/upstream-coga] [system] script exited with code 0
+2026-12-07 13:10 v1 [recurring/upstream-coga] [system:recurring] run 2026-W49 ok
+2026-12-07 13:10 v1 [recurring/trim-log] [system] script exited with code 0
+2026-12-07 13:10 v1 [recurring/trim-log] [system:recurring] run 2026-W50 ok
+2026-12-07 13:10 v1 [recurring/address-pr-comments] [system:recurring] run 2026-12-07 ok
+2026-12-07 13:10 v1 [recurring/blackboard-size] [system] script exited with code 0
+2026-12-07 13:10 v1 [recurring/blackboard-size] [system:recurring] run 2026-W50 ok
+2026-12-07 13:11 v1 [recurring/resolve-conflicts] [system:recurring] run 2026-W50 ok
+2026-12-07 13:11 v1 [recurring/usage-report] [system] launched as a script (ticket.py)
+2026-12-07 13:11 v1 [recurring/usage-report] [system] task done
+2026-12-07 13:11 v1 [recurring/usage-report] [system] script exited with code 0
+2026-12-07 13:11 v1 [recurring/usage-report] [system:recurring] run 2026-W50 ok
+2026-12-07 13:31 v1 [recurring/dream] [system] {"agent":"claude","agent_turns":84,"cache_creation_input_tokens":280142,"cache_read_input_tokens":26032808,"cli":"claude","content_status":"ok","elapsed_seconds":1232.487311,"ended_at":"2026-12-07T21:31:46.366375Z","exit_code":0,"exit_kind":"done","human_turns":32,"input_tokens":314,"model":"claude-opus-5-5","outcome":"All findings are routed and nothing from Retro is stranded. Posting the Slack summary, then closing the run.","outcome_status":"completed","output_tokens":75401,"provider":"anthropic","request":"<task-notification> <task-id>a07691a3d51443a3a</task-id> <tool-use-id>toolu_01RbV4ZLgqdyGaraoFm2XNkb</tool-use-id> <output-file>/tmp/coga-coga-70f3e8e7/f2afca23/claude-1000/-home-n-Code-claude-coga-coga/7cce1c1f-0d1a-4a37-b687-78c245792bb9/tasks/a07691a3d51443a3a.output</output-file> <status>completed</status> <summary>Agent \\"Dream knowledge-scan shard ks-07\\" finished</summary> <note>A task-notification fires each time this agent stops with no live background children of its own. The user can s…","schema":2,"session_id":"7cce1c1f-0d1a-4a37-b687-78c245792bb9","slug":"recurring/dream","started_at":"2026-12-07T21:11:13.879064Z","step":"execute","title":"Dream","ts":"2026-12-07T21:31:46.366375Z","usage_reason":null,"usage_status":"ok"}
+2026-12-07 13:31 v1 [recurring/dream] [system:recurring] run 2026-W50 failed (the firing rewrote its recurring template's Description (the region above the blackboard fence); a firing may only write below the fence. Confirm against git history before restoring anything: both reads come from the live working tree, so a run that left the checkout on another branch, or that fas…)
+2026-12-07 13:31 v1 [recurring/blocker-reminders] [system] script exited with code 0
+2026-12-07 13:31 v1 [recurring/blocker-reminders] [system:recurring] run 2026-12-07 ok
