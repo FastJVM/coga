@@ -4242,3 +4242,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 13:11 v1 [recurring/dream] [human:nicktoper] launched (operator=claude, agent=claude)
 2026-12-07 13:31 v1 [recurring/dream] [agent:claude] slack: Dream W50: 26 findings → 2 PRs to review (#1340 #1341), 9 drafts (13 doc fixes held for #1339; gaps incl. merged branches blocking Retro — 0/33 done tickets eligible). Phase 5 skipped: installed coga was on an unmerged simplify/2 branch. Drafts are uncommitted in the checkout.
 2026-12-07 13:31 v1 [recurring/dream] [agent:claude] task done — Dream 2026-W50: 26 findings; PRs #1340 #1341; 9 drafts; Retro 0 eligible (merged branches on origin); Phase 5 human-needed (package skew).
+2026-12-07 13:10 v1 [recurring/blocker-reminders] [system] created (status=active)
+2026-12-07 13:31 v1 [recurring/blocker-reminders] [system] launched as a script (ticket.py)
+2026-12-07 13:31 v1 [recurring/blocker-reminders] [system] task done
