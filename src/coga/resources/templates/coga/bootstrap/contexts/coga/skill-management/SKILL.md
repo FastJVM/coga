@@ -18,3 +18,11 @@ can open supporting files linked from those instructions as needed.
 Init and launch also rebuild the Git-ignored `coga/.agent-skills/` directory
 for agent discovery. It exposes the same local and bundled definitions through
 relative links where possible and absolute links across Windows drives.
+
+## External skills
+
+Coga does not install, pin, track, or update externally supplied skills.
+Place the skill's directory under `coga/skills/<ref>/` by any means (a copy,
+`gh skill install`, a vendored tree) and attach its ref; the skill's owner
+handles updates. Coga ships no skill-management command and no recurring job
+that refreshes skills: the owner removed both on purpose (2026-12-03).
