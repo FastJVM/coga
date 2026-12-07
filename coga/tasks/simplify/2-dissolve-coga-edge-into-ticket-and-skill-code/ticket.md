@@ -1,6 +1,6 @@
 ---
 title: Dissolve coga_edge into ticket- and skill-owned code
-status: blocked
+status: active
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -40,7 +40,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -511,83 +511,270 @@ Decided with the owner in a `coga chat` session (2026-12-04):
 
 **Verification.** Nine existing cases passed across the trim-log incompatible-cursor, blocker-reminder manual/scheduled, step-script migration path, and in-progress migration path tests. Those tests establish the current baseline. The cross-wheel and public CLI cases above are acceptance work for the implementation.
 
-## Implement: blocked on owner decisions
+## Owner decisions (settled 2026-12-07)
 
-Implement launched (2026-12-04) with the evaluator's 7 must-fix items and
-Open Questions 1–5 unanswered. Proposed answers follow. Reply `ok` to accept
-them all, or amend by number. Implementation then follows the spec as
-amended here.
+Implementation follows the spec as amended here. These decisions override the
+body where they conflict.
+
+**Scope change: delete phone-home instead of moving it.** Owner: phone-home is
+a debug/reporting tool for the log and isn't needed now. Delete the
+`recurring/phone-home/` template, `bootstrap/workflows/phone-home/`,
+`src/coga/movement_cursor.py` (its only consumers are phone-home, trim-log and
+`log_retention.fingerprint`), the `"phone-home"` entry in
+`commands/update.py`, its block in the packaged `coga.toml`, and the topics
+and tests that cover it. trim-log still moves to `recurring/trim-log/ticket.py`
+but keeps only age-based trimming: drop `_phone_compatible` and the
+unread-movement cursor guard. simplify/log/6 decides whether trim-log
+survives. The phone-home acceptance criteria in the body are void, and the
+release note announces that telemetry stops.
 
 **Open Questions**
-- OQ1: accept. Dream workers live at the skill `run.py`.
-- OQ2: accept copy-at-creation. In-flight periods keep their frozen code.
-- OQ3: accept. A local `coga/skills/git/_lib/` replaces the packaged lib as a
-  whole directory, for every git script.
-- OQ4: no validate check. Stale shims already fail loudly.
-- OQ5: **overtaken (2026-12-07).** simplify/1's code merged to `origin/main`
-  first (`dd7e5caec`; that ticket is still at step 7 review). Main now has two
-  `coga_edge` modules that the inventory does not cover:
-  `migrate_recurring_state` (tested by `tests/test_migrate_recurring_state.py`)
-  and `recurring_publication` (imported by the packaged
-  `git/recurring-exit/run.py` and `git/recurring-publish/run.py`; it imports
-  `coga_edge.ticket_git`). Proposed homes:
-  `bootstrap/migrate-recurring-state/{ticket.md,ticket.py}` (same treatment as
-  the other two migrations), and `git/_lib/recurring_publication.py` (because
-  it has two git-skill consumers and depends on `ticket_git`). This branch must
-  rebase onto main before starting.
-
-### Relaunch 2026-12-07
-
-Megalaunch auto-resolved the blocker because the dependency slug in its
-reason finished. That did not answer any owner question. The agent re-blocked
-without implementing. Owner decisions 2 and 3 are still open, along with the
-two new homes in OQ5.
+- OQ1: Dream workers live at the skill `run.py`.
+- OQ2: copy at creation. In-flight periods keep their frozen code.
+- OQ3: a local `coga/skills/git/_lib/` replaces the packaged lib as a whole
+  directory, for every git script.
+- OQ4: no validate check for stale shims.
+- OQ5: main gained two more `coga_edge` modules. Their homes are
+  `migrate_recurring_state` -> `bootstrap/migrate-recurring-state/{ticket.md,ticket.py}`
+  and `recurring_publication` -> `git/_lib/recurring_publication.py`
+  (consumers: `git/recurring-exit`, `git/recurring-publish`). Rebase onto main
+  before starting; main also carries simplify/log work.
 
 **Evaluator items**
-1. Accept. The "Dissolving `coga_edge`" section also inventories
+1. The "Dissolving `coga_edge`" section also inventories
    `<coga_os>/bootstrap/*/ticket.py` and `<coga_os>/skills/{git,code}/**/run.py`.
    It replaces stock shims with a guarded `cmp && cp` and lists edited files
-   for manual porting. It states that a local full script now freezes its
-   implementation across upgrades. Tests cover an authoring override that keeps its
-   `agent:`, and a copied git hook that works after the upgrade.
-2. **Owner decision.** Proposal: `_phone_compatible` compares a period's bytes
-   only while that period is live (not `done` or `canceled`). A completed
-   period does not affect the cursor, because the cursor lives in the parent's
-   `period_state`. A live period whose bytes differ from the installed
-   packaged file is still refused, with "finish the phone-home period, then
-   rerun trim-log". The check already runs before any write, so the log and
-   cursor stay untouched. The local full-fork rule stays byte-equal to the
-   packaged file. Tests cover A→B with a stock completed period (trims), a
-   stock live period (refused) and a customized period (refused), and assert
-   that the log and cursor are unchanged on refusal.
-3. **Owner decision.** Proposal: accept the compatibility change. The
-   migrations run only as `coga launch bootstrap/migrate-*`, so they need a
-   configured user like every launch. A relative `--path` resolves against
-   `COGA_INVOCATION_CWD`. `--remote` and `--base` stay. The parser runs
-   before the git `_lib` loads, so `--help` works outside a repo. Tests cover
-   a subdirectory invocation for both migrations and help outside a repo.
-4. Accept. The blocker-reminders `ticket.py` `__main__` stays scheduled. A manual
-   run is `python <ticket.py> --manual`, which never bumps. Both modes are
-   tested. trim-log's `operations.md` `--install` becomes
+   for manual porting. It states that a local full script freezes its
+   implementation across upgrades. Tests cover an authoring override that
+   keeps its `agent:` and a copied git hook that works after upgrade.
+2. Moot: phone-home is deleted (see scope change).
+3. The migrations run only as `coga launch bootstrap/migrate-*` and need a
+   configured user. A relative `--path` resolves against
+   `COGA_INVOCATION_CWD`. `--remote` and `--base` stay. The parser runs before
+   the git `_lib` loads, so `--help` works outside a repo. Tests cover a
+   subdirectory invocation for each migration and help outside a repo.
+4. The blocker-reminders `ticket.py` `__main__` stays scheduled, and
+   `python <ticket.py> --manual` never bumps. Both modes are tested.
+   trim-log's `operations.md` `--install` becomes
    `python "$(python -c 'from coga.paths import packaged_template_path as p; print(p("recurring","trim-log","ticket.py"))')" --install`,
    tested from a repo that has not enabled the job.
-5. Accept. The Dream body and the worker `SKILL.md` files resolve the worker
-   with the new `coga.paths.resolve_skill_library(coga_os,
-   "bootstrap/dream/tasks/<name>")/run.py` through a `python -c` one-liner,
-   not through `.agent-skills`. That resolver is generic local-first.
-   Tests cover a packaged worker, a local override and a missing worker with
-   no skill view.
-6. Accept. The kernel→template guard scans `src/coga/**/*.py` minus
-   `resources/`. The import guard covers only moved files and git consumers.
-7. Accept. Leave the done Dream period alone and run the reconciliation on a
-   resumable fixture period. The release-note search excludes dated
-   historical notes, which instead get a pointer to the replacement.
+5. The Dream body and the worker `SKILL.md` files resolve the worker with
+   `coga.paths.resolve_skill_library(coga_os, "bootstrap/dream/tasks/<name>")/run.py`
+   through a `python -c` one-liner, not through `.agent-skills`. Tests cover a
+   packaged worker, a local override and a missing worker, all with no skill
+   view.
+6. The kernel->template guard scans `src/coga/**/*.py` minus `resources/`. The
+   import guard covers only the moved files and git consumers.
+7. Leave the done Dream period alone and run the reconciliation on a
+   resumable fixture period. The removal search excludes dated release notes,
+   which get a pointer to the replacement instead.
+
+**Migrations** move now, unchanged in behavior. Follow-up
+`simplify/9-delete-the-one-shot-migrations-after-migrating-e` (draft) runs
+them in every repo, then deletes all three along with validate's pointers. It
+also decides whether Coga gets a "one-time recurring task".
 
 ---
+
+## PR
+
+```yaml
+title: Dissolve coga_edge into ticket and skill code
+author: claude
+author_evidence: Implement session ran Claude Opus 5.5 (attended, with the owner).
+head: d920012b5d9c1e1b70c9a1db57199ae47ae01c76
+base: c5b0fef084c68adac1169e9608fabdc0143e1329
+depth: deep
+rationale: >-
+  Breaking package change. It removes coga_edge and phone-home, moves the Git
+  helpers to a local-first skill library, and turns the migrations into
+  command tickets. Any local shim that imports coga_edge stops working until
+  its owner follows the upgrade procedure. Peer review has not run yet.
+implementation: >-
+  Each coga_edge module now lives beside its owner under resources/templates as
+  that file's full implementation. git/_lib is loaded via
+  coga.paths.script_skill_library. Dream Phase 1/5 run each worker's run.py.
+  The migrations are bootstrap/migrate-* command tickets: a relative --path
+  resolves against COGA_INVOCATION_CWD, and --apply is refused under
+  --read-only. Phone-home, its workflow, and the movement cursor are deleted;
+  [telemetry] is inert but still accepted. trim-log retains by age only. The
+  edge-code-upgrades.md section "Dissolving coga_edge" and the
+  dissolve-coga-edge release note document the upgrade.
+deviations: >-
+  The owner widened scope on 2026-12-07: phone-home is deleted rather than
+  moved, and trim-log drops the phone-home guard. The Dream Phase 1/5 commands
+  are now inline rather than fenced, so the upgrade doc can quote them as
+  exact passages.
+limitations: >-
+  Linux only; Windows and macOS checks are release-only. The follow-up draft
+  simplify/9-delete-the-one-shot-migrations-after-migrating-e shares the
+  number 9 with upstream simplify/9-run-recurring-work-in-a-temporary-worktree.
+  The full slugs differ, so the draft was not renamed.
+files:
+  AGENTS.md: "Microkernel rule: two tiers, beside the owner or in core."
+  coga/recurring/jobs.toml: "This repo drops its phone-home selection and carrier."
+  coga/recurring/phone-home/ticket.md: "Removed with phone-home."
+  docs/README.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/codebase/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/internals/compose/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/internals/spool-merge/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/microkernel/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/microkernel/objectives/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/contexts/coga-dev/packaging/SKILL.md: "Owner-topic and release-note updates for the new homes."
+  docs/release-notes/audit-retention.md: "Owner-topic and release-note updates for the new homes."
+  docs/release-notes/dissolve-coga-edge.md: "Release note for the breaking move and the phone-home removal."
+  docs/release-notes/package-definitions.md: "Owner-topic and release-note updates for the new homes."
+  pyproject.toml: "Wheel ships only src/coga."
+  src/coga/commands/update.py: "Updates references to the new homes and the removal of phone-home."
+  src/coga/config.py: "Drops telemetry_enabled; [telemetry] still loads but nothing reads it."
+  src/coga/launch_script.py: "Step scripts resolve through resolve_skill_library."
+  src/coga/log_retention.py: "Drops the phone-home movement hold."
+  src/coga/movement_cursor.py: "Removed with phone-home."
+  src/coga/paths.py: "Adds resolve_skill_library and script_skill_library."
+  src/coga/recurring.py: "Updates references to the new homes and the removal of phone-home."
+  src/coga/recurring_state.py: "Updates references to the new homes and the removal of phone-home."
+  src/coga/resources/__init__.py: "Updates references to the new homes and the removal of phone-home."
+  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py: "The shim is replaced by the full implementation."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md: "Packaged-code ownership and the Dissolving coga_edge upgrade procedure."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: "Packaged-code ownership and the Dissolving coga_edge upgrade procedure."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: "The shim is replaced by the full implementation."
+  src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.md: "Command-ticket definition for the one-shot migration."
+  src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py: "Moved from src/coga_edge/migrate_in_progress.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.md: "Command-ticket definition for the one-shot migration."
+  src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py: "Moved from src/coga_edge/migrate_recurring_state.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.md: "Command-ticket definition for the one-shot migration."
+  src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py: "Moved from src/coga_edge/migrate_step_scripts.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/SKILL.md: "Dream worker skill text for its run.py."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py: "Moved from src/coga_edge/cleanup_orphan_markers.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md: "Dream worker skill text for its run.py."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py: "Moved from src/coga_edge/validate_drift.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/skills/code/merge-pr/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/skills/coga/blockers/remind/SKILL.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/skills/git/_lib/git_workflow.py: "Moved from src/coga_edge/git_workflow.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/skills/git/_lib/recurring_publication.py: "Moved from src/coga_edge/recurring_publication.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/skills/git/_lib/ticket_git.py: "Moved from src/coga_edge/ticket_git.py; now the owner's full implementation."
+  src/coga/resources/templates/coga/bootstrap/skills/git/open-branch/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/skills/git/push-and-open-pr/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-enter/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-publish/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/run.py: "Loads the Git helpers from git/_lib via script_skill_library."
+  src/coga/resources/templates/coga/bootstrap/slack/ticket.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/slack/ticket.py: "The shim is replaced by the full implementation."
+  src/coga/resources/templates/coga/bootstrap/ticket/ticket.py: "The shim is replaced by the full implementation."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/agent-merge.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/design-then-implement.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/with-review.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/with-self-review.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/bootstrap/workflows/phone-home/run.md: "Removed with phone-home."
+  src/coga/resources/templates/coga/coga.toml: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/recurring/blackboard-size/ticket.py: "The shim is replaced by the full implementation."
+  src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md: "Points readers at the new homes and drops phone-home and coga_edge."
+  src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py: "The shim is replaced by the full implementation."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Phase 1/5 run each worker skill's run.py, resolved local-first."
+  src/coga/resources/templates/coga/recurring/phone-home/operations.md: "Removed with phone-home."
+  src/coga/resources/templates/coga/recurring/phone-home/ticket.md: "Removed with phone-home."
+  src/coga/resources/templates/coga/recurring/phone-home/ticket.py: "Removed with phone-home."
+  src/coga/resources/templates/coga/recurring/trim-log/operations.md: "Age-only retention, and the packaged-script install command."
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.md: "Age-only retention, and the packaged-script install command."
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.py: "The shim is replaced by the full implementation."
+  src/coga/task_env.py: "Adds invocation_path for migration --path arguments."
+  src/coga_edge/__init__.py: "Removed with the coga_edge package."
+  src/coga_edge/authoring.py: "Removed with the coga_edge package."
+  src/coga_edge/blackboard_size.py: "Removed with the coga_edge package."
+  src/coga_edge/blocker_reminders.py: "Removed with the coga_edge package."
+  src/coga_edge/megalaunch.py: "Removed with the coga_edge package."
+  src/coga_edge/phone_home.py: "Removed with the coga_edge package."
+  src/coga_edge/slack.py: "Removed with the coga_edge package."
+  src/coga_edge/trim_log.py: "Removed with the coga_edge package."
+  tests/conftest.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/fixtures/authoring_cancellation.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/fixtures/edge-migration/README.md: "Legacy shim and Dream baselines for the upgrade-procedure tests."
+  tests/fixtures/edge-migration/blocker-reminders-edge.py: "Legacy shim and Dream baselines for the upgrade-procedure tests."
+  tests/fixtures/edge-migration/dream-edge.md: "Legacy shim and Dream baselines for the upgrade-procedure tests."
+  tests/fixtures/edge-migration/phone-home-old.py: "Removed with phone-home."
+  tests/fixtures/edge-migration/ticket-edge.py: "Legacy shim and Dream baselines for the upgrade-procedure tests."
+  tests/fixtures/edge-migration/ticket-exit-edge.py: "Legacy shim and Dream baselines for the upgrade-procedure tests."
+  tests/fixtures/seeded-repo/coga/recurring/trim-log/operations.md: "Seeded trim-log copy reconciled to the packaged definition."
+  tests/fixtures/seeded-repo/coga/recurring/trim-log/ticket.md: "Seeded trim-log copy reconciled to the packaged definition."
+  tests/fixtures/seeded-repo/coga/recurring/trim-log/ticket.py: "Seeded trim-log copy reconciled to the packaged definition."
+  tests/packaged_code.py: "Test-only loader for packaged scripts as packaged.<name>."
+  tests/required_package_resources.txt: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_authoring.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_blackboard_size.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_blocker_reminders.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_commands.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_config.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_dream_skill_scripts.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_dream_validate_drift.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_dream_worker_templates.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_edge_distribution.py: "Placement guards, wheel upgrade, and the executed dissolve procedure."
+  tests/test_init.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_launch_script.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_log_retention.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_megalaunch.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_migrate_in_progress.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_migrate_recurring_state.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_migrate_step_scripts.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_notification_messages.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_packaging.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_recurring_enter_exit.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_recurring_scripts.py: "Period copy, fork, upgrade, and failure behavior of packaged recurring scripts."
+  tests/test_recurring_shims.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_recurring_state.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_runner.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_smoke.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_step_scripts.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_suite_temproot.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_telemetry.py: "Removed with phone-home."
+  tests/test_ticket.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_ticket_enter_exit.py: "Retargeted to the packaged scripts; phone-home cases removed."
+  tests/test_trim_log.py: "Retargeted to the packaged scripts; phone-home cases removed."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the workflow's next step (peer-review).
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: d920012b5d9c1e1b70c9a1db57199ae47ae01c76
+    base: c5b0fef084c68adac1169e9608fabdc0143e1329
+    detail: 3116 passed, 27 skipped (Linux, Python 3.12).
+  - command: .venv/bin/coga validate
+    status: passed
+    head: d920012b5d9c1e1b70c9a1db57199ae47ae01c76
+    base: c5b0fef084c68adac1169e9608fabdc0143e1329
+    detail: Exit 0; only pre-existing obsolete-key, unfrozen-workflow and empty-description warnings.
+```
 
 ## Blockers
 
 - [x] [2026-12-04 12:53] [agent:claude] id=20261204T125313 Implementation needs owner answers first: the evaluator's 7 must-fix items and Open Questions 1-5 were not resolved at review-design. Proposed answers are on the blackboard under '## Implement: blocked on owner decisions'. Owner calls: (OQ5) land this before simplify/1-simplify-recurring-around-copied-run-tickets; (2) trim-log compares only live phone-home periods' bytes; (3) migrations require a configured user via coga launch, --path relative to invocation cwd. Reply 'ok' to accept all, or amend per item.
   resolved: [2026-12-07 10:36] [system] Coga megalaunch automatically resolved this blocker after dependency simplify/1-simplify-recurring-around-copied-run-tickets finished.
 
-- [ ] [2026-12-07 10:37] [agent:claude] id=20261207T103705 Still need owner answers; the 2026-12-07 auto-unblock came from a dependency finishing, not a reply. Decide: (2) trim-log compares phone-home bytes only for live periods; (3) the migrations run only via coga launch with a configured user, and --path resolves against the invocation cwd; (OQ5, new) homes for the two modules added to coga_edge on main: migrate_recurring_state -> bootstrap/migrate-recurring-state, recurring_publication -> git/_lib. Details are under '## Implement: blocked on owner decisions'. Reply 'ok' to accept all, or amend by number.
+- [x] [2026-12-07 10:37] [agent:claude] id=20261207T103705 Still need owner answers; the 2026-12-07 auto-unblock came from a dependency finishing, not a reply. Decide: (2) trim-log compares phone-home bytes only for live periods; (3) the migrations run only via coga launch with a configured user, and --path resolves against the invocation cwd; (OQ5, new) homes for the two modules added to coga_edge on main: migrate_recurring_state -> bootstrap/migrate-recurring-state, recurring_publication -> git/_lib. Details are under '## Implement: blocked on owner decisions'. Reply 'ok' to accept all, or amend by number.
+  resolved: [2026-12-07 11:54] [human:nicktoper] Owner (2026-12-07): accept all proposals (OQ1-4, evaluator items 1,4-7) with these amendments. (2) Superseded: delete phone-home entirely in this ticket (template, workflow, movement_cursor, init job list, coga.toml block, docs/tests) instead of moving it; trim-log moves to recurring/trim-log/ticket.py and keeps age-only trimming without the phone-home compatibility/cursor guard (simplify/log/6 decides its fate). (3) Accepted: migrations run only via coga launch with a configured user; relative --path resolves against COGA_INVOCATION_CWD. (OQ5) Accepted: migrate_recurring_state -> bootstrap/migrate-recurring-state, recurring_publication -> git/_lib. Migrations move now; a separate follow-up ticket deletes all three migrations (and validate's pointers) after migrating every repo, possibly via a new one-time recurring task concept.
