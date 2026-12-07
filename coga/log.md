@@ -4226,3 +4226,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 13:10 v1 [recurring/address-pr-comments] [system] created (status=active)
 2026-12-07 13:10 v1 [recurring/address-pr-comments] [system] started delegate bootstrap/address-pr-comments
 2026-12-07 13:10 v1 [recurring/address-pr-comments] [system] task done (via bootstrap/address-pr-comments)
+2026-12-07 13:10 v1 [recurring/blackboard-size] [system] created (status=active)
+2026-12-07 13:10 v1 [recurring/blackboard-size] [system] launched as a script (ticket.py)
+2026-12-07 13:10 v1 [recurring/blackboard-size] [system] task done
