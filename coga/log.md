@@ -4193,3 +4193,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 10:15 v1 [simplify/1-simplify-recurring-around-copied-run-tickets] [human:nicktoper] task done
 2026-12-07 10:15 v1 [simplify/3-retire-the-hidden-coga-state-directory] [human:nicktoper] task done
 2026-12-07 10:15 v1 [simplify/6-remove-recurring-clone-scope] [human:nicktoper] task done
+2026-12-07 10:15 v1 [simplify/7-prepare-recurring-checkout-and-dedupe-all-by-rep] [human:nicktoper] task done
