@@ -481,9 +481,10 @@ def test_documented_dissolve_reconciles_dream_and_runs_installed_or_forked_worke
         line = next(l for l in text.splitlines() if f'tasks/{worker}") / "run.py")' in l)
         command = line.strip("`.").replace("python", shlex.quote(sys.executable), 2)
         env["COGA_COGA_OS_ROOT"] = str(coga_os)
-        help_result = subprocess.run(["bash", "-c", command + " --help"], cwd=root, env=env,
-                                     capture_output=True, text=True, timeout=30)
-        assert help_result.returncode == 0, help_result.stderr
+        run = subprocess.run(["bash", "-c", command], cwd=root, env=env,
+                             capture_output=True, text=True, timeout=30)
+        assert run.returncode == 0, run.stderr
+        assert f"## Dream Skill: {worker}" in run.stdout
         inner = command.split('"$(', 1)[1].rsplit(')"', 1)[0]
         result = subprocess.run(["bash", "-c", inner], cwd=root, env=env, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
