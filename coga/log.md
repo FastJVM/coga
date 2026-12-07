@@ -4220,3 +4220,6 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 13:10 v1 [recurring/upstream-coga] [system] created (status=active)
 2026-12-07 13:10 v1 [recurring/upstream-coga] [system] launched as a script (ticket.py)
 2026-12-07 13:10 v1 [recurring/upstream-coga] [system] task done
+2026-12-07 13:10 v1 [recurring/trim-log] [system] created (status=active)
+2026-12-07 13:10 v1 [recurring/trim-log] [system] launched as a script (ticket.py)
+2026-12-07 13:10 v1 [recurring/trim-log] [system] task done
