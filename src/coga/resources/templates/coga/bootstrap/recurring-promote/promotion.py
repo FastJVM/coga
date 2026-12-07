@@ -33,9 +33,8 @@ class RetainedPromotionError(RecurringError):
 
 
 # A task's per-run fields, which a template must not carry. `status`/`step` are
-# run state the scanner and workflow own. The generation fields identify
-# the individual period and launch. `agent:` is *not* here: a template's main-agent
-# choice is a real preference, so promotion keeps it and every period task
+# run state the scanner and workflow own. Each new run gets its own creation
+# time. A template's main-agent choice is a preference, so every period task
 # inherits it (see `_TEMPLATE_PASSTHROUGH`). `skills:` is dropped too, but
 # reported separately: it is deliberately never copied into a period task (see
 # the `coga/recurring/templates` context), so leaving it on the template would look
@@ -43,6 +42,7 @@ class RetainedPromotionError(RecurringError):
 _TASK_ONLY_FIELDS = (
     "status",
     "step",
+    "created",
 )
 
 # What a template passes through to each period task, in render order. Mirrors
