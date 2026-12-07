@@ -708,3 +708,5 @@ Design step, 2026-11-20. Recommendations first; the owner decides in review-desi
 ## Blocker reminders
 
 - 72a2466b5f57 last_reminded: 2026-11-23 14:48
+
+- e12779d40e24 last_reminded: 2026-12-04 10:46
