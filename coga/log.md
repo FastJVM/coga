@@ -4189,3 +4189,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 10:15 v1 [drop-the-lease-and-publication-promise-from-the-ad] [human:nicktoper] task done
 2026-12-07 10:15 v1 [move-launch-temporaries-out-of-hidden-coga-into-a] [human:nicktoper] task done
 2026-12-07 10:15 v1 [record-the-python-3-11-artifact-symlink-test-failu] [human:nicktoper] task done
+2026-12-07 10:15 v1 [say-in-coga-git-that-coga-tasks-deliverables-have] [human:nicktoper] task done
