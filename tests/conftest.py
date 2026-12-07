@@ -659,5 +659,3 @@ def hold_by_agent(ticket: "Ticket", role: str = "agent") -> None:
     step = ticket.current_step()
     assert step is not None, "ticket has no current step to route to an agent"
     step["assignee"] = role
-
-

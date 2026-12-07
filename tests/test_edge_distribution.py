@@ -68,9 +68,11 @@ def _top_level_imports(path: Path) -> set[str]:
 
 
 def test_coga_edge_is_gone():
-    assert not (ROOT / "src/coga_edge").exists()
-    import importlib.util
-    assert importlib.util.find_spec("coga_edge") is None
+    # Switching from an older branch can leave ignored bytecode here. Only
+    # source files enter the package. The artifact check inspects the wheel.
+    retired = ROOT / "src/coga_edge"
+    assert not [path for path in retired.rglob("*")
+                if path.is_file() and "__pycache__" not in path.relative_to(retired).parts]
 
 
 @pytest.mark.parametrize("rel", MOVED + GIT_LIB_CONSUMERS + GIT_LIB)
@@ -86,9 +88,6 @@ def test_packaged_code_imports_only_stdlib_runtime_and_core(rel):
     if rel in GIT_LIB_CONSUMERS and imports & GIT_LIB_MODULES:
         # The library is loaded only through the local-first resolver.
         assert 'sys.path.insert(0, str(script_skill_library("git/_lib")))' in text, rel
-        assert text.index("script_skill_library(") < min(
-            text.index(f"from {name} import") for name in GIT_LIB_MODULES if f"from {name} import" in text
-        ), rel
 
 
 def test_kernel_never_imports_or_path_loads_packaged_code():
@@ -166,7 +165,7 @@ def test_local_git_lib_replaces_the_packaged_lib_for_packaged_scripts(tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_")}
     env.update(PYTHONPATH=str(ROOT / "src"), COGA_COGA_OS_ROOT=str(coga_os))
     for rel in GIT_LIB_CONSUMERS:
-        result = subprocess.run([sys.executable, str(TEMPLATES / rel), "--help"], cwd=tmp_path,
+        result = subprocess.run([sys.executable, str(TEMPLATES / rel)], cwd=tmp_path,
                                 env=env, capture_output=True, text=True, timeout=30)
         assert "local git lib loaded" in result.stderr, (rel, result.stderr)
 
@@ -369,6 +368,12 @@ def _legacy_copies(root, installed):
     shutil.copyfile(definition, period / "ticket.py")
     copies["definition"] = (definition, "recurring/blocker-reminders/ticket.py", FIXTURES / "blocker-reminders-edge.py")
     copies["period"] = (period / "ticket.py", "recurring/blocker-reminders/ticket.py", FIXTURES / "blocker-reminders-edge.py")
+    for generation in ("705", "827"):
+        baseline = FIXTURES / f"blocker-reminders-old-{generation}.py"
+        parked = coga_os / "tasks" / f"_legacy-{generation}" / "blocker-reminders" / "ticket.py"
+        parked.parent.mkdir(parents=True)
+        shutil.copyfile(baseline, parked)
+        copies[generation] = (parked, "recurring/blocker-reminders/ticket.py", baseline)
     # An authoring override that changed only the interviewer.
     ticket_dir = coga_os / "bootstrap/ticket"
     ticket_dir.mkdir(parents=True)
@@ -408,10 +413,14 @@ def test_documented_dissolve_replaces_stock_shims_and_refuses_edited_copies(tmp_
     # Before reconciliation the copied hook cannot even import.
     hook = copies["hook"][0]
     stale = subprocess.run([sys.executable, str(hook)], cwd=root, env=env, capture_output=True, text=True)
-    assert "No module named 'coga_edge'" in stale.stderr
+    assert stale.returncode != 0
+    assert stale.stderr.splitlines()[-1] in {
+        "ModuleNotFoundError: No module named 'coga_edge'",
+        "ModuleNotFoundError: No module named 'coga_edge.ticket_git'",
+    }
 
-    found = set(_operator_command("dissolve-inventory", root, env).split())
-    expected = {str(path.relative_to(root)) for path, _, _ in copies.values()}
+    found = {Path(line) for line in _operator_command("dissolve-inventory", root, env).splitlines()}
+    expected = {path.relative_to(coga_os) for path, _, _ in copies.values()}
     assert expected <= found
 
     for key, (candidate, rel, old_source) in copies.items():
@@ -426,8 +435,8 @@ def test_documented_dissolve_replaces_stock_shims_and_refuses_edited_copies(tmp_
         else:
             assert candidate.read_bytes() == Path(new_shim).read_bytes()
 
-    remaining = set(_operator_command("dissolve-inventory", root, env).split())
-    assert remaining & expected == {str(copies["edited"][0].relative_to(root))}
+    remaining = {Path(line) for line in _operator_command("dissolve-inventory", root, env).splitlines()}
+    assert remaining & expected == {copies["edited"][0].relative_to(coga_os)}
     # Only scripts changed: tickets, blackboards and the interviewer stay put.
     assert {p: p.read_bytes() for p in coga_os.rglob("*.md") if p.is_file()} == before_state
     assert (coga_os / "bootstrap/ticket/ticket.md").read_bytes() == authoring_md
@@ -470,9 +479,12 @@ def test_documented_dissolve_reconciles_dream_and_runs_installed_or_forked_worke
 
     def resolved(worker):
         line = next(l for l in text.splitlines() if f'tasks/{worker}") / "run.py")' in l)
-        inner = line.strip("`.").split('"$(', 1)[1].rsplit(')"', 1)[0]
-        inner = inner.replace("python", shlex.quote(sys.executable), 1)
+        command = line.strip("`.").replace("python", shlex.quote(sys.executable), 2)
         env["COGA_COGA_OS_ROOT"] = str(coga_os)
+        help_result = subprocess.run(["bash", "-c", command + " --help"], cwd=root, env=env,
+                                     capture_output=True, text=True, timeout=30)
+        assert help_result.returncode == 0, help_result.stderr
+        inner = command.split('"$(', 1)[1].rsplit(')"', 1)[0]
         result = subprocess.run(["bash", "-c", inner], cwd=root, env=env, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         return Path(result.stdout.strip())

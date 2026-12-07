@@ -80,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
         "--path", type=Path, help="Limit the run to this ticket file."
     )
     args = parser.parse_args(argv)
+    if os.environ.get("COGA_SCRIPT_HELP") == "1":
+        return 2
     if args.apply and os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
         print("--apply requires ordinary launch. Omit --read-only to rewrite tickets.",
               file=sys.stderr)

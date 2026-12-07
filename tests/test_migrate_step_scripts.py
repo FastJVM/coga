@@ -367,10 +367,32 @@ def test_launch_refuses_under_read_only(repo):
 
 
 def test_help_works_outside_any_repo(tmp_path):
-    script = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_")}
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-    result = subprocess.run([sys.executable, str(script), "--help"], cwd=tmp_path, env=env,
-                            capture_output=True, text=True, timeout=60)
+    result = _launch(tmp_path, "--help")
     assert result.returncode == 0, result.stderr
-    assert "coga launch bootstrap/migrate-step-scripts --" in result.stdout
+    assert NAME in result.stdout
+
+
+def test_help_and_read_only_refusal_precede_local_git_library_loading(repo):
+    (repo.coga_os / "skills/git/_lib").mkdir(parents=True)
+    help_result = _launch(repo.root, "--help")
+    assert help_result.returncode == 0, help_result.stderr
+    assert NAME in help_result.stdout
+
+    refused = _launch(repo.root, read_only=True)
+    assert refused.returncode == 2, refused.stderr
+    assert "requires ordinary launch" in refused.stderr
+
+
+@pytest.mark.parametrize("name", [
+    "migrate-step-scripts", "migrate-in-progress", "migrate-recurring-state",
+])
+def test_parser_only_dispatch_refuses_execution_without_help(tmp_path, name):
+    from coga.paths import packaged_template_path
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_")}
+    env["COGA_SCRIPT_HELP"] = "1"
+    script = packaged_template_path("bootstrap", name, "ticket.py")
+    result = subprocess.run([sys.executable, str(script), "--apply"], cwd=tmp_path,
+                            env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 2
+    assert result.stdout == result.stderr == ""

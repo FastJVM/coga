@@ -217,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--all", type=Path, metavar="PATH",
                         help="migrate every Coga repo found under PATH")
     args = parser.parse_args(argv)
+    if os.environ.get("COGA_SCRIPT_HELP") == "1":
+        return 2
     if args.apply and os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
         print(f"{PREFIX}: --apply requires ordinary launch; omit --read-only", file=sys.stderr)
         return 2

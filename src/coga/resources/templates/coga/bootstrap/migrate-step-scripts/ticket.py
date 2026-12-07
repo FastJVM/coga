@@ -46,25 +46,11 @@ from typing import Any
 from coga.blackboard import read_dev_fields
 from coga.config import Config, ConfigError, load_config
 from coga.lifecycle import TERMINAL_STATUSES
-from coga.paths import resolve_workflow_path
+from coga.paths import resolve_workflow_path, script_skill_library
 from coga.taskfile import TaskFileError, split_body
 from coga.ticket import Ticket, TicketError
-from coga.paths import script_skill_library
 from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
 from coga.workflow import Workflow, WorkflowError
-
-# Outside a checkout this is the packaged lib, so `--help` still works.
-sys.path.insert(0, str(script_skill_library("git/_lib")))
-from ticket_git import (  # noqa: E402
-    TicketGitError,
-    current_branch,
-    git,
-    is_ancestor,
-    merged_log,
-    out,
-    ref_tip,
-    run_op,
-)
 
 PREFIX = "migrate-step-scripts"
 BRANCH_STEP = "open-branch"
@@ -166,11 +152,15 @@ def migrate_text(text: str, cfg: Any) -> Rewrite | None:
 # --- the base -------------------------------------------------------------------
 
 def _ticket_entries(rev: str, tasks_rel: str) -> list[str]:
+    from ticket_git import out
+
     listing = out("ls-tree", "-r", "-z", "--name-only", rev, "--", tasks_rel)
     return sorted(p for p in listing.split("\0") if p.endswith(".md"))
 
 
 def plan_base(cfg: Any, rev: str, tasks_rel: str) -> dict[str, Rewrite]:
+    from ticket_git import git
+
     plan: dict[str, Rewrite] = {}
     for rel in _ticket_entries(rev, tasks_rel):
         shown = git("show", f"{rev}:{rel}", check=False)
@@ -183,6 +173,8 @@ def plan_base(cfg: Any, rev: str, tasks_rel: str) -> dict[str, Rewrite]:
 
 
 def _show_text(rev: str, rel: str) -> str | None:
+    from ticket_git import git
+
     shown = git("show", f"{rev}:{rel}", check=False)
     return shown.stdout if shown.returncode == 0 else None
 
@@ -193,6 +185,8 @@ def _branch_fields(ticket: Ticket) -> dict[str, str]:
 
 
 def _tree_entry(rev: str, rel: str) -> TreeEntry | None:
+    from ticket_git import out
+
     row = out("ls-tree", "-z", "--full-tree", rev, "--", rel)
     if not row:
         return None
@@ -231,6 +225,8 @@ def plan_branches(
     base: str,
 ) -> tuple[list[BranchUpdate], dict[str, TreeEntry | None], str, list[str]]:
     """Use branch-only state when it can move to the base without ambiguity."""
+    from ticket_git import git, is_ancestor, merged_log, out, ref_tip
+
     remote_prefix = f"refs/remotes/{remote}/"
     local_prefix = "refs/heads/"
     refs = out("for-each-ref", "--format=%(refname)", remote_prefix, local_prefix).splitlines()
@@ -345,6 +341,8 @@ def _base_commit(
     log_rel: str,
     parent: str,
 ) -> str:
+    from ticket_git import out
+
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
         out("read-tree", parent, env=env)
@@ -368,6 +366,8 @@ def _base_commit(
 
 
 def _branch_commit(update: BranchUpdate, tasks_rel: str, log_rel: str) -> str:
+    from ticket_git import out
+
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
         out("read-tree", update.tip, env=env)
@@ -380,6 +380,8 @@ def _branch_commit(update: BranchUpdate, tasks_rel: str, log_rel: str) -> str:
 
 
 def catch_up_local(base: str, commit: str) -> None:
+    from ticket_git import current_branch, git, is_ancestor, out, ref_tip
+
     local = ref_tip(f"refs/heads/{base}")
     if local is None:
         return
@@ -417,9 +419,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--path", type=Path,
                         help="rewrite this one work-tree ticket in place instead")
     args = parser.parse_args(argv)
+    if os.environ.get("COGA_SCRIPT_HELP") == "1":
+        return 2
     if os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
         print(f"{PREFIX}: requires ordinary launch (it fetches and may write); "
               "omit --read-only", file=sys.stderr)
+        return 2
+    try:
+        sys.path.insert(0, str(script_skill_library("git/_lib")))
+        from ticket_git import TicketGitError, out, ref_tip, run_op
+    except (ImportError, OSError) as exc:
+        print(f"{PREFIX}: cannot load git/_lib: {exc}", file=sys.stderr)
         return 2
     try:
         cfg = load_config(require_user=False)

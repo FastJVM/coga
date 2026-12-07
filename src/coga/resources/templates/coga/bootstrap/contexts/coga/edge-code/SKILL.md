@@ -63,15 +63,17 @@ Coga OS. A recurring fork is a full local definition: `ticket.md`, its
 siblings and any `ticket.py`. A lone `ticket.py` beside a state-only carrier is
 an incomplete fork; it is reported and refused, not inherited.
 
-Packaged `.py` files import only the standard library, Coga's runtime
-dependencies and `coga.*`; the Git scripts also import `git/_lib`. A fork
-must stay compatible with the core it imports.
+Keep a fork compatible with the core it imports. A skill with optional
+dependencies keeps its installation instructions beside the skill.
 
 ## Upgrades
 
 A local copy freezes its implementation. Wheel upgrades never overwrite,
-merge or bypass it, and it stops receiving upstream fixes. Delete the local
-directory to rejoin the packaged definition and wheel updates.
+merge or bypass it, and it stops receiving upstream fixes. Remove a reviewed
+command or skill override to resume using the packaged directory. For a
+recurring job, retain its selection and convert its current blackboard to a
+state carrier so the serviced period and other saved state survive. Follow
+the [recurring definition migration](../recurring/templates/package-definitions-migration.md#4-convert-reviewed-parents).
 
 Recurring periods freeze their own script. When a period is created, it
 copies the `ticket.py` of the definition in effect: the installed packaged
@@ -92,11 +94,9 @@ procedures for repositories carrying older copies or shims.
 Fresh init selects the weekly trim-log job with default-on 30-day retention.
 A wheel upgrade alone enables no new schedule in an existing repo. After
 upgrading every writer, run trim-log's `ticket.py --install` with the
-upgraded CLI's interpreter; it records the selection and attribute rule
-instead of copying definitions. Follow the
+upgraded CLI's interpreter to record the selection in `recurring/jobs.toml`. Follow the
 [adoption and recovery guide](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/operations.md)
-for the exact command, allowlist, customization/parking checks and compatible
-two-phase rollout. The command writes only this feature's selection and attribute.
+for the exact command and the checks for local customizations and parked jobs.
 
 ## Forking the megalaunch command
 

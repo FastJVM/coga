@@ -479,7 +479,13 @@ needs no change: its next period copies the new packaged `ticket.py`.
 
 <!-- migration:dissolve-inventory -->
 ```sh
-rg -l --hidden --no-ignore -e 'coga_edge' -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders)' coga/recurring coga/tasks coga/bootstrap coga/skills | LC_ALL=C sort
+(
+  cd coga || exit 2
+  rg --files-with-matches --hidden --no-ignore --sort path \
+    -g 'recurring/**' -g 'tasks/**' -g 'bootstrap/**' -g 'skills/**' \
+    -e 'coga_edge|coga\.blocker_reminders|run_recipe\(.*blocker-reminders' \
+    -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders)' .
+)
 ```
 
 2. For each `.py` candidate, set `REL` to its packaged counterpart, relative
@@ -525,11 +531,13 @@ rg -l --hidden --no-ignore -e 'coga_edge' -e 'coga run (validate-drift|cleanup-o
    implementation: it no longer follows wheel updates until its owner
    reconciles it again.
 
-4. phone-home was removed. Delete `phone-home = true` from
-   `recurring/jobs.toml`, the `recurring/phone-home/` and
-   `recurring/_phone-home/` directories, and any outstanding
-   `tasks/recurring/phone-home/` period. `[telemetry]` may stay in
-   `coga.toml`; nothing reads it.
+4. Retire phone-home while sweeps are quiesced. Inventory active and parked
+   definitions, carriers and outstanding periods. Preserve local changes and
+   state in Git before removing reviewed stock copies and their selection
+   from `recurring/jobs.toml`. An active local definition can still run when
+   its selection is absent, so explicitly disable a retained fork. Review
+   unfinished periods with their owner before retiring them. The retired
+   `[telemetry]` setting may stay in `coga.toml`.
 
 5. Reconcile Dream's Phase 1/5 passages with the `reconcile` command from
    *Dream Phase 1/5 reconciliation*. `OLD_PASSAGE` is whichever passage the
@@ -596,7 +604,9 @@ print(target)
 PY
 ```
 
-6. Run the inventory again. Finding none (exit 1) is the expected result.
+6. Run the inventory again. Paths are relative to the Coga root. Review any
+   remaining matches, including historical notes. Exit 1 means no matches.
+   An error (exit 2) means the inventory is incomplete.
    Frontmatter, blackboards, frozen workflows and state stay byte-for-byte.
    `tests/test_edge_distribution.py` executes these commands against stock and
    edited legacy copies and then runs the replaced scripts and reconciled Dream

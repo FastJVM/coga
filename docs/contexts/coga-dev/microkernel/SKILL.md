@@ -245,9 +245,9 @@ repo chooses from.
 
 ## Packaged code invariants
 
-Packaged `.py` files under `src/coga/resources/templates/` import only the
-standard library, declared runtime dependencies and `coga.*`. The exception is
-the Git library: the Git step scripts, `code/merge-pr` and
+The migrated tickets, Dream workers and Git library use the standard library,
+Coga's declared runtime dependencies and `coga.*`. Other packaged definitions
+can own sibling helpers or optional skill requirements. For Git workflow code, the Git step scripts, `code/merge-pr` and
 `bootstrap/migrate-step-scripts` import `git/_lib` modules after putting
 `coga.paths.script_skill_library("git/_lib")` on `sys.path`, so a local
 `coga/skills/git/_lib/` replaces the packaged library for all of them. Core
