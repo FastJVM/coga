@@ -1,6 +1,6 @@
 ---
 title: Drop the lease and publication promise from the address-pr-comments template
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/with-review
@@ -25,7 +25,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
