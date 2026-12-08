@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -532,6 +532,7 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1342
 reviewed: 513c6ee3a438b29cbde8ad8376487a5e5b0ff52e
 branch: coga/simplify-log-3-write-ticket-events-to-the-ticket
 base: main
