@@ -57,6 +57,9 @@ to build.
   that people can direct and agents can resume.
 - **Coga is stateless.** Keep durable state visible in Git as human-readable,
   tracked files under the Coga root. Launches hold only disposable scratch.
+  Work is transient until it reaches the remote. Publishing builds from
+  local state without consuming it, so a failed publish can be retried
+  until it lands.
 
 ## Consequences
 

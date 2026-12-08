@@ -84,7 +84,7 @@ def test_render_show_prints_ticket_and_log_rules(repo: Path) -> None:
 
     out = console.file.getvalue()
     assert "fix-retry-logic/ticket.md" in out
-    assert "log (from coga/log.md)" in out
+    assert "log (events.log and coga/log.md)" in out
 
 
 def test_render_show_unknown_task_raises(repo: Path) -> None:
@@ -306,3 +306,126 @@ def test_recurring_footer_names_errors_and_unreadable_instances() -> None:
         "  error: zeta — missing schedule",
         "  warning: mystery — instance recurring/mystery is unreadable (status unknown)",
     ]
+
+
+# --- per-ticket logs: equivalence and read budget -------------------------------
+
+from datetime import date  # noqa: E402
+
+from coga import logfile  # noqa: E402
+from coga.recurring_activity import check_activity  # noqa: E402
+from coga.usage import load_records, rollup  # noqa: E402
+from coga.views import last_updated_map  # noqa: E402
+
+_USAGE = (
+    '{"agent":"claude","cache_creation_input_tokens":0,"cache_read_input_tokens":0,'
+    '"cli":"claude","input_tokens":%d,"model":"m","output_tokens":1,"provider":"anthropic",'
+    '"schema":2,"session_id":"%s","slug":"%s","step":"s","title":"T",'
+    '"ts":"2026-06-0%dT10:00:00Z","usage_status":"ok"}'
+)
+_LINES = [
+    ("alpha", "2026-06-01 10:00 v1 [alpha] [human:marc] created (status=draft)"),
+    ("beta", "2026-06-01 11:00 v1 [beta] [human:marc] created (status=draft)"),
+    ("alpha", "2026-06-02 10:00 v1 [alpha] [system] " + _USAGE % (5, "s1", "alpha", 2)),
+    ("gone", "2026-06-02 12:00 v1 [gone] [human:marc] created (status=draft)"),
+    ("beta", "2026-06-03 10:00 v1 [beta] [agent:claude] advanced to step 2 (x)"),
+    ("gone", "2026-06-03 11:00 v1 [gone] [system] " + _USAGE % (7, "s2", "gone", 3)),
+    ("system", "2026-06-04 09:00 v1 [system] [system] no ticket"),
+    ("alpha", "2026-06-05 10:00 v1 [alpha] [agent:claude] task done"),
+]
+
+
+def _readers(repo: Path) -> tuple:
+    from coga.tasks import list_tasks
+
+    cfg = load_config(repo)
+    refs = list_tasks(cfg)
+    return (
+        {slug: logfile.task_log_lines(cfg, slug) for slug in ("alpha", "beta")},
+        rollup(load_records(cfg)),
+        last_updated_map(cfg, refs),
+        check_activity(cfg, date(2026, 6, 20)),
+    )
+
+
+def test_split_logs_read_the_same_as_the_shared_log(repo: Path) -> None:
+    _task(repo, "alpha")
+    _task(repo, "beta")
+    shared = repo / "log.md"
+    shared.write_text("".join(line + "\n" for _, line in _LINES), encoding="utf-8")
+    before = _readers(repo)
+
+    shared.write_text("".join(line + "\n" for ref, line in _LINES if ref == "system"))
+    for slug in ("alpha", "beta"):
+        (repo / "tasks" / slug / "events.log").write_text(
+            "".join(line + "\n" for ref, line in _LINES if ref == slug))
+    retired = repo / "log" / "retired" / "gone.log"
+    retired.parent.mkdir(parents=True)
+    retired.write_text("".join(line + "\n" for ref, line in _LINES if ref == "gone"))
+
+    assert _readers(repo) == before
+
+
+@pytest.mark.parametrize(("order", "legacy_ticket", "legacy_template", "shared_reads"), [
+    ("updated", True, False, 1),
+    ("created", False, False, 1),
+    ("created", True, False, 2),
+    ("updated", False, True, 2),
+    ("created", True, True, 3),
+])
+def test_status_log_reads_follow_displayed_rows_and_legacy_fallbacks(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, order, legacy_ticket, legacy_template, shared_reads,
+) -> None:
+    for slug in ("alpha", "beta", "hidden"):
+        _task(repo, slug)
+        (repo / "tasks" / slug / "events.log").write_text(
+            f"2026-06-01 10:00 v1 [{slug}] [human:marc] created\n")
+    for slug in ("alpha", "beta"):
+        if slug == "alpha" and legacy_ticket:
+            continue
+        path = repo / "tasks" / slug / "ticket.md"
+        path.write_text(path.read_text().replace("status: draft", "status: draft\ncreated: 2026-01-01 10:00"))
+    if legacy_template:
+        _write(repo / "recurring" / "nightly" / "ticket.md",
+               '---\nschedule: "0 9 * * *"\ntitle: Nightly\n---\n\n<!-- coga:blackboard -->\n')
+    hidden = repo / "tasks/hidden/ticket.md"
+    hidden.write_text(hidden.read_text().replace("status: draft", "status: done"))
+    (repo / "log.md").write_text("2026-06-01 10:00 v1 [system] [system] x\n")
+    (repo / "log" / "retired").mkdir(parents=True)
+    (repo / "log" / "retired" / "gone.log").write_text("x\n")
+    (repo / "log" / "session.log").write_text("x\n")
+    opened: list[Path] = []
+    real_read_text = Path.read_text
+
+    def recording(self: Path, *args, **kwargs):
+        if self.suffix in (".log", ".md") and self.name != "ticket.md":
+            opened.append(self)
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", recording)
+    render_status(load_config(repo), directory=None, no_recurse=False, order_by=order,
+                  reverse=False, show_all=False, dirs=False, blocked=False, console=_recording_console())
+
+    names = sorted(p.relative_to(repo).as_posix() for p in opened)
+    assert names == ["log.md"] * shared_reads + ["tasks/alpha/events.log", "tasks/beta/events.log"]
+
+
+def test_mixed_history_reports_the_same_ref_across_all_four_sources(repo: Path) -> None:
+    cfg = load_config(repo)
+    live = _task(repo, "alpha") / "events.log"
+    retired = repo / "log/retired/alpha.log"
+    retired.parent.mkdir(parents=True)
+    shared = repo / "log.md"
+    files = [retired, live, shared, repo / "log/session.log"]
+    lines = [
+        f"2026-06-0{day} 10:00 v1 [alpha] [system] " + _USAGE % (day, f"s{day}", "alpha", day)
+        for day in range(1, 5)
+    ]
+    shared.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    expected = rollup(load_records(cfg))
+    for path, line in zip(files, lines, strict=True):
+        path.write_text(line, encoding="utf-8")
+
+    assert rollup(load_records(cfg)) == expected
+    assert logfile.last_activity_map(cfg)["alpha"].isoformat() == "2026-06-04T10:00:00"
+    assert logfile.task_log_lines(cfg, "alpha") == lines[1:3]

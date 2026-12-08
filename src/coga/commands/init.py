@@ -333,7 +333,8 @@ focused topic a task needs rather than a broad overview.
 
 - Don't hand-edit `status` / `step` / `workflow` in ticket frontmatter — the
   CLI manages them. Use `coga bump` / `coga block` instead.
-- Don't write to the repo-global `coga/log.md` — also CLI-managed.
+- Don't edit a ticket's `events.log` or the shared `coga/log.md` — also
+  CLI-managed.
   Working notes go in the blackboard region of `ticket.md`.
 - Don't commit secrets. Use `coga.local.toml` (gitignored) for machine-local
   values, and `env:VAR_NAME` references in `coga.toml` for shared ones.

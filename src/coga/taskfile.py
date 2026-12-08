@@ -12,8 +12,9 @@ The body and the blackboard are separated by exactly one fence line::
 
 The fence is machine-findable and HTML-comment-shaped, so it renders invisibly
 in any markdown viewer while staying trivially greppable. The retained audit
-log is **not** a region here: it lives in one repo-global `coga/log.md`
-(see `coga.logfile`). That is the whole point of the single-file format — the
+log is **not** a region here: it lives in the ticket's CLI-written
+`events.log` beside `ticket.md` (and the shared `coga/log.md`; see
+`coga.logfile`). That is the whole point of the single-file format — the
 unbounded thing (history) is the one file compose never reads, so the per-task
 file stays small and bounded (frontmatter + body + blackboard) and the prompt
 composer goes back to "read the small task file, ignore the log".

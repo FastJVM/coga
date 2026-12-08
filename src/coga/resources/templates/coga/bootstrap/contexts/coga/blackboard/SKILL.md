@@ -8,8 +8,9 @@ description: The writer's contract for a ticket blackboard — locating the fenc
 The blackboard is everything below the `<!-- coga:blackboard -->` fence in a
 ticket: working memory shared by human and agent and carried between
 stateless sessions. Its live state is composed into every launch
-([coga/prompt-composition](../prompt-composition/SKILL.md)); `coga/log.md`,
-written only by CLI commands, holds lifecycle history and is never composed.
+([coga/prompt-composition](../prompt-composition/SKILL.md)); the event logs
+([coga/git](../git/SKILL.md#logs)), written only by CLI commands, hold
+lifecycle history and are never composed.
 Working state the next run must read goes here and stays small; history goes
 in the log.
 

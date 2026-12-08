@@ -23,7 +23,7 @@ from coga.launch_script import (
     resolve_step_script,
     script_entry_point as resolve_script_entry_point,
 )
-from coga.logfile import append_log, iter_log_messages
+from coga.logfile import append_shared_log, iter_log_messages
 from coga.paths import (
     missing_skill_message,
     packaged_template_path,
@@ -1226,7 +1226,7 @@ def existing_run(
         raise RecurringError(
             f"could not delete finished run {ref.id_slug}: {exc}"
         ) from exc
-    append_log(
+    append_shared_log(
         cfg, ref.id_slug, SWEEP_ACTOR,
         "deleted finished run left by an earlier completion",
     )

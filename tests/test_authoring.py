@@ -183,7 +183,7 @@ def test_finalize_authored_keeps_sibling_moves_and_removals_local(git_repo, boot
     attachment = directory / "notes.txt"
     if change != "attachment_addition":
         _write(attachment, "original\n")
-    git_repo.git("add", "coga/tasks", "coga/log.md")
+    git_repo.git("add", "coga/tasks")
     git_repo.git("commit", "-m", "seed tickets")
     git_repo.git("push", "origin", "main")
     tip = git_repo.git("rev-parse", "main").strip()

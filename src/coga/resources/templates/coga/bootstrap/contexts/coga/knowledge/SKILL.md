@@ -16,7 +16,7 @@ is right. Choose the owner by what the knowledge is:
 | Maintenance procedures specific to that capability | supporting files beside its persistent ticket, linked for reading when needed |
 | Per-ticket field guide: a summary carried by new tickets that links the owning topics | inline ticket template (`src/coga/resources/ticket.md`) |
 | One task's temporary working state | that ticket's blackboard ([coga/blackboard](../blackboard/SKILL.md)) |
-| Execution history | `coga/log.md`, written only by CLI commands |
+| Execution history | the event logs (each ticket's `events.log`, `coga/log/`, `coga/log.md`; [coga/git](../git/SKILL.md#logs)), written only by CLI commands |
 | Dated evidence, completed investigations, archived proposals, and other retired history | the repo's dated archive, outside the contexts root |
 
 Humans and agents read the same owning file. Do not keep a short agent

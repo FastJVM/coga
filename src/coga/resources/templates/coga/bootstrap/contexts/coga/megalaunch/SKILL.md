@@ -36,8 +36,8 @@ In a Git checkout, Megalaunch starts from the branch that is checked out and
 refuses a detached `HEAD` or a `coga/*` ticket branch. Before the first
 ticket and after each one, it switches back to that branch and
 fast-forwards it to its upstream (or `origin/<branch>`), so every ticket
-branches from the current base. The live ticket files and `coga/log.md`
-cross the switch. A switch or fast-forward that fails stops the queue with
+branches from the current base. The live ticket files (`events.log`
+included), pending `coga/log/` files and `coga/log.md` cross the switch. A switch or fast-forward that fails stops the queue with
 Git's message. A stopped ticket leaves the checkout where it is, for
 recovery.
 

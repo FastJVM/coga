@@ -14,7 +14,7 @@ approving, unblocking, or watching them. Slack is the supported channel.
   live; ticket outcomes (`done`, `canceled`, recurring errors) post as
   outcomes. Everything else — draft creation, `mark active`, manual pauses,
   message-less `bump`, successful recurring creates, launching a ticket — is
-  silent; `coga/log.md` and git are the record.
+  silent; the [event logs](../git/SKILL.md#logs) and git are the record.
 - **Destination** — the ordinary flow webhook (operating awareness, outcomes,
   aggregates) or the important webhook (a human must act; see
   `coga/important`).
@@ -47,7 +47,7 @@ owner is pinged or named in plain text.
 
 Once Slack is selected and enabled, an unresolved webhook or a delivery miss
 (transport error, revoked webhook, non-2xx) is reported on stderr. Delivery
-misses normally also get a `slack` line in `coga/log.md` for a ticket; the
+misses normally also get a `slack` line in the ticket's `events.log`; the
 [producer inventory](producers/SKILL.md) notes the receipt exception.
 
 An explicit send such as `coga slack` exits with status 1 when it cannot
@@ -68,8 +68,9 @@ as compromised: revoke or rotate it in Slack, confirming the leaked URL is
 revoked, and inspect every reachable commit and other copies (forks,
 clones, CI logs, caches). Revocation is the required remedy. Once revocation
 is confirmed, redacting historical copies is optional cleanup at the owner's
-direction. Preserve the append-only `coga/log.md` during ordinary incident
-response; redacting it requires an explicit owner-approved exception.
+direction. Preserve the append-only event logs (`coga/log.md`, ticket
+`events.log` and retired logs) during ordinary incident response; redacting
+them requires an explicit owner-approved exception.
 A redaction commit does not erase history; rewriting and force-pushing
 published history is a separate destructive step that needs explicit,
 coordinated approval and still cannot recall existing copies.

@@ -32,7 +32,7 @@ from textwrap import dedent
 
 import pytest
 
-from conftest import write_executable
+from conftest import event_log_text, write_executable
 
 
 
@@ -233,7 +233,7 @@ def test_supervisor_auto_restarts_through_three_steps(
 
     # The bumps really landed: the audit log records each auto-restart advance
     # (step 1 is the seeded starting step, so only 2 and 3 are "advanced to").
-    log = (plain_repo / "log.md").read_text(encoding="utf-8")
+    log = event_log_text(plain_repo)
     assert "advanced to step 2 (review)" in log
     assert "advanced to step 3 (finalize)" in log
 

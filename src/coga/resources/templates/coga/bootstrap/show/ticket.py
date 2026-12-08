@@ -62,7 +62,7 @@ def render_show(cfg: Config, task: str, console: Console | None = None) -> None:
         )
 
     console.print()
-    console.print(Rule(f"{ref.id_slug} — log (from coga/log.md)"))
+    console.print(Rule(f"{ref.id_slug} — log (events.log and coga/log.md)"))
     console.print()
     lines = task_log_lines(cfg, ref.id_slug)
     if not lines:

@@ -56,10 +56,11 @@ was skipped, refused or failed.
 Publication is split by owner, and neither publisher ever publishes code or
 other tickets:
 
-- `git/recurring-exit` publishes only the run: its task files, or their
-  removal when it is `done`, plus the run's own `coga/log.md` lines.
+- `git/recurring-exit` publishes only the run: its task files with its
+  `events.log`, or, when it is `done`, their removal plus the run's retired
+  logs ([logs](../git/SKILL.md#logs)).
 - The runner publishes the template blackboards, the removal of any finished
-  leftovers, and the outcome lines in one commit. Each state file combines
+  leftovers with their retired logs, and the outcome lines in one commit. Each state file combines
   the remote definition above the fence with the local blackboard below it.
   A later sweep can also publish cursors advanced during manual completion.
 

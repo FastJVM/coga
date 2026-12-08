@@ -32,9 +32,9 @@ from coga import notification
 from coga.blackboard import append_blackboard_report
 from coga.config import Config, load_config
 from coga.lifecycle import VALID_STATUSES
-from coga.logfile import append_log
+from coga.logfile import append_log, log_files
 from coga.movement_cursor import (
-    MovementError as TelemetryError, _uuid, _state, _housekeeping, _movement, cursor as _cursor,
+    MovementError as TelemetryError, _uuid, _state, _housekeeping, _movement, cursor as _cursor, movements,
 )
 from coga.paths import log_path
 from coga.runner import run_reported
@@ -275,7 +275,13 @@ def run_phone_home(
             log = log_path(cfg).read_bytes()
         except FileNotFoundError:
             log = b""
-        seen, movement, reset = _cursor(log, state, baseline=not admitted or state["repo_id"] is None)
+        # Every log file counts: ticket, retired and session logs. Retiring
+        # moves bytes unchanged, so a movement keeps its fingerprint.
+        current: set[str] = set()
+        for path in log_files(cfg):
+            current |= movements(log if path == log_path(cfg) else path.read_bytes())
+        seen, movement, reset = _cursor(log, state, baseline=not admitted or state["repo_id"] is None,
+                                        current=current)
         if reset:
             warnings.append("audit log rewritten or truncated; movement baselined to zero")
         if admitted:

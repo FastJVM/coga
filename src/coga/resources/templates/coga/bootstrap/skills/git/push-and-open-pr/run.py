@@ -380,9 +380,10 @@ def run() -> int:
         # Ticket state lives on the base, never on the code branch: any
         # ticket's edit or the log is not this branch's work.
         tasks_prefix = (coga_root / "tasks").relative_to(cwd).as_posix() + "/"
+        logs_prefix = (coga_root / "log").relative_to(cwd).as_posix() + "/"
         dirty = sorted(
             p for p in set(changed_paths(cwd)) - set(paths)
-            if not p.startswith(tasks_prefix)
+            if not p.startswith((tasks_prefix, logs_prefix))
         )
         if dirty:
             raise OpenPrError("Commit your work first: " + ", ".join(dirty))

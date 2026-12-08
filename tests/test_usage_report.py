@@ -514,7 +514,7 @@ def test_period_task_renders_last_week_from_the_template_and_closes_its_step(
     ref = outcome.ref
     assert outcome.created is True
     assert sorted(path.name for path in ref.task_dir.iterdir()) == sorted(
-        ("ticket.md", SCRIPT_ENTRY_POINT)
+        ("events.log", "ticket.md", SCRIPT_ENTRY_POINT)
     )
 
     result = CliRunner().invoke(app, ["launch", ref.id_slug])

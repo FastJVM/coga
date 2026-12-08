@@ -36,7 +36,7 @@ whether either aborts the caller:
   `RequestException`, and `ValueError`, such as the plain `OSError` for an
   invalid CA bundle path), a revoked webhook, or a non-2xx response. `fail()`
   writes a redacted category to stderr, appends a `slack` line to
-  `coga/log.md` when a `task_path` was given, then raises
+  the ticket's log when a `task_path` was given, then raises
   `NotificationDeliveryError`.
 
 With the default `fatal=True` both exit 1. With `fatal=False` both are
@@ -73,7 +73,7 @@ Ordinary `block` and launch paths, and the important script-failure,
 scan-error and watchdog alerts, deliberately stay best-effort. No caller passes
 `important=True` yet; use it when the gated post routes to important.
 
-## What reaches `coga/log.md`
+## What reaches the log
 
 A configuration refusal raises before `fail()`, so it is never logged.
 `record_failure=False` keeps a delivery miss on stderr only, so a receipt

@@ -108,13 +108,13 @@ def test_create_minimal(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert ref["slug"] == "fix-retry-logic"
     # Every ticket is a directory: the created path is the task directory and
-    # the ticket is its `ticket.md`, carrying exactly one blackboard fence
-    # with no sibling blackboard.md / log.md.
+    # the ticket is its `ticket.md`, carrying exactly one blackboard fence,
+    # beside its own `events.log` and no blackboard.md / log.md.
     assert ref["path"] == repo / "tasks" / "fix-retry-logic"
     assert ref["path"].is_dir()
     ticket_path = ref["path"] / "ticket.md"
     assert ticket_path.is_file()
-    assert sorted(p.name for p in ref["path"].iterdir()) == ["ticket.md"]
+    assert sorted(p.name for p in ref["path"].iterdir()) == ["events.log", "ticket.md"]
     assert not (repo / "tasks" / "fix-retry-logic.md").exists()
     ticket_text = ticket_path.read_text(encoding="utf-8")
     assert fence_count(ticket_text) == 1
@@ -720,9 +720,12 @@ def test_create_log_entry_written(repo: Path) -> None:
         owner=None,
         status=None,
     )
-    # The audit line lands in the repo-global log, tagged with the new slug.
-    log = log_path(cfg).read_text(encoding="utf-8")
+    # The audit line lands in the ticket's own log, tagged with the new slug,
+    # and not in the shared log.
+    log = (ref["path"] / "events.log").read_text(encoding="utf-8")
     assert "[x] [human:marc] created" in log
+    shared = log_path(cfg)
+    assert not shared.exists() or "[x]" not in shared.read_text(encoding="utf-8")
     lines = task_log_lines(cfg, ref["slug"])
     assert any("[human:marc] created" in line for line in lines)
 

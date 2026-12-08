@@ -45,6 +45,9 @@ def rec(git_repo, monkeypatch):
         cfg=cfg, title="Other work", workflow_name="recurring/body", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
     )
+    # A real repo keeps a shared log: legacy lines and the no-ticket fallback.
+    (repo.coga_os / "log.md").write_text(
+        "2026-01-01 00:00 v1 [system] [system] seeded\n", encoding="utf-8")
     repo.git("add", "-A")
     repo.git("commit", "-m", "Seed tickets")
     repo.git("push", "origin", "main")
@@ -117,11 +120,11 @@ def test_period_stays_on_base_and_publishes_only_its_state(rec, monkeypatch):
     assert read_ticket(ref).status == "done"
     assert _remote_ticket(repo, ref).status == "done"
     assert _remote_ticket(repo, other).title == "Other work"
-    log = repo.git("show", f"origin/main:{_rel(repo, repo.coga_os / 'log.md')}")
+    log = repo.git("show", f"origin/main:{_rel(repo, ref.path / 'events.log')}")
     assert f"[{ref.id_slug}]" in log and "task done" in log
     changed = repo.git("diff", "--name-only", "HEAD~1", "origin/main").split()
     assert "scratch.txt" not in changed
-    assert set(changed) == {ticket_rel, _rel(repo, repo.coga_os / "log.md")}
+    assert set(changed) == {ticket_rel, _rel(repo, ref.path / "events.log")}
     assert repo.git("status", "--porcelain", "--", ticket_rel) == ""
     # The local base fast-forwarded onto the publication.
     assert repo.git("rev-parse", "main") == repo.git("rev-parse", "origin/main")
@@ -741,10 +744,21 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
 
     # A previous completion with no exit hook left a done run at this path.
     # The final publisher must preserve the blocked replacement.
+    # That run was already published, with its own events.log, so the base
+    # holds an earlier run at the path the replacement reuses.
     leftover = create_named(load_config(repo.coga_os), "cursor-job", now=datetime(2020, 1, 1)).ref
     finished = read_ticket(leftover)
     finished.frontmatter["status"] = "done"
     finished.write(leftover.ticket_path)
+    # A finished run's log ends with its completion, as `coga mark done` writes.
+    from coga.logfile import append_log
+
+    append_log(load_config(repo.coga_os), leftover.id_slug, "system", "task done")
+    leftover_log = (leftover.path / "events.log").read_bytes()
+    assert leftover_log
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "publish the finished run")
+    repo.git("push", "-q", "origin", "main")
     first = runner.invoke(app, ["recurring"])
     assert first.exit_code == 2, first.output
     # The script left the step open; with no TTY the agent phase is refused
@@ -759,12 +773,13 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     clone = _second_clone(repo)
     run_dir = clone / "coga/tasks/recurring/cursor-job"
     assert Ticket.read(run_dir / "ticket.md").status == "blocked"
-    # A nested ticket publishes itself, never with its parent run.
-    assert not (run_dir / "child").exists()
-    child_rel = "coga/tasks/recurring/cursor-job/child/ticket.md"
-    repo.git("add", child_rel)
-    repo.git("commit", "-qm", "child publishes itself")
-    repo.git("push", "-q", "origin", "main")
+    # The base held the earlier run, so the replacement's whole tree replaced
+    # it, nested ticket included; the earlier run's history is archived.
+    assert (run_dir / "child" / "ticket.md").is_file()
+    retired = clone / "coga/log/retired/recurring/cursor-job.log"
+    assert retired.read_bytes() == leftover_log
+    assert (run_dir / "events.log").read_bytes() == (ref.path / "events.log").read_bytes()
+    assert not (run_dir / "events.log").read_bytes().startswith(leftover_log)
     published = (clone / "coga/recurring/cursor-job/ticket.md").read_text(encoding="utf-8")
     assert "cursor: 2" in published and "serviced_period: " in published
     log = (clone / "coga/log.md").read_text(encoding="utf-8")
@@ -801,7 +816,11 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     assert "cursor: 3" in published and "serviced_period: " in published
     log = (clone / "coga/log.md").read_text(encoding="utf-8")
     assert log.count("[recurring/cursor-job] [system:recurring] run ") == 2
-    assert "[recurring/cursor-job] [system] task done" in log
+    # Both runs' histories, in the order they were archived.
+    retired = (clone / "coga/log/retired/recurring/cursor-job.log").read_bytes()
+    assert retired.startswith(leftover_log)
+    assert b"[recurring/cursor-job] [system] task done" in retired[len(leftover_log):]
+    assert repo.git("status", "--porcelain", "--", "coga/log") == ""
 
 
 def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
@@ -844,3 +863,248 @@ def test_load_error_without_a_state_file_publishes_its_outcome(rec, monkeypatch)
     assert result.exit_code == 2, result.output
     log = (_second_clone(repo) / "coga/log.md").read_text(encoding="utf-8")
     assert log.count("[recurring/missing-definition] [system:recurring] run - failed") == 1
+
+
+# --- a finished run's logs on removal --------------------------------------------
+
+
+def _finished_run(repo, *, child: bool = False):
+    """A published `recurring/<name>` run, then marked done locally with its log."""
+    from coga.logfile import append_log
+
+    cfg = load_config(repo.coga_os)
+    created = create_task(
+        cfg=cfg, title="Job", workflow_name="recurring/body", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        directory="recurring", slug_override="job",
+    )
+    ref = resolve_task(cfg, created["slug"])
+    if child:
+        nested = ref.path / "child"
+        nested.mkdir()
+        (nested / "ticket.md").write_text(
+            "---\ntitle: Child\nstatus: draft\nowner: marc\nworkflow: null\n---\n\n"
+            "## Description\n\nNested.\n\n<!-- coga:blackboard -->\n", encoding="utf-8")
+        append_log(cfg, "recurring/job/child", "system", "created (status=draft)")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "publish run")
+    repo.git("push", "-q", "origin", "main")
+    ticket = read_ticket(ref)
+    ticket.frontmatter["status"] = "done"
+    ticket.frontmatter.pop("step", None)
+    ticket.write(ref.ticket_path)
+    append_log(cfg, ref.id_slug, "system", "task done")
+    return cfg, ref
+
+
+def _reject_main(repo):
+    hook = repo.origin / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\nwhile read old new name; do\n"
+                    "  [ \"$name\" = refs/heads/main ] && { echo rejected >&2; exit 1; }\n"
+                    "done\nexit 0\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    return hook
+
+
+def test_done_run_publishes_its_archive_and_a_rejected_push_retries_unchanged(rec, monkeypatch):
+    repo, _, _ = rec
+    cfg, ref = _finished_run(repo)
+    live = (ref.path / "events.log").read_bytes()
+    hook = _reject_main(repo)
+    hook.write_text('#!/bin/sh\nread old new ref\necho "$new" > rejected-oid\nexit 1\n',
+                    encoding="utf-8", newline="\n")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-01T12:00:00Z")
+    failed = _script("recurring-exit", repo, ref)
+    assert failed.returncode == 1, failed.stderr
+    # Publication changed nothing locally: the run and its live log remain.
+    assert (ref.path / "events.log").read_bytes() == live
+    assert not (repo.coga_os / "log").exists()
+
+    hook.unlink()
+    rejected = (repo.origin / "rejected-oid").read_text().strip()
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-01T12:01:00Z")
+    retried = CliRunner().invoke(app, ["sync", ref.id_slug])
+    assert retried.exit_code == 0, retried.output
+    assert repo.git("rev-parse", "main", cwd=repo.origin).strip() == rejected
+    assert not ref.path.exists()
+    archive = repo.coga_os / "log/retired/recurring/job.log"
+    assert archive.read_bytes() == live
+    clone = _second_clone(repo)
+    assert not (clone / "coga/tasks/recurring/job").exists()
+    assert (clone / "coga/log/retired/recurring/job.log").read_bytes() == live
+    assert repo.git("status", "--porcelain", "--", "coga/log", "coga/tasks/recurring") == ""
+
+
+def test_done_run_retry_after_a_failed_local_deletion(rec):
+    repo, _, _ = rec
+    cfg, ref = _finished_run(repo)
+    live = (ref.path / "events.log").read_bytes()
+    archive = repo.coga_os / "log/retired/recurring/job.log"
+    ref.path.chmod(0o555)  # the push lands, the local deletion cannot unlink
+    try:
+        first = _script("recurring-exit", repo, ref)
+    finally:
+        ref.path.chmod(0o755)
+    assert first.returncode == 1 and "published, but could not delete" in first.stderr
+    assert (ref.path / "events.log").read_bytes() == live
+    assert (_second_clone(repo) / "coga/log/retired/recurring/job.log").read_bytes() == live
+
+    # Written but not unlinked: a retry neither duplicates nor republishes.
+    assert archive.read_bytes() == live
+    second = _script("recurring-exit", repo, ref)
+    assert second.returncode == 0, second.stderr
+    assert "already has this run's state" in second.stderr
+    assert archive.read_bytes() == live and not ref.path.exists()
+    assert _head(repo) == repo.git("rev-parse", "origin/main").strip()
+    assert prepare_checkout(repo.coga_os) == PreparedCheckout()
+
+
+def test_done_run_retry_with_the_local_archive_missing(rec):
+    repo, _, _ = rec
+    cfg, ref = _finished_run(repo)
+    live = (ref.path / "events.log").read_bytes()
+    archive = repo.coga_os / "log/retired/recurring/job.log"
+    ref.path.chmod(0o555)
+    try:
+        assert _script("recurring-exit", repo, ref).returncode == 1
+    finally:
+        ref.path.chmod(0o755)
+    archive.unlink()  # as if the archive write had been lost
+
+    result = _script("recurring-exit", repo, ref)
+
+    assert result.returncode == 0, result.stderr
+    assert archive.read_bytes() == live and not ref.path.exists()
+    assert (_second_clone(repo) / "coga/log/retired/recurring/job.log").read_bytes() == live
+
+
+def test_done_run_refuses_a_nested_log_another_checkout_extended(rec):
+    repo, _, _ = rec
+    cfg, ref = _finished_run(repo, child=True)
+    clone = _second_clone(repo)
+    child_log = clone / "coga/tasks/recurring/job/child/events.log"
+    with child_log.open("a", encoding="utf-8") as stream:
+        stream.write("2026-01-01 00:00 v1 [recurring/job/child] [human:o] elsewhere\n")
+    for args in (("add", "-A"), ("-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "o"),
+                 ("push", "-q", "origin", "main")):
+        subprocess.run(["git", "-C", str(clone), *args], check=True)
+    before = repo.git("ls-remote", "origin", "refs/heads/main")
+
+    result = _script("recurring-exit", repo, ref)
+
+    assert result.returncode == 1
+    assert "child/events.log on the base has events this checkout neither holds" in result.stderr
+    assert repo.git("ls-remote", "origin", "refs/heads/main") == before
+    assert (ref.path / "child" / "events.log").is_file()
+    assert not (repo.coga_os / "log").exists()
+
+
+def test_sweep_carries_a_late_ticket_log_line_across_an_incoming_commit(rec, monkeypatch):
+    from coga.logfile import append_log
+
+    repo, ref, other = rec
+    monkeypatch.setenv("COGA_AUTOFIX", "0")
+    remote_tip = _push_edit(repo, "README.md", "incoming\n")
+    # A line written after the ticket's final exit (ticket 4 publishes it).
+    late = append_log(load_config(repo.coga_os), other.id_slug, "human:marc", "owner 'a' → 'b'")
+    events = other.path / "events.log"
+    pending = events.read_bytes()
+    _enable_jobs(repo, "blackboard-size")
+
+    result = CliRunner().invoke(app, ["recurring"])
+
+    assert result.exit_code == 0, result.output
+    assert repo.git("merge-base", "--is-ancestor", remote_tip, "HEAD") == ""
+    assert events.read_bytes() == pending and pending.endswith(late)
+
+
+def test_prepare_refuses_two_checkouts_appending_to_one_ticket_log(rec):
+    repo, ref, other = rec
+    rel = _rel(repo, other.path / "events.log")
+    _push_edit(repo, rel, "2026-01-01 00:00 v1 [x] [human:o] elsewhere\n")
+    with (other.path / "events.log").open("a", encoding="utf-8") as stream:
+        stream.write("2026-01-01 00:01 v1 [x] [human:marc] here\n")
+    head = _head(repo)
+
+    prepared = prepare_checkout(repo.coga_os)
+
+    assert prepared.refusal and f"both checkouts appended to `{rel}`" in prepared.refusal
+    assert _head(repo) == head
+
+
+def test_prepare_carries_an_untracked_retired_log_the_base_also_gained(rec):
+    repo, _, _ = rec
+    rel = "coga/log/retired/gone.log"
+    line = "2026-01-01 00:00 v1 [gone] [system] created\n"
+    tip = _push_edit(repo, rel, line)
+    local = repo.coga_os / "log/retired/gone.log"
+    local.parent.mkdir(parents=True)
+    local.write_text(line + "2026-01-01 00:02 v1 [gone] [system] task done\n", encoding="utf-8")
+    pending = local.read_bytes()
+
+    assert prepare_checkout(repo.coga_os) == PreparedCheckout(moved=True)
+    assert _head(repo) == tip
+    assert local.read_bytes() == pending
+
+
+def test_replacement_retires_and_restages_child_with_identical_events(rec):
+    from coga.delete_task import run_delete_task
+    from coga.logfile import append_log
+
+    repo, _, _ = rec
+    cfg, previous = _finished_run(repo, child=True)
+    child = previous.path / "child"
+    child_ticket, child_log = (child / "ticket.md").read_bytes(), (child / "events.log").read_bytes()
+    ticket = previous.ticket_path.read_bytes()
+    run_delete_task(cfg, previous)
+    previous.path.mkdir(parents=True)
+    previous.ticket_path.write_bytes(ticket.replace(b"status: done", b"status: blocked"))
+    append_log(cfg, previous.id_slug, "system", "replacement run")
+    child.mkdir()
+    (child / "ticket.md").write_bytes(child_ticket)
+    (child / "events.log").write_bytes(child_log)
+
+    result = _script("recurring-exit", repo, previous)
+    assert result.returncode == 0, result.stderr
+    clone = _second_clone(repo)
+    assert (clone / "coga/log/retired/recurring/job/child.log").read_bytes() == child_log
+    assert (clone / "coga/tasks/recurring/job/child/events.log").read_bytes() == child_log
+
+
+def test_state_publishes_only_the_removed_leftovers_archives(rec):
+    from coga_edge.recurring_publication import _publish
+
+    repo, _, _ = rec
+    archive = repo.coga_os / "log/retired/recurring"
+    (archive / "job").mkdir(parents=True)
+    for name in ("job.log", "job/child.log", "job-other.log"):
+        (archive / name).write_bytes(name.encode())
+    _publish(load_config(repo.coga_os), "main", "origin", ["--remove", "job"])
+    clone = _second_clone(repo) / "coga/log/retired/recurring"
+    assert (clone / "job.log").read_bytes() == b"job.log"
+    assert (clone / "job/child.log").read_bytes() == b"job/child.log"
+    assert not (clone / "job-other.log").exists()
+
+
+@pytest.mark.parametrize("diverged", [False, True])
+def test_prepare_compares_and_restores_exact_event_bytes(rec, diverged):
+    repo, _, ref = rec
+    path = ref.path / "events.log"
+    rel = _rel(repo, path)
+    original = path.read_bytes()
+    tip = _push_edit(repo, rel, "incoming\n")
+    staged = original + (b"incoming\r\n" if diverged else b"incoming\n") + b"staged\r\n"
+    working = staged + b"pending \xff\r\n"
+    path.write_bytes(staged)
+    repo.git("add", "--", rel)
+    path.write_bytes(working)
+    before = _head(repo)
+    result = prepare_checkout(repo.coga_os)
+    if diverged:
+        assert result.refusal and f"both checkouts appended to `{rel}`" in result.refusal
+        assert _head(repo) == before
+    else:
+        assert result == PreparedCheckout(moved=True)
+        assert _head(repo) == tip
+    assert path.read_bytes() == working
+    assert subprocess.check_output(["git", "cat-file", "blob", f":{rel}"], cwd=repo.root) == staged
