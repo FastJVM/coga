@@ -67,6 +67,6 @@ appends a line here after every entry it settles; later lines win.
 
 ## Recurring
 
-serviced_period: 2026-W49
+serviced_period: 2026-W50
 
 ## Upstream cursors

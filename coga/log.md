@@ -4284,3 +4284,10 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-07 21:32 v1 [simplify/log/5-migrate-existing-tickets-and-the-audit-log] [agent:codex] advanced to step 3 (review-design) → nicktoper
 2026-12-07 17:50 v1 [simplify/log/4-publish-session-logs-at-session-end] [system] {"agent":"codex","agent_turns":3,"cache_creation_input_tokens":null,"cache_read_input_tokens":1514368,"cli":"codex","content_status":"ok","elapsed_seconds":256.428179,"ended_at":"2026-12-08T01:50:09.837310Z","exit_code":0,"exit_kind":"done","human_turns":0,"input_tokens":84341,"model":"gpt-6.2-astra","outcome":"The scratch test confirmed that a late `events.log` append can cause the proposed publisher to revert a newer ticket body. A separate test showed that plain `git merge --ff-only` during catch-up can overwrite an unrelated ignored file. I’ll record both cases with the conditions needed to prevent them.","outcome_status":"completed","output_tokens":7678,"provider":"openai","request":null,"schema":2,"session_id":"01a25354-2964-77e0-a243-ed4fc4e2997c","slug":"simplify/log/4-publish-session-logs-at-session-end","started_at":"2026-12-08T01:45:53.409131Z","step":"evaluate-design","title":"4 Publish session logs and ticket state at session end","ts":"2026-12-08T01:50:09.837310Z","usage_reason":null,"usage_status":"ok"}
 2026-12-07 21:54 v1 [simplify/log/4-publish-session-logs-at-session-end] [human:nicktoper] advanced to step 4 (implement) → claude
+2026-12-08 11:15 v1 [recurring/phone-home] [system] script exited with code 0
+2026-12-08 11:15 v1 [recurring/phone-home] [system:recurring] run 2026-W50 ok
+2026-12-08 11:16 v1 [recurring/address-pr-comments] [system:recurring] run 2026-12-08 ok
+2026-12-08 11:16 v1 [recurring/upstream-coga] [system] script exited with code 0
+2026-12-08 11:16 v1 [recurring/upstream-coga] [system:recurring] run 2026-W50 ok
+2026-12-08 11:16 v1 [recurring/blocker-reminders] [system] script exited with code 0
+2026-12-08 11:16 v1 [recurring/blocker-reminders] [system:recurring] run 2026-12-08 ok
