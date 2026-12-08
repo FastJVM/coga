@@ -1,6 +1,6 @@
 ---
 title: 4 Publish session logs and ticket state at session end
-status: draft
+status: active
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -38,17 +38,378 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
+agent: claude
 ---
 
 ## Description
 
-At the end of every Coga session, publish everything the session left unpublished as one commit on `<remote>/<base>`, without touching code, `HEAD` or the current branch. This absorbs the deleted `simplify/9`. "Everything" means:
-- the session log `coga/log/<session-id>.log`, which holds events with no ticket (`coga chat` and other bootstrap launches, `coga create` before its ticket exists, init, recurring sweeps). It is tracked, not ignored, because a recurring job analyzes it for bugs;
-- ticket-log lines written after a ticket's final exit (usage, `script exited`, slack, owner, unblock, lines on `done`/`canceled` tickets);
-- other unpublished ticket state under `coga/tasks/`: `coga create` drafts and hand edits.
+After ticket 3, a ticket's events publish with the ticket at each step exit,
+but four kinds of Coga state still have no publisher and stay dirty in the
+checkout: events with no ticket (which still go to the shared `coga/log.md`),
+ticket-log lines written after a ticket's last step exit (the launcher's usage
+line and `script exited`, `coga owner`, `coga slack`, `bootstrap/unblock`, any
+line on a `done`/`canceled` ticket), `coga create` drafts, and hand edits under
+`coga/tasks/`. Dirty state causes branch-switch refusals, diverged bases and
+hand commits.
 
-The publisher is the outermost `coga` process for the repo. Nested `coga` calls inside a launched agent never publish; megalaunch publishes after each queue item. Read-only commands that wrote nothing publish nothing and make no network call. Session log names are unique, so they never conflict; ticket logs use ticket 3's prefix backstop. Done when, after a representative session (create a draft, `coga ticket`, `coga chat`, a launch whose step exits, usage recording, and a run from a feature branch), `git status` shows nothing under `coga/` and `<remote>/<base>` has it all. A failed push must fail loud, keep the state for the next session, and be retryable with `coga sync` (no argument). `coga/git`, `coga/cli`, `coga/megalaunch` and `coga/configuration` must be updated in the same PR.
+This ticket gives every session its own log file and publishes everything a
+session leaves at its end. Events with no ticket go to
+`coga/log/<session-id>.log`, one tracked file per session; a later recurring
+job analyzes them for bugs. When the outermost `coga` process for a repo
+finishes, the kernel runs one packaged step script, `git/session-exit`. It
+publishes every unpublished Coga state path as one commit on
+`<remote>/<base>` without touching code, `HEAD` or the current branch, then
+catches the local base up. The kernel stays Git-free: it runs a script, as it
+does for a workflow's `exit:`. This absorbs the deleted `simplify/9`; its line
+merge is gone because no shared log is written any more. Session log names are
+unique, and ticket logs keep ticket 3's prefix backstop.
+
+Done when, after a representative session (create a draft, `coga ticket`,
+`coga chat`, a launch whose step exits, usage recording, and a run from a
+feature branch), `<remote>/<base>` has all of it and nothing under `coga/` is
+left unpublished. When the session ends on the base, `git status` also shows
+nothing under `coga/`. Open Question 1 covers the feature-branch case. A
+failed publish fails loud, keeps the state for the next session, and can be
+retried with `coga sync` with no argument.
+
+### Acceptance criteria
+
+**Session log**
+
+- [ ] `logfile.append_log` writes an event whose ref has no live ticket
+      directory (`ticket_dir_for_ref` is None) to the session log
+      `<coga root>/log/<session-id>.log` instead of `coga/log.md`.
+      `append_shared_log` (recurring sweep outcomes) is renamed
+      `append_session_log` and writes there too. After this ticket no Coga
+      command appends to `coga/log.md`. Readers still read it as frozen legacy
+      until tickets 5 and 6.
+- [ ] Session id: `<UTC %Y%m%dT%H%M%SZ>-<12 lowercase hex>` (for example
+      `20261207T153012Z-3f9a1c0b2d4e`), so names sort by start time and never
+      collide across clones. The outermost process creates it and exports
+      `COGA_SESSION_ID` and `COGA_SESSION_ROOT` before dispatch. A process
+      that inherits the same `COGA_SESSION_ROOT` reuses the id, so nested
+      `coga` calls, launched scripts, step scripts and agents' `coga bump`
+      all write one file. A process that inherits a different root (a
+      `coga recurring --all` child in another repo) creates its own. A
+      process that never entered `cli.main`, such as
+      `python -m coga_edge.migrate_in_progress`, creates an id lazily on its
+      first session-log write and exports only `COGA_SESSION_ID`.
+- [ ] Session logs are tracked. The scaffold does not ignore `coga/log/`, and
+      publication adds them by blob (`update-index --cacheinfo`), so a user
+      ignore rule matching `*.log` does not hide them. Ticket 3's carry
+      (`pending_log_paths`) already moves them across branch switches.
+
+**Hook**
+
+- [ ] `coga.cli.main` runs the session exit once after dispatch (normal
+      return, `SystemExit`, or any exception including `KeyboardInterrupt`)
+      when all of these hold:
+      - a config loaded (`cfg` is not None, which excludes a fresh
+        `coga init`);
+      - the command is not help or version, not a read-only launch
+        (`_read_only_launch_requested`: `status`, `show`, `usage`), not
+        `recurring list` (it calls the read-only launch API in process), not
+        `uninstall`, and not `sync` with no argument (which runs it itself);
+      - the process is outermost for its repo: `COGA_SESSION_ROOT` is unset
+        or names a different resolved Coga root.
+      The predicate is one function, `_session_exit_wanted(argv, cfg)`, so
+      the exclusions live in one place.
+- [ ] Exit code: when the command succeeded, `main` exits with the script's
+      code. When the command failed, it keeps the command's own code and the
+      script's failure message still prints. The hook runs inside the
+      `deferred_done_marker()` block, so a supervised parent never sees
+      "done" before the publish finishes.
+- [ ] Nested calls never publish. An agent's `coga bump` inside a launch
+      writes its line and runs its `exit:` script but no session exit. The
+      launching `coga launch` publishes after its usage line.
+- [ ] Megalaunch publishes after each queue item.
+      `coga_edge.megalaunch._launch_until_stop` calls
+      `coga.session.run_session_exit(cfg)` after `return_to_start_branch`
+      succeeds (not for a `stops_run` row, whose checkout is left for
+      recovery). A non-zero code appends
+      `; session publish failed (exit N), run \`coga sync\`` to the item's
+      `detail` and does not stop the queue. This one call site covers the
+      selection, sweep and dependency-drain paths. The outermost
+      `coga megalaunch` process still runs the final hook.
+
+**Script ref and runner**
+
+- [ ] `[session] exit` in `coga.toml` (shared only) defaults to
+      `"git/session-exit"`. `exit = ""` disables publication, for example in
+      a repo not using Git. Unknown `[session]` keys fail like other tables.
+      The ref resolves local-first like other step scripts and runs through
+      a ticket-free runner factored out of `launch_script.run_launch_hook`.
+      The runner copies the skill into a launch tmp scope with
+      `prepare_launch_hook`. It runs it with `cwd=host_repo_root(cfg)` and
+      an env that carries `COGA_COGA_OS_ROOT` and the tmp env and no ticket
+      env. The script ships at
+      `src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/{SKILL.md,run.py}`
+      and both files are listed in `tests/required_package_resources.txt`.
+
+**What is published**
+
+- [ ] State paths, relative to the Coga root:
+      - every file under `tasks/` that is modified, added, deleted or
+        untracked relative to `HEAD`, honouring ignore rules (so
+        `_template` stays out). Each ticket's `events.log` is included even
+        when ignored. Parked (`_`-prefixed) directories and group
+        `README.md` files are included;
+      - every pending file under `log/` (session and retired logs), as
+        listed by `ticket_git.pending_log_paths`.
+      Never published: code, `coga.toml`, `coga.local.toml`, `context.md`,
+      `contexts/`, `skills/`, `workflows/`, `recurring/`, `coga/log.md`, and
+      anything outside the Coga root.
+- [ ] A candidate whose working bytes equal its blob at
+      `refs/remotes/<remote>/<base>` (or is absent from both) is already
+      published and is dropped.
+
+**Conflict rules (all checked before anything is pushed; any refusal pushes
+nothing and changes no local file)**
+
+- [ ] Ticket directories (the nearest ancestor with `ticket.md`, locally or
+      on the tip) are staged with ticket 3's
+      `ticket_git._stage_ticket_tree`: `keep_local=True` when the ticket
+      exists locally, `keep_local=False` when it is absent locally but on the
+      tip (a `coga delete`/`retire`, whose pending retired log is staged by
+      that plan). Its log accounting is the ticket-level conflict check: a
+      tip `events.log` that this checkout's log does not extend refuses,
+      naming the file. A stale copy of a ticket (a feature branch cut before
+      newer events) therefore refuses rather than overwriting the newer
+      version.
+- [ ] Every other file in a staged ticket directory and every non-ticket
+      file under `tasks/`: with `T` the tip blob, `W` the working blob and
+      `B` the blob at `refs/heads/<base>` (or at
+      `merge-base(HEAD, <remote>/<base>)` when there is no local base), the
+      publish refuses when `T` differs from both `B` and `W`, naming every
+      such path. Otherwise the working content wins.
+- [ ] Files under `log/` not staged by a ticket plan: the tip's bytes must
+      be a prefix of the local bytes, or the publish refuses naming the
+      file. Session logs never conflict in practice; the check backs up the
+      repeated megalaunch publishes of one session log.
+
+**Commit, push, concurrency**
+
+- [ ] Fetch with `+refs/heads/<base>:refs/remotes/<remote>/<base>` (the
+      refspec of `recurring_checkout.fetch_and_compare`, factored into a
+      reusable `fetch_base`), so a narrow fetch refspec still updates the
+      tracking ref. Build the tree in a temporary `GIT_INDEX_FILE` read from
+      the tip. Commit `coga: session state` with the tip as its only
+      parent. Push `<oid>:refs/heads/<base>`, then `update-ref` the tracking
+      ref. When the tree equals the tip's, commit nothing.
+- [ ] Remote: the current branch's upstream remote, else `origin`, else
+      none (`recurring_checkout.base_remote`; a detached `HEAD` uses the
+      `origin` rule). Base: `recurring_checkout._expected_base`. With no
+      remote, or outside a Git work tree, the script prints one stderr line
+      saying that the state is unpublished when candidates exist, prints
+      nothing otherwise, and exits 0. An undeterminable base fails loud with
+      the existing `git remote set-head` hint.
+- [ ] Publishers in one repository are serialized by
+      `<git rev-parse --git-common-dir>/coga-session-publish.lock`, held with
+      `coga.oscompat.lock_fd` (non-blocking attempts for at most 60 s, then
+      fail loud). A dead holder's lock is released by the OS.
+- [ ] A push rejected as non-fast-forward is rebuilt from a fresh fetch and
+      pushed again, at most 3 attempts in all. The commit is a pure function
+      of the tip and local state, so a rebuild is safe. Any other Git
+      failure stops at once with Git's message.
+
+**Cheap no-op**
+
+- [ ] The script lists candidates locally first. With none, it exits 0 with
+      no further Git call beyond the listing: no base discovery, no fetch,
+      no lock. With candidates, it resolves the base (which calls
+      `ls-remote` only when the local `<remote>/HEAD` symref is missing),
+      drops those equal to the tracking ref, and fetches only if any remain.
+      A read-only command, or one that wrote nothing, in a checkout with
+      nothing unpublished makes no network call. A checkout that still holds
+      unpublished state from an earlier failed session is published by
+      whichever eligible command ends next.
+
+**Local catch-up (after a push, or when a dropped candidate shows the local
+base is behind)**
+
+- [ ] On `<base>`, when `refs/heads/<base>` is an ancestor of the published
+      commit `C` and no published path has a staged change relative to
+      `HEAD`: write each published path's entry from `C` into the real index
+      (`update-index --index-info`, or a removal for deletions), then run
+      `git merge --ff-only C`. Working files at published paths are never
+      rewritten, so an event appended after the snapshot survives as a new
+      modification for the next session. Verified in a scratch repository
+      at design time: a dirty tracked file and an untracked file block a
+      plain fast-forward; after their target entries are staged, it
+      succeeds, keeps a later append and updates other paths. If the merge
+      fails, run `git reset -q -- <published paths>`, which by the
+      precondition restores the index exactly, and warn.
+- [ ] On another branch, `update-ref refs/heads/<base> C <old>` when the
+      local base is an ancestor of `C` and not checked out in another
+      worktree. Otherwise warn. A missing local base is left missing.
+- [ ] A catch-up failure after a landed push is a warning, not a failure.
+      The next session end retries it with no new commit: candidates equal
+      to the tracking ref, on base while the local base is behind, trigger
+      catch-up only.
+
+**Fail loud and retry**
+
+- [ ] On failure the script exits non-zero after printing
+      `session-exit: <cause>; state left unpublished — run \`coga sync\` to retry`
+      on stderr. Every script message goes to stderr, so
+      `coga validate --json` stays parseable. Nothing is dropped: the
+      working state is the record.
+- [ ] `coga sync` with no argument runs the session exit now and exits with
+      its code. `coga sync <ticket>` is unchanged, and its outermost process
+      also runs the hook afterwards (publishing a recorded
+      `## Step exit failure`).
+
+**Named exceptions**
+
+- [ ] These write state but do not publish it. The next eligible session
+      end publishes it, and the docs name each one: fresh `coga init`
+      (`cfg` is None; the onboarding event lands in the new repo's session
+      log), direct `python -m coga_edge.*` invocations outside `cli.main`,
+      and `exit = ""`.
+
+**Tests** (new `tests/test_session_exit.py` with bare-remote clones as in
+`tests/test_ticket_enter_exit.py`; real `coga` subprocesses for the hook;
+clear `COGA_SESSION_ROOT`/`COGA_SESSION_ID` in a fixture)
+
+- [ ] 1. A `coga create` draft is on the remote and the tree is clean on base.
+- [ ] 2. `coga ticket` and `coga chat` (fake agent) write a session log that
+      is published. Usage lines land in the ticket's `events.log` or the
+      session log.
+- [ ] 3. A launch whose fake agent runs `coga bump` on a `git/ticket-exit`
+      workflow: exactly one session commit (a recording hook counts
+      invocations), the usage line written after the exit is published, and
+      the tree is clean on base.
+- [ ] 4. Late lines on a `done` ticket (`script exited` after a script
+      ticket marks itself done; `coga owner`; a Slack line with a stub
+      webhook) are published.
+- [ ] 5. Feature branch: `coga create` from a non-`coga/` branch publishes
+      to `<remote>/main` without moving `HEAD` or adding a commit to the
+      branch, and the local `main` is advanced with `update-ref`.
+- [ ] 6. A stale ticket copy on a feature branch (its tip `events.log` is
+      longer) refuses by name, and nothing is pushed.
+- [ ] 7. Whole-file conflict on a group `README.md` or ticket body refuses
+      by name.
+- [ ] 8. `coga delete` of a published ticket publishes the removal and
+      its retired log.
+- [ ] 9. Two concurrent publishers (processes) against one bare remote both
+      land. A competing push between fetch and push is rebuilt. A
+      persistently rejecting remote fails after 3 attempts.
+- [ ] 10. A rejected push makes the CLI exit non-zero with the hint, and
+      `coga sync` with no argument then publishes.
+- [ ] 11. Catch-up keeps an append made after the snapshot (inject it
+      between staging and merge), and a staged published path makes
+      catch-up warn and leaves the base and index untouched.
+- [ ] 12. A landed push with failed catch-up is caught up by the next
+      session with no new commit.
+- [ ] 13. A nested `coga` with the same root skips, and a different root
+      runs.
+- [ ] 14. Read-only launches, `recurring list`, `--help`, and a clean
+      checkout run no fetch (assert on a fetch-counting remote or `GIT_TRACE`).
+- [ ] 15. No remote and non-Git checkouts succeed quietly.
+- [ ] 16. A two-item megalaunch with an injected publish failure reports it
+      on the first item's row and still runs the second.
+- [ ] 17. A fetch refspec narrowed to another branch still publishes (fixture
+      from `tests/test_recurring_enter_exit.py::test_sweep_fetches_the_base_outside_the_default_refspec`).
+- [ ] 18. `logfile`: refless events and `append_session_log` go to one
+      session log per session id. Nested processes share it. A lazy id is
+      used outside `cli.main`.
+
+**Docs in the same PR**
+
+- [ ] `coga/git`: new "Session publish" section (scope, conflict rules,
+      catch-up, retry); "Logs" rewritten (session logs replace the shared
+      fallback; `coga/log.md` is frozen legacy; the "until session-end
+      publication exists" sentence removed); "Manual publish: coga sync"
+      covers the no-argument form; the "nothing retries" exception for
+      non-fast-forward rebuilds.
+- [ ] `coga/cli`: `sync` usage; which commands publish at session end.
+- [ ] `coga/megalaunch`: per-item publish and its result detail.
+- [ ] `coga/configuration`: `[session] exit` row in the table, shared only.
+- [ ] `coga/usage`: usage lines publish at session end.
+- [ ] `coga-dev/codebase`: `coga/session.py` and the skill.
+- [ ] `coga/tasks/simplify/log/README.md`: reader table and writer sentence
+      (writers now go to `events.log` or the session log).
+- [ ] `python -m pytest` and `coga validate --json` pass.
+
+### Proposed shape
+
+Rebase onto `main` once ticket 3 (PR #1342) has merged: every helper below is
+ticket 3's code.
+
+1. **`src/coga/session.py` (new kernel module, Git-free).**
+   - `SESSION_ROOT_ENV = "COGA_SESSION_ROOT"`,
+     `SESSION_ID_ENV = "COGA_SESSION_ID"`, `new_session_id()`.
+   - `begin_session(cfg) -> bool`: returns True and exports both variables
+     when outermost. Otherwise it returns False and leaves the environment
+     unchanged.
+   - `session_id(cfg) -> str`: inherited id when the root matches, else a
+     lazily created process id (exported as `COGA_SESSION_ID` only).
+   - `run_session_exit(cfg) -> int`: 0 when `cfg.session_exit` is empty;
+     otherwise `run_state.launch_tmp_scope`, `prepare_launch_hook`, then the
+     shared runner.
+   - Factor the subprocess call of `launch_script.run_launch_hook` into
+     `run_hook_script(cfg, script, env, tmp_scope) -> int` and use it from
+     both.
+2. **`src/coga/config.py`**: `_parse_session(shared)` →
+   `Config.session_exit: str = "git/session-exit"`; add `"session"` to the
+   known shared tables and reject it in `coga.local.toml` like `[log]`.
+3. **`src/coga/paths.py` / `src/coga/logfile.py`**:
+   `session_log_path(cfg)` = `logs_dir(cfg) / f"{session_id(cfg)}.log"`.
+   `_log_target` falls back to it. `append_shared_log` becomes
+   `append_session_log` (update `recurring`, `recurring_runner`). Update
+   module docstrings.
+4. **`src/coga/cli.py` `main()`**: `_session_exit_wanted(argv, cfg)`. In
+   the `deferred_done_marker()` block call `begin_session`, then run
+   `_run_app()` in a `try` that catches `SystemExit` to capture its code. A
+   `finally:` calls `run_session_exit` when wanted. Exit with the combined
+   code (above) for a `SystemExit` or normal return. Re-raise any other
+   exception after the hook has run.
+5. **`src/coga/commands/sync.py`**: `task: Optional[str] = typer.Argument(None)`.
+   With none, `raise typer.Exit(run_session_exit(cfg))`.
+6. **`src/coga_edge/ticket_git.py`**, next to `publish_ticket` and sharing
+   its helpers:
+   - `state_candidates(top, coga_rel) -> list[str]`: local listing only.
+   - `unpublished(candidates, tracking_ref) -> list[str]`.
+   - `publish_session_state(top, coga_rel, *, remote, base) -> str | None`:
+     fetch, temp index, ticket plans via `_stage_ticket_tree`, per-file and
+     `log/` checks, `commit-tree`, push with the 3-attempt rebuild. It
+     generalizes `_commit_on_base`'s fetch/commit/push core; factor that core
+     out rather than copying it, and drop its log-merge arguments for this
+     caller.
+   - `catch_up_base(top, base, commit, published_paths) -> bool` (index
+     staging plus `merge --ff-only`). `fast_forward_base` is left as is for
+     its current callers.
+   - `publish_lock(top)`: a context manager over `lock_fd`/`unlock_fd`.
+7. **`src/coga/recurring_checkout.py`**: factor `fetch_base(base, remote,
+   cwd)` out of `fetch_and_compare`.
+8. **Skill `git/session-exit`**: `run.py` mirrors `git/recurring-exit/run.py`
+   (`TicketGitError` exits 1, other errors exit 2, each with the `coga sync`
+   hint). `SKILL.md` states the contract and links `coga/git`.
+9. **Megalaunch**: the call in `_launch_until_stop`.
+10. **Order of work**: logfile and session id → edge publisher with unit
+    tests → skill → kernel hook and `coga sync` → megalaunch → end-to-end
+    tests → docs.
+
+### Out of scope
+
+- Simplifying `git/ticket-exit`, `git/recurring-exit` or the recurring
+  runner's commit. They keep publishing per ticket. Their `coga/log.md` line
+  merges become dead and are removed in ticket 6.
+- Migrating or publishing existing `coga/log.md` lines. The file is frozen
+  here, and ticket 5 folds leftover lines into per-file logs. A checkout that
+  already holds unpublished `coga/log.md` lines keeps showing it as modified
+  until then.
+- Publishing recurring template state (`coga/recurring/**`). The recurring
+  runner keeps owning it.
+- Making `git status` clean on a non-base branch (Open Question 1).
+- Retention of session logs: the recurring bug-analysis job will own it
+  (README "Known follow-ups").
+- Detecting a raw `rm -r` of an already-published ticket made on a branch
+  whose `HEAD` never had it. Use `coga delete`, whose retired log is
+  detected.
+- Locking `git/ticket-exit`'s fast-forward against a concurrent session
+  catch-up in the same checkout. Remote races are handled by the rebuild.
 
 ## Context
 
@@ -139,19 +500,148 @@ ordinary ticket.
 
 Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions, the reader inventory and the ticket order. Cite code by module and symbol, not line numbers.
 
-### Carried from simplify/9 (its design was evaluated; reuse what still applies)
+### Dependency on ticket 3
 
-- **Hook.** `coga.cli.main` runs a session-exit script once after dispatch (normal return, `SystemExit`, or exception) when a config loaded; the command is not help/version, not a read-only launch (`_read_only_launch_requested`), not `uninstall` and not `coga sync`; and the process is outermost. The outermost process sets `COGA_SESSION_ROOT=<resolved repo root>`. A child with the same value skips; a different value (`coga recurring --all` in other repos) does not.
-- **Script.** `[session] exit` in `coga.toml` defaults to `"git/session-exit"`, and `exit = ""` disables it. It resolves local-first and ships at `src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/{SKILL.md,run.py}`, listed in `tests/required_package_resources.txt`. The kernel only runs it, so the kernel stays Git-free. Factor a ticket-free runner out of `launch_script.run_launch_hook`.
-- **Commit.** Fetch with the explicit refspec of `recurring_checkout.fetch_and_compare`, build in a temporary index from `<remote>/<base>`, commit `coga: session state` with parent the tip, and push `<oid>:refs/heads/<base>`. Base and remote follow `recurring_checkout._expected_base`. With no remote or outside a work tree, report and exit 0.
-- **Conflicts.** A ticket file whose remote blob differs from both the last-published blob and the working blob is refused by name, with nothing pushed.
-- **Concurrency.** Serialize publishers with an OS lock in `git rev-parse --git-common-dir` (`coga.oscompat.lock_fd`, polled for at most 60 s). Rebuild on a non-fast-forward, at most 3 attempts.
-- **Cheap no-op.** Compare against local `refs/remotes/<remote>/<base>` before any fetch.
-- **Fail loud.** On failure print `session-exit: <cause>; state left unpublished — run \`coga sync\` to retry`. The command exits with the script's code unless it already failed.
-- **Local catch-up.** Fast-forward the local base when on it; otherwise `update-ref` it when it is an ancestor and not checked out elsewhere; otherwise warn.
-- Retrieve the full criteria and test list from 9's deleted body (recipe in `coga/tickets/discovery`). Drop its log line-merge rules: there is no shared log to merge.
-- `coga/git` is edited here (cited, not attached).
+This spec was written against ticket 3's branch
+(`origin/coga/simplify-log-3-write-ticket-events-to-the-ticket`, PR #1342,
+at review on 2026-12-07). This ticket's branch was cut from `main` before
+that merge. Implement after #1342 merges, on a branch rebased onto it. Every
+`ticket_git`/`logfile` symbol below is ticket 3's version.
+
+### Code map (verified 2026-12-07 on ticket 3's branch)
+
+- `src/coga/cli.py` `main()`: config load (with `cfg = None` for fresh
+  `init`, `recurring --all` and help without a repo), the early returns for
+  `_needs_no_config`, `uninstall` and `_read_only_launch_requested`, alias
+  expansion, then `with deferred_done_marker(): _run_app()`. Every command
+  ends there. The `coga` console script enters it.
+- `src/coga/aliases.py` `DEFAULT_ALIASES`: `status`, `show` and `usage` are
+  `launch --read-only` aliases. `chat`, `ticket` and `unblock` are ordinary
+  launches.
+- `src/coga/commands/recurring.py` `list_recurring`: calls
+  `coga.launch.launch(..., read_only=True)` in process, so the argv
+  predicate alone does not see it as read-only.
+- `src/coga/launch_script.py`: `prepare_launch_hook(cfg, hook_ref,
+  tmp_scope)` is ref-generic (resolves local-first, copies the skill).
+  `run_launch_hook(cfg, ref, script, tmp_scope)` needs a `TaskRef` because
+  it calls `read_ticket` and `apply_task_env`. The subprocess call
+  (`sys.executable run.py`, `cwd=host_repo_root(cfg)`, env minus the
+  supervisor variables, plus `apply_tmp_env`) is what to factor out.
+  `run_script_phase` writes `launched as a script` and
+  `script exited with code N` with `append_log` (late lines).
+- `src/coga/launch.py` `spawn_agent_session`: writes the launch line, and
+  usage capture runs after the agent exits (late line).
+- `src/coga/logfile.py`: `append_log` → `_log_target` (ticket `events.log`
+  via `ticket_dir_for_ref`, else `paths.log_path` = `coga/log.md`).
+  `append_shared_log` is used by `recurring` and `recurring_runner`.
+  `session_log_files` already reads `coga/log/*.log`, and `log_files`
+  collates it, so no reader changes are needed.
+- `src/coga/paths.py`: `logs_dir(cfg)` = `cfg.repo_root / "log"` (the
+  Coga root), `retired_log_path`, `ticket_log_path`.
+- `src/coga_edge/ticket_git.py`:
+  - `publish_ticket` and `_commit_on_base` provide the temp-index / `commit-tree` /
+    push `<oid>:refs/heads/<base>` / `update-ref` pattern. They fetch with a
+    bare `git fetch <remote> <base>`, which a narrow refspec can leave
+    without a tracking-ref update; the new publisher must not copy that.
+  - `_stage_ticket_tree` and `_ticket_log_plan`: ticket 3's log accounting
+    (prefix rule, `replace_tree`, projected retired logs). They raise
+    `TicketGitError` before anything is pushed.
+  - `pending_log_paths(top, logs_rel)` lists changed, untracked and ignored
+    files under `coga/log/`.
+  - `fast_forward_base` uses the save, clear and restore carry, which
+    rewrites working files. The new catch-up deliberately does not reuse it.
+- `src/coga/recurring_checkout.py`: `base_remote`, `_expected_base`
+  (symref, then `ls-remote`), and `fetch_and_compare` (explicit
+  `+refs/heads/<base>:refs/remotes/<remote>/<base>` refspec).
+- `src/coga/oscompat.py` `lock_fd(fd, blocking=...)` / `unlock_fd`.
+- `src/coga/commands/sync.py` `sync`: a required `task` argument; it runs
+  `step_scripts.run_exit_script`.
+- `src/coga_edge/megalaunch.py` `_launch_until_stop`: per-item tmp scope,
+  `_launch_chain`, then `return_to_start_branch`. Called from `_run_sweep`,
+  `_drain_satisfied_blockers` and `_run_selection`. `MegalaunchResult` has
+  `detail` and `stops_run`.
+- `src/coga/config.py` `_parse_log` / `_parse_recurring`: the model for a
+  shared-only table with unknown-key rejection.
+- `src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py`:
+  the exit-code and error-message pattern for the new `run.py`.
+- `coga/.gitignore` (scaffold) ignores `_template` and `.coga/`, not
+  `coga/log/`. `coga/.gitattributes` sets `/log.md merge=union`.
+
+### Carried from simplify/9
+
+The deleted ticket's body is recoverable with
+`git show e055ac667^:coga/tasks/simplify/9-stop-leaving-the-audit-log-uncommitted.md`.
+Its evaluator raised six must-fix findings. This spec resolves them as
+follows:
+
+1. Log occurrence identity: no shared log is merged any more.
+2. Catch-up race: catch-up stages the published blobs into the index and
+   never rewrites working files.
+3. A stale copy overwriting a newer version: the ticket-log prefix check
+   catches tickets. A deletion on a branch is detected through its retired
+   log.
+4. Publication versus local recovery: pushing comes first. Catch-up failure
+   is a warning and is retried without a commit.
+5. Invocations: the named exceptions and the `recurring list` exclusion.
+6. Fetch: an explicit refspec, plus the no-network fast path.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+branch: coga/simplify-log-4-publish-session-logs-at-session-e
+base: main
+remote: origin
+
+## Design notes (2026-12-07)
+
+- Spec written against ticket 3's branch (PR #1342, not merged). Implement
+  after it merges; rebase this branch first.
+- Catch-up mechanism checked in a scratch repo. Staging the target blobs
+  into the real index lets `git merge --ff-only` proceed past dirty and
+  untracked state paths without rewriting them. A late append survives as
+  ` M`.
+- Ticket conflict detection reuses ticket 3's log accounting
+  (`_ticket_log_plan`). Every ticket change made by a command appends an
+  event, so the prefix check also catches stale ticket copies.
+- `ticket-enter` never rebases the ticket branch, so `HEAD:<ticket>` is
+  stale on ticket branches by design. That is why the per-file base `B` is
+  the local base blob, not `HEAD`.
+
+## Open Questions
+
+1. **Feature-branch end state.** The done sentence asks `git status` to show
+   nothing under `coga/` after a session that includes a run from a feature
+   branch. On a non-base branch Git lists the published paths as modified
+   against that branch's `HEAD`. It does so even when the bytes equal the
+   base. The only ways to avoid that are committing ticket state to the
+   branch, which `coga/git` forbids, or discarding the local copy. Proposed:
+   on a non-base branch "done" means nothing is unpublished (the remote has
+   every byte). A clean `git status` is required only when the session ends
+   on base. Accept?
+2. **Hand edits published by any command.** The rule publishes every
+   unpublished change under `tasks/`, so a half-finished hand edit to
+   another ticket, or to a group `README.md`, is pushed at the end of
+   whatever eligible command runs next, `coga create` included. Read-only
+   commands are excluded. The rule refuses on a conflict. Accept, or
+   restrict hand edits to tickets the session touched?
+3. **`coga/log.md` leftovers.** The spec freezes `coga/log.md` (no writer)
+   and does not publish it, so a checkout with pre-upgrade unpublished lines
+   (this one has some) stays dirty until ticket 5 migrates them. Alternative:
+   publish it when the remote's bytes are a prefix of the local ones and
+   warn otherwise. Recommended: freeze, because it is simpler and ticket 5
+   already owns it.
+4. **`coga show recurring/<name>`.** Sweep outcome lines move to session
+   logs, which `task_log_lines` does not read (ticket 3's I/O rule), so
+   `coga show` of a template stops listing new sweep outcomes. Usage and
+   idle detection still see them. Accept, or have `task_log_lines` scan
+   session logs for `recurring/*` refs?
+5. **Exit code.** A failed publish makes an otherwise successful command
+   exit non-zero (as simplify/9 proposed). Keep, or warn only?
+6. **Residual stale-edit risk.** If a newer published ticket differs from a
+   stale local copy only by hand edits (no new events), the stale hand edit
+   wins when local `main` has already caught up to the newer version. It is
+   then the per-file base `B`, so `T == B`. Accept as documented, or require
+   a stronger witness, such as refusing any ticket file whose
+   `HEAD` blob differs from `B` on a non-base branch, at the cost of false
+   refusals for carried tickets?
