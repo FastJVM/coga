@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -532,6 +532,7 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 
 ## Dev
 
+reviewed: 513c6ee3a438b29cbde8ad8376487a5e5b0ff52e
 branch: coga/simplify-log-3-write-ticket-events-to-the-ticket
 base: main
 remote: origin
@@ -600,203 +601,263 @@ Revise before implementation. The ticket body composes correctly and the frozen 
 ```yaml
 title: Write ticket events to the ticket's own events.log
 author: claude
-author_evidence: Implement session ran Claude Code with claude-opus-5-5; two Claude subagents
-  updated docs and stale tests under its direction.
-head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
-base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
+author_evidence: >-
+  Claude Code (claude-opus-5-5) implemented the change with two Claude subagents. Codex authored the corrections
+  and regression tests in peer review.
+head: 513c6ee3a438b29cbde8ad8376487a5e5b0ff52e
+base: da69c8f60027d2b8c673d53b0be619ab1648027e
 depth: deep
-rationale: Changes where every event is written, how deletion and publication move logs, and
-  the carry rules around branch switches. Wide surface (93 files) and no independent code
-  review yet.
-implementation: append_log writes a live ticket's events to <ticket dir>/events.log; refs
-  without a ticket directory and sweep lines stay in coga/log.md. Deletion retires each ticket
-  log in the tree to coga/log/retired/<ref>.log resumably. Publication accounts for every
-  base ticket log it touches and refuses before pushing when another checkout wrote one. Readers
-  collate the files.
-deviations: 'Owner decisions recorded on the blackboard: coga show reads only the ticket''s
-  events.log plus its coga/log.md lines; retention is a follow-up; the paused-provenance scan
-  is dropped; a new principle states work is transient until it reaches the remote.'
-limitations: Until ticket 4, a dirty events.log on another ticket can block git switch, and
-  retired logs are published only by recurring publishers and retro deletions. Reused recurring
-  path detection relies on a finished run's log ending with completion events. Replacing an
-  earlier run publishes the new run's nested tickets with it.
+rationale: >-
+  Changes where every ticket event is stored and how a Git push accounts for history across removal, replacement
+  and retry. Inspect the publication and byte-carry changes before merging.
+implementation: >-
+  Live events travel with the ticket. Deletion archives the entire ticket tree. Publishers verify live
+  and retired bytes before pushing. Recurring exit can retry a rejected removal and recover after a successful
+  push followed by local cleanup failure. Reports read the files needed for each command.
+deviations: >-
+  Owner decisions recorded on the blackboard: coga show reads only the ticket's events.log plus its coga/log.md
+  lines; retention is a follow-up; the paused-provenance scan is dropped; a new principle states work
+  is transient until it reaches the remote.
+limitations: >-
+  Ticket 4 owns publication of late events. Until then an unrelated dirty ticket log can prevent a branch
+  switch. Reuse detection follows the ticket's root-log prefix rule. The group README reader-table edit
+  is present in the working tree for the separate base handoff. Native Windows and macOS verification
+  is deferred to release.
 files:
-  README.md: History bullet names ticket and retired logs.
-  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: Documentation names where events
-    are written and read.
-  docs/contexts/coga-dev/internals/notifications/SKILL.md: Documentation names where events
-    are written and read.
-  docs/contexts/coga-dev/internals/spool-merge/SKILL.md: Documentation names where events
-    are written and read.
-  docs/contexts/coga-dev/patterns/SKILL.md: Documentation names where events are written and
-    read.
-  docs/contexts/coga-dev/principles/SKILL.md: 'Owner-approved principle: work is transient
-    until it reaches the remote.'
-  scripts/clean-install/container.sh: Release and build checks read the ticket's events.log
-    as well as coga/log.md.
-  src/coga/commands/init.py: Guide line covers events.log.
-  src/coga/delete_task.py: Retire every ticket log in the tree before removing it.
-  src/coga/git_carry.py: 'carry_log_text: carry an append-only log by prefix, refusing two
-    appenders.'
-  src/coga/logfile.py: Route events to the ticket's events.log or coga/log.md, retire logs
-    resumably, collate readers.
-  src/coga/movement_cursor.py: Accept movements collated from every log file.
-  src/coga/notification/__init__.py: Docstrings name the ticket log.
-  src/coga/paths.py: Name events.log, coga/log/ and retired log paths.
-  src/coga/recurring.py: Recurring deletion line goes to the shared log.
-  src/coga/recurring_checkout.py: Recurring preflight carries pending and untracked event
-    logs across the fast-forward.
-  src/coga/recurring_runner.py: Sweep outcomes go to coga/log.md; always publish removed runs.
-  src/coga/resources/prompt.md: Documentation names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: New Logs section
-    owns the ticket-log, retired-log and accounting contract.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: Log before retiring;
-    keep ticket logs out of the template.
-  src/coga/resources/templates/coga/bootstrap/show/ticket.md: Documentation names where events
-    are written and read.
-  src/coga/resources/templates/coga/bootstrap/show/ticket.py: coga show reads the ticket's
-    events.log and its coga/log.md lines.
-  src/coga/resources/templates/coga/bootstrap/skills/code/address-pr-comments/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/skills/code/implement/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/skills/code/open-pr/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/skills/git/push-and-open-pr/run.py: Dirty check
-    exempts pending coga/log/ files.
-  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py: 'Docstring:
-    publish from local state, then retire locally.'
-  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/run.py: Check the ticket
-    log against the base before pushing code; keep coga/log/ off code commits.
-  src/coga/resources/templates/coga/bootstrap/skills/retro/done-ticket/SKILL.md: Documentation
-    names where events are written and read.
-  src/coga/resources/templates/coga/recurring/phone-home/ticket.md: Documentation names where
-    events are written and read.
-  src/coga/resources/templates/coga/recurring/trim-log/operations.md: Documentation names
-    where events are written and read.
-  src/coga/resources/templates/coga/recurring/trim-log/ticket.md: Documentation names where
-    events are written and read.
-  src/coga/taskfile.py: Docstring names events.log.
-  src/coga/usage.py: Usage reads every log file.
-  src/coga/validate.py: Report a linked or non-regular events.log as a ticket-log error.
-  src/coga/views.py: coga status reads only the listed tickets' logs plus coga/log.md.
-  src/coga_edge/megalaunch.py: Carry ignored ticket and retired logs when returning to the
-    start branch.
-  src/coga_edge/phone_home.py: Movement count reads every log file.
-  src/coga_edge/recurring_publication.py: Publish removals with log accounting and carry pending
-    logs.
-  src/coga_edge/ticket_git.py: Log accounting on publication; carry new log paths and the
-    commit's own paths in fast-forward.
-  src/coga_edge/validate_drift.py: Classify the new ticket-log validator kind for Dream.
-  tests/conftest.py: Helpers reading shared, ticket, retired and collated logs.
-  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/events.log: Seeded fixture
-    holds one ticket log beside the legacy log.md.
-  tests/test_authoring.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_clean_install_harness.py: Fake coga writes the ticket's events.log.
-  tests/test_code_implement_skill.py: Implement skill excludes coga/log/**.
-  tests/test_commands.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_create.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_edge_distribution.py: Expectations read ticket events from events.log or the
-    retired log.
-  tests/test_init.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_launch.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_launch_restart.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_launch_script.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_log_retention.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_logfile.py: Routing, symlink refusal, LF rule, resumable retirement, collation
-    and show ordering.
-  tests/test_mark.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_megalaunch.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_migrate_in_progress.py: Expectations read ticket events from events.log or the
-    retired log.
-  tests/test_notification_messages.py: Expectations read ticket events from events.log or
-    the retired log.
-  tests/test_open_pr.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_owner.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_recurring.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_recurring_activity.py: Activity from retired, ticket and session logs.
-  tests/test_recurring_enter_exit.py: Reused path replacement, retry after rejected push or
-    failed deletion, nested divergence, preflight carry.
-  tests/test_recurring_shims.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_smoke.py: Expectations read ticket events from events.log or the retired log.
-  tests/test_step_scripts.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_telemetry.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_ticket_enter_exit.py: Ticket-log publication, ignored logs, divergence refusal,
-    megalaunch and retired-log carry.
-  tests/test_ticket_logs.py: Promote retires ticket logs and keeps them out of the template.
-  tests/test_upstream_coga.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_usage.py: Retired usage survives; each log read once.
-  tests/test_usage_report.py: Expectations read ticket events from events.log or the retired
-    log.
-  tests/test_views.py: Split logs read like the shared log; status I/O budget.
+  README.md: >-
+    History bullet names ticket and retired logs.
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: >-
+    Documentation names where events are written and read.
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: >-
+    Documentation names where events are written and read.
+  docs/contexts/coga-dev/internals/spool-merge/SKILL.md: >-
+    Documentation names where events are written and read.
+  docs/contexts/coga-dev/patterns/SKILL.md: >-
+    Documentation names where events are written and read.
+  docs/contexts/coga-dev/principles/SKILL.md: >-
+    Owner-approved principle: work is transient until it reaches the remote.
+  scripts/clean-install/container.sh: >-
+    Release and build checks read the ticket's events.log as well as coga/log.md.
+  src/coga/commands/init.py: >-
+    Guide line covers events.log.
+  src/coga/delete_task.py: >-
+    Retire every ticket log in the tree before removing it.
+  src/coga/git_carry.py: >-
+    Compare event logs as bytes and retain the longer compatible history.
+  src/coga/logfile.py: >-
+    Route events, preserve line boundaries, retire logs resumably and collate each reader's inputs. Retirement
+    and publication require a complete inventory.
+  src/coga/movement_cursor.py: >-
+    Accept movements collated from every log file.
+  src/coga/notification/__init__.py: >-
+    Docstrings name the ticket log.
+  src/coga/paths.py: >-
+    Name events.log, coga/log/ and retired log paths.
+  src/coga/recurring.py: >-
+    Recurring deletion line goes to the shared log.
+  src/coga/recurring_checkout.py: >-
+    Recurring preflight carries pending and untracked event logs across the fast-forward.
+  src/coga/recurring_runner.py: >-
+    Sweep outcomes go to coga/log.md; always publish removed runs.
+  src/coga/resources/prompt.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
+    New Logs section owns the ticket-log, retired-log and accounting contract.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: >-
+    Log before retiring; keep ticket logs out of the template.
+  src/coga/resources/templates/coga/bootstrap/show/ticket.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/show/ticket.py: >-
+    coga show reads the ticket's events.log and its coga/log.md lines.
+  src/coga/resources/templates/coga/bootstrap/skills/code/address-pr-comments/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/code/implement/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/code/open-pr/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/push-and-open-pr/run.py: >-
+    Dirty check exempts pending coga/log/ files.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py: >-
+    Push removal before local retirement and catch up the local base when a prior push already landed.
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/run.py: >-
+    Restore pending coga/log files saved by ticket-enter's rebase snapshot.
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/run.py: >-
+    Check the ticket log against the base before pushing code; keep coga/log/ off code commits.
+  src/coga/resources/templates/coga/bootstrap/skills/retro/done-ticket/SKILL.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/status/ticket.py: >-
+    Determine which tickets are displayed before opening their event logs or consulting the creation-time
+    fallback.
+  src/coga/resources/templates/coga/recurring/phone-home/ticket.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/recurring/trim-log/operations.md: >-
+    Documentation names where events are written and read.
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.md: >-
+    Documentation names where events are written and read.
+  src/coga/taskfile.py: >-
+    Docstring names events.log.
+  src/coga/usage.py: >-
+    Usage reads every log file.
+  src/coga/validate.py: >-
+    Report a linked or non-regular events.log as a ticket-log error.
+  src/coga/views.py: >-
+    coga status reads only the listed tickets' logs plus coga/log.md.
+  src/coga_edge/megalaunch.py: >-
+    Carry ignored ticket and retired logs when returning to the start branch.
+  src/coga_edge/phone_home.py: >-
+    Movement count reads every log file.
+  src/coga_edge/recurring_publication.py: >-
+    Publish removals with log accounting and carry pending logs.
+  src/coga_edge/ticket_git.py: >-
+    Share one accounting check between pre-push and publication. Preserve nested and unpublished history,
+    carry retired files and date removal commits reproducibly.
+  src/coga_edge/validate_drift.py: >-
+    Classify the new ticket-log validator kind for Dream.
+  tests/conftest.py: >-
+    Helpers reading shared, ticket, retired and collated logs.
+  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/events.log: >-
+    Seeded fixture holds one ticket log beside the legacy log.md.
+  tests/test_authoring.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_clean_install_harness.py: >-
+    Fake coga writes the ticket's events.log.
+  tests/test_code_implement_skill.py: >-
+    Implement skill excludes coga/log/**.
+  tests/test_commands.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_create.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_edge_distribution.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_init.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_launch.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_launch_restart.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_launch_script.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_log_retention.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_logfile.py: >-
+    Routing, symlink refusal, LF rule, resumable retirement, collation and show ordering.
+  tests/test_mark.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_megalaunch.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_migrate_in_progress.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_notification_messages.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_open_pr.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_owner.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_recurring.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_recurring_activity.py: >-
+    Activity from retired, ticket and session logs.
+  tests/test_recurring_enter_exit.py: >-
+    Exercise reused and unpublished run histories, exact retry commit identity, local catch-up and staged
+    and unstaged byte carry.
+  tests/test_recurring_shims.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_smoke.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_step_scripts.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_telemetry.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_ticket_enter_exit.py: >-
+    Cover pre-push archive refusal, ignored logs, rebase recovery and fast-forward after both ordinary
+    delete and retire.
+  tests/test_ticket_logs.py: >-
+    Promote retires ticket logs and keeps them out of the template.
+  tests/test_upstream_coga.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_usage.py: >-
+    Retired usage survives; each log read once.
+  tests/test_usage_report.py: >-
+    Expectations read ticket events from events.log or the retired log.
+  tests/test_views.py: >-
+    Exercise split and mixed histories, hidden rows and the creation-time and recurring-footer log read
+    budgets.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: No independent code review in the implement step; the evaluator reviewed the spec
-    only. The review step should run one.
-checks:
-- command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  reviewer: codex
+  kind: independent
   status: passed
-  head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
-  base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
-  detail: 3225 passed, 27 skipped, after rebasing onto origin/main.
+  head: 513c6ee3a438b29cbde8ad8376487a5e5b0ff52e
+  base: da69c8f60027d2b8c673d53b0be619ab1648027e
+  detail: >-
+    Codex independently reviewed Claude's implementation against the base and reproduced seven defects
+    in disposable repositories. After owner confirmation Codex fixed them and reviewed its own corrections
+    on this head. No other reviewer assessed the corrections. Reconciled patch equivalence and verified
+    the final diff and Linux suite.
+checks:
+- command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+  status: passed
+  head: 513c6ee3a438b29cbde8ad8376487a5e5b0ff52e
+  base: da69c8f60027d2b8c673d53b0be619ab1648027e
+  detail: >-
+    Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 3237 passed, 27 skipped in 217.95s (0:03:37).
 - command: cd coga && ../.venv/bin/coga validate --json
   status: passed
-  head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
-  base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
-  detail: 122 ok, 0 errors, 67 pre-existing warnings.
-- command: bash -n scripts/clean-install/container.sh
+  head: 513c6ee3a438b29cbde8ad8376487a5e5b0ff52e
+  base: da69c8f60027d2b8c673d53b0be619ab1648027e
+  detail: >-
+    122 OK, 0 errors and 67 pre-existing warnings.
+- command: bash -n scripts/clean-install/container.sh && git diff --check origin/main...HEAD
   status: passed
-  head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
-  base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
-  detail: Syntax check of the edited harness script.
+  head: 513c6ee3a438b29cbde8ad8376487a5e5b0ff52e
+  base: da69c8f60027d2b8c673d53b0be619ab1648027e
+  detail: >-
+    Shell syntax and the committed diff whitespace checks passed.
 ```
+
+## Peer review handoff
+
+Codex independently reviewed Claude's original head `0dfec5af8`. Its suite passed (3,225 passed, 27 skipped) but disposable Git and status checks exposed seven defects. The owner authorized the corrections. Codex authored and reviewed the fixes.
+
+- Replaced runs now publish both child histories even when the bytes match. Removed leftovers publish their own archived subtree even if the tree was never on the base. Ticket-exit checks the same retired prefixes before pushing code.
+- Recurring preflight preserves the exact index and working bytes. Divergent line endings refuse. Rebase restores pending retired files, and ordinary delete and retire can catch up when the base already has matching archive bytes.
+- A rejected removal followed by sync produces the original commit OID. If the push landed before local retirement failed, retry catches up HEAD and the next sweep can run.
+- Status opens only displayed tickets' logs. Tests count both conditional shared-log reads and check mixed-source usage, activity and show results.
+- The group reader table in `coga/tasks/simplify/log/README.md` has its implementation-step edit ready for the separate base handoff. Other pre-existing local edits were preserved. A range-diff verified both patches after rebasing and the ancestry merge retained the published implementation branch without a force push.
