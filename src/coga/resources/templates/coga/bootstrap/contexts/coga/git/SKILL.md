@@ -118,8 +118,9 @@ changes to those paths before creating the branch.
    from that ref: this ticket's files, its `events.log` (even when ignored
    by a `*.log` rule) and any of its own new `coga/log.md` lines.
    It includes the task directory's tracked and non-ignored attachments and
-   leaves nested tickets alone. Other tickets' edits and unpushed local
-   base commits are never published.
+   leaves nested tickets to their own publishers. When a new run replaces an
+   earlier run at the same path, the whole run tree travels together with
+   the earlier run's archived history, including its children.
 3. It fast-forwards the local base when it can. The working `coga/log.md`
    keeps the base's entries and any unpublished local appends. Edits to
    existing local `coga/log.md` entries require reconciliation before a
@@ -169,8 +170,10 @@ Shipped recurring workflows stay in the original checkout on the base branch.
   temporary index. Nested tickets publish their own changes. Completion of
   a `recurring/<name>` run publishes the recursive removal and its retired
   logs without changing local files, and deletes the local copy only after
-  the push. A rejected push keeps the ticket and its exit-failure record for
-  `coga sync <run>`, which publishes the same commit.
+  the push. After a rejected push, `coga sync <run>` rebuilds the same commit
+  when the base and events are unchanged. The removal commit uses the later
+  of the parent commit time and the latest run event time. If the push landed
+  before local cleanup failed, sync finishes cleanup and catches up the base.
 - The runner publishes template state, leftover removals and outcomes in
   its own commit. [Publication and recovery](../recurring/SKILL.md#publication)
 
@@ -190,8 +193,10 @@ base once, before they create a run or delete a leftover:
    such as new drafts, and changes outside the Coga root never refuse.
 3. A fetch of `<remote>/<base>` with an explicit refspec, then a
    fast-forward of the local base to it. Pending log bytes are carried
-   across the fast-forward the way `git/recurring-exit` carries them; when
-   both the local and incoming copy of a log appended, it refuses. For a template, incoming instructions and the local blackboard both
+   across the fast-forward. For a ticket log or a file in `coga/log/`, local
+   bytes must extend HEAD's bytes. Of the local and incoming copies, the
+   longer one survives if it starts with the shorter one. Divergence requires
+   reconciliation. For a template, incoming instructions and the local blackboard both
    survive. Conflicting blackboard updates require reconciliation before
    the pull. Staged and unstaged edits keep their respective places.
 
@@ -249,7 +254,8 @@ Readers collate these files, parsing each on its own. `coga usage`
 ([coga/usage](../usage/SKILL.md)), idle detection and the phone-home
 movement count read every file. `coga show` reads the ticket's `events.log`
 and its `coga/log.md` lines, ordered by timestamp. The `coga status` updated
-column reads the listed tickets' logs and `coga/log.md`.
+column reads the displayed tickets' logs and `coga/log.md`. Hidden terminal
+tickets do not contribute log reads.
 
 Each ticket log has one writer: only one checkout holds a ticket at a time,
 so ticket logs are never merged. As a backstop, every publication accounts

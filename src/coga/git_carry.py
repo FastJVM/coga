@@ -74,17 +74,16 @@ def carry_log_appends(before: str, working: str, published: str) -> str:
     return published + "".join(f"{line}\n" for line in pending)
 
 
-def carry_log_text(path: str, before: str, working: str, incoming: str) -> str:
+def carry_log_bytes(path: str, before: bytes, working: bytes, incoming: bytes) -> bytes:
     """Carry a one-writer event log (a ticket log or a `coga/log/` file).
 
     Byte-prefix rule, no line merge: the working copy must extend the
     checkout's base copy, and the result is whichever of working and incoming
     extends the other. Anything else means two checkouts appended to one log.
     """
-    if not working.startswith(before):
-        raise GitCarryError(f"local edits to existing events in `{path}`")
-    if incoming.startswith(working):
-        return incoming
-    if working.startswith(incoming):
-        return working
+    if working.startswith(before):
+        if incoming.startswith(working):
+            return incoming
+        if working.startswith(incoming):
+            return working
     raise GitCarryError(f"both checkouts appended to `{path}`; reconcile it first")

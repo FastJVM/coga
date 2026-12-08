@@ -48,6 +48,7 @@ from coga_edge.ticket_git import (
     fast_forward_base,
     inside_work_tree,
     publish_recurring_run,
+    ref_tip,
     ticket_paths,
 )
 
@@ -98,6 +99,12 @@ def exit_() -> int:
         # Only now: a failed push above leaves the run for `coga sync`.
         _delete_run(slug)
     if commit is None:
+        # A previous push may have landed before local retirement failed.
+        # Its fetched tip can also contain later, unrelated commits.
+        if done:
+            fetched = ref_tip(f"refs/remotes/{remote}/{base}")
+            if fetched and ref_tip(f"refs/heads/{base}") != fetched:
+                fast_forward_base(paths, base, fetched, prefix=PREFIX, published_here=False)
         print(f"{PREFIX}: `{remote}/{base}` already has this run's state", file=sys.stderr)
         return 0
     fast_forward_base(paths, base, commit, prefix=PREFIX)

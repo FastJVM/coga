@@ -103,11 +103,7 @@ def render_status(
         console = Console()
     narrow = console.width < NARROW_WIDTH
 
-    updated = last_updated_map(cfg, refs)
-    # Creation timestamps (`created:`, else the earliest log line) — the exact
-    # order the megalaunch drain services tickets in. Only needed for this sort.
-    created = creation_times(cfg, refs) if order_by == "created" else {}
-
+    listed = []
     rows = []
     blocked_rows = []
     hidden_terminal: dict[str, int] = {}
@@ -131,6 +127,7 @@ def render_status(
         if not show_all and ticket.status in TERMINAL_STATUSES:
             hidden_terminal[ticket.status] = hidden_terminal.get(ticket.status, 0) + 1
             continue
+        listed.append(ref)
         rows.append({
             "slug": ref.id_slug,
             "directory": ref.directory,
@@ -138,13 +135,15 @@ def render_status(
             "owner": ticket.owner or "-",
             "operator": operator_cell(cfg, ref, ticket),
             "step": ticket.step or "-",
-            "updated_ts": updated.get(ref.id_slug),
-            "created_ts": created.get(ref.id_slug),
         })
 
     if blocked:
         _print_blocked(console, blocked_rows)
         return
+
+    updated = last_updated_map(cfg, listed)
+    for row in rows:
+        row["updated_ts"] = updated.get(row["slug"])
 
     # Default reading is "newest first" for `updated` and alphabetical for
     # everything else; --reverse flips whichever default applies.
@@ -155,9 +154,10 @@ def render_status(
         # the megalaunch drain services tickets in, so it reuses that key
         # wholesale (oldest-first, numbered sub-trees in number order). Rows
         # the loop above dropped simply aren't in the position map.
+        created = creation_times(cfg, listed)
         position = {
             ref.id_slug: index
-            for index, ref in enumerate(service_order(refs, created))
+            for index, ref in enumerate(service_order(listed, created))
         }
         rows.sort(key=lambda r: position.get(r["slug"], len(position)))
         if reverse:

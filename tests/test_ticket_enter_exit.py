@@ -599,6 +599,9 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     repo.git("stash", "push", "-m", "user work")
     stash = repo.git("stash", "list")
     log = repo.coga_os / "log.md"
+    archive = repo.coga_os / "log/retired/gone.log"
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(b"retired\r\n")
     ticket_bytes, log_bytes = ref.ticket_path.read_bytes(), log.read_bytes()
     if scenario == "rebase-conflict":
         deleted.unlink()
@@ -634,6 +637,7 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     else:
         assert result.returncode == 0, result.stderr
         assert deleted.read_bytes() == b"original\n"
+    assert archive.read_bytes() == b"retired\r\n"
     assert attachment.read_bytes() == b"original\n"
     assert (previous_directory / "sample.txt").read_bytes() == b"original\n"
     assert stable.read_bytes() == b"original\n"
@@ -1080,18 +1084,62 @@ def test_return_to_start_branch_keeps_ignored_ticket_and_retired_logs(te):
     assert {path: path.read_bytes() for path in (events, retired)} == before
 
 
-def test_exit_fast_forwards_past_a_pending_retired_log(te, monkeypatch):
+@pytest.mark.parametrize("action", ["delete", "retire"])
+def test_exit_fast_forwards_past_a_pending_retired_log(te, monkeypatch, action):
     repo, ref, other = te
-    result = _invoke("delete", other.id_slug)
-    assert result.exit_code == 0, result.output
     retired = repo.coga_os / "log/retired" / f"{other.id_slug}.log"
+    prior = ""
+    if action == "retire":
+        done = read_ticket(other)
+        done.frontmatter["status"] = "done"
+        done.write(other.ticket_path)
+        prior = "earlier instance\n"
+        retired.parent.mkdir(parents=True)
+        retired.write_text(prior, encoding="utf-8", newline="\n")
+        repo.git("add", "-f", _rel(repo, retired), _rel(repo, other.ticket_path))
+        repo.git("commit", "-qm", "Seed earlier archive")
+        repo.git("push", "-q", "origin", "main")
+    result = subprocess.run([sys.executable, "-m", "coga.cli", action, other.id_slug],
+                            cwd=repo.coga_os, text=True, capture_output=True)
+    assert result.returncode == 0, result.stdout + result.stderr
     archived = retired.read_bytes()
+    repo.push_competing_commit(_rel(repo, retired), archived.decode())
 
     _implement_step(repo, ref, monkeypatch)
     assert launch(ref.id_slug).exit_code == 0
 
     assert repo.git("rev-parse", "main").strip() == repo.git("rev-parse", "origin/main").strip()
     assert retired.read_bytes() == archived
-    # Ticket 4 publishes it; until then it never reaches a code branch.
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
-    assert "coga/log/" not in repo.git("ls-tree", "-r", "--name-only", f"origin/{branch}")
+    if prior:
+        assert _show(repo, f"origin/{branch}", retired) == prior
+    else:
+        assert "coga/log/" not in repo.git("ls-tree", "-r", "--name-only", f"origin/{branch}")
+
+
+def test_exit_checks_retired_prefix_before_committing_code(te, monkeypatch, capfd):
+    repo, ref, _ = te
+    archive = repo.coga_os / "log/retired" / f"{ref.id_slug}.log"
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(b"first retired run\n")
+    repo.git("add", "-f", _rel(repo, archive))
+    repo.git("commit", "-qm", "Publish earlier archive")
+    repo.git("push", "-q", "origin", "main")
+    events = ref.path / "events.log"
+    previous = events.read_bytes()
+    codes = []
+
+    def action(env):
+        archive.write_bytes(previous)
+        events.write_bytes(b"replacement run\n")
+        (repo.root / "feature.txt").write_bytes(b"feature")
+        codes.append(_invoke("bump", ref.id_slug, env=dict(env)).exit_code)
+
+    _agent(monkeypatch, action)
+    with pytest.raises(launch_module.LaunchBail):
+        launch(ref.id_slug)
+    assert codes == [1]
+    assert "on the base is not a prefix" in capfd.readouterr().err
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    assert not repo.git("ls-remote", "origin", f"refs/heads/{branch}").strip()
+    assert not repo.git("ls-tree", "HEAD", "--", "feature.txt")

@@ -133,7 +133,7 @@ def ticket_dir_for_ref(cfg: Config, task_ref: str) -> Path | None:
     root = tasks_dir(cfg)
     candidate = root / task_ref
     ticket = candidate / "ticket.md"
-    if not _inside_without_links(root, ticket) or not ticket.is_file():
+    if root.is_symlink() or not _inside_without_links(root, ticket) or not ticket.is_file():
         return None
     return candidate
 
@@ -185,24 +185,29 @@ def retired_bytes(dest: bytes, live: bytes) -> bytes:
     return dest + live
 
 
-def _ticket_log_dirs(top: Path) -> Iterator[Path]:
+def ticket_log_dirs(top: Path, *, strict: bool = False) -> Iterator[Path]:
     """Directories under `top` (itself included) holding a regular `ticket.md`
     and a regular `events.log`; symlinked directories are not entered."""
-    for current, dirs, files in os.walk(top, followlinks=False):
+    def fail(error: OSError) -> None:
+        raise error
+
+    for current, dirs, files in os.walk(top, followlinks=False, onerror=fail if strict else None):
         here = Path(current)
         dirs.sort()
-        if "ticket.md" in files and TICKET_LOG_NAME in files:
-            ticket, log = here / "ticket.md", here / TICKET_LOG_NAME
-            if (not ticket.is_symlink() and ticket.is_file()
-                    and not log.is_symlink() and log.is_file()):
-                yield here
+        if "ticket.md" not in files or (here / "ticket.md").is_symlink() or not (here / "ticket.md").is_file():
+            continue
+        log = ticket_log_path(here)
+        if strict:
+            _require_regular_or_absent(log)
+        if not log.is_symlink() and log.is_file():
+            yield here
 
 
 def ticket_logs_under(cfg: Config, task_dir: Path) -> list[tuple[str, Path]]:
     """`(ref, events.log)` for the ticket at `task_dir` and every nested ticket."""
     return [
         (ref_tag_for_path(cfg, directory), ticket_log_path(directory))
-        for directory in _ticket_log_dirs(task_dir)
+        for directory in ticket_log_dirs(task_dir, strict=True)
     ]
 
 
@@ -247,7 +252,7 @@ def ticket_log_files(cfg: Config) -> list[Path]:
     root = tasks_dir(cfg)
     if not root.is_dir() or root.is_symlink():
         return []
-    return sorted(ticket_log_path(d) for d in _ticket_log_dirs(root))
+    return sorted(ticket_log_path(d) for d in ticket_log_dirs(root))
 
 
 def _regular_logs(directory: Path, pattern: str) -> list[Path]:
@@ -589,6 +594,7 @@ __all__ = [
     "session_log_files",
     "ticket_dir_for_ref",
     "ticket_log_files",
+    "ticket_log_dirs",
     "ticket_logs_under",
     "decode_log_message",
     "encode_log_message",

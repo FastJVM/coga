@@ -157,7 +157,7 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
     modifications under the Coga root refuse, except appends to
     `log.md`, recurring template blackboards (`recurring/<name>/ticket.md`)
     and event logs (a ticket's `events.log`, files under `log/`), whose
-    appends are carried with `git_carry.carry_log_text`:
+    appends are carried with `git_carry.carry_log_bytes`:
     the sweep must never fast-forward over, or publish alongside, someone's
     uncommitted ticket edit. Untracked files never refuse. The base is then
     fetched; a local base ahead of or diverged from `<remote>/<base>` refuses,
@@ -258,15 +258,23 @@ def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
     return changes
 
 
-def _carry_text(
-    path: str, before: str, local: str, incoming: str, log_rel: str,
-    event_logs: frozenset[str] = frozenset(),
-) -> str:
+def _carry_bytes(
+    path: str, before: bytes, local: bytes, incoming: bytes, log_rel: str,
+    event_logs: frozenset[str],
+) -> bytes:
     if path in event_logs:
-        try:
-            return git_carry.carry_log_text(path, before, local, incoming)
-        except git_carry.GitCarryError as exc:
-            raise RecurringCheckoutError(str(exc)) from exc
+        return git_carry.carry_log_bytes(path, before, local, incoming)
+
+    # Templates and the shared Markdown log historically use universal newlines.
+    def text(data: bytes) -> str:
+        return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+    published = text(incoming)
+    result = _carry_text(path, text(before), text(local), published, log_rel)
+    return incoming if result == published else result.encode("utf-8")
+
+
+def _carry_text(path: str, before: str, local: str, incoming: str, log_rel: str) -> str:
     if path == log_rel:
         try:
             return git_carry.carry_log_appends(before, local, incoming)
@@ -288,15 +296,15 @@ def _carry_text(
 def _plan_carry(
     top: Path, changes: dict[str, bool], log_rel: str, target: str,
     event_logs: frozenset[str] = frozenset(),
-) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+) -> tuple[dict[str, bytes], dict[str, tuple[str, str]]]:
     # Compute and validate both the index and working result before clearing
     # anything. Touch only paths that the incoming commit also changes.
-    baselines: dict[str, str] = {}
+    baselines: dict[str, bytes] = {}
     index: dict[str, tuple[str, str]] = {}
     for path, staged in changes.items():
         tracked = _git(top, "cat-file", "-e", f"HEAD:{path}").returncode == 0
-        before = _git_text(top, f"HEAD:{path}") if tracked or path not in event_logs else ""
-        local = (top / path).read_text(encoding="utf-8")
+        before = _git_blob(top, f"HEAD:{path}") if tracked or path not in event_logs else b""
+        local = (top / path).read_bytes()
         spec = f":(top,literal){path}"
         changed = _out(top, "diff", "--name-only", "HEAD", target, "--", spec)
         incoming = before
@@ -304,17 +312,17 @@ def _plan_carry(
             mode = _out(top, "ls-tree", target, "--", spec).partition(" ")[0]
             if mode not in ("100644", "100755"):
                 raise RecurringCheckoutError(f"the incoming base removes or replaces `{path}`; reconcile it first")
-            incoming = _git_text(top, f"{target}:{path}")
+            incoming = _git_blob(top, f"{target}:{path}")
         if staged:
-            staged_text = _git_text(top, f":{path}")
-            merged_stage = _carry_text(path, before, staged_text, incoming, log_rel, event_logs)
+            staged_data = _git_blob(top, f":{path}")
+            merged_stage = _carry_bytes(path, before, staged_data, incoming, log_rel, event_logs)
             if changed:
                 blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=top,
-                                      input=merged_stage.encode("utf-8"), capture_output=True)
+                                      input=merged_stage, capture_output=True)
                 if blob.returncode:
                     raise RecurringCheckoutError(f"cannot save staged `{path}`: {os.fsdecode(blob.stderr).strip()}")
                 index[path] = (mode, blob.stdout.decode("ascii").strip())
-        _carry_text(path, before, local, incoming, log_rel, event_logs)
+        _carry_bytes(path, before, local, incoming, log_rel, event_logs)
         if changed:
             baselines[path] = before
     return baselines, index
@@ -322,7 +330,7 @@ def _plan_carry(
 
 def _fast_forward(
     top: Path, base: str, target: str, tracking: str,
-    log_rel: str, baselines: dict[str, str], index: dict[str, tuple[str, str]],
+    log_rel: str, baselines: dict[str, bytes], index: dict[str, tuple[str, str]],
     event_logs: frozenset[str] = frozenset(),
 ) -> None:
     carried = tuple(baselines)
@@ -343,11 +351,11 @@ def _fast_forward(
                 dest = top / path
                 if dest.is_symlink() or not dest.is_file():
                     raise RecurringCheckoutError(f"cannot restore state into `{path}` after the pull")
-                local = (backup / path).read_text(encoding="utf-8")
-                published = dest.read_text(encoding="utf-8")
-                content = _carry_text(path, before, local, published, log_rel, event_logs)
+                local = (backup / path).read_bytes()
+                published = dest.read_bytes()
+                content = _carry_bytes(path, before, local, published, log_rel, event_logs)
                 if content != published:
-                    dest.write_text(content, encoding="utf-8")
+                    dest.write_bytes(content)
             for path, (mode, oid) in index.items():
                 _out(top, "update-index", "--cacheinfo", mode, oid, path)
         except BaseException:
@@ -360,10 +368,10 @@ def _fast_forward(
             raise
 
 
-def _git_text(top: Path, revision: str) -> str:
-    result = _git(top, "show", revision)
+def _git_blob(top: Path, revision: str) -> bytes:
+    result = subprocess.run(["git", "cat-file", "blob", revision], cwd=top, capture_output=True)
     if result.returncode:
-        raise RecurringCheckoutError(f"cannot read `{revision}`: {result.stderr.strip()}")
+        raise RecurringCheckoutError(f"cannot read `{revision}`: {os.fsdecode(result.stderr).strip()}")
     return result.stdout
 
 

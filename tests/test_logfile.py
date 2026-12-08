@@ -418,3 +418,25 @@ def test_iter_log_messages_reads_only_the_shared_log(repo: Path) -> None:
 
     assert list(iter_log_messages(cfg)) == [("system", "shared")]
     assert (directory / "events.log").is_file()
+
+
+def test_retirement_inventory_failure_preserves_the_whole_tree(repo, monkeypatch):
+    cfg = load_config(repo)
+    task = _ticket(repo, "parent")
+    child = _ticket(repo, "parent/child")
+    ref = resolve_task(cfg, "parent")
+    for directory in (task, child):
+        (directory / "events.log").write_bytes(b"original")
+    scandir = logfile.os.scandir
+
+    def unreadable(path):
+        if path == str(child):
+            raise PermissionError(f"cannot read {child}")
+        return scandir(path)
+
+    monkeypatch.setattr(logfile.os, "scandir", unreadable)
+    with pytest.raises(DeleteTaskError, match="cannot read"):
+        run_delete_task(cfg, ref)
+    for directory in (task, child):
+        assert (directory / "events.log").read_bytes() == b"original"
+        assert (directory / "ticket.md").is_file()
