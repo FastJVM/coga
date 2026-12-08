@@ -79,6 +79,8 @@ from coga.taskfile import (
 )
 from coga.period_state import read_snapshot, stale_keys
 from coga.paths import (
+    TICKET_LOG_NAME,
+    ticket_log_path,
     context_resolution_paths,
     missing_skill_message,
     recurring_dir,
@@ -441,9 +443,8 @@ def _check_one_task(
     out: list[Issue] = []
     task_label = ref.id_slug
 
-    # Required file — single-file format: just ticket.md (which carries the
-    # body and the blackboard region). The audit log is the repo-global
-    # coga/log.md, not a per-task file.
+    # Required file: ticket.md (which carries the body and the blackboard
+    # region). The ticket's events go to the CLI-written `events.log` beside it.
     if not (ref.ticket_path).is_file():
         out.append(Issue(
             kind="missing-file",
@@ -452,6 +453,17 @@ def _check_one_task(
             severity="error",
         ))
         return out
+
+    events = ticket_log_path(ref.path)
+    if events.is_symlink() or (events.exists() and not events.is_file()):
+        out.append(Issue(
+            kind="ticket-log",
+            task=task_label,
+            message=f"{TICKET_LOG_NAME} is a link or not a regular file; Coga "
+                    "refuses to write it and readers skip it. Replace it with "
+                    "the regular file it points to",
+            severity="error",
+        ))
 
     out.extend(_check_script_entry_point(ref))
 

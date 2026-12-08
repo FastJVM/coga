@@ -10,7 +10,7 @@ from textwrap import dedent
 import pytest
 
 
-from conftest import append_test_usage, hold_by_agent, hold_by_owner, windows_skip
+from conftest import append_test_usage, event_log_text, hold_by_agent, hold_by_owner, ticket_log_text, windows_skip
 import typer
 from coga.cli import app as cli_app
 from coga_edge.megalaunch import megalaunch
@@ -686,12 +686,10 @@ def test_megalaunch_selection_activates_draft_and_paused(
 
 
 def _log_lines_for(cfg, slug: str, needle: str) -> list[str]:
-    """Audit-log lines tagged with `slug` that mention `needle`."""
-    from coga.paths import log_path
-
+    """Event lines, in any log, tagged with `slug` that mention `needle`."""
     return [
         line
-        for line in log_path(cfg).read_text(encoding="utf-8").splitlines()
+        for line in event_log_text(cfg.repo_root).splitlines()
         if f"[{slug}]" in line and needle in line
     ]
 
@@ -853,8 +851,6 @@ def test_megalaunch_selection_logs_activation_before_start(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A working pick is activated before its session; the start writes nothing."""
-    from coga.paths import log_path
-
     cfg = load_config(repo)
     draft = create_task(
         cfg=cfg,
@@ -874,7 +870,7 @@ def test_megalaunch_selection_logs_activation_before_start(
     assert run.counts["completed"] == 1
     lines = [
         line
-        for line in log_path(cfg).read_text(encoding="utf-8").splitlines()
+        for line in ticket_log_text(draft["path"]).splitlines()
         if f"[{draft['slug']}]" in line
     ]
     assert any("activated (draft → active) via coga megalaunch" in line for line in lines)
@@ -1325,7 +1321,6 @@ def test_launchable_candidates_ordered_like_status_updated_first(
     re-derives the launch queue in drain order from the confirmed set.
     """
     from coga_edge.megalaunch import launchable_candidates
-    from coga.paths import log_path
 
     cfg = load_config(repo)
     for title in ("Stale", "Fresh", "Silent"):
@@ -1338,17 +1333,23 @@ def test_launchable_candidates_ordered_like_status_updated_first(
             agent="claude",
             status="active",
         )
-    # Rewrite the log: stale was created first but touched earlier than fresh,
-    # and silent has no log line at all (and no git fallback in a non-git tmp
-    # repo), so drain order would read [stale, fresh, silent] while the status
-    # order under test reads newest activity first with silent trailing.
-    log_path(cfg).write_text(
+    # Rewrite each ticket's own log: stale was created first but touched
+    # earlier than fresh, and silent has no log line at all (and no git
+    # fallback in a non-git tmp repo), so drain order would read
+    # [stale, fresh, silent] while the status order under test reads newest
+    # activity first with silent trailing.
+    tasks = repo / "tasks"
+    (tasks / "stale" / "events.log").write_text(
         "2026-06-01 10:00 [stale] [human:marc] created\n"
+        "2026-06-03 10:00 [stale] [human:marc] bumped\n",
+        encoding="utf-8", newline="\n",
+    )
+    (tasks / "fresh" / "events.log").write_text(
         "2026-06-02 10:00 [fresh] [human:marc] created\n"
-        "2026-06-03 10:00 [stale] [human:marc] bumped\n"
         "2026-06-04 10:00 [fresh] [human:marc] bumped\n",
         encoding="utf-8", newline="\n",
     )
+    (tasks / "silent" / "events.log").unlink()
 
     assert [ref.id_slug for ref, _ in launchable_candidates(cfg)] == [
         "fresh",

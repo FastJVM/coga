@@ -6,7 +6,8 @@ branch and its local base must not hold commits the remote lacks. The
 `git/recurring-enter` step script only checks this. The sweep
 (`coga.recurring_runner`) also brings the checkout to the remote base before
 it creates anything: `prepare_checkout` fast-forwards the base in place,
-carrying pending `log.md` appends across. `repo_identity` lets
+carrying pending `log.md` appends and one-writer event logs (ticket
+`events.log` files and `coga/log/` files) across. `repo_identity` lets
 `coga recurring --all` sweep each repository once when several of its
 checkouts are found.
 """
@@ -154,7 +155,9 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
     checkout must be on the base branch (`require_base_branch`). With no
     publication remote that is the whole check. Otherwise tracked
     modifications under the Coga root refuse, except appends to
-    `log.md` and recurring template blackboards (`recurring/<name>/ticket.md`):
+    `log.md`, recurring template blackboards (`recurring/<name>/ticket.md`)
+    and event logs (a ticket's `events.log`, files under `log/`), whose
+    appends are carried with `git_carry.carry_log_text`:
     the sweep must never fast-forward over, or publish alongside, someone's
     uncommitted ticket edit. Untracked files never refuse. The base is then
     fetched; a local base ahead of or diverged from `<remote>/<base>` refuses,
@@ -173,6 +176,7 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
         coga_rel = _relative_to_top(cwd, top)
         log_rel = _join(coga_rel, "log.md")
         changes = _carried_changes(top, coga_rel, log_rel)
+        event_logs = {path for path in changes if _is_event_log(top, coga_rel, path)}
         ahead, behind = fetch_and_compare(start, remote, cwd)
         if ahead:
             if behind:
@@ -186,9 +190,15 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
                 f"first. {_NO_TASK}"
             )
         target = _out(top, "rev-parse", f"refs/remotes/{remote}/{start}")
-        baselines, index = _plan_carry(top, changes, log_rel, target)
+        # Untracked (or ignored) event logs the incoming base adds would stop
+        # the fast-forward; carry them by the same rule.
+        for path in _untracked_event_logs(top, coga_rel, target):
+            changes.setdefault(path, False)
+            event_logs.add(path)
+        baselines, index = _plan_carry(top, changes, log_rel, target, frozenset(event_logs))
         if behind:
-            _fast_forward(top, start, target, f"{remote}/{start}", log_rel, baselines, index)
+            _fast_forward(top, start, target, f"{remote}/{start}", log_rel, baselines, index,
+                          frozenset(event_logs))
     except (RecurringCheckoutError, git_carry.GitCarryError, TaskFileError, OSError, UnicodeError) as exc:
         return _refused(str(exc))
     return PreparedCheckout(moved=bool(behind))
@@ -205,6 +215,23 @@ def _join(prefix: str, name: str) -> str:
     return name if prefix == "." else f"{prefix}/{name}"
 
 
+def _is_event_log(top: Path, coga_rel: str, path: str) -> bool:
+    """A one-writer event log: a file under `log/`, or a ticket's `events.log`."""
+    if path.startswith(_join(coga_rel, "log/")):
+        return True
+    tasks = _join(coga_rel, "tasks/")
+    directory, _, name = path.rpartition("/")
+    return (path.startswith(tasks) and name == "events.log"
+            and (top / directory / "ticket.md").is_file())
+
+
+def _untracked_event_logs(top: Path, coga_rel: str, target: str) -> list[str]:
+    specs = [f":(top,literal){_join(coga_rel, 'log')}", f":(top,glob){_join(coga_rel, 'tasks')}/**/events.log"]
+    listed = _out(top, "ls-files", "--others", "--full-name", "-z", "--", *specs)
+    paths = [p for p in listed.split("\0") if p and _is_event_log(top, coga_rel, p)]
+    return [p for p in paths if _git(top, "cat-file", "-e", f"{target}:{p}").returncode == 0]
+
+
 def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
     """Map exempt tracked modifications to whether the index also changed."""
     spec = f":(top,literal){coga_rel}" if coga_rel != "." else "."
@@ -216,7 +243,9 @@ def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
     changes = {}
     for entry in filter(None, status.stdout.split("\0")):
         xy, path = entry[:2], entry[3:]
-        if xy in (" M", "M ", "MM") and (path == log_rel or template.fullmatch(path)):
+        if xy in (" M", "M ", "MM") and (
+            path == log_rel or template.fullmatch(path) or _is_event_log(top, coga_rel, path)
+        ):
             # Only regular-file content is state. Do not carry a mode or type change.
             spec = f":(top,literal){path}"
             if (not (top / path).is_symlink() and (top / path).is_file()
@@ -229,7 +258,15 @@ def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
     return changes
 
 
-def _carry_text(path: str, before: str, local: str, incoming: str, log_rel: str) -> str:
+def _carry_text(
+    path: str, before: str, local: str, incoming: str, log_rel: str,
+    event_logs: frozenset[str] = frozenset(),
+) -> str:
+    if path in event_logs:
+        try:
+            return git_carry.carry_log_text(path, before, local, incoming)
+        except git_carry.GitCarryError as exc:
+            raise RecurringCheckoutError(str(exc)) from exc
     if path == log_rel:
         try:
             return git_carry.carry_log_appends(before, local, incoming)
@@ -250,13 +287,15 @@ def _carry_text(path: str, before: str, local: str, incoming: str, log_rel: str)
 
 def _plan_carry(
     top: Path, changes: dict[str, bool], log_rel: str, target: str,
+    event_logs: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
     # Compute and validate both the index and working result before clearing
     # anything. Touch only paths that the incoming commit also changes.
     baselines: dict[str, str] = {}
     index: dict[str, tuple[str, str]] = {}
     for path, staged in changes.items():
-        before = _git_text(top, f"HEAD:{path}")
+        tracked = _git(top, "cat-file", "-e", f"HEAD:{path}").returncode == 0
+        before = _git_text(top, f"HEAD:{path}") if tracked or path not in event_logs else ""
         local = (top / path).read_text(encoding="utf-8")
         spec = f":(top,literal){path}"
         changed = _out(top, "diff", "--name-only", "HEAD", target, "--", spec)
@@ -268,14 +307,14 @@ def _plan_carry(
             incoming = _git_text(top, f"{target}:{path}")
         if staged:
             staged_text = _git_text(top, f":{path}")
-            merged_stage = _carry_text(path, before, staged_text, incoming, log_rel)
+            merged_stage = _carry_text(path, before, staged_text, incoming, log_rel, event_logs)
             if changed:
                 blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=top,
                                       input=merged_stage.encode("utf-8"), capture_output=True)
                 if blob.returncode:
                     raise RecurringCheckoutError(f"cannot save staged `{path}`: {os.fsdecode(blob.stderr).strip()}")
                 index[path] = (mode, blob.stdout.decode("ascii").strip())
-        _carry_text(path, before, local, incoming, log_rel)
+        _carry_text(path, before, local, incoming, log_rel, event_logs)
         if changed:
             baselines[path] = before
     return baselines, index
@@ -284,6 +323,7 @@ def _plan_carry(
 def _fast_forward(
     top: Path, base: str, target: str, tracking: str,
     log_rel: str, baselines: dict[str, str], index: dict[str, tuple[str, str]],
+    event_logs: frozenset[str] = frozenset(),
 ) -> None:
     carried = tuple(baselines)
     old_index = _out(top, "write-tree") if index else None
@@ -305,7 +345,7 @@ def _fast_forward(
                     raise RecurringCheckoutError(f"cannot restore state into `{path}` after the pull")
                 local = (backup / path).read_text(encoding="utf-8")
                 published = dest.read_text(encoding="utf-8")
-                content = _carry_text(path, before, local, published, log_rel)
+                content = _carry_text(path, before, local, published, log_rel, event_logs)
                 if content != published:
                     dest.write_text(content, encoding="utf-8")
             for path, (mode, oid) in index.items():

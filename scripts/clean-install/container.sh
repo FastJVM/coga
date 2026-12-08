@@ -60,14 +60,17 @@ try:
         run("git", "commit", "-m", "Describe first launch check")
     elif staged.returncode:
         raise RuntimeError("Could not inspect staged install-check ticket")
-    log = repo / "coga/log.md"
-    log_seen = len(log.read_text().splitlines()) if log.exists() else 0
+    # The ticket's events go to its own events.log; coga/log.md keeps
+    # events of refs without a ticket directory.
+    logs = [repo / "coga/log.md", ticket.parent / "events.log"]
+    log_seen = {log: len(log.read_text().splitlines()) if log.exists() else 0 for log in logs}
     # Python's code comes from -c, leaving stdin attached to the real terminal.
     run("coga", "launch", slug, "--agent", agent)
     shutil.copyfile(ticket, evidence / "release-task.md")
     # Save only this task's new audit entries, excluding system usage JSON
     # whose request/outcome fields may contain conversation excerpts.
-    audit = [line for line in log.read_text().splitlines()[log_seen:]
+    audit = [line for log in logs if log.exists()
+             for line in log.read_text().splitlines()[log_seen[log]:]
              if re.match(r"^[0-9-]+ [0-9:]+ (?:v1 )?\[" + slug + r"\] ", line)
              and not re.match(r"^[^[]*\[" + slug + r"\] \[system\] \{", line)]
     (evidence / "release-log.md").write_text("\n".join(audit) + "\n")
@@ -128,14 +131,23 @@ build_state() {
     else
         printf '%s_ticket=absent\n' "$1"
     fi | tee -a "$evidence/build.txt"
-    if [[ $1 == before ]]; then
-        log_seen=0
-        [[ ! -f coga/log.md ]] || log_seen=$(wc -l < coga/log.md)
-    elif [[ -f coga/log.md ]]; then
-        printf 'log:\n' | tee -a "$evidence/build.txt"
+    # The ticket's events go to its own events.log; an older release wrote
+    # them to coga/log.md. Record both (plain variables: bash 3.2 on macOS).
+    build_log 0 coga/tasks/coga-build/events.log "$1"
+    build_log 1 coga/log.md "$1"
+}
+
+build_log() {
+    local seen_var=log_seen_$1 log=$2
+    if [[ $3 == before ]]; then
+        local seen=0
+        [[ ! -f $log ]] || seen=$(wc -l < "$log")
+        printf -v "$seen_var" '%s' "$seen"
+    elif [[ -f $log ]]; then
+        printf 'log (%s):\n' "$log" | tee -a "$evidence/build.txt"
         # Match the ref field, not a mention. System usage records (a JSON
         # message) embed request/outcome excerpts of the conversation.
-        tail -n "+$((log_seen + 1))" coga/log.md \
+        tail -n "+$((${!seen_var:-0} + 1))" "$log" \
             | grep -E '^[0-9-]+ [0-9:]+ (v1 )?\[coga-build\] ' \
             | grep -vE '^[^[]*\[coga-build\] \[system\] \{' \
             | tee -a "$evidence/build.txt" || true

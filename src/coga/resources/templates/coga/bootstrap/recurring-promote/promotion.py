@@ -14,7 +14,7 @@ from coga.config import Config
 from coga.delete_task import DeleteTaskError, run_delete_task
 from coga.lifecycle import VALID_STATUSES
 from coga.logfile import append_log
-from coga.paths import load_workflow, recurring_dir
+from coga.paths import TICKET_LOG_NAME, load_workflow, recurring_dir
 from coga.recurring import (
     RecurringError,
     Template,
@@ -147,10 +147,12 @@ def promote_task(
     dest.mkdir(parents=True)
     try:
         # Attachments travel with the ticket — the promote is a
-        # move, not a rewrite. The state snapshot is the one exception: it is a
-        # period task's create-time baseline, not template state.
+        # move, not a rewrite. The exceptions: the state snapshot is a period
+        # task's create-time baseline, not template state, and ticket logs
+        # (`events.log` beside any `ticket.md`) are history the deletion below
+        # retires, never template content.
         for sibling in sorted(ref.path.iterdir()):
-            if sibling.name in ("ticket.md", ".state-snapshot.json"):
+            if sibling.name in ("ticket.md", ".state-snapshot.json", TICKET_LOG_NAME):
                 continue
             sibling_dest = dest / sibling.name
             if sibling.is_symlink():
@@ -159,7 +161,8 @@ def promote_task(
                     target_is_directory=sibling.is_dir(),
                 )
             elif sibling.is_dir():
-                shutil.copytree(sibling, sibling_dest, symlinks=True)
+                shutil.copytree(sibling, sibling_dest, symlinks=True,
+                                ignore=_skip_ticket_logs)
             else:
                 shutil.copy2(sibling, sibling_dest)
         ticket_path = dest / "ticket.md"
@@ -183,14 +186,8 @@ def promote_task(
             ) from cleanup
         raise
 
-    try:
-        run_delete_task(cfg, ref)
-    except (DeleteTaskError, OSError) as exc:
-        raise RetainedPromotionError(
-            f"Could not remove source {ref.path}: {exc}. "
-            f"The verified template remains at {dest}. Inspect both paths."
-        ) from exc
-
+    # Record the promotion first: deleting the source retires its log, so the
+    # line lands in `coga/log/retired/<ref>.log` with the rest of its history.
     try:
         append_log(
             cfg,
@@ -202,7 +199,16 @@ def promote_task(
     except (OSError, ValueError) as exc:
         raise RetainedPromotionError(
             f"Could not record promotion from {ref.path} to {dest}: {exc}. "
-            "The local move is retained. Reconcile it before publication."
+            f"The verified template remains at {dest} and the source at "
+            f"{ref.path}. Inspect both paths."
+        ) from exc
+
+    try:
+        run_delete_task(cfg, ref)
+    except (DeleteTaskError, OSError) as exc:
+        raise RetainedPromotionError(
+            f"Could not remove source {ref.path}: {exc}. "
+            f"The verified template remains at {dest}. Inspect both paths."
         ) from exc
 
     return PromoteOutcome(
@@ -215,6 +221,13 @@ def promote_task(
         attachments=attachments,
         source_files=source_files,
     )
+
+
+def _skip_ticket_logs(directory: str, names: list[str]) -> list[str]:
+    """`copytree` ignore: a nested ticket's `events.log` stays behind."""
+    if "ticket.md" in names and TICKET_LOG_NAME in names:
+        return [TICKET_LOG_NAME]
+    return []
 
 
 def _template_frontmatter(

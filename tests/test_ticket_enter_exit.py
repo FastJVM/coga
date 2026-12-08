@@ -68,6 +68,9 @@ def te(git_repo, monkeypatch):
     )
     ref = resolve_task(cfg, created["slug"])
     other_ref = resolve_task(cfg, other["slug"])
+    # A real repo keeps a shared log: legacy lines and the no-ticket fallback.
+    (repo.coga_os / "log.md").write_text(
+        "2026-01-01 00:00 v1 [system] [system] seeded\n", encoding="utf-8")
     repo.git("add", "-A")
     repo.git("commit", "-m", "Seed tickets")
     repo.git("push", "origin", "main")
@@ -165,10 +168,10 @@ def test_first_step_branches_commits_code_and_publishes_only_the_ticket(te, monk
     published = _remote_ticket(repo, ref)
     assert published.step == "3 (review)"
     assert read_dev_fields(read_blackboard(ref.ticket_path))["branch"] == branch
-    assert f"[{ref.id_slug}]" in _show(repo, "origin/main", repo.coga_os / "log.md")
-    # Only the ticket and the log changed on the published base.
+    assert f"[{ref.id_slug}]" in _show(repo, "origin/main", ref.path / "events.log")
+    # Only the ticket and its log changed on the published base.
     changed = repo.git("diff", "--name-only", "origin/main~1", "origin/main").split()
-    assert set(changed) <= {_rel(repo, ref.ticket_path), _rel(repo, repo.coga_os / "log.md")}
+    assert set(changed) <= {_rel(repo, ref.ticket_path), _rel(repo, ref.path / "events.log")}
     assert _show(repo, "origin/main", other_ref.ticket_path) == other_before
     assert "local-only.txt" not in repo.git("ls-tree", "-r", "--name-only", "origin/main")
     # Local main kept its unpushed commit (not an ancestor, so no fast-forward).
@@ -269,7 +272,7 @@ def test_directory_ticket_publishes_git_visible_attachments_and_deletions(te):
     assert result.exit_code == 0, result.output
     assert _remote_ticket(repo, ref).status == "done"
     assert repo.git("ls-tree", "-r", "--name-only", "origin/main", "--", rel).splitlines() == [
-        f"{rel}/.gitignore", f"{rel}/public notes.txt", f"{rel}/ticket.md",
+        f"{rel}/.gitignore", f"{rel}/events.log", f"{rel}/public notes.txt", f"{rel}/ticket.md",
     ]
     assert ignored.read_text(encoding="utf-8") == "local-only\n"
     assert (nested / "notes.txt").read_text(encoding="utf-8") == "nested work\n"
@@ -356,9 +359,13 @@ def test_resume_switches_to_recorded_branch_with_the_live_ticket(te, monkeypatch
     # Back on main by hand (as `coga sync` would), then resume: enter switches
     # to the recorded branch carrying the live ticket.
     live = ref.ticket_path.read_bytes()
-    repo.git("checkout", "HEAD", "--", _rel(repo, ref.ticket_path), _rel(repo, repo.coga_os / "log.md"))
+    events = ref.path / "events.log"
+    live_events = events.read_bytes()
+    repo.git("checkout", "HEAD", "--", _rel(repo, ref.ticket_path), _rel(repo, events),
+             _rel(repo, repo.coga_os / "log.md"))
     repo.git("switch", "main")
     ref.ticket_path.write_bytes(live)
+    events.write_bytes(live_events)
     seen.clear()
 
     def polish(env):  # type: ignore[no-untyped-def]
@@ -982,3 +989,109 @@ def test_first_enter_waits_for_base_conversion_commit(te):
     entered = _rebase_script(repo, ref)
     assert entered.returncode == 0, entered.stderr
     assert _branch(repo) == "coga/branch-work"
+
+
+# --- the ticket's own events.log -------------------------------------------------
+
+
+def _ignore_logs(repo) -> None:
+    with (repo.root / ".gitignore").open("a", encoding="utf-8") as stream:
+        stream.write("*.log\n")
+    repo.git("rm", "-r", "-q", "--cached", "--", "coga/tasks")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Ignore logs")
+    repo.git("push", "-q", "origin", "main")
+
+
+def test_exit_publishes_the_ticket_log_even_when_logs_are_ignored(te, monkeypatch):
+    repo, ref, _ = te
+    _ignore_logs(repo)
+    events = ref.path / "events.log"
+    assert events.is_file()
+    observed = _implement_step(repo, ref, monkeypatch)
+    assert launch(ref.id_slug).exit_code == 0
+
+    published = _show(repo, "origin/main", events)
+    assert "advanced to step 2 (polish)" in published
+    assert events.read_text(encoding="utf-8").startswith(published)
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    branch_paths = repo.git("diff", "--name-only", f"main...origin/{branch}").split()
+    assert branch_paths == ["feature.txt"]
+    assert observed["branch"] == branch
+
+
+def test_round_trip_leaves_no_ticket_state_dirty(te, monkeypatch):
+    repo, ref, _ = te
+    _implement_step(repo, ref, monkeypatch)
+    assert launch(ref.id_slug).exit_code == 0
+
+    assert repo.git("status", "--porcelain", "--", f":(top){_rel(repo, ref.path)}") == ""
+    assert _show(repo, "origin/main", ref.path / "events.log") == (
+        (ref.path / "events.log").read_text(encoding="utf-8")
+    )
+
+
+def _diverge_remote_log(repo, ref, tmp_path) -> None:
+    clone = tmp_path / "other-checkout"
+    subprocess.run(["git", "clone", "-q", str(repo.origin), str(clone)], check=True)
+    rel = _rel(repo, ref.path / "events.log")
+    with (clone / rel).open("a", encoding="utf-8") as stream:
+        stream.write("2026-01-01 00:00 v1 [x] [human:other] written elsewhere\n")
+    for args in (("add", rel), ("-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "other"),
+                 ("push", "-q", "origin", "main")):
+        subprocess.run(["git", "-C", str(clone), *args], check=True)
+
+
+def test_exit_refuses_a_diverged_ticket_log_before_pushing_code(te, monkeypatch, tmp_path, capfd):
+    repo, ref, _ = te
+    codes: list[int] = []
+
+    def action(env):  # type: ignore[no-untyped-def]
+        (repo.root / "feature.txt").write_text("feature\n", encoding="utf-8")
+        _diverge_remote_log(repo, ref, tmp_path)
+        codes.append(_invoke("bump", ref.id_slug, env=dict(env)).exit_code)
+
+    _agent(monkeypatch, action)
+    with pytest.raises(launch_module.LaunchBail):
+        launch(ref.id_slug)
+    assert codes == [1]
+    assert "another checkout wrote this ticket's log" in capfd.readouterr().err
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    assert repo.git("ls-remote", "origin", f"refs/heads/{branch}").strip() == ""
+    assert "written elsewhere" not in (ref.path / "events.log").read_text(encoding="utf-8")
+
+
+def test_return_to_start_branch_keeps_ignored_ticket_and_retired_logs(te):
+    from coga_edge.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    _ignore_logs(repo)
+    repo.git("switch", "-q", "-c", "coga/side")
+    events = other.path / "events.log"
+    events.write_text(events.read_text(encoding="utf-8") + "2026-01-01 00:00 v1 [x] [s] late\n")
+    retired = repo.coga_os / "log/retired/gone.log"
+    retired.parent.mkdir(parents=True)
+    retired.write_text("2026-01-01 00:00 v1 [gone] [s] archived\n", encoding="utf-8")
+    before = {path: path.read_bytes() for path in (events, retired)}
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == "main"
+    assert {path: path.read_bytes() for path in (events, retired)} == before
+
+
+def test_exit_fast_forwards_past_a_pending_retired_log(te, monkeypatch):
+    repo, ref, other = te
+    result = _invoke("delete", other.id_slug)
+    assert result.exit_code == 0, result.output
+    retired = repo.coga_os / "log/retired" / f"{other.id_slug}.log"
+    archived = retired.read_bytes()
+
+    _implement_step(repo, ref, monkeypatch)
+    assert launch(ref.id_slug).exit_code == 0
+
+    assert repo.git("rev-parse", "main").strip() == repo.git("rev-parse", "origin/main").strip()
+    assert retired.read_bytes() == archived
+    # Ticket 4 publishes it; until then it never reaches a code branch.
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    assert "coga/log/" not in repo.git("ls-tree", "-r", "--name-only", f"origin/{branch}")

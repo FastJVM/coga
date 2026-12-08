@@ -12,8 +12,9 @@ crash-loud/no-retry semantics.
 `notify` is the **outcome** path, not a generic lifecycle broadcaster. Only
 ticket outcomes (`done` / `canceled`) and recurring scan errors go through it,
 and they post live as they happen. Routine lifecycle churn (draft, active,
-bump, paused, retire, recurring create) is intentionally silent: the
-repo-global `coga/log.md` remains the audit trail, while notifications carry
+bump, paused, retire, recurring create) is intentionally silent: the event
+logs (a ticket's `events.log`, the shared `coga/log.md`) remain the audit
+trail, while notifications carry
 outcomes and urgent exceptions.
 """
 
@@ -64,7 +65,7 @@ def post(
     not be delivered exits 1. Pass `fatal=False` for a broadcast that
     *announces a state change already written to disk* — a bump, mark, or block
     transition. The local change has already happened, and the delivery
-    failure is reported on stderr and in `log.md`. Exiting before the
+    failure is reported on stderr and in the event log. Exiting before the
     command can finish risks skipping
     `emit_done_marker`, which leaves a supervised REPL wedged until its idle
     backstop kills it (a real 15-minute stall: a network-restricted agent
@@ -83,7 +84,7 @@ def post(
     it runs before the mutation rather than after it.
 
     ``record_failure=False`` keeps a delivery failure on stderr only, without
-    the audit line the default appends to `log.md`.
+    the audit line the default appends to the event log.
     """
     channels = _channels(cfg)
     if not channels:
@@ -101,7 +102,7 @@ def post(
             )
         except NotificationDeliveryError:
             # Already reported to stderr and, unless the strict-publisher
-            # exception suppressed it, `log.md`; a fatal caller keeps exiting
+            # exception suppressed it, the event log; a fatal caller keeps exiting
             # 1. Remaining channels are still attempted when non-fatal.
             if fatal:
                 raise typer.Exit(1) from None

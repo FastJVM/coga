@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from conftest import ticket_log_text
+
 from pathlib import Path
 from textwrap import dedent
 
@@ -123,7 +125,7 @@ def test_apply_rewrites_keeps_step_logs_and_validates(
 
     ticket = Ticket.read(path)
     assert (ticket.status, ticket.step) == ("active", "2 (review)")
-    log = (repo / "log.md").read_text(encoding="utf-8")
+    log = ticket_log_text(path.parent)
     assert "[legacy] [system] migrated (in_progress → active)" in log
     assert not any(i.kind == "invalid-status" for i in run(cfg).issues)
 

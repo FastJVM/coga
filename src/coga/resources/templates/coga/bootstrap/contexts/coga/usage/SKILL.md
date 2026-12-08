@@ -5,8 +5,9 @@ description: Where Coga's agent-session usage records live and how coga usage re
 
 # Agent session usage
 
-Every Coga-launched agent session appends one usage record to the repo's own
-`coga/log.md`, and `coga usage` rolls those records up. The audit log travels with ordinary Git commits. Session activity and
+Every Coga-launched agent session appends one usage record to its ticket's
+event log, and `coga usage` rolls those records up. The logs travel with
+ordinary Git commits ([log layout](../git/SKILL.md#logs)). Session activity and
 token records are excluded from the weekly aggregate telemetry snapshot;
 [`coga/recurring/phone-home/ticket.md`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md) owns that separate external boundary.
 
@@ -19,23 +20,26 @@ table is a deferred follow-up; the record facts it must handle are in
 How a record is captured, matched to a provider transcript, and bounded is
 [`coga-dev/internals/activity-capture`](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/activity-capture/SKILL.md).
 
-## The store — tagged lines in `coga/log.md`
+## The store — tagged lines in the event logs
 
-There is no `coga/usage/` directory, no ledger file, and no per-task store.
-Each record is an ordinary log line written through
-`usage.append_record` → `logfile.append_log`:
+There is no `coga/usage/` directory and no ledger file. Each record is an
+ordinary log line written through `usage.append_record` →
+`logfile.append_log`, which writes the ticket's `events.log`, or
+`coga/log.md` when the ref has no ticket directory:
 
 ```
 YYYY-MM-DD HH:MM v1 [<task-ref>] [system] {"schema": 2, ...}
 ```
 
-- Concurrent appends from different branches merge through Git's union
-  driver (`/log.md merge=union` in the scaffold `.gitattributes`); [merge details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)
+- A ticket log has one writer and is never merged. Concurrent appends to
+  `coga/log.md` merge through Git's union driver (`/log.md merge=union` in
+  the scaffold `.gitattributes`); [merge details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)
   explain the implementation.
 - The log is never a prompt-composition layer, so usage records never bloat a
   ticket's later prompts.
-- The log outlives the task: `coga delete` and `coga retire` remove the task
-  directory; the retention job may later expire its usage history.
+- The log outlives the task: `coga delete` and `coga retire` move each
+  `events.log` in the task tree to `coga/log/retired/<ref>.log` before
+  removing the directory, so a deleted ticket's records still count.
 
 ## The read API — `coga usage` and `src/coga/usage.py`
 
@@ -44,7 +48,9 @@ reached through a read-only alias. Shared record reading and rollups stay in cor
 
 `coga usage` is the single accessor; consumers call it (or
 `usage.load_records` plus `usage.rollup`) instead of re-parsing the log or
-transcripts. `load_records` reads `coga/log.md` and keeps only lines whose
+transcripts. `load_records` reads every log file (`coga/log.md`, the
+session and retired logs under `coga/log/`, and each ticket's `events.log`),
+parsing each file on its own, and keeps only lines whose
 message parses as a schema 1 or 2 record; every other line is skipped, not an
 error. `append_log` doubles the JSON's backslashes like any message
 ([encoding details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)), so v1-marked messages are decoded before JSON
@@ -54,7 +60,8 @@ parsing. Unmarked legacy messages are parsed raw.
 message text (decoded for v1-marked lines): `load_records` keeps the first
 occurrence of each message and skips later byte-identical copies, whatever
 their timestamp prefix. Retained history holds such copies because the
-union merge driver can retain duplicate events from concurrent branch edits. The log stays append-only; copies are collapsed only at read time,
+union merge driver can retain duplicate events from concurrent branch edits,
+and an interrupted retirement can leave a record in two files. The logs stay append-only; copies are collapsed only at read time,
 and `coga show` still prints every line. Messages that differ in any byte stay
 separate records, including a schema 1 and a schema 2 line for the same
 fields. Each record carries its own launch window to the microsecond, so
@@ -87,7 +94,7 @@ root is recorded unknown, not zero. A relative `CODEX_HOME`, or one set only in
 the agent's own environment (ticket `secrets:`, agent env config), is not
 supported.
 
-`coga usage` is read-only: it reads the local audit log. It is the after-the-fact counterpart to `coga launch --prompt-report`,
+`coga usage` is read-only: it reads the local log files. It is the after-the-fact counterpart to `coga launch --prompt-report`,
 which estimates the prompt side before a run.
 
 ## Reading the numbers honestly
@@ -106,9 +113,12 @@ which estimates the prompt side before a run.
 
 ## Retained history
 
-`coga usage --since` queries records still in `coga/log.md`. The default-on
+`coga usage --since` queries records still in the local log files. The
+default-on
 [retention job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md)
-uses envelope timestamps for age, while usage continues filtering JSON `ts`.
+trims only `coga/log.md`, using envelope timestamps for age, while usage
+continues filtering JSON `ts`. Ticket, retired and session logs have no
+retention yet.
 Before the retention window there is no completeness guarantee: histories for
 tickets still on disk can survive while removed-ticket records expire. No
 automatic Git-history read or complete historical reporting is provided.

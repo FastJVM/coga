@@ -1,10 +1,16 @@
 """Shared Git plumbing for the branch and recurring step scripts.
 
-Ticket state (`<coga root>/tasks/**` and `<coga root>/log.md`) never lands on
-a code branch: it lives on the base, and each step change publishes only the
-current ticket and its log lines there. The checkout carries the live ticket
-files and log across each branch switch, including attachment additions and
-deletions.
+Ticket state (`<coga root>/tasks/**`, `<coga root>/log/**` and
+`<coga root>/log.md`) never lands on a code branch: it lives on the base, and
+each step change publishes only the current ticket, its `events.log` and its
+shared-log lines there. The checkout carries the live ticket files, pending
+`coga/log/` files and the shared log across each branch switch, including
+attachment additions and deletions.
+
+Ticket logs have one writer, so they are never merged. Every publication
+accounts for each ticket log the base holds under the tree it touches
+(`_stage_ticket_tree`): a log that stays must extend the base's bytes, and a
+log that leaves must be archived in the retired log staged in the same commit.
 
 Every helper stops at the first failure with Git's message and leaves local
 state intact; nothing retries.
@@ -24,6 +30,8 @@ from pathlib import Path
 
 from coga import git_carry
 from coga.blackboard import read_dev_fields
+from coga.logfile import retired_bytes
+from coga.paths import TICKET_LOG_NAME
 from coga.git_carry import GitCarryError as TicketGitError
 from coga.recurring_state import carrier_problem, has_state_marker
 from coga.taskfile import TaskFileError, split_at_fence, split_body
@@ -97,12 +105,14 @@ class TicketPaths:
     task_rel: str           # the task's directory
     tasks_rel: str          # <coga root>/tasks
     log_rel: str            # <coga root>/log.md
+    logs_rel: str = ""      # <coga root>/log (session and retired logs)
 
     @property
     def carried(self) -> tuple[str, ...]:
         """Ticket state whose working copy crosses a branch switch."""
         attachments = _task_files(self, with_head=True)
-        return tuple(dict.fromkeys((self.ticket_rel, self.log_rel, *attachments)))
+        pending = pending_log_paths(self.top, self.logs_rel) if self.logs_rel else ()
+        return tuple(dict.fromkeys((self.ticket_rel, self.log_rel, *attachments, *pending)))
 
 
 def ticket_paths() -> TicketPaths:
@@ -129,7 +139,21 @@ def ticket_paths() -> TicketPaths:
         task_rel=rel(task_dir),
         tasks_rel=rel(coga_root / "tasks"),
         log_rel=rel(coga_root / "log.md"),
+        logs_rel=rel(coga_root / "log"),
     )
+
+
+def pending_log_paths(top: Path, logs_rel: str) -> tuple[str, ...]:
+    """Changed, untracked and ignored files under `<coga root>/log/`.
+
+    Retired (and, from ticket 4, session) logs not yet on the base. They are
+    carried across every switch and fast-forward and never reach a code
+    branch.
+    """
+    spec = f":(top,literal){logs_rel}"
+    changed = out("diff", "--name-only", "-z", "HEAD", "--", spec)
+    others = out("ls-files", "--others", "--full-name", "-z", "--", spec)
+    return tuple(sorted({p for p in (changed + "\0" + others).split("\0") if p}))
 
 
 def dev_record(ticket: Path) -> dict[str, str]:
@@ -304,7 +328,208 @@ def _task_files(
         ):
             continue
         selection.append(entry)
+    log = f"{paths.task_rel}/{TICKET_LOG_NAME}"
+    if log not in selection and _exists(paths.top / log):
+        # Never dropped by an adopter's `*.log` ignore rule.
+        selection.append(log)
     return selection
+
+
+def _exists(path: Path) -> bool:
+    return path.is_symlink() or path.exists()
+
+
+# --- ticket logs on publication ------------------------------------------------
+
+
+def _local_log_bytes(top: Path, rel: str) -> bytes | None:
+    path = top / rel
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise TicketGitError(f"cannot publish {rel}: it is a link or not a regular file")
+    return path.read_bytes() if path.is_file() else None
+
+
+def _base_blob(parent: str, rel: str) -> bytes | None:
+    shown = subprocess.run(["git", "cat-file", "blob", f"{parent}:{rel}"],
+                           capture_output=True, check=False)
+    return shown.stdout if shown.returncode == 0 else None
+
+
+def _base_ticket_logs(parent: str, task_rel: str) -> dict[str, bytes]:
+    """The base's ticket logs under `task_rel`: each `events.log` beside a `ticket.md`."""
+    listed = out("ls-tree", "-r", "-z", "--full-tree", "--name-only", parent, "--",
+                 task_rel).split("\0")
+    names = set(filter(None, listed))
+    logs: dict[str, bytes] = {}
+    for rel in sorted(names):
+        directory = rel.rpartition("/")[0]
+        if rel.endswith(f"/{TICKET_LOG_NAME}") and f"{directory}/ticket.md" in names:
+            blob = _base_blob(parent, rel)
+            if blob is not None:
+                logs[rel] = blob
+    return logs
+
+
+def _local_ticket_logs(top: Path, task_rel: str) -> dict[str, bytes]:
+    """The local ticket logs under `task_rel`; symlinked directories are not entered."""
+    root = top / task_rel
+    logs: dict[str, bytes] = {}
+    if root.is_symlink() or not root.is_dir():
+        return logs
+    for current, dirs, files in os.walk(root, followlinks=False):
+        here = Path(current)
+        if "ticket.md" in files and TICKET_LOG_NAME in files:
+            rel = (here / TICKET_LOG_NAME).relative_to(top).as_posix()
+            data = _local_log_bytes(top, rel)
+            if data is not None:
+                logs[rel] = data
+    return logs
+
+
+def _retired_rel(logs_rel: str, tasks_rel: str, log_rel: str) -> str:
+    ref = log_rel.removeprefix(f"{tasks_rel}/").rpartition("/")[0]
+    return f"{logs_rel}/retired/{ref}.log"
+
+
+def _stage_blob(env: dict[str, str], rel: str, data: bytes) -> None:
+    blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], input=data,
+                          capture_output=True, check=False)
+    if blob.returncode:
+        raise TicketGitError(f"cannot store {rel}: {os.fsdecode(blob.stderr).strip()}")
+    out("update-index", "--add", "--cacheinfo",
+        f"100644,{blob.stdout.decode('ascii').strip()},{rel}", env=env)
+
+
+def _stage_ticket_tree(
+    env: dict[str, str], parent: str, *, top: Path, task_rel: str, tasks_rel: str,
+    logs_rel: str, keep_local: bool, selection: list[str],
+) -> list[str]:
+    """Stage one ticket's tree onto the base, accounting for every ticket log.
+
+    `keep_local` publishes the local ticket (`selection` is its file list,
+    from `_task_files`); otherwise the tree is removed from the base. When the
+    base's ticket log is not a prefix of the local one, the base holds an
+    earlier ticket at this path (a reused recurring run): its whole tree is
+    replaced by the whole local tree, nested tickets included.
+
+    A ticket log that stays must extend the base's bytes. A ticket log that
+    leaves the base must occur in the projected retired log for its ref (the
+    local retired log, plus the live log a removal will retire), which is
+    staged after its own prefix check. Raises `TicketGitError` before any
+    push. Returns the paths staged for logs.
+    """
+    base_logs = _base_ticket_logs(parent, task_rel)
+    local_logs = _local_ticket_logs(top, task_rel)
+    root_log = f"{task_rel}/{TICKET_LOG_NAME}"
+    # An earlier ticket at this path is recognised by its log: a reused
+    # recurring path's earlier run finished, so its log ends with completion
+    # events a fresh run's log cannot start with.
+    replaced = (
+        keep_local and root_log in base_logs
+        and not local_logs.get(root_log, b"").startswith(base_logs[root_log])
+    )
+    whole_tree = not keep_local or replaced
+
+    # The local logs this publication puts on the base, and the base logs it
+    # touches. Every check runs before anything is staged.
+    if not keep_local:
+        kept: dict[str, bytes] = {}
+    elif whole_tree:
+        kept = dict(local_logs)
+    else:
+        kept = {root_log: local_logs[root_log]} if root_log in local_logs else {}
+    touched = base_logs if whole_tree else {r: b for r, b in base_logs.items() if r == root_log}
+
+    projected: dict[str, bytes] = {}
+
+    def project(rel: str) -> bytes:
+        target = _retired_rel(logs_rel, tasks_rel, rel)
+        if target not in projected:
+            current = _local_log_bytes(top, target) or b""
+            # A removal retires the live log locally once the push lands.
+            pending = local_logs.get(rel, b"") if not keep_local else b""
+            projected[target] = retired_bytes(current, pending)
+        return projected[target]
+
+    leaving: list[str] = []
+    for rel, base_bytes in sorted(touched.items()):
+        if rel in kept and kept[rel].startswith(base_bytes):
+            continue
+        # The base's log leaves: removed, or an earlier ticket's at this path.
+        if base_bytes and base_bytes not in project(rel):
+            raise TicketGitError(
+                f"{rel} on the base has events this checkout neither holds nor "
+                f"archived in {_retired_rel(logs_rel, tasks_rel, rel)}; another "
+                "checkout wrote this ticket's log. Reconcile it before publishing"
+            )
+        if rel not in kept:
+            leaving.append(rel)
+    if not keep_local:
+        for rel in local_logs:
+            project(rel)
+    retired_base: dict[str, bytes] = {}
+    for rel, data in projected.items():
+        retired_base[rel] = _base_blob(parent, rel) or b""
+        if not data.startswith(retired_base[rel]):
+            raise TicketGitError(
+                f"{rel} on the base is not a prefix of this checkout's copy; "
+                "another checkout retired this ticket's log. Reconcile it before publishing"
+            )
+
+    # Staging, in the temporary index only (`-f`: its entries may differ from
+    # both HEAD and the work tree; nothing outside the index is touched).
+    if whole_tree:
+        out("rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--",
+            f":(top,literal){task_rel}", env=env)
+    else:
+        for rel in leaving:
+            out("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--",
+                f":(top,literal){rel}", env=env)
+    if keep_local:
+        if replaced:
+            listed = out("ls-files", "--cached", "--others", "--exclude-standard",
+                         "--full-name", "-z", "--", f":(top,literal){task_rel}/", env=env)
+            files = [p for p in listed.split("\0") if p and _exists(top / p)]
+        else:
+            files = list(selection)
+        # Ticket logs are staged below from verified bytes, never by `add`.
+        files = [p for p in files if p != root_log and p not in local_logs and p not in base_logs]
+        if files:
+            out("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", env=env,
+                input="".join(f":(top,literal){rel}\0" for rel in files))
+
+    staged: list[str] = []
+    for rel, data in sorted(kept.items()):
+        if data != base_logs.get(rel):
+            _stage_blob(env, rel, data)
+        staged.append(rel)
+    for rel, data in sorted(projected.items()):
+        if data != retired_base[rel]:
+            _stage_blob(env, rel, data)
+        staged.append(rel)
+    return staged
+
+
+def check_ticket_log(paths: TicketPaths, parent: str) -> None:
+    """Read-only check that the base's copy of this ticket's log is accounted for.
+
+    `ticket-exit` runs it before committing or pushing code, so a refusal
+    leaves the code branch unpushed.
+    """
+    rel = f"{paths.task_rel}/{TICKET_LOG_NAME}"
+    base_bytes = _base_blob(parent, rel)
+    if not base_bytes:
+        return
+    local = _local_log_bytes(paths.top, rel) or b""
+    if local.startswith(base_bytes):
+        return
+    retired = _local_log_bytes(paths.top, _retired_rel(paths.logs_rel, paths.tasks_rel, rel)) or b""
+    if base_bytes not in retired:
+        raise TicketGitError(
+            f"{rel} on the base has events this checkout neither holds nor "
+            "archived; another checkout wrote this ticket's log. Reconcile it "
+            "before publishing; nothing was committed or pushed"
+        )
 
 
 def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> str | None:
@@ -323,10 +548,11 @@ def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> 
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
         out("read-tree", parent, env=env)
-        selected = _task_files(paths, env)
-        if selected:
-            out("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", env=env,
-                input="".join(f":(top,literal){rel}\0" for rel in selected))
+        _stage_ticket_tree(
+            env, parent, top=paths.top, task_rel=paths.task_rel,
+            tasks_rel=paths.tasks_rel, logs_rel=paths.logs_rel, keep_local=True,
+            selection=_task_files(paths, env),
+        )
 
         base_log = git("show", f"{parent}:{paths.log_rel}", check=False)
         base_log_text = base_log.stdout if base_log.returncode == 0 else ""
@@ -437,18 +663,18 @@ def publish_recurring_run(
 
     The removal is recursive, like the local deletion that follows it, so a
     nested ticket under the run leaves the remote too (`_task_files`, which
-    the non-removing path uses, never selects nested tickets).
+    the non-removing path uses, never selects nested tickets). It publishes
+    each leaving ticket log's projected retired log and changes no local
+    file, so the local deletion after the push writes exactly those bytes and
+    a failed push can be retried as is (`_stage_ticket_tree`).
     """
 
     def stage(env: dict[str, str], parent: str) -> None:
-        if remove:
-            out("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--",
-                f":(top,literal){paths.task_rel}", env=env)
-            return
-        selected = _task_files(paths, env)
-        if selected:
-            out("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", env=env,
-                input="".join(f":(top,literal){rel}\0" for rel in selected))
+        _stage_ticket_tree(
+            env, parent, top=paths.top, task_rel=paths.task_rel,
+            tasks_rel=paths.tasks_rel, logs_rel=paths.logs_rel, keep_local=not remove,
+            selection=[] if remove else _task_files(paths, env),
+        )
 
     return _commit_on_base(
         remote=remote, base=base, top=paths.top, log_rel=paths.log_rel,
@@ -482,11 +708,23 @@ def state_publication(rel: str, local_text: str, remote_text: str | None) -> str
     return above + region
 
 
+def run_paths(top: Path, task_rel: str, tasks_rel: str, log_rel: str, logs_rel: str) -> TicketPaths:
+    """`TicketPaths` for a recurring run directory the runner publishes."""
+    return TicketPaths(
+        top=top, ticket=top / task_rel / "ticket.md", ticket_rel=f"{task_rel}/ticket.md",
+        task_rel=task_rel, tasks_rel=tasks_rel, log_rel=log_rel, logs_rel=logs_rel,
+    )
+
+
 def publish_recurring_state(
     *, top: Path, log_rel: str, state_rels: list[str], remove_rels: list[str],
-    log_refs: set[str], remote: str, base: str,
+    log_refs: set[str], remote: str, base: str, tasks_rel: str = "", logs_rel: str = "",
 ) -> tuple[str | None, list[str]]:
     """One commit with recurring template state, removed runs and outcome lines.
+
+    A removed run whose path a later firing reuses is not removed: the base's
+    earlier run there is replaced by the local one, and its history is
+    published from the retired log (`_stage_ticket_tree`).
 
     Returns the pushed commit (None when the base already matches) and the
     per-file problems that kept a state file out of it.
@@ -495,8 +733,13 @@ def publish_recurring_state(
 
     def stage(env: dict[str, str], parent: str) -> None:
         for rel in remove_rels:
-            out("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--",
-                f":(top,literal){rel}", env=env)
+            run = run_paths(top, rel, tasks_rel, log_rel, logs_rel)
+            reused = run.ticket.is_file() and not run.ticket.is_symlink()
+            _stage_ticket_tree(
+                env, parent, top=top, task_rel=rel, tasks_rel=tasks_rel,
+                logs_rel=logs_rel, keep_local=reused,
+                selection=_task_files(run, env) if reused else [],
+            )
         for rel in state_rels:
             local = top / rel
             if not local.is_file():
@@ -562,9 +805,15 @@ def fast_forward_base(
               f"lines in {paths.log_rel}; reconcile them before fast-forwarding",
               file=sys.stderr)
         return False
+    # The published commit's own paths hold this checkout's bytes: carry them
+    # too, so a file the commit adds (a nested ticket on replacement, a new
+    # retired log) never blocks the fast-forward as an untracked file.
+    own = [p for p in out("diff", "--name-only", "-z", f"{commit}^", commit).split("\0")
+           if p and os.path.lexists(paths.top / p)]
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
-        carried = save_carried_files(paths, backup)
+        carried = tuple(dict.fromkeys((*paths.carried, *own)))
+        git_carry.save_carried_files(paths.top, carried, backup)
         merged = None
         try:
             clear_carried_changes(paths, carried)
@@ -606,6 +855,9 @@ __all__ = [
     "publish_recurring_run",
     "publish_recurring_state",
     "publish_ticket",
+    "check_ticket_log",
+    "pending_log_paths",
+    "run_paths",
     "ref_tip",
     "require_unstaged_carried_paths",
     "restore_carried_files",

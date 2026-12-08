@@ -40,3 +40,25 @@ def test_zero_idle_days_disables_the_activity_gate(tmp_path: Path) -> None:
     )
     result = check_activity(_cfg(tmp_path, recurring_idle_days=0), date(2026, 9, 25))
     assert not result.inactive
+
+
+def test_activity_only_in_a_retired_log_counts(tmp_path: Path) -> None:
+    retired = tmp_path / "log" / "retired" / "team" / "work.log"
+    retired.parent.mkdir(parents=True)
+    retired.write_text("2026-09-24 12:00 v1 [team/work] [human:test] task done\n", encoding="utf-8")
+
+    result = check_activity(_cfg(tmp_path), date(2026, 9, 25))
+
+    assert result.last_human == date(2026, 9, 24)
+    assert not result.inactive
+
+
+def test_activity_in_a_ticket_log_or_session_log_counts(tmp_path: Path) -> None:
+    ticket = tmp_path / "tasks" / "work"
+    ticket.mkdir(parents=True)
+    (ticket / "ticket.md").write_text("---\ntitle: W\nstatus: active\n---\n", encoding="utf-8")
+    (ticket / "events.log").write_text("2026-09-20 12:00 v1 [work] [human:test] bumped\n")
+    (tmp_path / "log").mkdir()
+    (tmp_path / "log" / "s.log").write_text("2026-09-22 12:00 v1 [elsewhere] [human:test] x\n")
+
+    assert check_activity(_cfg(tmp_path), date(2026, 9, 25)).last_human == date(2026, 9, 22)

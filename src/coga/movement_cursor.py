@@ -106,9 +106,18 @@ def migrate(raw: bytes, state: dict, *, allow_reset: bool = False) -> tuple[dict
             "seen_movements": sorted(seen)}, reset
 
 
-def cursor(raw: bytes, state: dict, *, baseline: bool) -> tuple[list[str], int, bool]:
+def cursor(
+    raw: bytes, state: dict, *, baseline: bool, current: set[str] | None = None,
+) -> tuple[list[str], int, bool]:
+    """`(seen, new movement count, reset)` for one phone-home run.
+
+    `raw` is the shared `coga/log.md`, the only file a schema-1 cursor can
+    describe. `current` is the movement set across every log file
+    (`logfile.log_files`); it defaults to `raw`'s own movements.
+    """
     migrated, reset = migrate(raw, state, allow_reset=True)
-    current = movements(raw)
+    if current is None:
+        current = movements(raw)
     count = 0 if baseline or reset else len(current - set(migrated["seen_movements"]))
     return sorted(current), count, reset and not baseline
 

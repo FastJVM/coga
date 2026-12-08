@@ -158,7 +158,7 @@ def test_movement_counts_real_bumps_with_spaced_names_and_parentheses(repo, monk
 
     from coga.cli import app
     from coga.create import create_task
-    from coga.logfile import append_log, iter_log_messages
+    from coga.logfile import append_log, parse_events
 
     _write(repo / "coga.local.toml", 'user = "Jane Doe"\n')
     _write(repo / "workflows/review.md", """---
@@ -185,10 +185,12 @@ Review.
     for _ in range(2):
         result = CliRunner().invoke(app, ["bump", created["slug"]])
         assert result.exit_code == 0, result.output
-    messages = [message for _, message in iter_log_messages(cfg)]
+    # The bumps land in the ticket's own `events.log`, which phone-home reads.
+    events = created["path"] / "events.log"
+    messages = [event.message for event in parse_events(events.read_bytes())]
     assert "advanced to step 2 (review (owner)) → Jane Doe" in messages
     assert "task done" in messages
-    assert "[human:Jane Doe] task done" in (repo / "log.md").read_text(encoding="utf-8")
+    assert "[human:Jane Doe] task done" in events.read_text(encoding="utf-8")
     append_log(cfg, "recurring/phone-home", "human:Jane Doe", "task done")
     event = _run(repo, monkeypatch)[0][1]
     assert event["properties"]["movement_count"] == 2

@@ -42,10 +42,10 @@ disagrees with Git or GitHub, stop and resolve the discrepancy.
 
 ## Branch to merge
 
-Code lives on the ticket branch; the ticket and its `coga/log.md` lines live
+Code lives on the ticket branch; the ticket, its `events.log` included, lives
 on the base. Commit implementation and review changes without
-`coga/tasks/**` or `coga/log.md`, so a PR carries no ticket state and another
-ticket's edits never block it. The `exit` script publishes the ticket at every
+`coga/tasks/**`, `coga/log/**` or `coga/log.md`, so a PR carries no ticket
+state and another ticket's edits never block it. The `exit` script publishes the ticket at every
 step change, so `coga status` on a fresh clone of the base shows it current.
 When all deliverables live under `coga/tasks/**`, the workflow produces no
 PR diff because `exit` excludes them from branch commits, publishes the
@@ -60,7 +60,7 @@ agent-merge workflow merges and then bumps in its merge script.
 
 Before handing off code, reconcile with the base: run the local or packaged
 `git/ticket-enter/run.py rebase` with the ticket environment, which rebases
-the branch onto `<remote>/<base>` and keeps the live ticket files and log across it.
+the branch onto `<remote>/<base>` and keeps the live ticket files and logs across it.
 Inspect staged, unstaged and committed work separately. Preserve unique
 changes on both sides. If Git reports a conflict, a failed push, or
 unexpected dirt, keep local state, report the failure, and resolve it before
@@ -69,8 +69,9 @@ retrying.
 ## Branch step scripts
 
 `git/ticket-enter` runs before each step starts. It switches to the recorded
-branch and carries the checkout's live ticket, attachments and audit log
-across the switch, including any attachment deletions.
+branch and carries the checkout's live ticket, attachments, pending
+`coga/log/` files and `coga/log.md` across the switch, including any
+attachment deletions.
 
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
@@ -104,24 +105,28 @@ changes to those paths before creating the branch.
 `git/ticket-exit` runs once after `coga bump`, `coga mark done|canceled` and
 `coga block` have written the ticket:
 
-1. On the ticket branch, it commits everything except `coga/tasks/**` and
-   `coga/log.md` as `<slug>: handoff at <step>`, pushes the branch when the
-   remote lacks its tip, and switches back to the base with the live ticket
-   files and log. Other tickets' staged changes stay staged. Unstage any
+1. On the ticket branch, it first refuses when the fetched base's copy of
+   the ticket's `events.log` is not one this checkout extends
+   ([logs](#logs)). It then commits everything except `coga/tasks/**`,
+   `coga/log/**` and `coga/log.md` as `<slug>: handoff at <step>`, pushes
+   the branch when the remote lacks its tip, and switches back to the base
+   with the live ticket files and logs. Other tickets' staged changes stay staged. Unstage any
    changes to the carried ticket files or log before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
 2. It publishes one commit on `<remote>/<base>`, built in a temporary index
-   from that ref: this ticket's files and its own new `coga/log.md` lines.
+   from that ref: this ticket's files, its `events.log` (even when ignored
+   by a `*.log` rule) and any of its own new `coga/log.md` lines.
    It includes the task directory's tracked and non-ignored attachments and
    leaves nested tickets alone. Other tickets' edits and unpushed local
    base commits are never published.
-3. It fast-forwards the local base when it can. The working audit log keeps
-   the base's entries and any unpublished local appends. Edits to existing
-   local log entries require reconciliation before a fast-forward.
+3. It fast-forwards the local base when it can. The working `coga/log.md`
+   keeps the base's entries and any unpublished local appends. Edits to
+   existing local `coga/log.md` entries require reconciliation before a
+   fast-forward.
 
 `run.py rebase` rebases the ticket branch onto `<remote>/<base>`. It saves
-the live ticket, attachments, and log at a unique local Git ref and removes
+the live ticket, attachments, and logs at a unique local Git ref and removes
 the ref after restoring the files. If a rebase fails, use the ref printed
 in the error to recover. [Ticket-enter skill](../../../skills/git/ticket-enter/SKILL.md)
 
@@ -160,11 +165,12 @@ Shipped recurring workflows stay in the original checkout on the base branch.
   base with `git remote set-head <remote> <base>`. Without a remote it uses
   `init.defaultBranch` or `main`. Later steps check the recorded base and
   refuse divergence from the fetched remote.
-- `git/recurring-exit` publishes the run's files and audit lines in a
+- `git/recurring-exit` publishes the run's files and logs in a
   temporary index. Nested tickets publish their own changes. Completion of
-  a `recurring/<name>` run publishes the recursive removal before deleting
-  the local copy. A rejected push keeps the ticket and its exit-failure
-  record for `coga sync <run>`.
+  a `recurring/<name>` run publishes the recursive removal and its retired
+  logs without changing local files, and deletes the local copy only after
+  the push. A rejected push keeps the ticket and its exit-failure record for
+  `coga sync <run>`, which publishes the same commit.
 - The runner publishes template state, leftover removals and outcomes in
   its own commit. [Publication and recovery](../recurring/SKILL.md#publication)
 
@@ -178,18 +184,19 @@ base once, before they create a run or delete a leftover:
    nothing is checked; with no publication remote, this is the whole check.
 2. No modified tracked file under the Coga root, so a sweep never
    fast-forwards over, or publishes alongside, someone's uncommitted ticket
-   edit. Appends to `coga/log.md` and changes below the blackboard fence
+   edit. Appends to `coga/log.md` or a ticket's `events.log`, changes
+   under `coga/log/`, and changes below the blackboard fence
    in `coga/recurring/<name>/ticket.md` are exempt. Untracked files,
    such as new drafts, and changes outside the Coga root never refuse.
 3. A fetch of `<remote>/<base>` with an explicit refspec, then a
-   fast-forward of the local base to it. Pending `coga/log.md` lines are
-   carried across the fast-forward the way `git/recurring-exit` carries
-   them. For a template, incoming instructions and the local blackboard both
+   fast-forward of the local base to it. Pending log bytes are carried
+   across the fast-forward the way `git/recurring-exit` carries them; when
+   both the local and incoming copy of a log appended, it refuses. For a template, incoming instructions and the local blackboard both
    survive. Conflicting blackboard updates require reconciliation before
    the pull. Staged and unstaged edits keep their respective places.
 
 A detached `HEAD`, a ticket branch, a base that is ahead of or diverged from
-the remote, a refusing change, local edits to existing log lines, or a
+the remote, a refusing change, local edits to existing log bytes, or a
 fast-forward Git refuses stops the whole run with one message (exit 2), and
 nothing is created. Push or reconcile the base first. When the fast-forward
 moved `HEAD`, the sweep reads configuration and the recurring owner again
@@ -212,11 +219,42 @@ their merge-base versions in one atomic push. Reconcile any reported
 conflicts, unpublished branch work or different recorded base first.
 `--path <ticket>` rewrites a ticket in the working tree for manual recovery.
 
-## Shared audit log
+## Logs
 
-Lifecycle commands append to `coga/log.md`. The scaffold sets `merge=union`
-so both sides of an append conflict survive; the `exit` script adds only its
-ticket's new lines to the base's log. Log compaction snapshots the log and
-preserves bytes appended before its final read. An append between that read
-and the atomic replacement can still be lost. Keep compaction and routine
-writes apart when possible.
+Coga commands append events; agents and humans never edit a log.
+
+- **Ticket log**: `<ticket dir>/events.log` holds every event of a live
+  ticket. It is a CLI-written [attachment](../tickets/SKILL.md) and
+  publishes with the ticket at each step exit.
+- **Retired log**: deleting or retiring a ticket (`coga delete`,
+  `coga retire`, recurring cleanup and promotion) first moves each
+  `events.log` in its tree to `coga/log/retired/<ref>.log`, appending when
+  the file exists. A failed move leaves the rest in place; a retry finishes
+  it with each record once. Pending files under `coga/log/` are carried
+  across branch switches and never reach a code branch. Until session-end
+  publication exists, only recurring publishers and the retro deletion
+  commit publish retired logs, each for the tickets it removes; others stay
+  pending.
+- **Shared fallback**: events whose ref has no ticket directory (bootstrap
+  targets, `system`) and recurring sweep outcomes still go to
+  `coga/log.md`. Per-session logs under `coga/log/` will replace this fallback.
+- **Legacy file**: `coga/log.md` also keeps every line written before ticket
+  logs. The scaffold sets `merge=union` on it, and the `exit` script adds
+  only its ticket's new lines to the base's copy. Log compaction snapshots
+  it and preserves bytes appended before its final read; an append between
+  that read and the atomic replacement can still be lost. Keep compaction
+  and routine writes apart when possible.
+
+Readers collate these files, parsing each on its own. `coga usage`
+([coga/usage](../usage/SKILL.md)), idle detection and the phone-home
+movement count read every file. `coga show` reads the ticket's `events.log`
+and its `coga/log.md` lines, ordered by timestamp. The `coga status` updated
+column reads the listed tickets' logs and `coga/log.md`.
+
+Each ticket log has one writer: only one checkout holds a ticket at a time,
+so ticket logs are never merged. As a backstop, every publication accounts
+for each ticket log the base holds under the tree it touches. A log that
+stays must extend the base's bytes. A log that leaves the base (removed,
+or an earlier run at a reused recurring path) must occur in the retired log
+staged in the same commit, and that retired log must extend the base's copy.
+Otherwise the publisher refuses before pushing anything.

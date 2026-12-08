@@ -20,6 +20,7 @@ from textwrap import dedent
 
 import pytest
 from typer.testing import CliRunner
+from conftest import ticket_log_text
 
 from coga.cli import app
 from coga.config import load_config
@@ -323,7 +324,7 @@ def test_completion_identity_requires_matching_execution_context(
     assert result.exit_code == 0, result.output
     verb = "advanced" if action == "advance" else "finished"
     log_message = "advanced to step 2 (pr)" if action == "advance" else "task done"
-    assert f"[{actor}] {log_message}" in (repo / "log.md").read_text(encoding="utf-8")
+    assert f"[{actor}] {log_message}" in ticket_log_text(path)
     assert len(posts) == 1
     assert f"{finisher} {verb} *{slug}*" in posts[0]
 
