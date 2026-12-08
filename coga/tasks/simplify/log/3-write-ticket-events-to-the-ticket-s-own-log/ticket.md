@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -63,8 +63,11 @@ therefore treats `coga/log.md` as one more input (legacy plus that fallback).
 
 - [ ] `logfile.append_log(cfg, ref, ...)` appends to
       `<tasks dir>/<ref>/events.log` when `<tasks dir>/<ref>/ticket.md` is a
-      file inside the tasks dir, and to `coga/log.md` otherwise. No ticket
-      event for a live ticket is written to `coga/log.md`.
+      regular file inside the tasks dir with no symlinked path component, and
+      to `coga/log.md` otherwise. No ticket event for a live ticket is written
+      to `coga/log.md`. An existing `events.log` that is a symlink or not a
+      regular file makes the append raise `OSError` naming it, rather than
+      writing through the link or falling back.
 - [ ] Recurring sweep lines (`recurring_runner._log_outcome` and
       `recurring`'s "deleted finished run left by an earlier completion") are
       written to the shared log explicitly, never to an open run's
@@ -76,29 +79,90 @@ therefore treats `coga/log.md` as one more input (legacy plus that fallback).
       tree (the ticket and any nested child ticket, each under its own ref) to
       `coga/log/retired/<ref>.log` before removing the directory, appending
       when that file already exists (recurring runs reuse `recurring/<name>`).
-      A failed move aborts the deletion with `DeleteTaskError` and deletes
-      nothing.
+      Retirement is resumable, not transactional: each log is appended
+      (skipped when the destination already ends with the source bytes), then
+      unlinked, one at a time. A failure raises `DeleteTaskError` before any
+      `rmtree`. Logs already moved stay moved, the rest and every other file
+      stay in place, and a retry finishes with each record exactly once.
+      A retired destination with a symlinked component refuses.
 - [ ] `coga retire` (done), `coga delete`, `coga run delete-task`,
       recurring-promote, `recurring._discard_partial_run` and the recurring
       leftover cleanup all retire logs, because they all go through
       `run_delete_task`. Recurring-promote writes its "promoted to recurring
-      template" line before the deletion so it lands in the retired log.
+      template" line before the deletion so it lands in the retired log, and
+      its attachment copy skips `events.log` in the source ticket and in every
+      nested ticket directory, so no source history lands in the template.
 - [ ] `git/ticket-exit` publishes `<task>/events.log` with the ticket, even
       when the repo's `.gitignore` matches `*.log`; `commit_code` never
-      commits it to the code branch (it is under the excluded tasks path).
-- [ ] `git/recurring-exit` publishing a `done` run's removal publishes the
-      run's retired log in the same commit, and `publish-state --remove`
-      publishes the retired log of each removed leftover.
-- [ ] Prefix backstop: every publish that stages a ticket log or retired log
-      (`publish_ticket`, `publish_recurring_run`, `publish_recurring_state`)
-      refuses with `TicketGitError` when the base's copy of that file is not a
-      byte prefix of the local copy (a missing local file counts as empty).
-      Nothing is pushed and local state is untouched.
-- [ ] Readers collate: `last_activity_map`, `views.last_updated_map`,
-      `task_log_lines`, `iter_log_messages`, `usage.load_records` and
-      `coga_edge.phone_home`'s movement count read ticket logs, retired logs,
-      session logs (`coga/log/*.log`, empty until ticket 4) and `coga/log.md`,
-      parsing each file separately.
+      commits it to the code branch (it is under the excluded tasks path) and
+      never commits anything under `coga/log/` (a new exclusion).
+- [ ] Log accounting on publish (one rule for `publish_ticket`,
+      `publish_recurring_run` and `publish_recurring_state`). For every
+      `events.log` the base holds under a ticket directory the commit touches:
+      if the local tree keeps that ticket, the base bytes must be a prefix of
+      the local live log. If the ticket leaves the base (removed, or replaced
+      by a new instance at the same path), the base bytes must occur in the
+      projected retired log for its ref, which is staged in the same commit.
+      The projected retired log is the local retired log plus any live log
+      still waiting to be retired, using retirement's own rule. Every staged
+      retired log must also extend the base's copy as a prefix. On any
+      violation the publisher raises `TicketGitError` naming the file, before
+      pushing anything.
+- [ ] Command boundary for that refusal: in `publish_*` nothing is pushed and
+      no local file changes. `git/ticket-exit` checks the ticket's log against
+      the fetched base before it commits or pushes the code branch, so a
+      prefix refusal there also leaves the code branch unpushed. A refusal
+      after that point (the base moved between check and publish) leaves the
+      code push standing and is recorded as `## Step exit failure` for
+      `coga sync`, as any publish failure is today.
+- [ ] A `done` recurring run's exit publishes the removal plus its projected
+      retired logs (the run and each nested ticket) without touching local
+      files. Only after the push does `_delete_run` retire them locally, which
+      produces exactly the published bytes. A rejected push followed by
+      `coga sync` with no new events publishes the same commit. A divergent
+      nested live log on the base refuses. A retry whose earlier push landed
+      but whose local deletion did not succeeds with nothing new to push.
+- [ ] Reused recurring path: `_publish_recurring_state` always passes
+      `--remove` for a removed leftover, and `_publish` keeps it even when the
+      path exists again. When the base's run at that path is an earlier
+      instance (its `events.log` is not a prefix of the local one), any
+      publisher replaces the base's run tree with the local run tree, nested
+      tickets included, and stages the archived history (accounting rule
+      above). Both runs' histories are readable from a fresh clone.
+- [ ] Carry: every pending change under `coga/log/` (modified, untracked or
+      ignored) is carried by `TicketPaths.carried`, the recurring publishers'
+      `CarriedPaths`, and megalaunch `return_to_start_branch`, whose untracked
+      listing also includes ignored `events.log` and `coga/log/` files.
+      `fast_forward_base` reaches the pushed commit on a recurring template's
+      first and second firing, and after an ordinary `coga delete` or
+      `coga retire`, when the incoming base holds the same retired bytes (new
+      or appended).
+- [ ] Recurring preflight (`recurring_checkout.prepare_checkout`): a tracked
+      or untracked ticket log or `coga/log/` file is carried, not refused.
+      The rule, using bytes: local must extend HEAD's copy, and the result is
+      whichever of local and incoming extends the other. Anything else refuses
+      with "both checkouts appended to `<path>`". A late event on an unrelated
+      ticket plus an incoming base commit still lets the sweep run and keeps
+      the line.
+- [ ] `retro/done-ticket` ("Delete processed sources on the base") adds each
+      deleted source's `coga/log/retired/<ref>.log` (with `git add -f`) to the
+      deletion commit.
+- [ ] Reader inputs per command:
+      - all files (`coga/log.md`, `coga/log/*.log` sessions, retired, every
+        ticket's `events.log`): `last_activity_map` (`check_activity`),
+        `usage.load_records`, and phone-home's movement count.
+      - `task_log_lines(cfg, ref)` (`coga show`): the ticket's own
+        `events.log`, plus its lines in `coga/log.md` (legacy lines until
+        ticket 5, and recurring sweep lines until ticket 4). The two are
+        stable-sorted by timestamp, with `coga/log.md` first on a tie. A legacy
+        continuation line stays with its event. It reads no session or
+        retired log. A live ticket's lines never go to a session log, and a
+        reused recurring ref's retired log belongs to earlier runs.
+      - `coga status`: see the I/O budget criterion below.
+      - `coga/log.md` only: `iter_log_messages` (whose readers, `LegacyLedger`
+        and `migrate_recurring_state`, look for legacy ledger lines, which
+        never existed elsewhere), `first_activity_map`, and `trim_log`.
+      Each file is parsed separately.
 - [ ] Equivalence test: a fixture `coga/log.md` split by ref into per-ticket
       `events.log` files (plus one retired ticket) gives the same
       `coga show` lines, the same `coga usage` rollup, the same `coga status`
@@ -109,9 +173,22 @@ therefore treats `coga/log.md` as one more input (legacy plus that fallback).
       no later appends leaves `git status --porcelain -- coga/` empty and the
       base holding the ticket's `events.log`. (Lines written after the final
       exit stay dirty; ticket 4 publishes them.)
-- [ ] `coga status` reads only the listed tickets' own `events.log` files plus
-      `coga/log.md` once; it never globs the whole tasks tree or reads retired
-      logs.
+- [ ] `coga status` I/O budget, tested at
+      `bootstrap/status/ticket.py::render_status` by recording which log
+      files are opened. It reads only the listed tickets' own `events.log`
+      plus `coga/log.md` once for the updated column. It reads `coga/log.md`
+      once more only for `--order-by created` when a listed ticket lacks
+      `created:` (`service_order.creation_times`), and once more only for the
+      recurring footer when a template has no `## Recurring` section
+      (`LegacyLedger`). It never reads retired logs, session logs or an
+      unlisted ticket's log.
+- [ ] Mixed-source tests, kept separate from the equivalence test: one ref
+      with lines in `coga/log.md`, a session log, its retired log and its live
+      log gives the timestamp-ordered usage rollup and activity, and
+      `coga show` lists only its `coga/log.md` and live lines. A session-log
+      fixture line
+      appears in usage and activity. A file named `events.log` in an
+      attachment directory without `ticket.md` contributes nothing.
 - [ ] Docs in the same PR (see Proposed shape, step 8); `python -m pytest`
       and `coga validate --json` pass.
 
@@ -132,32 +209,42 @@ therefore treats `coga/log.md` as one more input (legacy plus that fallback).
    `recurring` (the `append_log` after `run_delete_task` in the
    finished-leftover helper) to `append_shared_log`. Update the module
    docstring.
-3. **Retirement** (`logfile.retire_ticket_logs(cfg, task_dir) -> list[Path]`).
-   Walk `task_dir` for `events.log` files whose directory holds `ticket.md`,
-   derive each ref with `ref_tag_for_path`, append the bytes (with the LF
-   rule) to `retired_log_path`, then unlink the source. Return the retired
-   paths. `delete_task.run_delete_task` calls it before `shutil.rmtree`.
-   Order is append, then unlink, then rmtree, so a failed rmtree cannot
-   duplicate lines on retry. In
+3. **Retirement** (`logfile`). `retired_bytes(dest: bytes, live: bytes) ->
+   bytes`: `dest` unchanged when it already ends with `live` (or `live` is
+   empty), else `dest` + LF-if-needed + `live`. Retirement and the
+   publishers' projected retired log both use it.
+   `ticket_logs_under(cfg, task_dir) -> list[tuple[str, Path]]`: `(ref,
+   path)` for each regular, non-symlink `events.log` whose directory holds a
+   regular `ticket.md`, refs from `ref_tag_for_path`.
+   `retire_ticket_logs(cfg, task_dir) -> list[Path]`: for each, check that the
+   destination has no symlinked component, write `retired_bytes` to it with
+   an atomic replace, then unlink the source. Return the destinations.
+   `delete_task.run_delete_task` calls it before `shutil.rmtree`, turning
+   `OSError` into `DeleteTaskError`. In
    `bootstrap/recurring-promote/promotion.py`, move the "promoted to recurring
-   template" `append_log` before `run_delete_task`.
+   template" `append_log` before `run_delete_task`, and make the attachment
+   copy skip `events.log` beside any `ticket.md` (a `copytree` ignore
+   callback for nested directories).
 4. **Collation** (`logfile`). Add `log_files(cfg) -> list[Path]` in a fixed
    order: `coga/log.md`, sorted `coga/log/*.log`, sorted
-   `coga/log/retired/**/*.log`, sorted `coga/tasks/**/events.log`. Each file
-   is read and split on its own (`log_lines` / `parse_events`), so a file
-   without a trailing LF can never fuse with the next file's first line.
+   `coga/log/retired/**/*.log`, then sorted ticket logs (`events.log` beside a
+   regular `ticket.md`; symlinks skipped and reported by `coga validate`).
+   Each file is read and split on its own (`log_lines` / `parse_events`), so
+   a file without a trailing LF can never fuse with the next file's first
+   line.
    - `last_activity_map(cfg)`: across `log_files`, keep the **maximum**
      timestamp per ref. Across files, a later line is not always a later
      time.
    - `last_activity_for(cfg, refs)` (new): `coga/log.md` once plus each ref's
      own `events.log`; maximum per ref. `views.last_updated_map` uses it.
-   - `task_log_lines(cfg, ref)`: `coga/log.md` lines for the ref (keeping
-     legacy continuation lines, as today), then the retired log for the ref,
-     then the ticket's whole `events.log` in file order.
-   - `iter_log_messages(cfg)`: yields across `log_files` in that order. Its
-     callers (`recurring.LegacyLedger`, `coga_edge.migrate_recurring_state`)
-     build sets or keep a maximum period, so they don't depend on cross-file
-     order. Document that only order within a file is guaranteed.
+   - `task_log_lines(cfg, ref)`: events for the ref from `coga/log.md` and
+     the ticket's own `events.log`, stable-sorted by timestamp with ties in
+     that order. Legacy continuation lines
+     travel with their event, and an untimestamped opaque line takes its
+     preceding event's time in the same file.
+   - `iter_log_messages(cfg)` is unchanged and stays on `coga/log.md`. Its
+     docstring says why: legacy ledger lines exist only there. This keeps
+     `coga status`'s recurring footer off the collated set.
    - Delete `iter_log_messages_reverse`. It has had no production caller
      since `e18db97f4` removed the paused-provenance scan. Move its
      missing-trailing-newline test intent to a collation test (a file without
@@ -183,19 +270,43 @@ therefore treats `coga/log.md` as one more input (legacy plus that fallback).
      locally or in the index, even when it is ignored, so the carry
      (`TicketPaths.carried`) and `publish_ticket` both cover it. Stage it with
      `add -f`.
-   - New `_stage_log(env, parent, rel, top)`: read the base blob as bytes
-     (`git cat-file blob <parent>:<rel>`); refuse unless it is a prefix of the
-     local bytes; then `hash-object -w` the local bytes and
-     `update-index --cacheinfo`. `publish_ticket` uses it for the ticket's
-     `events.log`. `publish_recurring_run` and `publish_recurring_state` take
-     an extra `log_rels` list staged the same way.
-   - `recurring-exit` `exit_()`: when `done`, call `retire_ticket_logs` before
-     `publish_recurring_run(..., remove=True)` and pass the retired rels.
-     `_delete_run` then finds no `events.log`. A failed push leaves the run
-     directory and the retired file for the `coga sync` retry, which calls
-     `retire_ticket_logs` again (a no-op, or it appends lines written since).
-   - `coga_edge.recurring_publication._publish`: for each `--remove` leaf, add
-     `retired_log_path(cfg, "recurring/<leaf>")` to `log_rels` when it exists.
+   - New `_stage_ticket_tree(env, parent, *, task_rel, tasks_rel, logs_rel,
+     top, keep_local: bool)`, the single implementation of the accounting
+     criterion. It lists the base's `events.log` blobs under `task_rel`
+     (`ls-tree -r`, beside a `ticket.md`) and reads them as bytes
+     (`cat-file blob`). It decides whether the base holds an earlier instance
+     (root log not a prefix of the local root log). When removing or
+     replacing, it runs `rm -r --cached` on the tree, then adds the local
+     tree: `_task_files` for an ordinary ticket, or the whole local run tree
+     with nested tickets on replacement. Each leaving log's bytes must occur
+     in `retired_bytes(local retired, local live or b"")`. That projected
+     retired blob is staged with `hash-object -w` + `update-index` after its
+     own prefix check against the base's retired blob. Kept logs go through
+     the prefix check and are staged with `add -f`.
+     `publish_ticket`, `publish_recurring_run` and `publish_recurring_state`
+     all stage through it. A helper `check_ticket_log(paths, remote, base)`
+     runs the same check read-only. `ticket-exit` calls it after fetching,
+     before `commit_code`.
+   - `recurring-exit` `exit_()`: publishes the removal from local state
+     (projected retired logs), then `_delete_run`. It does not retire before
+     publishing, so a failed push leaves every local file as it was for
+     `coga sync`.
+   - `recurring_runner._publish_recurring_state` drops its
+     `ref.path.exists()` filter. `recurring_publication._publish` keeps every
+     `--remove` leaf and passes it with `keep_local=<path exists>`.
+   - Carry: `pending_log_paths(top, logs_rel)` lists modified, untracked and
+     ignored files under `coga/log/` (`diff --name-only HEAD` plus
+     `ls-files --others` without `--exclude-standard`). `TicketPaths.carried`
+     and the `CarriedPaths` that `recurring_publication._publish` builds
+     include them, plus every `events.log` and retired path the commit staged.
+     `commit_code` adds `:(top,literal,exclude)<logs_rel>`. Megalaunch
+     `return_to_start_branch` adds the same paths, and ignored `events.log`
+     files, to its untracked selection.
+   - `git_carry.carry_log_bytes(before, working, incoming) -> bytes`
+     implements the byte rule from the preflight criterion.
+     `recurring_checkout._carried_changes` exempts tracked ticket logs and
+     `coga/log/` files, and `_plan_carry` / `_fast_forward` carry them, along
+     with untracked or ignored ones the incoming commit adds, through it.
    - Keep the existing `coga/log.md` merge (`merged_log`, `merged_log_refs`,
      `fast_forward_base`'s prefix check, megalaunch `_restore_live_state`) for
      fallback and legacy lines. Ticket 6 removes it.
@@ -225,6 +336,24 @@ therefore treats `coga/log.md` as one more input (legacy plus that fallback).
    recurring-exit Git tests (events.log published, ignored `*.log`, prefix
    refusal, round-trip clean), and one `events.log` added to
    `tests/fixtures/seeded-repo/coga/tasks/` next to the legacy `log.md`.
+   The design review adds these cases, each named in a criterion above:
+   - Retirement: failure injected on the second ticket and between append
+     and unlink; after a retry, compare the original archive prefix, every
+     source path and the final record counts.
+   - Reused path: an already-published leftover in
+     `tests/test_recurring_enter_exit.py::test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it`,
+     with both histories read back from a fresh clone.
+   - Recurring exit: a rejected push followed by sync with no new events, a
+     divergent nested live log, and a missing local archive.
+   - Fast-forward: the first and second firing, and ordinary
+     delete/retire.
+   - Preflight: a late event on an unrelated ticket plus an incoming
+     commit.
+   - The status I/O budget, the mixed-source `coga show`, the session-file
+     fixture and the stray `events.log` attachment.
+   - Symlinked `events.log` and a symlinked retired destination.
+   - Promote of a ticket with nested children whose logs must not reach the
+     template.
 
 ### Out of scope
 
@@ -240,6 +369,10 @@ therefore treats `coga/log.md` as one more input (legacy plus that fallback).
 - Rewriting the ref tags of a moved or renamed ticket (known follow-up).
 - A lock or merge for two checkouts writing one ticket log. The prefix
   backstop only detects it.
+- Interim limitation until ticket 4: a late line on another ticket leaves its
+  tracked `events.log` dirty. A `git switch` that changes that file refuses,
+  as Git does for any dirty tracked file. Only the current ticket's log and
+  `coga/log/` are carried.
 
 ## Context
 
@@ -416,22 +549,31 @@ remote: origin
 - Decision: `last_activity_map` takes the maximum per ref, not the last line
   seen. Across files, the last line read is not the latest event.
 
-## Open Questions
+## Owner decisions (implement step, 2026-12-07)
 
-1. **Where do recurring sweep lines live?** The spec keeps
-   `run <period> ok|failed|skipped` outcomes and "deleted finished run" in the
-   shared log via `append_shared_log`. That leaves `publish-state`'s log
-   handling unchanged and hands them to ticket 4's session log. Alternative:
-   the template's own `coga/recurring/<name>/events.log`, published by
-   `publish-state`. That gives a per-job history, but it adds a file to state
-   carriers that `tests/test_packaging.py` would have to approve.
-2. **Retention of the new logs.** `trim_log` keeps trimming only
-   `coga/log.md`. Ticket logs go when the ticket is retired, but retired logs
-   (especially `recurring/<name>.log`, which gains every run) grow without
-   bound. Should this be a known follow-up alongside session-log retention,
-   or in scope here?
-3. **The paused-provenance scan named in this ticket no longer exists**
-   (removed by `e18db97f4`). Confirm it simply drops out of scope.
+- The owner chose to resolve the evaluator's must-fix items in the spec during
+  implement, not to send the ticket back to design. Each item maps to the
+  criteria as follows:
+  1. "Reused recurring path" and "Log accounting on publish".
+  2. "A `done` recurring run's exit" and "Command boundary".
+  3. "Carry" and the `retro/done-ticket` criterion.
+  4. The resumable retirement in the `run_delete_task` criterion.
+  5. "Recurring preflight".
+  6. "Reader inputs per command", the status I/O budget and the mixed-source
+     tests.
+  7. The symlink rules in the writer and retirement criteria, ticket-log
+     discovery limited to directories with `ticket.md`, and the promote copy
+     exclusion.
+- Open questions, answered with the defaults:
+  - Sweep lines go to the shared log via `append_shared_log`.
+  - Retention for the new logs is a follow-up.
+  - The paused-provenance scan drops out of scope.
+- `coga show` reads only the ticket's `events.log` plus `coga/log.md`
+  (owner, 2026-12-07). The owner added to `coga-dev/principles` that work is
+  transient until it reaches the remote, which item 2's design follows.
+- `iter_log_messages` stays on `coga/log.md` (reversing the original shape).
+  Its only readers look for legacy ledger lines, and keeping it there keeps
+  `coga status` off the collated set.
 
 ## Evaluator review
 
@@ -452,3 +594,209 @@ Revise before implementation. The ticket body composes correctly and the frozen 
 - Add the ignored-file fixture to `src/coga_edge/megalaunch.py::return_to_start_branch` coverage. Its separate `ls-files --others --exclude-standard` selection bypasses `TicketPaths.carried`; the context's open check has a concrete answer.
 - Keep the group README update as a separate base handoff. It lives outside this ticket under `coga/tasks/`, which `commit_code` excludes and `publish_ticket` scopes to the current ticket.
 - The source supports dropping the paused-provenance tests for the removed reader, retaining the missing-LF regression on collation, and deferring retention policy. The explicit shared writer for sweep outcomes also matches the current runner's publication boundary.
+
+## PR
+
+```yaml
+title: Write ticket events to the ticket's own events.log
+author: claude
+author_evidence: Implement session ran Claude Code with claude-opus-5-5; two Claude subagents
+  updated docs and stale tests under its direction.
+head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
+base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
+depth: deep
+rationale: Changes where every event is written, how deletion and publication move logs, and
+  the carry rules around branch switches. Wide surface (93 files) and no independent code
+  review yet.
+implementation: append_log writes a live ticket's events to <ticket dir>/events.log; refs
+  without a ticket directory and sweep lines stay in coga/log.md. Deletion retires each ticket
+  log in the tree to coga/log/retired/<ref>.log resumably. Publication accounts for every
+  base ticket log it touches and refuses before pushing when another checkout wrote one. Readers
+  collate the files.
+deviations: 'Owner decisions recorded on the blackboard: coga show reads only the ticket''s
+  events.log plus its coga/log.md lines; retention is a follow-up; the paused-provenance scan
+  is dropped; a new principle states work is transient until it reaches the remote.'
+limitations: Until ticket 4, a dirty events.log on another ticket can block git switch, and
+  retired logs are published only by recurring publishers and retro deletions. Reused recurring
+  path detection relies on a finished run's log ending with completion events. Replacing an
+  earlier run publishes the new run's nested tickets with it.
+files:
+  README.md: History bullet names ticket and retired logs.
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: Documentation names where events
+    are written and read.
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: Documentation names where events
+    are written and read.
+  docs/contexts/coga-dev/internals/spool-merge/SKILL.md: Documentation names where events
+    are written and read.
+  docs/contexts/coga-dev/patterns/SKILL.md: Documentation names where events are written and
+    read.
+  docs/contexts/coga-dev/principles/SKILL.md: 'Owner-approved principle: work is transient
+    until it reaches the remote.'
+  scripts/clean-install/container.sh: Release and build checks read the ticket's events.log
+    as well as coga/log.md.
+  src/coga/commands/init.py: Guide line covers events.log.
+  src/coga/delete_task.py: Retire every ticket log in the tree before removing it.
+  src/coga/git_carry.py: 'carry_log_text: carry an append-only log by prefix, refusing two
+    appenders.'
+  src/coga/logfile.py: Route events to the ticket's events.log or coga/log.md, retire logs
+    resumably, collate readers.
+  src/coga/movement_cursor.py: Accept movements collated from every log file.
+  src/coga/notification/__init__.py: Docstrings name the ticket log.
+  src/coga/paths.py: Name events.log, coga/log/ and retired log paths.
+  src/coga/recurring.py: Recurring deletion line goes to the shared log.
+  src/coga/recurring_checkout.py: Recurring preflight carries pending and untracked event
+    logs across the fast-forward.
+  src/coga/recurring_runner.py: Sweep outcomes go to coga/log.md; always publish removed runs.
+  src/coga/resources/prompt.md: Documentation names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: New Logs section
+    owns the ticket-log, retired-log and accounting contract.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: Log before retiring;
+    keep ticket logs out of the template.
+  src/coga/resources/templates/coga/bootstrap/show/ticket.md: Documentation names where events
+    are written and read.
+  src/coga/resources/templates/coga/bootstrap/show/ticket.py: coga show reads the ticket's
+    events.log and its coga/log.md lines.
+  src/coga/resources/templates/coga/bootstrap/skills/code/address-pr-comments/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/code/implement/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/code/open-pr/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/push-and-open-pr/run.py: Dirty check
+    exempts pending coga/log/ files.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py: 'Docstring:
+    publish from local state, then retire locally.'
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/run.py: Check the ticket
+    log against the base before pushing code; keep coga/log/ off code commits.
+  src/coga/resources/templates/coga/bootstrap/skills/retro/done-ticket/SKILL.md: Documentation
+    names where events are written and read.
+  src/coga/resources/templates/coga/recurring/phone-home/ticket.md: Documentation names where
+    events are written and read.
+  src/coga/resources/templates/coga/recurring/trim-log/operations.md: Documentation names
+    where events are written and read.
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.md: Documentation names where
+    events are written and read.
+  src/coga/taskfile.py: Docstring names events.log.
+  src/coga/usage.py: Usage reads every log file.
+  src/coga/validate.py: Report a linked or non-regular events.log as a ticket-log error.
+  src/coga/views.py: coga status reads only the listed tickets' logs plus coga/log.md.
+  src/coga_edge/megalaunch.py: Carry ignored ticket and retired logs when returning to the
+    start branch.
+  src/coga_edge/phone_home.py: Movement count reads every log file.
+  src/coga_edge/recurring_publication.py: Publish removals with log accounting and carry pending
+    logs.
+  src/coga_edge/ticket_git.py: Log accounting on publication; carry new log paths and the
+    commit's own paths in fast-forward.
+  src/coga_edge/validate_drift.py: Classify the new ticket-log validator kind for Dream.
+  tests/conftest.py: Helpers reading shared, ticket, retired and collated logs.
+  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/events.log: Seeded fixture
+    holds one ticket log beside the legacy log.md.
+  tests/test_authoring.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_clean_install_harness.py: Fake coga writes the ticket's events.log.
+  tests/test_code_implement_skill.py: Implement skill excludes coga/log/**.
+  tests/test_commands.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_create.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_edge_distribution.py: Expectations read ticket events from events.log or the
+    retired log.
+  tests/test_init.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_launch.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_launch_restart.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_launch_script.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_log_retention.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_logfile.py: Routing, symlink refusal, LF rule, resumable retirement, collation
+    and show ordering.
+  tests/test_mark.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_megalaunch.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_migrate_in_progress.py: Expectations read ticket events from events.log or the
+    retired log.
+  tests/test_notification_messages.py: Expectations read ticket events from events.log or
+    the retired log.
+  tests/test_open_pr.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_owner.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_recurring.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_recurring_activity.py: Activity from retired, ticket and session logs.
+  tests/test_recurring_enter_exit.py: Reused path replacement, retry after rejected push or
+    failed deletion, nested divergence, preflight carry.
+  tests/test_recurring_shims.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_smoke.py: Expectations read ticket events from events.log or the retired log.
+  tests/test_step_scripts.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_telemetry.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_ticket_enter_exit.py: Ticket-log publication, ignored logs, divergence refusal,
+    megalaunch and retired-log carry.
+  tests/test_ticket_logs.py: Promote retires ticket logs and keeps them out of the template.
+  tests/test_upstream_coga.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_usage.py: Retired usage survives; each log read once.
+  tests/test_usage_report.py: Expectations read ticket events from events.log or the retired
+    log.
+  tests/test_views.py: Split logs read like the shared log; status I/O budget.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: No independent code review in the implement step; the evaluator reviewed the spec
+    only. The review step should run one.
+checks:
+- command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  status: passed
+  head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
+  base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
+  detail: 3225 passed, 27 skipped, after rebasing onto origin/main.
+- command: cd coga && ../.venv/bin/coga validate --json
+  status: passed
+  head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
+  base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
+  detail: 122 ok, 0 errors, 67 pre-existing warnings.
+- command: bash -n scripts/clean-install/container.sh
+  status: passed
+  head: 0dfec5af8f3300959bc4ce612c93e8fef3323d93
+  base: 097bb6b0ee30b4d5ecf46067a4b396bc30aca268
+  detail: Syntax check of the edited harness script.
+```
