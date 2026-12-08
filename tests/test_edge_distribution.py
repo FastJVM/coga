@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from conftest import retired_log_text, shared_log_text, ticket_log_text
+
 import ast
 import os
 import shlex
@@ -245,7 +247,8 @@ assert create_named(load_config(Path("coga")), "phone-home").created
     _run(root / "coga", env, "-m", "coga.cli", "launch", "recurring/phone-home")
     # The finished run (and its copied shim) is deleted at completion.
     assert not period.parent.exists()
-    assert "[recurring/phone-home] [system] task done" in (root / "coga/log.md").read_text(encoding="utf-8")
+    # Its events moved to the retired log with it.
+    assert "[recurring/phone-home] [system] task done" in retired_log_text(root / "coga", "recurring/phone-home")
     assert (not template.exists()) if fork == "template" else template.is_file()
     assert not (guard / "called").exists()
 
@@ -281,7 +284,13 @@ def test_installed_shim_launch_completes_or_fails_without_agent(tmp_path, edge_w
     period = root / "coga/tasks/recurring/phone-home/ticket.md"
     from coga.ticket import Ticket
     ticket = Ticket.read(period) if period.exists() else None
-    log = (root / "coga/log.md").read_text(encoding="utf-8")
+    # A finished run's events are retired with it; an unfinished one keeps
+    # its own `events.log`; post-deletion lines land in the shared log.
+    log = (
+        shared_log_text(root / "coga")
+        + retired_log_text(root / "coga", "recurring/phone-home")
+        + ticket_log_text(period.parent)
+    )
     if missing:
         assert result.returncode != 0
         output = result.stdout + result.stderr

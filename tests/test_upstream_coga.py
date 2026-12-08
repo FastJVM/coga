@@ -6,6 +6,8 @@ than imported from the package.
 
 from __future__ import annotations
 
+from conftest import event_log_text
+
 import importlib.util
 import json
 import sys
@@ -198,7 +200,7 @@ def test_first_run_files_every_entry_and_second_run_files_none(
     ):
         assert line in body
     assert "The client's developer-flow context says" in body
-    log = (company / "log.md").read_text(encoding="utf-8")
+    log = event_log_text(company)
     assert "[recurring/upstream-coga] created (status=draft)" in log
     assert _template_cursors(company) == {
         "multiply": "2026-09-10-bump-flag-is-undocumented"

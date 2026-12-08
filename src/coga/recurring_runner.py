@@ -18,7 +18,7 @@ from coga.compose import LaunchContext
 from coga.config import Config, ConfigError, ConfigParseError, load_config, step_script_env
 from coga.launch import LaunchBail, interactive_stdio_has_tty
 from coga.launch_script import SCRIPT_ENTRY_POINT, prepare_launch_hook
-from coga.logfile import append_log
+from coga.logfile import append_log, append_shared_log
 from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_blocked, mark_done
 from coga.notification import notify
 from coga.workflow import WorkflowError
@@ -440,14 +440,15 @@ def _log_outcome(
     """Append this template's one outcome line for this sweep or named launch.
 
     `run <period> ok|failed|skipped (<reason>)` under `recurring/<name>`,
-    actor `system:recurring`. History only: nothing reads it back to decide
-    what to run.
+    actor `system:recurring`, written to the shared `coga/log.md` because an
+    open run ticket has the same ref. History only: nothing reads it back to
+    decide what to run.
     """
     message = f"run {period or '-'} {result}"
     if reason:
         message += f" ({_one_line(reason)})"
     try:
-        append_log(cfg, _recurring_ref(template), SWEEP_ACTOR, message)
+        append_shared_log(cfg, _recurring_ref(template), SWEEP_ACTOR, message)
     except OSError as exc:
         pub.log_failed = True
         typer.secho(
@@ -535,8 +536,9 @@ def _publish_recurring_state(
     for name in sorted(pub.states):
         args += ["--state", name]
     for ref in pub.removed:
-        if not ref.path.exists():
-            args += ["--remove", ref.path.name]
+        # Also when a later firing reuses the path: the publisher replaces the
+        # base's earlier run and publishes its retired history.
+        args += ["--remove", ref.path.name]
     for name in sorted(pub.templates):
         args += ["--log-ref", _recurring_ref(name)]
     if not args:

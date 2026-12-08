@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import load_phone_home
+from conftest import event_log_text, load_phone_home, retired_log_text
 from typer.testing import CliRunner
 
 from coga.cli import app
@@ -178,7 +178,7 @@ def test_period_task_runs_its_shim_headlessly_and_closes_its_own_step(
     assert (ref.task_dir / SCRIPT_ENTRY_POINT).is_file()
     # Only the reserved name travels; other template siblings stay put.
     assert sorted(path.name for path in ref.task_dir.iterdir()) == sorted(
-        ("ticket.md", SCRIPT_ENTRY_POINT)
+        ("events.log", "ticket.md", SCRIPT_ENTRY_POINT)
     )
     script = ref.task_dir / SCRIPT_ENTRY_POINT
     source = script.read_text(encoding="utf-8")
@@ -190,7 +190,7 @@ def test_period_task_runs_its_shim_headlessly_and_closes_its_own_step(
     assert result.exit_code == 0, result.output
     # Finished: the exit script deletes the run (no Git here to publish to).
     assert not ref.path.exists()
-    audit = (seeded / "log.md").read_text(encoding="utf-8")
+    audit = event_log_text(seeded)
     assert audit.count("[system] task done") == 1
     assert "[human:marc] task done" not in audit
     assert f"system finished *{ref.id_slug}*" in capfd.readouterr().err
@@ -286,7 +286,7 @@ def test_phone_home_real_suppressed_shim_updates_parent_and_finishes(seeded, cap
     result = CliRunner().invoke(app, ["launch", outcome.ref.id_slug])
     assert result.exit_code == 0, result.output
     assert not outcome.ref.path.exists()
-    assert "[recurring/phone-home] [system] task done" in (seeded / "log.md").read_text(encoding="utf-8")
+    assert "[recurring/phone-home] [system] task done" in retired_log_text(seeded, "recurring/phone-home")
     state, _ = _state(read_blackboard(seeded / "recurring/phone-home/ticket.md"))
     assert state["run"] == 1 and state["repo_id"] is None
     assert "stale" not in capfd.readouterr().err.lower()

@@ -366,7 +366,8 @@ def test_bump_changes_local_ticket_and_log_without_committing(git_ticket):
     assert read_ticket(ref).status == "done"
     assert repo.git("rev-parse", "HEAD") == original_head
     changed = {line[3:] for line in repo.git("status", "--porcelain").splitlines()}
-    assert changed == {ref.ticket_path.relative_to(repo.root).as_posix(), "coga/log.md"}
+    events = (ref.path / "events.log").relative_to(repo.root).as_posix()
+    assert changed == {ref.ticket_path.relative_to(repo.root).as_posix(), events}
 
 
 def test_legacy_implement_dispatch_stays_on_its_step(git_ticket, monkeypatch):

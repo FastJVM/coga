@@ -3,10 +3,13 @@
 Coga runs this after every step change (`coga bump`, `coga mark done|canceled`,
 `coga block`) of a ticket whose workflow declares `exit: git/ticket-exit`:
 
-1. On the ticket branch, commit everything except `<coga root>/tasks/**` and
-   `<coga root>/log.md`, and push the branch.
-2. Switch back to the base, carrying the live ticket and log bytes.
-3. Publish only this ticket and its log lines: one commit on
+1. On the ticket branch, check that the base's copy of the ticket's
+   `events.log` is one this checkout extends, then commit everything except
+   `<coga root>/tasks/**`, `<coga root>/log/**` and `<coga root>/log.md`, and
+   push the branch.
+2. Switch back to the base, carrying the live ticket, pending `coga/log/`
+   files and the shared log.
+3. Publish only this ticket, its `events.log` and its shared-log lines: one commit on
    `<remote>/<base>`, built in a temporary index, pushed as
    `<oid>:<base>`; fast-forward the local base when possible.
 
@@ -24,6 +27,7 @@ from coga.ticket import Ticket, TicketError
 from coga_edge.ticket_git import (
     TicketGitError,
     TicketPaths,
+    check_ticket_log,
     current_branch,
     dev_record,
     fast_forward_base,
@@ -55,6 +59,7 @@ def commit_code(paths: TicketPaths, slug: str) -> None:
     code_paths = (
         "--", ":(top)", f":(top,literal,exclude){paths.tasks_rel}",
         f":(top,literal,exclude){paths.log_rel}",
+        f":(top,literal,exclude){paths.logs_rel}",
     )
     run_op(
         "git add -A (without ticket state)", "-C", str(paths.top), "add", "-A",
@@ -88,6 +93,11 @@ def exit_() -> int:
             )
         if start == branch:
             require_unstaged_carried_paths(paths)
+            # Refuse a diverged ticket log before anything is committed or pushed.
+            out("fetch", "--quiet", remote, base)
+            parent = ref_tip(f"refs/remotes/{remote}/{base}")
+            if parent is not None:
+                check_ticket_log(paths, parent)
             commit_code(paths, slug)
             # Push only what the remote lacks: after a merge the host may have
             # deleted the branch, and a no-op push would recreate it.

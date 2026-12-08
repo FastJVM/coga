@@ -54,7 +54,10 @@ ticket carries it.
 **Who writes what.** Agents may edit `contexts` and the body sections, plus
 the blackboard; every other frontmatter field belongs to CLI commands and
 humans (base prompt). A specialized authoring skill may grant an explicit
-exception. `coga/log.md` is written only by CLI commands.
+exception. A ticket directory's `events.log` is a reserved attachment
+holding the ticket's event log ([coga/git](../git/SKILL.md#logs)); only CLI
+commands write it, and agents never edit it. `coga/log.md` is likewise
+written only by CLI commands.
 
 ## Body regions
 

@@ -73,7 +73,8 @@ and megalaunch children each emit exactly one record.
   `bootstrap/ticket` even when composed against a real target task.
 - After a child starts, `spawn_agent_session` calls
   `usage_tracking.capture_session` during teardown. Its `append_record`
-  writes the usage event to the local `coga/log.md` through `append_log`.
+  writes the usage event through `append_log`: to the ticket's `events.log`,
+  or to `coga/log.md` when the ref has no ticket directory.
 
 ## Provider matching — never by file mtime
 
@@ -170,7 +171,7 @@ prompt and exiting — leaves no rollout, so `unknown` with
 (verified 2026-11-04). To tell it apart from a filter rejection without reading
 transcript content: parse only the first-line `session_meta` of every rollout
 under the root, match its timestamp or mtime against the session window
-±120s, attribute each hit to its launch by `session_id` in `coga/log.md`, and
+±120s, attribute each hit to its launch by `session_id` in the event logs, and
 check `history.jsonl` for prompts submitted in the window.
 
 Ambiguity is never resolved by guessing: mis-attributing tokens is worse than

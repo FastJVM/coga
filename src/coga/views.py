@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 
 from coga.config import Config
-from coga.logfile import last_activity_map
+from coga.logfile import last_activity_for
 from coga.tasks import TaskRef
 from coga.ticket import Ticket
 
@@ -39,9 +39,8 @@ def _git_updated_by_slug(
     return out
 
 def last_updated_map(cfg: Config, refs: list[TaskRef]) -> dict[str, datetime]:
-    """Read last activity from the local audit log."""
-    activity = last_activity_map(cfg)
-    return {ref.id_slug: activity[ref.id_slug] for ref in refs if ref.id_slug in activity}
+    """Latest event per listed ticket: its own `events.log` plus `coga/log.md`."""
+    return last_activity_for(cfg, {ref.id_slug: ref.path for ref in refs})
 
 
 def operator_cell(cfg: Config, ref: TaskRef, ticket: Ticket) -> str:

@@ -72,11 +72,11 @@ def test_lifecycle(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         status="active",
     )
     # Every task is a directory: the result path is `tasks/<slug>/`, holding a
-    # self-contained `ticket.md` (with a blackboard fence) and no siblings.
+    # self-contained `ticket.md` (with a blackboard fence) and its `events.log`.
     assert ref["path"] == seeded / "tasks" / "fix-retry-logic"
     task_path = ref["path"] / "ticket.md"
     assert task_path.is_file()
-    assert [p.name for p in ref["path"].iterdir()] == ["ticket.md"]
+    assert sorted(p.name for p in ref["path"].iterdir()) == ["events.log", "ticket.md"]
     assert fence_count(task_path.read_text(encoding="utf-8")) == 1
 
     # Discovery sees both the created top-level task and the seeded

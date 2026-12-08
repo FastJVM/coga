@@ -24,7 +24,7 @@ durable-file model (`coga/architecture`).
 - **Capture at event time, not from history.** Record what happened when it
   fires, so nothing depends on reconstructing it from `git log`, and work
   that is done and deleted before a later reader runs is still accounted for.
-  Session usage records in `coga/log.md` are the example (`coga/usage`).
+  Session usage records in the event logs are the example (`coga/usage`).
 - **Reuse the recurring machinery for the periodic half.** A scheduled
   reader is a `recurring/<job>/` template (`coga/recurring`) whose
   deterministic half is the reserved sibling `ticket.py`, with its cadence in

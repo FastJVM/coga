@@ -13,7 +13,6 @@ from coga.logfile import (
     first_activity,
     first_activity_map,
     iter_log_messages,
-    iter_log_messages_reverse,
     last_activity_map,
     ref_tag_for_path,
     task_log_lines,
@@ -90,63 +89,6 @@ def test_first_activity_missing_log_returns_none(repo: Path) -> None:
     assert first_activity(cfg, "alpha") is None
 
 
-def test_iter_log_messages_reverse_yields_entries_newest_line_first(
-    repo: Path,
-) -> None:
-    cfg = load_config(repo)
-    log_path(cfg).write_text(
-        "2026-06-01 10:00 [alpha] [system] created alpha for 2026-06-01\n"
-        "not a log line\n"
-        "2026-06-03 11:00 [beta] [system] created beta for 2026-06-03\n"
-        "2026-06-05 09:00 [alpha] [human:marc] bumped\n",
-        encoding="utf-8", newline="\n",
-    )
-
-    assert list(iter_log_messages_reverse(cfg)) == [
-        ("alpha", "bumped"),
-        ("beta", "created beta for 2026-06-03"),
-        ("alpha", "created alpha for 2026-06-01"),
-    ]
-
-
-def test_iter_log_messages_reverse_reads_across_block_boundaries(
-    repo: Path,
-) -> None:
-    """A line split by the block window must survive the seam, not be dropped."""
-    cfg = load_config(repo)
-    log_path(cfg).write_text(
-        "".join(
-            f"2026-06-{day:02d} 10:00 [task-{day}] [system] message {day}\n"
-            for day in range(1, 21)
-        ),
-        encoding="utf-8", newline="\n",
-    )
-
-    forward = list(iter_log_messages(cfg))
-
-    assert list(iter_log_messages_reverse(cfg, block_size=7)) == forward[::-1]
-
-
-def test_iter_log_messages_reverse_handles_a_missing_trailing_newline(
-    repo: Path,
-) -> None:
-    cfg = load_config(repo)
-    log_path(cfg).write_text(
-        "2026-06-01 10:00 [alpha] [system] first\n"
-        "2026-06-02 10:00 [alpha] [system] last",
-        encoding="utf-8", newline="\n",
-    )
-
-    assert list(iter_log_messages_reverse(cfg, block_size=4)) == [
-        ("alpha", "last"),
-        ("alpha", "first"),
-    ]
-
-
-def test_iter_log_messages_reverse_missing_log_yields_nothing(repo: Path) -> None:
-    assert list(iter_log_messages_reverse(load_config(repo))) == []
-
-
 # A sync failure carrying complete Git stderr, as `mark.py` logs it.
 _GIT_STDERR = (
     "sync failed: git push failed:\n"
@@ -174,9 +116,6 @@ def test_append_log_writes_one_physical_line_for_multiline_messages(
         "hint: see C:\\\\new\\\\repo and a literal \\\\n here"
     )
     assert list(iter_log_messages(cfg)) == [("alpha", _GIT_STDERR)]
-    assert list(iter_log_messages_reverse(cfg, block_size=5)) == [
-        ("alpha", _GIT_STDERR)
-    ]
     assert task_log_lines(cfg, "alpha") == [written.decode("utf-8").rstrip("\n")]
 
 
@@ -217,11 +156,6 @@ def test_readers_tolerate_legacy_continuation_lines(repo: Path) -> None:
         ("beta", "created"),
         ("alpha", "bumped"),
     ]
-    assert list(iter_log_messages_reverse(cfg, block_size=9)) == [
-        ("alpha", "bumped"),
-        ("beta", "created"),
-        ("alpha", "sync failed: git push failed:"),
-    ]
     assert last_activity_map(cfg) == {
         "alpha": datetime(2026, 6, 3, 10, 0),
         "beta": datetime(2026, 6, 2, 10, 0),
@@ -250,9 +184,237 @@ def test_version_marker_preserves_legacy_text_and_distinguishes_new_events(repo:
     assert log_path(cfg).read_bytes().startswith(legacy.encode())
     expected = [("alpha", message), ("alpha", message)]
     assert list(iter_log_messages(cfg)) == expected
-    assert list(iter_log_messages_reverse(cfg, block_size=3)) == expected[::-1]
     assert first_activity(cfg, "alpha") == datetime(2026, 6, 1, 10, 0)
     assert last_activity_map(cfg)["alpha"] == datetime.strptime(
         written.decode()[:16], "%Y-%m-%d %H:%M"
     )
     assert task_log_lines(cfg, "alpha") == [legacy.rstrip("\n"), written.decode().rstrip("\n")]
+
+
+# --- per-ticket logs ----------------------------------------------------------
+
+from coga import logfile  # noqa: E402
+from coga.delete_task import DeleteTaskError, run_delete_task  # noqa: E402
+from coga.paths import retired_log_path, tasks_dir  # noqa: E402
+from coga.tasks import resolve_task  # noqa: E402
+
+
+def _ticket(repo: Path, slug: str) -> Path:
+    directory = repo / "tasks" / slug
+    _write(directory / "ticket.md", "---\ntitle: T\nstatus: draft\n---\n\nBody\n")
+    return directory
+
+
+def test_append_log_routes_a_live_ticket_to_its_own_log(repo: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "team/alpha")
+
+    line = append_log(cfg, "team/alpha", "system", "created")
+    shared = append_log(cfg, "system", "system", "no ticket")
+
+    assert (directory / "events.log").read_bytes() == line
+    assert log_path(cfg).read_bytes() == shared
+
+
+def test_append_log_falls_back_for_paths_outside_or_through_links(repo: Path) -> None:
+    cfg = load_config(repo)
+    real = _ticket(repo, "real")
+    (repo / "tasks" / "linked").symlink_to(real, target_is_directory=True)
+
+    for ref in ("linked", "../tasks/real", "", "missing"):
+        append_log(cfg, ref, "system", "x")
+
+    assert not (real / "events.log").exists()
+    assert len(log_path(cfg).read_text().splitlines()) == 4
+
+
+def test_append_log_refuses_a_symlinked_ticket_log(repo: Path, tmp_path: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "alpha")
+    outside = tmp_path / "outside.log"
+    outside.write_text("")
+    (directory / "events.log").symlink_to(outside)
+
+    with pytest.raises(OSError, match="link"):
+        append_log(cfg, "alpha", "system", "x")
+    assert outside.read_text() == ""
+
+
+def test_append_never_fuses_onto_an_unterminated_record(repo: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "alpha")
+    (directory / "events.log").write_bytes(b"2026-06-01 10:00 v1 [alpha] [system] cut")
+
+    line = append_log(cfg, "alpha", "system", "next")
+
+    data = (directory / "events.log").read_bytes()
+    assert data == b"2026-06-01 10:00 v1 [alpha] [system] cut\n" + line
+
+
+def test_append_shared_log_ignores_a_live_ticket_with_the_same_ref(repo: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "recurring/daily")
+
+    line = logfile.append_shared_log(cfg, "recurring/daily", "system:recurring", "run 2026-06-01 ok")
+
+    assert not (directory / "events.log").exists()
+    assert log_path(cfg).read_bytes() == line
+
+
+def test_delete_retires_every_ticket_log_in_the_tree(repo: Path) -> None:
+    cfg = load_config(repo)
+    parent = _ticket(repo, "recurring/daily")
+    _ticket(repo, "recurring/daily/child")
+    (parent / "notes").mkdir()
+    (parent / "notes" / "events.log").write_text("attachment, not a log\n")
+    first = append_log(cfg, "recurring/daily", "system", "one")
+    child = append_log(cfg, "recurring/daily/child", "system", "two")
+    retired = retired_log_path(cfg, "recurring/daily")
+    retired.parent.mkdir(parents=True)
+    retired.write_bytes(b"2026-01-01 00:00 v1 [recurring/daily] [system] earlier run")
+
+    run_delete_task(cfg, resolve_task(cfg, "recurring/daily"))
+
+    assert not parent.exists()
+    assert retired.read_bytes() == (
+        b"2026-01-01 00:00 v1 [recurring/daily] [system] earlier run\n" + first
+    )
+    assert retired_log_path(cfg, "recurring/daily/child").read_bytes() == child
+
+
+def test_failed_retirement_is_resumable_without_duplicates(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = load_config(repo)
+    _ticket(repo, "a")
+    _ticket(repo, "a/b")
+    a = append_log(cfg, "a", "system", "a1")
+    b = append_log(cfg, "a/b", "system", "b1")
+    archive = retired_log_path(cfg, "a")
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(b"old\n")
+    real_unlink = Path.unlink
+    calls = {"n": 0}
+
+    def flaky_unlink(self: Path, *args, **kwargs):  # first source: fail after append
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("injected")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", flaky_unlink)
+    with pytest.raises(DeleteTaskError, match="injected"):
+        run_delete_task(cfg, resolve_task(cfg, "a"))
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+
+    assert (repo / "tasks" / "a" / "ticket.md").is_file()
+    assert (repo / "tasks" / "a" / "events.log").read_bytes() == a
+    run_delete_task(cfg, resolve_task(cfg, "a"))
+
+    assert archive.read_bytes() == b"old\n" + a
+    assert retired_log_path(cfg, "a/b").read_bytes() == b
+
+
+def test_failed_second_retirement_keeps_the_first_moved(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = load_config(repo)
+    _ticket(repo, "a")
+    _ticket(repo, "a/b")
+    a = append_log(cfg, "a", "system", "a1")
+    b = append_log(cfg, "a/b", "system", "b1")
+    blocked = retired_log_path(cfg, "a/b")
+    blocked.mkdir(parents=True)  # a directory where the archive must go
+
+    with pytest.raises(DeleteTaskError):
+        run_delete_task(cfg, resolve_task(cfg, "a"))
+
+    assert retired_log_path(cfg, "a").read_bytes() == a
+    assert not (repo / "tasks" / "a" / "events.log").exists()
+    assert (repo / "tasks" / "a" / "b" / "events.log").read_bytes() == b
+    blocked.rmdir()
+    run_delete_task(cfg, resolve_task(cfg, "a"))
+    assert retired_log_path(cfg, "a").read_bytes() == a
+    assert blocked.read_bytes() == b
+
+
+def test_retirement_refuses_a_linked_destination(repo: Path, tmp_path: Path) -> None:
+    cfg = load_config(repo)
+    _ticket(repo, "a")
+    append_log(cfg, "a", "system", "a1")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (repo / "log").mkdir()
+    (repo / "log" / "retired").symlink_to(elsewhere, target_is_directory=True)
+
+    with pytest.raises(DeleteTaskError, match="link"):
+        run_delete_task(cfg, resolve_task(cfg, "a"))
+    assert (repo / "tasks" / "a" / "events.log").is_file()
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_collation_never_fuses_files_and_keeps_the_latest_time(repo: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "alpha")
+    log_path(cfg).write_text("2026-06-09 10:00 v1 [alpha] [system] shared newest")
+    (directory / "events.log").write_text(
+        "2026-06-01 10:00 v1 [alpha] [system] live old\n", encoding="utf-8",
+    )
+    retired = retired_log_path(cfg, "gone")
+    retired.parent.mkdir(parents=True)
+    retired.write_text("2026-06-05 10:00 v1 [gone] [system] retired only")
+    session = repo / "log" / "s1.log"
+    session.write_text("2026-06-06 10:00 v1 [alpha] [system] from a session\n")
+
+    activity = last_activity_map(cfg)
+
+    assert activity["alpha"] == datetime(2026, 6, 9, 10, 0)
+    assert activity["gone"] == datetime(2026, 6, 5, 10, 0)
+    assert logfile.log_files(cfg) == [log_path(cfg), session, retired, directory / "events.log"]
+
+
+def test_a_stray_events_log_without_a_ticket_contributes_nothing(repo: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "alpha")
+    (directory / "fixtures").mkdir()
+    (directory / "fixtures" / "events.log").write_text(
+        "2026-06-01 10:00 v1 [stray] [system] not mine\n")
+
+    assert "stray" not in last_activity_map(cfg)
+    assert logfile.ticket_log_files(cfg) == []
+
+
+def test_task_log_lines_merges_shared_and_live_by_time(repo: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "recurring/daily")
+    log_path(cfg).write_text(
+        "2026-06-01 09:00 [recurring/daily] [human] legacy\n"
+        "  legacy continuation\n"
+        "2026-06-03 09:00 v1 [recurring/daily] [system:recurring] run 2026-06-03 ok\n"
+        "2026-06-02 09:00 v1 [other] [system] unrelated\n",
+    )
+    (directory / "events.log").write_text(
+        "2026-06-02 09:00 v1 [recurring/daily] [system] created\n"
+        "2026-06-04 09:00 v1 [recurring/daily] [system] done\n"
+    )
+    retired = retired_log_path(cfg, "recurring/daily")
+    retired.parent.mkdir(parents=True)
+    retired.write_text("2026-05-01 09:00 v1 [recurring/daily] [system] earlier run\n")
+
+    assert task_log_lines(cfg, "recurring/daily") == [
+        "2026-06-01 09:00 [recurring/daily] [human] legacy",
+        "  legacy continuation",
+        "2026-06-02 09:00 v1 [recurring/daily] [system] created",
+        "2026-06-03 09:00 v1 [recurring/daily] [system:recurring] run 2026-06-03 ok",
+        "2026-06-04 09:00 v1 [recurring/daily] [system] done",
+    ]
+
+
+def test_iter_log_messages_reads_only_the_shared_log(repo: Path) -> None:
+    cfg = load_config(repo)
+    directory = _ticket(repo, "alpha")
+    append_log(cfg, "alpha", "system", "live")
+    append_log(cfg, "system", "system", "shared")
+
+    assert list(iter_log_messages(cfg)) == [("system", "shared")]
+    assert (directory / "events.log").is_file()
