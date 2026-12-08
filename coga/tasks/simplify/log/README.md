@@ -57,21 +57,22 @@ has its own file, that problem goes away.
 - **Docs change in the PR that changes the behavior.** Ticket 6 only removes
   leftovers.
 
-## Readers of `coga/log.md` today (verified 2026-12-04, ticket 2 rows updated 2026-12-06)
+## Readers of `coga/log.md` today (verified 2026-12-04, ticket 2 rows updated 2026-12-06, ticket 3 rows 2026-12-07)
 
 | Reader | Use |
 |---|---|
-| `usage.load_records` | token and cost reporting |
+| `usage.load_records` | token and cost reporting. **Collates** (ticket 3): every log file (`logfile.log_files`) |
 | `recurring.LegacyLedger` | **moved** (`e18db97f4`): the serviced period now lives in the template's `## Recurring` / `serviced_period:` state. `LegacyLedger` only guards against an unmigrated legacy ledger and reads nothing when the log is absent; tickets 5 and 6 retire it |
 | `logfile.first_activity_map` → `service_order.creation_times` | megalaunch order, `coga status --order-by created`. **Fallback only** (ticket 2): `created:` frontmatter wins; the log is read for tickets that predate the field until ticket 5 backfills them |
-| `logfile.last_activity_map` → `recurring_activity.check_activity` | idle-repo detection |
-| `views.last_updated_map` | `coga status` updated column |
-| `logfile.task_log_lines` | `coga show` history |
-| `recurring`'s paused-provenance scan | who paused a period |
-| `coga_edge.phone_home` | telemetry |
-| `coga_edge.trim_log` via `log_retention` | retention trimming |
+| `logfile.last_activity_map` → `recurring_activity.check_activity` | idle-repo detection. **Collates** (ticket 3): every log file, maximum timestamp per ref |
+| `views.last_updated_map` | `coga status` updated column. Ticket 3: `logfile.last_activity_for` reads the listed tickets' `events.log` plus `coga/log.md` once |
+| `logfile.task_log_lines` | `coga show` history. Ticket 3: the ticket's `events.log` plus its `coga/log.md` lines, sorted by timestamp. Ticket 4: session logs are not read, so `coga show recurring/<name>` no longer lists new sweep outcomes (owner-accepted) |
+| ~~`recurring`'s paused-provenance scan~~ | **removed** (`e18db97f4`) |
+| `coga_edge.phone_home` | telemetry. **Collates** (ticket 3): movement count reads every log file; the cursor stays on `coga/log.md` |
+| `coga_edge.trim_log` via `log_retention` | retention trimming; `coga/log.md` only |
+| `logfile.iter_log_messages` → `LegacyLedger`, `migrate_recurring_state` | legacy ledger lines; `coga/log.md` only. `iter_log_messages_reverse` is deleted (ticket 3) |
 
-All writers go through `logfile.append_log`.
+All writers go through `logfile.append_log` (the ticket's `events.log`, else the session log `coga/log/<session-id>.log`) or, for recurring sweep outcomes, `logfile.append_session_log` (always the session log). Ticket 4: no command appends to `coga/log.md`; it is frozen legacy until tickets 5 and 6.
 
 ## Order
 

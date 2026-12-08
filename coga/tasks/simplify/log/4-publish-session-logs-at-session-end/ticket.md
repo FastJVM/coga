@@ -105,9 +105,8 @@ retried with `coga sync` with no argument.
 - [ ] `coga.cli.main` runs the session exit once after dispatch (normal
       return, `SystemExit`, or any exception including `KeyboardInterrupt`)
       when all of these hold:
-      - a config loaded (`cfg` is not None, which excludes a fresh
-        `coga init`);
-      - the command is not help or version, not a read-only launch
+      - a config loaded (`cfg` is not None);
+      - the command is not `init`, not help or version, not a read-only launch
         (`_read_only_launch_requested`: `status`, `show`, `usage`), not
         `recurring list` (it calls the read-only launch API in process), not
         `uninstall`, and not `sync` with no argument (which runs it itself);
@@ -149,7 +148,8 @@ retried with `coga sync` with no argument.
 
 **What is published**
 
-- [ ] State paths, relative to the Coga root:
+- [ ] Candidates are the paths, relative to the Coga root, that differ from
+      `HEAD` in content, mode or type (symlink), and nothing else:
       - every file under `tasks/` that is modified, added, deleted or
         untracked relative to `HEAD`, honouring ignore rules (so
         `_template` stays out). Each ticket's `events.log` is included even
@@ -157,36 +157,45 @@ retried with `coga sync` with no argument.
         `README.md` files are included;
       - every pending file under `log/` (session and retired logs), as
         listed by `ticket_git.pending_log_paths`.
+      A path equal to `HEAD` is never a candidate, so an untouched stale
+      copy of a ticket (a feature branch cut before a newer version) and a
+      ticket missing because the branch predates it are never published.
+      Whole ticket directories are not staged: only candidate entries are
+      written into the tip's tree, so tip-only files survive.
       Never published: code, `coga.toml`, `coga.local.toml`, `context.md`,
       `contexts/`, `skills/`, `workflows/`, `recurring/`, `coga/log.md`, and
       anything outside the Coga root.
-- [ ] A candidate whose working bytes equal its blob at
-      `refs/remotes/<remote>/<base>` (or is absent from both) is already
-      published and is dropped.
+- [ ] A candidate whose working entry (blob and mode, or absence) equals its
+      entry at `refs/remotes/<remote>/<base>` is already published and is
+      dropped.
 
-**Conflict rules (all checked before anything is pushed; any refusal pushes
-nothing and changes no local file)**
+**Conflict rule: the remote is the truth (all checked before anything is
+pushed; any refusal pushes nothing and changes no local file)**
 
-- [ ] Ticket directories (the nearest ancestor with `ticket.md`, locally or
-      on the tip) are staged with ticket 3's
-      `ticket_git._stage_ticket_tree`: `keep_local=True` when the ticket
-      exists locally, `keep_local=False` when it is absent locally but on the
-      tip (a `coga delete`/`retire`, whose pending retired log is staged by
-      that plan). Its log accounting is the ticket-level conflict check: a
-      tip `events.log` that this checkout's log does not extend refuses,
-      naming the file. A stale copy of a ticket (a feature branch cut before
-      newer events) therefore refuses rather than overwriting the newer
-      version.
-- [ ] Every other file in a staged ticket directory and every non-ticket
-      file under `tasks/`: with `T` the tip blob, `W` the working blob and
-      `B` the blob at `refs/heads/<base>` (or at
-      `merge-base(HEAD, <remote>/<base>)` when there is no local base), the
-      publish refuses when `T` differs from both `B` and `W`, naming every
-      such path. Otherwise the working content wins.
-- [ ] Files under `log/` not staged by a ticket plan: the tip's bytes must
-      be a prefix of the local bytes, or the publish refuses naming the
-      file. Session logs never conflict in practice; the check backs up the
-      repeated megalaunch publishes of one session log.
+- [ ] Owner decision (2026-12-08): ticket state is pushed to the base as
+      soon as possible, so the remote is authoritative. With `H` the entry
+      at `HEAD`, `T` the entry at the fetched tip and `W` the snapshot
+      entry (absent counts as an entry):
+      - a log file (`events.log` anywhere under `tasks/`, or any file
+        under `log/`) publishes when `T` is absent or its bytes are a
+        prefix of `W`'s;
+      - every other candidate, including a deletion, publishes only when
+        `T == H`: the remote still has the version this checkout started
+        from.
+      Otherwise the publish refuses, naming every conflicting path and
+      saying what to do (bring the remote version in and reapply the
+      change on the base). The agent or human who made the change still
+      has the context to resolve it; Coga does not merge.
+- [ ] Consequences, documented in `coga/git`: an edit to a stale ticket
+      copy refuses; a `coga delete` publishes the removal (`H == T`) and
+      its retired log; a delete of a ticket the branch never had is not a
+      change and is not published (run it on the base); a hand edit to
+      `ticket.md` on a `coga/` ticket branch after the final step exit
+      refuses, because `HEAD`'s copy is stale there by design.
+- [ ] Snapshot: every candidate's bytes and mode are read once
+      (`git hash-object -w`, `readlink` for links) before any check. All
+      checks, staging and every push retry use those blobs. A write after
+      the snapshot stays a local change for the next session.
 
 **Commit, push, concurrency**
 
@@ -209,9 +218,10 @@ nothing and changes no local file)**
       `coga.oscompat.lock_fd` (non-blocking attempts for at most 60 s, then
       fail loud). A dead holder's lock is released by the OS.
 - [ ] A push rejected as non-fast-forward is rebuilt from a fresh fetch and
-      pushed again, at most 3 attempts in all. The commit is a pure function
-      of the tip and local state, so a rebuild is safe. Any other Git
-      failure stops at once with Git's message.
+      the same snapshot, re-checked and pushed again, at most 3 attempts in
+      all. The commit is a pure function of the tip and the snapshot, so a
+      rebuild is safe. Any other rejection (a server hook) or Git failure
+      stops at once with Git's message.
 
 **Cheap no-op**
 
@@ -237,7 +247,11 @@ base is behind)**
       modification for the next session. Verified in a scratch repository
       at design time: a dirty tracked file and an untracked file block a
       plain fast-forward; after their target entries are staged, it
-      succeeds, keeps a later append and updates other paths. If the merge
+      succeeds, keeps a later append and updates other paths. The merge
+      runs with `--no-overwrite-ignore --no-autostash`, as
+      `recurring_checkout._fast_forward` does, so an ignored file the tip
+      starts tracking is never overwritten. A successful fast-forward can
+      bring down intervening upstream code; the docs say so. If the merge
       fails, run `git reset -q -- <published paths>`, which by the
       precondition restores the index exactly, and warn.
 - [ ] On another branch, `update-ref refs/heads/<base> C <old>` when the
@@ -256,17 +270,42 @@ base is behind)**
       `coga validate --json` stays parseable. Nothing is dropped: the
       working state is the record.
 - [ ] `coga sync` with no argument runs the session exit now and exits with
-      its code. `coga sync <ticket>` is unchanged, and its outermost process
-      also runs the hook afterwards (publishing a recorded
+      its code, nested or not: it is an explicit request, and the lock
+      serializes it. `coga sync <ticket>` is unchanged, and its outermost
+      process also runs the hook afterwards (publishing a recorded
       `## Step exit failure`).
+- [ ] Hook failures never hide the command's result: a failure before the
+      script starts (`launch_tmp_scope`, `prepare_launch_hook`) prints
+      `session-exit: <cause>; …` and counts as a non-zero hook code. The
+      hook env drops `task_env.TASK_ENV_KEYS` and the step-script secrets
+      (`config.step_script_env`). Outermost status is computed before
+      `COGA_SESSION_ROOT` is exported.
+- [ ] Non-Git and local-only repos: outside a Git work tree the script
+      prints nothing and exits 0. On an unborn branch, or with no remote,
+      it prints one stderr line saying the state is unpublished when
+      candidates exist, and exits 0.
+- [ ] Session id: an inherited `COGA_SESSION_ID` that is missing or does not
+      match the id format is replaced by a fresh one. Lazy creation happens
+      once per process.
 
 **Named exceptions**
 
 - [ ] These write state but do not publish it. The next eligible session
-      end publishes it, and the docs name each one: fresh `coga init`
-      (`cfg` is None; the onboarding event lands in the new repo's session
-      log), direct `python -m coga_edge.*` invocations outside `cli.main`,
-      and `exit = ""`.
+      end publishes it, and the docs name each one: `coga init` (excluded
+      from the hook whether or not a config loaded; its seeded ticket's
+      creation event stays in that ticket's `events.log`, as
+      `tests/test_init.py::test_init_relocates_contexts_before_empty_repo_onboarding_log`
+      asserts), direct `python -m coga_edge.*` invocations outside
+      `cli.main`, and `exit = ""`.
+- [ ] `ls-remote` exception to the no-network path: base discovery calls it
+      when the local `<remote>/HEAD` symref is missing, before candidates
+      can be compared with the tracking ref.
+- [ ] Legacy `coga/log.md`: no new writer. `publish_ticket` and
+      `_commit_on_base` are left unchanged (ticket 6 removes their line
+      merge); the migration in ticket 5 handles leftovers, so no transition
+      behavior is specified or tested here.
+- [ ] `coga show recurring/<name>` stops listing new sweep outcomes (they go
+      to session logs). Accepted by the owner; documented.
 
 **Tests** (new `tests/test_session_exit.py` with bare-remote clones as in
 `tests/test_ticket_enter_exit.py`; real `coga` subprocesses for the hook;
@@ -286,12 +325,16 @@ clear `COGA_SESSION_ROOT`/`COGA_SESSION_ID` in a fixture)
 - [ ] 5. Feature branch: `coga create` from a non-`coga/` branch publishes
       to `<remote>/main` without moving `HEAD` or adding a commit to the
       branch, and the local `main` is advanced with `update-ref`.
-- [ ] 6. A stale ticket copy on a feature branch (its tip `events.log` is
-      longer) refuses by name, and nothing is pushed.
-- [ ] 7. Whole-file conflict on a group `README.md` or ticket body refuses
-      by name.
+- [ ] 6. Feature branch with a stale ticket copy: a late `events.log` append
+      when the tip log is longer refuses by name and pushes nothing; with
+      equal logs but a newer owner body on the tip, the append publishes
+      and the owner's body and a tip-only attachment survive.
+- [ ] 7. An edit to a group `README.md` or ticket body whose tip entry
+      differs from `HEAD`'s refuses by name. A chmod-only attachment change
+      and a symlink publish with their mode and type.
 - [ ] 8. `coga delete` of a published ticket publishes the removal and
-      its retired log.
+      its retired log, including a logless ticket. A ticket absent from an
+      old feature branch is not deleted on the remote.
 - [ ] 9. Two concurrent publishers (processes) against one bare remote both
       land. A competing push between fetch and push is rebuilt. A
       persistently rejecting remote fails after 3 attempts.
@@ -300,13 +343,16 @@ clear `COGA_SESSION_ROOT`/`COGA_SESSION_ID` in a fixture)
 - [ ] 11. Catch-up keeps an append made after the snapshot (inject it
       between staging and merge), and a staged published path makes
       catch-up warn and leaves the base and index untouched.
-- [ ] 12. A landed push with failed catch-up is caught up by the next
-      session with no new commit.
-- [ ] 13. A nested `coga` with the same root skips, and a different root
-      runs.
+- [ ] 12. A landed push with failed catch-up (including an ignored file the
+      tip tracks) is caught up by the next session with no new commit; the
+      ignored file's bytes survive.
+- [ ] 13. A nested `coga` with the same root skips, a different root runs,
+      and a nested `coga sync` with no argument publishes. The recording
+      hook sees no task env.
 - [ ] 14. Read-only launches, `recurring list`, `--help`, and a clean
       checkout run no fetch (assert on a fetch-counting remote or `GIT_TRACE`).
-- [ ] 15. No remote and non-Git checkouts succeed quietly.
+- [ ] 15. Non-Git checkouts succeed silently; no-remote and unborn-branch
+      checkouts with candidates print one warning and exit 0.
 - [ ] 16. A two-item megalaunch with an injected publish failure reports it
       on the first item's row and still runs the second.
 - [ ] 17. A fetch refspec narrowed to another branch still publishes (fixture
@@ -372,8 +418,9 @@ ticket 3's code.
    - `state_candidates(top, coga_rel) -> list[str]`: local listing only.
    - `unpublished(candidates, tracking_ref) -> list[str]`.
    - `publish_session_state(top, coga_rel, *, remote, base) -> str | None`:
-     fetch, temp index, ticket plans via `_stage_ticket_tree`, per-file and
-     `log/` checks, `commit-tree`, push with the 3-attempt rebuild. It
+     snapshot, fetch, temp index read from the tip, the `T == H` / log-prefix
+     checks per candidate, candidate entries only, `commit-tree`, push with
+     the 3-attempt rebuild. It
      generalizes `_commit_on_base`'s fetch/commit/push core; factor that core
      out rather than copying it, and drop its log-merge arguments for this
      caller.
@@ -593,60 +640,37 @@ branch: coga/simplify-log-4-publish-session-logs-at-session-e
 base: main
 remote: origin
 
-## Design notes (2026-12-07)
+## Design notes
 
-- Spec written against ticket 3's branch (PR #1342, not merged). Implement
-  after it merges; rebase this branch first.
-- Catch-up mechanism checked in a scratch repo. Staging the target blobs
-  into the real index lets `git merge --ff-only` proceed past dirty and
-  untracked state paths without rewriting them. A late append survives as
-  ` M`.
-- Ticket conflict detection reuses ticket 3's log accounting
-  (`_ticket_log_plan`). Every ticket change made by a command appends an
-  event, so the prefix check also catches stale ticket copies.
-- `ticket-enter` never rebases the ticket branch, so `HEAD:<ticket>` is
-  stale on ticket branches by design. That is why the per-file base `B` is
-  the local base blob, not `HEAD`.
-
-## Open Questions
-
-1. **Feature-branch end state.** The done sentence asks `git status` to show
-   nothing under `coga/` after a session that includes a run from a feature
-   branch. On a non-base branch Git lists the published paths as modified
-   against that branch's `HEAD`. It does so even when the bytes equal the
-   base. The only ways to avoid that are committing ticket state to the
-   branch, which `coga/git` forbids, or discarding the local copy. Proposed:
-   on a non-base branch "done" means nothing is unpublished (the remote has
-   every byte). A clean `git status` is required only when the session ends
-   on base. Accept?
-2. **Hand edits published by any command.** The rule publishes every
-   unpublished change under `tasks/`, so a half-finished hand edit to
-   another ticket, or to a group `README.md`, is pushed at the end of
-   whatever eligible command runs next, `coga create` included. Read-only
-   commands are excluded. The rule refuses on a conflict. Accept, or
-   restrict hand edits to tickets the session touched?
-3. **`coga/log.md` leftovers.** The spec freezes `coga/log.md` (no writer)
-   and does not publish it, so a checkout with pre-upgrade unpublished lines
-   (this one has some) stays dirty until ticket 5 migrates them. Alternative:
-   publish it when the remote's bytes are a prefix of the local ones and
-   warn otherwise. Recommended: freeze, because it is simpler and ticket 5
-   already owns it.
-4. **`coga show recurring/<name>`.** Sweep outcome lines move to session
-   logs, which `task_log_lines` does not read (ticket 3's I/O rule), so
-   `coga show` of a template stops listing new sweep outcomes. Usage and
-   idle detection still see them. Accept, or have `task_log_lines` scan
-   session logs for `recurring/*` refs?
-5. **Exit code.** A failed publish makes an otherwise successful command
-   exit non-zero (as simplify/9 proposed). Keep, or warn only?
-6. **Residual stale-edit risk.** If a newer published ticket differs from a
-   stale local copy only by hand edits (no new events), the stale hand edit
-   wins when local `main` has already caught up to the newer version. It is
-   then the per-file base `B`, so `T == B`. Accept as documented, or require
-   a stronger witness, such as refusing any ticket file whose
-   `HEAD` blob differs from `B` on a non-base branch, at the cost of false
-   refusals for carried tickets?
+- Catch-up mechanism checked in a scratch repo (2026-12-07). Staging the
+  target blobs into the real index lets `git merge --ff-only` proceed past
+  dirty and untracked state paths without rewriting them. A late append
+  survives as ` M`.
+- 2026-12-08, with the owner (attended implement session): the open
+  questions and the evaluator's must-resolve items are settled in the
+  acceptance criteria. Summary:
+  - OQ1 accepted: on a non-base branch, done = nothing unpublished; clean
+    `git status` only on base.
+  - OQ2 accepted: any unpublished `tasks/` change publishes, refusing on
+    conflict.
+  - OQ3/E5: `coga/log.md` frozen, no legacy transition support (ticket 5
+    migrates everything).
+  - OQ4 accepted. OQ5: keep the non-zero exit.
+  - OQ6/E1/E2/E4: replaced the three-way `B`/`T`/`W` rule and
+    `_stage_ticket_tree` staging with "the remote is the truth": candidates
+    are only paths that differ from `HEAD`; a non-log candidate publishes
+    only when tip == `HEAD`; logs need a tip prefix. On conflict, refuse and
+    let the agent or human with context fix it. One snapshot for checks and
+    retries.
+  - E3: catch-up uses `--no-overwrite-ignore --no-autostash`.
+  - E6: an explicit nested `coga sync` publishes; implicit hooks are
+    outermost only; hook prep failures keep the command's code.
+  - E7: `init` excluded from the hook; non-Git silent; unborn/no remote
+    warn once and exit 0.
 
 ## Evaluator review
+
+Resolved 2026-12-08 in the acceptance criteria (see Design notes).
 
 Revise before implementation. I checked the ticket against dependency head
 `513c6ee3a` and exercised the staging helper and the proposed catch-up in
