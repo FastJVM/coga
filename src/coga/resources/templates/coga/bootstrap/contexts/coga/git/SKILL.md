@@ -213,6 +213,10 @@ the base, and run `coga sync`; Coga does not merge. Consequences:
   published, so run it on the base;
 - a hand edit to `ticket.md` on a `coga/` ticket branch after the final
   step exit refuses, because `HEAD`'s copy is stale there by design.
+- `coga promote-recurring` deletes the task and writes
+  `coga/recurring/<name>/`; the session publish pushes the deletion, but
+  `recurring/` is not session state, so the remote lacks the template until
+  someone commits it. Commit the new template promptly.
 
 **Commit and push.** One commit, `coga: session state`, built in a
 temporary index from the remote tip, pushed as `<oid>:refs/heads/<base>`.
