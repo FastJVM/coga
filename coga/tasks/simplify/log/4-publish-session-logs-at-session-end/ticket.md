@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -645,3 +645,106 @@ remote: origin
    a stronger witness, such as refusing any ticket file whose
    `HEAD` blob differs from `B` on a non-base branch, at the cost of false
    refusals for carried tickets?
+
+## Evaluator review
+
+Revise before implementation. I checked the ticket against dependency head
+`513c6ee3a` and exercised the staging helper and the proposed catch-up in
+disposable Git repositories. The body sections compose correctly. The frozen
+workflow gives the owner the next decision, and keeping Git publication in
+the edge script fits the attached principles.
+
+### Must resolve before implementation
+
+1. **Limit a session commit to changes the checkout actually made.** In the
+   scratch test, a feature branch had the original ticket body, local and
+   remote main had the owner's newer body, and both had the same event
+   history. I appended only a usage line. `git diff --name-only HEAD`
+   listed only `events.log`. Ticket 3's `src/coga_edge/ticket_git.py`
+   `_stage_ticket_tree(keep_local=True)` staged both the log and the
+   original body. The proposed check allows that overwrite because
+   `T == B`. Open Question 6 therefore affects a user who never edited the
+   body at all. Specify which paths may change in the tip tree, use the log
+   plan for accounting, and test that the owner's body and tip-only
+   attachments survive a late append. For intentional edits on a stale
+   branch, record the owner's conflict policy separately. Compare Git modes
+   and link targets as well as content when filtering candidates, so a
+   chmod-only attachment edit survives and a symlink stays a link.
+2. **Define how deletion is identified on a feature branch.** When a
+   published draft is absent from branch HEAD, deleting its carried copy
+   leaves no task-path diff. An archive under `log/retired/` is outside
+   the proposed nearest-ticket search. `src/coga/delete_task.py`
+   `run_delete_task` records no deletion marker, and
+   `logfile.retire_ticket_logs` produces no changed archive for a logless
+   ticket or when those bytes are already archived. Archive presence also
+   survives reuse of the same slug. Specify unambiguous evidence of which
+   ticket instance to remove, or narrow the guarantee for these cases.
+   Exercise test 8 on that branch, including a logless ticket and a reused
+   slug. `_ticket_log_plan` explicitly supports replacement when the old
+   log was archived, so also say when its replacement exception applies
+   to the spec's unconditional live-log prefix rule.
+3. **Protect unrelated files during catch-up.** I reproduced plain
+   `git merge --ff-only C` silently overwriting an unrelated, ignored
+   working file that the incoming tip had begun tracking. Staging all the
+   published entries first did not protect it. Use the protections already
+   in `src/coga/recurring_checkout.py` `_fast_forward`
+   (`--no-overwrite-ignore`, `--no-autostash`). Specify that a successful
+   fast-forward can bring down intervening upstream code. In test 12,
+   include an ignored-file collision and verify that the landed commit,
+   local bytes and unrelated index entries survive the warning.
+4. **Define the snapshot for conflict checks and retry.** A publisher lock
+   does not exclude a hand edit or log append. `_stage_ticket_tree` reads
+   attachment files with `git add`, and a new invocation of
+   `_ticket_log_plan` reads the logs again. Require checks against the
+   exact entries proposed for the commit, and specify whether a push retry
+   reuses those entries or takes and validates a fresh snapshot. Test a
+   write between checking and staging. Also distinguish independent clones
+   racing on the remote from processes sharing the common-dir lock. Only
+   non-fast-forward rejection gets three attempts. A rejecting server hook
+   should take one.
+5. **Make old and new publishers agree on legacy lines.** The claim that
+   pre-upgrade unpublished lines stay local until ticket 5 conflicts with
+   leaving `ticket_git.publish_ticket` and `_commit_on_base` unchanged.
+   Both still select matching local `log.md` lines and stage them on the
+   base. Decide whether that existing behavior continues during the
+   transition and test a late legacy line at step exit. Update the shipped
+   `coga/recurring` topic's “Publication” section, the
+   `coga/recurring/verify` skill and `src/coga/resources/prompt.md` in the
+   same PR. They currently direct readers to the shared log or promise
+   the outcome lands with template state. Record the owner decision about
+   `show recurring/<name>` in the body.
+6. **Specify the hook boundary on failure and explicit retry.** “Nested
+   calls never publish” and the unconditional no-argument `sync` handler
+   give opposite answers for `coga sync` inside a launch. Decide which
+   wins and cover it, including a local exit hook invoking Coga. Capture
+   outermost status before exporting the root. Cover preparation failures
+   as well as a child returning nonzero. `launch_script.prepare_launch_hook`
+   and `run_state.launch_tmp_scope` can raise before a script starts.
+   Require the command's original failure to survive, a useful stderr
+   diagnostic, and the specified megalaunch continuation on hook failure.
+   Include a recording override that sees no inherited task context or
+   launch credentials (`task_env.TASK_ENV_KEYS`, `config.step_script_env`).
+7. **Correct the init and local-only criteria.** `commands/init.py`
+   `_do_init` records the seeded live ticket's creation. The existing
+   `tests/test_init.py::test_init_relocates_contexts_before_empty_repo_onboarding_log`
+   asserts it lands in `coga-build/events.log`. Preserve that routing in
+   the named exception. An explicit init target can also differ from the
+   invoking checkout where `cli.main` loaded config. Define which root
+   is eligible there. Test 15 says “quietly” but the behavior requires a
+   warning with candidates. Outside Git there is no HEAD/index to detect
+   a change, and `pending_log_paths` calls `git diff HEAD`, which also
+   fails on an unborn branch. Specify observable output and status for
+   non-Git, unborn and committed local-only repos.
+
+### Additional verification
+
+- Exercise the no-network path with a persisted feature-branch change that
+  equals the tracking ref and a missing remote HEAD symref. The proposed
+  order calls `recurring_checkout._expected_base`, which may run
+  `ls-remote` before discovering the equality. State that exception or
+  provide local evidence of the base. A fetch counter alone misses it.
+- Test an absent or malformed inherited session ID and two lazy log writes
+  in one process. Require a valid single filename under `log/` for both.
+- Carry the owner decisions on automatic publication of other tickets'
+  hand edits and on command exit status into the acceptance criteria at
+  the owner gate.
