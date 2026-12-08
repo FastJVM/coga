@@ -21,6 +21,8 @@ from textwrap import dedent
 from types import ModuleType, SimpleNamespace
 
 import pytest
+
+from conftest import session_log
 from typer.testing import CliRunner
 
 from coga.cli import app
@@ -230,7 +232,7 @@ def coga_os(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_main_prints_the_window_and_writes_nothing(
     coga_os: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    before = (coga_os / "log.md").read_bytes()
+    before = session_log(coga_os).read_bytes()
 
     code = report.main(["--since", "2026-08-31", "--until", "2026-09-07"])
 
@@ -238,7 +240,7 @@ def test_main_prints_the_window_and_writes_nothing(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "Agent usage — marc — week of 2026-08-31 (Mon–Sun)"
     assert lines[1] == "10 tokens (7 excluding cache reads + 3 cache reads) across 1 session"
-    assert (coga_os / "log.md").read_bytes() == before
+    assert session_log(coga_os).read_bytes() == before
 
 
 def test_main_json_carries_the_report_fields(
@@ -262,7 +264,7 @@ def test_main_counts_duplicated_log_lines_once(
     coga_os: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Retained union copies of a record line count once in the report."""
-    log = coga_os / "log.md"
+    log = session_log(coga_os)
     lines = log.read_text(encoding="utf-8").splitlines(keepends=True)
     log.write_text("".join(lines + lines[:1] + lines), encoding="utf-8", newline="\n")
 

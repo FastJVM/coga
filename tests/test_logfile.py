@@ -20,6 +20,12 @@ from coga.logfile import (
 from coga.paths import log_path
 
 
+def _messages(data: bytes) -> list[tuple[str | None, str | None]]:
+    from coga.logfile import parse_events
+
+    return [(event.ref, event.message) for event in parse_events(data)]
+
+
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dedent(text).lstrip(), encoding="utf-8", newline="\n")
@@ -58,8 +64,15 @@ def test_path_derived_tags_match_nested_task_history(
     tag = ref_tag_for_path(cfg, repo / relative)
 
     assert tag == expected
-    append_log(cfg, tag, "git", "sync failed: offline")
-    assert len(task_log_lines(cfg, expected)) == 1
+    if relative.startswith("tasks/"):
+        _ticket(repo, expected)
+        append_log(cfg, tag, "git", "sync failed: offline")
+        assert len(task_log_lines(cfg, expected)) == 1
+    else:
+        # A recurring template has no ticket directory: its events go to the
+        # session log, which `coga show` does not read.
+        line = append_log(cfg, tag, "git", "sync failed: offline")
+        assert logfile.session_log_files(cfg)[0].read_bytes() == line
 
 
 def test_first_activity_is_earliest_line_even_when_log_is_unsorted(
@@ -103,10 +116,11 @@ def test_append_log_writes_one_physical_line_for_multiline_messages(
 ) -> None:
     """LF, CRLF, bare CR, and literal backslashes all stay on one line."""
     cfg = load_config(repo)
+    directory = _ticket(repo, "alpha")
 
     written = append_log(cfg, "alpha", "git", _GIT_STDERR)
 
-    data = log_path(cfg).read_bytes()
+    data = (directory / "events.log").read_bytes()
     assert data == written
     assert data.count(b"\n") == 1 and data.endswith(b"\n")
     assert b"\r" not in data
@@ -115,7 +129,7 @@ def test_append_log_writes_one_physical_line_for_multiline_messages(
         " ! [rejected]        main -> main (fetch first)\\r"
         "hint: see C:\\\\new\\\\repo and a literal \\\\n here"
     )
-    assert list(iter_log_messages(cfg)) == [("alpha", _GIT_STDERR)]
+    assert _messages(data) == [("alpha", _GIT_STDERR)]
     assert task_log_lines(cfg, "alpha") == [written.decode("utf-8").rstrip("\n")]
 
 
@@ -131,10 +145,11 @@ def test_append_log_keeps_other_line_breaking_characters_in_one_event(
     """Out-of-scope controls pass through, and readers split on LF only."""
     cfg = load_config(repo)
     message = "tab\tform\x0cfeed\x0bvt\u2028sep\x1b[31mred"
+    directory = _ticket(repo, "alpha")
 
     append_log(cfg, "alpha", "system", message)
 
-    assert list(iter_log_messages(cfg)) == [("alpha", message)]
+    assert _messages((directory / "events.log").read_bytes()) == [("alpha", message)]
     assert len(task_log_lines(cfg, "alpha")) == 1
 
 
@@ -179,11 +194,12 @@ def test_version_marker_preserves_legacy_text_and_distinguishes_new_events(repo:
     message = r'v1 C:\temp\file literal \n and \\ and \r'
     legacy = f"2026-06-01 10:00 [alpha] [system] {message}\n"
     log_path(cfg).write_text(legacy, encoding="utf-8", newline="\n")
+    directory = _ticket(repo, "alpha")
     written = append_log(cfg, "alpha", "system", message)
     assert b" v1 [alpha] [system] " in written
-    assert log_path(cfg).read_bytes().startswith(legacy.encode())
-    expected = [("alpha", message), ("alpha", message)]
-    assert list(iter_log_messages(cfg)) == expected
+    assert log_path(cfg).read_bytes() == legacy.encode()  # frozen
+    assert list(iter_log_messages(cfg)) == [("alpha", message)]
+    assert _messages((directory / "events.log").read_bytes()) == [("alpha", message)]
     assert first_activity(cfg, "alpha") == datetime(2026, 6, 1, 10, 0)
     assert last_activity_map(cfg)["alpha"] == datetime.strptime(
         written.decode()[:16], "%Y-%m-%d %H:%M"
@@ -213,7 +229,8 @@ def test_append_log_routes_a_live_ticket_to_its_own_log(repo: Path) -> None:
     shared = append_log(cfg, "system", "system", "no ticket")
 
     assert (directory / "events.log").read_bytes() == line
-    assert log_path(cfg).read_bytes() == shared
+    assert logfile.session_log_files(cfg)[0].read_bytes() == shared
+    assert not log_path(cfg).exists()
 
 
 def test_append_log_falls_back_for_paths_outside_or_through_links(repo: Path) -> None:
@@ -225,7 +242,7 @@ def test_append_log_falls_back_for_paths_outside_or_through_links(repo: Path) ->
         append_log(cfg, ref, "system", "x")
 
     assert not (real / "events.log").exists()
-    assert len(log_path(cfg).read_text().splitlines()) == 4
+    assert len(logfile.session_log_files(cfg)[0].read_text().splitlines()) == 4
 
 
 def test_append_log_refuses_a_symlinked_ticket_log(repo: Path, tmp_path: Path) -> None:
@@ -251,14 +268,14 @@ def test_append_never_fuses_onto_an_unterminated_record(repo: Path) -> None:
     assert data == b"2026-06-01 10:00 v1 [alpha] [system] cut\n" + line
 
 
-def test_append_shared_log_ignores_a_live_ticket_with_the_same_ref(repo: Path) -> None:
+def test_append_session_log_ignores_a_live_ticket_with_the_same_ref(repo: Path) -> None:
     cfg = load_config(repo)
     directory = _ticket(repo, "recurring/daily")
 
-    line = logfile.append_shared_log(cfg, "recurring/daily", "system:recurring", "run 2026-06-01 ok")
+    line = logfile.append_session_log(cfg, "recurring/daily", "system:recurring", "run 2026-06-01 ok")
 
     assert not (directory / "events.log").exists()
-    assert log_path(cfg).read_bytes() == line
+    assert logfile.session_log_files(cfg)[0].read_bytes() == line
 
 
 def test_delete_retires_every_ticket_log_in_the_tree(repo: Path) -> None:
@@ -414,7 +431,8 @@ def test_iter_log_messages_reads_only_the_shared_log(repo: Path) -> None:
     cfg = load_config(repo)
     directory = _ticket(repo, "alpha")
     append_log(cfg, "alpha", "system", "live")
-    append_log(cfg, "system", "system", "shared")
+    append_log(cfg, "system", "system", "session")
+    log_path(cfg).write_text("2026-06-01 10:00 v1 [system] [system] shared\n", encoding="utf-8")
 
     assert list(iter_log_messages(cfg)) == [("system", "shared")]
     assert (directory / "events.log").is_file()

@@ -141,6 +141,10 @@ class Config:
     # Shared recurring policy; zero disables the control-history idle gate.
     recurring_idle_days: int = 14
     log_retention_days: int = 30
+    # `[session] exit`: the step script the outermost `coga` process runs at
+    # session end to publish Coga state (`coga.session`). Shared only; empty
+    # disables publication.
+    session_exit: str = "git/session-exit"
     # `[authoring] agent` from coga.local.toml: this operator's default agent
     # for the `coga ticket` / megalaunch picked-draft authoring interview. It is
     # machine-local because agent quota exhaustion is per-operator. Empty means
@@ -466,6 +470,7 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         launch_idle_timeout_present=launch_idle_timeout_present,
         recurring_idle_days=_parse_recurring(shared.get("recurring")),
         log_retention_days=_parse_log(shared.get("log")),
+        session_exit=_parse_session(shared.get("session")),
         launch_max_session=launch_max_session,
         launch_work_dir=launch_work_dir,
         owner=owner,
@@ -568,6 +573,7 @@ _ALLOWED_SHARED_SECTIONS: frozenset[str] = frozenset({
     "launch",
     "recurring",
     "log",
+    "session",
     "ticket",
     "aliases",
     "extensions",
@@ -1479,6 +1485,20 @@ def _parse_log(shared: object) -> int:
     if type(value) is not int or value < 0:
         raise ConfigError("[log].retention_days must be a non-negative int")
     return value
+
+
+def _parse_session(shared: object) -> str:
+    """Shared-only `[session] exit`: the session-end step script ref."""
+    default = "git/session-exit"
+    if shared is None:
+        return default
+    if not isinstance(shared, dict):
+        raise ConfigError("[session] must be a table")
+    _reject_unknown_keys(shared, frozenset({"exit"}), "[session]")
+    value = shared.get("exit", default)
+    if not isinstance(value, str):
+        raise ConfigError("[session].exit must be a string (a step script ref, or \"\" to disable)")
+    return value.strip()
 
 
 def _parse_recurring(shared: object) -> int:

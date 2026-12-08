@@ -34,7 +34,7 @@ output. State files use UTF-8 and LF.
 | `owner` | [coga/tickets](../tickets/SKILL.md#owner-and-relationships) |
 | `mark`, `bump`, `block` | [coga/lifecycle](../lifecycle/SKILL.md), [coga/workflows](../workflows/SKILL.md) |
 | `unblock` → `launch bootstrap/unblock --` | [command ticket](../../../unblock/ticket.md) |
-| `sync` (rerun the ticket workflow's `exit` script) | [coga/git](../git/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
+| `sync` (no argument: publish unpublished Coga state now; `sync <ticket>`: rerun the ticket workflow's `exit` script) | [coga/git](../git/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
 | `delete` | [coga/tickets/discovery](../tickets/discovery/SKILL.md#deleting-a-task) |
 | `promote-recurring` → `launch bootstrap/recurring-promote --` | packaged `bootstrap/recurring-promote/ticket.md` |
 | `retire` → `launch bootstrap/retire --` | packaged `bootstrap/retire/ticket.md` |
@@ -83,6 +83,13 @@ consumed. `coga slack --help` prints the script's usage.
 This section owns both lists. Default aliases (the `→` rows above) are argv
 rewrites that dispatch even when `coga.toml` omits them; a repo adds or
 overrides them in `[aliases]`.
+
+Every command run as the outermost `coga` process publishes the session's
+Coga state when it ends ([session publish](../git/SKILL.md#session-publish)),
+except help, `--version`, read-only launches (`status`, `show`, `usage`),
+`recurring list`, `init`, `uninstall` and `sync` with no argument, which
+publishes itself. A failed publish makes a successful command exit with the
+publish's code; `coga sync` retries it.
 
 `sync` is reserved for the built-in. Rename or remove an existing `[aliases]`
 entry named `sync` before running commands in that checkout.

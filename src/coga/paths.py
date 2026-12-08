@@ -342,11 +342,13 @@ def repo_context_path(cfg: Config) -> Path:
 
 
 def log_path(cfg: Config) -> Path:
-    """The shared audit log, never a prompt layer.
+    """The legacy shared audit log, never a prompt layer.
 
-    It holds legacy lines and events whose ref has no ticket directory; a
-    live ticket's events go to its own `events.log`. `coga.logfile` owns event
-    IO; the trim-log ticket owns retention of this file.
+    Frozen: no command appends to it any more. Readers still collate its
+    legacy lines until the log migration folds them into per-file logs. A
+    live ticket's events go to its own `events.log`, and events with no
+    ticket go to the session log (`session_log_path`). `coga.logfile` owns
+    event IO; the trim-log ticket owns retention of this file.
     """
     return cfg.repo_root / "log.md"
 
@@ -365,8 +367,15 @@ def ticket_log_path(task_dir: Path) -> Path:
 
 
 def logs_dir(cfg: Config) -> Path:
-    """`coga/log/`: session logs (ticket 4) and `retired/` ticket logs."""
+    """`coga/log/`: session logs and `retired/` ticket logs."""
     return cfg.repo_root / "log"
+
+
+def session_log_path(cfg: Config) -> Path:
+    """`coga/log/<session-id>.log`: this session's events with no ticket."""
+    from coga.session import session_id
+
+    return logs_dir(cfg) / f"{session_id(cfg)}.log"
 
 
 def retired_log_path(cfg: Config, ref: str) -> Path:

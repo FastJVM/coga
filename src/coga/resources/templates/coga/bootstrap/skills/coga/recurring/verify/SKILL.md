@@ -15,5 +15,5 @@ working copy for a verification run when the real state or output must
 remain untouched.
 
 A finished run is deleted at completion, so inspect its `run <period> ...`
-outcome line in `coga/log.md` and the run record; a run left open is blocked
-and stays on disk with its reason. Stop on an error and preserve the relevant state and evidence.
+outcome line in the session log (`coga/log/<session-id>.log`) and the run
+record; a run left open is blocked and stays on disk with its reason. Stop on an error and preserve the relevant state and evidence.

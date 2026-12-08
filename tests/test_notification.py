@@ -4,6 +4,8 @@ from pathlib import Path
 from textwrap import dedent
 
 import pytest
+
+from conftest import session_log_text
 import requests
 import typer
 
@@ -747,7 +749,7 @@ def test_post_failure_non_fatal_reports_and_returns(
     The lifecycle transitions use this: their state change is already on disk,
     so an undeliverable broadcast must not abort the command (which, for a
     session-ending command, would skip `emit_done_marker` and strand the REPL).
-    Nothing is hidden — the failure still lands on stderr and in `log.md`.
+    Nothing is hidden — the failure still lands on stderr and in the session log.
     """
     task_path = tmp_path / "tasks" / "001-x"
     task_path.mkdir(parents=True)
@@ -761,7 +763,7 @@ def test_post_failure_non_fatal_reports_and_returns(
     err = capsys.readouterr().err
     assert "post failed" in err
     assert type(failure).__name__ in err
-    assert "[001-x]" in (cfg_with_webhook.repo_root / "log.md").read_text(encoding="utf-8")
+    assert "[001-x]" in session_log_text(cfg_with_webhook.repo_root)
 
 
 def test_post_failure_can_skip_unleased_audit_append(
@@ -770,8 +772,7 @@ def test_post_failure_can_skip_unleased_audit_append(
     """A strict publisher can keep a post-lease delivery miss out of its tree."""
     task_path = tmp_path / "tasks" / "001-x"
     task_path.mkdir(parents=True)
-    log_path = cfg_with_webhook.repo_root / "log.md"
-    before = log_path.read_bytes() if log_path.is_file() else None
+    before = session_log_text(cfg_with_webhook.repo_root)
 
     def fake_post(*args, **kwargs):  # type: ignore[no-untyped-def]
         raise requests.ConnectionError("no network")
@@ -786,8 +787,7 @@ def test_post_failure_can_skip_unleased_audit_append(
     )
 
     assert "post failed" in capsys.readouterr().err
-    after = log_path.read_bytes() if log_path.is_file() else None
-    assert after == before
+    assert session_log_text(cfg_with_webhook.repo_root) == before
 
 
 def test_post_missing_webhook_reports_and_returns_when_non_fatal(
@@ -844,8 +844,8 @@ def test_post_failure_with_task_path_appends_to_log_then_crashes(
         post(cfg_with_webhook, "daemon message", task_path=task_path)
 
     # Single-file format: the failure lands in the repo-global audit log,
-    # tagged with the task ref, not a per-task log.md.
-    log_text = (cfg_with_webhook.repo_root / "log.md").read_text(encoding="utf-8")
+    # tagged with the task ref.
+    log_text = session_log_text(cfg_with_webhook.repo_root)
     assert "[001-x]" in log_text
     assert "[slack]" in log_text
     assert "post failed" in log_text
@@ -963,7 +963,7 @@ def test_post_request_failure_redacts_webhook_from_stderr_and_log(
     assert exc.value.exit_code == 1
 
     captured = capsys.readouterr()
-    log_text = (cfg_with_both_webhooks.repo_root / "log.md").read_text(encoding="utf-8")
+    log_text = session_log_text(cfg_with_both_webhooks.repo_root)
     for diagnostic in (captured.out, captured.err, log_text):
         assert _FAKE_SLACK_WEBHOOK_SECRET not in diagnostic
         assert "/services/" not in diagnostic
@@ -996,8 +996,8 @@ def test_post_revoked_webhook_response_logs_then_crashes(
     assert f"[{cfg_with_webhook.project_name}] daemon message" in err
 
     # Single-file format: the failure lands in the repo-global audit log,
-    # tagged with the task ref, not a per-task log.md.
-    log_text = (cfg_with_webhook.repo_root / "log.md").read_text(encoding="utf-8")
+    # tagged with the task ref.
+    log_text = session_log_text(cfg_with_webhook.repo_root)
     assert "[001-x]" in log_text
     assert "[slack]" in log_text
     assert "revoked/invalid webhook" in log_text

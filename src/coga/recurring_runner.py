@@ -18,7 +18,7 @@ from coga.compose import LaunchContext
 from coga.config import Config, ConfigError, ConfigParseError, load_config, step_script_env
 from coga.launch import LaunchBail, interactive_stdio_has_tty
 from coga.launch_script import SCRIPT_ENTRY_POINT, prepare_launch_hook
-from coga.logfile import append_log, append_shared_log
+from coga.logfile import append_log, append_session_log
 from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_blocked, mark_done
 from coga.notification import notify
 from coga.workflow import WorkflowError
@@ -440,15 +440,15 @@ def _log_outcome(
     """Append this template's one outcome line for this sweep or named launch.
 
     `run <period> ok|failed|skipped (<reason>)` under `recurring/<name>`,
-    actor `system:recurring`, written to the shared `coga/log.md` because an
-    open run ticket has the same ref. History only: nothing reads it back to
+    actor `system:recurring`, written to the session log
+    (`append_session_log`) because an open run ticket has the same ref. History only: nothing reads it back to
     decide what to run.
     """
     message = f"run {period or '-'} {result}"
     if reason:
         message += f" ({_one_line(reason)})"
     try:
-        append_shared_log(cfg, _recurring_ref(template), SWEEP_ACTOR, message)
+        append_session_log(cfg, _recurring_ref(template), SWEEP_ACTOR, message)
     except OSError as exc:
         pub.log_failed = True
         typer.secho(

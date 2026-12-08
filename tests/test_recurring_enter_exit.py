@@ -25,6 +25,7 @@ from coga.step_scripts import exit_failure, run_exit_after_transition
 from coga.taskfile import read_blackboard, replace_blackboard
 from coga.tasks import read_ticket, resolve_task
 from coga.ticket import Ticket
+from conftest import shared_log_text
 
 _SKILLS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/skills"
 
@@ -264,7 +265,8 @@ def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkey
         assert not recovery.exists()
     carrier = repo.git("show", "origin/main:coga/recurring/blackboard-size/ticket.md")
     assert "serviced_period: " in carrier
-    log = repo.git("show", "origin/main:coga/log.md")
+    # Outcome lines go to the session log, published at session end.
+    log = shared_log_text(repo.coga_os)
     # Each of the three skips survives, even within the same log minute.
     lines = [line for line in log.splitlines()
              if "[recurring/blackboard-size] [system:recurring] run " in line]
@@ -422,7 +424,7 @@ def test_sweep_on_a_base_behind_its_remote_runs(rec, monkeypatch):
     assert not any(path.startswith("coga/tasks/recurring/") for path in tree)
     carrier = repo.git("show", "origin/main:coga/recurring/blackboard-size/ticket.md")
     assert "## Recurring\n\nserviced_period: " in carrier
-    log = repo.git("show", "origin/main:coga/log.md")
+    log = shared_log_text(repo.coga_os)  # the session log
     assert "[recurring/blackboard-size] [system:recurring] run " in log and " ok" in log
 
 
@@ -782,14 +784,14 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     assert not (run_dir / "events.log").read_bytes().startswith(leftover_log)
     published = (clone / "coga/recurring/cursor-job/ticket.md").read_text(encoding="utf-8")
     assert "cursor: 2" in published and "serviced_period: " in published
-    log = (clone / "coga/log.md").read_text(encoding="utf-8")
+    log = shared_log_text(repo.coga_os)  # outcomes: the session log
     assert log.count("[recurring/cursor-job] [system:recurring] run ") == 1
     assert "failed (the runner blocked it: an agent run requires a TTY" in log
 
     skipped = runner.invoke(app, ["recurring", "--force"])
     assert skipped.exit_code == 2 and "open run (blocked)" in skipped.output
     clone = _second_clone(repo)
-    skipped_log = (clone / "coga/log.md").read_text(encoding="utf-8")
+    skipped_log = shared_log_text(repo.coga_os)
     assert skipped_log.count("skipped (open run (blocked))") == 1
     assert Ticket.read(run_dir / "ticket.md").status == "blocked"
 
@@ -814,13 +816,15 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     clone = _second_clone(repo)
     published = (clone / "coga/recurring/cursor-job/ticket.md").read_text(encoding="utf-8")
     assert "cursor: 3" in published and "serviced_period: " in published
-    log = (clone / "coga/log.md").read_text(encoding="utf-8")
+    log = shared_log_text(repo.coga_os)
     assert log.count("[recurring/cursor-job] [system:recurring] run ") == 2
     # Both runs' histories, in the order they were archived.
     retired = (clone / "coga/log/retired/recurring/cursor-job.log").read_bytes()
     assert retired.startswith(leftover_log)
     assert b"[recurring/cursor-job] [system] task done" in retired[len(leftover_log):]
-    assert repo.git("status", "--porcelain", "--", "coga/log") == ""
+    # Retired logs are published; the in-process session log waits for the
+    # session end, which these in-process runs never reach.
+    assert repo.git("status", "--porcelain", "--", "coga/log/retired") == ""
 
 
 def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
@@ -852,7 +856,8 @@ def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
     assert not (clone / "tasks/recurring/blackboard-size").exists()
     assert not (clone / "tasks" / recovery.path.name).exists()
     assert "serviced_period:" in (clone / "recurring/blackboard-size/ticket.md").read_text()
-    assert (clone / "log.md").read_text().count("[recurring/blackboard-size] [system:recurring] run ") == 1
+    assert shared_log_text(repo.coga_os).count(
+        "[recurring/blackboard-size] [system:recurring] run ") == 1
 
 
 def test_load_error_without_a_state_file_publishes_its_outcome(rec, monkeypatch):
@@ -861,7 +866,11 @@ def test_load_error_without_a_state_file_publishes_its_outcome(rec, monkeypatch)
     _enable_jobs(repo, "missing-definition")
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
-    log = (_second_clone(repo) / "coga/log.md").read_text(encoding="utf-8")
+    # The outcome is in the session log, which the session end publishes.
+    from coga_edge.session_publish import publish_session
+
+    assert publish_session(repo.coga_os).commit
+    log = shared_log_text(_second_clone(repo) / "coga")
     assert log.count("[recurring/missing-definition] [system:recurring] run - failed") == 1
 
 

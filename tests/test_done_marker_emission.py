@@ -534,7 +534,11 @@ def test_emit_outside_main_still_writes_immediately(sentinel: Path) -> None:
 def _bootstrap_log_lines(repo: Path, ref: str) -> list[str]:
     from coga.logfile import task_log_lines
 
-    return list(task_log_lines(load_config(repo), ref))
+    from conftest import shared_log_text
+
+    lines = list(task_log_lines(load_config(repo), ref))
+    # A ref with no ticket directory (a bootstrap target) logs to the session log.
+    return lines + [line for line in shared_log_text(repo).splitlines() if f" [{ref}] [" in line]
 
 
 def test_mark_done_bootstrap_signals_only_after_the_boundary(
