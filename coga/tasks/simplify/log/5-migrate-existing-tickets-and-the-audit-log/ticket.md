@@ -39,7 +39,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -565,3 +565,23 @@ remote: origin
 5. **Validate after migration.** Should a live ticket with no `created:`
    warn once `coga/log.md` is gone? Recommended: not in this ticket.
    Ticket 6 decides together with the fallback.
+
+## Evaluator review
+
+**Revise before implementation.** The packaged command and step order fit the migration. The owner gate needs to settle the following before the shared log can be deleted safely.
+
+### Must fix
+
+1. **Keep the migration together through the public launch command.** Ticket 4’s “Hook” and “What is published” include ordinary script launches and changed `tasks/**`, but exclude `recurring/**` and `coga/log.md`. As specified, a normal `--apply` can push the ticket backfills alone before the operator stages the promised single migration commit. Even an ordinary report or a refused apply can trigger publication of pending edits. Agree on the migration’s session-exit behavior with ticket 4 and test the actual CLI against a bare remote in report, conflict and apply modes. Name who makes the full post-merge commit and records its receipts at the final owner gate.
+2. **Define what can safely be read before deletion.** In `src/coga/logfile.py`, both `first_activity_map` and `iter_log_messages` decode the entire file as UTF-8. A one-bad-byte probe raised `UnicodeDecodeError` in both, including when consuming the iterator. Both also treat an OS read error as empty history. Using them unchanged cannot satisfy the corrupt-line fixture and can authorize deletion without reading the source. Preflight file type and readability before either scan, define how an undecodable record contributes a ref/time/period, and test valid ledger and creation records on both sides plus an unreadable source. Use the same decoding rule for the before/after ordering oracle.
+3. **Separate absent templates from repairable resolution failures.** `recurring.resolve_template_source` returns an error for unreadable/invalid job selection, and `template_source_for_selection` also reports ambiguous active and parked state. The reference `migrate_repo` can skip these because it leaves the log in place. If this migration skips them and deletes the log, repairing the config can re-enable a job whose only serviced-period record is gone. Specify the conflicts that retain the file, test a repaired job against its original period, and bound the no-refire guarantee for intentionally skipped disabled jobs that are enabled later.
+4. **Settle the inactivity gate as a behavioral consequence.** `recurring_activity.check_activity` feeds `recurring_runner`, which gates ordinary jobs. With the default 14-day window, a probe changed from inactive to active when the only old human event disappeared. A seeded ledger guards the same period but permits a later due period to run. Decide whether to preserve inactivity or accept the change in scheduling, then cover it in the release note and a before/after sweep case.
+5. **Give stale checkouts a tested recovery that preserves correctness state.** In a two-checkout Git probe, deleting the log and making the identical one-line ticket backfill locally and upstream still made `git pull --ff-only` exit 1 on `ticket.md`. A new carrier can also occupy an incoming path. Separately, ticket 3’s `ticket_git._stage_ticket_tree` stages the local ticket body. A stale publisher with matching event history can overwrite the base’s new `created:` even with the proposed shared-log guard. Test a real remote migration with a ticket and carrier, a local-only later ledger period and a stale ticket publish. Specify how to reconcile or refuse while retaining the base’s creation time and the greatest serviced period. `recurring_checkout._plan_carry` already explicitly refuses incoming removal of a locally modified log.
+6. **Cover linked ticket paths in the ordering promise.** `tasks.list_tasks` follows directory links, while `bootstrap/migrate._tree_files` skips linked directories. A discovered ticket in a linked group can get its age from this workspace’s log and lose it on deletion. A directory-form `ticket.md` symlink also passes `is_file()`; an atomic replacement would replace the link itself. Define the conflict or owning-workspace recovery before deletion, and test that links and their targets survive.
+7. **Make the fixture expectations executable.** The proposed success fixture contains an invalid `created:`, which must refuse the entire run. `tasks.list_tasks` also refuses a loose ticket before a normal status/megalaunch baseline can be taken. Split the refusal fixture from the success fixture (or explicitly repair and retry), and take the ordering baseline on discoverable tickets or supply explicit `TaskRef` objects. Include CRLF in a ticket as well as the log and compare original bytes around the insertion. `Ticket.read` uses text-mode newline translation.
+8. **Place the adopter warning before layout validation.** The entry point in `src/coga/validate.py` is `run`, and `Issue` uses severity `warn`. It returns early on `TaskLayoutError`, before `_check_retired_resources_dir`. Test that an old-layout repo reports both the existing layout error and the new warning. Exit 0 applies when there are no errors. Account for the existing recurring-ledger reader when validating a damaged log.
+
+### Recommendations
+
+- Say explicitly in the command help and release note that Git retains committed records and unpublished lines are permanently discarded. This matters for the supported untracked-file case, where Git may have no history at all.
+- Publish the group README update on the base and fix the history link in `docs/README.md`. The frozen workflow’s `git/ticket-exit.commit_code` excludes all of `coga/tasks/**`, so the group README in the same-PR checklist cannot ride its normal code handoff.
