@@ -1,8 +1,9 @@
-"""`coga sync` — run a ticket's workflow `exit` step script on demand."""
+"""`coga sync` — publish now: the session exit, or one ticket's `exit` script."""
 
 from __future__ import annotations
 
 import sys
+from typing import Optional
 
 import typer
 
@@ -13,15 +14,38 @@ from coga.ticket import TicketError
 
 
 def sync(
-    task: str = typer.Argument(..., help="Task ID or id-slug (any unique prefix)."),
+    task: Optional[str] = typer.Argument(
+        None,
+        help="Task ID or id-slug (any unique prefix). Omit to publish all "
+        "unpublished Coga state now (the session exit).",
+    ),
 ) -> None:
-    """Run the ticket's workflow `exit` script now, as a step change would.
+    """Publish now: all unpublished Coga state, or one ticket's `exit` script.
 
-    The manual publish path, for example after a rejected push or offline
-    work. It writes no lifecycle state: the script gets the same ticket
-    environment the kernel gives it after `bump`, `mark done|canceled` or
-    `block`. Success clears a recorded `exit` failure; failure records one.
+    With no argument, run the `[session] exit` script (default
+    `git/session-exit`) now and exit with its code, even inside another
+    `coga` process: it is the retry after a failed session publish.
+
+    With a ticket, run its workflow `exit` script as a step change would: the
+    manual publish path, for example after a rejected push or offline work.
+    It writes no lifecycle state: the script gets the same ticket environment
+    the kernel gives it after `bump`, `mark done|canceled` or `block`.
+    Success clears a recorded `exit` failure; failure records one.
     """
+    if task is None:
+        try:
+            cfg = load_config(require_user=False)
+        except ConfigError as exc:
+            _bail(str(exc))
+        from coga.session import run_session_exit
+
+        if not cfg.session_exit:
+            typer.echo("[session] exit is empty; session publication is disabled.")
+            return
+        code = run_session_exit(cfg)
+        if code:
+            raise typer.Exit(code)
+        return
     try:
         cfg = load_config()
         ref = resolve_task(cfg, task)

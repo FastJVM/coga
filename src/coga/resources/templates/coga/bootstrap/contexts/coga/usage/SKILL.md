@@ -24,16 +24,20 @@ How a record is captured, matched to a provider transcript, and bounded is
 
 There is no `coga/usage/` directory and no ledger file. Each record is an
 ordinary log line written through `usage.append_record` →
-`logfile.append_log`, which writes the ticket's `events.log`, or
-`coga/log.md` when the ref has no ticket directory:
+`logfile.append_log`, which writes the ticket's `events.log`, or the
+session log `coga/log/<session-id>.log` when the ref has no ticket
+directory. A usage line is written after the agent exits, so it usually
+lands after the ticket's last step exit; the
+[session publish](../git/SKILL.md#session-publish) publishes it when the
+launching `coga` process ends:
 
 ```
 YYYY-MM-DD HH:MM v1 [<task-ref>] [system] {"schema": 2, ...}
 ```
 
-- A ticket log has one writer and is never merged. Concurrent appends to
-  `coga/log.md` merge through Git's union driver (`/log.md merge=union` in
-  the scaffold `.gitattributes`); [merge details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)
+- A ticket log and a session log each have one writer and are never
+  merged. The frozen legacy `coga/log.md` keeps union merging
+  (`/log.md merge=union` in the scaffold `.gitattributes`); [merge details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)
   explain the implementation.
 - The log is never a prompt-composition layer, so usage records never bloat a
   ticket's later prompts.

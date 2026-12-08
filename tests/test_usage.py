@@ -12,6 +12,8 @@ from pathlib import Path
 from textwrap import dedent
 
 import pytest
+
+from conftest import session_log
 from typer.testing import CliRunner
 
 from coga.cli import app
@@ -681,7 +683,7 @@ def test_append_and_load_records_from_log(tmp_path: Path) -> None:
     )
 
     append_record(cfg, record)
-    log = coga_os / "log.md"
+    log = session_log(coga_os)
     with log.open("a") as f:
         f.write("2026-06-23 12:01 [work] [human:marc] bumped to step 2\n")
 
@@ -736,7 +738,8 @@ def test_load_records_reads_encoded_and_legacy_backslash_records(
 
     append_record(cfg, record)
 
-    assert len(log.read_text(encoding="utf-8").splitlines()) == 2
+    assert len(log.read_text(encoding="utf-8").splitlines()) == 1  # frozen legacy
+    assert len(session_log(coga_os).read_text(encoding="utf-8").splitlines()) == 1
     assert load_records(cfg) == [legacy, record]
 
 
@@ -886,7 +889,7 @@ def test_appending_one_identical_record_twice_loads_once(tmp_path: Path) -> None
     append_record(cfg, record)
     append_record(cfg, record)
 
-    assert len((tmp_path / "coga" / "log.md").read_text().splitlines()) == 2
+    assert len(session_log(tmp_path / "coga").read_text().splitlines()) == 2
     assert load_records(cfg) == [record]
 
 
@@ -1726,7 +1729,7 @@ def test_capture_records_usage_reason_for_unknown(
     record = load_records(load_config(coga_os))[0]
     assert record.usage_status == "unknown"
     assert record.usage_reason == "codex rollout not found for cwd: <path>"
-    assert str(tmp_path) not in (coga_os / "log.md").read_text(encoding="utf-8")
+    assert str(tmp_path) not in session_log(coga_os).read_text(encoding="utf-8")
 
 
 def test_redact_local_paths_keeps_reason_category() -> None:

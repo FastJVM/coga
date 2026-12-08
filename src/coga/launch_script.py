@@ -629,6 +629,19 @@ def run_launch_hook(cfg: Config, ref: TaskRef, script: Path, tmp_scope: TmpScope
     """
     ticket = read_ticket(ref)
     env = apply_task_env(step_script_env(ticket.secrets), cfg, ref, ticket)
+    return run_hook_script(cfg, script, env, tmp_scope)
+
+
+def run_hook_script(
+    cfg: Config, script: Path, env: dict[str, str], tmp_scope: TmpScope,
+) -> int:
+    """Run a copied step script from the host repo root; return its exit code.
+
+    Shared by workflow `enter`/`exit` scripts (with the ticket env) and the
+    ticket-free session exit (`coga.session`). Supervisor variables never
+    reach the script.
+    """
+    env = dict(env)
     for key in ("COGA_SUPERVISED", SENTINEL_ENV, EXPECTED_TASK_ENV,
                 EXPECTED_STEP_ENV, EXPECTED_AGENT_ENV, "COGA_SCRIPT_HELP"):
         env.pop(key, None)
@@ -644,6 +657,7 @@ def run_launch_hook(cfg: Config, ref: TaskRef, script: Path, tmp_scope: TmpScope
 __all__ = [
     "SCRIPT_ENTRY_POINT",
     "prepare_launch_hook",
+    "run_hook_script",
     "run_launch_hook",
     "ScriptChainResult",
     "ScriptPhaseResult",

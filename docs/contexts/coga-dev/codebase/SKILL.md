@@ -59,7 +59,10 @@ The repo separates implementation from the OS it operates:
   `git/ticket-exit`, `git/push-and-open-pr` and `code/merge-pr` skills
   (`git/open-branch` remains for older snapshots). The step scripts share
   helpers in `coga_edge/ticket_git.py`; the PR and merge scripts share
-  `coga_edge/git_workflow.py`. `coga_edge/migrate_step_scripts.py` rewrites
+  `coga_edge/git_workflow.py`. The session-end publisher
+  `git/session-exit` calls `coga_edge/session_publish.py`
+  ([coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#session-publish)).
+  `coga_edge/migrate_step_scripts.py` rewrites
   the older Git workflow snapshots documented in
   [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md).
   `coga_edge/migrate_in_progress.py` applies the status migration from
@@ -78,8 +81,13 @@ The repo separates implementation from the OS it operates:
   scope, the orphan sweep, and reporting for retired state. Launch,
   megalaunch, recurring clone, and validate consume it
   ([coga/launch](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#run-state)).
+- `session.py` owns the session id (`COGA_SESSION_ID`, `COGA_SESSION_ROOT`;
+  one session log per outermost `coga` process) and runs the `[session]
+  exit` script after dispatch (`cli._run_with_session`, megalaunch per item,
+  `coga sync` with no argument). It is Git-free.
 - `launch.py` owns launch readiness and supervision. `launch_script.py`
-  resolves workflow scripts and ticket scripts. `task_env.py` exports
+  resolves workflow scripts and ticket scripts and runs step scripts
+  (`run_hook_script`). `task_env.py` exports
   (`COGA_TASK_*`), `repl_supervisor.py` with its native Windows backend
   and command planner `repl_supervisor_nt.py` (imported only on Windows by
   the shared entry),

@@ -3,9 +3,11 @@
 A live ticket's events go to its own `<ticket dir>/events.log`; deleting the
 ticket moves that file to `coga/log/retired/<ref>.log`. Events whose ref has
 no ticket directory (bootstrap targets, `system`) and recurring sweep lines
-(`append_shared_log`) go to the shared `coga/log.md`, which also keeps legacy
-lines. Readers collate the files they need and parse each one separately;
-only order within one file is meaningful.
+(`append_session_log`) go to this session's `coga/log/<session-id>.log`
+(`coga.session`). The legacy shared `coga/log.md` is frozen: nothing appends
+to it, and readers still collate its lines. Readers collate the files they
+need and parse each one separately; only order within one file is
+meaningful.
 
 Events use `YYYY-MM-DD HH:MM v1 [ref] [actor] message` and one LF-terminated
 line; encode/decode preserve literal backslashes, LF and CR. Legacy events can
@@ -32,6 +34,7 @@ from coga.paths import (
     logs_dir,
     recurring_dir,
     retired_log_path,
+    session_log_path,
     tasks_dir,
     ticket_log_path,
 )
@@ -140,14 +143,14 @@ def ticket_dir_for_ref(cfg: Config, task_ref: str) -> Path | None:
 
 def _log_target(cfg: Config, task_ref: str) -> Path:
     directory = ticket_dir_for_ref(cfg, task_ref)
-    return ticket_log_path(directory) if directory is not None else log_path(cfg)
+    return ticket_log_path(directory) if directory is not None else session_log_path(cfg)
 
 
 def append_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
     """Append and return one exact encoded event line.
 
-    The line goes to the ref's live ticket `events.log`, or to the shared
-    `coga/log.md` when the ref has no ticket directory. `message` is encoded
+    The line goes to the ref's live ticket `events.log`, or to this
+    session's log when the ref has no ticket directory. `message` is encoded
     here (`encode_log_message`), so callers pass raw text such as multiline
     Git stderr and still produce exactly one line.
     """
@@ -156,14 +159,14 @@ def append_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
     return line
 
 
-def append_shared_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
-    """Append one event to the shared `coga/log.md`, whatever the ref.
+def append_session_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
+    """Append one event to this session's log, whatever the ref.
 
     For recurring sweep lines tagged `recurring/<name>`: that is also the ref
     of an open run ticket, whose own log must not receive them.
     """
     line = _format_line(task_ref, actor, message)
-    _append_line(log_path(cfg), line)
+    _append_line(session_log_path(cfg), line)
     return line
 
 
@@ -266,7 +269,7 @@ def _regular_logs(directory: Path, pattern: str) -> list[Path]:
 
 
 def session_log_files(cfg: Config) -> list[Path]:
-    """`coga/log/*.log`: one file per session (written from ticket 4)."""
+    """`coga/log/*.log`: one file per session."""
     return _regular_logs(logs_dir(cfg), "*.log")
 
 
@@ -585,7 +588,7 @@ def task_log_lines(cfg: Config, task_ref: str) -> list[str]:
 
 __all__ = [
     "append_log",
-    "append_shared_log",
+    "append_session_log",
     "last_activity_for",
     "log_files",
     "retire_ticket_logs",
