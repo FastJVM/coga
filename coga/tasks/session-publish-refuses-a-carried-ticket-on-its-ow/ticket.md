@@ -38,7 +38,7 @@ On a ticket branch, the session publisher (`git/session-exit`, `session_publish.
 
 ### Observed (solarmonero, coga 0.4.1, 2026-12-09)
 
-- Ticket `tolaunch/62-…` on `code/design-then-implement`, checkout on its
+- Ticket `tolaunch/62-…` on `research/autonomous`, checkout on its
   branch `coga/tolaunch-62-…`. The branch HEAD's ticket copy was the step-3
   (finalize-design) version. `origin/main` had since moved it to step 4 and
   then recorded an unblock (`75290bb7`).
