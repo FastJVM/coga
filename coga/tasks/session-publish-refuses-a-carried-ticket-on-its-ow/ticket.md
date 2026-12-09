@@ -3,6 +3,8 @@ title: Session publish refuses a carried ticket on its own branch
 status: draft
 owner: nicktoper
 created: 2026-12-09 14:10
+contexts:
+  - coga/git
 workflow:
   name: code/with-review
   enter: git/ticket-enter
@@ -32,6 +34,54 @@ step: 1 (implement)
 ## Description
 
 On a ticket branch, the session publisher (`git/session-exit`, `session_publish.conflicts`) refuses to publish the live ticket whenever the base has changed that ticket since the branch was cut, even when the live copy was carried from the current base and only extended. Its rule, "publish only when the tip still has HEAD's entry", uses the branch's HEAD copy as the merge base, but branch commits exclude `coga/tasks/**`, so that copy is frozen at branch creation and goes stale after every step exit or unblock published to the base. The result is a false conflict on the normal path, and a message ("bring `origin/main`'s version in, reapply the change on the base") that sends the human into a manual three-way reconciliation when nothing conflicts. Fix the base used for carried ticket paths on a ticket branch, and make the refusal say what to do.
+
+### Observed (solarmonero, coga 0.4.1, 2026-12-09)
+
+- Ticket `tolaunch/62-…` on `code/design-then-implement`, checkout on its
+  branch `coga/tolaunch-62-…`. The branch HEAD's ticket copy was the step-3
+  (finalize-design) version. `origin/main` had since moved it to step 4 and
+  then recorded an unblock (`75290bb7`).
+- `coga launch` carried `main`'s current ticket onto the branch, and the
+  session only replaced its `## Implement progress` section. A diff of the
+  live file against `origin/main` showed nothing else.
+- Every outermost command then failed at session exit, including `coga sync`
+  and `coga megalaunch`:
+  `session-exit: nothing was pushed: coga/tasks/tolaunch/62-…/ticket.md
+  (changed on the remote since this checkout's HEAD). Bring origin/main's
+  version in, reapply the change on the base, then run coga sync`.
+- `git merge-file` with base = HEAD's copy conflicts on the progress section,
+  so following the message literally is a manual merge. The working fix: restore
+  the tracked files, `git switch main`, fast-forward, copy the live ticket back,
+  `coga sync`. That passes only because HEAD == tip there, which shows the
+  refusal was spurious.
+- Megalaunch then refused to start from the ticket branch ("switch to the
+  base"), but Git would not switch because of the same unpublished ticket.
+  Neither message points to the other.
+
+### Cause
+
+`session_publish.py` `conflicts()`: for a non-log path,
+`if theirs != head.get(rel): refuse`. On a ticket branch, `head` for
+`coga/tasks/**` is not the version the live file was derived from. Those
+paths are excluded from branch commits (`git/ticket-exit` step 1), and the
+base copy is carried in at enter and rebase, so HEAD's entry is stale by
+design. The module docstring and `coga/git` "Session publish" state the
+same rule, so the contract needs to change too, not just the code.
+
+### Done when
+
+- A ticket carried from the base onto its branch and edited there
+  publishes cleanly at session exit when the base has not changed it since
+  the carry. The reference copy is what was carried (for example, recorded at
+  `ticket-enter`/rebase), or another sound base, not the branch HEAD's
+  stale copy.
+- A real conflict (the base changed the ticket after the carry) is still
+  refused, and nothing is pushed.
+- The refusal says what to do: when on a ticket branch, name the switch to
+  the base (or `coga sync <ticket>`) instead of a bare manual reapply.
+- Regression tests cover both cases on a ticket branch whose HEAD has an older
+  ticket copy. The docstring and `coga/git` "Session publish" are updated to
+  match.
 
 ## Context
 
