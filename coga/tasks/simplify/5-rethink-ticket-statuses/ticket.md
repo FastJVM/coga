@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -522,21 +522,31 @@ ordinary ticket.
 - "Needs preparation" = `active` and (no `step:` or bare-string
   `workflow:`). It replaces every `status in {draft, paused}` test.
 
-## Open Questions
+## Resolutions (owner, 2026-12-09, implement session)
 
-1. **Ticket 11 cannot launch after this lands.** It is `status: draft`, which
-   becomes `invalid-status`, and so are this repo's other draft/paused
-   tickets. Recommendation: this PR flips only ticket 11's `status:` to
-   `active` by hand so the migration ticket can run; everything else waits
-   for 11. Alternative: tolerate `draft`/`paused` on read as a deprecated
-   alias for one release (more code, softer cut).
-2. **Description check on script tickets.** The spec applies the
-   empty-`## Description` refusal to every `active` TaskRef launch, including
-   `ticket.py` tickets. All packaged recurring templates have a description,
-   so nothing known breaks; confirm that is the intended scope.
-3. **Module home for `prepare_launch`.** The spec proposes a new
-   `src/coga/readiness.py`; keeping it in `coga/mark.py` is a smaller diff but
-   leaves a non-status helper in the status-transition module.
+These supersede the open questions and answer the evaluator's must-fix list.
+
+- **Ticket 11 / #5:** owner chose to activate 11 with the pre-5 CLI. Done
+  this session (`coga mark active simplify/11-…` → active, frozen
+  `code/with-review`, step 1, agent). The agent backfill for drafts with a
+  step and no agent is recorded as an obligation on 11's blackboard.
+- **Unblock of a stub (#4b):** `coga unblock` resolves the asks and sets
+  `active` *without* preparation; readiness is checked at launch. A bad
+  workflow ref surfaces at launch, not at unblock.
+- **Adopted defaults, unchallenged by the owner:**
+  - #1/#6: every launch (direct, megalaunch both modes, delegated recurring
+    before enter, #3) runs a read-only readiness check, which covers required
+    extension fields and the composed `## Description` (an uncomposed section
+    still counts as empty). Persist only when preparation changed something.
+  - #2: the owner-handoff gate is applied to the prospective (prepared)
+    ticket; agent preflight still runs before any write.
+  - #4a: preparing a blocked megalaunch pick keeps `blocked` and its asks.
+  - #7: whatever seeds `step:` also fills `agent:`, including `coga bump`
+    freezing a bare ref.
+  - #8: removal checks exclude diagnostics, rejection tests and migration
+    inputs; seeded fixture `coga.toml` loses `default_status` too.
+  - Q2: the description refusal applies to script tickets too. Q3: new core
+    module `src/coga/readiness.py`.
 
 ## Evaluator review
 
@@ -559,6 +569,216 @@ The four-status change fits one PR and the frozen `code/design-then-implement` w
 - Keep the shared readiness helper in core. Direct launch, unblock, and megalaunch are independent consumers under the microkernel rule. The packaged recurring templates checked here all have a Description.
 
 Five existing test cases passed across description validation, required extensions, delegated enter ordering, and owner handoffs. Read-only probes also confirmed stepless owner routing and the blocked pick’s second-check refusal. These checks establish current behavior for the proposed regression cases.
+
+## PR
+
+```yaml
+title: Shrink ticket statuses to active, blocked, done and canceled
+author: claude
+author_evidence: >-
+  Implement session ran on Claude (Opus 5.5) in coga launch. Forked
+  sub-sessions of the same session updated tests/test_megalaunch.py and the
+  shipped and dev docs.
+head: 5f532e40c4b471c8f8d125f8ed57a32a50110412
+base: 4210827a0c489b5740979c0605c27ea47aa14b0b
+depth: deep
+rationale: >-
+  Changes the ticket lifecycle across core (launch, validate, create, bump,
+  recurring), megalaunch, unblock, docs and 140 files. It was not
+  independently reviewed. Read the diff of src/coga/readiness.py,
+  src/coga/launch.py, src/coga/recurring_runner.py and the megalaunch
+  ticket.py, plus coga/lifecycle#launch-readiness.
+implementation: >-
+  Removes draft, paused and activation. New tickets are active. The new core
+  module coga.readiness checks readiness and prepares a ticket in memory.
+  coga launch refuses a ticket with no workflow or an empty Description
+  before any write, log, enter script, secret or spawn. A passing ticket has
+  its bare workflow frozen, step 1 seeded and agent filled. It is written
+  once, after the preflights, with a "prepared for launch" log line.
+  Recurring periods, delegated runs and megalaunch use the same check.
+  draft and paused are invalid-status with a migration hint, and
+  default_status raises a dedicated config error.
+deviations: >-
+  Owner decisions recorded under Resolutions on the blackboard. Unblock
+  releases to active without preparation. Dream- and onboarding-filed tickets
+  (coga create --workflow) are now active and a bare megalaunch sweep may run
+  them. Ticket 11 was activated so it can launch. The repo's coga/coga.toml
+  default_status line was deleted with owner approval. Fixed a bug found by
+  the new test: launch reused the "prepared" flag name and rewrote every
+  ticket.
+limitations: >-
+  This repo's own draft and paused tickets fail coga validate until
+  simplify/11 migrates them. The shipped invalid-status hint names that local
+  ticket, as the spec requires, until 11 swaps it for its migration command.
+  coga mark active and coga mark paused are gone with no deprecation shim. No
+  independent review and no interactive TTY launch check.
+files:
+  README.md: "Wording follows the four-status model."
+  coga/coga.toml: "Remove the `default_status` setting."
+  docs/README.md: "Wording follows the four-status model."
+  docs/contexts/coga-dev/codebase/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/internals/agent-config/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/internals/blackboard-io/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/internals/spool-merge/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/microkernel/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/packaging/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  docs/contexts/coga-dev/testing/SKILL.md: "Dev topic follows the readiness code layout and four statuses."
+  src/coga/authoring.py: "Comment and docstring wording for the four-status model."
+  src/coga/blackboard.py: "Remove the pre-launch blackboard synthesis helpers."
+  src/coga/bump.py: "Only `active` rewinds; operator wording for the new model."
+  src/coga/commands/bump.py: "Freezing a bare ref also fills `agent:`; drop the paused-rewind guard."
+  src/coga/commands/create.py: "Use `create_stub` and report `created (active)`."
+  src/coga/commands/init.py: "Quick reference describes create/launch without activation."
+  src/coga/commands/mark.py: "Remove the `mark active` and `mark paused` subcommands."
+  src/coga/compose.py: "Delegate section extraction to `taskfile.section_text`."
+  src/coga/config.py: "Remove `default_status`; a leftover line raises a dedicated error."
+  src/coga/create.py: "New tickets are active; `create_stub`; fill `agent:` only when a step is seeded."
+  src/coga/launch.py: "Refuse unlaunchable tickets before any effect; prepare in memory and write once after preflights with one audit line."
+  src/coga/launch_script.py: "Stepless active tickets get prepared; paused stop reasons removed."
+  src/coga/lifecycle.py: "Four statuses; removed-status migration hints for draft and paused."
+  src/coga/logfile.py: "Comment and docstring wording for the four-status model."
+  src/coga/mark.py: "Drop activation and pause writers; keep blocked/done/canceled."
+  src/coga/notification/__init__.py: "Comment and docstring wording for the four-status model."
+  src/coga/readiness.py: "New core module: launch readiness checks and in-memory preparation shared by launch, recurring and megalaunch."
+  src/coga/recurring.py: "Comment and docstring wording for the four-status model."
+  src/coga/recurring_autofix.py: "Comment and docstring wording for the four-status model."
+  src/coga/recurring_runner.py: "Recurring periods and delegated runs use launch readiness before enter scripts and write preparation once."
+  src/coga/resources/prompt-attended.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/prompt-ticket.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Owner topic: four statuses and the new Launch readiness section."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/secrets/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: "Sweeps skip stubs; picks report skipped-unlaunchable; preparation replaces activation; blocked picks stay blocked."
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/knowledge-scan/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/scan-protocol/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py: "Drop removed validator kinds; ticket wording."
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/coga/blockers/remind/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/coga/calendar-reminder/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/coga/ticket/finalize/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/direct/body/SKILL.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/skills/git/_lib/recurring_publication.py: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/ticket/ticket.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/ticket/ticket.py: "Create stubs; require a workflow only on a ticket the session created."
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.py: "Release blocked tickets to active without preparation; paused branch removed."
+  src/coga/resources/templates/coga/bootstrap/workflows/blocker-reminders/run.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/workflows/build/onboarding.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/bootstrap/workflows/direct/body.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/coga.toml: "Remove the `default_status` setting."
+  src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py: "Remind blocked tickets only."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/templates/coga/tasks/coga-build/ticket.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/resources/ticket.md: "Shipped doc or template follows the four-status model and links coga/lifecycle."
+  src/coga/taskfile.py: "Add `section_text`, shared by compose, validate and readiness."
+  src/coga/ticket.py: "Comment and docstring wording for the four-status model."
+  src/coga/validate.py: "draft/paused become invalid-status with a hint; drop draft blackboard and active-no-workflow checks; key missing-main-agent on step."
+  src/coga/views.py: "Comment and docstring wording for the four-status model."
+  src/coga/workflow.py: "Comment and docstring wording for the four-status model."
+  tests/conftest.py: "Fixtures and assertions follow the four-status model."
+  tests/fixtures/seeded-repo/coga/coga.toml: "Seeded fixture uses the four statuses."
+  tests/fixtures/seeded-repo/coga/tasks/auto/triage-inbound-email/ticket.md: "Seeded fixture uses the four statuses."
+  tests/fixtures/seeded-repo/coga/tasks/blackboard-state-cleanup/ticket.md: "Seeded fixture uses the four statuses."
+  tests/fixtures/seeded-repo/coga/tasks/recurring/watchdog-example/ticket.md: "Seeded fixture uses the four statuses."
+  tests/test_authoring.py: "Workflow required only for a newly created ticket."
+  tests/test_blackboard.py: "Pre-launch synthesis tests removed."
+  tests/test_blackboard_size.py: "Fixtures and assertions follow the four-status model."
+  tests/test_blocker_reminders.py: "Fixtures and assertions follow the four-status model."
+  tests/test_bootstrap_ticket_skill_template.py: "Fixtures and assertions follow the four-status model."
+  tests/test_cli.py: "Fixtures and assertions follow the four-status model."
+  tests/test_commands.py: "Bump freezing fills agent; unblock releases a stub; paused cases removed."
+  tests/test_compose.py: "Fixtures and assertions follow the four-status model."
+  tests/test_config.py: "default_status raises its dedicated error."
+  tests/test_create.py: "New tickets are active; agent only when a step is seeded."
+  tests/test_done_marker_emission.py: "Fixtures and assertions follow the four-status model."
+  tests/test_dream_skill_scripts.py: "Fixtures and assertions follow the four-status model."
+  tests/test_dream_validate_drift.py: "Fixtures and assertions follow the four-status model."
+  tests/test_dream_worker_templates.py: "Fixtures and assertions follow the four-status model."
+  tests/test_init.py: "Fixtures and assertions follow the four-status model."
+  tests/test_launch.py: "Readiness refusals before any effect, prepared write and log line, no-op launches write nothing."
+  tests/test_launch_auto.py: "Fixtures and assertions follow the four-status model."
+  tests/test_launch_restart.py: "Fixtures and assertions follow the four-status model."
+  tests/test_launch_script.py: "Stepless script ticket is prepared before its first step; fixtures carry descriptions."
+  tests/test_layout_contexts.py: "Fixtures and assertions follow the four-status model."
+  tests/test_log_retention.py: "Fixtures and assertions follow the four-status model."
+  tests/test_logfile.py: "Fixtures and assertions follow the four-status model."
+  tests/test_mark.py: "Activation and pause tests removed; mark active/paused are gone."
+  tests/test_megalaunch.py: "Stub sweep skip, skipped-unlaunchable picks, blocked pick keeps its ask, preparation replaces activation."
+  tests/test_migrate.py: "Fixtures and assertions follow the four-status model."
+  tests/test_notification.py: "Fixtures and assertions follow the four-status model."
+  tests/test_notification_messages.py: "Fixtures and assertions follow the four-status model."
+  tests/test_open_pr.py: "Fixtures and assertions follow the four-status model."
+  tests/test_owner.py: "Fixtures and assertions follow the four-status model."
+  tests/test_packaging.py: "Fixtures and assertions follow the four-status model."
+  tests/test_period_state.py: "Fixtures and assertions follow the four-status model."
+  tests/test_readiness.py: "New tests for readiness refusals and preparation."
+  tests/test_recurring.py: "Delegated period refuses an empty description before enter; paused cases become blocked."
+  tests/test_recurring_activity.py: "Fixtures and assertions follow the four-status model."
+  tests/test_recurring_autofix.py: "Fixtures and assertions follow the four-status model."
+  tests/test_recurring_enter_exit.py: "Fixtures and assertions follow the four-status model."
+  tests/test_retire.py: "Fixtures and assertions follow the four-status model."
+  tests/test_runner.py: "Fixtures and assertions follow the four-status model."
+  tests/test_secret.py: "Fixtures and assertions follow the four-status model."
+  tests/test_service_order.py: "Fixtures and assertions follow the four-status model."
+  tests/test_session_exit.py: "Fixtures and assertions follow the four-status model."
+  tests/test_smoke.py: "Fixtures and assertions follow the four-status model."
+  tests/test_status.py: "Fixtures and assertions follow the four-status model."
+  tests/test_step_scripts.py: "Fixtures and assertions follow the four-status model."
+  tests/test_tasks.py: "Fixtures and assertions follow the four-status model."
+  tests/test_ticket.py: "Fixtures and assertions follow the four-status model."
+  tests/test_ticket_enter_exit.py: "Fixtures and assertions follow the four-status model."
+  tests/test_ticket_logs.py: "Fixtures and assertions follow the four-status model."
+  tests/test_upstream_coga.py: "Fixtures and assertions follow the four-status model."
+  tests/test_validate.py: "Removed-status hints, stubs valid, missing-main-agent keyed on step."
+  tests/test_views.py: "Fixtures and assertions follow the four-status model."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    Implement step only. Review belongs to the workflow's later steps, so no
+    independent or self review ran on this diff.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 5f532e40c4b471c8f8d125f8ed57a32a50110412
+    base: 4210827a0c489b5740979c0605c27ea47aa14b0b
+    detail: 3146 passed, 27 skipped (baseline before the change was 3203 passed, 27 skipped; removed tests covered the deleted statuses).
+  - command: cp -r tests/fixtures/seeded-repo "$TMPDIR/seeded" && cd "$TMPDIR/seeded/coga" && coga validate --json
+    status: passed
+    head: 5f532e40c4b471c8f8d125f8ed57a32a50110412
+    base: 4210827a0c489b5740979c0605c27ea47aa14b0b
+    detail: >-
+      Exit 0, ok_count 5, one stale-workflow warn on auto/triage-inbound-email,
+      the same as baseline.
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_readiness.py
+    status: passed
+    head: 5f532e40c4b471c8f8d125f8ed57a32a50110412
+    base: 4210827a0c489b5740979c0605c27ea47aa14b0b
+    detail: 14 passed.
+```
 
 ## Dev
 
