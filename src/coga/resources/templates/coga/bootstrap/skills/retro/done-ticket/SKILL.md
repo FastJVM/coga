@@ -263,7 +263,7 @@ Where the repoint lands depends on the source:
   files do not count toward the per-PR knowledge-file limit. List each one under
   `Repointed references` in the PR body.
 - **No-durable-knowledge source with references:** it does not take the direct
-  delete, because `coga delete` only removes the task file or directory, and a
+  delete, because `coga delete` only removes the task directory, and a
   repointed doc needs review like any other edit. Collect every such source in
   the run into one reference-pin PR. That PR repoints their references and
   deletes those source tasks, and changes nothing else. It carries no `## Retro`
@@ -341,8 +341,8 @@ The baseline is the caller's **current working-tree state**, captured before
 delegation in a read-only evidence snapshot, plus the packaged roots
 (`bootstrap/contexts/`, `bootstrap/skills/`) available in the isolated
 checkout. The snapshot must include local `<contexts-dir>`, local `coga/skills/`, the
-complete resolved artifact for every selected task (bare Markdown or the whole
-directory including sibling attachments), the repo-global `log.md`, and the
+complete resolved task directory for every selected task (including sibling
+attachments), the repo-global `log.md`, and the
 caller task's live `## Findings` when present. Copies must be ordinary files,
 not symlinks back to the mutable caller checkout. Load the snapshot and
 packaged corpus once at the start of the run.
@@ -422,8 +422,8 @@ This skill is invoked with one or more parameters: exact done ticket slugs. The
 delegation prompt must also carry the caller's absolute repo root and the
 absolute read-only evidence-snapshot path at `<run-dir>/evidence/`, with its
 writable sibling `<run-dir>/progress.md`. Work from the isolated repo root.
-Resolve each slug to its actual task path; tasks may be single files or
-directories at any depth under `coga/tasks/`. Dream passes every eligible done
+Resolve each slug to its actual task path; every task is a `<slug>/`
+directory holding `ticket.md`, at any depth under `coga/tasks/`. Dream passes every eligible done
 ticket in one run. In that run, the skill partitions them into
 coherent PR batches.
 
