@@ -937,3 +937,46 @@ The regression suite drives the ticket/chat aliases with a fake agent, a
 real nested bump, owner reassignment, script completion and a stubbed Slack
 transport. A two-item Megalaunch records a first-item failure and runs the
 second. Native Windows and macOS checks are deferred to release.
+
+## Review findings (2026-12-08, Claude `/code-review medium` on PR #1343)
+
+Not verified against the code or by tests; leads for the human review.
+
+**Important**
+1. A refusal makes every command fail (`src/coga_edge/session_publish.py:255`,
+   `conflicts()`). Case: the developer is on `coga/T`, and T's `ticket.md` v1 is
+   already published (HEAD has v0). A reviewer marks T done on main (v2), and the
+   developer runs `git fetch`. Every later publish sees `theirs != head` and refuses.
+   `_run_with_session` then turns each command's success into exit 1.
+2. `coga show` loses new events for refs without a ticket directory
+   (`src/coga/logfile.py:148`). Bootstrap, `system` and recurring
+   `run <period> ok|failed` lines now go to `coga/log/<session-id>.log`, but
+   `task_log_lines` reads only `log.md` and the ticket's `events.log`. Tests work
+   around it (`shared_log_text` in test_commands and test_done_marker_emission).
+3. A ticket `events.log` written by two clones never publishes again
+   (`session_publish.py:253`). The rule requires the remote copy to be a
+   byte-for-byte prefix of the local one, and nothing merges. `events.log` has no
+   union merge driver, so `git pull` conflicts too. Case: A publishes a usage line,
+   and B runs `coga owner T` in another clone. After that, every command B runs
+   exits 1.
+
+**Minor**
+4. `src/coga_edge/megalaunch.py:1438`: `_publish_session` calls
+   `run_session_exit` without checking `is_outermost`. A nested megalaunch
+   publishes after each item, against the "nested processes never publish" rule.
+5. `src/coga/session.py:101`: a lazily created id overwrites `COGA_SESSION_ID`
+   while `COGA_SESSION_ROOT` still names the outer root (for example, `recurring --all`
+   writing through another repo's config). Later children split the session
+   across two log files.
+
+**Direction under the fail-loud principle (PR #1344).** Avoid the reviewer's
+suggested handling for 1 and 3 (tracking which versions were already published,
+or merging logs union-style). Simpler: a refused session publish prints its
+message but keeps the command's own exit code, and `coga sync` is the deliberate
+retry. 2 is a plain bug. 4 and 5 are small fixes.
+
+Separately observed: `ticket-exit` switched an editable install from this branch to
+`main` before `git/session-exit` ran. The hook then failed with "Cannot read workflow
+script .../session-exit/run.py" and suggested a `coga sync` that `main` lacks.
+That is loud and correct; after merge it can only recur in Coga's own repo.
+No fix, by decision.
