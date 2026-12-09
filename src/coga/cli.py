@@ -365,8 +365,7 @@ def _run_with_session(cfg: object) -> None:
     """Dispatch, then run the session exit when this process owns the session.
 
     The hook runs after a normal return, `SystemExit`, or any other exception.
-    A failed command keeps its own exit code (the hook's failure message
-    still prints); a successful command exits with the hook's code.
+    The hook reports its own failure and leaves the command's exit code intact.
     """
     from coga.session import begin_session, run_session_exit
 
@@ -376,17 +375,8 @@ def _run_with_session(cfg: object) -> None:
         return
     try:
         _run_app()
-    except SystemExit as exc:
-        hook = run_session_exit(cfg)
-        if exc.code in (None, 0) and hook:
-            sys.exit(hook)
-        raise
-    except BaseException:
+    finally:
         run_session_exit(cfg)
-        raise
-    hook = run_session_exit(cfg)
-    if hook:
-        sys.exit(hook)
 
 
 if __name__ == "__main__":

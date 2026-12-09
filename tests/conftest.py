@@ -440,7 +440,7 @@ def _clear_supervised_session_env(monkeypatch):
     # and a lazily created id never outlives its test.
     import coga.session
 
-    for key in (coga.session.SESSION_ROOT_ENV, coga.session.SESSION_ID_ENV):
+    for key in (coga.session.SESSION_ROOT_ENV, coga.session.SESSION_ID_ENV, coga.session.NESTED_ENV):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(coga.session, "_lazy_id", None)
 

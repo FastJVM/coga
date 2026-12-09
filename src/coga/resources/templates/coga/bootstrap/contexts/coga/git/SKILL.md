@@ -176,7 +176,7 @@ the session ends.
 interrupt, before a supervised parent sees "done". Nested processes (an
 agent's `coga bump`, launched scripts, step scripts) share the session and
 never publish; the outermost `coga launch` publishes after its usage line.
-`coga megalaunch` also publishes after each queue item. Not run for: help,
+An outermost `coga megalaunch` also publishes after each queue item. Not run for: help,
 `--version`, read-only launches (`status`, `show`, `usage`),
 `recurring list`, `init`, `uninstall`, and `coga sync` with no argument
 (which runs it itself). The kernel only runs the script; it does no Git
@@ -252,8 +252,8 @@ push. The next session end can retry catch-up without a new commit.
 
 **Fail loud.** A failure exits non-zero after printing
 `session-exit: <cause>; state left unpublished`, followed by the
-instruction to run `coga sync` to retry, on stderr. A command that succeeded then exits with the script's code; a
-failed command keeps its own. Nothing is dropped: the working state is the
+instruction to run `coga sync` to retry, on stderr. Automatic publication preserves the command’s exit status.
+An explicit `coga sync` returns the publisher’s status. Nothing is dropped: the working state is the
 record. Outside a Git work tree the script does nothing. With no commit yet
 or no remote, it prints one line saying the state is unpublished and exits
 0.
@@ -367,9 +367,9 @@ Coga commands append events; agents and humans never edit a log.
 
 Readers collate these files, parsing each on its own. `coga usage`
 ([coga/usage](../usage/SKILL.md)), idle detection and the phone-home
-movement count read every file. Sweep outcomes are in session logs, so
-`coga show recurring/<name>` no longer lists new ones. `coga show` reads the ticket's `events.log`
-and its `coga/log.md` lines, ordered by timestamp. The `coga status` updated
+movement count read every file. `coga show` combines matching session and legacy log lines with the
+live ticket’s `events.log`, ordered by timestamp. This includes recurring
+sweep outcomes and the recorded history of bootstrap commands. The `coga status` updated
 column reads the displayed tickets' logs and `coga/log.md`. Hidden terminal
 tickets do not contribute log reads.
 

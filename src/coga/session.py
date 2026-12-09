@@ -27,6 +27,7 @@ from coga.config import Config
 
 SESSION_ROOT_ENV = "COGA_SESSION_ROOT"
 SESSION_ID_ENV = "COGA_SESSION_ID"
+NESTED_ENV = "COGA_SESSION_NESTED"
 
 _SESSION_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{12}$")
 
@@ -69,15 +70,18 @@ def begin_session(cfg: Config) -> bool:
     """Start a session when outermost; return whether this process owns it.
 
     Outermost status is computed before anything is exported. A nested
-    process leaves the environment unchanged, except that it repairs a
-    missing or malformed inherited id.
+    process marks its script environment as nested and repairs a missing or
+    malformed inherited id.
     """
     outermost = is_outermost(cfg)
     if outermost:
+        os.environ.pop(NESTED_ENV, None)
         os.environ[SESSION_ROOT_ENV] = _root(cfg)
         os.environ[SESSION_ID_ENV] = new_session_id()
-    elif not valid_session_id(os.environ.get(SESSION_ID_ENV)):
-        os.environ[SESSION_ID_ENV] = new_session_id()
+    else:
+        os.environ[NESTED_ENV] = "1"
+        if not valid_session_id(os.environ.get(SESSION_ID_ENV)):
+            os.environ[SESSION_ID_ENV] = new_session_id()
     return outermost
 
 
@@ -86,8 +90,8 @@ def session_id(cfg: Config) -> str:
 
     The inherited id when the inherited root is this Coga root and the id is
     well formed; otherwise one id created lazily for this process and
-    exported as `COGA_SESSION_ID` only (never the root, so it claims no
-    session).
+    exported as `COGA_SESSION_ID` only when no enclosing root owns the
+    environment.
     """
     global _lazy_id
     inherited = os.environ.get(SESSION_ID_ENV, "")
@@ -97,7 +101,8 @@ def session_id(cfg: Config) -> str:
         # A child of a lazily identified worker inherits only the id: share it.
         shared = valid_session_id(inherited) and not os.environ.get(SESSION_ROOT_ENV)
         _lazy_id = inherited if shared else new_session_id()
-        os.environ[SESSION_ID_ENV] = _lazy_id
+        if not os.environ.get(SESSION_ROOT_ENV):
+            os.environ[SESSION_ID_ENV] = _lazy_id
     return _lazy_id
 
 

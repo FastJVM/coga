@@ -192,6 +192,11 @@ def test_nested_processes_share_the_session_and_bad_ids_are_replaced(sx, monkeyp
     assert session.begin_session(cfg) is False
     repaired = os.environ[session.SESSION_ID_ENV]
     assert session.valid_session_id(repaired) and repaired != sid
+    # Logging through another root in this process preserves the owner's id.
+    other = replace(cfg, repo_root=sx.root)
+    assert session.session_id(other) != repaired
+    assert os.environ[session.SESSION_ID_ENV] == repaired
+    assert session.session_id(cfg) == repaired
     # A different root starts its own session.
     monkeypatch.setenv(session.SESSION_ROOT_ENV, str(sx.root))
     assert session.begin_session(cfg) is True
@@ -409,11 +414,12 @@ def test_two_concurrent_publishers_both_land(sx, tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="shell hook")
-def test_a_rejected_publish_fails_the_command_and_sync_retries(sx):
+def test_a_rejected_automatic_publish_preserves_command_status_and_sync_retries(sx):
     hook = _reject_pushes(sx)
     result = _draft(sx)
-    assert result.returncode != 0
+    assert result.returncode == 0
     assert "session-exit:" in result.stderr and HINT in result.stderr
+    assert _coga(sx, "sync").returncode != 0
     hook.unlink()
     retry = _coga(sx, "sync")
     assert retry.returncode == 0, retry.stderr
@@ -603,11 +609,15 @@ def test_megalaunch_notes_a_failed_publish_and_keeps_going(sx, monkeypatch):
     monkeypatch.setattr(megalaunch, "interactive_stdio_has_tty", lambda: True)
     monkeypatch.setattr(megalaunch, "_launch_chain", launched)
     monkeypatch.setattr(session, "run_session_exit", lambda cfg: next(codes))
+    session.begin_session(cfg)
     run = megalaunch.run_megalaunch(cfg, selection=["first", "second"])
     assert [(row.slug, row.detail) for row in run.results] == [
         ("first", "finished; session publish failed (exit 3), run `coga sync`"),
         ("second", "finished"),
     ]
+    assert not session.begin_session(cfg)
+    nested = megalaunch.run_megalaunch(cfg, selection=["first", "second"])
+    assert [row.detail for row in nested.results] == ["finished", "finished"]
 
 
 def test_session_exit_preparation_failure_is_reported(sx, capsys):

@@ -562,17 +562,17 @@ def _event_groups(text: str, ref: str | None) -> list[tuple[datetime | None, lis
 def task_log_lines(cfg: Config, task_ref: str) -> list[str]:
     """Return `task_ref`'s event lines for `coga show`, oldest first.
 
-    Reads the ref's lines in the shared `coga/log.md` (legacy lines and
-    recurring sweep lines) and the live ticket's whole `events.log`, and
-    stable-sorts their events by timestamp, the shared log first on a tie. An
+    Reads matching legacy and session log lines and the live ticket's whole
+    `events.log`. Sorts by timestamp, preserving source order on ties. An
     event without a parseable time takes the time before it in its file.
     Lines are returned as written (still encoded); a legacy untagged
     continuation line is kept with the event it follows.
     """
     sources: list[list[tuple[datetime | None, list[str]]]] = []
     shared = log_path(cfg)
-    if shared.is_file():
-        sources.append(_event_groups(shared.read_text(encoding="utf-8"), task_ref))
+    for log in [shared, *session_log_files(cfg)]:
+        if log.is_file() and not log.is_symlink():
+            sources.append(_event_groups(log.read_text(encoding="utf-8"), task_ref))
     directory = ticket_dir_for_ref(cfg, task_ref)
     if directory is not None:
         log = ticket_log_path(directory)

@@ -88,8 +88,8 @@ Every command run as the outermost `coga` process publishes the session's
 Coga state when it ends ([session publish](../git/SKILL.md#session-publish)),
 except help, `--version`, read-only launches (`status`, `show`, `usage`),
 `recurring list`, `init`, `uninstall` and `sync` with no argument, which
-publishes itself. A failed publish makes a successful command exit with the
-publish's code; `coga sync` retries it.
+publishes itself. The command keeps its own exit status if automatic publication fails.
+`coga sync` retries publication and returns the publisher’s exit status.
 
 `sync` is reserved for the built-in. Rename or remove an existing `[aliases]`
 entry named `sync` before running commands in that checkout.

@@ -1433,8 +1433,10 @@ def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> M
 def _publish_session(cfg: Config, result: MegalaunchResult) -> MegalaunchResult:
     """Publish the session's state after one queue item; a failure is noted
     on the item's row and never stops the queue (`coga sync` retries)."""
-    from coga.session import run_session_exit
+    from coga.session import NESTED_ENV, run_session_exit
 
+    if os.environ.get(NESTED_ENV) == "1":
+        return result
     code = run_session_exit(cfg)
     if code == 0:
         return result

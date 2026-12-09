@@ -18,7 +18,7 @@ from coga.bump import (
     resolve_other_agent,
 )
 from coga.commands import delete as delete_cmd
-from conftest import derived_operator, shared_log_text
+from conftest import derived_operator
 from coga.cli import app
 from coga.create import create_task
 from coga.config import load_config
@@ -33,16 +33,7 @@ from coga.workflow import WorkflowError
 
 
 def _log_text(repo: Path, ref: str) -> str:
-    """The repo-global log filtered to one task ref, joined back into text.
-
-    The single-file format moves per-task history into one repo-global
-    `coga/log.md`; a task's history is the subset of lines tagged with its
-    ref. Tests that used to read `tasks/<slug>/log.md` read this instead.
-    """
-    lines = task_log_lines(load_config(repo), ref)
-    # A ref with no ticket directory (a bootstrap target) logs to the session log.
-    lines += [line for line in shared_log_text(repo).splitlines() if f" [{ref}] [" in line]
-    return "\n".join(lines)
+    return "\n".join(task_log_lines(load_config(repo), ref))
 
 
 def _write(path: Path, text: str) -> None:
