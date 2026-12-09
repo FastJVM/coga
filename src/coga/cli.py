@@ -334,7 +334,49 @@ def main() -> None:
     from coga.repl_supervisor import deferred_done_marker
 
     with deferred_done_marker():
+        _run_with_session(cfg)
+
+
+def _session_exit_wanted(argv: list[str], cfg: object) -> bool:
+    """Whether this invocation runs the session exit when it ends.
+
+    The one place for the exclusions: no config, `init`, help or version, a
+    read-only launch, `recurring list` (it runs the read-only launch API in
+    process), `uninstall`, and `sync` with no argument (it runs the exit
+    itself). Whether the process is outermost is checked separately
+    (`coga.session.begin_session`).
+    """
+    if cfg is None or len(argv) < 2:
+        return False
+    args = argv[1:]
+    command = args[0]
+    if command in ("init", "uninstall", "--version", "--help", "-h"):
+        return False
+    if command_help_requested(args) or _read_only_launch_requested(argv):
+        return False
+    if args[:2] == ["recurring", "list"]:
+        return False
+    if command == "sync" and not [a for a in args[1:] if not a.startswith("-")]:
+        return False
+    return True
+
+
+def _run_with_session(cfg: object) -> None:
+    """Dispatch, then run the session exit when this process owns the session.
+
+    The hook runs after a normal return, `SystemExit`, or any other exception.
+    The hook reports its own failure and leaves the command's exit code intact.
+    """
+    from coga.session import begin_session, run_session_exit
+
+    owns = begin_session(cfg) if cfg is not None else False
+    if not (owns and _session_exit_wanted(sys.argv, cfg)):
         _run_app()
+        return
+    try:
+        _run_app()
+    finally:
+        run_session_exit(cfg)
 
 
 if __name__ == "__main__":

@@ -1088,7 +1088,6 @@ def test_return_to_start_branch_keeps_ignored_ticket_and_retired_logs(te):
 def test_exit_fast_forwards_past_a_pending_retired_log(te, monkeypatch, action):
     repo, ref, other = te
     retired = repo.coga_os / "log/retired" / f"{other.id_slug}.log"
-    prior = ""
     if action == "retire":
         done = read_ticket(other)
         done.frontmatter["status"] = "done"
@@ -1103,7 +1102,11 @@ def test_exit_fast_forwards_past_a_pending_retired_log(te, monkeypatch, action):
                             cwd=repo.coga_os, text=True, capture_output=True)
     assert result.returncode == 0, result.stdout + result.stderr
     archived = retired.read_bytes()
-    repo.push_competing_commit(_rel(repo, retired), archived.decode())
+    # The command's session publish already put the removal and the retired
+    # log on the base; the local base followed it.
+    repo.git("fetch", "-q", "origin")
+    assert _show(repo, "origin/main", retired) == archived.decode()
+    assert repo.git("rev-parse", "main").strip() == repo.git("rev-parse", "origin/main").strip()
 
     _implement_step(repo, ref, monkeypatch)
     assert launch(ref.id_slug).exit_code == 0
@@ -1111,10 +1114,9 @@ def test_exit_fast_forwards_past_a_pending_retired_log(te, monkeypatch, action):
     assert repo.git("rev-parse", "main").strip() == repo.git("rev-parse", "origin/main").strip()
     assert retired.read_bytes() == archived
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
-    if prior:
-        assert _show(repo, f"origin/{branch}", retired) == prior
-    else:
-        assert "coga/log/" not in repo.git("ls-tree", "-r", "--name-only", f"origin/{branch}")
+    # The code branch never adds or changes log files itself.
+    assert repo.git("diff", "--name-only", f"origin/main...origin/{branch}",
+                    "--", "coga/log") == ""
 
 
 def test_exit_checks_retired_prefix_before_committing_code(te, monkeypatch, capfd):

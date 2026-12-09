@@ -33,8 +33,8 @@ After YAML frontmatter, a normal ticket has two regions separated by exactly
   convention ("Superseded designs"); the composed blackboard includes a
   pointer for deliberate reading.
 
-The event log lives separately in the ticket's `events.log` and in
-repo-global `coga/log.md`. Do not edit either: Coga commands write them.
+Event logs live separately: the ticket's `events.log`, and session logs
+under `coga/log/`. Do not edit them: Coga commands write them.
 Put your observations on the blackboard.
 
 When editing frontmatter, preserve existing fields, order, and formatting. Do

@@ -3,9 +3,11 @@
 A live ticket's events go to its own `<ticket dir>/events.log`; deleting the
 ticket moves that file to `coga/log/retired/<ref>.log`. Events whose ref has
 no ticket directory (bootstrap targets, `system`) and recurring sweep lines
-(`append_shared_log`) go to the shared `coga/log.md`, which also keeps legacy
-lines. Readers collate the files they need and parse each one separately;
-only order within one file is meaningful.
+(`append_session_log`) go to this session's `coga/log/<session-id>.log`
+(`coga.session`). The legacy shared `coga/log.md` is frozen: nothing appends
+to it, and readers still collate its lines. Readers collate the files they
+need and parse each one separately; only order within one file is
+meaningful.
 
 Events use `YYYY-MM-DD HH:MM v1 [ref] [actor] message` and one LF-terminated
 line; encode/decode preserve literal backslashes, LF and CR. Legacy events can
@@ -32,6 +34,7 @@ from coga.paths import (
     logs_dir,
     recurring_dir,
     retired_log_path,
+    session_log_path,
     tasks_dir,
     ticket_log_path,
 )
@@ -89,6 +92,8 @@ def _append_line(path: Path, line: bytes) -> None:
     Existing bytes are never rewritten; a non-empty file that does not end in
     LF gets one LF before `line`, so the new event never fuses onto it.
     """
+    if path.parent.is_symlink():
+        raise OSError(f"refusing to write through a linked log directory: {path.parent}")
     _require_regular_or_absent(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
@@ -140,14 +145,14 @@ def ticket_dir_for_ref(cfg: Config, task_ref: str) -> Path | None:
 
 def _log_target(cfg: Config, task_ref: str) -> Path:
     directory = ticket_dir_for_ref(cfg, task_ref)
-    return ticket_log_path(directory) if directory is not None else log_path(cfg)
+    return ticket_log_path(directory) if directory is not None else session_log_path(cfg)
 
 
 def append_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
     """Append and return one exact encoded event line.
 
-    The line goes to the ref's live ticket `events.log`, or to the shared
-    `coga/log.md` when the ref has no ticket directory. `message` is encoded
+    The line goes to the ref's live ticket `events.log`, or to this
+    session's log when the ref has no ticket directory. `message` is encoded
     here (`encode_log_message`), so callers pass raw text such as multiline
     Git stderr and still produce exactly one line.
     """
@@ -156,14 +161,14 @@ def append_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
     return line
 
 
-def append_shared_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
-    """Append one event to the shared `coga/log.md`, whatever the ref.
+def append_session_log(cfg: Config, task_ref: str, actor: str, message: str) -> bytes:
+    """Append one event to this session's log, whatever the ref.
 
     For recurring sweep lines tagged `recurring/<name>`: that is also the ref
     of an open run ticket, whose own log must not receive them.
     """
     line = _format_line(task_ref, actor, message)
-    _append_line(log_path(cfg), line)
+    _append_line(session_log_path(cfg), line)
     return line
 
 
@@ -266,7 +271,7 @@ def _regular_logs(directory: Path, pattern: str) -> list[Path]:
 
 
 def session_log_files(cfg: Config) -> list[Path]:
-    """`coga/log/*.log`: one file per session (written from ticket 4)."""
+    """`coga/log/*.log`: one file per session."""
     return _regular_logs(logs_dir(cfg), "*.log")
 
 
@@ -557,17 +562,17 @@ def _event_groups(text: str, ref: str | None) -> list[tuple[datetime | None, lis
 def task_log_lines(cfg: Config, task_ref: str) -> list[str]:
     """Return `task_ref`'s event lines for `coga show`, oldest first.
 
-    Reads the ref's lines in the shared `coga/log.md` (legacy lines and
-    recurring sweep lines) and the live ticket's whole `events.log`, and
-    stable-sorts their events by timestamp, the shared log first on a tie. An
+    Reads matching legacy and session log lines and the live ticket's whole
+    `events.log`. Sorts by timestamp, preserving source order on ties. An
     event without a parseable time takes the time before it in its file.
     Lines are returned as written (still encoded); a legacy untagged
     continuation line is kept with the event it follows.
     """
     sources: list[list[tuple[datetime | None, list[str]]]] = []
     shared = log_path(cfg)
-    if shared.is_file():
-        sources.append(_event_groups(shared.read_text(encoding="utf-8"), task_ref))
+    for log in [shared, *session_log_files(cfg)]:
+        if log.is_file() and not log.is_symlink():
+            sources.append(_event_groups(log.read_text(encoding="utf-8"), task_ref))
     directory = ticket_dir_for_ref(cfg, task_ref)
     if directory is not None:
         log = ticket_log_path(directory)
@@ -585,7 +590,7 @@ def task_log_lines(cfg: Config, task_ref: str) -> list[str]:
 
 __all__ = [
     "append_log",
-    "append_shared_log",
+    "append_session_log",
     "last_activity_for",
     "log_files",
     "retire_ticket_logs",

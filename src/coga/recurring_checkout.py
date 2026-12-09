@@ -117,11 +117,21 @@ def require_base_branch(start: str, remote: str | None, cwd: Path | None = None)
         )
 
 
+def fetch_base(base: str, remote: str, cwd: Path | None = None) -> str:
+    """Fetch `<remote>/<base>` into its tracking ref; return that ref.
+
+    The explicit `+refs/heads/<base>:refs/remotes/<remote>/<base>` refspec
+    updates the tracking ref even when the remote has a narrow fetch refspec.
+    """
+    tracking = f"refs/remotes/{remote}/{base}"
+    _out(cwd, "fetch", "--quiet", remote, f"+refs/heads/{base}:{tracking}")
+    return tracking
+
+
 def fetch_and_compare(base: str, remote: str, cwd: Path | None = None) -> tuple[int, int]:
     """Fetch the exact branch even when the remote has a narrow fetch refspec."""
     local = f"refs/heads/{base}"
-    tracking = f"refs/remotes/{remote}/{base}"
-    _out(cwd, "fetch", "--quiet", remote, f"+{local}:{tracking}")
+    tracking = fetch_base(base, remote, cwd)
     counts = _out(cwd, "rev-list", "--left-right", "--count", f"{local}...{tracking}")
     ahead, behind = counts.split()
     return int(ahead), int(behind)

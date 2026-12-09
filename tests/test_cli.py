@@ -208,6 +208,9 @@ def test_windows_idle_timeout_refusal_keeps_checkout_and_control(
         raise AssertionError("the launch service ran")
 
     monkeypatch.setattr(launch_module, "launch", launched)
+    # The refusal itself sweeps nothing; the session publish (which would
+    # publish the hand edit) is covered by tests/test_session_exit.py.
+    monkeypatch.setattr("coga.session.run_session_exit", lambda cfg: 0)
     monkeypatch.setattr("sys.argv", ["coga", "launch", "windows-agent", "--idle-timeout", "30"])
     before = {p.relative_to(git_repo.root): p.read_bytes() for p in git_repo.coga_os.rglob("*") if p.is_file()}
     head = git_repo.git("rev-parse", "HEAD")

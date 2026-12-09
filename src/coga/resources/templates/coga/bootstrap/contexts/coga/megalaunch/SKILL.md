@@ -41,6 +41,13 @@ included), pending `coga/log/` files and `coga/log.md` cross the switch. A switc
 Git's message. A stopped ticket leaves the checkout where it is, for
 recovery.
 
+An outermost Megalaunch runs the
+[session publish](../git/SKILL.md#session-publish), after each ticket that leaves the queue running, so its late
+log lines and other Coga state reach the base before the next one starts.
+A failed publish appends `session publish failed (exit N)` and the
+`coga sync` hint to the ticket's result detail and does not stop the queue. The outermost
+`coga megalaunch` process still publishes once more when it ends.
+
 ## Owner filter
 
 The sweep and the `--pick` list cover one owner's tickets: `current_user`'s

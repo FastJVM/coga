@@ -62,16 +62,13 @@ from conftest import (
 
 
 def _sweep_lines(cfg: Config, name: str) -> list[str]:
-    """Shared `coga/log.md` lines for `recurring/<name>`: sweep outcomes.
+    """Session-log lines for `recurring/<name>`: sweep outcomes.
 
     The runner writes `run <period> ...` lines there even while a run ticket
     of the same ref exists; the run's own events stay in its `events.log`.
     """
-    path = log_path(cfg)
-    if not path.is_file():
-        return []
     tag = f"[recurring/{name}]"
-    return [line for line in path.read_text(encoding="utf-8").splitlines() if tag in line]
+    return [line for line in shared_log_text(cfg.repo_root).splitlines() if tag in line]
 
 
 def read_serviced_period(template_ticket: Path) -> str | None:
@@ -135,6 +132,12 @@ def _write_recurring_script(company: Path, name: str, text: str = "") -> Path:
     path = company / "recurring" / name / "ticket.py"
     _write(path, text or "raise SystemExit(0)\n")
     return path
+
+
+def _append_legacy(cfg: Config, ref: str, message: str) -> None:
+    """One pre-upgrade line in the frozen `coga/log.md` (no command writes it)."""
+    with log_path(cfg).open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write(f"2026-01-01 00:00 v1 [{ref}] [system] {message}\n")
 
 
 def _legacy_ledger_line(name: str, period: str, verb: str = "created") -> str:
@@ -1314,7 +1317,7 @@ def test_scan_due_deletes_a_done_leftover_and_skips_the_serviced_period(
     assert scan.tasks[0].ref is None  # serviced: "ran this period"
     assert scan.tasks[0].open_run is False
     assert scan.due == []
-    log = "\n".join(task_log_lines(cfg, "recurring/weekly-check"))
+    log = shared_log_text(cfg.repo_root)  # sweep lines: the session log
     assert "deleted finished run left by an earlier completion" in log
 
     # The next period creates a fresh run.
@@ -2484,7 +2487,7 @@ def test_bare_recurring_launches_delegate_target_directly(
     # Finished: the exit script deleted the run (no Git work tree here).
     assert not (repo / "tasks" / "recurring" / "delegate-check").exists()
     cfg = load_config(repo)
-    [line] = task_log_lines(cfg, "recurring/delegate-check")[-1:]
+    [line] = _sweep_lines(cfg, "delegate-check")[-1:]
     assert " ok" in line and "run " in line
 
 
@@ -3515,7 +3518,7 @@ def test_recurring_launch_deletes_a_done_leftover_and_runs_again(
     assert "Created recurring/dream" in result.output
     assert calls == ["recurring/dream", "recurring/dream"]
     period = read_serviced_period(dream_repo / "recurring" / "dream" / "ticket.md")
-    lines = task_log_lines(cfg, "recurring/dream")
+    lines = _sweep_lines(cfg, "dream")
     assert any("deleted finished run left by an earlier completion" in l for l in lines)
     assert [l for l in lines if f"run {period} ok" in l].__len__() == 2
 
@@ -3774,7 +3777,7 @@ def test_bare_recurring_skips_malformed_schedule_and_continues(
     # Every due template still ran; the template error makes the sweep exit 2.
     assert result.exit_code == 2, result.output
     assert calls == ["recurring/weekly-check", "recurring/z-agent-check"]
-    bad_lines = task_log_lines(load_config(repo), "recurring/bad-cron")
+    bad_lines = _sweep_lines(load_config(repo), "bad-cron")
     assert len(bad_lines) == 1
     assert "[system:recurring] run - failed (`schedule` is not a valid cron" in bad_lines[0]
     combined = result.output + (result.stderr or "")
@@ -4811,14 +4814,16 @@ def test_promote_moves_the_whole_ticket_locally(git_repo, extra: str | None) -> 
     log = git_repo.git("show", "main:coga/log.md", cwd=git_repo.origin)
     assert not source.exists()
     assert (dest / "attachment").is_file()
-    assert git_repo.origin_tracks(original)
+    # The session publish pushes the source removal and its retired log; the
+    # template under `recurring/` is not session state and stays local.
+    assert not git_repo.origin_tracks(original)
     assert not git_repo.origin_tracks(f"{published}/ticket.md")
     assert "promoted to recurring template" not in log
     # Recorded before the source is deleted, so the line retires with the
     # ticket's own log; the shared log never sees it.
     assert "promoted to recurring template" in retired_log_text(git_repo.coga_os, "sample-promotion")
     assert "promoted to recurring template" not in shared_log_text(git_repo.coga_os)
-    assert not git_repo.origin_tracks("coga/log/retired/sample-promotion.log")
+    assert git_repo.origin_tracks("coga/log/retired/sample-promotion.log")
     if extra == "ignored":
         assert (dest / "__pycache__" / "helper.cpython-311.pyc").is_file()
 
@@ -4860,7 +4865,9 @@ def test_promote_preserves_local_symlink_attachments(git_repo) -> None:
     dest = git_repo.coga_os / "recurring" / "sample-promotion"
     assert (dest / "local-link").is_symlink()
     assert (dest / "local-link").read_text() == "supporting material"
-    assert git_repo.git("rev-parse", "main", cwd=git_repo.origin) == head
+    assert git_repo.git("rev-parse", "main", cwd=git_repo.origin) != head
+    assert not git_repo.origin_tracks("coga/tasks/sample-promotion/ticket.md")
+    assert not git_repo.origin_tracks("coga/recurring/sample-promotion/ticket.md")
 
 
 def test_promote_names_a_shadowed_bundled_definition(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -5069,7 +5076,7 @@ def test_headless_sweep_writes_a_skipped_line_for_an_agent_refusal(
 
     assert recurring_cmd.run_recurring_scan(cfg) == 2
 
-    [line] = task_log_lines(cfg, "recurring/weekly-check")
+    [line] = _sweep_lines(cfg, "weekly-check")
     assert re.search(r"\[system:recurring\] run \d{4}-W\d{2} skipped \(.*TTY", line)
     assert list_tasks(cfg) == []
 
@@ -5153,10 +5160,7 @@ def test_scan_due_refuses_a_template_with_an_unmigrated_ledger(repo: Path) -> No
     naming the migration command — never "never serviced", so it cannot rerun
     a period the ledger says already ran."""
     cfg = load_config(repo)
-    append_log(
-        cfg, "recurring/weekly-check", "system",
-        _legacy_ledger_line("weekly-check", "2026-W17"),
-    )
+    _append_legacy(cfg, "recurring/weekly-check", _legacy_ledger_line("weekly-check", "2026-W17"))
 
     scan = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
 
@@ -5182,10 +5186,7 @@ def test_sweep_with_an_unmigrated_ledger_fails_that_template_and_continues(
     _seed_agent_workflow(repo)
     _write_recurring_agent(repo, "z-check", schedule="0 9 * * 1", title="z")
     cfg = load_config(repo)
-    append_log(
-        cfg, "recurring/weekly-check", "system",
-        _legacy_ledger_line("weekly-check", "2026-W16", verb="reused"),
-    )
+    _append_legacy(cfg, "recurring/weekly-check", _legacy_ledger_line("weekly-check", "2026-W16", verb="reused"))
     launched: list[str] = []
     monkeypatch.chdir(repo)
     _allow_interactive_recurring(monkeypatch)
@@ -5196,7 +5197,7 @@ def test_sweep_with_an_unmigrated_ledger_fails_that_template_and_continues(
     assert recurring_cmd.run_recurring_scan(cfg) == 2
 
     assert launched == ["recurring/z-check"]
-    line = task_log_lines(cfg, "recurring/weekly-check")[-1]
+    line = _sweep_lines(cfg, "weekly-check")[-1]
     assert "run 2026-W17 failed (" in line
     assert "still holds serviced-period ledger records" in line
 
@@ -5205,10 +5206,7 @@ def test_named_launch_with_an_unmigrated_ledger_is_refused(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cfg = load_config(repo)
-    append_log(
-        cfg, "recurring/weekly-check", "system",
-        _legacy_ledger_line("weekly-check", "2026-W17"),
-    )
+    _append_legacy(cfg, "recurring/weekly-check", _legacy_ledger_line("weekly-check", "2026-W17"))
     launched: list[str] = []
     _allow_interactive_recurring(monkeypatch)
     _patch_recurring_command_launch(monkeypatch, repo, _finishing_launch(repo, launched))
@@ -5219,7 +5217,7 @@ def test_named_launch_with_an_unmigrated_ledger_is_refused(
     assert launched == []
     assert list_tasks(cfg) == []
     assert recurring_module.MIGRATION_HINT in capsys.readouterr().err
-    assert "failed (" in task_log_lines(cfg, "recurring/weekly-check")[-1]
+    assert "failed (" in _sweep_lines(cfg, "weekly-check")[-1]
 
 
 def test_creation_log_line_is_not_mistaken_for_a_legacy_ledger(repo: Path) -> None:
@@ -5345,7 +5343,7 @@ def test_sweep_refuses_a_template_committed_without_a_fence(
     assert launched == []
     assert not (git_repo.coga_os / "tasks" / "recurring" / "fenceless").exists()
     assert template.read_bytes() == before
-    log = (git_repo.coga_os / "log.md").read_text(encoding="utf-8")
+    log = shared_log_text(git_repo.coga_os)
     assert "[recurring/fenceless] [system:recurring] run 2026-W17 failed (" in log
     assert "exactly one blackboard fence" in log
 
@@ -5456,7 +5454,7 @@ def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
         assert not git_repo.origin_tracks(f"coga/tasks/recurring/{name}/ticket.md")
         assert _control_serviced_period(git_repo, name) is not None
         [line] = [
-            l for l in task_log_lines(cfg, f"recurring/{name}") if "] run " in l
+            l for l in _sweep_lines(cfg, name) if "] run " in l
         ]
         assert " ok" in line
 

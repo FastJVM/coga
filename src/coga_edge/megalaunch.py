@@ -1413,20 +1413,35 @@ def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> M
     with run_state.launch_tmp_scope(cfg) as scope:
         result = _launch_chain(cfg, ref, ticket, tmp_scope=scope, **kwargs)
     start = _START_BRANCH.get()
-    if start is None or result.stops_run:
+    if result.stops_run:
         # A stopping row leaves the checkout as it is, for recovery.
         return result
-    try:
-        return_to_start_branch(cfg, start)
-    except StartBranchError as exc:
-        # The queue is abandoned, so the run must report a failure.
-        return replace(
-            result,
-            outcome="failed",
-            detail=f"{result.outcome}: {result.detail}; could not return to `{start}`: {exc}",
-            stops_run=True,
-        )
-    return result
+    if start is not None:
+        try:
+            return_to_start_branch(cfg, start)
+        except StartBranchError as exc:
+            # The queue is abandoned, so the run must report a failure.
+            return replace(
+                result,
+                outcome="failed",
+                detail=f"{result.outcome}: {result.detail}; could not return to `{start}`: {exc}",
+                stops_run=True,
+            )
+    return _publish_session(cfg, result)
+
+
+def _publish_session(cfg: Config, result: MegalaunchResult) -> MegalaunchResult:
+    """Publish the session's state after one queue item; a failure is noted
+    on the item's row and never stops the queue (`coga sync` retries)."""
+    from coga.session import NESTED_ENV, run_session_exit
+
+    if os.environ.get(NESTED_ENV) == "1":
+        return result
+    code = run_session_exit(cfg)
+    if code == 0:
+        return result
+    note = f"session publish failed (exit {code}), run `coga sync`"
+    return replace(result, detail=f"{result.detail}; {note}" if result.detail else note)
 
 
 def _launch_chain(

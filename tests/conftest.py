@@ -126,8 +126,10 @@ def _text_or_empty(path: Path) -> str:
 
 
 def shared_log_text(coga_os: Path) -> str:
-    """The shared `coga/log.md` (no-ticket refs, sweep lines), or ""."""
-    return _text_or_empty(coga_os / "log.md")
+    """Events outside any ticket log: the frozen legacy `coga/log.md`, then
+    the session logs (no-ticket refs, sweep lines); "" when neither exists."""
+    sessions = sorted((coga_os / "log").glob("*.log"))
+    return _text_or_empty(coga_os / "log.md") + "".join(_text_or_empty(p) for p in sessions)
 
 
 def ticket_log_text(task_dir: Path) -> str:
@@ -434,6 +436,13 @@ def _clear_supervised_session_env(monkeypatch):
     launch-owned variable is scrubbed without a second edit."""
     for key in LAUNCH_OWNED_ENV:
         monkeypatch.delenv(key, raising=False)
+    # A session id leaks the same way: each test starts outside any session,
+    # and a lazily created id never outlives its test.
+    import coga.session
+
+    for key in (coga.session.SESSION_ROOT_ENV, coga.session.SESSION_ID_ENV, coga.session.NESTED_ENV):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(coga.session, "_lazy_id", None)
 
 
 @pytest.fixture(autouse=True)
@@ -701,3 +710,15 @@ def _reject_production_telemetry(monkeypatch):
     phone_home = load_phone_home()
     monkeypatch.setattr(phone_home, "_post_http", reject)
     monkeypatch.setattr(phone_home, "POSTHOG_CAPTURE_KEY", "test-capture-key")
+
+
+def session_log(coga_root: Path) -> Path:
+    """The one session log under `<coga root>/log/` (refless events, usage)."""
+    logs = sorted((coga_root / "log").glob("*.log"))
+    assert len(logs) == 1, logs
+    return logs[0]
+
+
+def session_log_text(coga_root: Path) -> str:
+    """Every session log's text; empty when none exists."""
+    return "".join(p.read_text(encoding="utf-8") for p in sorted((coga_root / "log").glob("*.log")))

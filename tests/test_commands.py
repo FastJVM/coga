@@ -33,12 +33,6 @@ from coga.workflow import WorkflowError
 
 
 def _log_text(repo: Path, ref: str) -> str:
-    """The repo-global log filtered to one task ref, joined back into text.
-
-    The single-file format moves per-task history into one repo-global
-    `coga/log.md`; a task's history is the subset of lines tagged with its
-    ref. Tests that used to read `tasks/<slug>/log.md` read this instead.
-    """
     return "\n".join(task_log_lines(load_config(repo), ref))
 
 

@@ -3381,6 +3381,7 @@ def test_local_agent_command_ticket_plus_alias_mints_new_verb(
         "coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}"
     )
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
+    monkeypatch.setattr("coga.session.run_session_exit", lambda cfg: 0)
     monkeypatch.setattr("sys.argv", ["coga", "hello", "world"])
 
     with pytest.raises(SystemExit) as exc:

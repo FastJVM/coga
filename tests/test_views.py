@@ -84,7 +84,22 @@ def test_render_show_prints_ticket_and_log_rules(repo: Path) -> None:
 
     out = console.file.getvalue()
     assert "fix-retry-logic/ticket.md" in out
-    assert "log (events.log and coga/log.md)" in out
+    assert "event log" in out
+
+
+@pytest.mark.parametrize("ref", ["bootstrap/orient", "recurring/report"])
+def test_show_reads_matching_session_events(repo: Path, ref: str) -> None:
+    from coga.logfile import append_session_log
+
+    if ref.startswith("recurring/"):
+        _task(repo, ref)
+    cfg = load_config(repo)
+    append_session_log(cfg, ref, "system", "visible session event")
+    append_session_log(cfg, "other", "system", "unrelated session event")
+    console = _recording_console()
+    render_show(cfg, ref, console=console)
+    assert "visible session event" in console.file.getvalue()
+    assert "unrelated session event" not in console.file.getvalue()
 
 
 def test_render_show_unknown_task_raises(repo: Path) -> None:
@@ -428,4 +443,4 @@ def test_mixed_history_reports_the_same_ref_across_all_four_sources(repo: Path) 
 
     assert rollup(load_records(cfg)) == expected
     assert logfile.last_activity_map(cfg)["alpha"].isoformat() == "2026-06-04T10:00:00"
-    assert logfile.task_log_lines(cfg, "alpha") == lines[1:3]
+    assert logfile.task_log_lines(cfg, "alpha") == lines[1:]
