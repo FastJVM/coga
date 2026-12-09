@@ -1,10 +1,10 @@
 ---
 title: Session publish refuses a carried ticket on its own branch
-status: draft
+status: active
 owner: nicktoper
 created: 2026-12-09 14:10
 contexts:
-  - coga/git
+- coga/git
 workflow:
   name: code/with-review
   enter: git/ticket-enter
@@ -29,6 +29,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (implement)
+agent: claude
 ---
 
 ## Description
