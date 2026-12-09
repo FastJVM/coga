@@ -135,7 +135,7 @@ Do not:
 - land a deletion that leaves a live-tree reference to the deleted task;
 - open a marker-only PR — a PR whose only change is a blackboard `## Retro`
   marker with the source task directory left in place;
-- mutate ticket frontmatter, `log.md`, or `task.lock` before deleting the
+- mutate ticket frontmatter, `events.log`, `log.md`, or `task.lock` before deleting the
   source task directory;
 - preserve one-off execution noise as context.
 
@@ -263,7 +263,7 @@ Where the repoint lands depends on the source:
   files do not count toward the per-PR knowledge-file limit. List each one under
   `Repointed references` in the PR body.
 - **No-durable-knowledge source with references:** it does not take the direct
-  delete, because `coga delete` only removes the task file or directory, and a
+  delete, because `coga delete` only removes the task directory, and a
   repointed doc needs review like any other edit. Collect every such source in
   the run into one reference-pin PR. That PR repoints their references and
   deletes those source tasks, and changes nothing else. It carries no `## Retro`
@@ -341,8 +341,8 @@ The baseline is the caller's **current working-tree state**, captured before
 delegation in a read-only evidence snapshot, plus the packaged roots
 (`bootstrap/contexts/`, `bootstrap/skills/`) available in the isolated
 checkout. The snapshot must include local `<contexts-dir>`, local `coga/skills/`, the
-complete resolved artifact for every selected task (bare Markdown or the whole
-directory including sibling attachments), the repo-global `log.md`, and the
+complete resolved task directory for every selected task (including sibling
+attachments), the repo-global `log.md`, and the
 caller task's live `## Findings` when present. Copies must be ordinary files,
 not symlinks back to the mutable caller checkout. Load the snapshot and
 packaged corpus once at the start of the run.
@@ -422,8 +422,8 @@ This skill is invoked with one or more parameters: exact done ticket slugs. The
 delegation prompt must also carry the caller's absolute repo root and the
 absolute read-only evidence-snapshot path at `<run-dir>/evidence/`, with its
 writable sibling `<run-dir>/progress.md`. Work from the isolated repo root.
-Resolve each slug to its actual task path; tasks may be single files or
-directories at any depth under `coga/tasks/`. Dream passes every eligible done
+Resolve each slug to its actual task path; every task is a `<slug>/`
+directory holding `ticket.md`, at any depth under `coga/tasks/`. Dream passes every eligible done
 ticket in one run. In that run, the skill partitions them into
 coherent PR batches.
 
@@ -469,8 +469,8 @@ marker for the same source task.
 
 3. **Read ticket evidence one ticket at a time.**
    For each selected slug, read its snapshot ticket (body + blackboard region),
-   relevant sibling files from its resolved artifact, its lines in the snapshot
-   repo-global `coga/log.md`, and the snapshot `## Findings` supplied by Dream
+   relevant sibling files from its resolved artifact, its `events.log` and its
+   lines in the snapshot repo-global `coga/log.md`, and the snapshot `## Findings` supplied by Dream
    when present.
    Extract candidate durable knowledge: domain facts, repo conventions, sharp
    gotchas, durable decisions, corrected assumptions, known failure modes, and
@@ -562,9 +562,12 @@ marker for the same source task.
    reference-pin PR, together with those repoints. Any other source task with
    no new durable knowledge is deleted
    **directly** from a clean, unique temporary branch based on the freshly
-   fetched base. Run `coga delete <slug>` (it removes the task file or directory and
+   fetched base. Run `coga delete <slug>` (it moves each `events.log` in the
+   task directory to `coga/log/retired/<ref>.log`, removes the directory and
    writes no log line), review the deletion, and make a path-limited Git
-   commit for it. Use the
+   commit for it. Every deletion commit, in a PR or direct, also adds each
+   deleted source's `coga/log/retired/<ref>.log` with `git add -f` (an
+   ignore rule such as `*.log` may match it), so its history survives. Use the
    caller's approved Git handoff and stop if any operation fails. Leave
    unpushed work available for recovery. Use `git restore` to recover files
    from history.
@@ -601,7 +604,7 @@ marker for the same source task.
    caller's checkout.
 
 12. **Hand PR FYIs to the caller.**
-   Do not run `coga slack` here: it appends to `coga/log.md` in this isolated
+   Do not run `coga slack` here: it appends a log line in this isolated
    checkout, where the line lands only if the temporary branch is pushed, and
    the caller's verification then finds the checkout dirty. Each `pr` receipt
    in `progress.md` is the handoff. If Slack is configured, the caller posts

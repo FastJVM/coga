@@ -61,7 +61,7 @@ issue — because the next firing would redo the same range.
 
 Notes for yourself within this run are fine in your own blackboard; it feeds
 this run's report and is deleted with the run when it finishes. Put anything
-worth keeping in the parent blackboard, a repo doc, or a `coga/log.md` line
+worth keeping in the parent blackboard, a repo doc, or a log line
 before you close the step. Never store cross-run state there, and never a
 secret.
 

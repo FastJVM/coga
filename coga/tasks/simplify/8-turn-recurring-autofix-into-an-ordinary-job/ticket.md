@@ -217,6 +217,15 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Blockers
 
-- [ ] [2026-12-04 15:42] [agent:claude] id=20261204T154251 Depends on simplify/1-simplify-recurring-around-copied-run-tickets: blocked run tickets as the failure record and runner outcome lines.
+- [x] [2026-12-04 15:42] [agent:claude] id=20261204T154251 Depends on simplify/1-simplify-recurring-around-copied-run-tickets: blocked run tickets as the failure record and runner outcome lines.
+  resolved: [2026-12-07 10:37] [system] Coga megalaunch automatically resolved this blocker after dependency simplify/1-simplify-recurring-around-copied-run-tickets finished.
 
 - [ ] [2026-12-04 15:42] [agent:claude] id=20261204T154254 Depends on simplify/9-stop-leaving-the-audit-log-uncommitted: session-end push of all coga/ state publishes the autofix drafts.
+
+---
+
+## Blocker reminders
+
+- 1f596dea1ed9 last_reminded: 2026-12-08 11:16
+
+- 3911348f31be last_reminded: 2026-12-08 11:16

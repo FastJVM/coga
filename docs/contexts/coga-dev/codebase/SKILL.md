@@ -71,6 +71,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   [coga/recurring](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md).
   Their relative `--path` operands resolve through
   `task_env.invocation_path`.
+  The session-end publisher lives beside its caller in `git/session-exit/session_publish.py`.
   The packaged `bootstrap/migrate` command ticket (`ticket.py`, an ordered
   list of plan/apply steps) converts file-form tickets to directories.
 - `runner.py`: the fixed `coga run` registry; recipes live in focused modules
@@ -85,8 +86,13 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   scope, the orphan sweep, and reporting for retired state. Launch,
   megalaunch, recurring clone, and validate consume it
   ([coga/launch](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#run-state)).
+- `session.py` owns the session id (`COGA_SESSION_ID`, `COGA_SESSION_ROOT`;
+  one session log per outermost `coga` process) and runs the `[session]
+  exit` script after dispatch (`cli._run_with_session`, megalaunch per item,
+  `coga sync` with no argument). It is Git-free.
 - `launch.py` owns launch readiness and supervision. `launch_script.py`
-  resolves workflow scripts and ticket scripts. `task_env.py` exports
+  resolves workflow scripts and ticket scripts and runs step scripts
+  (`run_hook_script`). `task_env.py` exports
   (`COGA_TASK_*`), `repl_supervisor.py` with its native Windows backend
   and command planner `repl_supervisor_nt.py` (imported only on Windows by
   the shared entry),

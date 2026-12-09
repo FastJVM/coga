@@ -33,12 +33,6 @@ from coga.workflow import WorkflowError
 
 
 def _log_text(repo: Path, ref: str) -> str:
-    """The repo-global log filtered to one task ref, joined back into text.
-
-    The single-file format moves per-task history into one repo-global
-    `coga/log.md`; a task's history is the subset of lines tagged with its
-    ref. Tests that used to read `tasks/<slug>/log.md` read this instead.
-    """
     return "\n".join(task_log_lines(load_config(repo), ref))
 
 
@@ -2107,10 +2101,11 @@ def test_show_handles_missing_blackboard_and_log(repo: Path) -> None:
     from coga.taskfile import replace_blackboard
 
     slug, task_path = _make_task(repo)
-    # Empty the blackboard region and drop the global log entirely, so the task
-    # has no blackboard content and no reconstructable history.
+    # Empty the blackboard region and drop the shared log and the ticket's own
+    # `events.log`, so the task has no blackboard content and no history.
     replace_blackboard(task_path, "")
     log_path(load_config(repo)).unlink(missing_ok=True)
+    (task_path.parent / "events.log").unlink()
     runner = CliRunner()
     result = report_cli(["show", slug])
     assert result.exit_code == 0, result.output
@@ -2526,16 +2521,15 @@ def test_status_hides_canceled_by_default_and_all_reports_terminal_totals(
 
 
 def _set_log_timestamp(repo: Path, slug: str, when: str) -> None:
-    """Append one line for `slug` to the repo-global log at the given timestamp.
+    """Replace `slug`'s own `events.log` with one line at the given timestamp.
 
-    Activity time now comes from the last line tagged with the task's ref in
-    `coga/log.md`. Appending after the `created` line makes this the task's
-    most-recent line, so it drives the `updated` column / ordering.
+    Activity time is the latest event per ref across the ticket's `events.log`
+    and `coga/log.md` (maximum, not last line), so the real-time `created`
+    line must go for this backdated line to drive the `updated` column.
     """
-    path = log_path(load_config(repo))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
-        f.write(f"{when} [{slug}] [system] backdated\n")
+    path = repo / "tasks" / slug / "events.log"
+    assert path.is_file()
+    path.write_text(f"{when} [{slug}] [system] backdated\n", encoding="utf-8", newline="\n")
 
 
 def test_status_includes_updated_column(repo: Path) -> None:
@@ -2650,16 +2644,17 @@ def test_status_tasks_without_log_sort_to_end(repo: Path) -> None:
         slug_override="aaa-nolog",
     )
     _set_log_timestamp(repo, has_log["slug"], "2026-04-30 17:00")
-    # Strip every global-log line tagged for the no-log task, so it has no
-    # reconstructable activity at all (the single-file analogue of a missing
-    # per-task log.md).
+    # Drop the no-log task's own `events.log` (and any shared-log line for it),
+    # so it has no reconstructable activity at all.
+    (no_log["path"] / "events.log").unlink()
     path = log_path(cfg)
-    kept = [
-        line
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if f"[{no_log['slug']}]" not in line
-    ]
-    path.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8", newline="\n")
+    if path.exists():
+        kept = [
+            line
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if f"[{no_log['slug']}]" not in line
+        ]
+        path.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8", newline="\n")
 
     runner = CliRunner()
     # Default order (updated desc) — logged task on top, no-log task at bottom.

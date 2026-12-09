@@ -7,6 +7,7 @@ from textwrap import dedent
 
 import pytest
 from typer.testing import CliRunner
+from conftest import event_log_text
 
 from coga.cli import app
 from coga.config import load_config
@@ -74,7 +75,8 @@ def _make_task(
 
 
 def _read_log(repo: Path) -> str:
-    return (repo / "log.md").read_text(encoding="utf-8")
+    """Every event log: ticket `events.log` files, `coga/log.md`, retired logs."""
+    return event_log_text(repo)
 
 
 @pytest.mark.parametrize("status", ["draft", "active", "paused", "blocked"])

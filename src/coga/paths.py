@@ -382,15 +382,48 @@ def repo_context_path(cfg: Config) -> Path:
 
 
 def log_path(cfg: Config) -> Path:
-    """The retained repo-global audit log, never a prompt layer.
+    """The legacy shared audit log, never a prompt layer.
 
-    `coga.logfile` owns event IO; the trim-log ticket owns retention.
+    Frozen: no command appends to it any more. Readers still collate its
+    legacy lines until the log migration folds them into per-file logs. A
+    live ticket's events go to its own `events.log`, and events with no
+    ticket go to the session log (`session_log_path`). `coga.logfile` owns
+    event IO; the trim-log ticket owns retention of this file.
     """
     return cfg.repo_root / "log.md"
 
 
 def tasks_dir(cfg: Config) -> Path:
     return cfg.repo_root / "tasks"
+
+
+TICKET_LOG_NAME = "events.log"
+"""A ticket's own append-only event log, beside its `ticket.md`."""
+
+
+def ticket_log_path(task_dir: Path) -> Path:
+    """The `events.log` of the ticket whose directory is `task_dir`."""
+    return task_dir / TICKET_LOG_NAME
+
+
+def logs_dir(cfg: Config) -> Path:
+    """`coga/log/`: session logs and `retired/` ticket logs."""
+    return cfg.repo_root / "log"
+
+
+def session_log_path(cfg: Config) -> Path:
+    """`coga/log/<session-id>.log`: this session's events with no ticket."""
+    from coga.session import session_id
+
+    return logs_dir(cfg) / f"{session_id(cfg)}.log"
+
+
+def retired_log_path(cfg: Config, ref: str) -> Path:
+    """Where a deleted ticket's log is kept: `coga/log/retired/<ref>.log`.
+
+    A slash-qualified ref makes subdirectories.
+    """
+    return logs_dir(cfg) / "retired" / f"{ref}.log"
 
 
 def bootstrap_dir(cfg: Config) -> Path:
@@ -435,6 +468,10 @@ __all__ = [
     "recurring_dir",
     "repo_context_path",
     "log_path",
+    "TICKET_LOG_NAME",
+    "ticket_log_path",
+    "logs_dir",
+    "retired_log_path",
     "tasks_dir",
     "bootstrap_dir",
     "bootstrap_path",

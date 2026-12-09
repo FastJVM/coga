@@ -32,6 +32,7 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/trim-log/ticket.py",
     "coga/resources/templates/coga/recurring/trim-log/operations.md",
     "coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md",
+    "coga/resources/templates/coga/bootstrap/skills/git/session-exit/session_publish.py",
     "coga/resources/templates/coga/bootstrap/skills/git/_lib/ticket_git.py",
     "coga/resources/templates/coga/bootstrap/skills/git/_lib/git_workflow.py",
     "coga/resources/templates/coga/bootstrap/skills/git/_lib/recurring_publication.py",
@@ -1072,6 +1073,7 @@ def test_packaged_workflow_scripts_have_their_canonical_paths() -> None:
         "bootstrap/skills/git/recurring-enter/run.py",
         "bootstrap/skills/git/recurring-exit/run.py",
         "bootstrap/skills/git/recurring-publish/run.py",
+        "bootstrap/skills/git/session-exit/run.py",
         "bootstrap/skills/git/ticket-enter/run.py",
         "bootstrap/skills/git/ticket-exit/run.py",
     }

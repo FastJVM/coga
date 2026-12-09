@@ -19,8 +19,7 @@ from coga.views import operator_cell
 
 def render_show(cfg: Config, task: str, console: Console | None = None) -> None:
     """Print a task's contents — its single-file ticket (frontmatter + body +
-    blackboard) and, for a real task, its history reconstructed from the
-    repo-global log.
+    blackboard) and its event history.
 
     Raises `TaskNotFoundError` when the target cannot be resolved; the caller
     translates that to `sys.exit(2)`.
@@ -42,34 +41,27 @@ def render_show(cfg: Config, task: str, console: Console | None = None) -> None:
         text = ticket_path.read_text(encoding="utf-8")
         console.print(Markdown(text) if text.strip() else "[dim](empty)[/dim]")
 
-    # Bootstrap tickets are stateless: no log history to reconstruct.
-    if isinstance(ref, BootstrapRef):
-        return
-
-    # The operator is derived, not stored, so the rendered ticket above cannot
-    # show it. Print it explicitly — and label it — so `coga show` still answers
-    # "whose turn is this?" without anyone looking for a field that no longer
-    # exists.
-    try:
-        shown_ticket = read_ticket(ref)
-    except TicketError:
-        pass
-    else:
-        console.print()
-        console.print(
-            f"operator: {operator_cell(cfg, ref, shown_ticket)} "
-            "[dim](derived from the current workflow step — not stored)[/dim]"
-        )
+    if not isinstance(ref, BootstrapRef):
+        try:
+            shown_ticket = read_ticket(ref)
+        except TicketError:
+            pass
+        else:
+            console.print()
+            console.print(
+                f"operator: {operator_cell(cfg, ref, shown_ticket)} "
+                "[dim](derived from the current workflow step — not stored)[/dim]"
+            )
 
     console.print()
-    console.print(Rule(f"{ref.id_slug} — log (from coga/log.md)"))
+    console.print(Rule(f"{ref.id_slug} — event log"))
     console.print()
     lines = task_log_lines(cfg, ref.id_slug)
     if not lines:
         console.print("[dim](no log entries)[/dim]")
     else:
         for line in lines:
-            console.print(line)
+            console.print(line, markup=False)
 
 
 app = typer.Typer(add_completion=False)
@@ -80,8 +72,7 @@ def show(
     task: str = typer.Argument(..., help="Task ID, id-slug, or `bootstrap/<name>`."),
 ) -> None:
     """Print a task's contents — its single-file ticket (frontmatter + body +
-    blackboard) and, for a real task, its history reconstructed from the
-    repo-global log."""
+    blackboard) and its event history."""
     try:
         cfg = load_config(require_user=False)
     except ConfigError as exc:

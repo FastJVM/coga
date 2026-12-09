@@ -220,12 +220,13 @@ def test_workflow_rejects_unknown_requires_gate(tmp_path: Path) -> None:
 
 
 def test_append_log(tmp_path: Path) -> None:
-    # The log is now one repo-global file at `<repo_root>/log.md`, and each
+    # An event with no ticket directory goes to this session's log, and each
     # line is tagged with the task ref it belongs to before the actor.
     cfg = SimpleNamespace(repo_root=tmp_path)
     append_log(cfg, "fix-retry", "agent:claude", "advanced to step 2 (pr)")
     append_log(cfg, "fix-retry", "human:marc", "approved")
-    log = (tmp_path / "log.md").read_text(encoding="utf-8")
+    (path,) = (tmp_path / "log").glob("*.log")
+    log = path.read_text(encoding="utf-8")
     assert "[fix-retry] [agent:claude] advanced to step 2 (pr)" in log
     assert "[fix-retry] [human:marc] approved" in log
     assert len(log.strip().splitlines()) == 2

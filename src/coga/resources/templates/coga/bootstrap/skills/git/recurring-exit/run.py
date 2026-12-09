@@ -3,19 +3,23 @@
 Coga runs this with no arguments after every step change (`coga bump`,
 `coga mark done|canceled`, `coga block`, and the recurring runner's own
 completion of a delegated run) of a run whose workflow declares
-`exit: git/recurring-exit`. It publishes only the run and its own
-`coga/log.md` lines as one commit on `<remote>/<base>` built in a temporary
-index, then fast-forwards the local base when it can. A run whose status is
-`done` is published as its removal, and only after that push succeeds (or
-when there is nothing to publish to) is the run directory deleted from the
-working tree. A failed publish leaves the run on disk, where the kernel
-records `## Step exit failure` for `coga sync` to retry.
+`exit: git/recurring-exit`. It publishes only the run, its `events.log` and
+its own `coga/log.md` lines as one commit on `<remote>/<base>` built in a
+temporary index, then fast-forwards the local base when it can. A run whose
+status is `done` is published as its removal together with its retired logs,
+computed from local state without changing it. Only after that push succeeds
+(or when there is nothing to publish to) is the run directory deleted from
+the working tree, which retires its logs to exactly the published bytes. A
+failed publish leaves the run on disk, unchanged, where the kernel records
+`## Step exit failure` for `coga sync` to retry.
 
 `run.py publish-state --state <name>... --remove <run-leaf>... --log-ref <ref>...`
 is the recurring runner's own publication, once per sweep or named launch:
 the templates' state files (the remote's text above each blackboard fence
 plus the local blackboard region), the removal of `done` leftovers the sweep
-deleted, and every local log line for the given refs.
+deleted with their retired logs (or, when a later firing reuses the path, the
+replacement run in place of the earlier one), and every local shared-log line
+for the given refs.
 
 Neither mode ever commits, pushes or switches code: a job that changed code
 publishes that itself. Outside a Git work tree, or with no remote to publish
@@ -47,6 +51,7 @@ from ticket_git import (
     fast_forward_base,
     inside_work_tree,
     publish_recurring_run,
+    ref_tip,
     ticket_paths,
 )
 
@@ -97,6 +102,12 @@ def exit_() -> int:
         # Only now: a failed push above leaves the run for `coga sync`.
         _delete_run(slug)
     if commit is None:
+        # A previous push may have landed before local retirement failed.
+        # Its fetched tip can also contain later, unrelated commits.
+        if done:
+            fetched = ref_tip(f"refs/remotes/{remote}/{base}")
+            if fetched and ref_tip(f"refs/heads/{base}") != fetched:
+                fast_forward_base(paths, base, fetched, prefix=PREFIX, published_here=False)
         print(f"{PREFIX}: `{remote}/{base}` already has this run's state", file=sys.stderr)
         return 0
     fast_forward_base(paths, base, commit, prefix=PREFIX)

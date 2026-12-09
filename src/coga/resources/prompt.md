@@ -33,9 +33,9 @@ After YAML frontmatter, a normal ticket has two regions separated by exactly
   convention ("Superseded designs"); the composed blackboard includes a
   pointer for deliberate reading.
 
-The retained audit trail lives separately in repo-global `coga/log.md`.
-Do not edit it: Coga commands write it. Put your observations on the
-blackboard.
+Event logs live separately: the ticket's `events.log`, and session logs
+under `coga/log/`. Do not edit them: Coga commands write them.
+Put your observations on the blackboard.
 
 When editing frontmatter, preserve existing fields, order, and formatting. Do
 not invent fields. Write lists one item per line:

@@ -156,6 +156,9 @@ src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/recurring-exit/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/recurring-publish/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/recurring-publish/run.py
+src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/SKILL.md
+src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/run.py
+src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/session_publish.py
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-enter/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/ticket-exit/SKILL.md

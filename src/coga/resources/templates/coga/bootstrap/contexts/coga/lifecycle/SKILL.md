@@ -40,7 +40,7 @@ pre-launch authoring notes on the blackboard
 Tickets without a workflow move through statuses only via `coga mark`.
 
 - `--message` adds an FYI to active/paused/done notifications; for canceled
-  it is the required audit reason, appended to `coga/log.md`. Cancellation
+  it is the required audit reason, appended to the ticket's `events.log`. Cancellation
   leaves the body and blackboard (including open blocker text) untouched.
 - Completion writes the local ticket and audit log. `coga bump`,
   `coga mark done|canceled` and `coga block` then run the workflow's `exit`
@@ -110,7 +110,7 @@ reached through a read-only alias. A pure read: no mutation, no network. It list
 terminal ones with separate counts. `coga status <dir>` limits to a subtree,
 `--no-recurse` to one level, `--dirs` lists plain directories instead; an
 unknown directory fails listing those that exist. `updated` comes from the
-task's last `coga/log.md` line, falling back to the last commit touching its
+task's last line in its `events.log` or `coga/log.md`, falling back to the last commit touching its
 files (or `-` without git). `--blocked` shows one row per open ask on
 `status: blocked` tasks. When the view covers `tasks/recurring/`, a one-line
 `Recurring` footer summarizes templates, due counts and load errors (full view:

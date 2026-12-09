@@ -56,12 +56,19 @@ was skipped, refused or failed.
 Publication is split by owner, and neither publisher ever publishes code or
 other tickets:
 
-- `git/recurring-exit` publishes only the run: its task files, or their
-  removal when it is `done`, plus the run's own `coga/log.md` lines.
-- The runner publishes the template blackboards, the removal of any finished
-  leftovers, and the outcome lines in one commit. Each state file combines
-  the remote definition above the fence with the local blackboard below it.
-  A later sweep can also publish cursors advanced during manual completion.
+- `git/recurring-exit` publishes only the run: its task files with its
+  `events.log`, or, when it is `done`, their removal plus the run's retired
+  logs ([logs](../git/SKILL.md#logs)).
+- The runner publishes the template blackboards and the removal of any
+  finished leftovers with their retired logs in one commit. Each state file
+  combines the remote definition above the fence with the local blackboard
+  below it. A later sweep can also publish cursors advanced during manual
+  completion.
+- The sweep's outcome lines (`run <period> ok|failed|skipped`, tagged
+  `recurring/<name>`) go to the session log `coga/log/<session-id>.log`,
+  which the [session publish](../git/SKILL.md#session-publish) publishes when
+  the `coga recurring` process ends. `coga show recurring/<name>` does not
+  list them; read the session logs or `coga usage` for that history.
 
 If the runner's push fails, its diagnostic names a local recovery ticket.
 Fix the cause and run `coga sync <recovery-ticket>` in the original checkout.

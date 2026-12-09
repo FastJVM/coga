@@ -182,7 +182,7 @@ schedule, and a fix pushed onto a conflicting head would only be rebased again.
    human has to make, and counts toward `needs-human`. For the rest, make the
    smallest coherent changes that satisfy them; keep unrelated cleanup out of
    the diff. Commit on the selected worktree with a short factual subject.
-   Do not stage `coga/log.md` or any `coga/tasks/**` file.
+   Do not stage `coga/log.md` or any `coga/log/**` or `coga/tasks/**` file.
 6. **Verify before push.** Re-read `git diff <original-head-oid>...HEAD` and
    confirm it implements only the requested fixes. If the changed paths
    include anything under `src/` or `tests/`, run `python -m pytest` in the

@@ -37,7 +37,8 @@ Reports before the window can be incomplete and do not read Git automatically.
 
 ### Transaction and completion
 
-Trim plans removals from one read of the local audit log, then replaces it
+Trim plans removals from one read of the local `coga/log.md` (ticket,
+retired and session logs are not trimmed), then replaces it
 atomically with `replace_log`: events appended since planning are kept, and a
 log whose planned prefix changed is refused. There is no publication,
 control history or receipt; commit the result with ordinary Git. Any failure

@@ -5,8 +5,10 @@ description: Local audit-log appends, megalaunch dependency events, Git union me
 
 # Append and compact the audit log
 
-`logfile.append_log` writes a complete encoded line in one `O_APPEND` write.
-Git's union driver retains concurrent lines. trim-log's `ticket.py` (`trim`)
+`logfile.append_log` appends each encoded event to the ticket’s `events.log`
+or the session log, adding a separating LF when needed. Each log has one
+writer. The legacy `coga/log.md` retains its Git union driver. The trim-log
+ticket’s `trim` function
 selects eligible events from a snapshot and `logfile.replace_log` reads the
 latest tail immediately before the atomic replacement. The remaining race
 and operator conventions are documented in `coga/git`.

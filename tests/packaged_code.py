@@ -28,6 +28,7 @@ PACKAGE = "packaged"
 PACKAGED_MODULES: dict[str, tuple[str, ...]] = {
     "authoring": ("bootstrap", "ticket", "ticket.py"),
     "megalaunch": ("bootstrap", "megalaunch", "ticket.py"),
+    "session_publish": ("bootstrap", "skills", "git", "session-exit", "session_publish.py"),
     "slack": ("bootstrap", "slack", "ticket.py"),
     "trim_log": ("recurring", "trim-log", "ticket.py"),
     "blocker_reminders": ("recurring", "blocker-reminders", "ticket.py"),

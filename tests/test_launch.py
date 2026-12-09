@@ -16,7 +16,7 @@ import requests
 from types import SimpleNamespace
 from typer.testing import CliRunner
 
-from conftest import hold_by_agent, hold_by_owner, seed_direct_body_workflow
+from conftest import event_log_text, shared_log_text, hold_by_agent, hold_by_owner, seed_direct_body_workflow
 from coga import recurring_runner as recurring_cmd
 from coga.cli import app
 from coga.blackboard import append_blocker
@@ -60,8 +60,8 @@ def _write(path: Path, text: str) -> None:
 
 
 def _read_log(repo: Path) -> str:
-    """The repo-global audit log (`coga/log.md`)."""
-    return (repo / "log.md").read_text(encoding="utf-8")
+    """Every event log: ticket `events.log` files, `coga/log.md`, retired logs."""
+    return event_log_text(repo)
 
 
 def _capture_slack(sink: list[str], json_payload):
@@ -420,7 +420,7 @@ def test_spawn_agent_session_appends_kickoff_for_claude(
             "Begin",
         ]
     ]
-    assert "launched" in (tmp_path / "log.md").read_text(encoding="utf-8")
+    assert "launched" in shared_log_text(tmp_path)  # no ticket.md: shared log
 
 
 def test_spawn_agent_session_appends_kickoff_for_codex(
@@ -3381,6 +3381,7 @@ def test_local_agent_command_ticket_plus_alias_mints_new_verb(
         "coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}"
     )
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
+    monkeypatch.setattr("coga.session.run_session_exit", lambda cfg: 0)
     monkeypatch.setattr("sys.argv", ["coga", "hello", "world"])
 
     with pytest.raises(SystemExit) as exc:

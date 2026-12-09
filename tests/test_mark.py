@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from coga.blackboard import append_blocker, open_blockers
 from report_helpers import command_cli
-from conftest import derived_operator, hold_by_agent, hold_by_owner
+from conftest import derived_operator, event_log_text, hold_by_agent, hold_by_owner, ticket_log_text
 from coga.cli import app
 from coga.config import load_config
 from coga.compose import compose_prompt
@@ -94,8 +94,8 @@ def _make_task(repo: Path, *, workflow: str | None = "code", status: str = "draf
 
 
 def _read_log(repo: Path) -> str:
-    """The repo-global audit log (`coga/log.md`)."""
-    return (repo / "log.md").read_text(encoding="utf-8")
+    """Every event log: ticket `events.log` files, `coga/log.md`, retired logs."""
+    return event_log_text(repo)
 
 
 # --- mark active --------------------------------------------------------------
@@ -937,9 +937,11 @@ def test_mark_canceled_on_feature_writes_only_local_evidence(
     git_repo.checkout_branch("feature/cancel")
 
     # Simulate a peer audit append while cancellation runs locally.
-    local_log = (git_repo.coga_os / "log.md").read_text(encoding="utf-8")
+    events = Path(ref["path"]) / "events.log"
+    events_rel = events.relative_to(git_repo.root).as_posix()
+    local_log = ticket_log_text(Path(ref["path"]))
     git_repo.push_competing_commit(
-        "coga/log.md", local_log + "2026-01-01 00:00 rival: unrelated event\n"
+        events_rel, local_log + "2026-01-01 00:00 rival: unrelated event\n"
     )
 
     result = CliRunner().invoke(
@@ -952,12 +954,12 @@ def test_mark_canceled_on_feature_writes_only_local_evidence(
     control_ticket = Ticket.parse(
         git_repo.git("show", f"main:{task_rel}", cwd=git_repo.origin)
     )
-    control_log = git_repo.git("show", "main:coga/log.md", cwd=git_repo.origin)
+    control_log = git_repo.git("show", f"main:{events_rel}", cwd=git_repo.origin)
     assert control_ticket.status == "active"
     assert "Owner declined" not in control_log
     completed = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert completed.status == "canceled" and completed.step is None
-    assert "Owner declined" in (git_repo.coga_os / "log.md").read_text(encoding="utf-8")
+    assert "Owner declined" in ticket_log_text(Path(ref["path"]))
     assert "rival: unrelated event" in control_log
     assert git_repo.git("branch", "--show-current").strip() == "feature/cancel"
     # Coga never commits on the feature branch: the live ticket and log stay
@@ -968,7 +970,7 @@ def test_mark_canceled_on_feature_writes_only_local_evidence(
             "status", "--short", "--untracked-files=all"
         ).splitlines()
     }
-    assert dirty == {task_rel, "coga/log.md"}
+    assert dirty == {task_rel, events_rel}
 
 
 def _seed_pushed_task(git_repo, cfg, *, title: str, status: str = "active") -> dict:

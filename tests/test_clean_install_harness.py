@@ -134,19 +134,25 @@ def install_env(tmp_path: Path, monkeypatch) -> dict[str, str]:
         # init seeds the onboarding ticket; build bumps its first step. An
         # older release wrote the file-form `coga/tasks/coga-build.md`.
         onboarding=${COGA_TEST_ONBOARDING:-coga/tasks/coga-build/ticket.md}
+        # A current release logs the ticket's events beside it; an older one
+        # wrote them to the shared coga/log.md.
+        case $onboarding in
+            */ticket.md) log=${onboarding%/*}/events.log ;;
+            *) log=coga/log.md ;;
+        esac
         if [ "$1" = init ]; then
             mkdir -p "${onboarding%/*}"
             printf -- '---\nstatus: active\nstep: 1 (gather-and-spec)\n---\nstep: body\n' \
                 > "$onboarding"
-            echo '2026-10-13 10:00 v1 [coga-build] [human:first-user] created' > coga/log.md
+            echo '2026-10-13 10:00 v1 [coga-build] [human:first-user] created' > "$log"
         fi
         if [ "$1" = build ]; then
             printf -- '---\nstatus: active\nstep: 2 (generate-batch)\n---\n' \
                 > "$onboarding"
-            echo '2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped' >> coga/log.md
-            echo '2026-10-13 10:05 v1 [other] [agent:claude] waiting on [coga-build] idea' >> coga/log.md
-            echo '2026-10-13 10:05 v1 [coga-build] [system] {"request":"secret idea"}' >> coga/log.md
-            echo '2026-10-13 10:06 v1 [coga-build] [system] started via coga launch' >> coga/log.md
+            echo '2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped' >> "$log"
+            echo '2026-10-13 10:05 v1 [other] [agent:claude] waiting on [coga-build] idea' >> "$log"
+            echo '2026-10-13 10:05 v1 [coga-build] [system] {"request":"secret idea"}' >> "$log"
+            echo '2026-10-13 10:06 v1 [coga-build] [system] started via coga launch' >> "$log"
         fi
         printf 'coga stub: %s\\n' "$*"
     """)
@@ -280,12 +286,13 @@ def test_clean_install_ticket_keeps_terminal_stdio(install_env: dict[str, str]) 
 
 
 @pytest.mark.parametrize(
-    "onboarding",
-    ["coga/tasks/coga-build/ticket.md", "coga/tasks/coga-build.md"],
+    ("onboarding", "log"),
+    [("coga/tasks/coga-build/ticket.md", "coga/tasks/coga-build/events.log"),
+     ("coga/tasks/coga-build.md", "coga/log.md")],
     ids=["directory-form", "older-release-file-form"],
 )
 def test_clean_install_build_records_onboarding_outcome(
-    install_env: dict[str, str], onboarding: str,
+    install_env: dict[str, str], onboarding: str, log: str,
 ) -> None:
     install_env["COGA_TEST_ONBOARDING"] = onboarding
     assert _run(install_env, "pypi", "first-user").returncode == 0
@@ -297,7 +304,7 @@ def test_clean_install_build_records_onboarding_outcome(
         "before_step=1 (gather-and-spec)",
         "after_status=active",
         "after_step=2 (generate-batch)",
-        "log:",
+        f"log ({log}):",
         "2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped",
         "2026-10-13 10:06 v1 [coga-build] [system] started via coga launch",
         "build_exit_code=0",
@@ -649,10 +656,11 @@ def release_env(install_env: dict[str, str], tmp_path: Path) -> dict[str, str]:
         command = sys.argv[1]
         failure = os.environ.get("COGA_TEST_RELEASE_FAIL")
         ticket = Path("coga/tasks/verify-first-launch/ticket.md")
-        log = Path("coga/log.md")
+        log = ticket.parent / "events.log"
         if command == "create":
             ticket.parent.mkdir(parents=True)
             ticket.write_text("---\\nstatus: draft\\n---\\n")
+            log.write_text("")
         elif command == "launch":
             assert os.isatty(0) and os.isatty(1), "agent lost terminal"
             if failure == "launch":

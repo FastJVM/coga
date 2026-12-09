@@ -22,7 +22,9 @@ checkout in the launch directory. Follow the checkout policy for Git work.
 
 - **Tickets** under `coga/tasks/`: frontmatter, body, and a blackboard of
   working state composed into the next launch; disposable once done.
-- **Log**: CLI-written `coga/log.md`, never composed; the [retention job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) expires eligible old events.
+- **Logs**: CLI-written, never composed: each ticket's `events.log`, retired
+  logs under `coga/log/`, and the shared `coga/log.md`
+  ([layout](../git/SKILL.md#logs)); the [retention job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) expires eligible old events in `coga/log.md`.
 - **Contexts**: facts and contracts ("what is true"), attached per ticket.
 - **Skills**: process ("how to do it"), attached to workflow steps or tickets.
 - **Workflows**: ordered steps with roles and gates, frozen into tickets.

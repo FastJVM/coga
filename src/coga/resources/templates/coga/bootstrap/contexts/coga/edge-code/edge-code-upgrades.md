@@ -512,7 +512,10 @@ needs no change: its next period copies the new packaged `ticket.py`.
    (`cmp -s "$OLD_SOURCE" "$CANDIDATE" && cp "$NEW_SHIM" "$CANDIDATE"`) once
    per generation. It replaces only a byte-identical stock file. Leave a
    command ticket's `ticket.md` alone: a `bootstrap/ticket` override keeps its
-   `agent:`, and only its script changes.
+   `agent:`, and only its script changes. For a local `git/session-exit`
+   override, also copy the new `session_publish.py` beside `run.py` from
+   the same packaged skill directory. Review any existing local helper
+   before replacing it. A local skill directory supplies all its files.
 
 3. A refused candidate was edited. Port it by hand: start from the new
    packaged file and reapply the local change. A script that imported a Git

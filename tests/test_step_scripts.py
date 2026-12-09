@@ -295,7 +295,7 @@ def test_lifecycle_refuses_invalid_exit_scratch_before_writing(ss, command):
     work.touch()
     with (repo.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write(f"\n[launch]\nwork_dir = '{work}'\n")
-    audit = repo.coga_os / "log.md"
+    audit = ref.path / "events.log"
     before = ref.ticket_path.read_bytes(), audit.read_bytes()
     args = {
         "bump": ["bump", ref.id_slug],

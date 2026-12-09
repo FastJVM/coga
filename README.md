@@ -215,7 +215,7 @@ Everything Coga manages is visible under `coga/`:
 - **Contexts** — durable facts, constraints, and decisions you choose to attach to tasks. [How knowledge works](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md).
 - **Skills** (`coga/skills/` or bundled) — reusable procedures selected for tickets and workflow steps. To use an external procedure, place its directory under `coga/skills/` and attach its ref. Its owner handles updates. [How knowledge works](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md).
 - **Workflows** — scripts, agent steps, and human review gates. [How workflows work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
-- **History** (`coga/log.md`) — task transitions kept separately from the prompt sent to an agent.
+- **History** (each ticket's `events.log`, retired logs under `coga/log/`, and `coga/log.md`) — task transitions kept separately from the prompt sent to an agent. [How logs work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#logs).
 
 ## Principles
 

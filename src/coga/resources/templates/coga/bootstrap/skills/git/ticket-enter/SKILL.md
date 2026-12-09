@@ -1,6 +1,6 @@
 ---
 name: git/ticket-enter
-description: Enter the ticket branch with the ticket files and audit log. Run `run.py rebase` to rebase the branch onto its base.
+description: Enter the ticket branch with the ticket files and logs. Run `run.py rebase` to rebase the branch onto its base.
 ---
 
 A workflow that declares `enter: git/ticket-enter` makes Coga run this
@@ -17,14 +17,15 @@ list it as a workflow step. See `coga/git` ("Branch step scripts").
   and `remote` (its upstream remote, or `origin`). It refuses when the
   current branch is another ticket's `coga/*` branch, so a ticket never
   stacks on unrelated work.
-- The live ticket files and `coga/log.md` accompany the switch. Git names
+- The live ticket files (`events.log` included), pending `coga/log/` files
+  and `coga/log.md` accompany the switch. Git names
   any other modified file that blocks the switch.
 
 ## Rebase onto the base
 
 Run the local or packaged `git/ticket-enter/run.py rebase` from the repository
 root with the ticket environment. The script fetches and saves the exact live
-ticket, attachments, and log in Git before clearing the carried changes. After
+ticket, attachments, and logs in Git before clearing the carried changes. After
 rebasing onto `<remote>/<base>` it restores the snapshot, including untracked
 attachments and deletions, then removes only its own recovery ref.
 The restore handles file and directory changes at carried paths. If an

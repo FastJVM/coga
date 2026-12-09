@@ -8,7 +8,7 @@ title: Show a ticket
 Launch executes the sibling `ticket.py` with trailing arguments, including
 `--help`. This command has no agent phase, workflow, task or blackboard.
 
-Render a uniquely resolved task or bootstrap ticket. Task views include the derived operator and every retained log line; bootstrap views contain only the ticket. Missing or ambiguous targets exit 2. Read files directly for scripting.
+Render a uniquely resolved task or bootstrap ticket. Both views include matching session and legacy log entries. A task view also includes its derived operator and live `events.log`. Missing or ambiguous targets exit 2. Read files directly for scripting.
 
 Successful reports exit 0; argument and configuration errors exit 2. The
 read-only invocation needs existing valid configuration, but no configured

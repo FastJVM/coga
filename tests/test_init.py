@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import shared_log_text, ticket_log_text
 from typer.testing import CliRunner
 
 import coga.agent_skills as agent_skills
@@ -364,7 +365,7 @@ def test_init_relocates_contexts_before_empty_repo_onboarding_log(
     assert result.exit_code == 0, result.output
     assert (checkout / "docs" / "contexts" / ".gitignore").is_file()
     assert "[coga-build] [coga:init] created" in (
-        checkout / "coga" / "log.md"
+        checkout / "coga" / "tasks" / "coga-build" / "events.log"
     ).read_text(encoding="utf-8")
 
 
@@ -976,8 +977,9 @@ def test_init_ships_build_ticket_template(
     from coga.taskfile import fence_count
 
     assert fence_count(text) == 1
-    # Directory-form task: `ticket.md` alone, no stray file-form sibling.
-    assert sorted(p.name for p in (tasks / "coga-build").iterdir()) == ["ticket.md"]
+    # Directory-form task: `ticket.md` and its own `events.log`, no stray
+    # file-form sibling.
+    assert sorted(p.name for p in (tasks / "coga-build").iterdir()) == ["events.log", "ticket.md"]
     assert not (tasks / "coga-build.md").exists()
     assert not (tasks / "coga-build" / "blackboard.md").exists()
     assert not (tasks / "coga-build" / "log.md").exists()
@@ -1019,11 +1021,13 @@ def test_init_records_onboarding_creation_at_runtime(
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
 
     assert result.exit_code == 0, result.output
-    assert (target / "coga" / "log.md").read_text(encoding="utf-8") == (
+    events = target / "coga" / "tasks" / "coga-build" / "events.log"
+    assert events.read_text(encoding="utf-8") == (
         "2031-02-03 04:05 v1 [coga-build] [coga:init] "
         "created (mode=interactive, status=active)\n"
     )
-    (target / "coga" / "log.md").unlink()
+    assert "[coga-build]" not in (target / "coga" / "log.md").read_text(encoding="utf-8")
+    events.unlink()
     cfg = load_config(target / "coga")
     refs = list_tasks(cfg)
     assert Ticket.read(refs[0].ticket_path).created == "2031-02-03 04:05"
@@ -1109,7 +1113,7 @@ def test_init_hosting_scaffold_repo_seeds_onboarding(
 
     assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file()
     assert "[coga-build] [coga:init] created" in (
-        target / "coga" / "log.md"
+        target / "coga" / "tasks" / "coga-build" / "events.log"
     ).read_text(encoding="utf-8")
     assert "Run `coga build`" in result.output
     assert "Skipped the onboarding ticket" not in result.output
@@ -1137,7 +1141,9 @@ def test_init_tolerates_bare_slack_webhook_env_on_both_paths(
         result.output
     )
     assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file() is not filled
-    log = (target / "coga" / "log.md").read_text(encoding="utf-8")
+    log = shared_log_text(target / "coga") + ticket_log_text(
+        target / "coga" / "tasks" / "coga-build"
+    )
     assert ("[coga-build] [coga:init] created" in log) is not filled
     # The tolerance is scoped to init's one internal read: the variable is
     # still exported afterwards, and an ordinary config load still refuses it.

@@ -15,6 +15,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from conftest import retired_log_text
 from typer.testing import CliRunner
 
 import coga.recurring as recurring
@@ -118,14 +119,14 @@ def test_package_backed_period_copies_the_installed_script_and_closes_its_own_st
     script = ref.task_dir / SCRIPT_ENTRY_POINT
     assert script.read_bytes() == (PACKAGED / "recurring/blocker-reminders" / SCRIPT_ENTRY_POINT).read_bytes()
     # Only the reserved name travels; other template siblings stay put.
-    assert sorted(path.name for path in ref.task_dir.iterdir()) == sorted(("ticket.md", SCRIPT_ENTRY_POINT))
+    assert sorted(path.name for path in ref.task_dir.iterdir()) == sorted(("events.log", "ticket.md", SCRIPT_ENTRY_POINT))
 
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 0, result.output
     # Finished: the exit script deletes the run (no Git here to publish to).
     assert not ref.path.exists()
-    audit = (seeded / "log.md").read_text(encoding="utf-8")
+    audit = retired_log_text(seeded, ref.id_slug)
     assert audit.count("[system] task done") == 1
     assert "[human:marc] task done" not in audit
     assert f"system finished *{ref.id_slug}*" in capfd.readouterr().err

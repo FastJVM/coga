@@ -133,7 +133,7 @@ to read the guide in the ticket file, which it must read to edit anyway.
 
 ## What never composes
 
-- `coga/log.md`: repo-global, never a layer; [retention](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) bounds eligible old history. Only the blackboard carries state forward.
+- Event logs (a ticket's `events.log`, `coga/log/`, `coga/log.md`): never a layer; [retention](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) bounds eligible old history in `coga/log.md`. Only the blackboard carries state forward.
 - Ticket attachments and superseded-design text (pointer only).
 - HTML comment blocks and file frontmatter, from any layer.
 - The stock blackboard placeholder.

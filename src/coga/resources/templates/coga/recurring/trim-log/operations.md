@@ -13,7 +13,7 @@ The installer selects the packaged job in `recurring/jobs.toml`. Review
 that change before sharing it. Preserve any local override and use the
 [ticket](ticket.md) for the retention and preservation rules.
 
-Trim-log operates on the local audit log. Set `[log].retention_days` to zero
+Trim-log operates on the local `coga/log.md` only. Set `[log].retention_days` to zero
 to disable compaction. Audit history can exceed the window when in-use data
 needs to be kept.
 

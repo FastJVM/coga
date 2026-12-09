@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import windows_skip
+from conftest import retired_log_text, windows_skip
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +28,7 @@ GIT_LIB_MODULES = {"ticket_git", "git_workflow", "recurring_publication"}
 # of the shared Git skill library.
 MOVED = (
     "bootstrap/ticket/ticket.py",
+    "bootstrap/skills/git/session-exit/session_publish.py",
     "bootstrap/megalaunch/ticket.py",
     "bootstrap/slack/ticket.py",
     "recurring/trim-log/ticket.py",
@@ -322,7 +323,7 @@ def _operator_command(name, root, env, *, success=True, runbook=RUNBOOK):
 def _period_report(root, env, name):
     """Launch a period headlessly and return its blackboard before deletion."""
     _run(root / "coga", env, "-m", "coga.cli", "launch", f"recurring/{name}")
-    log = (root / "coga/log.md").read_text(encoding="utf-8")
+    log = retired_log_text(root / "coga", f"recurring/{name}")
     assert f"[recurring/{name}] [system] task done" in log
     return log
 

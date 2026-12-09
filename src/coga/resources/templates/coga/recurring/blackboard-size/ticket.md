@@ -34,7 +34,8 @@ same topic).
 
 A non-zero exit means `coga validate` itself could not run or its finding
 could not be read. The runner then records a `## Recipe Failure` section on
-the period blackboard and the period stays `active`.
+the run blackboard and blocks the run with the failure reason
+(`coga/recurring/scheduling`, "Failures and exit code").
 
 <!-- coga:blackboard -->
 

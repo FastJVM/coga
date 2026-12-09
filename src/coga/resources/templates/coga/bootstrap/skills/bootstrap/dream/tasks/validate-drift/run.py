@@ -175,6 +175,17 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             ),
         )
 
+    if kind == "ticket-log":
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=(
+                "A ticket's `events.log` is a link or not a regular file, so Coga "
+                "refuses to write it. Ask the owner to replace it with the regular "
+                f"file it should hold; do not rewrite a log: {message}"
+            ),
+        )
+
     if kind == "invalid-created":
         return ClassifiedIssue(
             issue=issue,

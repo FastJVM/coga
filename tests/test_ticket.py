@@ -672,6 +672,8 @@ def test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state(
         "COGA_SUPERVISED": "1", "COGA_EXPECTED_TASK": "outer",
         "COGA_DONE_SENTINEL": str(state / "outer.done"), "COGA_ASSIST_AGENT": "outer",
         "COGA_AUTHORING_EXISTING_TARGET": "1",
+        # Inside the outer launch's session: the outer process publishes.
+        "COGA_SESSION_ROOT": str(git_repo.coga_os.resolve()),
         "COGA_LAUNCH_SECRET_NAMES": json.dumps(["SCOPED_SECRET"]),
         "SCOPED_SECRET": "inherited", "OP_SERVICE_ACCOUNT_TOKEN": "inherited",
     })

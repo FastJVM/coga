@@ -91,7 +91,7 @@ from coga.launch import (
 from coga.launch_script import run_script_phase, script_entry_point
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
 from coga.config import Config, ConfigError, find_checkout_root, load_config
-from coga.paths import log_path, tasks_dir
+from coga.paths import TICKET_LOG_NAME, log_path, logs_dir, tasks_dir
 from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.mark import (
@@ -1280,7 +1280,9 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
     top = top.resolve()
     tasks_rel = _rel(top, tasks_dir(cfg))
     log_rel = _rel(top, log_path(cfg))
-    specs = ["--", f":(top,literal){tasks_rel}", f":(top,literal){log_rel}"]
+    logs_rel = _rel(top, logs_dir(cfg))
+    specs = ["--", f":(top,literal){tasks_rel}", f":(top,literal){log_rel}",
+             f":(top,literal){logs_rel}"]
 
     staged = _git(top, "diff", "--cached", "--name-only", *specs).stdout.strip()
     if staged:
@@ -1295,6 +1297,12 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
                .stdout.split("\0") if p]
     untracked = [p for p in _git(top, "ls-files", "--others", "--exclude-standard",
                                  "--full-name", "-z", *specs).stdout.split("\0") if p]
+    # Event logs are live state even when an adopter's `*.log` rule ignores them.
+    untracked += [
+        p for p in _git(top, "ls-files", "--others", "--ignored", "--exclude-standard",
+                        "--full-name", "-z", *specs).stdout.split("\0")
+        if p and (p.startswith(f"{logs_rel}/") or p.endswith(f"/{TICKET_LOG_NAME}"))
+    ]
     # A workflow may have committed ticket state on the ticket branch. Those
     # files are clean against HEAD but newer than the start branch's copies,
     # so carry every ticket file that differs from the start branch too.
@@ -1405,20 +1413,35 @@ def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> M
     with run_state.launch_tmp_scope(cfg) as scope:
         result = _launch_chain(cfg, ref, ticket, tmp_scope=scope, **kwargs)
     start = _START_BRANCH.get()
-    if start is None or result.stops_run:
+    if result.stops_run:
         # A stopping row leaves the checkout as it is, for recovery.
         return result
-    try:
-        return_to_start_branch(cfg, start)
-    except StartBranchError as exc:
-        # The queue is abandoned, so the run must report a failure.
-        return replace(
-            result,
-            outcome="failed",
-            detail=f"{result.outcome}: {result.detail}; could not return to `{start}`: {exc}",
-            stops_run=True,
-        )
-    return result
+    if start is not None:
+        try:
+            return_to_start_branch(cfg, start)
+        except StartBranchError as exc:
+            # The queue is abandoned, so the run must report a failure.
+            return replace(
+                result,
+                outcome="failed",
+                detail=f"{result.outcome}: {result.detail}; could not return to `{start}`: {exc}",
+                stops_run=True,
+            )
+    return _publish_session(cfg, result)
+
+
+def _publish_session(cfg: Config, result: MegalaunchResult) -> MegalaunchResult:
+    """Publish the session's state after one queue item; a failure is noted
+    on the item's row and never stops the queue (`coga sync` retries)."""
+    from coga.session import NESTED_ENV, run_session_exit
+
+    if os.environ.get(NESTED_ENV) == "1":
+        return result
+    code = run_session_exit(cfg)
+    if code == 0:
+        return result
+    note = f"session publish failed (exit {code}), run `coga sync`"
+    return replace(result, detail=f"{result.detail}; {note}" if result.detail else note)
 
 
 def _launch_chain(
