@@ -23,6 +23,7 @@ from coga.mark import mark_done
 from coga.step_scripts import StepScriptError, finish_transition, preflight_exit, run_exit_after_transition
 from coga.notification import preflight_post
 from coga.paths import load_workflow
+from coga.readiness import MainAgentUnavailable, select_main_agent
 from coga.step_gate import gate_unmet_reason
 from coga.taskfile import split_body
 from coga.task_env import is_script_task
@@ -114,8 +115,8 @@ def bump(
     ticket = read_ticket(ref)
 
     # A forward bump finishes the current step, so it requires an `active`
-    # ticket. A rewind only repositions `step:` and never touches `status:`,
-    # so it also accepts a `paused` ticket.
+    # ticket. A rewind only repositions `step:` and never touches `status:`;
+    # it accepts the same `active` ticket (`coga unblock` owns `blocked`).
     if rewind:
         reason = rewind_status_error(ref.id_slug, ticket.status)
         if reason:
@@ -128,6 +129,8 @@ def bump(
     # Hand-authored / pre-freeze tickets carry `workflow:` as a bare string
     # ref instead of the frozen dict create produces. Resolve and freeze
     # in-place so the rest of bump (and future bumps) sees a normal shape.
+    # Whatever seeds a step also fills `agent:`, so the next agent step of a
+    # hand-authored ticket routes to a stable main agent.
     if isinstance(ticket.workflow, str):
         try:
             wf_def = load_workflow(cfg, ticket.workflow)
@@ -136,6 +139,11 @@ def bump(
         ticket.frontmatter["workflow"] = wf_def.freeze()
         if not ticket.step:
             ticket.frontmatter["step"] = f"1 ({wf_def.steps[0].name})"
+        if not ticket.agent:
+            try:
+                select_main_agent(cfg, ticket)
+            except MainAgentUnavailable as exc:
+                _bail(f"Cannot advance {ref.id_slug}: {exc}")
 
     wf = ticket.workflow
 
@@ -252,23 +260,6 @@ def bump(
         _bail(str(exc))
         return
     next_agent = next_operator.name if next_operator is not None else None
-
-    # A paused rewind must still be resumable with `coga launch`. Normal
-    # launch intentionally refuses an owner handoff and a `paused` ticket
-    # cannot be bumped, so a paused rewind keeps landing on an agent step. An
-    # `active` owner step is completed by the owner's bump.
-    if (
-        rewind
-        and ticket.status == "paused"
-        and (next_operator is None or next_operator.is_human)
-    ):
-        target = "unrouted" if next_operator is None else repr(next_operator.name)
-        _bail(
-            f"Cannot rewind {ref.id_slug} from {ticket.status!r} to step "
-            f"{next_step} ({new_step_name}): the target is not agent-owned "
-            f"({target}). Only an active ticket can rewind to a human "
-            "handoff."
-        )
 
     handoff = (
         f" → {next_agent}"

@@ -82,7 +82,7 @@ The script phase runs at most once per step per launch:
   step. That needs a TTY, a derivable agent operator (or the override), and
   its CLI; otherwise launch refuses and keeps the deterministic work.
 - Step advanced to another agent step: that step's script phase runs first.
-- Next step owner-held or unroutable, or status terminal, paused, or other:
+- Next step owner-held or unroutable, or status terminal, blocked, or other:
   return to the caller.
 
 After an agent step advances, the supervisor runs `ticket.py` again for the

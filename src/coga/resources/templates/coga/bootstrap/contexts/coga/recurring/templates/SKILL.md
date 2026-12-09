@@ -107,7 +107,7 @@ An absent or repeated fence requires repair. [State publication](../SKILL.md#pub
 Each firing goes through the ordinary task creator. It:
 
 - creates directory-form at `recurring/<name>` straight to `status: active`,
-  freezing the workflow and selecting the main agent as activation would;
+  freezing the workflow and selecting the main agent as launch preparation would;
 - copies the body above the fence verbatim and starts a fresh blackboard. Only
   `## Description` and `## Context` are composed into the prompt, so keep every
   other heading in the run instructions at `###`; a stray top-level `## `

@@ -30,7 +30,7 @@ from coga.paths import (
     resolve_workflow_path,
     workflow_path,
 )
-from coga.taskfile import body_sections, markdown_lines, split_body
+from coga.taskfile import markdown_lines, section_text, split_body
 from coga.tasks import BootstrapRef, TargetRef
 from coga.ticket import Ticket
 from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
@@ -258,7 +258,7 @@ def resolve_prompt_layers(
     This is where a missing context, skill, or resource raises `ComposeError`
     and a layer file that vanished between resolve and read raises
     `FileNotFoundError`; the ticket's own shape (a missing blackboard fence)
-    is checked here too. `coga launch` calls it as its pre-activation refusal
+    is checked here too. `coga launch` calls it as its pre-write refusal
     point and hands the result to the one composition the spawn uses, so a
     launch reads each layer file once and assembles the prompt once.
     """
@@ -678,15 +678,8 @@ def _comment_end(lines: list[tuple[str, bool]], start: int) -> int | None:
 
 
 def _extract_section(body: str, heading: str) -> str:
-    """Extract the contents of `## <heading>` from a markdown body.
-
-    Sections come from the shared fence-aware `taskfile.body_sections`, so a
-    `##` line inside a fenced example does not end the section.
-    """
-    for section in body_sections(body):
-        if section.key == heading.lower():
-            return body[section.content_start:section.end].strip()
-    return ""
+    """Extract the contents of `## <heading>` (see `taskfile.section_text`)."""
+    return section_text(body, heading)
 
 
 def _skill_layers(cfg: Config, skill_ref: str, *, slug: str) -> list[PromptLayer]:

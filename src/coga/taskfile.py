@@ -376,6 +376,20 @@ def uncomposed_sections_message(headings: list[str]) -> str:
     )
 
 
+def section_text(body: str, heading: str) -> str:
+    """The stripped contents of `## <heading>` in a markdown body, or "".
+
+    Sections come from the fence-aware `body_sections`, so a `##` line inside
+    a fenced example does not end the section. Compose, validation and launch
+    readiness all read `## Description` through this one function, so they
+    agree on what an empty description is.
+    """
+    for section in body_sections(body):
+        if section.key == heading.lower():
+            return body[section.content_start:section.end].strip()
+    return ""
+
+
 def uncomposed_body_message(body_above: str) -> str | None:
     """Shared diagnostic for omitted preamble prose and uncomposed sections."""
     sections = body_sections(body_above)
@@ -434,6 +448,7 @@ __all__ = [
     "markdown_lines",
     "uncomposed_sections",
     "uncomposed_sections_message",
+    "section_text",
     "uncomposed_body_message",
     "uncomposed_sections_warning",
 ]

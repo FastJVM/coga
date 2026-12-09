@@ -1,16 +1,12 @@
 version = 1
 
-# Default status for new tasks. Tickets stay `draft` until approved —
-# `coga launch` activates a draft inline, or `coga mark active` activates
-# it without launching.
-default_status = "draft"
-
-# Optional: the agent type new tickets get when activated (and the fallback
-# for retire, autofix, and authoring). Unset, it's the first [agents.*]
-# table below. Set it in coga.local.toml to override it on one machine only
-# (local wins); either value must name a configured type or config load fails.
-# Activation writes it into the ticket's `agent:`, so changing it affects only
-# tickets activated afterwards. It does not move `coga chat` or `coga ticket`:
+# Optional: the agent type a ticket gets when its first step is seeded (and
+# the fallback for retire, autofix, and authoring). Unset, it's the first
+# [agents.*] table below. Set it in coga.local.toml to override it on one
+# machine only (local wins); either value must name a configured type or
+# config load fails. Seeding the step writes it into the ticket's `agent:`
+# (at `coga create --workflow` or first launch), so changing it affects only
+# tickets seeded afterwards. It does not move `coga chat` or `coga ticket`:
 # their packaged tickets pin `agent: claude`. Use `--agent` for either command;
 # `[authoring] agent` in coga.local.toml also selects the `coga ticket` interviewer.
 # default_agent = "claude"
@@ -129,7 +125,7 @@ launch_args = "--no-daemon"
 # --- Notification channels ---
 # Coga's notification system is the team sync point. It is optional on first
 # run: a fresh repo ships with no channels selected, so a brand-new user can
-# run draft/mark/launch/bump without configuring anything. Turn it on when you
+# run create/mark/launch/bump without configuring anything. Turn it on when you
 # start coordinating with other people.
 #
 # Slack is the first channel: urgent/manual events and ticket outcomes (done,

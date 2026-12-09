@@ -108,10 +108,9 @@ down, so grep for the real call before editing a producer row:
   `recurring_autofix.py` `run_autofix`; the `bootstrap/autofix-analyze` command
   ticket's `ticket.py`.
   Downstream sweeps on `src/coga/reminders.py` ride `coga slack`.
-- Outcome: `mark.py` `mark_done`, `mark_canceled`, and `mark_paused` when the
-  watchdog supplies `slack_text`; `recurring_runner._report_scan_notes`
+- Outcome: `mark.py` `mark_done` and `mark_canceled`; `recurring_runner._report_scan_notes`
   (skipped templates, `kind="recurring-error"`) and `run_recurring_scan`
-  (paused-period and watchdog re-escalation, `kind="recurring-error"`).
+  (open-run skips and watchdog re-escalation, `kind="recurring-error"`).
 
 **Accounting rule.** The inventory counts event kinds, not templates: one
 template may span surfaces (Dream's drift report posts a live summary and
@@ -134,7 +133,7 @@ prefix from `SlackChannel.render_text`. For per-ticket posts:
 - `→` is a transition and shows the prior state (`{prev} → {new}`); a
   workflow-less done post collapses to "finished";
 - `:` introduces the body, `(key: value)` is an aside, and `—` is reserved
-  for the trailing FYI (`bump --message`, pause reasons, retire notes);
+  for the trailing FYI (`bump --message`, block reasons, retire notes);
 - PR references are Slack links, `<{url}|PR #{N}>`.
 
 `tests/test_notification_messages.py` snapshots the formats; extend it when a

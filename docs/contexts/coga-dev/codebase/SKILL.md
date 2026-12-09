@@ -34,7 +34,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `commands/mark.py` `_finish_stateless_command`.
 - `bootstrap/ticket/ticket.py`: guided interview and local validation.
   `coga.authoring.resolve_authoring_agent` also serves megalaunch, and
-  `coga.create.create_draft` also serves `coga create`.
+  `coga.create.create_stub` also serves `coga create`.
 - `bootstrap/megalaunch/ticket.py`: the editable queue policy.
 
 - `src/coga/commands/`: one Typer entrypoint per command. Thin entrypoints
@@ -49,10 +49,18 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   of retired file-form tickets, shared by `list_tasks`, `git/ticket-enter`
   and the packaged `bootstrap/migrate` command ticket),
   `workflow.py` / `bump.py` / `step_gate.py` / `mark.py` (steps, gates,
-  status), `validate.py` (`coga validate`).
+  status; `mark.py` keeps only the blocked/done/canceled writers),
+  `lifecycle.py` (status sets; `REMOVED_STATUS_MIGRATIONS` gives the fix
+  for a leftover `draft` / `paused`), `readiness.py` (launch readiness and
+  preparation: `check_launchable`, `unlaunchable_reason`, `prepare_launch`,
+  `prepared_copy`, `refusal_message`, `LAUNCH_PREP_ERRORS`; shared by launch,
+  the recurring runner, bump and megalaunch), `validate.py`
+  (`coga validate`). `taskfile.section_text` is the one `## Description`
+  reader validate, compose and readiness share.
   `config.load_config` rejects unknown keys through `_reject_unknown_keys`,
   `_reject_unknown_sections` and the per-table parsers; removed or misplaced
-  keys get tailored errors first. Adding a config key means adding it to its
+  keys get tailored errors first (for example the removed
+  `default_status`). Adding a config key means adding it to its
   table's allowlist and the [coga/configuration](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md)
   table in the same change. Only `_resolve_secret_value` runs `env:`
   indirection, for the two Slack webhook keys.
@@ -90,7 +98,9 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   one session log per outermost `coga` process) and runs the `[session]
   exit` script after dispatch (`cli._run_with_session`, megalaunch per item,
   `coga sync` with no argument). It is Git-free.
-- `launch.py` owns launch readiness and supervision. `launch_script.py`
+- `launch.py` owns launch supervision and writes the preparation
+  `readiness` stages (`_prepare_for_launch`, `_commit_launch_preparation`,
+  `preparation_log_message`). `launch_script.py`
   resolves workflow scripts and ticket scripts and runs step scripts
   (`run_hook_script`). `task_env.py` exports
   (`COGA_TASK_*`), `repl_supervisor.py` with its native Windows backend
@@ -122,7 +132,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `tests/fixtures/seeded-repo/coga/`, the seeded end-to-end fixture.
 
 Module-level seams a new caller must respect (operator resolution, the
-`prepare_active` / `mark_active` split, blackboard writers, create guards) are
+`readiness.prepare_launch` / launch-write split, blackboard writers, create guards) are
 in [coga-dev/codebase/gotchas](gotchas/SKILL.md).
 
 ## Contribution rules

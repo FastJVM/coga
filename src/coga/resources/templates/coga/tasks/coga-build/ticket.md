@@ -19,7 +19,7 @@ step: 1 (gather-and-spec)
 
 First-run onboarding. One scripted question — "What do you want to build?" —
 then an agent-led chat draws out the rest, ending in a short vision you sign off
-on and a flat batch of draft tickets you can immediately `coga launch`. Empty
+on and a flat batch of tickets you can immediately `coga launch`. Empty
 repos only; no scan. Launching this ticket starts the chat.
 
 ## Context

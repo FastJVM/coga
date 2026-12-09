@@ -1,6 +1,6 @@
 ---
 title: Blackboard state cleanup
-status: draft
+status: active
 owner: marc
 created: 2026-04-20 09:15
 agent: claude

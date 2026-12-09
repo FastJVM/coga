@@ -49,8 +49,8 @@ def operator_cell(cfg: Config, ref: TaskRef, ticket: Ticket) -> str:
     Never raises and never consults the network: a single ticket with a broken
     frozen workflow must show a visible diagnostic in its own row rather than
     taking down the whole listing. A terminal task shows a dash — it has no
-    current operator. A draft that has not chosen an agent shows the one
-    activation would select, marked so it does not read as already decided.
+    current operator. A ticket that has not chosen an agent shows the one
+    launch preparation would select, marked so it does not read as already decided.
     """
     from coga.bump import OperatorResolutionError, resolve_operator
 

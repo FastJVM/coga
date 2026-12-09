@@ -238,7 +238,7 @@ class Ticket:
     @property
     def workflow(self) -> dict[str, Any] | str | None:
         # Frozen as a dict post-launch; can be a bare string ref on
-        # hand-authored / draft tickets that haven't been launched yet.
+        # hand-authored tickets that haven't been launched yet.
         return self.frontmatter.get("workflow")
 
     @property

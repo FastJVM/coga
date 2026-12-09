@@ -1,6 +1,6 @@
 ---
 name: coga/workflows
-description: Workflow definitions and the frozen snapshot — step format, resolution, freezing and what stays live, role routing, activation gating, `requires:` step gates, and rules for editing a shared workflow or step skill.
+description: Workflow definitions and the frozen snapshot — step format, resolution, freezing and what stays live, role routing, launch gating, `requires:` step gates, and rules for editing a shared workflow or step skill.
 ---
 
 # Workflows
@@ -21,7 +21,7 @@ frozen ticket needs inline instructions from a definition that has since
 been removed, composition uses the missing-definition placeholder.
 
 An unresolved name gets a one-line diagnostic from commands such as
-`coga create --workflow`, activation, launch, bump, and recurring checks.
+`coga create --workflow`, launch preparation, bump, and recurring checks.
 `coga validate` reports it as a validation error. A ref naming a workflow
 group such as `code` lists the workflow refs inside it. Other unknown refs
 get close matches when available, drawn from both local and bundled workflows.
@@ -73,7 +73,7 @@ mode is a load error except for its old `main` default.
 
 ## Frozen snapshot, live content
 
-Creation and activation freeze the ordered step names, roles, skills, run
+Creation with `--workflow` and launch preparation freeze the ordered step names, roles, skills, run
 refs and requirements in the ticket, with `enter`/`exit` after `name`.
 Validation reports a frozen step script whose `run.py` does not resolve,
 and a leftover frozen `git:` mode, as `bad-shape`. A later workflow edit affects newly
@@ -105,22 +105,20 @@ status/show, notifications, sweeps), and nothing is written back:
 Human gates are identified by role, never by whether a name is absent from
 `[agents.*]`. A live ticket with a missing or inconsistent workflow/step is a
 structural error, never a fallback: guessing could skip a human gate. Direct
-launch and megalaunch derive routing from the prepared activation before
+launch and megalaunch derive routing from the prepared ticket before
 preflight or any durable write. Validation checks every frozen
 `other-agent` step against current config (`unresolvable-step-assignee`),
-using the prospective default agent for drafts. Agent types and `peer` are
+using the prospective default agent for a ticket without `agent:`. Agent types and `peer` are
 explained in the shipped `coga.toml` comments ([coga/configuration](../configuration/SKILL.md));
 how launch chains across role changes is [coga/launch](../launch/SKILL.md).
 
-## Required at activation, not at draft
+## Required at launch, not at creation
 
-A bare workflow reference is accepted on a draft awaiting first activation
-and on a canceled ticket, preserving parked intent and terminal history
-(revisit if one enters another nonterminal status; activation must freeze
-it). A workflow-less draft is valid. `coga mark active` (and launch-time
-auto-activation) refuses a ticket without one, pointing at `--workflow` or
-`coga ticket`. `coga validate` reports a workflow-less `active`,
-`blocked` or `paused` ticket as `active-no-workflow` (error). Machine-created
+A bare workflow reference is accepted on a ticket with no `step:` (launch,
+or `coga bump`, freezes it and seeds step 1) and on a canceled ticket,
+preserving terminal history. A workflow-less ticket is valid. `coga launch`
+refuses a ticket without one, pointing at `workflow:` or `coga ticket`
+([coga/lifecycle](../lifecycle/SKILL.md#launch-readiness)). Machine-created
 one-shots use a default when their source declares no workflow. Recurring
 periods use `recurring/body` and `coga retire` tasks use `direct/body`.
 
@@ -142,7 +140,7 @@ verifies the recorded reviewed head and merges the approved change.
 
 Before `git/push-and-open-pr` runs, file work that continues after merge
 (such as a release publication, an attended check, or a check on another
-platform) as its own draft with `coga create` and link it from the handoff.
+platform) as its own ticket with `coga create` and link it from the handoff.
 For work that belongs in the same ticket, use a workflow with a step for it
 before completion. Check for open obligations before a manual
 `coga mark done` as well. Each composed path that runs `coga mark done`

@@ -959,7 +959,6 @@ def active_task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         important_webhook = "env:COGA_IMPORTANT_WEBHOOK_URL"
@@ -986,6 +985,7 @@ def active_task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     return company
 
@@ -1005,8 +1005,6 @@ def _allow_interactive_tty(monkeypatch: pytest.MonkeyPatch) -> None:
         "coga.launch.interactive_stdio_has_tty",
         lambda: True,
     )
-
-
 
 
 def _deny_interactive_tty(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1066,6 +1064,7 @@ def _create_chain_task(active_task: Path) -> dict[str, object]:
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
 
 
@@ -1133,6 +1132,7 @@ def test_launch_routes_materialized_recurring_delegate_from_ticket(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
         slug_override="recurring/delegate-check",
         delegate="bootstrap/resolve-conflicts",
     )
@@ -1165,6 +1165,7 @@ def test_direct_recurring_launch_uses_local_control_without_a_remote(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
         slug_override="recurring/local-delegate-check",
         delegate="bootstrap/resolve-conflicts",
     )
@@ -1204,6 +1205,7 @@ def test_direct_recurring_task_enforces_recurring_launch_gates_before_dispatch(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
         slug_override="recurring/delegate-check",
         delegate="bootstrap/resolve-conflicts",
     )
@@ -1246,6 +1248,7 @@ def test_direct_recurring_delegate_rejects_period_ticket_script(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
         slug_override="recurring/delegate-check",
         delegate="bootstrap/resolve-conflicts",
     )
@@ -1841,11 +1844,11 @@ def test_launch_llm_chains_consecutive_agent_steps(
     assert ticket.step == "3 (review)"
 
 
-@pytest.mark.parametrize("activate_draft", [False, True])
+@pytest.mark.parametrize("prepare_first", [False, True])
 def test_launch_agent_override_follows_consecutive_agent_role_steps(
     active_task: Path,
     monkeypatch: pytest.MonkeyPatch,
-    activate_draft: bool,
+    prepare_first: bool,
 ) -> None:
     """An explicit agent keeps a same-role chain on the selected CLI.
 
@@ -1855,12 +1858,11 @@ def test_launch_agent_override_follows_consecutive_agent_role_steps(
     """
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
-    if activate_draft:
-        # Park it as a draft carrying a bare workflow ref, so the launch has to
-        # freeze the snapshot and seed step 1 before it can route at all.
+    if prepare_first:
+        # Leave a bare workflow ref and no step, so the launch has to freeze
+        # the snapshot and seed step 1 before it can route at all.
         ticket_path = Path(ref["path"]) / "ticket.md"
         ticket = Ticket.read(ticket_path)
-        ticket.frontmatter["status"] = "draft"
         ticket.frontmatter["workflow"] = "chain"
         ticket.frontmatter.pop("step")
         ticket.write(ticket_path)
@@ -1870,7 +1872,6 @@ def test_launch_agent_override_follows_consecutive_agent_role_steps(
         active_task / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         important_webhook = "env:COGA_IMPORTANT_WEBHOOK_URL"
@@ -1929,7 +1930,6 @@ def test_launch_override_refuses_when_the_main_agent_is_unconfigured(
         active_task / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         important_webhook = "env:COGA_IMPORTANT_WEBHOOK_URL"
@@ -2005,6 +2005,7 @@ def test_launch_chains_when_ticket_has_ticket_level_skills(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
         skills=["code/implement"],
         # ticket-level skills — must not block chaining,
     )
@@ -2069,6 +2070,7 @@ def test_launch_harness_stops_when_next_skilled_step_changes_assignee(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     slug = ref["slug"]
     calls: list[list[str]] = []
@@ -2489,48 +2491,19 @@ def _launch_single_spawn(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     return calls
 
 
-@pytest.mark.parametrize("prior", ["draft", "paused"])
-def test_launch_auto_activates_draft_and_paused(
-    active_task: Path, monkeypatch: pytest.MonkeyPatch, prior: str
-) -> None:
-    """`coga launch` is itself the readiness signal: a draft/paused ticket
-    with a workflow is activated inline, then its step runs."""
-    from coga.ticket import Ticket
-
-    ref = _create_chain_task(active_task)
-    slug = str(ref["slug"])
-    ticket_md = Path(ref["path"]) / "ticket.md"
-    t = Ticket.read(ticket_md)
-    t.frontmatter["status"] = prior
-    t.write(ticket_md)
-
-    calls = _launch_single_spawn(monkeypatch)
-
-    result = CliRunner().invoke(app, ["launch", slug])
-    assert result.exit_code == 0, result.output
-    assert len(calls) == 1  # agent spawned
-
-    after = Ticket.read(ticket_md)
-    assert after.status == "active"
-    assert after.step == "1 (implement)"
-    log = _read_log(active_task)
-    assert f"activated ({prior} → active) — auto on launch" in log
-
-
 @pytest.mark.parametrize("prior_agent", ["claude", "codex"])
-def test_launch_uses_step_one_role_after_freezing_draft(
+def test_launch_uses_step_one_role_after_freezing_a_bare_ref(
     active_task: Path, monkeypatch: pytest.MonkeyPatch, prior_agent: str
 ) -> None:
-    """Launch routes from the *prepared activation*, not the parked draft.
+    """Launch routes from the *prepared* ticket, not the unprepared one.
 
-    Activation freezes the bare workflow ref and seeds step 1, so step 1's role
-    is what picks the agent — whichever main agent the draft happens to name.
+    Preparation freezes the bare workflow ref and seeds step 1, so step 1's
+    role is what picks the agent — whichever main agent the ticket names.
     """
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
     ticket_path = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
-    ticket.frontmatter["status"] = "draft"
     ticket.frontmatter["workflow"] = "chain"
     ticket.frontmatter.pop("step")
     ticket.frontmatter["agent"] = prior_agent
@@ -2542,41 +2515,39 @@ def test_launch_uses_step_one_role_after_freezing_draft(
 
     assert result.exit_code == 0, result.output
     assert len(calls) == 1
-    # Step 1's `agent` role resolves to whichever main agent the draft names.
+    # Step 1's `agent` role resolves to whichever main agent the ticket names.
     assert calls[0][0] == prior_agent
     after = Ticket.read(ticket_path)
     assert after.status == "active"
     assert after.step == "1 (implement)"
     assert after.current_step()["assignee"] == "agent"
+    log = _read_log(active_task)
     assert (
-        f"launched (operator={prior_agent}, agent={prior_agent})"
-        in _read_log(active_task)
+        f"prepared for launch (workflow chain frozen, step 1 (implement), "
+        f"agent {prior_agent})" in log
     )
+    assert f"launched (operator={prior_agent}, agent={prior_agent})" in log
 
 
-
-
-def test_launch_does_not_enter_assist_handling_for_a_human_to_agent_draft(
+def test_launch_does_not_enter_assist_handling_for_a_stepless_ticket(
     active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`--agent` on a human-assigned draft whose step 1 resolves to an agent.
+    """`--agent` on a stepless ticket (owner-held) whose step 1 is an agent's.
 
-    The recorded-assist classification read the *stale* draft assignee, so this
-    human->agent transition entered strict human-assist handling and performed
-    the recorded-PR lookup for a step that is agent-owned once frozen.
-    `coga/workflows` requires the check to use the prepared activation's
-    resolved assignee.
+    Classifying the recorded assist from the unprepared ticket would enter
+    strict human-assist handling for a step that is agent-owned once frozen.
+    `coga/workflows` requires the check to use the prepared ticket's resolved
+    assignee.
     """
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
     ticket_path = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
-    ticket.frontmatter["status"] = "draft"
     ticket.frontmatter["workflow"] = "chain"
     ticket.frontmatter.pop("step")
-    # A parked draft has no position at all, so nothing about it looks
-    # owner-held until activation freezes the snapshot; step 1 then declares
-    # `assignee: agent`, which routes to the ticket's `agent:` (claude).
+    # A stepless ticket sits with its owner until preparation freezes the
+    # snapshot; step 1 then declares `assignee: agent`, which routes to the
+    # ticket's `agent:` (claude).
     ticket.write(ticket_path)
 
     calls = _launch_single_spawn(monkeypatch)
@@ -2589,14 +2560,13 @@ def test_launch_does_not_enter_assist_handling_for_a_human_to_agent_draft(
     assert Ticket.read(ticket_path).current_step()["assignee"] == "agent"
 
 
-def test_launch_preflights_resolved_step_one_agent_before_activation(
+def test_launch_preflights_resolved_step_one_agent_before_preparing(
     active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ref = _create_chain_task(active_task)
     slug = str(ref["slug"])
     ticket_path = Path(ref["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
-    ticket.frontmatter["status"] = "draft"
     ticket.frontmatter["workflow"] = "chain"
     ticket.frontmatter.pop("step")
     ticket.write(ticket_path)
@@ -2614,21 +2584,17 @@ def test_launch_preflights_resolved_step_one_agent_before_activation(
     assert "Set `cli` in [agents.claude] in coga.toml" in result.output
     assert calls == []
     assert ticket_path.read_bytes() == before
-    assert "activated (draft" not in _read_log(active_task)
+    assert "prepared for launch" not in _read_log(active_task)
 
 
-@pytest.mark.parametrize("prior", ["draft", "paused"])
-def test_launch_refusal_leaves_draft_unactivated(
-    active_task: Path, monkeypatch: pytest.MonkeyPatch, prior: str
+def test_launch_refusal_leaves_the_ticket_unprepared(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A preflight refusal must not leave the activation behind.
+    """A preflight refusal must not leave the preparation behind.
 
-    `coga launch` used to write the draft/paused → `active` transition before
-    the preflights that can refuse the launch, so an unresolvable secret left
-    the ticket on disk claiming a session started — frozen workflow, seeded
-    step, and an `activated … — auto on launch` audit line — for an agent that
-    never ran. The activation is staged in memory and only written once every
-    refusal is behind it.
+    The frozen workflow, seeded step and `prepared for launch` audit line are
+    staged in memory and only written once every refusal (here, an
+    unresolvable secret) is behind them.
     """
     from coga.ticket import Ticket
 
@@ -2638,7 +2604,8 @@ def test_launch_refusal_leaves_draft_unactivated(
     slug = str(ref["slug"])
     ticket_md = Path(ref["path"]) / "ticket.md"
     t = Ticket.read(ticket_md)
-    t.frontmatter["status"] = prior
+    t.frontmatter["workflow"] = "chain"
+    t.frontmatter.pop("step")
     t.frontmatter["secrets"] = [{"stripe_key": "op://vault/stripe/key"}]
     t.write(ticket_md)
     before = ticket_md.read_text(encoding="utf-8")
@@ -2666,43 +2633,14 @@ def test_launch_refusal_leaves_draft_unactivated(
     assert calls == []  # no agent spawned
     # The whole point: nothing durable was written for a session that never ran.
     assert ticket_md.read_text(encoding="utf-8") == before
-    assert "activated (" not in _read_log(active_task)
-
-
-def test_launch_refuses_unsynthesized_draft_blackboard(
-    active_task: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ref = _create_chain_task(active_task)
-    slug = str(ref["slug"])
-    ticket_md = Path(ref["path"]) / "ticket.md"
-    t = Ticket.read(ticket_md)
-    t.frontmatter["status"] = "draft"
-    t.write(ticket_md)
-    before_blackboard = "\n## Ticket authoring notes\n\nNeeds body synthesis.\n"
-    replace_blackboard(ticket_md, before_blackboard)
-    before = ticket_md.read_text(encoding="utf-8")
-
-    calls = _launch_single_spawn(monkeypatch)
-
-    result = CliRunner().invoke(app, ["launch", slug])
-
-    assert result.exit_code == 2
-    combined = result.output + (result.stderr or "")
-    assert "pre-launch notes" in combined
-    assert (
-        "Merge the important parts into `## Description` / `## Context`"
-        in combined
-    )
-    assert calls == []
-    assert ticket_md.read_text(encoding="utf-8") == before
-    assert "activated (draft" not in _read_log(active_task)
+    assert "prepared for launch" not in _read_log(active_task)
 
 
 def test_launch_refuses_done_ticket(
     active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Launching a `done` ticket must not restart its frozen workflow:
-    re-activating would re-seed `step: 1` without re-resolving `assignee` and
+    re-preparing would re-seed `step: 1` without re-resolving `assignee` and
     wedge the ticket. Launch refuses loud and leaves the ticket untouched."""
     from coga.ticket import Ticket
 
@@ -2765,6 +2703,7 @@ def _seed_released_launch_admission(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ref = next(item for item in list_tasks(cfg) if item.id_slug == created["slug"])
     coga_git.sync_task_state(
@@ -2786,32 +2725,59 @@ def _seed_released_launch_admission(
     return cfg, ref, released_bytes
 
 
-def test_launch_auto_activate_bails_without_workflow(
-    active_task: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("missing", ["workflow", "description"])
+def test_launch_refuses_an_unlaunchable_stub_before_any_effect(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
-    """A workflow-less ticket still can't be activated — launch fails loud
-    (it can never be advanced by `coga bump`) and never spawns an agent."""
-    from coga.ticket import Ticket
-
-    cfg = load_config(active_task)
-    ref = list_tasks(cfg)[0]
-    # Strip the workflow and drop to draft so launch's auto-activate hits the
-    # workflow-less path (a workflow-less non-draft can't be created now).
-    t = Ticket.read(ref.ticket_path)
-    t.frontmatter["status"] = "draft"
-    t.frontmatter["workflow"] = None
-    t.write(ref.ticket_path)
-
+    """No workflow or an empty `## Description` refuses the launch before any
+    write, log line, enter script, secret resolution or spawn."""
+    ref = _create_chain_task(active_task)
+    slug = str(ref["slug"])
+    ticket_md = Path(ref["path"]) / "ticket.md"
+    t = Ticket.read(ticket_md)
+    if missing == "workflow":
+        t.frontmatter["workflow"] = None
+        t.frontmatter.pop("step")
+    else:
+        t.frontmatter["workflow"] = "chain"
+        t.frontmatter.pop("step")
+        t.body = t.body.replace("Do the work.", "")
+    t.write(ticket_md)
+    before = ticket_md.read_bytes()
+    log_before = _read_log(active_task)
     calls = _launch_single_spawn(monkeypatch)
+    monkeypatch.setattr(
+        "coga.launch.build_launch_env",
+        lambda *a, **kw: pytest.fail("secrets resolved for an unlaunchable ticket"),
+    )
 
-    result = CliRunner().invoke(app, ["launch", "fix-retry-logic"])
+    result = CliRunner().invoke(app, ["launch", slug])
+
     assert result.exit_code == 2, result.output
     combined = result.output + (result.stderr or "")
-    assert "no workflow" in combined or "carries no frozen workflow" in combined
-    assert not calls  # agent never spawned
+    expected = (
+        "it has no workflow" if missing == "workflow"
+        else "its `## Description` is empty"
+    )
+    assert f"Cannot launch {slug}: {expected}" in combined
+    assert f"coga ticket {slug}" in combined
+    assert calls == []
+    assert ticket_md.read_bytes() == before
+    assert _read_log(active_task) == log_before
 
-    # Ticket stayed draft — the failed activation did not mutate status.
-    assert Ticket.read(ref.ticket_path).status == "draft"
+
+def test_launch_writes_nothing_extra_when_nothing_needs_preparing(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = _create_chain_task(active_task)
+    slug = str(ref["slug"])
+    calls = _launch_single_spawn(monkeypatch)
+
+    result = CliRunner().invoke(app, ["launch", slug])
+
+    assert result.exit_code == 0, result.output
+    assert len(calls) == 1
+    assert "prepared for launch" not in _read_log(active_task)
 
 
 @pytest.mark.parametrize("slug", ["fix-retry-logic", "coga-build"])
@@ -2828,6 +2794,7 @@ def test_launch_agent_not_in_path(
             owner="marc",
             agent="claude",
             status="active",
+        description="Do the work.",
         )
     _allow_interactive_tty(monkeypatch)
     monkeypatch.setattr("coga.launch.shutil.which", lambda name: None)
@@ -2909,8 +2876,14 @@ def test_launch_warns_for_uncomposed_preamble(
 
     result = CliRunner().invoke(app, argv)
 
-    assert result.exit_code == 0, result.output
     combined = result.output + (result.stderr or "")
+    if not sections and not prompt_report:
+        # Preamble prose is not a description: launch refuses before any spawn.
+        assert result.exit_code == 2, result.output
+        assert "its `## Description` is empty" in combined
+        assert calls == []
+        return
+    assert result.exit_code == 0, result.output
     warning = uncomposed_sections_warning(ref.ticket_path)
     if preamble.strip():
         assert warning is not None
@@ -2986,7 +2959,7 @@ def test_launch_prompt_report_prints_layers_without_launching(
         contexts=["email/payment-flow"],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
 
     def fail_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
@@ -3007,7 +2980,7 @@ def test_launch_prompt_report_prints_layers_without_launching(
 
     from coga.ticket import Ticket
     ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
-    assert ticket.status == "draft"
+    assert ticket.status == "active"
     assert "launched in agent mode" not in _read_log(active_task)
 
 
@@ -3061,7 +3034,6 @@ def bootstrap_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         [agents.claude]
@@ -3474,7 +3446,6 @@ def test_launch_discussion_bootstrap_uses_discussion_template(
         bootstrap_repo / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         [agents.claude]
@@ -3556,7 +3527,6 @@ def test_launch_regular_task_does_not_use_discussion_template(
         active_task / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         [agents.claude]
@@ -3661,19 +3631,16 @@ def test_launch_agent_override_normal_task_uses_requested_agent_without_reassign
     assert "operator=claude, launch_agent=codex, agent=codex" in log
 
 
-
-
 @pytest.mark.parametrize(
     ("local_status", "control_status"),
     [
-        ("active", "paused"),
         ("active", "blocked"),
         ("active", "done"),
     ],
 )
 @pytest.mark.parametrize(
     "initial_status",
-    ["draft", "active", "paused", "blocked"],
+    ["active", "blocked"],
 )
 def _seed_single_checkout_human_review(
     git_repo,
@@ -3692,6 +3659,7 @@ def _seed_single_checkout_human_review(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     created_path = Path(created["path"])
     ticket_path = created_path / "ticket.md"
@@ -3883,7 +3851,7 @@ def test_harness_stops_on_human_handoff(active_task: Path) -> None:
     assert "hands off to marc" in reason
 
 
-def test_harness_stops_on_terminal_and_paused(active_task: Path) -> None:
+def test_harness_stops_on_terminal_and_blocked(active_task: Path) -> None:
     from coga.launch import _harness_stop_reason
 
     cfg = load_config(active_task)
@@ -3891,10 +3859,8 @@ def test_harness_stops_on_terminal_and_paused(active_task: Path) -> None:
     before = _wf_ticket("1 (a)", "claude")
     done = _wf_ticket("2 (b)", "claude", status="done")
     canceled = _wf_ticket("2 (b)", "claude", status="canceled")
-    paused = _wf_ticket("2 (b)", "claude", status="paused")
     assert "done" in (_harness_stop_reason(ref, before, done, cfg) or "")
     assert "canceled" in (_harness_stop_reason(ref, before, canceled, cfg) or "")
-    assert "paused" in (_harness_stop_reason(ref, before, paused, cfg) or "")
 
 
 def test_harness_stops_when_no_progress(active_task: Path) -> None:
@@ -3977,6 +3943,7 @@ def test_launch_interactive_rotates_across_agents(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     slug = ref["slug"]
     calls: list[list[str]] = []
@@ -4044,6 +4011,7 @@ def test_launch_rotation_stops_when_next_agent_cli_missing(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     slug = ref["slug"]
     calls: list[list[str]] = []
@@ -4408,6 +4376,7 @@ def _published_checkout_task(git_repo, title: str = "Checkout normalization") ->
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     git_repo.git("add", "--", str(created["path"]))
     git_repo.git("commit", "-m", "Seed checkout task")
@@ -4632,7 +4601,6 @@ def test_terminal_status_probe_reads_local_ticket_outside_git_root(
     assert probe() is None
     now[0] += 5
     assert probe() == "done"
-
 
 
 def test_owner_step_assist_credits_the_agent_without_a_git_record(active_task, monkeypatch):

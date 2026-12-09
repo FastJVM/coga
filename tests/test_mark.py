@@ -12,21 +12,17 @@ from typer.testing import CliRunner
 
 from coga.blackboard import append_blocker, open_blockers
 from report_helpers import command_cli
-from conftest import derived_operator, event_log_text, hold_by_agent, hold_by_owner, ticket_log_text
+from conftest import derived_operator, event_log_text, hold_by_agent, ticket_log_text
 from coga.cli import app
 from coga.config import load_config
-from coga.compose import compose_prompt
 from coga.create import create_task
 from coga.mark import (
     CancellationError,
-    mark_active,
     mark_canceled,
-    mark_paused,
 )
-from coga.taskfile import read_blackboard, replace_blackboard
+from coga.taskfile import read_blackboard
 from coga.tasks import read_ticket, resolve_task
 from coga.ticket import Ticket
-from coga.validate import run as validate_run
 
 
 def _write(path: Path, text: str) -> None:
@@ -41,7 +37,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         [agents.claude]
@@ -79,7 +74,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return company
 
 
-def _make_task(repo: Path, *, workflow: str | None = "code", status: str = "draft") -> tuple[str, Path]:
+def _make_task(repo: Path, *, workflow: str | None = "code", status: str = "active") -> tuple[str, Path]:
     cfg = load_config(repo)
     ref = create_task(
         cfg=cfg,
@@ -98,433 +93,14 @@ def _read_log(repo: Path) -> str:
     return event_log_text(repo)
 
 
-# --- mark active --------------------------------------------------------------
-
-
-def test_mark_active_from_draft(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="draft")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-    t = Ticket.read(task_path)
-    assert t.status == "active"
-    log = _read_log(repo)
-    assert "activated (draft → active)" in log
-
-
-def test_mark_active_from_paused(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="paused")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-    t = Ticket.read(task_path)
-    assert t.status == "active"
-    log = _read_log(repo)
-    assert "activated (paused → active)" in log
-
-
-def test_mark_active_refuses_authoring_blackboard_before_mutating(
-    repo: Path,
-) -> None:
-    slug, task_path = _make_task(repo, status="draft")
-    t = Ticket.read(task_path)
-    t.frontmatter["workflow"] = "code"
-    t.write(task_path)
-    before_blackboard = "\n" + dedent(
-        """\
-        The blackboard is a notepad to be written to often as the human and
-        agent works through a task.
-
-        ---
-
-        ## Evaluator review
-
-        stale scratch
-
-        ---
-
-        ## Proposals
-
-        maybe do this
-
-        ---
-
-        ## Dev
-
-        branch: work
-        """
-    )
-    replace_blackboard(task_path, before_blackboard)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-
-    assert result.exit_code == 2
-    combined = result.output + (result.stderr or "")
-    assert "pre-launch notes" in combined
-    assert (
-        "Merge the important parts into `## Description` / `## Context`"
-        in combined
-    )
-    assert "`## Production notes`" in combined
-    after = Ticket.read(task_path)
-    assert after.status == "draft"
-    assert after.workflow == "code"
-    assert read_blackboard(task_path) == before_blackboard
-    assert "activated (draft" not in _read_log(repo)
-
-
-@pytest.mark.parametrize("heading", ["Production notes", "Superseded designs"])
-def test_mark_active_preserves_intentional_blackboard(repo: Path, heading: str) -> None:
-    slug, task_path = _make_task(repo, status="draft")
-    before = f"\n## {heading}\n\n" + "Retained context. " * 60 + "\n"
-    replace_blackboard(task_path, before)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-
-    assert result.exit_code == 0, result.output
-    assert Ticket.read(task_path).status == "active"
-    assert read_blackboard(task_path) == before
-
-
-@pytest.mark.parametrize("scratch", ["", "\n## Evaluator review\nLive authoring scratch.\n"])
-def test_mark_active_preserves_archives_but_checks_live_scratch(repo: Path, scratch: str) -> None:
-    slug, task_path = _make_task(repo, status="draft")
-    archive = (
-        "\n## Superseded designs\n\n### 2026-09-18 — Old plan\n\n"
-        "Superseded by: Current plan\n\nReason: Simpler implementation\n\n"
-        "#### Prior requirements\n\n"
-        + "Archived implementation detail. " * 60
-        + "\n```markdown\n## Evaluator review\nArchived review.\n```\n"
-        + "\n## Superseded designs\nAnother archived alternative.\n"
-    )
-    replace_blackboard(task_path, archive + scratch)
+def test_mark_active_and_paused_are_gone(repo: Path) -> None:
+    """There is no activation command and no `paused` status to set."""
+    slug, task_path = _make_task(repo)
     before = task_path.read_bytes()
-    cfg = load_config(repo)
-
-    report = validate_run(cfg)
-    synthesis_issues = [
-        issue for issue in report.issues if issue.kind == "unsynthesized-draft-blackboard"
-    ]
-    assert bool(synthesis_issues) == bool(scratch)
+    for verb in ("active", "paused"):
+        result = CliRunner().invoke(app, ["mark", verb, slug])
+        assert result.exit_code != 0
     assert task_path.read_bytes() == before
-    result = CliRunner().invoke(app, ["mark", "active", slug])
-
-    assert read_blackboard(task_path) == archive + scratch
-    if scratch:
-        assert result.exit_code == 2
-        assert task_path.read_bytes() == before
-        assert "activated (draft" not in _read_log(repo)
-    else:
-        assert result.exit_code == 0, result.output
-        assert Ticket.read(task_path).status == "active"
-        ref = resolve_task(cfg, slug)
-        prompt = compose_prompt(cfg, ref, read_ticket(ref))
-        assert "Archived implementation detail." not in prompt
-        assert "Archived review." not in prompt
-        assert "Another archived alternative." not in prompt
-        assert str(task_path) in prompt
-
-
-def test_mark_active_from_paused_does_not_recheck_blackboard(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="paused")
-    before = "\n## Evaluator review\n\nAlready launched work notes.\n"
-    replace_blackboard(task_path, before)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-
-    assert result.exit_code == 0, result.output
-    assert Ticket.read(task_path).status == "active"
-    assert read_blackboard(task_path) == before
-
-
-def test_mark_active_already_active_errors(repo: Path) -> None:
-    slug, _ = _make_task(repo, status="active")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 2
-    assert "already 'active'" in result.output
-
-
-def test_mark_active_from_done_errors(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="active")
-    # Hand-set to done.
-    t = Ticket.read(task_path)
-    t.frontmatter["status"] = "done"
-    t.write(task_path)
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 2
-    assert "'done'" in result.output
-
-
-def test_mark_active_refuses_workflow_less_ticket(repo: Path) -> None:
-    """A draft with no workflow can't be activated — it would have no steps
-    and could never be advanced by `coga bump`."""
-    slug, task_path = _make_task(repo, workflow=None, status="draft")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 2
-    assert "no workflow" in result.output
-    t = Ticket.read(task_path)
-    assert t.status == "draft"
-
-
-def test_mark_active_freezes_string_workflow(repo: Path) -> None:
-    """A draft carrying `workflow:` as a bare string ref is frozen into its
-    snapshot on activation, and seeded at step 1."""
-    slug, task_path = _make_task(repo, workflow=None, status="draft")
-    # Hand-author a bare-string workflow ref, as guided authoring would.
-    t = Ticket.read(task_path)
-    t.frontmatter["workflow"] = "code"
-    t.write(task_path)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-
-    t = Ticket.read(task_path)
-    assert t.status == "active"
-    assert isinstance(t.workflow, dict)
-    assert t.workflow["name"] == "code"
-    assert t.step == "1 (implement)"
-
-
-def test_mark_active_resolves_step_one_assignee(repo: Path) -> None:
-    """Activation resolves step 1's `assignee:` role token the way creation
-    does, so a hand-authored draft lands on an agent-owned step wearing the
-    agent rather than the human `assignee:` it was created with."""
-    _write(
-        repo / "workflows" / "review.md",
-        """
-        ---
-        name: review
-        steps:
-          - name: implement
-            assignee: agent
-          - name: review
-            assignee: owner
-        ---
-
-        ## implement
-        Write the code.
-
-        ## review
-        Review the code.
-        """,
-    )
-    slug, task_path = _make_task(repo, workflow=None, status="draft")
-    t = Ticket.read(task_path)
-    t.frontmatter["workflow"] = "review"
-    t.frontmatter.pop("agent", None)
-    t.write(task_path)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-
-    t = Ticket.read(task_path)
-    assert t.step == "1 (implement)"
-    # Activation freezes the snapshot, seeds step 1, and selects the configured
-    # default main agent — and writes no assignment, because step 1's `agent`
-    # role is what routes it.
-    assert t.agent == "claude"
-    assert "assignee" not in t.frontmatter
-    assert derived_operator(repo, slug) == "claude"
-
-
-def test_mark_active_refuses_an_unresolvable_step_one_role(repo: Path) -> None:
-    """A step-1 role token that can't resolve fails loud at activation rather
-    than deferring a contradictory refusal to launch."""
-    _write(
-        repo / "workflows" / "peer.md",
-        """
-        ---
-        name: peer
-        steps:
-          - name: implement
-            assignee: other-agent
-        ---
-
-        ## implement
-        Write the code.
-        """,
-    )
-    slug, task_path = _make_task(repo, workflow=None, status="draft")
-    t = Ticket.read(task_path)
-    t.frontmatter["workflow"] = "peer"
-    t.write(task_path)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 2
-    assert "assignee='other-agent'" in result.output
-
-    t = Ticket.read(task_path)
-    assert t.status == "draft"
-    assert t.workflow == "peer"
-    assert t.step is None
-
-
-def test_mark_active_leaves_an_existing_frozen_step_alone(repo: Path) -> None:
-    """Nothing re-freezes a ticket that already carries a step.
-
-    Its position and its frozen roles are left exactly as they stand, so the
-    derived operator is unchanged by the status flip.
-    """
-    _write(
-        repo / "workflows" / "review.md",
-        """
-        ---
-        name: review
-        steps:
-          - name: implement
-            assignee: agent
-        ---
-
-        ## implement
-        Write the code.
-        """,
-    )
-    slug, task_path = _make_task(repo, status="paused")
-    t = Ticket.read(task_path)
-    t.frontmatter["workflow"] = {
-        "name": "review",
-        "steps": [{"name": "implement", "skills": [], "assignee": "agent"}],
-    }
-    t.frontmatter["step"] = "1 (implement)"
-    hold_by_owner(t)
-    t.write(task_path)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-
-    t = Ticket.read(task_path)
-    assert t.status == "active"
-    assert t.step == "1 (implement)"
-    assert t.current_step()["assignee"] == "owner"
-    assert derived_operator(repo, slug) == "marc"
-
-
-def test_mark_active_refuses_unknown_string_workflow(repo: Path) -> None:
-    """A bare-string `workflow:` ref that names no known workflow is refused
-    at activation, when the freeze fails."""
-    slug, task_path = _make_task(repo, workflow=None, status="draft")
-    t = Ticket.read(task_path)
-    t.frontmatter["workflow"] = "no-such-workflow"
-    t.write(task_path)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 2
-    assert "could not" in result.output
-    t = Ticket.read(task_path)
-    assert t.status == "draft"
-
-
-def test_mark_active_blocks_on_required_extension_empty(repo: Path) -> None:
-    """`mark active` refuses a draft whose `required = true` extension fields
-    are empty."""
-    (repo / "coga.toml").write_text(
-        (repo / "coga.toml").read_text(encoding="utf-8")
-        + (
-            "\n[ticket.fields.docket]\n"
-            'description = "USPTO docket"\n'
-            "required = true\n"
-        ),
-        encoding="utf-8", newline="\n",
-    )
-    slug, task_path = _make_task(repo, status="draft")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 2
-    assert "required extension field" in result.output
-    assert "docket" in result.output
-    t = Ticket.read(task_path)
-    assert t.status == "draft"
-
-
-def test_mark_active_allows_filled_required_extension(repo: Path) -> None:
-    (repo / "coga.toml").write_text(
-        (repo / "coga.toml").read_text(encoding="utf-8")
-        + (
-            "\n[ticket.fields.docket]\n"
-            'description = "USPTO docket"\n'
-            "required = true\n"
-        ),
-        encoding="utf-8", newline="\n",
-    )
-    slug, task_path = _make_task(repo, status="draft")
-    t = Ticket.read(task_path)
-    t.frontmatter["docket"] = "55-12345"
-    t.write(task_path)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-    t = Ticket.read(task_path)
-    assert t.status == "active"
-    assert t.frontmatter["docket"] == "55-12345"
-
-
-def test_mark_active_ignores_required_when_not_required(repo: Path) -> None:
-    """Empty non-required extension fields don't block activation."""
-    (repo / "coga.toml").write_text(
-        (repo / "coga.toml").read_text(encoding="utf-8")
-        + '\n[ticket.fields.docket]\ndescription = "x"\n',
-        encoding="utf-8", newline="\n",
-    )
-    slug, _ = _make_task(repo, status="draft")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-
-
-# --- mark paused --------------------------------------------------------------
-
-
-def test_mark_paused_from_active(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="active")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "paused", slug])
-    assert result.exit_code == 0, result.output
-    t = Ticket.read(task_path)
-    assert t.status == "paused"
-    log = _read_log(repo)
-    assert "paused (active → paused)" in log
-
-
-def test_mark_paused_preserves_step(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="active")
-    # Advance to step 2.
-    runner = CliRunner()
-    runner.invoke(app, ["bump", slug])
-    t = Ticket.read(task_path)
-    assert t.step == "2 (pr)"
-    # Pausing preserves the step.
-    result = runner.invoke(app, ["mark", "paused", slug])
-    assert result.exit_code == 0, result.output
-    t = Ticket.read(task_path)
-    assert t.status == "paused"
-    assert t.step == "2 (pr)"
-
-
-def test_mark_paused_from_draft_errors(repo: Path) -> None:
-    slug, _ = _make_task(repo, status="draft")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "paused", slug])
-    assert result.exit_code == 2
-
-
-def test_mark_paused_already_paused_errors(repo: Path) -> None:
-    slug, _ = _make_task(repo, status="paused")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "paused", slug])
-    assert result.exit_code == 2
-    assert "already 'paused'" in result.output
 
 
 # --- mark done ----------------------------------------------------------------
@@ -581,7 +157,6 @@ def test_mark_canceled_preflights_notification_before_mutation(
     assert "canceled" not in _read_log(repo)
 
 
-
 def test_mark_done_from_active_clears_step(repo: Path) -> None:
     slug, task_path = _make_task(repo, status="active")
     runner = CliRunner()
@@ -592,20 +167,6 @@ def test_mark_done_from_active_clears_step(repo: Path) -> None:
     assert t.step is None
     log = _read_log(repo)
     assert "task done" in log
-
-
-def test_mark_done_from_draft_errors(repo: Path) -> None:
-    slug, _ = _make_task(repo, status="draft")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "done", slug])
-    assert result.exit_code == 2
-
-
-def test_mark_done_from_paused_errors(repo: Path) -> None:
-    slug, _ = _make_task(repo, status="paused")
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "done", slug])
-    assert result.exit_code == 2
 
 
 def test_mark_done_already_done_errors(repo: Path) -> None:
@@ -623,7 +184,7 @@ def test_mark_done_already_done_errors(repo: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "status", ["draft", "active", "blocked", "paused"]
+    "status", ["active", "blocked"]
 )
 def test_mark_canceled_from_every_non_terminal_status(
     repo: Path, status: str
@@ -645,8 +206,8 @@ def test_mark_canceled_from_every_non_terminal_status(
     )
 
 
-def test_mark_canceled_accepts_workflow_less_draft(repo: Path) -> None:
-    slug, task_path = _make_task(repo, workflow=None, status="draft")
+def test_mark_canceled_accepts_workflow_less_stub(repo: Path) -> None:
+    slug, task_path = _make_task(repo, workflow=None, status="active")
 
     result = CliRunner().invoke(
         app, ["mark", "canceled", slug, "--message", "Dream finding declined"]
@@ -660,7 +221,7 @@ def test_mark_canceled_accepts_workflow_less_draft(repo: Path) -> None:
 
 
 def test_mark_canceled_requires_non_empty_reason(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="draft")
+    slug, task_path = _make_task(repo, status="active")
     runner = CliRunner()
 
     missing = runner.invoke(app, ["mark", "canceled", slug])
@@ -671,7 +232,7 @@ def test_mark_canceled_requires_non_empty_reason(repo: Path) -> None:
     assert missing.exit_code == 2
     assert blank.exit_code == 2
     assert "--message cannot be empty" in blank.output
-    assert Ticket.read(task_path).status == "draft"
+    assert Ticket.read(task_path).status == "active"
     assert "→ canceled" not in _read_log(repo)
 
 
@@ -742,56 +303,7 @@ def test_mark_canceled_from_blocked_preserves_historical_blocker(repo: Path) -> 
     assert blockers[0].reason == "Which retry ceiling?"
 
 
-def test_mark_active_from_canceled_errors(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="canceled")
-
-    result = CliRunner().invoke(app, ["mark", "active", slug])
-
-    assert result.exit_code == 2
-    assert "'canceled'" in result.output
-    assert Ticket.read(task_path).status == "canceled"
-
-
-def test_shared_mark_active_refuses_canceled_ticket(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="canceled")
-    cfg = load_config(repo)
-    ref = resolve_task(cfg, slug)
-
-    with pytest.raises(CancellationError, match="cannot be reactivated"):
-        mark_active(
-            cfg,
-            ref,
-            read_ticket(ref),
-            actor="human:marc",
-            log_message="must not land",
-        )
-
-    assert Ticket.read(task_path).status == "canceled"
-
-
 # --- --message ----------------------------------------------------------------
-
-
-def test_mark_active_message_appended(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="draft")
-    runner = CliRunner()
-    result = runner.invoke(
-        app, ["mark", "active", slug, "--message", "kicking off"]
-    )
-    assert result.exit_code == 0, result.output
-    log = _read_log(repo)
-    assert "activated (draft → active) — kicking off" in log
-
-
-def test_mark_paused_message_appended(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="active")
-    runner = CliRunner()
-    result = runner.invoke(
-        app, ["mark", "paused", slug, "--message", "blocked on review"]
-    )
-    assert result.exit_code == 0, result.output
-    log = _read_log(repo)
-    assert "paused (active → paused) — blocked on review" in log
 
 
 def test_mark_done_message_appended(repo: Path) -> None:
@@ -806,9 +318,9 @@ def test_mark_done_message_appended(repo: Path) -> None:
 
 
 def test_mark_rejects_empty_message(repo: Path) -> None:
-    slug, _ = _make_task(repo, status="draft")
+    slug, _ = _make_task(repo, status="active")
     runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug, "--message", ""])
+    result = runner.invoke(app, ["mark", "done", slug, "--message", ""])
     assert result.exit_code == 2
 
 
@@ -816,9 +328,9 @@ def test_mark_rejects_empty_message(repo: Path) -> None:
 
 
 def test_mark_resolves_prefix(repo: Path) -> None:
-    slug, _ = _make_task(repo, status="draft")
+    slug, _ = _make_task(repo, status="active")
     runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug[:4]])
+    result = runner.invoke(app, ["mark", "done", slug[:4]])
     assert result.exit_code == 0, result.output
 
 
@@ -829,44 +341,6 @@ def test_mark_unknown_task_errors(repo: Path) -> None:
 
 
 # --- slack text ---------------------------------------------------------------
-
-
-def test_mark_active_is_silent(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    slug, _ = _make_task(repo, status="draft")
-    posts: list[str] = []
-
-    def _capture(url, json=None, timeout=None):
-        posts.append(json["text"])
-        class R:
-            status_code = 200
-            text = "ok"
-        return R()
-
-    monkeypatch.setattr("requests.post", _capture)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-    assert posts == []
-
-
-def test_mark_paused_is_silent(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    slug, _ = _make_task(repo, status="active")
-    posts: list[str] = []
-
-    def _capture(url, json=None, timeout=None):
-        posts.append(json["text"])
-        class R:
-            status_code = 200
-            text = "ok"
-        return R()
-
-    monkeypatch.setattr("requests.post", _capture)
-
-    runner = CliRunner()
-    result = runner.invoke(app, ["mark", "paused", slug])
-    assert result.exit_code == 0, result.output
-    assert posts == []
 
 
 def test_mark_done_slack_text(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -991,37 +465,7 @@ def _seed_pushed_task(git_repo, cfg, *, title: str, status: str = "active") -> d
     return ref
 
 
-@pytest.mark.parametrize("control_has_notes", [True, False])
-def test_activation_synthesis_gate_reads_local_notes(git_repo, control_has_notes):
-    """Activation uses the local blackboard even as the remote changes."""
-    cfg = load_config(git_repo.coga_os)
-    ref = _seed_pushed_task(git_repo, cfg, title="Draft gate", status="draft")
-    ticket_path = Path(ref["path"]) / "ticket.md"
-    rel = ticket_path.relative_to(git_repo.root).as_posix()
-    clean = ticket_path.read_text(encoding="utf-8")
-    noted = clean.rstrip("\n") + "\n\n## Ticket authoring notes\n\n- open question\n"
-    if not control_has_notes:
-        # This checkout's notes reached control, which then synthesized them.
-        ticket_path.write_text(noted, encoding="utf-8", newline="\n")
-        git_repo.git("commit", "-am", "authoring notes")
-        git_repo.git("push", "origin", "main")
-    git_repo.checkout_branch("feature/stale-draft")
-    git_repo.push_competing_commit(rel, noted if control_has_notes else clean)
-
-    result = CliRunner().invoke(app, ["mark", "active", ref["slug"]])
-
-    control = Ticket.parse(git_repo.git("show", f"main:{rel}", cwd=git_repo.origin))
-    assert control.status == "draft"
-    if control_has_notes:
-        assert result.exit_code == 0, result.output
-        assert Ticket.read(ticket_path).status == "active"
-    else:
-        assert result.exit_code != 0, result.output
-        assert "Ticket authoring notes" in result.output
-        assert Ticket.read(ticket_path).status == "draft"
-
-
-# --- main-agent selection timing (the approved activation-time contract) -------
+# --- main-agent stability across a ticket's steps -----------------------------
 
 
 def _add_codex(repo: Path, *, first: bool = False) -> None:
@@ -1038,129 +482,6 @@ def _add_codex(repo: Path, *, first: bool = False) -> None:
     else:
         text = text + "\n" + codex
     toml.write_text(text, encoding="utf-8", newline="\n")
-
-
-def test_activation_selects_and_freezes_the_default_main_agent(repo: Path) -> None:
-    """A draft defers the choice; activation makes it and every later step keeps it."""
-    cfg = load_config(repo)
-    created = create_task(
-        cfg=cfg,
-        title="Work",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        status="draft",
-    )
-    slug, path = created["slug"], created["path"] / "ticket.md"
-    assert "agent" not in Ticket.read(path).frontmatter
-
-    assert CliRunner().invoke(app, ["mark", "active", slug]).exit_code == 0
-    assert Ticket.read(path).agent == "claude"
-
-    # Reordering the defaults afterwards changes only *future* activations.
-    _add_codex(repo, first=True)
-    assert load_config(repo).default_agent().name == "codex"
-    runner = CliRunner()
-    paused = runner.invoke(app, ["mark", "paused", slug, "--message", "hold"])
-    assert paused.exit_code == 0, paused.output
-    assert Ticket.read(path).agent == "claude"
-    assert runner.invoke(app, ["mark", "active", slug]).exit_code == 0
-    assert Ticket.read(path).agent == "claude"
-
-
-@pytest.mark.parametrize("source", ["coga.toml", "coga.local.toml"])
-def test_activation_stamps_the_default_agent_key_over_declaration_order(
-    repo: Path, source: str
-) -> None:
-    """`default_agent` in either file moves the default with no table reorder."""
-    _add_codex(repo)
-    config_file = repo / source
-    config_file.write_text('default_agent = "codex"\n' + config_file.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
-    cfg = load_config(repo)
-    assert list(cfg.agents) == ["claude", "codex"]
-    created = create_task(
-        cfg=cfg,
-        title="Work",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        status="draft",
-    )
-    assert CliRunner().invoke(app, ["mark", "active", created["slug"]]).exit_code == 0
-    assert Ticket.read(created["path"] / "ticket.md").agent == "codex"
-
-
-def test_activation_keeps_an_explicit_choice(repo: Path) -> None:
-    _add_codex(repo)
-    cfg = load_config(repo)
-    created = create_task(
-        cfg=cfg,
-        title="Work",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="codex",
-        status="draft",
-    )
-    assert CliRunner().invoke(app, ["mark", "active", created["slug"]]).exit_code == 0
-    assert Ticket.read(created["path"] / "ticket.md").agent == "codex"
-
-
-def test_activation_refuses_when_the_selected_agent_is_unconfigured(
-    repo: Path,
-) -> None:
-    """Removing a selected agent is an error to fix, not a substitution."""
-    _add_codex(repo)
-    cfg = load_config(repo)
-    created = create_task(
-        cfg=cfg,
-        title="Work",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="codex",
-        status="draft",
-    )
-    before = (Path(created["path"]) / "ticket.md").read_bytes()
-    toml = repo / "coga.toml"
-    toml.write_text(toml.read_text(encoding="utf-8").replace(
-        '\n[agents.codex]\ncli = "codex"\nfile = "AGENTS.md"\n', ""
-    ), encoding="utf-8", newline="\n")
-
-    result = CliRunner().invoke(app, ["mark", "active", created["slug"]])
-
-    assert result.exit_code != 0
-    assert "not a configured agent type" in result.output
-    # A failed preparation writes nothing — not the status, not a new agent.
-    assert (Path(created["path"]) / "ticket.md").read_bytes() == before
-
-
-def test_a_failed_activation_does_not_write_a_newly_chosen_agent(
-    repo: Path,
-) -> None:
-    """Selection commits only with the successful transition."""
-    _write(
-        repo / "coga.toml",
-        (repo / "coga.toml").read_text(encoding="utf-8")
-        + '\n[ticket.fields.tier]\ndescription = "Priority tier"\nrequired = true\n',
-    )
-    cfg = load_config(repo)
-    created = create_task(
-        cfg=cfg,
-        title="Work",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        status="draft",
-    )
-    before = (Path(created["path"]) / "ticket.md").read_bytes()
-
-    result = CliRunner().invoke(app, ["mark", "active", created["slug"]])
-
-    assert result.exit_code != 0
-    assert "tier" in result.output
-    assert (Path(created["path"]) / "ticket.md").read_bytes() == before
-    assert "agent" not in Ticket.read(created["path"] / "ticket.md").frontmatter
 
 
 def test_main_peer_main_rotation_is_stable(repo: Path) -> None:
@@ -1201,7 +522,7 @@ def test_main_peer_main_rotation_is_stable(repo: Path) -> None:
     )
     slug = created["slug"]
     runner = CliRunner()
-    # Creating live makes the same choice activation would.
+    # Creating with a workflow seeds a step, so it selects the main agent.
     assert Ticket.read(created["path"] / "ticket.md").agent == "claude"
 
     assert derived_operator(repo, slug) == "claude"
@@ -1273,7 +594,7 @@ def test_no_transition_restores_removed_metadata(repo: Path) -> None:
         workflow_name="code",
         contexts=[],
         owner="marc",
-        status="draft",
+        status="active",
     )
     slug, path = created["slug"], Path(created["path"]) / "ticket.md"
     removed = ("slug", "human", "assignee", "watchers", "script")
@@ -1285,8 +606,6 @@ def test_no_transition_restores_removed_metadata(repo: Path) -> None:
 
     runner = CliRunner()
     assert_clean("create")
-    assert runner.invoke(app, ["mark", "active", slug]).exit_code == 0
-    assert_clean("mark active")
 
     for label, command in (
         ("bump", ["bump", slug]),
@@ -1300,8 +619,6 @@ def test_no_transition_restores_removed_metadata(repo: Path) -> None:
     assert answered.returncode == 0, answered.stderr
     assert_clean("unblock")
     for label, command in (
-        ("mark paused", ["mark", "paused", slug, "--message", "hold"]),
-        ("mark active again", ["mark", "active", slug]),
         ("mark done", ["mark", "done", slug]),
     ):
         result = runner.invoke(app, command)

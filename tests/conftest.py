@@ -590,7 +590,6 @@ def init_git_repo(tmp_path: Path) -> GitRepo:
         dedent(
             """
             version = 1
-            default_status = "draft"
             [agents.claude]
             cli = "claude"
             file = "CLAUDE.md"

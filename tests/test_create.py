@@ -7,7 +7,7 @@ import pytest
 
 from typer.testing import CliRunner
 
-from conftest import derived_operator, seed_direct_body_workflow
+from conftest import derived_operator, event_log_text, seed_direct_body_workflow
 from coga.cli import app
 from coga.launch import LaunchResult
 from coga.create import create_task
@@ -46,7 +46,6 @@ def repo(tmp_path: Path) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
@@ -121,11 +120,11 @@ def test_create_minimal(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "\nscript:" not in ticket_text
     ticket = Ticket.read(ticket_path)
     assert ticket.title == "Fix retry logic"
-    assert ticket.status == "draft"
+    assert ticket.status == "active"
     assert "mode" not in ticket.frontmatter
     assert ticket.owner == "marc"
-    # A draft defers the main-agent choice to activation, and empty optional
-    # declarations are simply not written: absence is empty.
+    # A stepless create defers the main-agent choice to launch, and empty
+    # optional declarations are simply not written: absence is empty.
     assert ticket.agent is None
     assert ticket.workflow is None
     assert "agent" not in ticket.frontmatter
@@ -210,7 +209,6 @@ def test_create_uses_first_configured_agent_for_multi_agent_owner(repo: Path) ->
         repo / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
@@ -237,7 +235,7 @@ def test_create_uses_first_configured_agent_for_multi_agent_owner(repo: Path) ->
         status=None,
     )
     ticket = Ticket.read(ref["path"] / "ticket.md")
-    # A draft still defers the choice; a live create makes it now.
+    # A stepless create still defers the choice; seeding a step makes it now.
     assert ticket.agent is None
     live = create_task(
         cfg=cfg,
@@ -276,19 +274,18 @@ def test_create_requires_agent_before_writing_task_dir(repo: Path) -> None:
         repo / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         """,
     )
     cfg = load_config(repo)
-    # A draft needs no agent at all, so an agent-less repo can still capture an
-    # idea. Creating straight into a live status is what needs one.
+    # A stepless stub needs no agent at all, so an agent-less repo can still
+    # capture an idea. Creating with a workflow (which seeds a step) needs one.
     create_task(
         cfg=cfg,
-        title="No agent draft",
+        title="No agent stub",
         workflow_name=None,
         contexts=[],
         owner=None,
-        status="draft",
+        status="active",
     )
     with pytest.raises(ValueError, match="No agent types are configured"):
         create_task(
@@ -350,12 +347,12 @@ def test_create_rejects_an_unconfigured_explicit_agent(repo: Path) -> None:
             contexts=[],
             owner="marc",
             agent="claude2",
-            status="draft",
+            status="active",
         )
     assert not (repo / "tasks" / "x").exists()
 
 
-def test_create_keeps_an_explicit_agent_on_a_draft(repo: Path) -> None:
+def test_create_keeps_an_explicit_agent_on_a_stub(repo: Path) -> None:
     _write(
         repo / "coga.toml",
         (repo / "coga.toml").read_text(encoding="utf-8")
@@ -369,10 +366,10 @@ def test_create_keeps_an_explicit_agent_on_a_draft(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="codex",
-        status="draft",
+        status="active",
     )
     ticket = Ticket.read(ref["path"] / "ticket.md")
-    # An explicit choice survives creation even on a draft, and even when it
+    # An explicit choice survives creation even on a stub, and even when it
     # equals today's default: it is a decision, not a coincidence.
     assert ticket.agent == "codex"
 
@@ -646,7 +643,7 @@ def testsplit_create_path() -> None:
         "relaunch",
     )
     # A leading slash has no directory; a trailing slash has an empty leaf
-    # (which `create_draft` then rejects as an empty title).
+    # (which `create_stub` then rejects as an empty title).
     assert split_create_path("/leading") == (None, "leading")
     assert split_create_path("trailing/") == ("trailing", "")
 
@@ -853,10 +850,11 @@ def test_recurring_posts_error_summary(
 # --- `coga create` CLI ------------------------------------------------------
 
 
-def test_cli_create_creates_draft_silently(
+def test_cli_create_creates_active_ticket_silently(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`coga create "<title>"` creates a draft ticket without Slack noise."""
+    """`coga create "<title>"` creates an `active` ticket without Slack noise,
+    with its agent filled because `--workflow` seeds a step."""
     monkeypatch.chdir(repo)
     posts: list[str] = []
 
@@ -879,8 +877,11 @@ def test_cli_create_creates_draft_silently(
     assert ticket_path.is_file()
     t = Ticket.read(ticket_path)
     assert t.title == "Investigate retries"
-    assert t.status == "draft"
+    assert t.status == "active"
+    assert t.step == "1 (implement)"
+    assert t.agent == "claude"
     assert "mode" not in t.frontmatter
+    assert "created (status=active)" in event_log_text(repo)
 
     assert posts == []
 
@@ -916,7 +917,7 @@ def test_cli_create_reports_validation_failure_and_leaves_draft(
     combined = result.output + (result.stderr or "")
     assert "task validation failed after create" in combined
     assert "generated ticket is malformed" in combined
-    assert "created (draft)" not in combined
+    assert "created (active)" not in combined
     assert (repo / "tasks" / "invalid-draft" / "ticket.md").is_file()
 
 
@@ -1082,7 +1083,7 @@ def test_cli_create_rejects_structure_breaking_description(
     assert result.exit_code == 2
     combined = result.output + (result.stderr or "")
     assert message in combined
-    assert "created (draft)" not in combined
+    assert "created (active)" not in combined
     assert not list(repo.glob("tasks/**/*.md"))
 
 
@@ -1130,7 +1131,7 @@ def test_create_task_rejects_a_level_2_heading_from_any_caller(repo: Path) -> No
             workflow_name=None,
             contexts=[],
             owner="marc",
-            status="draft",
+            status="active",
             description="Intro.\n\n## Evidence\n\nLost.",
         )
     assert not list(repo.glob("tasks/**/*.md"))
@@ -1142,7 +1143,7 @@ def test_create_task_rejects_a_level_2_heading_from_any_caller(repo: Path) -> No
 def test_cli_create_workflow_flag_attaches_workflow(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`coga create --workflow <name>` attaches the workflow to the draft."""
+    """`coga create --workflow <name>` attaches the workflow to the ticket."""
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
         "requests.post",
@@ -1162,10 +1163,10 @@ def test_cli_create_workflow_flag_attaches_workflow(
 def test_cli_create_allows_no_workflow(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`coga create` without `--workflow` creates a workflow-less draft.
+    """`coga create` without `--workflow` creates a workflow-less stub.
 
-    `--workflow` is optional; `coga mark active` is the gate that refuses to
-    activate a workflow-less ticket.
+    `--workflow` is optional; `coga launch` is the gate that refuses to run a
+    workflow-less ticket. No step is seeded, so no agent is chosen.
     """
     monkeypatch.chdir(repo)
     runner = CliRunner()
@@ -1173,55 +1174,56 @@ def test_cli_create_allows_no_workflow(
     assert result.exit_code == 0, result.output
     t = Ticket.read(repo / "tasks" / "no-workflow" / "ticket.md")
     assert t.workflow is None
-    assert t.status == "draft"
+    assert t.status == "active"
+    assert "agent" not in t.frontmatter
 
 
-def test_create_draft_without_workflow(
+def test_create_stub_without_workflow(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`create_draft` with no workflow produces a workflow-less draft."""
-    from coga.create import create_draft
+    """`create_stub` with no workflow produces a workflow-less stub."""
+    from coga.create import create_stub
 
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
         "requests.post",
         lambda *a, **kw: type("R", (), {"status_code": 200, "text": "ok"})(),
     )
-    result = create_draft(cfg=load_config(repo), title="Interview start")
+    result = create_stub(cfg=load_config(repo), title="Interview start")
     t = Ticket.read(result["path"] / "ticket.md")
     assert t.workflow is None
 
 
-def test_create_draft_path_syntax_places_in_subdir(
+def test_create_stub_path_syntax_places_in_subdir(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`create_draft` parses the `<dir>/<leaf>` title — shared by create + ticket."""
-    from coga.create import create_draft
+    """`create_stub` parses the `<dir>/<leaf>` title — shared by create + ticket."""
+    from coga.create import create_stub
 
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
         "requests.post",
         lambda *a, **kw: type("R", (), {"status_code": 200, "text": "ok"})(),
     )
-    result = create_draft(cfg=load_config(repo), title="v2/Build the flow")
+    result = create_stub(cfg=load_config(repo), title="v2/Build the flow")
     assert result["slug"] == "v2/build-the-flow"
     assert result["path"] == repo / "tasks" / "v2" / "build-the-flow"
     t = Ticket.read(result["path"] / "ticket.md")
     assert t.title == "Build the flow"
 
 
-def test_create_draft_parked_capture_is_kept_but_not_listed(
+def test_create_stub_parked_capture_is_kept_but_not_listed(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`coga create "_v2/<title>"` with no description: the parked capture."""
-    from coga.create import create_draft
+    from coga.create import create_stub
 
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
         "requests.post",
         lambda *a, **kw: type("R", (), {"status_code": 200, "text": "ok"})(),
     )
-    result = create_draft(cfg=load_config(repo), title="_v2/Some wish")
+    result = create_stub(cfg=load_config(repo), title="_v2/Some wish")
     assert result["slug"] == "_v2/some-wish"
     assert result["path"] == repo / "tasks" / "_v2" / "some-wish"
     assert Ticket.read(result["path"] / "ticket.md").title == "Some wish"
@@ -1253,7 +1255,7 @@ def test_create_writes_declared_extension_fields(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     t = Ticket.read(ref["path"] / "ticket.md")
     assert t.frontmatter["docket"] == ""
@@ -1277,7 +1279,7 @@ def test_create_no_extensions_no_marker(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     raw = (ref["path"] / "ticket.md").read_text(encoding="utf-8")
     assert "# --- extensions ---" not in raw
@@ -1297,7 +1299,7 @@ def test_extension_fields_round_trip(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     t = Ticket.read(ref["path"] / "ticket.md")
     t.frontmatter["docket"] = "55-12345"
@@ -1364,7 +1366,7 @@ def test_create_task_unclosed_fence_keeps_a_real_context_section(
         workflow_name=None,
         contexts=[],
         owner="marc",
-        status="draft",
+        status="active",
         description="Repro:\n\n```python\nx = 1",
     )
     above, _ = split_body(Ticket.read(repo / "tasks" / "unclosed-fence" / "ticket.md").body)

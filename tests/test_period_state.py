@@ -125,7 +125,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         important_webhook = "env:COGA_IMPORTANT_WEBHOOK_URL"
@@ -231,7 +230,6 @@ def test_create_without_state_keys_writes_no_snapshot(tmp_path: Path) -> None:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"

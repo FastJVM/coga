@@ -414,21 +414,7 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
                 "CLI readers do not follow attachment links for that state. "
                 "Move, do not delete. Publish ticket and attachment edits "
                 "through `coga/state-publication`; use direct owner editing "
-                "or a `brief-for-human` draft with no branch or PR requirement."
-            ),
-        )
-
-    if kind == "unsynthesized-draft-blackboard":
-        return ClassifiedIssue(
-            issue=issue,
-            action=ACTION_HUMAN_NEEDED,
-            remediation=(
-                "Ask the owner to synthesize durable authoring decisions "
-                "into the ticket body under `coga/blackboard`. Preserve "
-                "intentional launch-only notes under `## Production notes`; "
-                "do not discard ambiguous content. Publish the state edit "
-                "through `coga/state-publication`; use direct owner editing "
-                "or a `brief-for-human` draft with no branch or PR requirement."
+                "or a `brief-for-human` ticket with no branch or PR requirement."
             ),
         )
 
@@ -456,7 +442,7 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
                 "meant. Ask the owner to write the description in their own "
                 "words, or to cancel it with a recorded reason when the intent "
                 "is lost. Do not infer a description from the slug, and never "
-                "cancel a draft merely to clear this warning — a green "
+                "cancel a ticket merely to clear this warning — a green "
                 "validate is a consequence of a correct verdict, not a reason "
                 "for one."
             ),
@@ -556,19 +542,6 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
                 "Git/GitHub preflight depends on the operator's tools, auth, "
                 "network, remote, or branch state. Follow the validator's hint; "
                 "Dream must not alter credentials or rewrite branch history."
-            ),
-        )
-
-    if kind == "active-no-workflow":
-        return ClassifiedIssue(
-            issue=issue,
-            action=ACTION_HUMAN_NEEDED,
-            remediation=(
-                "An activated ticket with no workflow can never be bumped — it "
-                "is structurally stuck. This is a lifecycle decision, not "
-                "mechanical drift: ask the owner to give it a workflow (e.g. "
-                "`direct/body` to run the body directly) or rewind it to "
-                "`draft`. Dream does not pick workflows for humans."
             ),
         )
 

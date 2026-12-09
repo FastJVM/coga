@@ -103,7 +103,7 @@ def publish_state(argv: list[str]) -> int:
         plan = json.dumps(dict(base=base, remote=remote, args=argv), indent=2)
         created = create_task(
             cfg=cfg, title="Retry recurring publication", workflow_name=WORKFLOW,
-            contexts=[], owner=cfg.current_user, status="draft", created_by="system:recurring",
+            contexts=[], owner=cfg.current_user, status="active", created_by="system:recurring",
             body="## Description\n\nFix the publication failure and sync this ticket "
                  "from the original checkout. Its exit script reads the destinations "
                  "below and removes the recovery ticket after success.\n\n## Context\n\n" + plan,

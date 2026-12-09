@@ -56,10 +56,6 @@ class BlockerReminder:
 
     @property
     def next_command(self) -> str:
-        # A paused recurring run is a human's pause: no recurring code path
-        # pauses a run, and the sweep never resumes one.
-        if self.status == "paused":
-            return f"coga launch {self.slug}"
         return f'coga unblock {self.slug} --answer "..."'
 
 
@@ -68,16 +64,14 @@ def scan_blocker_reminders(
     *,
     refs: Iterable[TaskRef] | None = None,
 ) -> list[BlockerReminder]:
-    """Scan blocked tasks and paused recurring runs for unresolved asks."""
+    """Scan blocked tasks for unresolved asks."""
     out: list[BlockerReminder] = []
     for ref in refs if refs is not None else list_tasks(cfg):
         try:
             ticket = read_ticket(ref)
         except TicketError:
             continue
-        if ticket.status != "blocked" and not (
-            ticket.status == "paused" and ref.id_slug.startswith("recurring/")
-        ):
+        if ticket.status != "blocked":
             continue
 
         try:
@@ -156,13 +150,7 @@ def remind_blocked_tasks(cfg: Config, *, now: datetime | None = None) -> int:
         if reminder.reminded:
             continue
         owner = reminder.owner or cfg.current_user
-        if reminder.status != "paused":
-            action = "to record the answer and resume."
-        else:
-            action = (
-                "to review the ask, then record the answer in the resumed session "
-                f'with `coga unblock {reminder.slug} --answer "..."`.'
-            )
+        action = "to record the answer and resume."
         post(
             cfg,
             (

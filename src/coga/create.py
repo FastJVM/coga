@@ -10,7 +10,7 @@ from typing import Any
 from coga.blackboard import render_blackboard
 from coga.bump import OperatorResolutionError, resolve_main_agent, resolve_operator
 from coga.config import Config
-from coga.lifecycle import MAIN_AGENT_REQUIRED_STATUSES, TERMINAL_STATUSES
+from coga.lifecycle import TERMINAL_STATUSES
 from coga.logfile import append_log
 from coga.paths import (
     missing_skill_message,
@@ -66,7 +66,7 @@ def description_structure_problem(description: str) -> str | None:
     return None
 
 
-def create_draft(
+def create_stub(
     *,
     cfg: Config,
     title: str,
@@ -74,19 +74,18 @@ def create_draft(
     description: str | None = None,
     owner: str | None = None,
 ) -> dict[str, object]:
-    """Create a raw draft ticket from a (possibly path-qualified) title.
+    """Create a new `active` ticket from a (possibly path-qualified) title.
 
-    Writes the draft to the working tree.
+    Writes the ticket to the working tree.
 
     The `title` is split on `/` into an optional sub-directory path and the
-    title leaf (see `split_create_path`), so `"v2/Build the flow"` drafts the
+    title leaf (see `split_create_path`), so `"v2/Build the flow"` creates the
     ticket at `tasks/v2/build-the-flow`. This is shared by `coga create` and
-    `coga ticket`'s new-draft branch, so both place tickets the same way.
+    `coga ticket`'s new-ticket branch, so both place tickets the same way.
 
-    `workflow` is optional. A workflow-less draft is a valid authoring
-    intermediate — `coga mark active` is the gate that refuses to activate
-    a ticket with no workflow, since a workflow-less ticket can never be
-    `coga bump`ed.
+    `workflow` is optional. A workflow-less ticket is valid but cannot run:
+    `coga launch` refuses it (and one with an empty `## Description`) with
+    the fix, so an unfinished stub never needs a separate status.
 
     `description` (optional) becomes the `## Description` text; `None` or empty
     leaves the section blank. `owner` (optional) is stripped and must not be
@@ -114,7 +113,7 @@ def create_draft(
         workflow_name=workflow,
         contexts=[],
         owner=owner,
-        status="draft",
+        status="active",
         directory=directory,
         description=description,
     )
@@ -169,10 +168,10 @@ def create_task(
     `agent` is the optional main-agent choice, not the current operator: who
     holds the task is derived from its frozen workflow step (see
     `coga.bump.resolve_operator`). An explicit choice is validated against
-    `[agents.*]` and kept. Left absent, it stays absent on a draft and is filled
-    in with the configured default when a caller creates straight into a live
-    status — the same selection `coga mark active` performs, so a task that is
-    already routable always names the agent it routes to.
+    `[agents.*]` and kept. Left absent, it is filled in with the configured
+    default whenever this create seeds `step:` — the same selection launch
+    performs when it seeds a step — so a ticket with a step always names the
+    agent it routes to. A workflow-less ticket leaves it absent.
 
     `directory` lands the task in a sub-directory under `tasks/` (`v2`,
     `marketing/social`); the default (None) is the top level. The sub-directory
@@ -192,9 +191,10 @@ def create_task(
             raise ValueError(problem)
 
     owner = owner or cfg.current_user
-    status = status or cfg.default_status
+    status = status or "active"
+    seeds_step = bool(workflow_name) and status not in TERMINAL_STATUSES
     try:
-        agent = _select_main_agent(cfg, agent, status=status)
+        agent = _select_main_agent(cfg, agent, seeds_step=seeds_step)
     except OperatorResolutionError as exc:
         raise ValueError(str(exc)) from exc
 
@@ -276,7 +276,7 @@ def create_task(
 
     # Canonical frontmatter order. Optional declarations are written only when
     # they say something: an empty `contexts`/`skills`/`secrets` list is
-    # indistinguishable from an absent one, so the minimal draft is four lines
+    # indistinguishable from an absent one, so the minimal ticket is four lines
     # plus its workflow rather than a screen of empty scaffolding. `created`
     # is this materialization's own time, never copied from a template, and
     # is written once here: no later writer touches it.
@@ -322,8 +322,8 @@ def create_task(
 
     # Repo-declared extension fields (`[ticket.fields.<name>]`). Seeded
     # with the declared default (or "" if none). Required-but-empty is fine
-    # at draft time; `coga mark active` enforces required values at
-    # activation time.
+    # at create time; every launch refuses it until it is filled
+    # (`coga.readiness.prepare_launch`).
     for field_name, spec in cfg.ticket_fields.items():
         fm[field_name] = spec.default
 
@@ -441,23 +441,26 @@ def _task_ref_for_created(slug: str, path: Path) -> TaskRef:
     return TaskRef(slug=slug, path=path)
 
 
-def _select_main_agent(cfg: Config, agent: str | None, *, status: str) -> str | None:
+def _select_main_agent(
+    cfg: Config, agent: str | None, *, seeds_step: bool
+) -> str | None:
     """The `agent:` value a newly created ticket should carry, or None.
 
     An explicit choice is validated against `[agents.*]` and kept — including a
     choice that happens to equal today's default, which is a decision, not a
-    coincidence. Without one, a draft keeps the field absent and defers the
-    decision to activation, while a create straight into a live status performs
-    that same selection now from `Config.default_agent()`: the top-level
-    `default_agent` key (`coga.local.toml` over `coga.toml`), else the first
-    agent declared in the effective merged configuration.
+    coincidence. Without one, a create that seeds `step:` (a workflow on a
+    non-terminal ticket) fills the field now from `Config.default_agent()`:
+    the top-level `default_agent` key (`coga.local.toml` over `coga.toml`),
+    else the first agent declared in the effective merged configuration. A
+    stepless create leaves it absent; launch fills it when it seeds the step
+    (`coga.readiness.prepare_launch`).
 
     Raises `OperatorResolutionError` for an unconfigured explicit choice, or
-    when a live create finds no agents declared at all.
+    when a step-seeding create finds no agents declared at all.
     """
     if agent is not None:
         return resolve_main_agent(cfg, agent)
-    if status not in MAIN_AGENT_REQUIRED_STATUSES:
+    if not seeds_step:
         return None
     return resolve_main_agent(cfg, None, allow_prospective_default=True)
 

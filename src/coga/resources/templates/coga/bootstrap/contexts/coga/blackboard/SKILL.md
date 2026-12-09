@@ -1,6 +1,6 @@
 ---
 name: coga/blackboard
-description: The writer's contract for a ticket blackboard — locating the fence, scoping edits, live sections and superseded designs, the stale-note cleanup pass, the draft-activation readiness check, size limits, the size report and their remedy, and safe concurrent writes. Attach to tickets whose work writes blackboards programmatically.
+description: The writer's contract for a ticket blackboard — locating the fence, scoping edits, live sections and superseded designs, the stale-note cleanup pass, size limits, the size report and their remedy, and safe concurrent writes. Attach to tickets whose work writes blackboards programmatically.
 ---
 
 # Writing to a ticket blackboard
@@ -50,9 +50,11 @@ Match the section's regime; do not invent a fourth.
   them, so keep example blockers out of a blackboard that may be unblocked.
 - **Authoring scratch: synthesize before launch.** `## Evaluator review`,
   `## Ticket authoring notes`, `## Proposals`. The `bootstrap/ticket` cleanup
-  folds durable substance into the body; for a draft it keeps
-  `## Superseded designs` and resets the rest to the stock placeholder; for a
-  non-draft it removes only the authoring sections it used.
+  folds durable substance into the body; for a ticket that has never launched
+  it keeps `## Superseded designs` and resets the rest to the stock
+  placeholder; otherwise it removes only the authoring sections it used.
+  Launch does not check for leftover scratch: it composes whatever the
+  blackboard holds.
 
 ## Superseded designs
 
@@ -81,19 +83,8 @@ short pointer when a reviewer needs it; keep current decisions and their
 rationale in live notes. The prompt includes only a pointer to the stored
 history.
 
-## Draft-activation readiness
-
-On first activation (`mark active` or launch auto-activation) Coga refuses a
-draft whose blackboard still holds authoring scratch sections or a large
-custom scratchpad, before anything is written or spawned; `coga validate`
-reports the same error. The stock placeholder (packaged resource
-`blackboard.md`) counts as empty. Merge
-durable requirements into `## Description` / `## Context` first. A
-`## Production notes` section marks remaining content as intentional launch
-material and exempts it; `## Superseded designs` is excluded without
-exempting other notes. Later reactivations do not
-recheck. An `## Evaluator review` written by a live workflow step is working
-state for the next owner gate, not residue.
+An `## Evaluator review` written by a live workflow step is working state
+for the next owner gate, not authoring residue.
 
 ## Stale-note cleanup
 
@@ -112,9 +103,8 @@ ticket work. It needs no separate review step, ticket, or approval.
   CLI-maintained `## Dev`, `## Blockers`, `## Blocker reminders` and
   `## Step exit failure`, a
   runner's `## Recipe Failure`), the `## PR` preparation record, the
-  `## Superseded designs` record, an `## Evaluator review` or
-  `## Production notes` a live step or gate still reads
-  ([above](#draft-activation-readiness)), or a recurring carrier's cross-run
+  `## Superseded designs` record, an `## Evaluator review` a live step or
+  gate still reads, or a recurring carrier's cross-run
   state. A design that changes moves into
   `## Superseded designs` [as below](#superseded-designs); it is not deleted.
 

@@ -60,11 +60,11 @@ def te(git_repo, monkeypatch):
     cfg = load_config(repo.coga_os)
     created = create_task(
         cfg=cfg, title="Branch work", workflow_name="te", contexts=[],
-        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active", description="Do the work.",
     )
     other = create_task(
         cfg=cfg, title="Other work", workflow_name="te", contexts=[],
-        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active", description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     other_ref = resolve_task(cfg, other["slug"])
@@ -247,7 +247,7 @@ def test_directory_ticket_publishes_git_visible_attachments_and_deletions(te):
     cfg = load_config(repo.coga_os)
     created = create_task(
         cfg=cfg, title="Directory ticket", workflow_name="te", contexts=[],
-        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active", description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     directory = ref.ticket_path.parent
@@ -283,7 +283,7 @@ def test_enter_carries_published_attachments_and_deletions_into_the_next_step(te
     cfg = load_config(repo.coga_os)
     created = create_task(
         cfg=cfg, title="Directory handoff", workflow_name="te", contexts=[],
-        owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active", description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     directory = ref.ticket_path.parent
@@ -552,7 +552,7 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     created = create_task(
         cfg=cfg, title="Snapshot task", workflow_name="te", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name,
-        status="active",
+        status="active", description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     branch = "coga/snapshot"
@@ -656,7 +656,7 @@ def test_rebase_carries_a_tracked_attachment_replaced_by_a_directory(te):
     created = create_task(
         cfg=cfg, title="Restructured task", workflow_name="te", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name,
-        status="active",
+        status="active", description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     branch = "coga/restructured"

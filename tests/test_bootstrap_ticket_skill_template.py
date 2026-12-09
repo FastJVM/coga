@@ -28,26 +28,26 @@ def test_bootstrap_ticket_context_selection_is_prompt_payload() -> None:
     assert "create or propose a smaller\n  focused context" in text
     assert "Select them through the workflow's step\n  `skills:` refs" in text
     assert "If only a specific fact is needed, put\n   it in `## Context`" in text
-    assert "only writes the draft bytes to disk and does **not** run this skill." in text
+    assert "only writes the ticket bytes to disk and does **not** run this skill." in text
     assert "are you starting a\n> **new** ticket, or editing an **existing** one?" in text
 
 
 def test_bootstrap_ticket_skill_mandates_a_workflow() -> None:
     """Guided authoring defaults to landing the ticket on a workflow — a
-    workflow-less ticket can't be activated. The one exception is a deliberate
-    concept-capture draft, which stays a draft until a workflow is added.
+    workflow-less ticket can't be launched. The one exception is a deliberate
+    concept-capture stub, which stays unlaunchable until a workflow is added.
     Workflow choice also carries the human-gate judgment that the removed
     autonomy-triage question used to ask separately."""
     text = BOOTSTRAP_TICKET_SKILL.read_text(encoding="utf-8")
     normalized = " ".join(text.split())
 
     assert "A ticket carries a workflow" in text
-    assert "A ticket with no workflow can't be activated" in normalized
+    assert "A ticket missing either can't be launched" in normalized
     assert "your default is to hand back a ticket with one" in normalized
     # The concept-capture exemption is stated, not erased.
     assert "concept-capture" in text
     assert (
-        "This is required — a ticket with no workflow can't be activated."
+        "This is required — a ticket with no workflow can't be launched."
         in normalized
     )
     # The one-sentence rule that replaced the three-question tier test.
@@ -84,12 +84,13 @@ def test_bootstrap_ticket_greets_off_kickoff_token_not_body() -> None:
     assert 'never announce it "has been created"' in text
 
 
-def test_bootstrap_ticket_cleanup_preserves_non_draft_blackboards() -> None:
+def test_bootstrap_ticket_cleanup_preserves_launched_blackboards() -> None:
     text = BOOTSTRAP_TICKET_SKILL.read_text(encoding="utf-8")
 
-    assert "If the ticket is still `status: draft`, preserve its `## Superseded designs`" in text
+    assert "If the ticket has never launched" in text
+    assert "preserve its `## Superseded designs`" in text
     assert "reset the rest of the blackboard" in text
-    assert "If editing an existing non-draft ticket" in text
+    assert "If editing an existing ticket that has launched" in text
     assert "preserve unrelated blackboard content such as blockers" in text
     assert "remove only the authoring\n   sections you used" in text
 
@@ -115,7 +116,7 @@ def test_bootstrap_ticket_skill_authors_agent_tasks_only() -> None:
     assert "script:" not in text
     assert "Execution:" not in text
     assert (
-        "A new draft lands at\n`coga/tasks/<slug>/ticket.md`; attachments go beside it"
+        "A new ticket lands at\n`coga/tasks/<slug>/ticket.md`; attachments go beside it"
         in text
     )
     assert "coga launch <slug> --prompt-report" in text

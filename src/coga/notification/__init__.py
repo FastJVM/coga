@@ -11,9 +11,9 @@ crash-loud/no-retry semantics.
 
 `notify` is the **outcome** path, not a generic lifecycle broadcaster. Only
 ticket outcomes (`done` / `canceled`) and recurring scan errors go through it,
-and they post live as they happen. Routine lifecycle churn (draft, active,
-bump, paused, retire, recurring create) is intentionally silent: the event
-logs (a ticket's `events.log`, the shared `coga/log.md`) remain the audit
+and they post live as they happen. Routine lifecycle churn (create, launch
+preparation, bump, unblock, retire, recurring create) is intentionally
+silent: the event logs (a ticket's `events.log`, the shared `coga/log.md`) remain the audit
 trail, while notifications carry
 outcomes and urgent exceptions.
 """

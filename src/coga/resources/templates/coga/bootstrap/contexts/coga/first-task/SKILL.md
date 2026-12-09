@@ -1,6 +1,6 @@
 ---
 name: coga/first-task
-description: A short walk from a first draft ticket to a merged PR, with the readiness checks to run and links to the topics that own each step.
+description: A short walk from a first ticket to a merged PR, with the readiness checks to run and links to the topics that own each step.
 ---
 
 # Your first task
@@ -69,7 +69,7 @@ codex` for Codex. It dispatches through `coga launch`, so it needs an
 initialized repo. Follow the [agent CLI setup in coga/init](../init/SKILL.md#agent-clis)
 if the launch reports a missing executable. There is no separate `coga setup`.
 
-## 1. Create a draft
+## 1. Create a ticket
 
 A ticket is one unit of work: a markdown file under `coga/tasks/`
 ([coga/tickets](../tickets/SKILL.md)). Either scaffold one:
@@ -80,14 +80,15 @@ coga create "Add a health-check endpoint" --workflow code/with-review
 
 then fill in `## Description` and `## Context`, or let an agent interview
 you into one with `coga ticket "Add a health-check endpoint"`. To plan a
-batch, talk it through in `coga chat` and let the session create the drafts.
-Drafts are cheap and need no workflow yet, but a ticket cannot be activated
-without one ([coga/workflows](../workflows/SKILL.md)).
+batch, talk it through in `coga chat` and let the session create the tickets.
+Stubs are cheap and need no workflow yet, but a ticket cannot be launched
+without a workflow and a `## Description`
+([coga/lifecycle](../lifecycle/SKILL.md#launch-readiness)).
 
 For a Codex interview, use
 `coga ticket "Add a health-check endpoint" --agent codex` or
 `coga chat --agent codex`. The interviewer's selection is separate from the
-task's main agent. New tasks use the configured default at activation; see
+task's main agent. New tasks use the configured default when their first step is seeded; see
 [agent configuration](../configuration/SKILL.md#choosing-an-agent).
 
 ## 2. Launch it
@@ -109,7 +110,7 @@ no ticket state, so the order does not matter. Follow [Git](../git/SKILL.md).
 
 - **Ticket**: the durable unit of work, in files rather than a session.
 - **Workflow**: ordered steps, frozen into the ticket at `coga create --workflow`
-  (or when a draft carrying a bare workflow ref activates).
+  (or at first launch of a ticket carrying a bare workflow ref).
 - **Blackboard**: scratch memory that survives torn-down sessions.
 - **Composition**: each prompt is rebuilt from files on disk at launch.
 - **Correction loop**: when an agent is misled, fix and commit the context

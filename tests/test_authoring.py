@@ -50,7 +50,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         enabled = false
@@ -99,17 +98,20 @@ def _create_task(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     return resolve_task(cfg, str(result["slug"]))
 
 
-def test_validate_authored_task_rejects_workflowless_draft(repo: Path) -> None:
+def test_validate_authored_task_rejects_a_new_workflowless_ticket(repo: Path) -> None:
     cfg = load_config(repo)
-    ref = _create_task(repo, "Workflowless draft", workflow=None)
+    ref = _create_task(repo, "Workflowless stub", workflow=None)
 
     with pytest.raises(AuthoringError, match="no workflow"):
-        validate_authored_task(cfg, ref)
+        validate_authored_task(cfg, ref, created=True)
+    # An existing stub the session only edited may stay workflow-less: launch
+    # refuses it until it has one.
+    validate_authored_task(cfg, ref)
 
 
 def test_validate_authored_task_reports_schema_errors(repo: Path) -> None:
@@ -218,7 +220,7 @@ def test_public_authoring_invocation_keeps_cli_argv_and_isolates_outer_session(r
     import sys
 
     cfg = load_config(repo)
-    created = create_task(cfg=cfg, title="Invocation boundary", workflow_name="direct/body", contexts=[], owner="marc", agent="claude", status="draft")
+    created = create_task(cfg=cfg, title="Invocation boundary", workflow_name="direct/body", contexts=[], owner="marc", agent="claude", status="active")
     ref = resolve_task(cfg, created["slug"])
     for key in TASK_ENV_KEYS:
         monkeypatch.setenv(key, "outer")
@@ -239,12 +241,12 @@ def test_public_authoring_invocation_keeps_cli_argv_and_isolates_outer_session(r
 def test_authoring_invocation_refuses_a_vanished_pick_without_creating(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str],
 ) -> None:
-    """The queue's adapter never scaffolds a draft for a ref that moved away."""
+    """The queue's adapter never scaffolds a stub for a ref that moved away."""
     from packaged.megalaunch import invoke_ticket_authoring
     from coga.tasks import list_tasks
 
     cfg = load_config(repo)
-    created = create_task(cfg=cfg, title="Vanishing pick", workflow_name="direct/body", contexts=[], owner="marc", agent="claude", status="draft")
+    created = create_task(cfg=cfg, title="Vanishing pick", workflow_name="direct/body", contexts=[], owner="marc", agent="claude", status="active")
     ref = resolve_task(cfg, created["slug"])
     ref.ticket_path.unlink()
     before = sorted(t.id_slug for t in list_tasks(cfg))

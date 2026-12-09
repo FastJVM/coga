@@ -91,6 +91,7 @@ def _create_agent_task(coga_os: Path, step_names: list[str]) -> str:
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     return list_tasks(cfg)[0].id_slug
 
@@ -166,7 +167,6 @@ def plain_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"

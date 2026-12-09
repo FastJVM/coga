@@ -19,6 +19,7 @@ event after each successful local ticket update:
 - `_resolve_partial_dependency_blockers` records `resolved finished dependency
   blockers (still blocked)` as `megalaunch` after updating the blackboard.
   The ticket stays blocked and the drain uses no launch attempt.
-- `_activate_for_launch` validates and writes the active ticket with its
-  blocker answers, then records `activated (blocked → active)` as `system`,
-  including the dependency that finished.
+- `_release_for_launch` validates and writes the active ticket with its
+  blocker answers and launch preparation in one write, then records
+  `unblocked (blocked → active) — coga megalaunch resolved finished
+  dependency …` as `system`.

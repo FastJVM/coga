@@ -1,6 +1,6 @@
 ---
 name: build/onboarding
-description: First-run onboarding — one scripted question, an agent-led chat, a signed-off vision, and a flat batch of launchable draft tickets. Empty repos only; no scan.
+description: First-run onboarding — one scripted question, an agent-led chat, a signed-off vision, and a flat batch of launchable tickets. Empty repos only; no scan.
 steps:
   - name: gather-and-spec
     assignee: agent
@@ -52,7 +52,7 @@ On sign-off:
 ## generate-batch
 
 Read the vision context you just wrote (and the blackboard notes). Generate a
-batch of draft tickets the user can launch — the durable vision is what each
+batch of tickets the user can launch — the durable vision is what each
 ticket is generated from, so a later `coga launch <slug>` is oriented by the
 product without re-stating it.
 
@@ -62,15 +62,15 @@ Rules for the batch:
   plus a *subset* of "decide/evaluate X" tickets for the deferred decisions. No
   padding to a number, no truncating real work, no count cap (it's usually a
   handful). Keep the "decide/evaluate X" tickets a subset, not the bulk.
-- Each ticket is a **draft** (`status: draft`), has a thin what+why body, and
+- Each ticket is created `active` but not launched, has a thin what+why body, and
   lists the vision context in its frontmatter (`contexts: [product/vision]`).
 - **No pre-chosen anchor, no ordering, no grouping, no recommendation.** Which
   ticket to run first is the user's call — they have context you don't. Present
   one flat list (slug + one line each, neutral order); don't rank, don't bucket
   (not even "build" vs "decision"), don't suggest a starting point.
 
-Create each ticket as a **draft, non-interactively** — do not launch a
-per-ticket authoring interview. Every draft must carry an explicit workflow so
+Create each ticket **non-interactively** — do not launch a
+per-ticket authoring interview. Every ticket must carry an explicit workflow so
 the handoff really is launchable:
 
 - implementation work: `coga create "<title>" --workflow
@@ -84,7 +84,7 @@ the handoff really is launchable:
 
 After each non-interactive create, add `product/vision` to `contexts:` and write
 its thin what+why body. Do not leave any starter ticket with `workflow: null`:
-such a draft cannot be activated or launched.
+such a ticket cannot be launched.
 
 End in chat. Present the flat list and get the user's approval. Then give the
 user the command `coga launch <ticket-slug>` for any ticket in this checkout,
@@ -93,6 +93,6 @@ the starter tickets together using the repository's normal Git workflow.
 
 ## No other-agent code review
 
-Onboarding writes a vision and draft tickets, not code, so no
+Onboarding writes a vision and starter tickets, not code, so no
 `other-agent` step reviews it. The tickets it generates carry their own
 `code/*` workflow, and that workflow has the other agent review the code.

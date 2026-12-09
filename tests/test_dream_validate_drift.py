@@ -94,7 +94,6 @@ def _seed_repo(root: Path) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         enabled = false
@@ -256,30 +255,11 @@ def test_classifies_large_blackboard_as_owner_state_edit() -> None:
     assert "do not delete" in classified.remediation.lower()
 
 
-def test_classifies_unsynthesized_draft_blackboard_as_owner_state_edit() -> None:
-    classified = classify_issue(
-        ValidationIssue(
-            kind="unsynthesized-draft-blackboard",
-            task="draft-task",
-            message="draft blackboard still contains ## Evaluator review",
-            severity="error",
-        )
-    )
-
-    assert classified.action == ACTION_HUMAN_NEEDED
-    assert "owner" in classified.remediation.lower()
-    assert "ticket body" in classified.remediation
-    assert "## Production notes" in classified.remediation
-    assert "do not discard ambiguous content" in classified.remediation
-    assert "coga/state-publication" in classified.remediation
-    assert "no branch or PR" in classified.remediation
-
-
 def test_blackboard_state_edits_stay_out_of_pr_report_bucket() -> None:
     classified = validate_drift.classify_issues(
         [
-            ValidationIssue(kind, "draft-task", "needs cleanup", "warn")
-            for kind in ("large-blackboard", "unsynthesized-draft-blackboard")
+            ValidationIssue(kind, "stub-task", "needs cleanup", "warn")
+            for kind in ("large-blackboard",)
         ]
         + [ValidationIssue("broken-context", "other-task", "missing context", "error")]
     )
@@ -293,9 +273,9 @@ def test_blackboard_state_edits_stay_out_of_pr_report_bucket() -> None:
         "### Human Needed\n", 1
     )
 
-    assert "0 direct fix, 1 PR proposal, 2 human-needed" in report
+    assert "0 direct fix, 1 PR proposal, 1 human-needed" in report
     assert "`broken-context`" in proposal_bucket
-    for kind in ("large-blackboard", "unsynthesized-draft-blackboard"):
+    for kind in ("large-blackboard",):
         assert f"`{kind}`" not in proposal_bucket
         assert f"`{kind}`" in human_bucket
 
@@ -754,7 +734,7 @@ def test_recipe_consumes_real_module_entry_with_fix_and_thresholds(
     root = tmp_path / "coga"
     _write(root / "coga.toml", 'version = 1\n[git]\nenabled = false\n[notification]\nchannels = []\n')
     _write(root / "tasks" / "sample" / "ticket.md",
-           '---\ntitle: Sample\nstatus: ' + ('invalid' if broken else 'draft') + '\nowner: tester\nworkflow: null\n---\n\n## Description\nSample.\n')
+           '---\ntitle: Sample\nstatus: ' + ('invalid' if broken else 'active') + '\nowner: tester\nworkflow: null\n---\n\n## Description\nSample.\n')
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
     payload, command = run_validate_json(cwd=root, max_blackboard_kb=12)

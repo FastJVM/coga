@@ -54,8 +54,8 @@ the `consecutive_agent_override` flag in `_supervise_steps`.
 
 Before composing an agent step, `_prepare_agent` checks the selected CLI,
 runs the workflow's enter script when declared, and reloads the config and
-ticket after entry. It then prepares the agent and writes any pending ticket
-activation. The packaged branch workflows use their enter script to select
+ticket after entry. It then prepares the agent and writes any pending launch
+preparation (`_commit_launch_preparation`). The packaged branch workflows use their enter script to select
 the ticket branch and their exit script to publish ticket state.
 [Git step scripts](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#branch-step-scripts)
 
@@ -168,7 +168,7 @@ characters for this reason.
 
 `launch.agent_command_refusal` plans the pointer form at the callers'
 preflight: launch's `_prepare_agent` before lifecycle writes, `coga ticket`
-before a new draft, and megalaunch before starting the ticket. Megalaunch's check
+before a new ticket, and megalaunch before starting the ticket. Megalaunch's check
 plans against the supervised step environment it spawns with (via
 `prepare_agent_launch(env_transform=...)`). Ordinary launch's check plans
 against the plain launch environment, before the per-step supervised

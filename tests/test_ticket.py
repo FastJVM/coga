@@ -42,7 +42,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
@@ -108,7 +107,7 @@ def _allow_ticket_launch(
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
 
-def test_ticket_title_creates_draft_and_launches_authoring(
+def test_ticket_title_creates_stub_and_launches_authoring(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -117,7 +116,7 @@ def test_ticket_title_creates_draft_and_launches_authoring(
 
     def author_workflow() -> None:
         # Simulate the bootstrap/ticket skill picking a workflow: guided
-        # authoring of a draft must land on a workflow or `coga ticket`
+        # authoring of a new ticket must land on a workflow or `coga ticket`
         # hard-refuses the result.
         t = Ticket.read(ticket_path)
         t.frontmatter["workflow"] = "code/with-review"
@@ -129,7 +128,7 @@ def test_ticket_title_creates_draft_and_launches_authoring(
     assert result.exit_code == 0, result.output
 
     ticket = Ticket.read(ticket_path)
-    assert ticket.status == "draft"
+    assert ticket.status == "active"
     assert ticket.title == "Investigate retries"
     assert ticket.skills == []
     log = "\n".join(task_log_lines(load_config(repo), "investigate-retries"))
@@ -137,15 +136,15 @@ def test_ticket_title_creates_draft_and_launches_authoring(
 
     assert len(prompts) == 1
     assert "Coga task — investigate-retries" in prompts[0]
-    assert "Status: draft" in prompts[0]
+    assert "Status: active" in prompts[0]
     assert "Skill: bootstrap/ticket" in prompts[0]
 
 
-def test_ticket_path_title_drafts_in_subdirectory(
+def test_ticket_path_title_creates_in_subdirectory(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`coga ticket "v2/<title>"` drafts under tasks/v2/, same path syntax as create."""
+    """`coga ticket "v2/<title>"` creates under tasks/v2/, same path syntax as create."""
     prompts: list[str] = []
     ticket_path = repo / "tasks" / "v2" / "build-the-flow" / "ticket.md"
 
@@ -161,7 +160,7 @@ def test_ticket_path_title_drafts_in_subdirectory(
 
     assert ticket_path.is_file()
     ticket = Ticket.read(ticket_path)
-    assert ticket.status == "draft"
+    assert ticket.status == "active"
     assert ticket.title == "Build the flow"
     assert "slug" not in ticket.frontmatter
     assert "Coga task — v2/build-the-flow" in prompts[0]
@@ -172,7 +171,7 @@ def test_ticket_refuses_a_parked_directory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Discovery skips `_`-prefixed directories, so guided authoring cannot
-    resolve a draft there; it refuses before writing and names `coga create`."""
+    resolve a ticket there; it refuses before writing and names `coga create`."""
     prompts: list[str] = []
     _allow_ticket_launch(monkeypatch, prompts)
 
@@ -195,7 +194,7 @@ def test_ticket_authoring_does_not_inject_coga_secrets(
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live")
     created = create_task(
         cfg=load_config(repo), title="Investigate retries", workflow_name="direct/body",
-        contexts=[], owner="marc", agent="claude", status="draft",
+        contexts=[], owner="marc", agent="claude", status="active",
     )
     ticket_path = Path(created["path"]) / "ticket.md"
     ticket = Ticket.read(ticket_path)
@@ -308,7 +307,7 @@ def test_ticket_authoring_purges_scratch(
     assert not (repo / ".coga").exists()
 
 
-def test_bad_work_dir_refuses_guided_authoring_without_creating_a_draft(repo):
+def test_bad_work_dir_refuses_guided_authoring_without_creating_a_ticket(repo):
     work = repo / "scratch"
     work.mkdir()
     with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
@@ -329,7 +328,6 @@ def test_ticket_uses_discussion_template_when_agent_configures_one(
         repo / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
@@ -378,7 +376,6 @@ def test_ticket_agent_override_codex_gets_kickoff(
         repo / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
@@ -425,25 +422,29 @@ def test_ticket_agent_override_codex_gets_kickoff(
 
 
 @pytest.mark.parametrize("existing", [False, True])
-def test_ticket_refuses_draft_left_without_workflow(
+def test_ticket_refuses_a_new_ticket_left_without_workflow(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
     existing: bool,
 ) -> None:
-    """If guided authoring hands back a draft with no workflow, `coga ticket`
-    hard-refuses — a workflow-less draft can't be activated."""
+    """A ticket this session created must come back with a workflow, or
+    `coga ticket` hard-refuses. Editing an existing stub that stays
+    workflow-less is allowed: launch refuses it until it has one."""
     prompts: list[str] = []
-    # No `on_run`: the fake agent session leaves the draft workflow-less.
+    # No `on_run`: the fake agent session leaves the ticket workflow-less.
     _allow_ticket_launch(monkeypatch, prompts)
 
     if existing:
         create_task(
             cfg=load_config(repo), title="Investigate retries", workflow_name=None,
-            contexts=[], owner="marc", status="draft",
+            contexts=[], owner="marc", status="active",
         )
     result = CliRunner().invoke(app, ["investigate-retries" if existing else "Investigate retries"])
-    assert result.exit_code == 2, result.output
-    assert "no workflow" in result.output
+    if existing:
+        assert result.exit_code == 0, result.output
+    else:
+        assert result.exit_code == 2, result.output
+        assert "no workflow" in result.output
 
     ticket = Ticket.read(repo / "tasks" / "investigate-retries" / "ticket.md")
     assert ticket.workflow is None
@@ -557,10 +558,10 @@ def test_authoring_subprocess_dispatch_from_nested_directory(
         assert not (repo / "tasks").exists()
     else:
         ref, kickoff = "group/build-the-flow", "Begin (new ticket)"
-        draft = Ticket.read(repo / "tasks" / ref / "ticket.md")
-        assert draft.status == "draft" and draft.agent is None
-        assert draft.workflow == (None if exit_code else "direct/body")
-        assert draft.owner == "marc"
+        stub = Ticket.read(repo / "tasks" / ref / "ticket.md")
+        assert stub.status == "active" and stub.agent is None
+        assert stub.workflow == (None if exit_code else "direct/body")
+        assert stub.owner == "marc"
         assert not (repo.parent / "tasks").exists()
     assert [json.loads(line) for line in observation.read_text().splitlines()] == [
         [str(repo.parent.resolve()), ref, agent, kickoff, "bootstrap/ticket"]
@@ -967,28 +968,28 @@ def test_ticket_without_target_launches_bootstrap_interview(
     assert captured["cmd"][-1] == "Begin"
 
 
-def test_ticket_existing_draft_greets_as_edit_not_create(
+def test_ticket_existing_ticket_greets_as_edit_not_create(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Regression: an existing draft opened for authoring greets as an *edit*,
+    """Regression: an existing ticket opened for authoring greets as an *edit*,
     keyed off the CLI's resolve outcome — not misclassified as a new ticket
     because its body is empty (the `coga create` batch state). The kickoff token
     the CLI appends carries the create-vs-edit decision to the skill."""
     cfg = load_config(repo)
     create_task(
         cfg=cfg,
-        title="Batch draft",
+        title="Batch stub",
         workflow_name="direct/body",
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
-    result = CliRunner().invoke(app, ["batch-draft"])
+    result = CliRunner().invoke(app, ["batch-stub"])
     assert result.exit_code == 0, result.output
     assert captured["cmd"][-1] == "Begin (editing existing ticket)"
 
@@ -1004,7 +1005,7 @@ def test_picked_ticket_requires_exact_slug(
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title=title, workflow_name="direct/body", contexts=[],
-        owner="marc", agent="claude", status="draft", directory=directory,
+        owner="marc", agent="claude", status="active", directory=directory,
     )
 
     with pytest.raises(SystemExit) as exc:
@@ -1022,7 +1023,7 @@ def test_ticket_nested_bare_leaf_edits_existing_not_duplicate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`coga ticket <bare-leaf>` for a nested ticket edits the existing ticket
-    rather than silently scaffolding a duplicate top-level draft — `resolve_task`
+    rather than silently scaffolding a duplicate top-level stub — `resolve_task`
     only matches a nested task by its full `<dir>/<slug>`, so `coga ticket`
     falls back to a bare-leaf scan."""
     cfg = load_config(repo)
@@ -1033,7 +1034,7 @@ def test_ticket_nested_bare_leaf_edits_existing_not_duplicate(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         directory="marketing",
     )
     captured: dict[str, object] = {}
@@ -1045,7 +1046,7 @@ def test_ticket_nested_bare_leaf_edits_existing_not_duplicate(
     # Greeted as an edit of the existing nested ticket...
     assert captured["cmd"][-1] == "Begin (editing existing ticket)"
     assert "Coga task — marketing/relaunch" in _prompt_arg(captured["cmd"])
-    # ...and did NOT scaffold a duplicate top-level draft.
+    # ...and did NOT scaffold a duplicate top-level stub.
     assert not (repo / "tasks" / "relaunch").exists()
     assert (repo / "tasks" / "marketing" / "relaunch" / "ticket.md").is_file()
 
@@ -1066,7 +1067,7 @@ def test_ticket_ambiguous_bare_leaf_bails_without_launching(
             contexts=[],
             owner="marc",
             agent="claude",
-            status="draft",
+            status="active",
             directory=directory,
         )
     called = False
@@ -1085,7 +1086,7 @@ def test_ticket_ambiguous_bare_leaf_bails_without_launching(
     assert "growth/relaunch" in combined
     assert "marketing/relaunch" in combined
     assert not called
-    # No duplicate top-level draft was scaffolded.
+    # No duplicate top-level stub was scaffolded.
     assert not (repo / "tasks" / "relaunch").exists()
 
 
@@ -1094,7 +1095,6 @@ def test_ticket_ambiguous_bare_leaf_bails_without_launching(
 
 _TWO_AGENT_TOML = """
     version = 1
-    default_status = "draft"
 
     [notification.slack]
     webhook = "env:SLACK_WEBHOOK_URL"
@@ -1131,7 +1131,7 @@ def _authoring_setup(
     bootstrap.write(path)
 
 
-def _draft_with_agent(repo: Path, agent: str) -> str:
+def _stub_with_agent(repo: Path, agent: str) -> str:
     ref = create_task(
         cfg=load_config(repo),
         title="Authoring target",
@@ -1139,7 +1139,7 @@ def _draft_with_agent(repo: Path, agent: str) -> str:
         contexts=[],
         owner="marc",
         agent=agent,
-        status="draft",
+        status="active",
     )
     return str(ref["slug"])
 
@@ -1151,7 +1151,7 @@ def test_ticket_target_agent_beats_bootstrap_agent(
     """A ticket whose `agent:` is codex gets a codex interview, even though
     bootstrap/ticket ships `agent: claude`."""
     _authoring_setup(repo, bootstrap_agent="claude")
-    slug = _draft_with_agent(repo, "codex")
+    slug = _stub_with_agent(repo, "codex")
     captured: dict[str, object] = {}
     _capture_ticket_launch(monkeypatch, captured)
 
@@ -1216,7 +1216,7 @@ def test_ticket_authoring_agent_precedence(
     expected: str,
 ) -> None:
     _authoring_setup(repo, local_agent=local_agent)
-    slug = _draft_with_agent(repo, "claude")
+    slug = _stub_with_agent(repo, "claude")
     if env_agent is not None:
         monkeypatch.setenv("COGA_AUTHORING_AGENT", env_agent)
     captured: dict[str, object] = {}
@@ -1288,7 +1288,7 @@ def test_ticket_pick_agent_requires_tty_before_scaffolding(
 
 
 @pytest.mark.parametrize("args", [[], ["--pick-agent"]])
-def test_ticket_preflights_new_interviewer_before_writing_draft(repo, monkeypatch, args):
+def test_ticket_preflights_new_interviewer_before_writing_ticket(repo, monkeypatch, args):
     from coga.launch import LaunchBail
 
     def refuse(*args, **kwargs):
@@ -1296,10 +1296,10 @@ def test_ticket_preflights_new_interviewer_before_writing_draft(repo, monkeypatc
 
     monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
     monkeypatch.setattr("packaged.authoring.require_representable_agent_command", refuse)
-    result = CliRunner().invoke(app, ["New draft", *args])
+    result = CliRunner().invoke(app, ["New stub", *args])
     assert result.exit_code == 2, result.output
     assert "Windows cannot represent this agent command" in result.output
-    assert not (repo / "tasks" / "new-draft").exists()
+    assert not (repo / "tasks" / "new-stub").exists()
 
 
 def test_ticket_pick_agent_lists_marks_and_uses_answer(
@@ -1384,7 +1384,6 @@ def test_ticket_pick_agent_with_no_agents_fails_loud(
         repo,
         agents_toml="""
         version = 1
-        default_status = "draft"
         """,
     )
     captured: dict[str, object] = {}
@@ -1404,7 +1403,7 @@ def test_render_omits_empty_optional_declarations() -> None:
     ticket = Ticket(
         frontmatter={
             "title": "Minimal",
-            "status": "draft",
+            "status": "active",
             "owner": "marc",
             "contexts": [],
             "skills": [],
@@ -1438,7 +1437,7 @@ def test_render_omits_empty_optional_declarations() -> None:
 def test_render_keeps_malformed_falsy_declarations(key: str, value: object) -> None:
     """A typo must stay visible for validation, not vanish as "empty"."""
     ticket = Ticket(
-        frontmatter={"title": "T", "status": "draft", "owner": "marc", key: value},
+        frontmatter={"title": "T", "status": "active", "owner": "marc", key: value},
         body="",
     )
 
@@ -1449,7 +1448,7 @@ def test_render_keeps_nonempty_declarations_in_order() -> None:
     ticket = Ticket(
         frontmatter={
             "title": "T",
-            "status": "draft",
+            "status": "active",
             "owner": "marc",
             "contexts": ["b/two", "a/one"],
             "skills": ["s/one"],
@@ -1470,7 +1469,7 @@ def test_render_keeps_nonempty_declarations_in_order() -> None:
 def test_render_does_not_mutate_the_callers_frontmatter_or_body() -> None:
     frontmatter = {
         "title": "T",
-        "status": "draft",
+        "status": "active",
         "owner": "marc",
         "contexts": [],
         "workflow": None,
@@ -1482,7 +1481,7 @@ def test_render_does_not_mutate_the_callers_frontmatter_or_body() -> None:
 
     assert frontmatter == {
         "title": "T",
-        "status": "draft",
+        "status": "active",
         "owner": "marc",
         "contexts": [],
         "workflow": None,

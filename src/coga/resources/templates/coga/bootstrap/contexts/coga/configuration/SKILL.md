@@ -44,7 +44,7 @@ top-level setting, placed before any `[table]` in `coga/coga.local.toml`:
 default_agent = "codex"
 ```
 
-This does not change an already activated ticket or select the interviewer
+This does not change a ticket that already names its agent or select the interviewer
 for `coga chat` and `coga ticket`. Use `coga chat --agent codex` or
 `coga ticket "Your task title" --agent codex` for those sessions.
 
@@ -68,7 +68,7 @@ with either one agent or a peer reviewer.
 
 ## Allowlists
 
-`coga.toml` top level: `version` (must be `1`), `default_status`,
+`coga.toml` top level: `version` (must be `1`),
 `default_agent`, `owner`, `agents`, `notification`, `git`, `launch`, `ticket`, `aliases`,
 `extensions`, `layout`, `autofix`, `telemetry`, `recurring`, `log`.
 
@@ -81,7 +81,7 @@ table.
 
 `default_agent` is a string in both files. The local value wins, and each
 present value must name a type in the merged `[agents.*]`; it is validated at
-load. Precedence, freezing at activation, and what it does not move are
+load. Precedence, when a ticket fixes its choice, and what it does not move are
 explained beside the key in the shipped `coga.toml`.
 
 | Table | Keys | Where |
