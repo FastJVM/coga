@@ -137,7 +137,9 @@ Before suggesting anything, ground yourself in what actually exists:
   (path shape: `<namespace>/<name>/SKILL.md`; reference shape in tickets:
   `<namespace>/<name>`). If `coga.toml` sets `[layout] contexts`, list that
   directory instead of `coga/contexts/`; the reference shape is unchanged.
-- `ls coga/skills/*/` — known skills (same path/reference shape).
+- `ls coga/skills/*/ <package-bootstrap>/skills/*/` — known skills (same
+  path/reference shape; a local skill overrides a bundled one with the same
+  ref).
 - Effective `[agents.*]` after `coga.local.toml` layers over `coga.toml` —
   known agent types (e.g. `claude`, `codex`).
 

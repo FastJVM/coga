@@ -1,11 +1,9 @@
 ---
 title: 5 Rethink ticket statuses
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga/lifecycle
-  - coga/megalaunch
+- coga-dev/principles
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -40,47 +38,392 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 3 (review-design)
+agent: claude
 ---
 
 ## Description
 
-Rethink the ticket status set (draft, active, paused, blocked, done, canceled) and what each one means to the CLI, megalaunch and humans, so expressing 'not ready yet', 'ready to run' and 'waiting on a human' needs no status juggling.
+Shrink the ticket status set to `active`, `blocked`, `done` and `canceled`,
+removing `draft` and `paused`. Then "ready to run" is the default. "Not ready
+yet" is simply a ticket that cannot be launched (no workflow, or an empty
+`## Description`), which launch detects. "Waiting on a human" is `blocked`
+with a recorded reason. Whether a ticket can run is checked when it is
+launched, not stored as a status.
+
+Today expressing these takes status juggling: `draft` means both "still being
+written" and "written but not started", so complete tickets filed from a chat
+session stayed `draft` and a bare megalaunch skipped them; `coga block`
+refuses a `draft`, so parking an undesigned ticket took `mark active` then
+`block`; there is no way back to `draft`; and `paused` and `blocked` overlap
+("not running, needs someone") while megalaunch, recurring and reminders each
+special-case both.
+
+The activation concept goes with `draft` (owner: "no need to activate").
+What `coga.mark.prepare_active` does today either moves to launch time
+(freezing a bare `workflow:` ref, seeding `step: 1`, defaulting `agent:`,
+checking the operator and required extension fields) or is dropped (the
+pre-launch blackboard-synthesis gate; owner decision 2026-12-08).
+
+Migrating existing tickets is `simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta`,
+not this ticket.
+
+### Acceptance criteria
+
+Statuses and creation
+- [ ] `coga.lifecycle.VALID_STATUSES` is exactly `{active, blocked, done, canceled}`;
+  `STATUS_DISPLAY_ORDER` drops `draft`/`paused`; `MAIN_AGENT_REQUIRED_STATUSES`
+  is removed (see main-agent rule below).
+- [ ] `coga create` (with or without `--workflow`) writes `status: active`
+  and logs `created (status=active)`. `create_task` no longer reads a
+  configured default; its `status` parameter defaults to `"active"`.
+- [ ] The `default_status` config key is removed. A `coga.toml` that still
+  sets it fails `load_config` with a dedicated `ConfigError` telling the
+  operator to delete the line (same style as the `[slack]` removal), not the
+  generic unknown-key message. The packaged `coga.toml` template no longer
+  carries it. This repo's `coga.toml` line is deleted in the same PR with the
+  owner's approval (agents do not edit `coga.toml` unasked).
+- [ ] `coga create --workflow X` writes `agent:` (the configured default when
+  none is given) because it seeds `step:`; a workflow-less create leaves
+  `agent:` absent.
+
+Validation
+- [ ] An `active` ticket with `workflow: null` validates with no error (the
+  `active-no-workflow` issue is gone). An `active` ticket with a bare-string
+  `workflow:` and no `step:` validates with no error.
+- [ ] `missing-main-agent` fires only for a non-terminal ticket that has a
+  `step:` and no `agent:`. A stepless `active` ticket without `agent:` is valid.
+- [ ] `status: draft` or `status: paused` is an `invalid-status` error whose
+  message names the migration in
+  `simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta` (the same
+  pattern as the existing `in_progress` hint).
+- [ ] The `unsynthesized-draft-blackboard` issue is gone, along with its
+  `coga_edge.validate_drift` handling.
+- [ ] `empty-description` stays a warning (a fresh `coga create` produces it).
+
+No activation
+- [ ] `coga mark active` and `coga mark paused` no longer exist.
+  `coga mark done` and `coga mark canceled` are unchanged.
+- [ ] `coga.mark.prepare_active`, `mark_active`, `mark_paused`,
+  `BlackboardNeedsSynthesis` and `format_blackboard_synthesis_refusal` are
+  gone. No caller anywhere sets `status: active` as an "activation" step,
+  except `coga unblock` and megalaunch's dependency drain, which release a
+  `blocked` ticket.
+- [ ] The pre-launch blackboard-synthesis gate is removed everywhere: no
+  launch, megalaunch, unblock or validate path refuses because of authoring
+  notes on the blackboard. `blackboard.prelaunch_blackboard_synthesis_reason*`
+  and `PRELAUNCH_AUTHORING_HEADINGS` / `PRELAUNCH_SYNTHESIS_TEXT_CHARS` are
+  deleted if nothing else uses them.
+
+Launch-time readiness
+- [ ] `coga launch <active ticket>` with `workflow: null` exits non-zero
+  before any status write, log line, enter script or agent spawn, with a
+  message naming the fix (set `workflow:` or run `coga ticket <id>`).
+- [ ] `coga launch` on an `active` ticket whose `## Description` is empty
+  refuses the same way (fix: write the description or run `coga ticket <id>`).
+- [ ] `coga launch` on an `active` ticket with a bare-string `workflow:` and
+  no `step:` freezes the workflow, seeds `step: 1 (<name>)`, fills `agent:`
+  when absent, and writes that once, before the agent spawns (or the first
+  `ticket.py` phase runs), with one log line such as
+  `prepared for launch (workflow frozen, step 1)`. A launch where nothing
+  needed preparing writes nothing extra.
+- [ ] A refused preparation (unknown workflow, unresolvable operator, empty
+  required extension field, unavailable main agent) leaves the ticket bytes
+  untouched, as today's prepare/commit split guarantees.
+- [ ] Bootstrap targets are unaffected (they have no status, workflow or
+  description requirement).
+
+Paused removal
+- [ ] No code path in `src/` reads or writes `paused`:
+  `bump.REWINDABLE_STATUSES == {"active"}` and the paused-rewind guard in
+  `commands/bump.py` is gone; `launch._harness_stop_reason`, the
+  `launch_script` stop reasons, `coga_edge.blocker_reminders`,
+  `recurring_runner._run_delegated_task` and megalaunch drop their `paused`
+  branches; the stale `mark_paused` watchdog docstring goes with it.
+- [ ] `coga block` still accepts `active` and `blocked` tickets; its refusal
+  message no longer mentions `draft`.
+
+Megalaunch
+- [ ] A bare sweep silently skips an `active` ticket with no workflow or an
+  empty description (no result row, like drafts today; owner decision
+  2026-12-08). It still prepares and runs an `active` ticket that has a
+  bare-string workflow and no step.
+- [ ] An explicit `--pick` of such a ticket reports `skipped-unlaunchable`
+  with the reason in the check phase, before any launch.
+- [ ] The `--pick` prepare stage (`_confirm_author_drafts` / `_author_draft`)
+  triggers on picked tickets with no workflow or an empty description instead
+  of `status == "draft"`, and its prompt no longer says "draft".
+
+Recurring, notifications, docs
+- [ ] `recurring_runner._run_delegated_task` requires `active`; its
+  `activate_if_needed` parameter and the `launch.py` caller argument are gone.
+- [ ] `coga_edge.recurring_publication` creates its recovery ticket without
+  `status="draft"` (it becomes `active`; the recorded exit failure already
+  stops launch).
+- [ ] Notification docstrings and the `coga/notifications` topics stop
+  listing `draft`/`paused` churn.
+- [ ] The `coga/lifecycle`, `coga/megalaunch`, `coga/tickets` and
+  `coga/blackboard` topics, the ticket template guide
+  (`src/coga/resources/ticket.md`), the `bootstrap/ticket` skill, the
+  `coga/ticket/finalize` skill, the packaged `coga.toml` comments and the
+  `coga init` quick reference describe the new model. `grep -rnw
+  "draft\|paused" src/` hits only unrelated uses (e.g. drafting text, the
+  `draft-for-human` workflow name), each confirmed by the implementer.
+- [ ] Tests and the seeded fixtures (`tests/fixtures/seeded-repo/`) use only
+  the four statuses; `python -m pytest` passes and `coga validate --json` on
+  the seeded repo is clean.
+
+### Proposed shape
+
+1. **Vocabulary** (`src/coga/lifecycle.py`): shrink `VALID_STATUSES`,
+   `STATUS_DISPLAY_ORDER`; delete `MAIN_AGENT_REQUIRED_STATUSES`.
+   `CANCELABLE_STATUSES` stays as `VALID - TERMINAL`.
+
+2. **Launch readiness replaces activation.** Move the reusable part of
+   `coga.mark.prepare_active` into one pure function, e.g.
+   `prepare_launch(cfg, ref, ticket) -> bool` (returns whether it changed
+   anything), in a small core module such as `src/coga/readiness.py` (≥3
+   consumers: launch, megalaunch, unblock, recurring; shared infra under the
+   microkernel rule). It:
+   - refuses `done`/`canceled` (existing `CancellationError`-style error);
+   - raises `WorkflowMissing` when `_has_workflow` is false;
+   - raises a new `DescriptionMissing` when `## Description` is empty — reuse
+     the predicate `validate.py` uses for `empty-description`
+     (`_extract_section(above, "Description")` plus `uncomposed_body_message`),
+     extracted into a shared helper so validate and launch agree;
+   - runs `_freeze_workflow_ref`, `_select_main_agent`,
+     `_assert_operator_resolves` and `_missing_required_extensions` exactly as
+     today;
+   - never touches `status:`.
+   Export `LAUNCH_PREP_ERRORS` (successor of `PREPARE_ACTIVE_ERRORS`, minus
+   `BlackboardNeedsSynthesis`, plus `DescriptionMissing`). `coga.mark` keeps
+   only `mark_done`, `mark_canceled`, `mark_blocked`.
+
+3. **`coga launch`** (`src/coga/launch.py`):
+   - Replace every `status in {"draft", "paused"}` test with "needs
+     preparation": a `TaskRef` ticket that is `active` and either has no
+     `step:` or a bare-string `workflow:`. Rename `_prepare_auto_activate` /
+     `_commit_auto_activate` / `_auto_activate` /
+     `_prospective_activation_identity` accordingly; the commit writes the
+     prepared ticket and logs only when `prepare_launch` reported a change.
+   - Run the readiness refusals (no workflow, empty description) for every
+     `active` TaskRef launch in `_classify_target`, after the terminal and
+     blocked checks and before `_prospective_*` routing, so they fail before
+     any enter script, secret resolution or log write. The blocked-resume path
+     keeps its current behavior.
+   - `_classify_target`'s bare-ref `load_workflow` check becomes
+     `status not in TERMINAL_STATUSES`.
+   - `_harness_stop_reason` drops the `paused` branch.
+   - The `_run_delegated_task(..., activate_if_needed=True)` argument goes.
+
+4. **`launch_script.script_entry_point`**: its `step is None and status in
+   {"draft","paused"}` branch becomes `step is None and status == "active"`
+   (same "first step of the unfrozen workflow" logic). Drop the two `paused`
+   stop-reason branches.
+
+5. **`create`** (`src/coga/create.py`, `src/coga/commands/create.py`): default
+   status `active`; `create_draft` may keep its name or become
+   `create_stub` (implementer's call; update `coga_edge.authoring`'s caller and
+   the `created (draft)` echo). `_select_main_agent` fills `agent:` when a
+   workflow is given (keyed on "step seeded", not status).
+
+6. **`config`** (`src/coga/config.py`): drop `Config.default_status`, the
+   `default_status` read in `load_config` and its entry in
+   `_ALLOWED_SHARED_SECTIONS`; add a dedicated removed-key `ConfigError`
+   before `_reject_unknown_sections`. Update the packaged
+   `src/coga/resources/templates/coga/coga.toml` and this repo's `coga.toml`.
+
+7. **`validate`** (`src/coga/validate.py`): `_LIVE_WORKFLOW_STATUSES =
+   {"active", "blocked"}`; delete the `active-no-workflow` branch in
+   `_check_workflow_shape`; delete the `unsynthesized-draft-blackboard` check;
+   key `_check_main_agent`'s requirement on `ticket.step` being present and
+   status non-terminal; add the draft/paused migration hint to
+   `invalid-status`. Remove the matching kind in
+   `coga_edge/validate_drift.py`.
+
+8. **`bump`** (`src/coga/bump.py`, `src/coga/commands/bump.py`):
+   `REWINDABLE_STATUSES = {"active"}`, rewrite its docstring; delete the
+   paused-rewind guard; update the `resolve_operator` comment about stepless
+   drafts (a stepless non-terminal ticket still sits with its owner).
+
+9. **`mark`** (`src/coga/commands/mark.py`, `src/coga/mark.py`): remove the
+   `active` and `paused` subcommands and their helpers/exceptions.
+
+10. **`coga unblock`** (`src/coga/resources/templates/coga/bootstrap/unblock/ticket.py`,
+    `_apply_unblock`): call `prepare_launch` then set `status: active`
+    explicitly; drop `BlackboardNeedsSynthesis` from its error mapping; add
+    `DescriptionMissing`.
+
+11. **Recurring**: `recurring_runner._run_delegated_task` requires `active`
+    and calls `assert_task_valid` only (no `mark_active` in `start_period`);
+    remove `PREPARE_ACTIVE_ERRORS` from its except tuples or swap in
+    `LAUNCH_PREP_ERRORS` where preparation still runs. Docstring in
+    `recurring.py` about direct launches of draft/paused periods.
+    `coga_edge.blocker_reminders`: scan `blocked` only; `next_command` is
+    always `coga unblock`.
+
+12. **Megalaunch** (`src/coga_edge/megalaunch.py`, or its new location if
+    `simplify/2` moved it):
+    - `_candidate_result`: before the step gate, a ticket with no workflow or
+      an empty description returns `skipped-unlaunchable` with the reason
+      when `explicit`, and a new silent-skip signal (e.g. `None` plus a
+      caller check, or a sentinel) in the sweep so `_run_sweep` drops it
+      without a result row. Replace the `status == "draft"` /
+      `{"draft","paused","blocked"} and not step` shortcuts with "needs
+      preparation".
+    - `_launch_chain`: `prior in {"draft","paused"}` → needs preparation;
+      `mark_active` → write the prepared ticket and log
+      (`prepared for launch via coga megalaunch`), keeping today's ordering
+      (after `prepare_agent_launch`, or before the script phase).
+    - `_run_selection`: check-phase `needs_activation` covers `blocked` and
+      needs-preparation tickets; prepare stage trigger as in the criteria.
+    - `_activation_refusal` → rename; drop the `BlackboardNeedsSynthesis`
+      branch, add `DescriptionMissing`, drop `prior` from the no-workflow text.
+    - `_activate_for_launch` (dependency drain) sets `active` explicitly as
+      it releases a blocked ticket.
+    - Update module and function docstrings that describe drafts/paused.
+
+13. **Authoring** (`src/coga_edge/authoring.py`,
+    `validate_authored_task`): the workflow-less gate applies to any ticket
+    the interview just created (`created=True`) rather than to `status ==
+    "draft"`.
+
+14. **Docs and templates**, in the same PR: the topics and skills listed in
+    the criteria, plus any other hit of `grep -rn "draft\|paused" src/coga/resources/`
+    that refers to the status (launch, script-tickets, git, workflows,
+    first-task, notifications, prompt-composition, pr-publication, secrets,
+    edge-code-upgrades, recurring templates). The coga-dev topics that
+    mention the statuses (`codebase`, `codebase/gotchas`, `testing`,
+    `internals/*`, `current-direction`, `microkernel`) are updated where they
+    state the old model.
+
+15. **Tests and fixtures**: rewrite tests that exercise draft/paused
+    activation as launch-readiness tests; flip the seeded fixtures
+    (`blackboard-state-cleanup`, `recurring/watchdog-example`,
+    `auto/triage-inbound-email`) to a valid status.
+    `tests/fixtures/edge-migration/dream-old.md` is migration input; leave it
+    unless its test needs otherwise.
+
+Suggested order: 1, 6, 2, 7, 5, 3–4, 8–11, 12–13, 15, 14.
+
+### Out of scope
+
+- Migrating existing tickets in any repo (ticket 11). This PR must not
+  rewrite tickets under `coga/tasks/` other than to keep its own tests green.
+- Moving `coga_edge` code into tickets (`simplify/2`).
+- Showing launch readiness in `coga status` or the megalaunch picker (e.g.
+  a "no workflow" badge). Worth a follow-up ticket if stubs get confusing.
+- A `coga workflow set` command (none exists today; freezing stays at create
+  and launch, plus the existing in-place freeze in `coga bump`).
+- Replacing the blackboard-synthesis gate with a warning or another check.
+- Renaming `blocked`.
 
 ## Context
 
-### Problems observed (2026-12-04)
+### Code map (verified 2026-12-08 against `main` at 3c9e1d1ca)
 
-- **`draft` means two things.** It is both "still being written" and "written
-  but not started". Tickets filed complete from a `coga chat` session stayed
-  `draft`, and a bare `coga megalaunch simplify` would have skipped all of
-  them (the sweep runs only `active` and `blocked`). They had to be
-  activated by hand with `coga mark active`; only `coga pick` activates as it
-  launches.
-- **No way to say "not ready, design pending".** `coga block` refuses a
-  `draft`, so parking `simplify/4-design-git-handling-of-ticket-state` took
-  `coga mark active` then `coga block`: activating a ticket only to stop it.
-  `blocked` is meant for a concrete question, not "owner still has to think".
-- **No way back to `draft`.** `coga mark` allows only active / paused /
-  done / canceled. Returning ticket 4 to draft took cancel + delete +
-  recreate, leaving canceled/deleted lines for the same slug in the log.
-- **Overlapping waiting states.** `paused` (human pause, recurring watchdog
-  pause, timed-out session) and `blocked` (open ask) both mean "not running,
-  needs someone"; megalaunch and recurring each special-case them.
-- History: `in-progress` was already removed (see the earlier
-  `remove-the-in-progress-status` work); status is the "who is working"
-  signal and there is no lock, per `coga/architecture`.
+- `src/coga/lifecycle.py` defines `VALID_STATUSES`, `TERMINAL_STATUSES`,
+  `MAIN_AGENT_REQUIRED_STATUSES`, `CANCELABLE_STATUSES`,
+  `STATUS_DISPLAY_ORDER`.
+- `src/coga/mark.py`: `prepare_active()` is the pure prepare half used by
+  `coga launch` (`launch._prepare_auto_activate`), megalaunch
+  (`_prepare_for_launch`), `coga unblock` (`_apply_unblock`) and indirectly
+  `recurring_runner` (via `mark_active`). Its helpers `_has_workflow`,
+  `_freeze_workflow_ref`, `_select_main_agent`, `_assert_operator_resolves`,
+  `_missing_required_extensions` are what moves; `_refuse_unsynthesized_draft_blackboard`
+  is what is dropped. `PREPARE_ACTIVE_ERRORS` is imported by `launch`,
+  `recurring_runner` and `coga_edge.megalaunch`.
+- `src/coga/launch.py`: `_LaunchRun._classify_target` (terminal refusal,
+  blocked resume, `_prospective_activation_identity` routing),
+  `_run_initial_script` (script tickets auto-activate before
+  `run_script_chain`), `_prepare_agent_ticket` / `_prepare_agent` (agent
+  path: prepare, then `_commit_auto_activate` after `prepare_agent_launch`
+  succeeds), `_harness_stop_reason`. The prepare/commit split exists so a
+  refused publication or agent preflight never leaves a written
+  activation; keep that split for the preparation write.
+- `src/coga/launch_script.py`, `script_entry_point()`: resolves the first
+  step of an unfrozen workflow for stepless draft/paused tickets, so a
+  `ticket.py` step script can be found before preparation.
+- `src/coga/create.py`, `create_task()`: `status = status or
+  cfg.default_status`; seeds `step` and resolves step-1's operator when a
+  workflow is given and status is non-terminal; `_select_main_agent` keys
+  on `MAIN_AGENT_REQUIRED_STATUSES`. `create_draft()` is the
+  `coga create` / `coga ticket` entry. `recurring.py` (period creation) and
+  `coga_edge.recurring_publication` pass `status` explicitly.
+- `src/coga/config.py`: `load_config` reads `default_status`;
+  `_ALLOWED_SHARED_SECTIONS` lists it; `_reject_unknown_sections` would
+  reject it once delisted, so the dedicated error must run first.
+- `src/coga/validate.py`: `_check_workflow_shape` (the `active-no-workflow`
+  branch and `missing-step`), `_check_main_agent`, the
+  `unsynthesized-draft-blackboard` and `empty-description` checks in the
+  per-task pass, `_LIVE_WORKFLOW_STATUSES`, the `invalid-status` message.
+- `src/coga/bump.py`: `REWINDABLE_STATUSES`, `rewind_status_error`,
+  `resolve_operator` (stepless non-terminal → owner).
+  `src/coga/commands/bump.py`: forward bump requires `active`, freezes a
+  bare ref in place, and has the paused-rewind guard.
+- `src/coga/commands/block.py`: block allowed from `{"active", "blocked"}`.
+- `src/coga/recurring_runner.py`, `_run_delegated_task()`:
+  `activate_if_needed` and `start_period` call `mark_active` for
+  draft/paused periods. Periods are created `active` by
+  `recurring.py` (`create_task(..., status="active")`), so in practice
+  that branch only serves legacy tickets.
+- `src/coga_edge/megalaunch.py`: `_run_sweep` (only `active`/`blocked`),
+  `_run_selection` (prepare / check / launch phases), `_candidate_result`,
+  `_launch_chain`, `_activation_refusal`, `_prepare_for_launch`,
+  `_activate_for_launch`, `_confirm_author_drafts`, `_is_draft`,
+  `_author_draft`, `launchable_candidates`.
+- `src/coga_edge/blocker_reminders.py`: `scan_blocker_reminders` also scans
+  `paused` `recurring/` runs; `BlockerReminder.next_command` special-cases
+  them.
+- `src/coga_edge/authoring.py`, `validate_authored_task()`: gates a
+  workflow-less `draft` after the `coga ticket` interview.
+- `src/coga/blackboard.py`: `prelaunch_blackboard_synthesis_reason_text`,
+  `prelaunch_blackboard_synthesis_reason`, `PRELAUNCH_AUTHORING_HEADINGS`,
+  `PRELAUNCH_SYNTHESIS_TEXT_CHARS`; consumers are `mark.py` and
+  `validate.py` (and `validate_drift` reads the issue kind).
 
-### Questions for design
+### Topics and guides to edit (cited, not attached)
 
-- Which states does a human actually need to see and set?
-- Should creation produce a ready ticket by default, with "draft" only for
-  explicitly incomplete ones?
-- One "waiting on a human" state with a reason, instead of `paused` and
-  `blocked`?
-- Impact on megalaunch selection, recurring run handling (see
-  `simplify/1-simplify-recurring-around-copied-run-tickets`), `coga status`,
-  validation and existing tickets (migration).
+These are left off `contexts:` because this ticket rewrites them.
+
+- `coga/lifecycle`: `src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md`
+  — status table, writers, blocking and resume, dependencies.
+- `coga/megalaunch`: `.../contexts/coga/megalaunch/SKILL.md` — "Bare sweep"
+  and "Explicit selection", including the `--pick` prepare stage.
+- `coga/tickets`: `.../contexts/coga/tickets/SKILL.md` (and
+  `tickets/authoring/SKILL.md`) — freezing a workflow ref and filling
+  `agent:` at activation.
+- `coga/blackboard`: `.../contexts/coga/blackboard/SKILL.md` — the
+  pre-launch authoring-notes gate (now removed).
+- Ticket template guide: `src/coga/resources/ticket.md` (status values,
+  "A minimal draft", "activation supplies the default", "A workflow must be
+  selected before activation").
+- `bootstrap/ticket` skill:
+  `src/coga/resources/templates/coga/bootstrap/skills/bootstrap/ticket/SKILL.md`.
+
+### Owner decisions (2026-12-08)
+
+- Keep the name `blocked`; it absorbs the human hold formerly spelled `paused`.
+- No activation command of any kind.
+- Drop the pre-launch blackboard-synthesis gate rather than re-key it.
+- `default_status` removal is a loud `ConfigError`; the PR deletes the line
+  from this repo's `coga.toml` with owner approval.
+- A bare megalaunch sweep skips unlaunchable `active` stubs silently; only an
+  explicit pick reports `skipped-unlaunchable`.
+- Accepted: a ticket with a description and a workflow is runnable without
+  review; "don't run this yet" for a designed ticket means `coga block`.
+
+### Coordination
+
+- `simplify/2-dissolve-coga-edge-into-ticket-and-skill-code` (active) moves
+  `coga_edge` code, including megalaunch and migrations, into tickets. Edit
+  whichever location the code is in when implementing.
+- `simplify/9-delete-the-one-shot-migrations-after-migrating-e` deletes
+  migrations once every repo has run them.
+- `simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta` holds the
+  ticket migration (draft → active; paused → blocked with a reason). Until it
+  runs, this repo's own `draft`/`paused` tickets fail `invalid-status`; land
+  11 right after this ticket.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -167,7 +510,58 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-## Origin
+## Design notes (2026-12-08)
 
-Filed from a `coga chat` session (2026-12-04) at the owner's request, after
-activating tickets 1-3 and parking ticket 4 required status juggling.
+- Spec written in `## Description` / `## Context`. Three choices were put to
+  the owner in-session and recorded under "Owner decisions": drop the
+  blackboard-synthesis gate, loud `ConfigError` for `default_status`, silent
+  sweep skip for stubs.
+- Main-agent invariant re-keyed from status to "has a `step:`": `create
+  --workflow` and launch preparation both fill `agent:`, so the
+  main → peer → main rotation stays stable without activation.
+- "Needs preparation" = `active` and (no `step:` or bare-string
+  `workflow:`). It replaces every `status in {draft, paused}` test.
+
+## Open Questions
+
+1. **Ticket 11 cannot launch after this lands.** It is `status: draft`, which
+   becomes `invalid-status`, and so are this repo's other draft/paused
+   tickets. Recommendation: this PR flips only ticket 11's `status:` to
+   `active` by hand so the migration ticket can run; everything else waits
+   for 11. Alternative: tolerate `draft`/`paused` on read as a deprecated
+   alias for one release (more code, softer cut).
+2. **Description check on script tickets.** The spec applies the
+   empty-`## Description` refusal to every `active` TaskRef launch, including
+   `ticket.py` tickets. All packaged recurring templates have a description,
+   so nothing known breaks; confirm that is the intended scope.
+3. **Module home for `prepare_launch`.** The spec proposes a new
+   `src/coga/readiness.py`; keeping it in `coga/mark.py` is a smaller diff but
+   leaves a non-status helper in the status-transition module.
+
+## Evaluator review
+
+The four-status change fits one PR and the frozen `code/design-then-implement` workflow. The required sections compose under Description and Context. The owner should resolve the following before implementation.
+
+### Must fix
+
+1. **Check required fields even when the workflow is already frozen.** In `src/coga/create.py`, `create_task` freezes the workflow, seeds the step, and can seed a required extension with an empty string. `validate._check_frontmatter_schema` permits that value. A described ticket from `coga create --workflow X` therefore bypasses the proposed “needs preparation” predicate and can run with a missing required value. Specify a read-only readiness check on each launch, including megalaunch, and use the change flag only to decide whether to persist preparation. Cover this create-to-launch path with a refusal, followed by a successful retry after filling the field.
+2. **Route the first script from the prepared step.** In `src/coga/launch.py`, `_LaunchRun._run_initial_script` calls `_refuse_human_handoff_launch` on the original ticket. `bump.resolve_operator` returns its owner when it has no step. A bare workflow whose first step runs an agent-owned script would therefore refuse an ordinary launch before reaching preparation. Apply the handoff gate to the prospective ticket, then preserve the preflight-before-write order. Test an agent-owned first script seeing the persisted step and agent, and an owner-held first step still requiring the usual handoff.
+3. **Cover delegated recurring launches.** `_LaunchRun._prepare_target` dispatches a frozen delegate before `_classify_target`. In `src/coga/recurring_runner.py`, `_run_delegated_task` calls the period’s enter script before `start_period`, where `assert_task_valid` permits an empty description. Put the period readiness check before enter on both direct and scheduled dispatch, or specify an explicit exception. Extend `tests/test_recurring.py::test_delegated_period_runs_its_step_scripts_around_the_delegate` with an empty-description case. Check the period’s event log, enter, and delegate spawn.
+4. **Preserve blocked picks and define how an undesigned ticket is unblocked.** In `src/coga_edge/megalaunch.py`, `_run_selection` checks open asks, prepares a copy, then calls `_candidate_result(..., blockers=[])`. Once preparation preserves status, that second check rejects every still-blocked pick as ask-less. Test that a described, agent-held pick with a real ask reaches its resolution session and stays blocked until answered. Separately, the proposed `bootstrap/unblock/ticket.py::_apply_unblock` rejects an answer to a newly blockable workflow-less stub. Decide whether answering releases it to active for further authoring or requires the operator to finish authoring first. Give the block → answer → launch sequence an expected status and ask state in either case.
+5. **Give ticket 11 a runnable starting point and a migration contract for existing steps.** Ticket 11 is a stepless draft, and its Context says to launch it only after this change lands. `_LaunchRun._prepare_target` rejects invalid statuses before preparation. One route within scope is for the owner to activate and publish ticket 11 using the old CLI before merging 5, then run it afterward. Record the chosen handoff. A read-only count in this checkout also found ten unparked drafts with a step and no main agent. Changing only their status as ticket 11 describes would leave all ten invalid and outside launch’s proposed defaulting path. Assign the agent backfill to 11 and require a fixture for that shape.
+6. **Use the composed description to decide readiness.** `validate._check_one_task` suppresses `empty-description` when it reports `uncomposed-section`. An empty Description followed by prose under `## What broke` therefore passes the proposed reuse of the warning predicate. Share the section extraction, keep the validator’s relocation diagnostic, and require direct launch and both megalaunch modes to treat that ticket as missing a description. The existing validator behavior is pinned by `tests/test_validate.py::test_uncomposed_sections_replace_empty_description`.
+7. **Specify the first owner bump without a recorded agent.** A hand-authored, stepless ticket can now be valid with a bare workflow and no agent. `src/coga/commands/bump.py::bump` freezes the workflow and seeds step one, then resolves the next operator without selecting a main agent. When the first step is owner-held and the next is agent-held, ordinary launch hands off to the owner and the owner’s bump can fail. Decide whether bump persists the default with the advance or gives the owner another supported action. Extend `tests/test_commands.py::test_bump_freezes_bare_string_workflow_then_advances`, whose fixture already supplies an agent.
+8. **Make the removal checks satisfiable.** The required legacy-status diagnostic and its negative tests must recognize both removed spellings. Limit the source search and four-status fixture rule to operational uses, with explicit exceptions for diagnostics, rejection tests, and historical migration inputs. Include `tests/fixtures/seeded-repo/coga/coga.toml` in the config removal alongside `coga/coga.toml` and the package template. All three currently set `default_status`.
+
+### Optional recommendations
+
+- For authoring, carry the named target’s `created` flag through `src/coga_edge/authoring.py::_run_authoring_session` to `finalize_authored`. Its snapshot already includes a just-scaffolded named ticket. Use the snapshot difference for additional tickets created during an interview. Test both alongside editing an existing stub.
+- Keep the shared readiness helper in core. Direct launch, unblock, and megalaunch are independent consumers under the microkernel rule. The packaged recurring templates checked here all have a Description.
+
+Five existing test cases passed across description validation, required extensions, delegated enter ordering, and owner handoffs. Read-only probes also confirmed stepless owner routing and the blocked pick’s second-check refusal. These checks establish current behavior for the proposed regression cases.
+
+## Dev
+
+branch: coga/simplify-5-rethink-ticket-statuses
+base: main
+remote: origin

@@ -145,8 +145,6 @@ Before `git/push-and-open-pr` runs, file work that continues after merge
 platform) as its own draft with `coga create` and link it from the handoff.
 For work that belongs in the same ticket, use a workflow with a step for it
 before completion. Check for open obligations before a manual
-`coga mark done` as well. `code/open-pr` carries the pre-check, and each composed path
-that runs `coga mark done` directly (`code/implement` and `code/self-qa` on
-the already-satisfied path, `direct/body`) runs the same check before it
-closes; `code/address-pr-comments` flags an obligation that surfaces during
-review before the owner merges.
+`coga mark done` as well. Each composed path that runs `coga mark done`
+directly (`code/implement` on its already-satisfied path, `direct/body`)
+runs this check before it closes.
