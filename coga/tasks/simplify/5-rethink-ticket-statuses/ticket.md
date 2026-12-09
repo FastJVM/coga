@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -537,6 +537,28 @@ ordinary ticket.
 3. **Module home for `prepare_launch`.** The spec proposes a new
    `src/coga/readiness.py`; keeping it in `coga/mark.py` is a smaller diff but
    leaves a non-status helper in the status-transition module.
+
+## Evaluator review
+
+The four-status change fits one PR and the frozen `code/design-then-implement` workflow. The required sections compose under Description and Context. The owner should resolve the following before implementation.
+
+### Must fix
+
+1. **Check required fields even when the workflow is already frozen.** In `src/coga/create.py`, `create_task` freezes the workflow, seeds the step, and can seed a required extension with an empty string. `validate._check_frontmatter_schema` permits that value. A described ticket from `coga create --workflow X` therefore bypasses the proposed “needs preparation” predicate and can run with a missing required value. Specify a read-only readiness check on each launch, including megalaunch, and use the change flag only to decide whether to persist preparation. Cover this create-to-launch path with a refusal, followed by a successful retry after filling the field.
+2. **Route the first script from the prepared step.** In `src/coga/launch.py`, `_LaunchRun._run_initial_script` calls `_refuse_human_handoff_launch` on the original ticket. `bump.resolve_operator` returns its owner when it has no step. A bare workflow whose first step runs an agent-owned script would therefore refuse an ordinary launch before reaching preparation. Apply the handoff gate to the prospective ticket, then preserve the preflight-before-write order. Test an agent-owned first script seeing the persisted step and agent, and an owner-held first step still requiring the usual handoff.
+3. **Cover delegated recurring launches.** `_LaunchRun._prepare_target` dispatches a frozen delegate before `_classify_target`. In `src/coga/recurring_runner.py`, `_run_delegated_task` calls the period’s enter script before `start_period`, where `assert_task_valid` permits an empty description. Put the period readiness check before enter on both direct and scheduled dispatch, or specify an explicit exception. Extend `tests/test_recurring.py::test_delegated_period_runs_its_step_scripts_around_the_delegate` with an empty-description case. Check the period’s event log, enter, and delegate spawn.
+4. **Preserve blocked picks and define how an undesigned ticket is unblocked.** In `src/coga_edge/megalaunch.py`, `_run_selection` checks open asks, prepares a copy, then calls `_candidate_result(..., blockers=[])`. Once preparation preserves status, that second check rejects every still-blocked pick as ask-less. Test that a described, agent-held pick with a real ask reaches its resolution session and stays blocked until answered. Separately, the proposed `bootstrap/unblock/ticket.py::_apply_unblock` rejects an answer to a newly blockable workflow-less stub. Decide whether answering releases it to active for further authoring or requires the operator to finish authoring first. Give the block → answer → launch sequence an expected status and ask state in either case.
+5. **Give ticket 11 a runnable starting point and a migration contract for existing steps.** Ticket 11 is a stepless draft, and its Context says to launch it only after this change lands. `_LaunchRun._prepare_target` rejects invalid statuses before preparation. One route within scope is for the owner to activate and publish ticket 11 using the old CLI before merging 5, then run it afterward. Record the chosen handoff. A read-only count in this checkout also found ten unparked drafts with a step and no main agent. Changing only their status as ticket 11 describes would leave all ten invalid and outside launch’s proposed defaulting path. Assign the agent backfill to 11 and require a fixture for that shape.
+6. **Use the composed description to decide readiness.** `validate._check_one_task` suppresses `empty-description` when it reports `uncomposed-section`. An empty Description followed by prose under `## What broke` therefore passes the proposed reuse of the warning predicate. Share the section extraction, keep the validator’s relocation diagnostic, and require direct launch and both megalaunch modes to treat that ticket as missing a description. The existing validator behavior is pinned by `tests/test_validate.py::test_uncomposed_sections_replace_empty_description`.
+7. **Specify the first owner bump without a recorded agent.** A hand-authored, stepless ticket can now be valid with a bare workflow and no agent. `src/coga/commands/bump.py::bump` freezes the workflow and seeds step one, then resolves the next operator without selecting a main agent. When the first step is owner-held and the next is agent-held, ordinary launch hands off to the owner and the owner’s bump can fail. Decide whether bump persists the default with the advance or gives the owner another supported action. Extend `tests/test_commands.py::test_bump_freezes_bare_string_workflow_then_advances`, whose fixture already supplies an agent.
+8. **Make the removal checks satisfiable.** The required legacy-status diagnostic and its negative tests must recognize both removed spellings. Limit the source search and four-status fixture rule to operational uses, with explicit exceptions for diagnostics, rejection tests, and historical migration inputs. Include `tests/fixtures/seeded-repo/coga/coga.toml` in the config removal alongside `coga/coga.toml` and the package template. All three currently set `default_status`.
+
+### Optional recommendations
+
+- For authoring, carry the named target’s `created` flag through `src/coga_edge/authoring.py::_run_authoring_session` to `finalize_authored`. Its snapshot already includes a just-scaffolded named ticket. Use the snapshot difference for additional tickets created during an interview. Test both alongside editing an existing stub.
+- Keep the shared readiness helper in core. Direct launch, unblock, and megalaunch are independent consumers under the microkernel rule. The packaged recurring templates checked here all have a Description.
+
+Five existing test cases passed across description validation, required extensions, delegated enter ordering, and owner handoffs. Read-only probes also confirmed stepless owner routing and the blocked pick’s second-check refusal. These checks establish current behavior for the proposed regression cases.
 
 ## Dev
 
