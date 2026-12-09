@@ -28,6 +28,7 @@ contract; in short:
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 import tempfile
 import time
@@ -42,6 +43,7 @@ from coga.recurring_checkout import (
     RecurringCheckoutError,
     _expected_base,
     fetch_base,
+    inside_work_tree,
 )
 
 PUSH_ATTEMPTS = 3
@@ -111,13 +113,11 @@ def _join(prefix: str, name: str) -> str:
 def git_top(cwd: Path) -> Path | None:
     """The work tree's top directory, or None outside a Git work tree."""
     try:
-        completed = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd,
-                                   capture_output=True, text=True, check=False)
-    except FileNotFoundError:
-        return None
-    if completed.returncode != 0 or not completed.stdout.strip():
-        return None
-    return Path(completed.stdout.strip()).resolve()
+        if not inside_work_tree(cwd):
+            return None
+    except RecurringCheckoutError as exc:
+        raise SessionPublishError(str(exc)) from exc
+    return Path(_out(cwd, "rev-parse", "--show-toplevel")).resolve()
 
 
 # --- candidates ----------------------------------------------------------------
@@ -161,6 +161,8 @@ def state_candidates(paths: StatePaths) -> list[str]:
     if head_exists(top):
         found.update(_z(_out(top, "diff", "--name-only", "--no-renames", "-z",
                              "HEAD", "--", tasks, logs)))
+    else:
+        found.update(_z(_out(top, "ls-files", "--cached", "-z", "--", tasks, logs)))
     found.update(_z(_out(top, "ls-files", "--others", "--exclude-standard",
                          "--full-name", "-z", "--", tasks)))
     ignored = _z(_out(top, "ls-files", "--others", "--ignored", "--exclude-standard",
@@ -182,30 +184,49 @@ def _tree_entries(top: Path, rev: str | None, paths: StatePaths) -> dict[str, tu
     entries: dict[str, tuple[str, str]] = {}
     for record in _z(listed):
         meta, _, rel = record.partition("\t")
-        mode, kind, oid = meta.split()
-        if kind == "blob":
-            entries[rel] = (mode, oid)
+        mode, _, oid = meta.split()
+        entries[rel] = (mode, oid)
     return entries
 
 
-def snapshot(paths: StatePaths, candidates: list[str]) -> dict[str, Entry]:
+def snapshot(
+    paths: StatePaths, candidates: list[str], head: dict[str, tuple[str, str]],
+) -> dict[str, Entry]:
     """Each candidate's working entry, written to the object store once."""
     top = paths.top
     entries: dict[str, Entry] = {}
     for rel in candidates:
         path = top / rel
-        if path.is_symlink():
+        if rel in (paths.tasks_rel, paths.logs_rel):
+            raise SessionPublishError(f"expected a state directory at {rel}")
+        # Git lists former children as deletions when a directory becomes a
+        # file or link. Never read through a working-tree parent link.
+        if any((top / parent).is_symlink() for parent in Path(rel).parents):
+            entries[rel] = None
+            continue
+        try:
+            mode = path.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            entries[rel] = None
+            continue
+        if stat.S_ISDIR(mode):
+            if rel.endswith("/") or head.get(rel, ("", ""))[0] == "160000":
+                raise SessionPublishError(f"cannot publish a nested repository at {rel}")
+            entries[rel] = None  # its children have their own entries
+        elif stat.S_ISLNK(mode):
             target = os.fsencode(os.readlink(path))
             oid = _out(top, "hash-object", "-w", "--stdin", input=target)
             entries[rel] = ("120000", oid)
-        elif path.is_file():
-            executable = os.access(path, os.X_OK) and os.name == "posix"
+        elif stat.S_ISREG(mode):
             oid = _out(top, "hash-object", "-w", f"--path={rel}", "--", rel)
-            entries[rel] = ("100755" if executable else "100644", oid)
-        elif path.exists():
-            raise SessionPublishError(f"cannot publish {rel}: it is not a regular file")
+            file_mode = "100755" if mode & stat.S_IXUSR else "100644"
+            if os.name == "nt":
+                # Windows has no POSIX executable bit. Preserve Git's mode.
+                previous_mode = head.get(rel, ("100644", ""))[0]
+                file_mode = "100755" if previous_mode == "100755" else "100644"
+            entries[rel] = (file_mode, oid)
         else:
-            entries[rel] = None
+            raise SessionPublishError(f"cannot publish {rel}: it is not a regular file")
     return entries
 
 
@@ -274,22 +295,19 @@ def _index_info(entries: dict[str, Entry], null_oid: str) -> bytes:
     """`update-index -z --index-info` input: set each entry, or remove it."""
     records = [
         f"0 {null_oid}\t{rel}" if entry is None else f"{entry[0]} {entry[1]}\t{rel}"
-        for rel, entry in sorted(entries.items())
+        for rel, entry in sorted(entries.items(), key=lambda item: item[1] is not None)
     ]
-    return "".join(f"{record}\0" for record in records).encode()
+    return os.fsencode("".join(f"{record}\0" for record in records))
 
 
-def _build_commit(paths: StatePaths, tip: str, changes: dict[str, Entry]) -> str | None:
+def _build_tree(paths: StatePaths, tip: str, changes: dict[str, Entry]) -> str:
     top = paths.top
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
         _out(top, "read-tree", tip, env=env)
         _out(top, "update-index", "-z", "--index-info", env=env,
              input=_index_info(changes, "0" * len(tip)))
-        tree = _out(top, "write-tree", env=env)
-    if tree == _out(top, "rev-parse", f"{tip}^{{tree}}"):
-        return None
-    return _out(top, "commit-tree", tree, "-p", tip, "-m", COMMIT_MESSAGE)
+        return _out(top, "write-tree", env=env)
 
 
 def _push(top: Path, remote: str, base: str, commit: str) -> bool:
@@ -346,8 +364,9 @@ def catch_up_base(
             return f"`{base}` is checked out in another worktree; left as is"
         _out(top, "update-ref", f"refs/heads/{base}", commit, local)
         return None
-    if candidates and _out(top, "diff", "--cached", "--name-only", "-z", "HEAD", "--",
-                           *[f":(top,literal){p}" for p in candidates]):
+    staged = _z(_out(top, "diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD"))
+    if any(p == rel or p.startswith(rel + "/") or rel.startswith(p + "/")
+           for p in staged for rel in candidates):
         return (f"a published path has a staged change; `{base}` was not fast-forwarded "
                 "(run `git merge --ff-only` after unstaging it)")
     target = _tree_entries(top, commit, paths)
@@ -358,7 +377,7 @@ def catch_up_base(
                   "--quiet", commit)
     if merged.returncode != 0:
         if candidates:
-            _git(top, "reset", "-q", "--", *[f":(top,literal){p}" for p in candidates])
+            _out(top, "reset", "-q", "--", *[f":(top,literal){p}" for p in candidates])
         reason = os.fsdecode(merged.stderr or merged.stdout).strip()
         return f"could not fast-forward `{base}`: {reason}"
     return None
@@ -375,6 +394,49 @@ def _remote_for(top: Path) -> str | None:
         if upstream:
             return upstream
     return "origin" if "origin" in _out(top, "remote").split() else None
+
+
+def _push_pending(
+    paths: StatePaths, remote: str, base: str, tracking: str,
+    head: dict[str, tuple[str, str]], pending: dict[str, Entry], result: PublishResult,
+) -> tuple[str, dict[str, Entry]]:
+    """Return the published revision and its entries, rechecking each fetched tip."""
+    top = paths.top
+    for _ in range(PUSH_ATTEMPTS):
+        try:
+            fetch_base(base, remote, top)
+        except RecurringCheckoutError as exc:
+            raise SessionPublishError(str(exc)) from exc
+        tip = _out(top, "rev-parse", "--verify", tracking)
+        known = _tree_entries(top, tip, paths)
+        changes = {rel: entry for rel, entry in pending.items()
+                   if entry != known.get(rel)}
+        if not changes:
+            return tip, known
+        refused = conflicts(paths, changes, head, known)
+        tree = _build_tree(paths, tip, changes)
+        # Git's index resolves file/directory collisions by silently
+        # removing the other entries. Check the entire proposed tree,
+        # including parents outside the state roots, before pushing.
+        changed = _z(_out(top, "diff-tree", "-r", "--no-renames", "--name-only",
+                          "-z", tip, tree))
+        refused.extend(f"{rel} (displaced by a file/directory change)"
+                       for rel in changed if rel not in changes)
+        if refused:
+            raise PublishRefused(
+                f"nothing was pushed: {'; '.join(refused)}. Bring "
+                f"`{remote}/{base}`'s version in, reapply the change on the base, "
+                "then run `coga sync`"
+            )
+        commit = _out(top, "commit-tree", tree, "-p", tip, "-m", COMMIT_MESSAGE)
+        if _push(top, remote, base, commit):
+            result.commit = commit
+            result.published = sorted(changes)
+            return commit, {**known, **changes}
+    raise SessionPublishError(
+        f"`{remote}/{base}` kept moving: the push was rejected as non-fast-forward "
+        f"{PUSH_ATTEMPTS} times"
+    )
 
 
 def publish_session(coga_root: Path) -> PublishResult:
@@ -396,57 +458,41 @@ def publish_session(coga_root: Path) -> PublishResult:
         result.notes.append(
             f"{len(candidates)} Coga state path(s) unpublished: no remote to publish to")
         return result
-    try:
-        base = _expected_base(remote, top)
-    except RecurringCheckoutError as exc:
-        raise SessionPublishError(str(exc)) from exc
-    tracking = f"refs/remotes/{remote}/{base}"
-    work = snapshot(paths, candidates)
-    known = _tree_entries(top, _ref_tip(top, tracking), paths)
-    if all(work[rel] == known.get(rel) for rel in candidates) and _ref_tip(top, tracking):
-        warning = catch_up_base(paths, base, _ref_tip(top, tracking) or "", candidates)
-        if warning:
-            result.warnings.append(warning)
-        return result
-    head = _tree_entries(top, "HEAD", paths)
     with publish_lock(top):
-        for attempt in range(1, PUSH_ATTEMPTS + 1):
-            try:
-                fetch_base(base, remote, top)
-            except RecurringCheckoutError as exc:
-                raise SessionPublishError(str(exc)) from exc
-            tip = _ref_tip(top, tracking)
-            if tip is None:
-                raise SessionPublishError(f"`{remote}/{base}` does not exist after fetch")
-            tip_entries = _tree_entries(top, tip, paths)
-            changes = {rel: e for rel, e in work.items() if e != tip_entries.get(rel)}
-            if not changes:
-                warning = catch_up_base(paths, base, tip, candidates)
-                if warning:
-                    result.warnings.append(warning)
-                return result
-            refused = conflicts(paths, changes, head, tip_entries)
-            if refused:
-                raise PublishRefused(
-                    "the remote changed paths this checkout also changed, so nothing was "
-                    f"pushed: {'; '.join(refused)}. Bring `{remote}/{base}`'s version in, "
-                    "reapply the change on the base, then run `coga sync`"
-                )
-            commit = _build_commit(paths, tip, changes)
-            if commit is None:
-                return result
-            if _push(top, remote, base, commit):
-                _out(top, "update-ref", tracking, commit)
-                result.commit = commit
-                result.published = sorted(changes)
-                warning = catch_up_base(paths, base, commit, candidates)
-                if warning:
-                    result.warnings.append(warning)
-                return result
-        raise SessionPublishError(
-            f"`{remote}/{base}` kept moving: the push was rejected as non-fast-forward "
-            f"{PUSH_ATTEMPTS} times"
-        )
+        head_oid = _out(top, "rev-parse", "HEAD")
+        head = _tree_entries(top, head_oid, paths)
+        work = {rel: entry for rel, entry in snapshot(paths, candidates, head).items()
+                if entry != head.get(rel)}
+        if not work:
+            return result
+        try:
+            base = _expected_base(remote, top)
+        except RecurringCheckoutError as exc:
+            raise SessionPublishError(str(exc)) from exc
+        tracking = f"refs/remotes/{remote}/{base}"
+        tip = _ref_tip(top, tracking)
+        known = _tree_entries(top, tip, paths)
+        pending = {rel: entry for rel, entry in work.items()
+                   if tip is None or entry != known.get(rel)}
+
+        # Keep this subset fixed across fetches. Already-published work on
+        # a feature branch must not undo a newer upstream edit or deletion.
+        if pending:
+            tip, known = _push_pending(paths, remote, base, tracking, head, pending, result)
+        assert tip is not None
+        # Stage only paths for which the target still holds our snapshot.
+        # Other upstream changes pass through Git's ordinary merge checks.
+        published = [rel for rel, entry in work.items()
+                     if entry == known.get(rel)]
+        try:
+            if result.commit:
+                _out(top, "update-ref", tracking, tip)
+            warning = catch_up_base(paths, base, tip, published)
+            if warning:
+                result.warnings.append(warning)
+        except (SessionPublishError, OSError) as exc:
+            result.warnings.append(f"state is on `{remote}/{base}`, local catch-up failed: {exc}")
+    return result
 
 
 __all__ = [

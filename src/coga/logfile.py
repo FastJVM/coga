@@ -92,6 +92,8 @@ def _append_line(path: Path, line: bytes) -> None:
     Existing bytes are never rewritten; a non-empty file that does not end in
     LF gets one LF before `line`, so the new event never fuses onto it.
     """
+    if path.parent.is_symlink():
+        raise OSError(f"refusing to write through a linked log directory: {path.parent}")
     _require_regular_or_absent(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
