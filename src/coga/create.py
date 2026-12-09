@@ -143,7 +143,7 @@ def create_task(
     workflow_name: str | None,
     contexts: list[str],
     owner: str | None,
-    status: str | None,
+    status: str | None = "active",
     agent: str | None = None,
     skills: list[str] | None = None,
     delegate: str | None = None,

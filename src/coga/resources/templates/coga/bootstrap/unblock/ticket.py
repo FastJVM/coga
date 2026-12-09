@@ -21,7 +21,7 @@ from coga.tasks import (
     TaskLayoutError, TaskNotFoundError, TaskRef, list_tasks, read_ticket, resolve_task,
 )
 from coga.ticket import Ticket, TicketError
-from coga.validate import TaskValidationError, assert_task_valid
+from coga.validate import TaskValidationError, validate_task_dir
 
 
 app = typer.Typer(add_completion=False)
@@ -179,7 +179,14 @@ def _apply_unblock(
 
         if prior == "blocked":
             ticket.frontmatter["status"] = "active"
-            assert_task_valid(cfg, ref, action="unblock", ticket_override=ticket)
+            # An answer can release a ticket whose workflow no longer resolves.
+            # Keep reporting other ticket errors at the transition.
+            errors = [
+                issue for issue in validate_task_dir(cfg, ref, ticket_override=ticket)
+                if issue.severity == "error" and issue.kind != "broken-workflow"
+            ]
+            if errors:
+                raise TaskValidationError(errors, action="unblock")
         ticket.write(ref.ticket_path)
         status = ticket.status
         detail = f"{prior} → {status}" if prior != status else f"asks resolved, still {status}"

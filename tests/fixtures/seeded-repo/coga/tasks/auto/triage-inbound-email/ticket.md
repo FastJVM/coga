@@ -7,11 +7,9 @@ contexts:
   - email/payment-flow
 workflow:
   name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
-  - name: open-branch
-    run: git/open-branch
-    assignee: agent
-    requires: branch
   - name: implement
     skills:
     - infra/testing-conventions
@@ -27,7 +25,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 1 (open-branch)
+step: 1 (implement)
 ---
 
 ## Description

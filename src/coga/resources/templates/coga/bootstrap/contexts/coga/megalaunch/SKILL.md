@@ -132,7 +132,8 @@ After a launch the drain restarts at the oldest blocked ticket.
 
 ## Budget, agent, scope, summary
 
-`--max-tasks` counts launch attempts across sweep, drain, and selection; a
+An owner-held first step consumes no launch slot, including when the workflow
+is still a bare reference. `--max-tasks` counts launch attempts across sweep, drain, and selection; a
 `skipped-*` reclassification at the exact reread consumes nothing, a real
 attempt counts even if it fails. `--agent` must be configured and applies to
 stub interviews plus each task's first launched step only. `DIR` scopes to

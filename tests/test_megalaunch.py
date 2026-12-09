@@ -739,8 +739,9 @@ def test_megalaunch_selection_prepares_bare_ref_pick(
     assert not any("started (" in line for line in lines)
 
 
+@pytest.mark.parametrize("bare_workflow", [False, True])
 def test_megalaunch_selection_blocked_pick_keeps_status_and_ask(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+    repo: Path, monkeypatch: pytest.MonkeyPatch, bare_workflow: bool
 ) -> None:
     """An explicit blocked pick with a real ask resumes as `blocked`: the check
     phase's preparation never flips it, and the ask reaches the session open."""
@@ -748,6 +749,8 @@ def test_megalaunch_selection_blocked_pick_keeps_status_and_ask(
 
     cfg = load_config(repo)
     pick = _ticket(cfg, "Blocked pick")
+    if bare_workflow:
+        _unprepare(pick["path"])
     append_blocker(
         Path(pick["path"]) / "ticket.md", actor="claude",
         reason="Which region should we use?",
@@ -778,9 +781,39 @@ def test_megalaunch_selection_blocked_pick_keeps_status_and_ask(
     assert seen == [("blocked", ["Which region should we use?"])]
     after = Ticket.read(pick["path"] / "ticket.md")
     assert after.status == "blocked"
+    assert after.step == "1 (implement)"
     assert [b.reason for b in open_blockers(Path(pick["path"]) / "ticket.md")] == [
         "Which region should we use?"
     ]
+
+
+def test_megalaunch_sweep_owner_first_bare_ref_preserves_launch_budget(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = load_config(repo)
+    _write(repo / "workflows" / "approve.md", """
+        ---
+        name: approve
+        steps:
+          - name: approve
+            assignee: owner
+        ---
+        ## approve
+        Approve the work.
+    """)
+    handoff = _ticket(cfg, "Aaa handoff", workflow="approve", step=None)
+    ready = _ticket(cfg, "Bbb ready")
+    handoff_path = handoff["path"] / "ticket.md"
+    before = handoff_path.read_bytes()
+    spawned = _done_on_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg, max_tasks=1)
+
+    assert [(row.slug, row.outcome) for row in run.results] == [
+        (handoff["slug"], "skipped-human-gate"), (ready["slug"], "completed"),
+    ]
+    assert spawned == [ready["slug"]]
+    assert handoff_path.read_bytes() == before
 
 
 def test_megalaunch_sweep_silently_skips_stubs(

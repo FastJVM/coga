@@ -2725,7 +2725,7 @@ def _seed_released_launch_admission(
     return cfg, ref, released_bytes
 
 
-@pytest.mark.parametrize("missing", ["workflow", "description"])
+@pytest.mark.parametrize("missing", ["workflow", "description", "comment-only"])
 def test_launch_refuses_an_unlaunchable_stub_before_any_effect(
     active_task: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
@@ -2741,7 +2741,8 @@ def test_launch_refuses_an_unlaunchable_stub_before_any_effect(
     else:
         t.frontmatter["workflow"] = "chain"
         t.frontmatter.pop("step")
-        t.body = t.body.replace("Do the work.", "")
+        placeholder = "<!-- Fill this in later. -->" if missing == "comment-only" else ""
+        t.body = t.body.replace("Do the work.", placeholder)
     t.write(ticket_md)
     before = ticket_md.read_bytes()
     log_before = _read_log(active_task)

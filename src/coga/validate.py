@@ -74,6 +74,7 @@ from coga.taskfile import (
     section_text,
     split_body,
     uncomposed_body_message,
+    without_html_comments,
 )
 from coga.period_state import read_snapshot, stale_keys
 from coga.paths import (
@@ -525,6 +526,7 @@ def _check_one_task(
         # Preamble prose and extra sections can hold the missing write-up.
         # Name the relocation repair instead of asking the author to recreate
         # intent that is already on disk with an empty-description warning.
+        above = without_html_comments(above)
         uncomposed = uncomposed_body_message(above)
         if not uncomposed and not section_text(above, "Description"):
             out.append(Issue(

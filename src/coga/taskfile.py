@@ -376,6 +376,48 @@ def uncomposed_sections_message(headings: list[str]) -> str:
     )
 
 
+_COMMENT_OPEN_RE = re.compile(r"^ {0,3}<!--")
+
+
+def without_html_comments(text: str) -> str:
+    """Remove whole-line HTML comment blocks outside code fences.
+
+    A block starts on a line whose content (after up to three spaces) opens
+    with `<!--` and runs through the first `-->`, which must end its line.
+    An unterminated opener, or a block with text after its `-->`, is kept as
+    written; inline comments mid-line are prose. One blank line after a
+    removed block goes with it.
+    """
+    lines = list(markdown_lines(text))
+    out: list[str] = []
+    index = 0
+    while index < len(lines):
+        line, fenced = lines[index]
+        end = None if fenced or not _COMMENT_OPEN_RE.match(line) else _comment_end(
+            lines, index
+        )
+        if end is None:
+            out.append(line)
+            index += 1
+            continue
+        index = end + 1
+        if index < len(lines) and not lines[index][0].strip():
+            index += 1
+    return "".join(out)
+
+
+def _comment_end(lines: list[tuple[str, bool]], start: int) -> int | None:
+    """Index of the line closing the comment opened at `start`, if clean."""
+    for index in range(start, len(lines)):
+        line = lines[index][0]
+        if index == start:
+            line = line[line.index("<!--") + 4:]
+        close = line.find("-->")
+        if close != -1:
+            return index if not line[close + 3:].strip() else None
+    return None
+
+
 def section_text(body: str, heading: str) -> str:
     """The stripped contents of `## <heading>` in a markdown body, or "".
 

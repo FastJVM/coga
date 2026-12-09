@@ -70,8 +70,8 @@ line, enter script, secret resolution or agent spawn, a ticket that:
 
 - has no workflow (fix: set `workflow:` or run `coga ticket <id>`);
 - has an empty `## Description` (fix: write it or run `coga ticket <id>`);
-  prose under other level-two headings does not count, since no launch
-  prompt carries it;
+  the description must contain text visible in the composed prompt. Whole-line
+  HTML comments and prose under other level-two headings do not count;
 - is `done` or `canceled`.
 
 A ticket that passes is then prepared in memory: a bare `workflow:` ref is
@@ -105,7 +105,8 @@ an answer. A blocked script requires an answer before launch.
 `coga unblock <id> --answer "<answer>"` records the answer and returns a
 blocked ticket to `active`. It does not check or prepare the ticket: a stub
 released this way is refused by `coga launch` until it has a workflow and a
-description. The [unblock command ticket](../../../unblock/ticket.md)
+description. An answer also releases a ticket whose workflow no longer resolves;
+the next launch reports the missing workflow. The [unblock command ticket](../../../unblock/ticket.md)
 owns the interactive prompts, batch selection and instructions for customizing them.
 
 ## Step: where in the workflow

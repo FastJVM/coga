@@ -13,10 +13,8 @@ and finish the recorded step when explicitly resumed.
 
 <!-- coga:blackboard -->
 
-This example has an open (paused) run left from an earlier version's watchdog.
-A sweep skips the template, notifies, and logs `skipped (open run (paused))`
-until a human finishes the run (`coga launch recurring/watchdog-example`) or
-deletes it.
+The open run is blocked after a watchdog timeout. Answer its ask with
+`coga unblock recurring/watchdog-example --answer "..."` before resuming it.
 
 ## Recurring
 

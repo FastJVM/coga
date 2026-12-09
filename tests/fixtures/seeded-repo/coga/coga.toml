@@ -26,7 +26,7 @@ discussion = "-c developer_instructions={prompt}"
 # --- Notification channels ---
 
 # Notifications are optional on first run: no channels are selected, so this
-# repo runs draft/mark/launch/bump without any setup. Turn Slack on when you
+# repo runs create/launch/bump without any setup. Turn Slack on when you
 # start coordinating with other people by selecting the channel and pointing
 # it at a webhook (use `env:` indirection so the bearer-token URL stays out of
 # the committed file):

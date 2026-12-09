@@ -103,7 +103,6 @@ def test_create_minimal(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         workflow_name=None,
         contexts=[],
         owner=None,
-        status=None,
     )
     assert ref["slug"] == "fix-retry-logic"
     # Every ticket is a directory: the created path is the task directory and

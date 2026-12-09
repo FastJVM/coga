@@ -23,7 +23,7 @@ from coga.bump import OperatorResolutionError, resolve_main_agent, resolve_opera
 from coga.config import Config
 from coga.lifecycle import TERMINAL_STATUSES
 from coga.paths import load_workflow
-from coga.taskfile import section_text, split_body
+from coga.taskfile import section_text, split_body, without_html_comments
 from coga.tasks import TaskRef
 from coga.ticket import Ticket
 from coga.workflow import WorkflowError
@@ -92,7 +92,7 @@ def has_workflow(ticket: Ticket) -> bool:
 def has_description(ticket: Ticket) -> bool:
     """True when the composed `## Description` section has text."""
     above, _ = split_body(ticket.body, blackboard_required=False)
-    return bool(section_text(above, "Description"))
+    return bool(section_text(without_html_comments(above), "Description"))
 
 
 def needs_preparation(ticket: Ticket) -> bool:

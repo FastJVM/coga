@@ -8,9 +8,9 @@ to walk blocked tickets in turn. A blank answer skips that ticket. If a
 ticket fails validation, the batch reports it and continues. If the open asks
 change while you are answering, the script asks you to review them again.
 
-A blocked ticket must pass validation. It returns to `active` at its
-existing step; unblock does not check launch readiness, so a stub released
-this way is refused by `coga launch` until it is ready. Active tickets can
+An answer returns a blocked ticket to `active` at its existing step. A missing
+workflow definition can be repaired before the next launch. Other validation
+errors still require repair before unblock. Active tickets can
 also receive answers while keeping their status. Each resolution writes the local
 ticket once and records the answer under the configured human in the audit log.
 

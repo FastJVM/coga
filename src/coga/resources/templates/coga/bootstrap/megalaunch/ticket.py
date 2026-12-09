@@ -1487,15 +1487,12 @@ def _launch_chain(
         if candidate is not None:
             return replace(candidate, launched=launched)
 
-        # Every launch of an `active` ticket runs the full readiness check;
-        # `changed` says whether the preparation must be written. A blocked
-        # pick resumes unprepared, like `coga launch`'s blocked resume.
-        changed = False
-        if ticket.status == "active":
-            prepared = _prepare_for_launch(cfg, ref, ticket)
-            if isinstance(prepared, MegalaunchResult):
-                return replace(prepared, launched=launched)
-            ticket, changed = prepared
+        # Route from the same prepared view used to admit the ticket. A
+        # blocked pick keeps its status and open asks through preparation.
+        prepared = _prepare_for_launch(cfg, ref, ticket)
+        if isinstance(prepared, MegalaunchResult):
+            return replace(prepared, launched=launched)
+        ticket, changed = prepared
         try:
             operator = resolve_operator(cfg, ref, ticket)
             entry = script_entry_point(ref, ticket, cfg=cfg)
@@ -1503,7 +1500,10 @@ def _launch_chain(
             return _result(ref, "failed", str(exc), launched=launched)
         if operator is None or operator.is_human:
             who = "no operator" if operator is None else operator.name
-            return _result(ref, "completed", f"handed off to {who}", launched=launched)
+            return _result(
+                ref, "skipped-human-gate", f"current step hands off to {who}",
+                None if operator is None else operator.name, launched=launched,
+            )
         launch_agent = (agent_override or operator.name) if step_count == 0 else operator.name
 
         if entry is not None and ticket.status == "blocked":
@@ -1521,11 +1521,10 @@ def _launch_chain(
                 # differs from the base: compose with that checkout's config.
                 cfg = load_config(cfg.repo_root)
                 ticket = read_ticket(ref)
-                if ticket.status == "active":
-                    prepared = _prepare_for_launch(cfg, ref, ticket)
-                    if isinstance(prepared, MegalaunchResult):
-                        return replace(prepared, launched=launched, stops_run=True)
-                    ticket, changed = prepared
+                prepared = _prepare_for_launch(cfg, ref, ticket)
+                if isinstance(prepared, MegalaunchResult):
+                    return replace(prepared, launched=launched, stops_run=True)
+                ticket, changed = prepared
         except (StepScriptError, TicketError, OSError, ConfigError,
                 tomllib.TOMLDecodeError) as exc:
             return _result(ref, "failed", f"enter script: {exc}", launch_agent,

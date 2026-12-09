@@ -1021,22 +1021,32 @@ def test_unblock_refuses_other_statuses(repo: Path, status: str) -> None:
     assert "unblock requires" in result.stderr
 
 
-def test_unblock_releases_a_blocked_stub_without_preparing_it(repo: Path) -> None:
+@pytest.mark.parametrize("workflow", [None, "removed-workflow"])
+def test_unblock_releases_a_blocked_stub_without_preparing_it(
+    repo: Path, workflow: str | None,
+) -> None:
     """Unblock only answers the asks: a workflow-less, undescribed ticket
     goes back to `active`, and `coga launch` refuses it until it is ready."""
     slug, task_path = _write_workflow_less_task(repo, status="blocked")
     append_blocker(task_path, "human:marc", "what should this ticket do?")
     before = Ticket.read(task_path)
+    before.frontmatter["workflow"] = workflow
+    before.write(task_path)
 
     result = command_cli(["unblock", slug, "--answer", "write it up first"])
 
     assert result.returncode == 0, result.stderr
     after = Ticket.read(task_path)
     assert after.status == "active"
-    assert after.workflow is None and after.step is None
+    assert after.workflow == workflow and after.step is None
     assert after.frontmatter.keys() == before.frontmatter.keys()
     assert "- [x]" in read_blackboard(task_path)
     assert "prepared for launch" not in _log_text(repo, slug)
+
+    refused = CliRunner().invoke(app, ["launch", slug])
+    assert refused.exit_code == 2
+    assert (workflow or "no workflow") in refused.output
+    assert Ticket.read(task_path).status == "active"
 
 
 def _make_named_task(repo: Path, title: str) -> tuple[str, Path]:
