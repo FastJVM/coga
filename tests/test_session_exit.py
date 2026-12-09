@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -561,13 +562,29 @@ def test_outside_git_is_silent(tmp_path, sx):
 def test_megalaunch_notes_a_failed_publish_and_keeps_going(sx, monkeypatch):
     from coga_edge import megalaunch
 
-    monkeypatch.setattr("coga.session.run_session_exit", lambda cfg: 3)
-    row = megalaunch.MegalaunchResult(slug="a", outcome="done", detail="finished")
-    noted = megalaunch._publish_session(load_config(sx.coga_os), row)
-    assert noted.detail == "finished; session publish failed (exit 3), run `coga sync`"
-    assert noted.stops_run is False and noted.outcome == "done"
-    monkeypatch.setattr("coga.session.run_session_exit", lambda cfg: 0)
-    assert megalaunch._publish_session(load_config(sx.coga_os), row) == row
+    from coga.create import create_task
+
+    cfg = load_config(sx.coga_os)
+    for slug in ("first", "second"):
+        create_task(cfg=cfg, title=slug, workflow_name="direct/body", contexts=[],
+                    owner=cfg.current_user, status="active", agent="claude")
+    sx.git("add", "-A")
+    sx.git("commit", "-qm", "Seed queue")
+    sx.git("push", "-q", "origin", "main")
+    codes = iter([3, 0])
+
+    def launched(cfg, ref, ticket, **kwargs):
+        return megalaunch.MegalaunchResult(slug=ref.id_slug, outcome="done", detail="finished",
+                                            launched=True)
+
+    monkeypatch.setattr(megalaunch, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr(megalaunch, "_launch_chain", launched)
+    monkeypatch.setattr(session, "run_session_exit", lambda cfg: next(codes))
+    run = megalaunch.run_megalaunch(cfg, selection=["first", "second"])
+    assert [(row.slug, row.detail) for row in run.results] == [
+        ("first", "finished; session publish failed (exit 3), run `coga sync`"),
+        ("second", "finished"),
+    ]
 
 
 def test_session_exit_preparation_failure_is_reported(sx, capsys):
@@ -633,9 +650,6 @@ def _main(monkeypatch, *argv: str) -> int:
 
 def test_a_launch_publishes_its_late_usage_line_in_one_session_commit(sx, monkeypatch):
     import coga.launch as launch_module
-    from typer.testing import CliRunner
-
-    from coga.cli import app
     from coga.create import create_task
     from coga.repl_supervisor import ReplOutcome
     from coga.tasks import resolve_task
@@ -653,8 +667,9 @@ def test_a_launch_publishes_its_late_usage_line_in_one_session_commit(sx, monkey
 
     def agent(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
         (sx.root / "feature.txt").write_text("feature\n", encoding="utf-8")
-        result = CliRunner().invoke(app, ["bump", ref.id_slug], env=dict(env))
-        assert result.exit_code == 0, result.output
+        result = subprocess.run([sys.executable, "-m", "coga.cli", "bump", ref.id_slug],
+                                cwd=sx.coga_os, env=env, text=True, capture_output=True)
+        assert result.returncode == 0, result.stdout + result.stderr
         return ReplOutcome(0, "natural")
 
     def usage(**kwargs):  # type: ignore[no-untyped-def]
@@ -683,15 +698,126 @@ def test_a_launch_publishes_its_late_usage_line_in_one_session_commit(sx, monkey
     assert _status(sx) == ""
 
 
-def test_late_lines_on_a_done_ticket_are_published(sx, monkeypatch):
-    d = _ticket(sx, "finished")
-    text = (d / "ticket.md").read_text().replace("status: draft", "status: done")
-    (d / "ticket.md").write_text(text, encoding="utf-8")
-    sx.git("commit", "-qam", "done")
-    sx.git("push", "-q", "origin", "main")
+def test_late_lines_on_a_done_ticket_are_published(sx, tmp_path):
+    from coga.create import create_task
+
     cfg = load_config(sx.coga_os)
-    logfile.append_log(cfg, "finished", "system", "script exited with code 0")
-    assert _main(monkeypatch, "sync") == 0
-    assert _remote_show(sx, "coga/tasks/finished/events.log").endswith(
-        "script exited with code 0\n")
+    task = create_task(cfg=cfg, title="Finished", workflow_name="direct/body", contexts=[],
+                       owner=cfg.current_user, status="active", agent="claude")
+    script = Path(task["path"]) / "ticket.py"
+    script.write_text(
+        "import os, subprocess, sys\n"
+        "sys.exit(subprocess.call([sys.executable, '-m', 'coga.cli', 'bump', 'finished'],"
+        " cwd=os.environ['COGA_COGA_OS_ROOT']))\n", encoding="utf-8")
+    sx.git("add", "-A")
+    sx.git("commit", "-qm", "Seed script")
+    sx.git("push", "-q", "origin", "main")
+    assert _coga(sx, "owner", "finished", "sam").returncode == 0
+    launch = _coga(sx, "launch", "finished")
+    assert launch.returncode == 0, launch.stderr
+    local = sx.coga_os / "coga.local.toml"
+    local.write_text(local.read_text(encoding="utf-8").replace("enabled = false", "enabled = true"),
+                     encoding="utf-8")
+    (tmp_path / "sitecustomize.py").write_text(
+        "from types import SimpleNamespace\nimport requests\n"
+        "requests.post = lambda *a, **kw: SimpleNamespace(status_code=200, text='ok')\n",
+        encoding="utf-8")
+    slack = _coga(sx, "slack", "--task", "finished", "--message", "reviewed",
+                  SLACK_WEBHOOK_URL="https://example.invalid/slack",
+                  PYTHONPATH=os.pathsep.join([str(tmp_path), str(SRC)]))
+    assert slack.returncode == 0, slack.stderr
+    log = _remote_show(sx, "coga/tasks/finished/events.log")
+    assert "owner 'marc' → 'sam'" in log
+    assert log.index("task done") < log.index("script exited with code 0") < log.index("slack: reviewed")
     assert _status(sx) == ""
+
+
+def test_authoring_and_chat_publish_distinct_session_logs(sx, tmp_path):
+    config = sx.coga_os / "coga.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace(
+        'cli = "claude"', f"cli = {json.dumps(sys.executable)}"), encoding="utf-8")
+    (tmp_path / "sitecustomize.py").write_text(
+        "from coga import launch\nfrom coga_edge import authoring\n"
+        "from coga.repl_supervisor import ReplOutcome\n"
+        "launch.interactive_stdio_has_tty = authoring.interactive_stdio_has_tty = lambda: True\n"
+        "launch.run_with_done_marker = lambda *a, **kw: ReplOutcome(0, 'natural')\n",
+        encoding="utf-8")
+    seen = set()
+    for command, ref in [("ticket", "bootstrap/ticket"), ("chat", "bootstrap/orient")]:
+        result = _coga(sx, command, PYTHONPATH=os.pathsep.join([str(tmp_path), str(SRC)]))
+        assert result.returncode == 0, result.stderr
+        logs = _remote_files(sx, "coga/log")
+        [new] = logs - seen
+        lines = _remote_show(sx, new).splitlines()
+        assert any(f"[{ref}]" in line and '"schema":' in line for line in lines)
+        assert _status(sx, "coga/log") == ""
+        seen = logs
+
+
+@pytest.mark.parametrize("local_is_directory", [False, True])
+def test_attachment_collision_keeps_remote_only_entries(sx, tmp_path, local_is_directory):
+    other = _clone(sx, tmp_path)
+    attachment = "coga/tasks/group/attachment"
+    local = attachment + "/local.md" if local_is_directory else attachment
+    upstream = attachment if local_is_directory else attachment + "/remote.md"
+    _commit_in(other, upstream, "remote content\n")
+    before = _remote_head(sx)
+    file = sx.root / local
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("local content\n", encoding="utf-8")
+
+    with pytest.raises(PublishRefused, match=upstream):
+        _publish(sx)
+
+    assert _remote_head(sx) == before
+    assert file.read_text(encoding="utf-8") == "local content\n"
+
+
+def test_unrelated_edit_does_not_republish_a_log_removed_upstream(sx, tmp_path):
+    sx.git("checkout", "-qb", "feature")
+    log = sx.coga_os / "log" / "session.log"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text("session\n", encoding="utf-8")
+    assert _publish(sx).commit
+    other = _clone(sx, tmp_path)
+    _commit_in(other, "coga/log/session.log", None)
+    (sx.coga_os / "tasks/notes.md").write_text("new work\n", encoding="utf-8")
+
+    assert _publish(sx).published == ["coga/tasks/notes.md"]
+    assert "coga/log/session.log" not in _remote_files(sx)
+
+
+def test_local_ref_lock_after_push_warns_and_allows_catch_up_on_retry(sx):
+    sx.git("checkout", "-qb", "feature")
+    (sx.coga_os / "tasks/notes.md").write_text("session\n", encoding="utf-8")
+    old = sx.git("rev-parse", "main").strip()
+    lock = sx.root / ".git/refs/heads/main.lock"
+    lock.touch()
+    try:
+        result = _coga(sx, "sync")
+        assert result.returncode == 0, result.stderr
+        assert "published" in result.stderr and "local catch-up failed" in result.stderr
+        assert "state left unpublished" not in result.stderr
+        landed = _remote_head(sx)
+        assert landed != old and sx.git("rev-parse", "main").strip() == old
+    finally:
+        lock.unlink()
+    assert _publish(sx).commit is None
+    assert sx.git("rev-parse", "main").strip() == landed == _remote_head(sx)
+
+
+def test_staged_state_on_unborn_branch_reports_unpublished(sx):
+    sx.git("checkout", "-q", "--orphan", "fresh")
+    sx.git("rm", "-rq", "--cached", ".")
+    pending = sx.coga_os / "tasks/staged.md"
+    pending.write_text("pending\n", encoding="utf-8")
+    sx.git("add", str(pending))
+    assert any("no commit yet" in note for note in _publish(sx).notes)
+
+
+def test_broken_worktree_pointer_reports_git_failure(tmp_path):
+    root = tmp_path / "broken"
+    (root / "tasks").mkdir(parents=True)
+    (root / ".git").write_text("gitdir: missing-git-dir\n", encoding="utf-8")
+    with pytest.raises(SessionPublishError, match="missing-git-dir"):
+        publish_session(root)

@@ -191,7 +191,8 @@ included) and pending files under `coga/log/`. Never code, `coga.toml`,
 `recurring/` or `coga/log.md`. A path equal to `HEAD` is not a change, so
 an untouched old copy of a ticket on an old branch, or a ticket the branch
 predates, is never published. Only changed entries are written into the
-remote tip's tree; files that exist only on the remote survive.
+remote tip's tree. If adding a file would displace a remote-only directory
+or one of its parent files, publication refuses and names the displaced paths.
 
 **The remote is the truth.** Ticket state is pushed to the base as soon as
 possible, so the remote is authoritative. With every candidate's blob and
@@ -229,7 +230,8 @@ stops at once. Publishers sharing a Git common dir are serialized by
 **Cheap no-op.** With no candidates the script makes no further Git call.
 Otherwise it resolves the base (`git ls-remote` only when the local
 `<remote>/HEAD` symref is missing), drops candidates the tracking ref
-already has, and fetches only if any remain.
+already has, and fetches only if any remain. Dropped paths stay out of that
+push even if the fetch reveals that someone changed or removed them.
 
 **Catch-up.** After a push, or when every candidate is already on the
 remote and the local base is behind, the local base follows without
@@ -240,7 +242,8 @@ session. A successful fast-forward can bring down upstream code committed
 since the local base. Elsewhere the publisher moves the local base with
 `update-ref` when it is an ancestor and not checked out in another worktree.
 A catch-up failure (a staged published path, a dirty or ignored file in the
-way) is a warning; the next session end retries it without a new commit.
+way, or a locked local branch ref) reports a warning after a successful
+push. The next session end can retry catch-up without a new commit.
 
 **Fail loud.** A failure exits non-zero after printing
 `session-exit: <cause>; state left unpublished`, followed by the
