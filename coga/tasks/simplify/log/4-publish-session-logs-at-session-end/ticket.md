@@ -1,6 +1,6 @@
 ---
 title: 4 Publish session logs and ticket state at session end
-status: active
+status: done
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -38,7 +38,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 

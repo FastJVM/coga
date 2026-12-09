@@ -7,3 +7,4 @@
 2026-12-08 16:56 v1 [simplify/log/4-publish-session-logs-at-session-end] [system] launched as a script (run.py)
 2026-12-08 16:56 v1 [simplify/log/4-publish-session-logs-at-session-end] [system] advanced to step 7 (review) → nicktoper
 2026-12-08 16:56 v1 [simplify/log/4-publish-session-logs-at-session-end] [system] script exited with code 1: session-exit: could not run `git/session-exit`: Cannot read workflow script /home/n/Code/coga/src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/run.py: /home/n/Code/coga/src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/run.py; state left unpublished — run `coga …
+2026-12-09 10:59 v1 [simplify/log/4-publish-session-logs-at-session-end] [human:nicktoper] task done — Reviewed and merged in PR #1343.
