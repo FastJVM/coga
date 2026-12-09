@@ -1,9 +1,33 @@
 ---
 title: 11 Migrate draft and paused tickets to the new status set
-status: draft
+status: active
 owner: nicktoper
 created: 2026-12-08 21:47
-workflow: code/with-review
+workflow:
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: implement
+    skills:
+    - code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    skills:
+    - code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    skills: []
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    skills:
+    - code/address-pr-comments
+    assignee: owner
+step: 1 (implement)
+agent: claude
 ---
 
 ## Description
@@ -116,4 +140,13 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Obligations from simplify/5 (2026-12-09)
+
+- Evaluator finding #5 on simplify/5: this repo has unparked `draft` tickets
+  that carry a `step:` but no `agent:`. Flipping only `status:` leaves them
+  `missing-main-agent`, and launch only defaults `agent:` when it seeds the
+  step. The migration must backfill `agent:` (the configured default) on any
+  migrated ticket that has a `step:` and no `agent:`, with a test fixture for
+  that shape.
+- This ticket was activated with the pre-5 CLI on 2026-12-09 (owner decision)
+  so it can launch after 5 merges.
