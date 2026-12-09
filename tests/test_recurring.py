@@ -52,7 +52,26 @@ from coga.ticket import Ticket
 from coga.validate import Issue, TaskValidationError
 from coga.workspace_discovery import discover_coga_repos
 
-from conftest import derived_operator, init_git_repo
+from conftest import (
+    derived_operator,
+    init_git_repo,
+    retired_log_text,
+    shared_log_text,
+    ticket_log_text,
+)
+
+
+def _sweep_lines(cfg: Config, name: str) -> list[str]:
+    """Shared `coga/log.md` lines for `recurring/<name>`: sweep outcomes.
+
+    The runner writes `run <period> ...` lines there even while a run ticket
+    of the same ref exists; the run's own events stay in its `events.log`.
+    """
+    path = log_path(cfg)
+    if not path.is_file():
+        return []
+    tag = f"[recurring/{name}]"
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if tag in line]
 
 
 def read_serviced_period(template_ticket: Path) -> str | None:
@@ -2195,8 +2214,9 @@ def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
     assert task_outcome.result == "unfinished" and task_outcome.exit_code == 2
     assert f"Cannot start {outcome.ref.id_slug} step 1" in task_outcome.detail
     assert "enter script 'git/recurring-enter' failed (exit 1)" in task_outcome.detail
-    line = task_log_lines(cfg, "recurring/delegate-check")[-1]
+    line = _sweep_lines(cfg, "delegate-check")[-1]
     assert f"run {outcome.period_key} failed (the runner blocked it: Cannot start" in line
+    assert "] run " not in ticket_log_text(outcome.ref.path)
 
 
 def test_delegated_period_with_a_failed_exit_record_does_not_start(
@@ -2278,7 +2298,7 @@ def test_delegated_preflight_refusal_does_not_start_period(
     )
     ref = outcome.ref
     before = ref.ticket_path.read_bytes()
-    log_before = (repo / "log.md").read_text(encoding="utf-8")
+    log_before = shared_log_text(repo), ticket_log_text(ref.path)
 
     def refuse_before_spawn(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
         raise SystemExit(2)
@@ -2299,7 +2319,7 @@ def test_delegated_preflight_refusal_does_not_start_period(
 
     assert excinfo.value.code == 2
     assert ref.ticket_path.read_bytes() == before
-    assert (repo / "log.md").read_text(encoding="utf-8") == log_before
+    assert (shared_log_text(repo), ticket_log_text(ref.path)) == log_before
 
 
 def test_materialized_delegate_is_frozen_when_template_changes(repo: Path) -> None:
@@ -2530,7 +2550,7 @@ def test_sweep_records_delegated_timeout_as_timed_out(
     )
     assert ticket.status == "blocked"
     assert "timed out after" in ticket.body
-    line = task_log_lines(load_config(repo), "recurring/delegate-check")[-1]
+    line = _sweep_lines(load_config(repo), "delegate-check")[-1]
     assert "failed (the runner blocked it: timed out after" in line
 
 
@@ -2574,7 +2594,7 @@ def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     assert "open run (blocked)" in retry.output
     assert Ticket.read(ticket_path).status == "blocked"
     assert next(outcomes) == "done"  # the retry launched nothing
-    lines = task_log_lines(load_config(repo), "recurring/delegate-check")
+    lines = _sweep_lines(load_config(repo), "delegate-check")
     assert "skipped (open run (blocked))" in lines[-1]
 
 
@@ -3179,7 +3199,7 @@ def test_recurring_launch_is_idempotent(
     assert launches == ["recurring/dream"]
     # Idempotent: one task directory, not two.
     assert len(list_tasks(load_config(dream_repo))) == 1
-    lines = task_log_lines(load_config(dream_repo), "recurring/dream")
+    lines = _sweep_lines(load_config(dream_repo), "dream")
     assert "skipped (open run (blocked))" in lines[-1]
 
 
@@ -3466,9 +3486,10 @@ def test_recurring_launch_skips_an_active_orphan(
     assert "recurring/dream is an open run (active)" in result.output
     assert calls == []
     assert Ticket.read(orphan.ref.ticket_path).status == "active"
-    line = task_log_lines(cfg, "recurring/dream")[-1]
+    line = _sweep_lines(cfg, "dream")[-1]
     assert "[system:recurring]" in line
     assert "skipped (open run (active))" in line
+    assert "skipped" not in ticket_log_text(orphan.ref.path)
 
 
 def test_recurring_launch_deletes_a_done_leftover_and_runs_again(
@@ -3809,10 +3830,12 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
         body = Ticket.read(ref.ticket_path).body
         assert "agent session ended with the step open" in body
 
-    log = log_path(cfg).read_text(encoding="utf-8")
-    assert log.count(
-        "[system:recurring] blocked: agent session ended with the step open"
-    ) == 2
+    for ref in refs:
+        # Each run's block lands in its own `events.log`, not the shared log.
+        assert ticket_log_text(ref.path).count(
+            "[system:recurring] blocked: agent session ended with the step open"
+        ) == 1
+    assert "] blocked:" not in shared_log_text(repo)
 
     calls.clear()
     second = CliRunner().invoke(app, ["recurring"])
@@ -3820,7 +3843,7 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
     assert calls == []
     assert "open run (blocked)" in second.output
     for name in ("weekly-check", "z-weekly-check"):
-        lines = task_log_lines(cfg, f"recurring/{name}")
+        lines = _sweep_lines(cfg, name)
         assert "skipped (open run (blocked))" in lines[-1]
 
 
@@ -3916,7 +3939,7 @@ def test_bare_recurring_blocks_a_timed_out_run(
     lines = task_log_lines(cfg, ref.id_slug)
     assert any("[system:recurring] blocked: timed out after" in l for l in lines)
     assert all(f"[human:{cfg.current_user}]" not in l for l in lines)
-    [outcome] = task_log_lines(cfg, "recurring/weekly-check")[-1:]
+    [outcome] = _sweep_lines(cfg, "weekly-check")[-1:]
     assert "run 2026-W" in outcome
     assert "failed (the runner blocked it: timed out after" in outcome
 
@@ -3957,7 +3980,7 @@ def test_bare_recurring_blocks_a_run_whose_ticket_py_failed(
     ticket = Ticket.read(repo / "tasks" / "recurring" / "script-check" / "ticket.md")
     assert ticket.status == "blocked"
     assert "ticket.py exited 3" in ticket.body
-    line = task_log_lines(cfg, "recurring/script-check")[-1]
+    line = _sweep_lines(cfg, "script-check")[-1]
     assert "run 2026-04-22 failed (the runner blocked it: ticket.py exited 3" in line
 
 
@@ -4791,7 +4814,11 @@ def test_promote_moves_the_whole_ticket_locally(git_repo, extra: str | None) -> 
     assert git_repo.origin_tracks(original)
     assert not git_repo.origin_tracks(f"{published}/ticket.md")
     assert "promoted to recurring template" not in log
-    assert "promoted to recurring template" in (git_repo.coga_os / "log.md").read_text()
+    # Recorded before the source is deleted, so the line retires with the
+    # ticket's own log; the shared log never sees it.
+    assert "promoted to recurring template" in retired_log_text(git_repo.coga_os, "sample-promotion")
+    assert "promoted to recurring template" not in shared_log_text(git_repo.coga_os)
+    assert not git_repo.origin_tracks("coga/log/retired/sample-promotion.log")
     if extra == "ignored":
         assert (dest / "__pycache__" / "helper.cpython-311.pyc").is_file()
 
@@ -4901,7 +4928,7 @@ def test_run_that_rewrites_recurring_section_is_restored_with_a_note(
     assert "spurious:" not in text
     if "cursor" in rewritten:
         assert "cursor: 9" in text  # the run's own state is kept
-    [line] = task_log_lines(cfg, "recurring/weekly-check")[-1:]
+    [line] = _sweep_lines(cfg, "weekly-check")[-1:]
     assert "run 2026-W17 ok (recurring state rewritten by run; restored)" in line
 
     again = scan_due(cfg, now=datetime(2026, 4, 22, 11, 0, 0))
@@ -4996,10 +5023,8 @@ def test_sweep_writes_exactly_one_outcome_line_per_considered_template(
     now = datetime(2026, 4, 22, 10, 0, 0)
     create_named(cfg, "c-open", now=now)  # an open run from before
     _seed_serviced_period(repo, "d-serviced", "2026-W17")
-    before = {
-        name: len(task_log_lines(cfg, f"recurring/{name}"))
-        for name in ("weekly-check", "b-blocks", "c-open", "d-serviced", "e-broken")
-    }
+    names = ("weekly-check", "b-blocks", "c-open", "d-serviced", "e-broken")
+    before = {name: len(_sweep_lines(cfg, name)) for name in names}
 
     def launch(slug: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
         if slug == "recurring/weekly-check":
@@ -5014,7 +5039,7 @@ def test_sweep_writes_exactly_one_outcome_line_per_considered_template(
     assert recurring_cmd.run_recurring_scan(cfg) == 2
 
     def new_lines(name: str) -> list[str]:
-        lines = task_log_lines(cfg, f"recurring/{name}")[before[name]:]
+        lines = _sweep_lines(cfg, name)[before[name]:]
         return [line for line in lines if "] run " in line]
 
     expected = {
@@ -5027,6 +5052,9 @@ def test_sweep_writes_exactly_one_outcome_line_per_considered_template(
         [line] = new_lines(name)
         assert "[system:recurring]" in line and text in line, (name, line)
     assert new_lines("d-serviced") == []
+    # Outcome lines go only to the shared log, never to a run's own log.
+    for name in names:
+        assert "] run " not in ticket_log_text(repo / "tasks" / "recurring" / name)
 
 
 def test_headless_sweep_writes_a_skipped_line_for_an_agent_refusal(

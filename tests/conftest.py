@@ -121,6 +121,37 @@ def append_test_usage(**kwargs) -> None:
     ))
 
 
+def _text_or_empty(path: Path) -> str:
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def shared_log_text(coga_os: Path) -> str:
+    """The shared `coga/log.md` (no-ticket refs, sweep lines), or ""."""
+    return _text_or_empty(coga_os / "log.md")
+
+
+def ticket_log_text(task_dir: Path) -> str:
+    """A live ticket's own `events.log`, or "" when it has none."""
+    return _text_or_empty(task_dir / "events.log")
+
+
+def retired_log_text(coga_os: Path, ref: str) -> str:
+    """A deleted ticket's retired log, `coga/log/retired/<ref>.log`, or ""."""
+    return _text_or_empty(coga_os / "log" / "retired" / f"{ref}.log")
+
+
+def event_log_text(coga_os: Path) -> str:
+    """Every event log (`logfile.log_files`) concatenated, in its fixed order.
+
+    For assertions that only care that an event was recorded somewhere; order
+    across files means nothing about time.
+    """
+    from coga.config import load_config
+    from coga.logfile import log_files
+
+    return "".join(_text_or_empty(p) for p in log_files(load_config(coga_os)))
+
+
 def enclosing_checkout(path: Path) -> Path | None:
     """The nearest directory at or above `path` that a test could mistake for
     its own repository, or None.

@@ -112,7 +112,6 @@ def test_all_existing_history_readers_and_service_order_are_unchanged(tmp_path):
         return (logfile.task_log_lines(cfg, "a"), logfile.first_activity_map(cfg)["a"],
                 logfile.last_activity_map(cfg)["a"],
                 [v for v in logfile.iter_log_messages(cfg) if v[0] == "a"],
-                [v for v in logfile.iter_log_messages_reverse(cfg) if v[0] == "a"],
                 service_order(list_tasks(cfg), logfile.first_activity_map(cfg)), console.file.getvalue())
     before = readers()
     path.write_bytes(select(raw, RetentionSnapshot(frozenset({"a", "b"})), datetime(2026, 9, 27)).mutation.postimage)

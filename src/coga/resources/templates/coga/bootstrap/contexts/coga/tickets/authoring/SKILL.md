@@ -46,7 +46,8 @@ syntax authority for every flag.
   `--pick-agent` (TTY only) lists the configured types and marks the would-be
   default; it writes no config. Megalaunch never prompts: an unresolvable
   agent is reported and the draft left.
-- `coga show <ref>` renders the ticket and its `coga/log.md` history for
+- `coga show <ref>` renders the ticket and its log history (its `events.log` and its
+  `coga/log.md` lines) for
   humans; bootstrap targets show only `ticket.md`. Read files directly for
   scripting. The editable report is owned by
   [bootstrap/show](../../../../show/ticket.md), reached through a read-only alias.

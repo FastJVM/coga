@@ -10,4 +10,4 @@ keeps no cross-run state: each run measures the current blackboards afresh.
 
 ## Recurring
 
-serviced_period: 2026-W49
+serviced_period: 2026-W50

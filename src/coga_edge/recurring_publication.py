@@ -19,7 +19,7 @@ from coga.taskfile import body_sections, split_body
 from coga.tasks import read_ticket, resolve_task
 from coga_edge.ticket_git import (
     CarriedPaths, TicketGitError, branch_remote, current_branch, fast_forward_base,
-    git, inside_work_tree, out, publish_recurring_state,
+    git, inside_work_tree, out, pending_log_paths, publish_recurring_state, run_paths,
 )
 
 WORKFLOW = "recurring/publish-state"
@@ -57,21 +57,31 @@ def _publish(cfg: Config, base: str, remote: str, argv: list[str]) -> None:
         if not valid_template_name(leaf.removesuffix(".md")):
             raise TicketGitError(f"invalid recurring run name {leaf!r}")
         path = root / "tasks" / "recurring" / leaf
-        rel = relative(path)
-        if not path.exists():  # A later firing can own the old path on retry.
-            removals.append(rel)
+        # Kept even when a later firing reuses the path: the publisher then
+        # replaces the base's earlier run and publishes its archived history.
+        removals.append(relative(path))
     for ref in args.log_ref:
         prefix, sep, name = ref.partition("/")
         if prefix != "recurring" or not sep or Path(name).name != name or not name:
             raise TicketGitError(f"invalid recurring log ref {ref!r}")
 
     log = relative(root / "log.md")
+    tasks_rel, logs_rel = relative(root / "tasks"), relative(root / "log")
     commit, problems = publish_recurring_state(
         top=top, log_rel=log, state_rels=states, remove_rels=removals,
         log_refs=set(args.log_ref), remote=remote, base=base,
+        tasks_rel=tasks_rel, logs_rel=logs_rel,
     )
     if commit:
-        carried = tuple([r for r in states if (top / r).is_file()] + [log])
+        runs = [
+            rel for leaf in removals
+            for rel in run_paths(top, leaf, tasks_rel, log, logs_rel).carried
+            if rel.startswith(leaf + "/")
+        ]
+        carried = tuple(dict.fromkeys(
+            [r for r in states if (top / r).is_file()] + [log]
+            + list(pending_log_paths(top, logs_rel)) + runs
+        ))
         fast_forward_base(CarriedPaths(top, log, carried), base, commit, prefix="recurring-publish")
         print(f"recurring-publish: published recurring state on `{remote}/{base}`", file=sys.stderr)
     if problems:

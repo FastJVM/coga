@@ -12,7 +12,8 @@ description: Implement and verify the change on the ticket branch.
 2. Implement the requested behavior and update its canonical documentation.
    Use repo-native tests and supporting fixtures. Run the repo's required
    checks and retain their actual commands and results.
-3. Commit the implementation, without `coga/tasks/**` or `coga/log.md`:
+3. Commit the implementation, without `coga/tasks/**`, `coga/log/**` or
+   `coga/log.md`:
    ticket state lives on the base, and the workflow's `exit` script
    publishes it there. Reconcile with the base: on a workflow with
    `enter: git/ticket-enter`, run the local or packaged

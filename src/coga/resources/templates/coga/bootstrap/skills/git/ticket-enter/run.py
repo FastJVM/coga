@@ -226,7 +226,7 @@ def _restore_rebase_snapshot(paths: TicketPaths, commit: str) -> None:
             mode, _, blob = metadata.split()
             rel = os.fsdecode(path)
             if rel not in {paths.ticket_rel, paths.log_rel} and not (
-                rel.startswith(f"{paths.task_rel}/")
+                rel.startswith((f"{paths.task_rel}/", f"{paths.logs_rel}/"))
             ):
                 raise TicketGitError(f"snapshot contains a path outside the carried files: {rel}")
             carried.append(rel)

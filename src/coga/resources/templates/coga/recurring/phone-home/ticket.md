@@ -104,8 +104,10 @@ excludes templates, READMEs and attachments. Explicit zeros for all six
 `lifecycle.VALID_STATUSES`. Never send partial counts from invalid inventory.
 
 Movement counts complete valid timestamp/ref/actor audit envelopes for work
-refs (including deleted tasks), read through shared core
-(`logfile.parse_events`, `logfile.decode_log_message`): lines split on LF
+refs (including deleted tasks) across every log file (`logfile.log_files`:
+`coga/log.md`, `coga/log/` and each ticket's `events.log`), read through
+shared core (`logfile.parse_events`, `logfile.decode_log_message`). Retiring
+a log moves its bytes unchanged, so an event keeps its fingerprint. Lines split on LF
 only, a `v1`-marked message is decoded before matching, an unmarked legacy
 message is read raw, and a timestamp-less continuation line is never an
 event. The decoded message is exactly one of:

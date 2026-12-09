@@ -5,6 +5,10 @@ task. Recovery is via `git restore` when the task was committed.
 
 A task is a `<slug>/` directory holding `ticket.md`; deletion removes that
 one task directory and nothing else, after confirming it holds the ticket.
+First every ticket log in the tree (the ticket's and each nested ticket's
+`events.log`) moves to `coga/log/retired/<ref>.log`, so its history outlives
+the ticket (`logfile.retire_ticket_logs`). A failed move stops before anything
+is removed; logs already moved stay moved and a retry finishes.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import sys
 from pathlib import Path
 
 from coga.config import Config
+from coga.logfile import retire_ticket_logs
 from coga.tasks import TaskNotFoundError, TaskRef, resolve_task
 
 
@@ -32,6 +37,7 @@ def run_delete_task(cfg: Config, ref: TaskRef) -> str:
                 f"{ticket} is not a task's `ticket.md` — refusing to delete"
             )
         target = ticket.parent
+        retire_ticket_logs(cfg, target)
         shutil.rmtree(target)
     except OSError as exc:
         raise DeleteTaskError(f"could not delete {ticket}: {exc}") from exc

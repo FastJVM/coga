@@ -12,7 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from report_helpers import RUN_STATE_PATH_WARNING, command_cli
-from conftest import windows_skip, derived_operator, hold_by_agent, hold_by_owner, seed_direct_body_workflow
+from conftest import event_log_text, windows_skip, derived_operator, hold_by_agent, hold_by_owner, seed_direct_body_workflow
 from coga import compose as compose_module
 from coga.blackboard import append_blocker
 from coga.cli import app
@@ -276,7 +276,7 @@ def test_script_only_launch_is_headless_and_receives_task_contract(
         "COGA_EXPECTED_STEP": None,
         "COGA_DONE_SENTINEL": "",
     }
-    task_log = (script_repo / "log.md").read_text(encoding="utf-8")
+    task_log = event_log_text(script_repo)
     assert task_log.count("task done") == 1
     assert "[system] task done" in task_log
     assert f"system finished *{ref.id_slug}*" in capfd.readouterr().err
@@ -359,7 +359,7 @@ def test_script_chain_attributes_each_child_bump_to_system(
 
     assert result.exit_code == 0, result.output
     assert Ticket.read(ref.ticket_path).status == "done"
-    task_log = (script_repo / "log.md").read_text(encoding="utf-8")
+    task_log = event_log_text(script_repo)
     assert task_log.count("[system] advanced to step 2 (finish)") == 1
     assert task_log.count("[system] task done") == 1
     assert task_log.count("launched as a script") == 2
@@ -392,7 +392,7 @@ def test_script_launch_refuses_invalid_ticket_before_execution(
     assert diagnostic in result.output
     assert "script ran" not in result.output
     assert ref.ticket_path.read_bytes() == before
-    assert "launched as a script" not in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "launched as a script" not in event_log_text(script_repo)
 
 
 def test_script_block_returns_internal_script_stop_kind(
@@ -473,7 +473,7 @@ def test_nonzero_script_exit_halts_and_notifies_once(
     ticket = Ticket.read(ref.ticket_path)
     assert ticket.status == "active"
     assert ticket.step == "1 (execute)"
-    assert "script exited with code 17" in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 17" in event_log_text(script_repo)
     assert len(notifications) == 1
     args, kwargs = notifications[0]
     assert "💥 script failed" in str(args[1])
@@ -500,7 +500,7 @@ def test_signal_killed_script_exits_128_plus_signal(
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 143, result.output
-    assert "script exited with code 143" in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 143" in event_log_text(script_repo)
     assert len(notifications) == 1
     assert "exit 143" in notifications[0]
 
@@ -542,7 +542,7 @@ def test_nonzero_script_exit_survives_unreadable_ticket_result(
 
     assert result.exit_code == 17, result.output
     assert "Script exited with 17" in result.output
-    assert "script exited with code 17" in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "script exited with code 17" in event_log_text(script_repo)
     assert len(notifications) == 1
     assert "exit 17" in notifications[0]
 
@@ -1192,7 +1192,7 @@ def test_stateful_script_target_refuses_launch_args_before_any_effect(
         ticket.frontmatter["status"] = status
     ticket.write(ref.ticket_path)
     ticket_before = ref.ticket_path.read_bytes()
-    log_path = script_repo / "log.md"
+    log_path = ref.path / "events.log"
     log_before = log_path.read_bytes() if log_path.exists() else None
     for module in ("coga.launch", "coga.launch_script"):
         monkeypatch.setattr(
@@ -1675,7 +1675,7 @@ def test_slack_alias_runs_the_edge_script_end_to_end(script_repo: Path, tmp_path
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().splitlines()[-1] == "posted"
     assert "no channels configured" in result.stderr
-    assert "slack: hi there" in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "slack: hi there" in event_log_text(script_repo)
     assert not sentinel.exists()
 
 
@@ -1689,7 +1689,7 @@ def test_slack_alias_on_bootstrap_target_never_completes(script_repo: Path, tmp_
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "slack: 1 conflict" in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "slack: 1 conflict" in event_log_text(script_repo)
     assert not sentinel.exists()
 
 
@@ -1700,8 +1700,7 @@ def test_slack_alias_propagates_refusal_status(script_repo: Path, argv: list[str
     result = _run_slack(script_repo, *argv)
 
     assert result.returncode == 2, result.stdout + result.stderr
-    log = script_repo / "log.md"
-    assert not log.exists() or "slack:" not in log.read_text(encoding="utf-8")
+    assert "slack:" not in event_log_text(script_repo)
 
 
 def test_slack_alias_works_from_inside_a_running_script_phase(script_repo: Path) -> None:
@@ -1722,8 +1721,8 @@ def test_slack_alias_works_from_inside_a_running_script_phase(script_repo: Path)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "posted" in result.stdout
-    assert f"[{ref.id_slug}]" in (script_repo / "log.md").read_text(encoding="utf-8")
-    assert "slack: nested fyi" in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert f"[{ref.id_slug}]" in event_log_text(script_repo)
+    assert "slack: nested fyi" in event_log_text(script_repo)
 
 
 @pytest.mark.parametrize("entry", ["launch", "megalaunch", "recurring"])
@@ -1806,7 +1805,7 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
         assert Ticket.read(ref.ticket_path).status == "blocked"
         assert "workflow step needs action from marc" in Ticket.read(ref.ticket_path).body
     assert Ticket.read(ref.ticket_path).step == "2 (inspect)"
-    assert "[system] advanced" in (script_repo / "log.md").read_text(encoding="utf-8")
+    assert "[system] advanced" in event_log_text(script_repo)
 
 
 def test_cli_lifecycle_in_a_directory_without_git(tmp_path, monkeypatch):
@@ -1998,7 +1997,7 @@ def test_launch_refuses_unavailable_scratch_before_audit_or_script(script_repo):
     work.touch()
     with (script_repo / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write(f"\n[launch]\nwork_dir = '{work}'\n")
-    log = script_repo / "log.md"
+    log = ref.path / "events.log"
     before = ref.ticket_path.read_bytes(), log.read_bytes()
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
     assert result.exit_code == 2 and "Launch work directory" in result.output
@@ -2098,7 +2097,7 @@ def test_failed_script_records_its_last_stderr_line(
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 2
-    log = (script_repo / "log.md").read_text(encoding="utf-8")
+    log = event_log_text(script_repo)
     assert "script exited with code 2: step: the reason" in log
     (args, _), = notifications
     assert "step: the reason" in str(args[1])
@@ -2128,7 +2127,7 @@ def test_failed_script_redacts_declared_secrets_from_its_stderr_tail(
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 2
-    log = (script_repo / "log.md").read_text(encoding="utf-8")
+    log = event_log_text(script_repo)
     assert "script exited with code 2: GET https://x:[redacted]@host failed" in log
     assert secret not in log
     (args, _), = notifications

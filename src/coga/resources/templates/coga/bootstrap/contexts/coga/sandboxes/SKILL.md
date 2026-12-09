@@ -27,7 +27,7 @@ description: "Operating agent sessions in restricted sandboxes: nested reviewers
   `launch_args = "--no-daemon"` under `[agents.codex]`, which the shipped
   `coga.toml` sets and explains; launch warns after a session whose ticket
   moved without a done signal.
-- State changes write the local ticket and audit log. Git workflow steps
+- State changes write the local ticket and its log. Git workflow steps
   also need access to Git's index and object storage. Keep local state if
   Git fails and resolve the reported error before retrying.
 
@@ -73,7 +73,7 @@ writable_roots = ["<git common dir>"]
 - Diagnose a failed Git step from its command output. Check if the session
   can write the Git common directory and reach the remote.
 - To attribute a failed Git step to the session that ran it, match its time
-  to the enclosing session in `coga/log.md`: the preceding
+  to the enclosing session in the ticket's `events.log`: the preceding
   `launched (… agent=X)` line and that session's usage record `"cli":"X"`.
   The actor label (`[agent:…]`, `[human:…]`) is not evidence of which
   harness ran the command, because a Codex daemon shell that dropped `COGA_*`

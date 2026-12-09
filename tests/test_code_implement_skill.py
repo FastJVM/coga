@@ -15,6 +15,6 @@ def test_implement_skill_uses_the_entered_branch_and_keeps_ticket_state_off_it()
     assert "recorded Git fields" in skill
     assert "The workflow's `enter` script has switched to the recorded branch" in skill
     assert "rather than opening a branch by hand" in skill
-    assert "without `coga/tasks/**` or `coga/log.md`" in skill
+    assert "without `coga/tasks/**`, `coga/log/**` or `coga/log.md`" in skill
     assert "`git/ticket-enter/run.py rebase`" in skill
     assert "git/open-branch" not in skill

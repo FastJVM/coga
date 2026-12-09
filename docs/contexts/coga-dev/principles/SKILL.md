@@ -53,10 +53,16 @@ to build.
   can correct them. Never present an unnoticed failure as success. Stop at
   the first unclean state and say so. Recovery is a deliberate act by a
   person or agent, not hidden machinery.
+  Edge cases fail loud too: do not write code to detect, diagnose or work
+  around a rare case. Let it fail with the error that names the cause, and
+  keep the code simple and nimble.
 - **The task outlives the session.** Give substantive work a durable record
   that people can direct and agents can resume.
 - **Coga is stateless.** Keep durable state visible in Git as human-readable,
   tracked files under the Coga root. Launches hold only disposable scratch.
+  Work is transient until it reaches the remote. Publishing builds from
+  local state without consuming it, so a failed publish can be retried
+  until it lands.
 
 ## Consequences
 

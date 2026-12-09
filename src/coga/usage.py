@@ -9,11 +9,11 @@ import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime, time, timezone
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Literal
 
 from coga.config import Config
-from coga.logfile import append_log, decode_log_message, log_lines
-from coga.paths import log_path
+from coga.logfile import append_log, decode_log_message, log_files, log_lines
 
 
 USAGE_SCHEMA = 2
@@ -355,17 +355,30 @@ def capture_session(
 
 
 def append_record(cfg: Config, record: UsageRecord) -> None:
-    """Append one usage record to the repo-global `coga/log.md`.
+    """Append one usage record as an event of its ticket (`logfile.append_log`).
 
-    The record's JSON is the log line's message, behind the standard
-    timestamp + task-ref + actor tagging, so the one line serves both
-    `coga show` history and `coga usage` rollups.
+    It lands in the ticket's `events.log`, or in `coga/log.md` when the ref
+    has no ticket directory. The record's JSON is the line's message, behind
+    the standard timestamp + task-ref + actor tagging, so the one line serves
+    both `coga show` history and `coga usage` rollups.
     """
     append_log(cfg, record.slug, "system", record.to_json())
 
 
+def _all_log_lines(cfg: Config) -> Iterator[str]:
+    for path in log_files(cfg):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        yield from log_lines(text)
+
+
 def load_records(cfg: Config) -> list[UsageRecord]:
-    """Parse usage records back out of the repo-global `coga/log.md`.
+    """Parse usage records back out of every event log (`logfile.log_files`).
+
+    The shared `coga/log.md`, session logs, retired logs of deleted tickets
+    and live ticket logs, each parsed on its own.
 
     A usage line is an ordinary tagged log line whose message is the record's
     JSON object; every other line (state transitions, FYIs) fails the record
@@ -374,22 +387,16 @@ def load_records(cfg: Config) -> list[UsageRecord]:
 
     Each logical record is returned once, in first-occurrence order. A
     record's identity is its exact (decoded) JSON message text: retained
-    history can hold byte-identical copies retained by `merge=union`, so a
-    later copy of an already-seen message is skipped. Messages
+    history can hold byte-identical copies retained by `merge=union`, and an
+    interrupted retirement can leave a record in two files, so a later copy
+    of an already-seen message is skipped. Messages
     differing in any byte stay separate records; `session_id` is not the
     identity (it can be null, and distinct launches can share one). See
     `coga/usage`, "The read API".
     """
-    path = log_path(cfg)
-    if not path.is_file():
-        return []
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return []
     records: list[UsageRecord] = []
     seen: set[str] = set()
-    for line in log_lines(text):
+    for line in _all_log_lines(cfg):
         match = _LOG_LINE_RE.match(line)
         if not match:
             continue
