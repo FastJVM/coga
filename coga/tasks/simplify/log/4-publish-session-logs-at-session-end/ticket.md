@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -636,6 +636,7 @@ follows:
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1343
 branch: coga/simplify-log-4-publish-session-logs-at-session-e
 base: main
 remote: origin
