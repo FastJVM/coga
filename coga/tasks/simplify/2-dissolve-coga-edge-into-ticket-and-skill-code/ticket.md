@@ -1,6 +1,6 @@
 ---
 title: Dissolve coga_edge into ticket- and skill-owned code
-status: active
+status: done
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -40,7 +40,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
