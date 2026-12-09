@@ -259,7 +259,7 @@ or no remote, it prints one line saying the state is unpublished and exits
 0.
 
 **Not published at their own end** (the next eligible session end
-publishes them): `coga init`, direct `python -m coga_edge.*` runs outside
+publishes them): `coga init`, scripts run directly outside
 the CLI, and `[session] exit = ""`.
 
 On a branch other than the base, Git still lists published ticket paths as
@@ -329,12 +329,14 @@ Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`, or no `enter:`/`exit:` while their workflow now
 declares them) never publish their state; `coga validate` warns
 `stale-workflow` for each live one. They are rewritten by
-`python -m coga_edge.migrate_step_scripts`. Review the report before running
-with `--apply`. When a branch holds the live ticket, the migration publishes
+`coga launch bootstrap/migrate-step-scripts`, a temporary command ticket.
+Review the report before running with `-- --apply`. When a branch holds the live ticket, the migration publishes
 that state to the base and restores the branch's task and audit-log paths to
 their merge-base versions in one atomic push. Reconcile any reported
 conflicts, unpublished branch work or different recorded base first.
-`--path <ticket>` rewrites a ticket in the working tree for manual recovery.
+`-- --path <ticket>` rewrites a ticket in the working tree for manual
+recovery; a relative path resolves against the directory `coga` was run
+from.
 
 ## Logs
 
@@ -366,8 +368,7 @@ Coga commands append events; agents and humans never edit a log.
   read.
 
 Readers collate these files, parsing each on its own. `coga usage`
-([coga/usage](../usage/SKILL.md)), idle detection and the phone-home
-movement count read every file. `coga show` combines matching session and legacy log lines with the
+([coga/usage](../usage/SKILL.md)) and idle detection read every file. `coga show` combines matching session and legacy log lines with the
 live ticket’s `events.log`, ordered by timestamp. This includes recurring
 sweep outcomes and the recorded history of bootstrap commands. The `coga status` updated
 column reads the displayed tickets' logs and `coga/log.md`. Hidden terminal

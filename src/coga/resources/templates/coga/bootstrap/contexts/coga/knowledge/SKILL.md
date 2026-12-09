@@ -27,8 +27,7 @@ attached one wins, because the fact then costs tokens only where it is needed.
 
 Durability alone does not make a document a context. Command tickets and
 recurring templates persist; their individual executions and period tasks do
-not. Keep a job's contract with the job: phone-home owns its snapshot boundary,
-and Dream owns its phase order. Extract shared facts into a context and
+not. Keep a job's contract with the job: Dream owns its phase order. Extract shared facts into a context and
 reusable procedures into a skill when other capabilities need them.
 
 Keep maintenance instructions separate from instructions for each run. A

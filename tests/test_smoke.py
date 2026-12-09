@@ -179,7 +179,7 @@ def test_lifecycle(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert Ticket.read(ref2["path"] / "ticket.md").status == "blocked"
 
     # `coga slack` is the `bootstrap/slack` script; call its edge module.
-    from coga_edge.slack import main as slack_main
+    from packaged.slack import main as slack_main
 
     assert slack_main([
         "--task", ref2["slug"],

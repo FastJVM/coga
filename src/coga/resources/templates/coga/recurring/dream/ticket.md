@@ -73,10 +73,13 @@ The two deterministic phases (1 and 5) run Python workers directly from
 this Dream task. Before each run, read the matching skill's
 `## Known Skill Contract`, keep reads and writes inside its declared scope,
 then invoke the exact command below with the Python interpreter that runs
-`coga`. The worker inherits this task's `COGA_TASK_*` context, writes its
-`## Dream Skill: <name>` section directly to this task's blackboard, and never
-advances this task. An interpreter that cannot import the worker is a failed
-phase, not permission to substitute another command. Do not create child worker tasks.
+`coga`. The command runs the skill's `run.py` from the effective skill
+directory: a local `coga/skills/bootstrap/dream/tasks/<name>/` override when
+one exists, else the packaged skill. The worker inherits this task's
+`COGA_TASK_*` context, writes its `## Dream Skill: <name>` section directly to
+this task's blackboard, and never advances this task. A worker that is missing
+or cannot run is a failed phase, not permission to substitute another command.
+Do not create child worker tasks.
 
 ### Agent capability preflight
 
@@ -110,9 +113,10 @@ agent with ordinary machine access passes all three checks unchanged.
 ### Phase 1 — validate-drift
 
 Read `bootstrap/dream/tasks/validate-drift`, then run
-`python -m coga_edge.validate_drift`. The worker runs the same deterministic
-surface as `coga validate --json`, classifies every issue, and appends
-`## Dream Skill: validate-drift` to this task's blackboard.
+`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/validate-drift") / "run.py")')"`.
+The worker runs the same deterministic surface as `coga validate --json`,
+classifies every issue, and appends `## Dream Skill: validate-drift` to this
+task's blackboard.
 
 The skill's default safe-repair pass runs `coga validate --json --fix`
 repo-wide. It appends a missing blackboard fence and rendered region to an
@@ -425,11 +429,11 @@ candidate here; the gate still excludes any `result: no-new-durable-knowledge`
 marker left behind by an older run.
 
 Read `bootstrap/dream/tasks/cleanup-orphan-markers`, then run
-`python -m coga_edge.cleanup_orphan_markers`. The worker detects cleanup
-candidates and gates deletion through `bootstrap/delete-task`
-(`coga run delete-task`). That delete surface ships, but until its cleanup
-PR-dispatch wiring is finished the worker reports `human-needed` and deletes
-nothing.
+`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")')"`.
+The worker detects cleanup candidates and gates deletion through
+`bootstrap/delete-task` (`coga run delete-task`). That delete surface ships,
+but until its cleanup PR-dispatch wiring is finished the worker reports
+`human-needed` and deletes nothing.
 
 For each candidate, cleanup must open a PR that deletes only the resolved task
 directory under `coga/tasks/`. The deletion goes in the PR, not the working

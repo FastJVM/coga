@@ -8,9 +8,9 @@ deleted at completion. Until a template is migrated the sweep, a named launch,
 
 Run from the repo, after upgrading coga::
 
-    python -m coga_edge.migrate_recurring_state            # report only
-    python -m coga_edge.migrate_recurring_state --apply    # write the changes
-    python -m coga_edge.migrate_recurring_state --all ~/src [--apply]
+    coga launch bootstrap/migrate-recurring-state                    # report only
+    coga launch bootstrap/migrate-recurring-state -- --apply         # write the changes
+    coga launch bootstrap/migrate-recurring-state -- --all ~/src [--apply]
 
 For each `recurring/<name>` with ledger records it writes the greatest valid
 period into the template's `## Recurring` section (the local definition, or a
@@ -32,12 +32,14 @@ edit. Running it again after `--apply` reports nothing to do.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from coga.config import Config, ConfigError, load_config
+from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
 from coga.delete_task import DeleteTaskError, run_delete_task
 from coga.logfile import iter_log_messages
 from coga.recurring import RecurringError, period_key_at_least, resolve_template_source, valid_template_name
@@ -208,13 +210,18 @@ def _run_one(root: Path, *, apply: bool) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog=f"python -m coga_edge.{PREFIX.replace('-', '_')}",
+        prog="coga launch bootstrap/migrate-recurring-state --",
         description="Move recurring serviced periods from coga/log.md into templates.",
     )
     parser.add_argument("--apply", action="store_true", help="write the changes")
     parser.add_argument("--all", type=Path, metavar="PATH",
                         help="migrate every Coga repo found under PATH")
     args = parser.parse_args(argv)
+    if os.environ.get("COGA_SCRIPT_HELP") == "1":
+        return 2
+    if args.apply and os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
+        print(f"{PREFIX}: --apply requires ordinary launch; omit --read-only", file=sys.stderr)
+        return 2
     if args.all is None:
         try:
             cfg = load_config(require_user=False)
@@ -222,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{PREFIX}: {exc}", file=sys.stderr)
             return 1
         return _run_one(cfg.repo_root, apply=args.apply)
-    root = args.all.expanduser().resolve()
+    root = invocation_path(args.all).resolve()
     repos = discover_coga_repos(root)
     if not repos:
         print(f"{PREFIX}: no Coga repos found under {root}", file=sys.stderr)
@@ -235,4 +242,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

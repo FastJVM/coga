@@ -1,6 +1,6 @@
 """The bundled `blackboard-size` recurring job and the stale-note cleanup rule.
 
-The job is a wheel-owned edge module (`coga_edge.blackboard_size`, selected by
+The job is a wheel-owned edge module (`packaged.blackboard_size`, selected by
 the packaged `recurring/blackboard-size/ticket.py` shim) that reports
 `coga validate --json`'s `large-blackboard` findings. It runs here end to end against a copy of the seeded fixture, selected through
 `recurring/jobs.toml` exactly as a repo would select it.
@@ -23,7 +23,7 @@ from coga.create import create_task
 from coga.recurring import create_named
 from coga.taskfile import replace_blackboard
 from coga.tasks import read_ticket, resolve_task
-from coga_edge import blackboard_size
+from packaged import blackboard_size
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

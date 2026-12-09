@@ -1298,7 +1298,7 @@ def test_delete_reports_a_filesystem_failure_as_delete_task_error(
     assert "could not delete" in result.output
 
 
-# --- slack (edge FYI, `coga_edge.slack`) ---------------------------------------
+# --- slack (edge FYI, `packaged.slack`) ---------------------------------------
 #
 # Direct tests of the wheel-owned FYI implementation. The alias path
 # (`coga slack` → `launch bootstrap/slack --` → `ticket.py`) runs a fresh
@@ -1306,7 +1306,7 @@ def test_delete_reports_a_filesystem_failure_as_delete_task_error(
 
 
 def _slack(*argv: str) -> int:
-    from coga_edge.slack import main as slack_main
+    from packaged.slack import main as slack_main
 
     return slack_main(list(argv))
 
@@ -1350,7 +1350,7 @@ def test_slack_on_stateless_bootstrap_target_posts_without_completing(
 
 def test_slack_edge_never_imports_the_supervisor() -> None:
     import ast
-    import coga_edge.slack as edge
+    import packaged.slack as edge
 
     tree = ast.parse(Path(edge.__file__).read_text(encoding="utf-8"))
     imported = {
@@ -1372,7 +1372,7 @@ def test_slack_important_forwards_to_notification_post(
     def fake_post(cfg, message, **kwargs):  # type: ignore[no-untyped-def]
         calls.append({"message": message, **kwargs})
 
-    monkeypatch.setattr("coga_edge.slack.post", fake_post)
+    monkeypatch.setattr("packaged.slack.post", fake_post)
 
     assert _slack("--task", slug, "--message", "fee window closes", "--important") == 0
     assert len(calls) == 1
@@ -1390,7 +1390,7 @@ def test_slack_delivery_miss_exits_1_without_audit_line(
     def failed_post(*args, **kwargs):  # type: ignore[no-untyped-def]
         raise typer.Exit(1)
 
-    monkeypatch.setattr("coga_edge.slack.post", failed_post)
+    monkeypatch.setattr("packaged.slack.post", failed_post)
 
     assert _slack("--task", slug, "--message", "hello") == 1
     assert "slack: hello" not in _log_text(repo, slug)
@@ -1408,7 +1408,7 @@ def test_slack_refusals_exit_2(
     repo: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]
 ) -> None:
     monkeypatch.setattr(
-        "coga_edge.slack.post",
+        "packaged.slack.post",
         lambda *a, **k: pytest.fail("refused FYI reached notification"),
     )
     assert _slack(*argv) == 2
@@ -1431,7 +1431,7 @@ def test_slack_help_marker_refuses_before_any_effect(
     slug, _ = _make_task(repo)
     monkeypatch.setenv("COGA_SCRIPT_HELP", "1")
     monkeypatch.setattr(
-        "coga_edge.slack.post",
+        "packaged.slack.post",
         lambda *a, **k: pytest.fail("help request posted"),
     )
 
@@ -1462,7 +1462,7 @@ def test_bootstrap_slack_attributes_configured_agent(
     monkeypatch.setenv(SENTINEL_ENV, str(sentinel))
     posts: list[str] = []
     monkeypatch.setattr(
-        "coga_edge.slack.post",
+        "packaged.slack.post",
         lambda cfg, message, **kwargs: posts.append(message),
     )
 
@@ -1486,7 +1486,7 @@ def test_bootstrap_slack_refuses_invalid_agent(
     _write(ticket_path, f"---\ntitle: Completion check\n{agent_field}\n---\n\nDone.\n")
     before = ticket_path.read_bytes()
     monkeypatch.setattr(
-        "coga_edge.slack.post",
+        "packaged.slack.post",
         lambda *args, **kwargs: pytest.fail("invalid agent reached notification"),
     )
 

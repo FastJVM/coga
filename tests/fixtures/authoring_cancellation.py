@@ -59,7 +59,10 @@ elif role == "outer":
     cli.main()
 
 elif role == "interview":
-    from coga_edge import authoring as command
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import packaged_code
+
+    command = packaged_code.packaged("authoring")
 
     command.interactive_stdio_has_tty = lambda: True
     sys.stdout.isatty = lambda: True

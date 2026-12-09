@@ -1088,7 +1088,7 @@ def scan_due(
 # not been migrated: treating it as "never serviced" would re-run a period
 # that already ran, so the sweep, a named launch, validation and trim-log
 # refuse it until the one-shot migration has run. The operator runs the migration explicitly.
-MIGRATION_HINT = "run `python -m coga_edge.migrate_recurring_state --apply`"
+MIGRATION_HINT = "run `coga launch bootstrap/migrate-recurring-state -- --apply`"
 _LEGACY_LEDGER_RE = re.compile(r"^(?:created|reused)\s+\S+\s+for(?:\s|$)")
 
 

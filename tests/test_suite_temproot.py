@@ -131,6 +131,7 @@ def test_basetemp_containing_checkout_under_test_is_refused(tmp_path: Path) -> N
     test_dir = host / "tests"
     test_dir.mkdir()
     shutil.copyfile(_REPO_ROOT / "tests" / "conftest.py", test_dir / "conftest.py")
+    shutil.copyfile(_REPO_ROOT / "tests" / "packaged_code.py", test_dir / "packaged_code.py")
     probe = test_dir / "test_probe.py"
     probe.write_text(
         "def test_probe(tmp_path):\n    assert tmp_path.is_dir()\n",

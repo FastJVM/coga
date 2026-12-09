@@ -276,7 +276,8 @@ def test_validate_drift_worker_declares_contract() -> None:
     assert "- Idempotency: `coga validate --fix`" in text
     assert "- Output: append `## Dream Skill: validate-drift`" in text
     assert "COGA_TASK_BLACKBOARD" in text
-    assert "python -m coga_edge.validate_drift" in text
+    assert 'script_skill_library as s; print(s("bootstrap/dream/tasks/validate-drift") / "run.py")' in text
+    assert "coga_edge" not in text
     assert "coga run validate-drift" not in text
     assert "script: run.py" not in text
     assert "--blackboard" not in text
@@ -296,7 +297,7 @@ def test_cleanup_orphan_markers_declares_contract() -> None:
     assert "`result: no-new-durable-knowledge`" in text
     assert "not a prefix match" in text
     assert "reports eligible candidates as `human-needed`" in norm
-    assert "python -m coga_edge.cleanup_orphan_markers" in text
+    assert 'script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")' in text
     assert "coga run cleanup-orphan-markers" not in text
     assert "script: run.py" not in text
 

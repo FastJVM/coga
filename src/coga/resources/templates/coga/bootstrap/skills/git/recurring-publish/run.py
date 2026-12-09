@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import sys
 
-from coga_edge.recurring_publication import retry_publication
-from coga_edge.ticket_git import TicketGitError
+from coga.paths import script_skill_library
+
+sys.path.insert(0, str(script_skill_library("git/_lib")))
+from recurring_publication import retry_publication
+from ticket_git import TicketGitError
 
 if __name__ == "__main__":
     try:

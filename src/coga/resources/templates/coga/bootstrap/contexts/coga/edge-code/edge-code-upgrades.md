@@ -1,7 +1,15 @@
-# Adopting wheel-owned edge code
+# Upgrading packaged ticket and skill code
 
 This is the operator procedure owned by [coga/edge-code](SKILL.md), not an
-installer, launch hook or recurring updater. Work in a reviewed migration
+installer, launch hook or recurring updater.
+
+**Historical sections.** Step 4's `locate` command, *Recipe-backed recurring
+shims* and *Dream Phase 1/5 reconciliation* record the procedure for releases
+that shipped the `coga_edge` package. Their commands import `coga_edge` and
+work only against those wheels. To upgrade to a wheel without `coga_edge`,
+use steps 1–4 for the inventory, quiescing, baselines and interpreter, then
+follow [Dissolving `coga_edge`](#dissolving-coga_edge). Its replacement
+commands accept every older shim generation directly. Work in a reviewed migration
 branch in the host Git root. Use the actual configured recurring/tasks roots
 below if the repository changes the default layout. This includes parked,
 paused and blocked copies, not just the active recurring task.
@@ -454,3 +462,155 @@ again, restore a compatible retained wheel and the reviewed executable and
 instruction edits together. **Never roll back telemetry state, task lifecycle
 state or audit history.** No external repository rollout is authorized by the
 implementation of this procedure.
+
+## Dissolving `coga_edge`
+
+The release that removed the `coga_edge` package moved each module into the
+ticket or skill that runs it ([release notes](https://github.com/FastJVM/coga/blob/main/docs/release-notes/dissolve-coga-edge.md)).
+Every packaged `ticket.py` and skill `run.py` is now the full implementation.
+A local copy that still imports `coga_edge` fails with `ModuleNotFoundError`
+and leaves its ticket or period unfinished; it never runs other code. A
+package-backed recurring job (a state-only carrier, or no local directory)
+needs no change: its next period copies the new packaged `ticket.py`.
+
+1. Inventory every local copy that names the package, in recurring
+   definitions, outstanding and parked periods, command-ticket overrides and
+   skill overrides. Use the configured roots if the layout differs:
+
+<!-- migration:dissolve-inventory -->
+```sh
+(
+  cd coga || exit 2
+  rg --files-with-matches --hidden --no-ignore --sort path \
+    -g 'recurring/**' -g 'tasks/**' -g 'bootstrap/**' -g 'skills/**' \
+    -e 'coga_edge|coga\.blocker_reminders|run_recipe\(.*blocker-reminders' \
+    -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders)' .
+)
+```
+
+2. For each `.py` candidate, set `REL` to its packaged counterpart, relative
+   to the package templates:
+
+   | Local copy | `REL` |
+   | --- | --- |
+   | `coga/recurring/<name>/ticket.py`, `coga/tasks/recurring/<name>/ticket.py` | `recurring/<name>/ticket.py` |
+   | `coga/bootstrap/<name>/ticket.py` | `bootstrap/<name>/ticket.py` |
+   | `coga/skills/<ref>/run.py` | `bootstrap/skills/<ref>/run.py` |
+
+   Set `OLD_SOURCE` to the same file from each shim generation you shipped:
+   the retained old wheel's `coga/resources/templates/coga/<REL>`, plus, for
+   blocker-reminders, the two earlier generations extracted under
+   *Recipe-backed recurring shims*. Locate the new file without running it:
+
+<!-- migration:dissolve-locate -->
+```sh
+"$COGA_PY" -c 'import sys; from coga.paths import packaged_template_path as p; print(p(*sys.argv[1].split("/")))' "$REL"
+```
+
+   Set `NEW_SHIM` to the printed path and run the guarded
+   `replace` command from step 4
+   (`cmp -s "$OLD_SOURCE" "$CANDIDATE" && cp "$NEW_SHIM" "$CANDIDATE"`) once
+   per generation. It replaces only a byte-identical stock file. Leave a
+   command ticket's `ticket.md` alone: a `bootstrap/ticket` override keeps its
+   `agent:`, and only its script changes. For a local `git/session-exit`
+   override, also copy the new `session_publish.py` beside `run.py` from
+   the same packaged skill directory. Review any existing local helper
+   before replacing it. A local skill directory supplies all its files.
+
+3. A refused candidate was edited. Port it by hand: start from the new
+   packaged file and reapply the local change. A script that imported a Git
+   helper (`ticket_git`, `git_workflow`, `recurring_publication`) loads it from
+   the `git/_lib` skill library instead:
+
+   ```python
+   from coga.paths import script_skill_library
+
+   sys.path.insert(0, str(script_skill_library("git/_lib")))
+   from ticket_git import ...  # noqa: E402
+   ```
+
+   A `ticket.py` beside a state-only carrier is an incomplete fork; remove it
+   rather than replacing it. Every local full script now freezes its
+   implementation: it no longer follows wheel updates until its owner
+   reconciles it again.
+
+4. Retire phone-home while sweeps are quiesced. Inventory active and parked
+   definitions, carriers and outstanding periods. Preserve local changes and
+   state in Git before removing reviewed stock copies and their selection
+   from `recurring/jobs.toml`. An active local definition can still run when
+   its selection is absent, so explicitly disable a retained fork. Review
+   unfinished periods with their owner before retiring them. The retired
+   `[telemetry]` setting may stay in `coga.toml`.
+
+5. Reconcile Dream's Phase 1/5 passages with the `reconcile` command from
+   *Dream Phase 1/5 reconciliation*. `OLD_PASSAGE` is whichever passage the
+   body holds: the shipped `coga_edge` passage (`dream-phase-1-new`,
+   `dream-phase-5-new`), the older `coga run` passage (`dream-phase-1-old`,
+   `dream-phase-5-old`) or a fork passage (`dream-phase-1-fork`,
+   `dream-phase-5-fork`). Reconcile the dispatch paragraph
+   (`dream-dispatch-new` or `dream-dispatch-old`) the same way. `NEW_PASSAGE`
+   is:
+
+<!-- migration:dissolve-dream-dispatch -->
+```text
+The two deterministic phases (1 and 5) run Python workers directly from
+this Dream task. Before each run, read the matching skill's
+`## Known Skill Contract`, keep reads and writes inside its declared scope,
+then invoke the exact command below with the Python interpreter that runs
+`coga`. The command runs the skill's `run.py` from the effective skill
+directory: a local `coga/skills/bootstrap/dream/tasks/<name>/` override when
+one exists, else the packaged skill. The worker inherits this task's
+`COGA_TASK_*` context, writes its `## Dream Skill: <name>` section directly to
+this task's blackboard, and never advances this task. A worker that is missing
+or cannot run is a failed phase, not permission to substitute another command.
+Do not create child worker tasks.
+```
+
+<!-- migration:dissolve-dream-phase-1 -->
+```text
+Read `bootstrap/dream/tasks/validate-drift`, then run
+`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/validate-drift") / "run.py")')"`.
+The worker runs the same deterministic surface as `coga validate --json`,
+classifies every issue, and appends `## Dream Skill: validate-drift` to this
+task's blackboard.
+```
+
+<!-- migration:dissolve-dream-phase-5 -->
+```text
+Read `bootstrap/dream/tasks/cleanup-orphan-markers`, then run
+`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")')"`.
+The worker detects cleanup candidates and gates deletion through
+`bootstrap/delete-task` (`coga run delete-task`). That delete surface ships,
+but until its cleanup PR-dispatch wiring is finished the worker reports
+`human-needed` and deletes nothing.
+```
+
+   The new passages resolve the worker local-first, so a forked worker moves
+   into a local skill override instead of sitting beside the Dream ticket.
+   Copy the packaged worker skill (with `WORKER` set to `validate-drift` or
+   `cleanup-orphan-markers`), then replace its `run.py` with the reviewed fork
+   copy. The copy refuses an existing directory:
+
+<!-- migration:dissolve-dream-fork-copy -->
+```sh
+"$COGA_PY" - <<'PY'
+import os
+import shutil
+from pathlib import Path
+from coga.paths import packaged_template_path
+worker = os.environ["WORKER"]
+source = packaged_template_path("bootstrap", "skills", "bootstrap", "dream", "tasks", worker)
+target = Path("coga/skills/bootstrap/dream/tasks") / worker
+assert not target.exists(), f"review existing {target}"
+shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"), copy_function=shutil.copyfile)
+print(target)
+PY
+```
+
+6. Run the inventory again. Paths are relative to the Coga root. Review any
+   remaining matches, including historical notes. Exit 1 means no matches.
+   An error (exit 2) means the inventory is incomplete.
+   Frontmatter, blackboards, frozen workflows and state stay byte-for-byte.
+   `tests/test_edge_distribution.py` executes these commands against stock and
+   edited legacy copies and then runs the replaced scripts and reconciled Dream
+   commands against the installed wheel.

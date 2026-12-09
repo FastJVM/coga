@@ -60,9 +60,11 @@ Tickets without a workflow move through statuses only via `coga mark`.
   backstop for one that did not land.
 
 Tickets written before `in_progress` was removed fail `coga validate` with
-`invalid-status`. Run `python -m coga_edge.migrate_in_progress` in the
+`invalid-status`. Run `coga launch bootstrap/migrate-in-progress` in the
 checkout that holds ticket state to list them. With affected sessions
-stopped, rerun with `--apply` to rewrite each to `active` and keep its step.
+stopped, rerun with `-- --apply` to rewrite each to `active` and keep its
+step; `-- --path <ticket>` limits it to one ticket. The command ticket is
+temporary.
 Review and commit the ticket and audit log changes.
 
 ## Blocking and resume

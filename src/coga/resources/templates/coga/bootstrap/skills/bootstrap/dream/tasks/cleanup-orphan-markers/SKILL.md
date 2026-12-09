@@ -18,10 +18,12 @@ run.
 
 - Purpose: detect already-processed done tickets that are eligible for
   delete-only cleanup.
-- Runs: `python -m coga_edge.cleanup_orphan_markers` from the active Dream
-  task, with the Python interpreter that runs `coga`; a full local Dream fork
-  may run its own copy of the module (`coga/edge-code`). It takes no
-  arguments and never advances the Dream task.
+- Runs: this skill's `run.py` from the active Dream task, with the Python
+  interpreter that runs `coga`:
+  `python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")')"`.
+  The path resolves local-first, so a local override of this skill
+  directory replaces the worker (`coga/edge-code`). A missing worker fails
+  the phase. It takes no arguments and never advances the Dream task.
 - Inputs: top-level task directories directly under `coga/tasks/`, the source task's
   `## Retro` marker in its `ticket.md` blackboard region, GitHub open PR
   metadata when available, and the public delete surface

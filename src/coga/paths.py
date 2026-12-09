@@ -186,6 +186,46 @@ def bootstrap_skill_dir(cfg: Config, ref: str) -> Path:
     return packaged_template_path("bootstrap", "skills", *ref.split("/"))
 
 
+def resolve_skill_library(coga_os: Path | None, ref: str) -> Path:
+    """Directory of a skill ref, local-first, as a whole directory.
+
+    Returns `<coga_os>/skills/<ref>` when it exists (or is a link), else the
+    packaged `bootstrap/skills/<ref>`. `coga_os=None` selects the packaged
+    directory. The ref need not be a skill: `git/_lib` has no `SKILL.md` and
+    holds the Python helpers the Git step scripts import. Raises
+    `FileNotFoundError` when the chosen directory is missing.
+    """
+    parts = ref.split("/")
+    if any(part in {"", ".", ".."} for part in parts) or "\\" in ref or ":" in ref:
+        raise ValueError(f"Invalid skill ref {ref!r}")
+    chosen = packaged_template_path("bootstrap", "skills", *parts)
+    if coga_os is not None:
+        local = coga_os / "skills" / Path(*parts)
+        if local.exists() or local.is_symlink():
+            chosen = local
+    if not chosen.is_dir():
+        raise FileNotFoundError(f"skill directory {chosen} is missing")
+    return chosen
+
+
+def script_skill_library(ref: str) -> Path:
+    """`resolve_skill_library` for a packaged or local script's own process.
+
+    The Coga OS root is `COGA_COGA_OS_ROOT` when the launch exported it, else
+    the one discovered from the working directory; with neither, the
+    packaged directory.
+    """
+    root_env = os.environ.get("COGA_COGA_OS_ROOT")
+    coga_os: Path | None
+    if root_env:
+        coga_os = Path(root_env)
+    else:
+        from coga.task_env import discover_coga_os_root
+
+        coga_os = discover_coga_os_root(Path.cwd())
+    return resolve_skill_library(coga_os, ref)
+
+
 class LocalOverrideError(ValueError):
     """A repo-local definition exists for a ref but cannot be used.
 

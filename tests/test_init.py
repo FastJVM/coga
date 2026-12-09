@@ -12,7 +12,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from conftest import load_phone_home, shared_log_text, ticket_log_text
+from conftest import shared_log_text, ticket_log_text
 from typer.testing import CliRunner
 
 import coga.agent_skills as agent_skills
@@ -2818,19 +2818,11 @@ def test_configure_agent_tables_leaves_the_file_whole_when_the_write_fails(
 
 
 
-def test_init_ships_phone_home_disclosure_without_running_it(tmp_path, fake_vendor, monkeypatch):
-    monkeypatch.setattr(load_phone_home(), "_bounded_worker", lambda *a: pytest.fail("init sent telemetry"))
+def test_init_ships_no_phone_home(tmp_path, fake_vendor):
     target = _make_git_repo(tmp_path / "company")
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
     assert result.exit_code == 0, result.output
     from coga.paths import packaged_template_path
-    from coga.taskfile import read_blackboard
-    _state = load_phone_home()._state
-    # No state exists until the first admitted run; the selection and the
-    # package seed (run zero, no identity) are what init ships.
-    assert not (target / "coga/recurring/phone-home").exists()
-    assert "phone-home = true" in (target / "coga/recurring/jobs.toml").read_text(encoding="utf-8")
-    state, _ = _state(read_blackboard(packaged_template_path("recurring", "phone-home", "ticket.md")))
-    assert state["run"] == 0 and state["repo_id"] is None
-    config = (target / "coga/coga.toml").read_text(encoding="utf-8")
-    assert "[telemetry]" in config and "not an install count" in config
+    assert not packaged_template_path("recurring", "phone-home").exists()
+    assert "phone-home" not in (target / "coga/recurring/jobs.toml").read_text(encoding="utf-8")
+    assert "[telemetry]" not in (target / "coga/coga.toml").read_text(encoding="utf-8")

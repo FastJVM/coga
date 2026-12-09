@@ -8,9 +8,9 @@ moves it. Tickets written by an earlier version may still carry
 Run from the checkout that holds ticket state (the base for branch
 workflows), after upgrading coga::
 
-    python -m coga_edge.migrate_in_progress            # report only
-    python -m coga_edge.migrate_in_progress --apply    # rewrite in place
-    python -m coga_edge.migrate_in_progress --apply --path coga/tasks/<slug>/ticket.md
+    coga launch bootstrap/migrate-in-progress                # report only
+    coga launch bootstrap/migrate-in-progress -- --apply     # rewrite in place
+    coga launch bootstrap/migrate-in-progress -- --apply --path coga/tasks/<slug>/ticket.md
 
 `--apply` rewrites only the `status:` line of each affected ticket's
 frontmatter, keeping `step:` and everything else, and appends one audit line
@@ -21,12 +21,14 @@ not commit; review and commit the result like any other ticket-state change.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
 
 from coga.atomicio import atomic_write_bytes
 from coga.config import ConfigError, load_config
+from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
 from coga.logfile import append_log
 from coga.tasks import list_tasks
 from coga.ticket import Ticket, TicketError
@@ -68,7 +70,7 @@ def find_in_progress(paths: list[Path]) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m coga_edge.migrate_in_progress",
+        prog="coga launch bootstrap/migrate-in-progress --",
         description="Rewrite live `status: in_progress` tickets to `active`.",
     )
     parser.add_argument(
@@ -78,6 +80,12 @@ def main(argv: list[str] | None = None) -> int:
         "--path", type=Path, help="Limit the run to this ticket file."
     )
     args = parser.parse_args(argv)
+    if os.environ.get("COGA_SCRIPT_HELP") == "1":
+        return 2
+    if args.apply and os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
+        print("--apply requires ordinary launch. Omit --read-only to rewrite tickets.",
+              file=sys.stderr)
+        return 2
 
     try:
         cfg = load_config(require_user=False)
@@ -88,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     refs = {ref.ticket_path.resolve(): ref for ref in list_tasks(cfg)}
     candidates = list(refs)
     if args.path is not None:
-        selected = args.path.resolve()
+        selected = invocation_path(args.path).resolve()
         if selected not in refs:
             print(f"{args.path} is not a task ticket in this repo.", file=sys.stderr)
             return 2
@@ -127,4 +135,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

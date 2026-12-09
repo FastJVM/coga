@@ -1,8 +1,12 @@
-"""`python -m coga_edge.migrate_step_scripts` rewrites in-flight branch tickets."""
+"""`coga launch bootstrap/migrate-step-scripts` rewrites in-flight branch tickets."""
 
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+from pathlib import Path
+
 
 import pytest
 
@@ -12,7 +16,7 @@ from coga.create import create_task
 from coga.taskfile import read_blackboard, replace_blackboard
 from coga.tasks import resolve_task
 from coga.ticket import Ticket
-from coga_edge import migrate_step_scripts as migrate
+from packaged import migrate_step_scripts as migrate
 
 OLD_WORKFLOW = """---
 name: old
@@ -325,3 +329,70 @@ def test_migration_refuses_to_drop_unpublished_branch_ticket_state(repo, capsys)
     assert draft.relative_to(repo.root).as_posix() in error
     assert repo.git("rev-parse", "origin/main") == old_base
     assert repo.git("rev-parse", "origin/legacy") == old_branch
+
+
+NAME = "bootstrap/migrate-step-scripts"
+
+
+def _launch(cwd: Path, *args: str, read_only: bool = False) -> subprocess.CompletedProcess[str]:
+    """Run the migration through `coga launch`, as an operator would."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_") and k != "SLACK_WEBHOOK_URL"}
+    env.update(CI="true", PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+    launch = ["launch", "--read-only"] if read_only else ["launch"]
+    return subprocess.run(
+        [sys.executable, "-m", "coga.cli", *launch, NAME, "--", *args],
+        cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )
+
+
+def test_launch_resolves_a_relative_path_against_the_invocation_directory(repo):
+    path = _ticket(repo, "Live copy", "old", step=2)
+    sub = repo.coga_os / "tasks"
+    relative = os.path.relpath(path, sub)
+
+    result = _launch(sub, "--path", relative)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert Ticket.read(path).step == "1 (implement)"
+
+
+def test_launch_refuses_under_read_only(repo):
+    path = _ticket(repo, "Live copy", "old", step=2)
+    before = path.read_bytes()
+
+    result = _launch(repo.root, "--path", str(path), read_only=True)
+
+    assert result.returncode == 2
+    assert path.read_bytes() == before
+
+
+def test_help_works_outside_any_repo(tmp_path):
+    result = _launch(tmp_path, "--help")
+    assert result.returncode == 0, result.stderr
+    assert NAME in result.stdout
+
+
+def test_help_and_read_only_refusal_precede_local_git_library_loading(repo):
+    (repo.coga_os / "skills/git/_lib").mkdir(parents=True)
+    help_result = _launch(repo.root, "--help")
+    assert help_result.returncode == 0, help_result.stderr
+    assert NAME in help_result.stdout
+
+    refused = _launch(repo.root, read_only=True)
+    assert refused.returncode == 2, refused.stderr
+    assert "requires ordinary launch" in refused.stderr
+
+
+@pytest.mark.parametrize("name", [
+    "migrate-step-scripts", "migrate-in-progress", "migrate-recurring-state",
+])
+def test_parser_only_dispatch_refuses_execution_without_help(tmp_path, name):
+    from coga.paths import packaged_template_path
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_")}
+    env["COGA_SCRIPT_HELP"] = "1"
+    script = packaged_template_path("bootstrap", name, "ticket.py")
+    result = subprocess.run([sys.executable, str(script), "--apply"], cwd=tmp_path,
+                            env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 2
+    assert result.stdout == result.stderr == ""

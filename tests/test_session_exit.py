@@ -16,8 +16,8 @@ import coga.session as session
 from coga import logfile
 from coga.config import load_config
 from coga.paths import logs_dir
-from coga_edge import session_publish
-from coga_edge.session_publish import PublishRefused, SessionPublishError, publish_session
+from packaged import session_publish
+from packaged.session_publish import PublishRefused, SessionPublishError, publish_session
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 HINT = "run `coga sync` to retry"
@@ -589,7 +589,7 @@ def test_outside_git_is_silent(tmp_path, sx):
 
 
 def test_megalaunch_notes_a_failed_publish_and_keeps_going(sx, monkeypatch):
-    from coga_edge import megalaunch
+    from packaged import megalaunch
 
     from coga.create import create_task
 
@@ -770,9 +770,9 @@ def test_authoring_and_chat_publish_distinct_session_logs(sx, tmp_path):
     config.write_text(config.read_text(encoding="utf-8").replace(
         'cli = "claude"', f"cli = {json.dumps(sys.executable)}"), encoding="utf-8")
     (tmp_path / "sitecustomize.py").write_text(
-        "from coga import launch\nfrom coga_edge import authoring\n"
+        "from coga import launch\n"
         "from coga.repl_supervisor import ReplOutcome\n"
-        "launch.interactive_stdio_has_tty = authoring.interactive_stdio_has_tty = lambda: True\n"
+        "launch.interactive_stdio_has_tty = lambda: True\n"
         "launch.run_with_done_marker = lambda *a, **kw: ReplOutcome(0, 'natural')\n",
         encoding="utf-8")
     seen = set()

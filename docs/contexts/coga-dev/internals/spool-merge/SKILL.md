@@ -5,16 +5,15 @@ description: Local audit-log appends, megalaunch dependency events, Git union me
 
 # Append and compact the audit log
 
-`logfile.append_log` writes a complete encoded line in one `O_APPEND` write
-to the ticket's `events.log`, or to `coga/log.md` when the ref has no ticket
-directory, after one LF when the file does not end in one. A ticket log has
-one writer and is never merged. Git's union driver retains concurrent lines
-in `coga/log.md`. `coga_edge.trim_log.trim`
+`logfile.append_log` appends each encoded event to the ticket’s `events.log`
+or the session log, adding a separating LF when needed. Each log has one
+writer. The legacy `coga/log.md` retains its Git union driver. The trim-log
+ticket’s `trim` function
 selects eligible events from a snapshot and `logfile.replace_log` reads the
 latest tail immediately before the atomic replacement. The remaining race
 and operator conventions are documented in `coga/git`.
 
-During megalaunch's dependency drain, `coga_edge.megalaunch` appends an
+During megalaunch's dependency drain, `bootstrap/megalaunch/ticket.py` appends an
 event after each successful local ticket update:
 
 - `_resolve_partial_dependency_blockers` records `resolved finished dependency

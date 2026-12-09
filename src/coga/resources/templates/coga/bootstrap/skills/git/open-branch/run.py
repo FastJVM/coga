@@ -13,7 +13,10 @@ from pathlib import Path
 
 from coga.blackboard import read_dev_fields, set_dev_fields
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard
-from coga_edge.git_workflow import fresh_branch_name
+from coga.paths import script_skill_library
+
+sys.path.insert(0, str(script_skill_library("git/_lib")))
+from git_workflow import fresh_branch_name
 
 
 def output(*argv: str) -> str:

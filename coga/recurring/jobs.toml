@@ -3,6 +3,5 @@ address-pr-comments = true
 blackboard-size = true
 blocker-reminders = true
 dream = true
-phone-home = true
 resolve-conflicts = true
 trim-log = true

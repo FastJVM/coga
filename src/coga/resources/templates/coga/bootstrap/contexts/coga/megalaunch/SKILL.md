@@ -138,8 +138,8 @@ exit 2.
 
 ## Editable implementation
 
-The packaged `bootstrap/megalaunch/ticket.md` and sibling `ticket.py` select
-`coga_edge.megalaunch`. The complete module owns the picker, filters,
+The packaged `bootstrap/megalaunch/ticket.md` has a sibling `ticket.py` that
+holds the complete policy: the picker, filters,
 service-order selection, dependency policy, budgets, stop classification and
 summary. It is a stateless script invocation, creating no tracking task or
 agent for itself. Its child steps may run a script or an agent.
@@ -148,4 +148,4 @@ agent for itself. Its child steps may run a script or an agent.
 owns help, argv and parent interrupt handling; framing remains on stderr.
 Aliases that previously targeted the built-in `megalaunch` must instead target
 `launch bootstrap/megalaunch --` with their queue arguments appended.
-Full local forks and upgrade behavior: [edge code](../edge-code/SKILL.md).
+Full local forks and upgrade behavior: [packaged ticket and skill code](../edge-code/SKILL.md).

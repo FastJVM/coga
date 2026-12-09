@@ -21,7 +21,7 @@ It then classifies every validator issue into one of three buckets:
 ## Known Skill Contract
 
 - Purpose: deterministic repo-health validation and conservative safe repair
-- Runs: `python -m coga_edge.validate_drift` from the active Dream task
+- Runs: this skill's `run.py` from the active Dream task
 - Inputs: `coga.toml`, `coga.local.toml`, task directories, workflow refs,
   context refs, skill refs, and optional Slack webhook reachability
 - May change: a missing `<!-- coga:blackboard -->` fence + blackboard region
@@ -46,12 +46,12 @@ It then classifies every validator issue into one of three buckets:
 From the host repo root, with the Python interpreter that runs `coga`:
 
 ```
-python -m coga_edge.validate_drift
+python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/validate-drift") / "run.py")')"
 ```
 
-The worker ships in the `coga_edge` package of the installed wheel. A full
-local Dream fork may run its own copy of this module instead
-(`coga/edge-code`). Run it from the active Dream task after reading this
+The worker is this skill's `run.py`. The command resolves it local-first: a
+local `coga/skills/bootstrap/dream/tasks/validate-drift/` override replaces
+the packaged directory (`coga/edge-code`). A missing worker fails the phase. Run it from the active Dream task after reading this
 contract. The agent launch already carries `COGA_TASK_SLUG`, `COGA_TASK_DIR`,
 and `COGA_TASK_BLACKBOARD`; the worker inherits that metadata and appends its
 result directly to the Dream task blackboard. Run from a stateless bootstrap

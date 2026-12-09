@@ -99,8 +99,10 @@ is `coga status` and the ticket bodies; stage posture is
   [first task](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md).
 - **PostHog adoption/activity measurement shipped (decided 2026-09-20,
   landed 2026-09-22).** Default-on, opt-out weekly aggregate snapshots; no
-  per-command or agent/session/token instrumentation. It reverses the earlier
-  instrumentation ban. Contract: [`coga/recurring/phone-home/ticket.md`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md).
+  per-command or agent/session/token instrumentation. It reversed the earlier
+  instrumentation ban. **Retired (2026-12):** the owner deleted the phone-home
+  job and its debug reporting as unneeded; Coga sends no telemetry, and
+  `[telemetry]` is accepted but inert.
 - **v2 is a parked wish list (2026-09-20, landed 2026-09-29).** It lives in
   `coga/tasks/_v2/`, outside `coga status`, validation, and Dream; its
   drafts may be stale or contradictory and owe no verdict. Pull one forward

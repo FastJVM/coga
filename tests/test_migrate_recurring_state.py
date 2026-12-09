@@ -1,4 +1,4 @@
-"""`python -m coga_edge.migrate_recurring_state`: the ledger-to-template move."""
+"""`coga launch bootstrap/migrate-recurring-state`: the ledger-to-template move."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from coga.config import load_config
 from coga.recurring import RecurringError, serviced_period, unmigrated_templates
 from coga.recurring_state import read_serviced_period, write_serviced_period
 from coga.validate import _check_recurring_templates
-from coga_edge import migrate_recurring_state as migrate
-from coga_edge import trim_log
+from packaged import migrate_recurring_state as migrate
+from packaged import trim_log
 from coga.log_retention import RetentionError
 
 
@@ -54,7 +54,7 @@ def repo(tmp_path: Path) -> Path:
     company = tmp_path / "coga"
     _write(company / "coga.toml", 'version = 1\n[agents.claude]\ncli = "claude"\nfile = "CLAUDE.md"\n')
     _write(company / "coga.local.toml", 'user = "marc"\n')
-    _write(company / "recurring" / "jobs.toml", "[jobs]\nphone-home = true\ntrim-log = false\n")
+    _write(company / "recurring" / "jobs.toml", "[jobs]\nblackboard-size = true\ntrim-log = false\n")
     _write(company / "recurring" / "local-job" / "ticket.md", LOCAL_JOB)
     _write(company / "recurring" / "other-job" / "ticket.md", LOCAL_JOB)
     _write(company / "recurring" / "bad-only" / "ticket.md", LOCAL_JOB)
@@ -65,15 +65,15 @@ def repo(tmp_path: Path) -> Path:
         _line("recurring/local-job", "created recurring/local-job for 2026-W03"),
         _line("recurring/local-job", "created recurring/local-job for nonsense"),
         _line("recurring/other-job", "created recurring/other-job for 2026-W01"),
-        _line("recurring/phone-home", "created recurring/phone-home for 2026-W03"),
+        _line("recurring/blackboard-size", "created recurring/blackboard-size for 2026-W03"),
         _line("recurring/trim-log", "created recurring/trim-log for 2026-01-05"),
         _line("recurring/gone", "created recurring/gone for 2026-W03"),
         _line("recurring/bad-only", "created recurring/bad-only for 2026-13"),
     ])
     (company / "log.md").write_text(log, encoding="utf-8", newline="\n")
     _write(company / "tasks" / "recurring" / "local-job" / "ticket.md", _run("local-job", "done"))
-    _write(company / "tasks" / "recurring" / "phone-home" / "ticket.md",
-           _run("phone-home", "done", failure=True))
+    _write(company / "tasks" / "recurring" / "blackboard-size" / "ticket.md",
+           _run("blackboard-size", "done", failure=True))
     _write(company / "tasks" / "recurring" / "other-job" / "ticket.md", _run("other-job", "paused"))
     return company
 
@@ -81,16 +81,16 @@ def repo(tmp_path: Path) -> Path:
 def test_guard_refuses_unmigrated_templates_until_the_migration_applies(repo: Path) -> None:
     cfg = load_config(repo)
     assert sorted(name for name, _ in unmigrated_templates(cfg)) == [
-        "bad-only", "local-job", "other-job", "phone-home",
+        "bad-only", "blackboard-size", "local-job", "other-job",
     ]
-    with pytest.raises(RecurringError, match="python -m coga_edge.migrate_recurring_state --apply"):
+    with pytest.raises(RecurringError, match="coga launch bootstrap/migrate-recurring-state -- --apply"):
         serviced_period(cfg, "local-job")
     issues = [i for i in _check_recurring_templates(cfg) if i.kind == "bad-recurring-state"]
     assert {i.task for i in issues} == {
         "recurring/bad-only", "recurring/local-job", "recurring/other-job",
-        "recurring/phone-home",
+        "recurring/blackboard-size",
     }
-    with pytest.raises(RetentionError, match="python -m coga_edge.migrate_recurring_state"):
+    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate-recurring-state"):
         trim_log.trim(cfg)
 
 
@@ -118,9 +118,9 @@ def test_apply_moves_the_greatest_period_and_settles_runs(
     assert "recurring/local-job: malformed ledger period 'nonsense' ignored" in out
     assert read_serviced_period(cfg, "other-job").period == "2026-W01"
     # A package job with ledger records but no carrier gets one.
-    carrier = repo / "recurring" / "phone-home" / "ticket.md"
+    carrier = repo / "recurring" / "blackboard-size" / "ticket.md"
     assert carrier.is_file()
-    assert read_serviced_period(cfg, "phone-home").period == "2026-W03"
+    assert read_serviced_period(cfg, "blackboard-size").period == "2026-W03"
     # Parked, absent and malformed-only refs are reported, not written.
     assert "recurring/trim-log: template is disabled; skipped" in out
     assert not (repo / "recurring" / "trim-log").exists()
@@ -129,8 +129,8 @@ def test_apply_moves_the_greatest_period_and_settles_runs(
 
     # Finished runs are deleted; a pending handoff and an open run stay.
     assert not (repo / "tasks" / "recurring" / "local-job").exists()
-    assert (repo / "tasks" / "recurring" / "phone-home" / "ticket.md").is_file()
-    assert "recurring/phone-home: done run with a pending exit handoff kept" in out
+    assert (repo / "tasks" / "recurring" / "blackboard-size" / "ticket.md").is_file()
+    assert "recurring/blackboard-size: done run with a pending exit handoff kept" in out
     assert (repo / "tasks" / "recurring" / "other-job" / "ticket.md").is_file()
     assert "recurring/other-job: open run (paused)" in out
 
@@ -192,7 +192,7 @@ def test_parked_template_keeps_its_ledger_until_migrated(repo: Path) -> None:
     (repo / "recurring" / "local-job").rename(repo / "recurring" / "_local-job")
     cfg = load_config(repo)
     assert "local-job" in dict(unmigrated_templates(cfg))
-    with pytest.raises(RetentionError, match="python -m coga_edge.migrate_recurring_state"):
+    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate-recurring-state"):
         trim_log.trim(cfg)
     migrate.migrate_repo(cfg, apply=True)
     state = read_serviced_period(cfg, "local-job")

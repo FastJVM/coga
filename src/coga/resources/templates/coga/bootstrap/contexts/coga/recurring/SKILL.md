@@ -82,10 +82,14 @@ for <period>` lines in `coga/log.md`. After upgrading, run once from the repo,
 before the first sweep or trim-log:
 
 ```bash
-python -m coga_edge.migrate_recurring_state            # report only
-python -m coga_edge.migrate_recurring_state --apply    # write the changes
-python -m coga_edge.migrate_recurring_state --all <path> [--apply]
+coga launch bootstrap/migrate-recurring-state                        # report only
+coga launch bootstrap/migrate-recurring-state -- --apply             # write the changes
+coga launch bootstrap/migrate-recurring-state -- --all <path> [--apply]
 ```
+
+Like every launch it needs a configured user, and `--read-only` refuses
+`--apply`. A relative `--all` path resolves against the directory `coga` was
+run from. The command ticket is temporary and will be removed.
 
 It writes the greatest valid ledger period into each enabled template's
 `## Recurring` section (creating a package-backed job's carrier when needed)

@@ -21,7 +21,6 @@ when a post fails, are defined in [`coga/notifications`](../SKILL.md).
 | Dream validate-drift summary | flow |
 | `recurring/blackboard-size` weekly FYI listing blackboards over the size threshold, only when one is flagged ([job contract](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md)); a delivery miss only warns | flow |
 | Megalaunch drain summary (non-empty) | flow |
-| `recurring/phone-home` weekly snapshot receipt ([job contract](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/phone-home/ticket.md)); a delivery miss stays off `coga/log.md` | flow |
 | Autofix filed a ticket for a problem run (failed, silently idle, or with recorded errors) | flow |
 
 Downstream reminder sweeps built on `src/coga/reminders.py` post their alerts

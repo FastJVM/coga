@@ -294,7 +294,7 @@ def test_shipped_recurring_workflows_declare_the_recurring_pair():
 
     root = _SKILLS.parent / "workflows"
     for name in ("recurring/body", "blackboard-size/run", "blocker-reminders/run",
-                 "phone-home/run", "trim-log/run"):
+                 "trim-log/run"):
         wf = Workflow.load(root / f"{name}.md")
         assert (wf.enter, wf.exit) == ("git/recurring-enter", "git/recurring-exit"), name
     direct = Workflow.load(root / "direct/body.md")
@@ -867,7 +867,7 @@ def test_load_error_without_a_state_file_publishes_its_outcome(rec, monkeypatch)
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
     # The outcome is in the session log, which the session end publishes.
-    from coga_edge.session_publish import publish_session
+    from packaged.session_publish import publish_session
 
     assert publish_session(repo.coga_os).commit
     log = shared_log_text(_second_clone(repo) / "coga")
@@ -1081,7 +1081,7 @@ def test_replacement_retires_and_restages_child_with_identical_events(rec):
 
 
 def test_state_publishes_only_the_removed_leftovers_archives(rec):
-    from coga_edge.recurring_publication import _publish
+    from recurring_publication import _publish
 
     repo, _, _ = rec
     archive = repo.coga_os / "log/retired/recurring"

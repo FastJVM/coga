@@ -26,14 +26,17 @@ heads awaiting that decision are recorded under “Open command placements” be
    operands, validation, or already living in `src/coga/` rule out alias sugar
    but do not by themselves prove a core home.
 
-Everything else stays at the edge. A single-consumer helper lives beside the
-ticket or skill that uses it, or in the wheel-distributed `src/coga_edge/`
-package, and imports only appropriate shared core infra. Edge shipping does
-not confer kernel status. Production `src/coga/` never imports or path-loads
-`coga_edge` or ticket/skill implementations; repo shims choose their imports,
-and packaged instructions name the module they run (Dream's Phase 1/5
-`python -m coga_edge.<worker>`).
-Distribution, upgrades and overrides are owned by
+Everything else stays at the edge. Code has two homes: beside its owner, or
+the kernel. A single-consumer helper lives beside the ticket or skill that
+uses it — a command ticket's or recurring job's `ticket.py`, or a skill
+directory's `run.py` and helpers — and imports only appropriate shared core
+infra. Shipping it in the wheel under `src/coga/resources/` does not confer
+kernel status. No production `src/coga/` module outside `resources/` imports
+or path-loads a `.py` under `resources/templates/`; core may return such a
+path so a caller can subprocess it. Packaged instructions name the file they
+run (Dream's Phase 1/5 `run.py` workers, found with
+`coga.paths.script_skill_library`).
+Distribution, forks and upgrades are owned by
 [coga/edge-code](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md). Skills are invocation contracts and
 never executable launch plugins.
 
@@ -75,7 +78,7 @@ and rollups remain shared with the weekly usage report; recurring catalog
 selection remains shared with status and scheduling.
 
 Validation stays in core: its public CLI and Dream's edge
-`coga_edge.validate_drift` worker consume the fix-capable module entry and
+`dream/tasks/validate-drift/run.py` worker consume the fix-capable module entry and
 JSON serialization. Both parsers call one core execution/rendering contract.
 Safe local fixes write atomically.
 
@@ -98,14 +101,14 @@ first.
 
 ## Settled orchestration boundary
 
-Megalaunch is an editable bootstrap script and complete `coga_edge.megalaunch`
-module, reached through direct launch aliases. Core never imports its policy.
+Megalaunch is an editable bootstrap script whose `bootstrap/megalaunch/ticket.py`
+holds the complete queue policy, reached through direct launch aliases. Core never imports its policy.
 The queue uses the shared step-script resolver and agent executor. It owns
 selection, ordering, budgets and stop classification. `session_limits` shares
 environment and config parsing between recurring and megalaunch.
 
-Guided authoring lives at the edge in `coga_edge.authoring`, behind
-`bootstrap/ticket/ticket.py`. Megalaunch invokes that same command ticket in
+Guided authoring lives at the edge in `bootstrap/ticket/ticket.py`.
+Megalaunch invokes that same command ticket in
 a child process. Core shares the interviewer precedence in
 `authoring.resolve_authoring_agent` and the raw draft path in
 `create.create_draft`.
@@ -117,7 +120,7 @@ script isolation clears the supervisor identity a completion needs. Stateless
 command completion is therefore a lifecycle case of `mark done` on a
 `bootstrap/<name>` ref, run in the agent's own supervised process and gated on
 its audit line reaching control. `coga slack` is a pure FYI: the
-`bootstrap/slack` script ticket over `coga_edge.slack`, forkable like
+`bootstrap/slack` script ticket, its `ticket.py` the whole implementation, forkable like
 megalaunch and never terminal. No parent callback, new transport or completion
 credential was added; the cost is that the roll-up FYI and completion are two
 commands rather than one atomic one.
@@ -144,8 +147,8 @@ recovery launcher.
   shared/local config and dispatches before alias validation. It returns
   without publication, checkout refresh or audit after roots are deleted.
   An alias cannot preserve this spelling and admission boundary: it runs
-  after config and alias validation. Early dispatch into `coga_edge` would
-  invert the dependency rule. A separate recovery loader adds config bypass
+  after config and alias validation. Early dispatch into a packaged
+  `ticket.py` would invert the dependency rule. A separate recovery loader adds config bypass
   and teardown machinery for one procedure without an identified saving.
   `commands.uninstall` owns its installer detection, package name and managed
   gitignore removal; marker constants remain shared with init's writer in
@@ -227,8 +230,10 @@ repo chooses from.
   and `coga.step_scripts` only runs its `run.py` through
   `launch_script.run_launch_hook`. Every Git command lives in
   `git/ticket-enter/run.py` and `git/ticket-exit/run.py`, with shared helpers
-  in `coga_edge.ticket_git` and branch naming in `coga_edge.git_workflow`. A
-  different Git policy is a different pair of skills, not kernel Git logic.
+  in `git/_lib/ticket_git.py` and branch naming in `git/_lib/git_workflow.py`.
+  `git/_lib` has no `SKILL.md`, so it is not a skill ref; each Git script puts
+  `script_skill_library("git/_lib")` on `sys.path`. A different Git policy is
+  a different pair of skills, not kernel Git logic.
 - **Skill provenance at use is unbuilt.** Compose does not verify loaded
   skills against a provenance digest; that launch-time trust hook would be
   kernel when built.
@@ -238,19 +243,20 @@ repo chooses from.
   the error, warn, and fall back to `aliases.DEFAULT_ALIASES`. Keep both seams
   when tightening validation.
 
-## Edge packaging invariants
+## Packaged code invariants
 
-`src/coga_edge/` ships in the same wheel as `src/coga/`. Edge modules may
-import shared `coga` infrastructure; core never imports edge implementations.
-`coga_edge/__init__.py` has no eager job imports or side effects. Phone-home's
-module imports only stdlib and shared `coga.*`, never relative or sibling
-edge modules, and carries both normal and private `--worker` dispatch behind
-`__main__`; its worker executes that same file, including when copied to a
-local fork. Preserve these constraints when refactoring it.
+The migrated tickets, Dream workers and Git library use the standard library,
+Coga's declared runtime dependencies and `coga.*`. Other packaged definitions
+can own sibling helpers or optional skill requirements. For Git workflow code, the Git step scripts, `code/merge-pr` and
+`bootstrap/migrate-step-scripts` import `git/_lib` modules after putting
+`coga.paths.script_skill_library("git/_lib")` on `sys.path`, so a local
+`coga/skills/git/_lib/` replaces the packaged library for all of them. Core
+never imports packaged code. Preserve these constraints when refactoring it.
 
-The recurring blocker-reminders shim calls
-`coga_edge.blocker_reminders.main([], scheduled=True)`. Its module runs
-`runner.run_entry` against the invoking root. A copy over `ticket.py` is a complete fork.
+Running blocker-reminders' `ticket.py` directly is the scheduled entry; it
+runs `runner.run_entry` against the invoking root. `--manual` reports and
+never bumps. A copy of that file in a full local definition is a complete
+fork.
 
 The autofix run-log replay also left `runner.RECIPES`. It has one consumer,
 so the whole adapter lives in the `bootstrap/autofix-analyze` command

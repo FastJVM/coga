@@ -32,10 +32,15 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/trim-log/ticket.py",
     "coga/resources/templates/coga/recurring/trim-log/operations.md",
     "coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md",
-    "coga/resources/templates/coga/recurring/phone-home/ticket.md",
-    "coga/resources/templates/coga/recurring/phone-home/ticket.py",
-    "coga/resources/templates/coga/bootstrap/workflows/phone-home/run.md",
-    "coga/resources/templates/coga/recurring/phone-home/operations.md",
+    "coga/resources/templates/coga/bootstrap/skills/git/session-exit/session_publish.py",
+    "coga/resources/templates/coga/bootstrap/skills/git/_lib/ticket_git.py",
+    "coga/resources/templates/coga/bootstrap/skills/git/_lib/git_workflow.py",
+    "coga/resources/templates/coga/bootstrap/skills/git/_lib/recurring_publication.py",
+    "coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py",
+    "coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
+    "coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py",
+    "coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py",
+    "coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py",
     "coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md",
     "coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md",
     "coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md",
@@ -153,7 +158,6 @@ STATE_CARRIER_COUNTERPARTS = {
     "coga/recurring/blackboard-size/ticket.md": "state carrier created on the selected job's first admitted run",
     "coga/recurring/blocker-reminders/ticket.md": "saved parent blackboard, including state without declared state_keys",
     "coga/recurring/dream/ticket.md": "saved cross-run sweep state and notes",
-    "coga/recurring/phone-home/ticket.md": "complete movement cursor, counters, identity and unrelated blackboard state",
     "coga/recurring/resolve-conflicts/ticket.md": "saved parent blackboard, independent of its delegated definition",
     "coga/recurring/trim-log/ticket.md": "state carrier created on the adopted job's first admitted run",
 }
@@ -363,8 +367,8 @@ def test_ownership_accepts_carriers_but_rejects_definitions_and_incomplete_forks
 ) -> None:
     from coga.recurring_state import render_carrier
 
-    live = "coga/recurring/phone-home/ticket.md"
-    packaged = f"{PACKAGED_ROOT}/recurring/phone-home/ticket.md"
+    live = "coga/recurring/trim-log/ticket.md"
+    packaged = f"{PACKAGED_ROOT}/recurring/trim-log/ticket.md"
     seed = (REPO_ROOT / packaged).read_bytes()
     for name in (live, packaged):
         path = tmp_path / name
@@ -375,7 +379,7 @@ def test_ownership_accepts_carriers_but_rejects_definitions_and_incomplete_forks
     assert "expected state-only carrier" in _ownership_problems()[0]
     parent.write_text(render_carrier("\n\ncustom state without declared keys\n"), encoding="utf-8", newline="\n")
     assert _ownership_problems() == []
-    parked = parent.parent.with_name("_phone-home")
+    parked = parent.parent.with_name("_trim-log")
     parent.parent.rename(parked)
     assert _ownership_problems() == []
     parked.rename(parent.parent)
@@ -946,8 +950,7 @@ def test_package_includes_coga_resources() -> None:
     # disk to be shipped. `test_wheel_includes_bootstrap_batteries` proves they
     # actually land in a built wheel.
     packages = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
-    assert "src/coga" in packages
-    assert "src/coga_edge" in packages
+    assert packages == ["src/coga"]
     for wheel_name in EXPECTED_BOOTSTRAP_RESOURCES:
         source_name = wheel_name.removeprefix("coga/resources/")
         assert (repo_root / "src" / "coga" / "resources" / source_name).is_file()
@@ -1062,6 +1065,8 @@ def test_packaged_workflow_scripts_have_their_canonical_paths() -> None:
     }
 
     assert packaged == {
+        "bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
+        "bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py",
         "bootstrap/skills/code/merge-pr/run.py",
         "bootstrap/skills/git/open-branch/run.py",
         "bootstrap/skills/git/push-and-open-pr/run.py",
@@ -1223,7 +1228,8 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
     assert len(names) == len(set(names))
     names = set(names)
 
-    assert {"coga_edge/__init__.py", "coga_edge/phone_home.py", "coga_edge/blocker_reminders.py"} <= names
+    assert not any(name.startswith("coga_edge/") for name in names)
+    assert not any("/recurring/phone-home/" in name or "/workflows/phone-home/" in name for name in names)
     for name in EXPECTED_BOOTSTRAP_RESOURCES:
         assert name in names
     for packaged in _read_required_resources():
@@ -1255,26 +1261,8 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
 
 BUNDLED_PARENTS = (
     "address-pr-comments", "blackboard-size", "blocker-reminders",
-    "dream", "phone-home", "resolve-conflicts", "trim-log",
+    "dream", "resolve-conflicts", "trim-log",
 )
-
-
-def test_phone_home_preserves_state_and_seed_is_unused():
-    """The package seed stays unused; repo-owned state remains independently valid."""
-    from coga.taskfile import read_blackboard
-    from conftest import load_phone_home
-    _state = load_phone_home()._state
-    live = REPO_ROOT / "coga/recurring/phone-home/ticket.md"
-    seed = REPO_ROOT / PACKAGED_ROOT / "recurring/phone-home/ticket.md"
-    if live.exists():
-        from coga.recurring_state import CARRIER, inspect_parent_dir
-        assert inspect_parent_dir(live.parent).kind == CARRIER
-        _state(read_blackboard(live))
-    state, _ = _state(read_blackboard(seed))
-    assert state["schema"] == 2
-    assert state["run"] == 0
-    assert state["repo_id"] is None
-    assert state["seen_movements"] == []
 
 
 def test_installed_unblock_and_local_override(tmp_path: Path) -> None:
@@ -1350,14 +1338,14 @@ def test_installed_unblock_and_local_override(tmp_path: Path) -> None:
     assert subprocess.check_output(["git", "branch", "--show-current"], cwd=repo).strip() == b"feature"
 
 
-def test_installed_wheel_init_and_phone_home_are_isolated(tmp_path):
-    """Exercise the installed artifact outside source; preserve CI and fake HTTP.
+def test_installed_wheel_init_and_recurring_scripts_are_isolated(tmp_path):
+    """Exercise the installed artifact outside source; preserve CI.
 
     Built from a pristine copy, installed into an isolated target with no
     inherited editable `PYTHONPATH`, made read-only, and run from a separate
-    project: fresh init copies no definitions, all ten bundled parents
-    resolve from the package, and the first phone-home run creates the repo
-    carrier from the unused seed. Package resource bytes must not change.
+    project: fresh init copies no definitions, every bundled parent resolves
+    from the package, and each period's copied `ticket.py` runs with its
+    outward work stubbed. Package resource bytes must not change.
     """
     wheel = _build_wheel(tmp_path)
     installed = tmp_path/"installed"
@@ -1399,13 +1387,13 @@ def forbidden(*args, **kwargs):
 with patch("coga.commands.init._offer_optional_tools"):
     result=CliRunner().invoke(app,["init",".","--user","tester"])
 assert result.exit_code == 0, result.output
-for gone in ("recurring/phone-home", "recurring/dream", "workflows/direct", "skills/direct"):
+for gone in ("recurring/trim-log", "recurring/dream", "workflows/direct", "skills/direct"):
     assert not Path("coga", gone).exists(), gone
 cfg=load_config(Path("coga"))
 # Every resource type resolves from the installed package.
 assert "installed" in str(resolve_skill_path(cfg, "direct/body"))
 assert "installed" in str(resolve_workflow_path(cfg, "direct/body"))
-assert "installed" in str(resolve_workflow_path(cfg, "phone-home/run"))
+assert "installed" in str(resolve_workflow_path(cfg, "trim-log/run"))
 assert "installed" in str(resolve_context_path(cfg, "coga/recurring/templates"))
 assert "installed" in str(resolve_bootstrap(cfg, "bootstrap/retire").path)
 # Report source is present and executable without agent setup in the wheel.
@@ -1441,12 +1429,12 @@ for name in names:
 # Materialize every repo job through the real fallback/workflow transform,
 # compose agent/delegate prompts, and execute every deterministic shim with
 # only outward work and lifecycle subprocesses stubbed.
-import os, runpy
+import importlib.util, os
 from coga.compose import compose_prompt
 from coga.recurring import frozen_task_delegate
 from coga.tasks import read_ticket
 from coga.runner import RECIPES
-from coga_edge import blocker_reminders, trim_log
+from coga.paths import packaged_template_path
 real_run = subprocess.run
 def stub_bump(argv, **kwargs):
     if argv[1:4] == ["-m", "coga.cli", "bump"]:
@@ -1463,7 +1451,13 @@ def recipe(name):
         calls.append(name)
         return 0
     return run
-for name in sorted(names - {"phone-home"}):
+def load_period(script, name):
+    spec = importlib.util.spec_from_file_location("period_" + name.replace("-", "_"), script)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+for name in sorted(names):
     outcome = create_named(cfg, name)
     assert outcome.created
     ticket = read_ticket(outcome.ref)
@@ -1474,35 +1468,25 @@ for name in sorted(names - {"phone-home"}):
     script = outcome.ref.task_dir / "ticket.py"
     task_env = {"COGA_TASK_SLUG": outcome.ref.id_slug,
                 "COGA_TASK_BLACKBOARD": str(outcome.ref.ticket_path)}
-    if script and script.is_file():
+    if script.is_file():
+        # The period runs a byte copy of the installed full implementation.
+        assert script.read_bytes() == packaged_template_path("recurring", name, "ticket.py").read_bytes()
+        assert b"coga_edge" not in script.read_bytes()
         with patch.dict(os.environ, task_env), patch.dict(RECIPES, {key: recipe(key) for key in RECIPES}), \
-             patch.object(blocker_reminders, "run_blocker_reminders", recipe("blocker-reminders")), \
              patch("coga.config.load_config", return_value=cfg), \
-             patch.object(trim_log, "load_config", return_value=cfg), \
-             patch.object(trim_log, "trim", return_value="Installed smoke: no retention side effects"), \
              patch.object(sys, "argv", [str(script)]), patch("subprocess.run", stub_bump):
-            try:
-                runpy.run_path(str(script), run_name="__main__")
-            except SystemExit as exc:
-                assert exc.code == 0, (name, exc.code)
+            job = load_period(script, name)
+            if name == "blocker-reminders":
+                job.run_blocker_reminders = recipe("blocker-reminders")
+                code = job.main([], scheduled=True)
+            elif name == "trim-log":
+                job.load_config = lambda *a, **k: cfg
+                job.trim = lambda *a, **k: "Installed smoke: no retention side effects"
+                code = job.main()
+            else:
+                code = job.main()
+            assert code == 0, (name, code)
 assert set(calls) == {"blocker-reminders"}, calls
-import coga_edge.phone_home as t
-assert "installed" in t.__file__
-assert "installed" in str(t._PACKAGE_FILE)
-with patch.object(t,"_post_http",forbidden), patch.object(t,"_bounded_worker",forbidden):
-    parent=Path("coga/recurring/phone-home/ticket.md")
-    assert not parent.exists()
-    outcome=create_named(cfg,"phone-home")
-    assert outcome.created
-    assert parent.read_text(encoding="utf-8").startswith("---\n{}\n---\n<!-- coga:recurring-state -->")
-    assert t._state(read_blackboard(parent))[0]["run"] == 0
-    shim=outcome.ref.task_dir/"ticket.py"
-    assert shim.is_file()
-    assert t.run_phone_home(cfg,[]) == 0
-    assert t.run_phone_home(cfg,[]) == 0
-    state=t._state(read_blackboard(parent))[0]
-    assert state["run"] == 2 and state["repo_id"] is None
-    assert not t._admitted(cfg)
 result = CliRunner().invoke(app, ["validate", "--json"])
 assert '"recurring/' not in result.output or "bad-recurring-template" not in result.output, result.output
 # The alias reaches the installed command ticket and then a complete local fork.
@@ -1543,7 +1527,7 @@ implementation.write_text(
 )
 assert "Local fork initialized the blackboard." in promote("from-fork")
 
-print("installed init and suppressed first snapshot passed")
+print("installed init and recurring scripts passed")
 '''
     try:
         result = subprocess.run(
@@ -1555,7 +1539,7 @@ print("installed init and suppressed first snapshot passed")
         for path in resources.rglob("*"):
             path.chmod(path.stat().st_mode | 0o200)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "suppressed first snapshot passed" in result.stdout
+    assert "installed init and recurring scripts passed" in result.stdout
     assert snapshot_tree() == before
 
 
@@ -1585,8 +1569,8 @@ def test_installed_megalaunch_complete_fork_survives_wheel_reinstall(tmp_path: P
     local.mkdir(parents=True)
     resources = installed / "coga/resources/templates/coga/bootstrap/megalaunch"
     shutil.copyfile(resources / "ticket.md", local / "ticket.md")
-    implementation = (installed / "coga_edge/megalaunch.py").read_text(encoding="utf-8")
-    assert "from coga_edge" not in implementation and "import coga_edge" not in implementation
+    implementation = (resources / "ticket.py").read_text(encoding="utf-8")
+    assert "coga_edge" not in implementation
     implementation = implementation.replace(
         'def main(argv: list[str]) -> int:\n',
         'def main(argv: list[str]) -> int:\n    if argv == ["--fork-proof"]:\n        print("local queue policy")\n        return 0\n',
@@ -1597,14 +1581,14 @@ def test_installed_megalaunch_complete_fork_survives_wheel_reinstall(tmp_path: P
     install()
     assert {p.name: p.read_bytes() for p in local.iterdir()} == before
     assert run("megalaunch", "--fork-proof").stdout == "local queue policy\n"
-    # Restoring the stock shim rejoins the installed implementation immediately.
+    # Restoring the stock file rejoins the installed implementation.
     shutil.copyfile(resources / "ticket.py", local / "ticket.py")
     assert run("megalaunch", "--fork-proof").returncode == 2
     assert run("megalaunch", "--help").returncode == 0
     assert not (coga_os / "tasks").exists()
 
 
-def test_installed_authoring_uses_local_shim_and_full_fork(tmp_path: Path) -> None:
+def test_installed_authoring_uses_a_local_stock_copy_and_full_fork(tmp_path: Path) -> None:
     wheel = _build_wheel(tmp_path)
     installed = tmp_path / "installed"
     subprocess.run(
@@ -1633,7 +1617,7 @@ def test_installed_authoring_uses_local_shim_and_full_fork(tmp_path: Path) -> No
     assert result.returncode == 0, result.stdout + result.stderr
     assert "--pick-agent" in result.stdout
 
-    implementation = installed / "coga_edge/authoring.py"
+    implementation = resources / "ticket.py"
     fork = implementation.read_text(encoding="utf-8").replace(
         "Guided ticket authoring is unavailable under --read-only.",
         "Authoring is disabled for read-only launches in this project.",

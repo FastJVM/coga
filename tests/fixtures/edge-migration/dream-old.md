@@ -1,7 +1,7 @@
 ---
 title: Legacy Dream
 status: paused
-step: 1
+step: 1 (body)
 period_generation: fixture-generation
 workflow:
   name: direct/body

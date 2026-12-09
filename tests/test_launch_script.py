@@ -1778,7 +1778,7 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
         result = CliRunner().invoke(app, ["launch", slug])
         assert result.exit_code == 0, result.output
     elif entry == "megalaunch":
-        from coga_edge import megalaunch
+        from packaged import megalaunch
 
         monkeypatch.setattr(megalaunch, "interactive_stdio_has_tty", lambda: True)
         run = megalaunch.run_megalaunch(cfg, selection=[slug])

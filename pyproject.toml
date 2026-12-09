@@ -61,7 +61,7 @@ pythonpath = ["src"]
 tmp_path_retention_policy = "failed"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/coga", "src/coga_edge"]
+packages = ["src/coga"]
 # Never ship local build artifacts that appear under the packaged template
 # tree when `coga init` is run inside the fixture: a vendored CLI/venv
 # (.coga, .venv) and bytecode caches. Without this, a wheel built from a

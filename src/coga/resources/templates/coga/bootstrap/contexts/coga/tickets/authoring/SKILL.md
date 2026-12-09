@@ -61,8 +61,8 @@ override through direct launch. A configured alias targeting the former
 built-in must use `launch bootstrap/ticket --` followed by its arguments.
 To change the repository's default interviewer, copy the packaged
 `bootstrap/ticket/` directory into the repository's Coga root and edit
-`agent:` in its `ticket.md`. Keep the packaged `ticket.py` beside it to
-use the installed procedure. [Forking ticket authoring](../../edge-code/SKILL.md#forking-ticket-authoring)
+`agent:` in its `ticket.md`. The copied `ticket.py` is then a local fork
+that no longer follows wheel upgrades. [Forking ticket authoring](../../edge-code/SKILL.md#forking-ticket-authoring)
 covers changing the procedure itself.
 
 After the interviewer exits successfully, the command validates new and

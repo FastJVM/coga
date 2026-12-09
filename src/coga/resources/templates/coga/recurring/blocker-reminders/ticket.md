@@ -17,13 +17,14 @@ Agents stop through `coga block`, which appends an unresolved ask under
 handshake stays command-owned: run `coga unblock <slug> --answer "..."`, then
 launch or megalaunch can resume the task from the files.
 
-Once a day this recurring task's `ticket.py` runs the installed
-`coga_edge.blocker_reminders` job (`main`; by hand,
-`python -m coga_edge.blocker_reminders`). It finds unresolved asks on
+Once a day this recurring task's `ticket.py`, a frozen copy of the job, runs.
+It finds unresolved asks on
 blocked tasks and paused recurring runs, posts an owner reminder, and
-records a watermark on the affected task's blackboard. The
-job is wheel-owned edge code: a full local fork is that one module copied over
-`ticket.py` ([coga/edge-code](context:coga/edge-code)).
+records a watermark on the affected task's blackboard. A hand run with
+`--manual` reports without advancing a task (the `coga/blockers/remind`
+skill shows the command).
+A full local fork is a copy of this whole directory
+([coga/edge-code](context:coga/edge-code)).
 
 The reminder does not launch or reactivate work. A run the recurring runner
 blocked is an ordinary blocked task; a paused run is a human's pause and

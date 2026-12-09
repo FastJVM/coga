@@ -21,7 +21,7 @@ import os
 import sys
 from pathlib import Path
 
-from coga_edge.session_publish import SessionPublishError, publish_session
+from session_publish import SessionPublishError, publish_session
 
 PREFIX = "session-exit"
 HINT = "state left unpublished — run `coga sync` to retry"

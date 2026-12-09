@@ -56,7 +56,7 @@ and [history](../coga/log.md) for recorded transitions.
   [Dream](../src/coga/resources/templates/coga/recurring/dream/ticket.md).
 - Working with Git and pull requests. [Git conventions](../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md), [PR preparation](../src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md).
 - [Notifications](../src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md) and [usage records](../src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md).
-- [Extension choices](../src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md), [edge code and forks](../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md), and [agent sandboxes](../src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md).
+- [Extension choices](../src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md), [packaged ticket and skill code and forks](../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md), and [agent sandboxes](../src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md).
 
 ## Develop Coga
 
@@ -69,9 +69,6 @@ The local-only Coga-dev topics and maintainer skills cover implementation:
 - [Internals index](contexts/coga-dev/internals/SKILL.md) for execution, recurring admission and activity capture.
 - [Codebase](contexts/coga-dev/codebase/SKILL.md) source map and
   [gotchas](contexts/coga-dev/codebase/gotchas/SKILL.md).
-- [Weekly telemetry](../src/coga/resources/templates/coga/recurring/phone-home/ticket.md) (opt-out) and its
-  [operator runbook](../src/coga/resources/templates/coga/recurring/phone-home/operations.md) for release
-  verification, read-back and deletion.
 - [Testing](contexts/coga-dev/testing/SKILL.md) and the clean-install skills
   ([Linux](../src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md),
   [macOS on AWS](../src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md),

@@ -139,7 +139,7 @@ def _leftover_git_mode(ref) -> None:  # type: ignore[no-untyped-def]
 
 def test_leftover_frozen_git_mode_is_reported_and_refused(ss):
     from coga.validate import run as validate_run
-    from coga_edge.megalaunch import _candidate_result
+    from packaged.megalaunch import _candidate_result
 
     repo, ref, log = ss
     _leftover_git_mode(ref)
@@ -246,7 +246,7 @@ def test_failed_exit_keeps_the_write_and_fails_the_command(ss, monkeypatch):
 
 @pytest.mark.parametrize("executor", ["agent", "script"])
 def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, executor):
-    from coga_edge.megalaunch import run_megalaunch
+    from packaged.megalaunch import run_megalaunch
 
     repo, ref, log = ss
     _set_in_progress(ref)
@@ -261,7 +261,7 @@ def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, exe
     cfg = load_config(repo.coga_os)
     heading = f"## {EXIT_FAILURE_HEADING}"
     before = ref.ticket_path.read_bytes()
-    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
 
     result = runner.invoke(app, ["launch", ref.id_slug])
     assert result.exit_code == 1, result.output
@@ -418,7 +418,7 @@ def test_launch_enters_once_for_a_step_with_script_and_agent_phases(ss, monkeypa
 
 @pytest.mark.parametrize("first_step", ["script", "agent"])
 def test_megalaunch_preserves_draft_activation_after_enter(ss, monkeypatch, first_step):
-    from coga_edge.megalaunch import run_megalaunch
+    from packaged.megalaunch import run_megalaunch
 
     repo, ref, log = ss
     if first_step == "agent":
@@ -431,7 +431,7 @@ def test_megalaunch_preserves_draft_activation_after_enter(ss, monkeypatch, firs
     draft.frontmatter.update(status="draft", workflow="ss")
     draft.frontmatter.pop("step")
     draft.write(ref.ticket_path)
-    monkeypatch.setattr("coga_edge.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
 
     def fake_spawn(cfg, agent_ref, ticket, agent, *, env, **kwargs):
         assert ticket.step is not None
@@ -440,7 +440,7 @@ def test_megalaunch_preserves_draft_activation_after_enter(ss, monkeypatch, firs
         assert result.exit_code == 0, result.output
         return AgentSessionResult(0, "natural", done_signalled=True)
 
-    monkeypatch.setattr("coga_edge.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
     assert run.counts["completed"] == 1, run.results
     assert read_ticket(ref).step == "3 (review)"

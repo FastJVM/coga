@@ -14,7 +14,10 @@ from pathlib import Path
 
 import yaml
 
-from coga_edge.git_workflow import changed_paths, git_output, verify_reviewed_tree
+from coga.paths import script_skill_library
+
+sys.path.insert(0, str(script_skill_library("git/_lib")))
+from git_workflow import changed_paths, git_output, verify_reviewed_tree
 from coga.repl_supervisor import SENTINEL_ENV, deferred_done_marker, emit_done_marker
 from coga.blackboard import read_dev_fields, set_dev_fields
 from coga.github_source import github_repository_identity

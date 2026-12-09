@@ -19,6 +19,7 @@ are unchanged.
 
 Upgrade every writer while sessions are quiesced, then run the feature-specific
 `"$COGA_PY" -m coga_edge.trim_log --install` using the upgraded CLI's interpreter.
+(Since dissolve-coga-edge: see [dissolve-coga-edge](dissolve-coga-edge.md).)
 Wheel replacement alone does not enable the schedule. The installer now writes
 the recurring selection and merge attribute; definitions resolve from the
 package. It preserves

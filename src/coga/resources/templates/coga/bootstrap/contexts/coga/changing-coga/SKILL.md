@@ -29,9 +29,9 @@ Follow the expansion:
 From a ticket, follow its `workflow`, `skills` and `contexts`, and a sibling
 `ticket.py` if there is one. From a workflow, follow each step's `skills` and
 its step scripts: `enter`, `exit` and `run:` name skills that carry a `run.py`.
-In a `ticket.py` or `run.py`, `from coga_edge.X import` means the code is in
-`src/coga_edge/X.py`; `from coga.X import` means core code in
-`src/coga/X.py`.
+A `ticket.py` or `run.py` holds its own implementation. `from coga.X import`
+means core code in `src/coga/X.py`. The Git scripts also import helpers from
+[`skills/git/_lib/`](../../../skills/git/_lib/).
 
 ## Where are they in Coga's source?
 
@@ -40,8 +40,8 @@ In a `ticket.py` or `run.py`, `from coga_edge.X import` means the code is in
   holds [`workflows/`](../../../workflows/), [`skills/`](../../../skills/),
   [`contexts/`](../../) and one directory per command ticket;
   [`.../coga/recurring/`](../../../../recurring/) holds recurring jobs.
-- Scripts that tickets import:
-  [`src/coga_edge/`](https://github.com/FastJVM/coga/blob/main/src/coga_edge/).
+- Scripts: beside the ticket or skill that owns them, in the same
+  directories ([coga/edge-code](../edge-code/SKILL.md)).
 - Core:
   [`src/coga/`](https://github.com/FastJVM/coga/blob/main/src/coga/).
 

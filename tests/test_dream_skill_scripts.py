@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,22 @@ TEMPLATES = (
     / "dream"
     / "tasks"
 )
+
+
+DREAM_TICKET = TEMPLATES.parents[4] / "recurring" / "dream" / "ticket.md"
+
+
+def dream_worker_path(repo: Path, worker: str) -> Path:
+    """Run the path lookup from Dream's command using the test interpreter."""
+    prefix = '`python "$('
+    suffix = ')"`.'
+    (line,) = [line for line in DREAM_TICKET.read_text(encoding="utf-8").splitlines()
+               if line.startswith(prefix) and f'bootstrap/dream/tasks/{worker}"' in line]
+    assert line.endswith(suffix)
+    python, flag, program = shlex.split(line[len(prefix):-len(suffix)])
+    assert (python, flag) == ("python", "-c")
+    output = subprocess.check_output([sys.executable, "-c", program], cwd=repo, text=True)
+    return Path(output.strip())
 
 
 def _source_pythonpath() -> str:
@@ -104,9 +121,8 @@ def _run_worker_in_task(
     monkeypatch.setenv("COGA_TASK_BLACKBOARD", str(ref.ticket_path.resolve()))
     monkeypatch.setenv("COGA_COGA_OS_ROOT", str(repo.resolve()))
     monkeypatch.setenv("COGA_REPO_ROOT", str(repo.parent.resolve()))
-    module = "coga_edge." + worker.replace("-", "_")
     return subprocess.run(
-        [sys.executable, "-m", module],
+        [sys.executable, str(dream_worker_path(repo, worker))],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -322,3 +338,27 @@ def test_cleanup_orphan_markers_ignores_inline_retro_mentions(
     assert "Result: no-op." in blackboard
     assert "`documents-the-marker`" not in blackboard
     assert (repo / "tasks" / "documents-the-marker").is_dir()
+
+
+@pytest.mark.parametrize("worker", ["validate-drift", "cleanup-orphan-markers"])
+def test_dream_command_resolves_the_effective_worker_without_a_skill_view(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, worker: str,
+) -> None:
+    """Dream's command needs no `.agent-skills` link: it resolves local-first."""
+    monkeypatch.setenv("COGA_COGA_OS_ROOT", str(repo.resolve()))
+    assert not (repo / ".agent-skills").exists()
+    assert dream_worker_path(repo, worker) == TEMPLATES / worker / "run.py"
+
+    local = repo / "skills" / "bootstrap" / "dream" / "tasks" / worker
+    local.mkdir(parents=True)
+    (local / "SKILL.md").write_text("---\nname: x\ndescription: x\n---\n", encoding="utf-8")
+    (local / "run.py").write_text("print('local worker ran')\n", encoding="utf-8")
+    overridden = subprocess.run([sys.executable, str(dream_worker_path(repo, worker))], cwd=repo,
+                                capture_output=True, text=True)
+    assert overridden.returncode == 0, overridden.stderr
+    assert overridden.stdout.strip() == "local worker ran"
+
+    (local / "run.py").unlink()
+    missing = subprocess.run([sys.executable, str(dream_worker_path(repo, worker))], cwd=repo,
+                             capture_output=True, text=True)
+    assert missing.returncode != 0

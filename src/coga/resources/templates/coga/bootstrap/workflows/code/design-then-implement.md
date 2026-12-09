@@ -50,7 +50,7 @@ wrong, cancel and open a new ticket (`coga/lifecycle`).
 ## open-branch
 
 A ticket frozen with this earlier step predates the step scripts: run
-`python -m coga_edge.migrate_step_scripts --path <ticket>`, which drops the
+`coga launch bootstrap/migrate-step-scripts -- --path <ticket>`, which drops the
 step and adds `enter`/`exit`, then launch again. Current snapshots open the
 branch in the `git/ticket-enter` step script. See
 [coga/git](../../contexts/coga/git/SKILL.md#branch-step-scripts).

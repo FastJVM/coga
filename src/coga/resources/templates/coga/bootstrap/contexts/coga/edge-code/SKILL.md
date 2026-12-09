@@ -1,136 +1,121 @@
 ---
 name: coga/edge-code
-description: Wheel-owned edge implementations, repo shims, upgrades, and explicit local forks.
+description: Packaged ticket and skill code, where it lives, how to fork it, and what a wheel upgrade changes.
 ---
 
-# Using wheel-owned edge code
+# Packaged ticket and skill code
 
-## Wheel-owned edge implementations
+## Where packaged code lives
 
-Default implementations of some edge jobs ship as the `coga_edge` package in
-the **same distribution** as `coga`: one version, one install and upgrade,
-no extra dependency, registry or CLI. Repo shims select the implementation.
+Coga's edge code ships in the `coga` wheel beside the definition that owns it:
 
-A `ticket.py` shim may import a stable module `main` and return its exit
-code. The bundled recurring definition ships the shim in the package (init no
-longer seeds a repo copy); recurring creation copies the selected
-definition's shim bytes into each period. On the next
-process invocation it uses the installed implementation, even if the template
-script later changes or disappears. The shim contains no job logic or duplicate
-completion. A missing module is an ordinary script failure, never a fallback.
-Installing a wheel does not discover or rewrite repositories. Legacy full
-copies adopt the shim once through the
-[reviewed migration procedure](edge-code-upgrades.md); until then they retain
-their old code. Local overrides still need reviewed repo edits for Markdown,
-schedules, workflows and shim contracts. Package-backed definitions instead
-follow package upgrades for future periods; existing frozen periods stay intact.
+- a command ticket's or recurring job's `ticket.py` (for example
+  `bootstrap/megalaunch/ticket.py`, `recurring/trim-log/ticket.py`);
+- a skill directory's `run.py` and helpers (for example Dream's
+  `bootstrap/dream/tasks/validate-drift/run.py` worker).
 
-Ordinary Python attachments have the same shipping option: a worker has a
-direct module entry point invoked explicitly by instructions, or a plain named
-attachment shim. Only the reserved `ticket.py` participates in automatic
-execution and recurring copying. There is no general dispatcher or additional
-attachment discovery/copying.
+The Git step scripts share one library, the `git/_lib` directory under the
+packaged skills. It has no `SKILL.md`, so it is not a skill: it is not
+composed, validated as a skill or listed in `.agent-skills`. Each Git script
+finds it with `coga.paths.script_skill_library("git/_lib")`.
 
-Default period tasks freeze the shim, not its imported implementation. Retain
-the exact wheel artifact/hash and repo revision for reproducibility; a version
-string alone cannot distinguish unreleased main-branch builds. Running
-processes are not promised hot upgrades.
+Code that is not beside an owner lives in Coga's core. Core never imports
+packaged ticket or skill code; it only runs those files as subprocesses.
 
-### Explicit local forks
+Ordinary Python attachments run only when instructions invoke them
+explicitly. Only the reserved `ticket.py` runs automatically and is copied
+into recurring periods. There is no general dispatcher or other attachment
+discovery or copying.
 
-A full implementation replacing either template or period `ticket.py` is
-repo-owned. A template fork is a full local override: the job's `ticket.md`
-and its siblings in `coga/recurring/<name>/`, never a lone `ticket.py` beside a
-state-only carrier (an incomplete fork that is reported, not inherited). New periods copy the template fork; existing periods retain their
-own script. Neither installation nor launch overwrites, merges or bypasses it.
-Editing a wrapper that still imports the default is not an implementation fork.
-A fork stops receiving upstream fixes and must remain compatible with the
-shared core it imports; restoring the stock shim rejoins wheel updates.
+## Local-first resolution
 
-Phone-home's module is self-contained, so a copy of the single file works as
-a local fork. The migration procedure includes source inspection and copy
-commands; do not run production telemetry to find its source.
+A command ticket, recurring definition or skill directory resolves
+local-first. A local directory replaces the packaged one **as a whole**,
+never file by file: a local `coga/skills/git/_lib/` replaces the packaged
+library for every Git script, and a local `coga/bootstrap/<name>/` replaces
+the whole packaged command ticket.
 
-Dream's Phase 1 and 5 workers (`coga_edge.validate_drift`,
-`coga_edge.cleanup_orphan_markers`) are ordinary attachments of this kind:
-the packaged Dream body runs them as `python -m coga_edge.<worker>`. Each
-imports only the standard library, Coga's own runtime dependencies and shared
-`coga` infrastructure — never another `coga_edge` module — so a full local
-Dream fork copies the module beside its `ticket.md` and points that
-phase's command at the copy. The [upgrade procedure](edge-code-upgrades.md)
-ships the exact old, new and fork passages.
+## Forking
 
-The blocker-reminders job (`coga_edge.blocker_reminders`) is self-contained
-the same way. Its packaged shim calls the module's `main`, which runs
-`runner.run_entry`: report, then complete the step only when launch
-named that task as its script. A hand run (`python -m coga_edge.<module>`)
-never advances a task. A copy of the module over a template or period
-`ticket.py` is therefore a full local fork that still completes its step. The
-[upgrade procedure](edge-code-upgrades.md#recipe-backed-recurring-shims)
-covers shims written while this job was a registered recipe.
+A fork is a full copy of the packaged directory into the repository's Coga
+root:
 
-Report command tickets ship complete scripts under `bootstrap/`, rather
-than import wrappers in `coga_edge`. Copy the whole selected directory to
-`coga/bootstrap/<name>/` for a local fork, including any helpers. Removing
-that override restores package updates.
+| Owner | Packaged directory | Local copy |
+| --- | --- | --- |
+| Command ticket | `bootstrap/<name>/` | `coga/bootstrap/<name>/` |
+| Recurring definition | `recurring/<name>/` | `coga/recurring/<name>/` |
+| Skill directory, including `git/_lib` | `bootstrap/skills/<ref>/` | `coga/skills/<ref>/` |
+
+Copy every file, then edit the copy. Locate the packaged directory with the
+interpreter that runs `coga`, without running the code:
+
+```python
+from pathlib import Path
+from shutil import copytree, ignore_patterns
+from coga.paths import packaged_template_path
+
+src = packaged_template_path("bootstrap", "megalaunch")  # or "recurring", "<name>"; or "bootstrap", "skills", "git", "_lib"
+copytree(src, Path("coga/bootstrap/megalaunch"), ignore=ignore_patterns("__pycache__"))
+```
+
+Run from the host repo root and adjust the destination for a root-layout
+Coga OS. A recurring fork is a full local definition: `ticket.md`, its
+siblings and any `ticket.py`. A lone `ticket.py` beside a state-only carrier is
+an incomplete fork; it is reported and refused, not inherited.
+
+Keep a fork compatible with the core it imports. A skill with optional
+dependencies keeps its installation instructions beside the skill.
+
+## Upgrades
+
+A local copy freezes its implementation. Wheel upgrades never overwrite,
+merge or bypass it, and it stops receiving upstream fixes. Remove a reviewed
+command or skill override to resume using the packaged directory. For a
+recurring job, retain its selection and convert its current blackboard to a
+state carrier so the serviced period and other saved state survive. Follow
+the [recurring definition migration](../recurring/templates/package-definitions-migration.md#4-convert-reviewed-parents).
+
+Recurring periods freeze their own script. When a period is created, it
+copies the `ticket.py` of the definition in effect: the installed packaged
+file for a package-backed job, or the local definition's file for a fork. After
+a wheel upgrade the next period runs the new code; existing periods keep their
+frozen copy. A period's `ticket.py` is a frozen copy, not a fork.
+
+Installing a wheel does not discover or rewrite repositories, and running
+processes are not promised hot upgrades. Retain the exact wheel artifact and
+repo revision for reproducibility; a version string alone cannot distinguish
+unreleased main-branch builds.
+
+The [upgrade procedures](edge-code-upgrades.md) hold the reviewed
+procedures for repositories carrying older copies or shims.
 
 ## Audit retention adoption
 
 Fresh init selects the weekly trim-log job with default-on 30-day retention.
 A wheel upgrade alone enables no new schedule in an existing repo. After
-upgrading every writer, use the feature-specific `python -m
-coga_edge.trim_log --install` with the upgraded CLI's interpreter; it records
-the selection and attribute rule instead of copying definitions. Follow the
+upgrading every writer, run trim-log's `ticket.py --install` with the
+upgraded CLI's interpreter to record the selection in `recurring/jobs.toml`. Follow the
 [adoption and recovery guide](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/operations.md)
-for the exact command, allowlist, customization/parking checks and compatible
-two-phase rollout. The command writes only this feature's selection and attribute.
+for the exact command and the checks for local customizations and parked jobs.
 
 ## Forking the megalaunch command
 
-The complete queue policy is the single `coga_edge.megalaunch` module. Copy
-`bootstrap/megalaunch/ticket.md` and the module itself into the repository as
-`coga/bootstrap/megalaunch/{ticket.md,ticket.py}`. Locate their installed source
-with the CLI interpreter, without running the queue:
-
-```python
-from pathlib import Path
-from shutil import copyfile
-import coga_edge.megalaunch as queue
-from coga.paths import packaged_template_path
-
-local = Path("coga/bootstrap/megalaunch")
-local.mkdir(parents=True, exist_ok=True)
-copyfile(packaged_template_path("bootstrap", "megalaunch", "ticket.md"), local / "ticket.md")
-copyfile(queue.__file__, local / "ticket.py")
-```
-
-Run from the host repo root (adjust the destination for a root-layout Coga OS).
-The copied implementation imports shared core, never the installed edge module.
-Edit selection, ordering, budgets or summary locally and invoke the same aliases.
-Wheel upgrades leave the fork unchanged; it stops receiving upstream queue fixes
-and must remain compatible with shared core. Removing the complete local
-override rejoins packaged definitions and wheel updates. Restoring the stock
-shim beside a local ticket also selects the installed implementation again.
-The discover/copy command is being delivered separately; this manual full-copy
-route exposes the same complete implementation in the meantime.
+`bootstrap/megalaunch/ticket.py` holds the complete queue policy. Copy the
+directory as above, then edit selection, ordering, budgets or summary locally
+and invoke the same aliases.
 
 ## Forking the slack command
 
-`coga slack` uses the same full-copy route: copy `bootstrap/slack/ticket.md`
-to `coga/bootstrap/slack/ticket.md` and the `coga_edge.slack` module file (not
-the shim) to `coga/bootstrap/slack/ticket.py`, then edit operands, message
-format or route selection there. The fork must keep the help-marker refusal
+Copy `bootstrap/slack/` as above, then edit operands, message format or route
+selection in its `ticket.py`. The fork must keep the help-marker refusal
 ([coga/script-tickets](../script-tickets/SKILL.md#stateless-command-help-and-interrupts)).
 A forked FYI cannot complete a session: script isolation clears the done
 sentinel, and stateless completion stays `coga mark done bootstrap/<name>`.
 
 ## Forking ticket authoring
 
-For the default-agent override, keep the stock shim as described in
-[coga/tickets/authoring](../tickets/authoring/SKILL.md).
-To fork the authoring procedure, copy packaged `bootstrap/ticket/ticket.md`
-and the installed `coga_edge.authoring` module (from `coga_edge.authoring.__file__`)
-into the local `bootstrap/ticket/` directory as `ticket.md` and `ticket.py`.
-The module imports shared core and can run as a standalone script. Keep the
-help and read-only guards and the exact-pick behavior if the fork still serves
-megalaunch. Restoring the shim selects the installed procedure again.
+The default-agent override in [coga/tickets/authoring](../tickets/authoring/SKILL.md)
+is itself a copy of `bootstrap/ticket/`, so its `ticket.py` is frozen like any
+fork. To change the procedure, edit that copied `ticket.py`. Keep the help
+and read-only guards and the exact-pick behavior if the fork still serves
+megalaunch.
