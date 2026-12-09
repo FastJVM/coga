@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -639,6 +639,7 @@ follows:
 branch: coga/simplify-log-4-publish-session-logs-at-session-e
 base: main
 remote: origin
+reviewed: 85a9e9e845fa784ef2115027b602c70a09b7d81a
 
 ## Design notes
 
@@ -673,9 +674,9 @@ remote: origin
 ```yaml
 title: Publish session logs and Coga state at session end
 author: claude
-author_evidence: "Attended implement session on Claude Opus 5.5 with the owner (nicktoper) present."
-head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
-base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
+author_evidence: "Claude implemented the feature with the owner present. Codex authored and reviewed the subsequent publisher corrections and regression tests."
+head: 85a9e9e845fa784ef2115027b602c70a09b7d81a
+base: f9f4fb06f4a7c73c8035cfede2bb2e7cedfce4bd
 depth: deep
 rationale: >-
   Changes where every no-ticket event is written and adds an automatic push
@@ -695,13 +696,13 @@ deviations: >-
   non-fast-forward. The acceptance criteria were rewritten with the owner
   before coding (see Design notes).
 limitations: >-
-  coga ticket/chat with a fake agent and a real Slack line are not covered
-  end to end. promote-recurring now publishes the source removal while the
-  recurring template stays local; the owner accepted this and it is
-  documented, with follow-up draft
-  simplify/log/publish-the-recurring-template-when-promoting-a-ta. An
-  accidental session publish from this checkout landed as 16ae744e0 during
-  implementation.
+  The comparison uses the local tracking ref at the start of each publish.
+  If that ref already reflects an upstream log deletion, a leftover
+  feature-branch copy qualifies under the missing-tip rule. Git may refuse
+  local catch-up after a successful push, including when replacing a
+  directory with a file. Promotion still leaves its recurring template
+  local, tracked by the owner-approved follow-up draft. The owner retained
+  the accidental implementation-session publish at 16ae744e0.
 files:
   docs/contexts/coga-dev/codebase/SKILL.md: "Source map entries for coga/session.py and the session publisher."
   src/coga/cli.py: "_session_exit_wanted and _run_with_session run the session exit after dispatch."
@@ -744,26 +745,33 @@ files:
   tests/test_usage.py: "Usage records without a ticket land in the session log."
   tests/test_usage_report.py: "Report fixture reads the session log."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: "Peer review is the next workflow step."
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 85a9e9e845fa784ef2115027b602c70a09b7d81a
+  base: f9f4fb06f4a7c73c8035cfede2bb2e7cedfce4bd
+  detail: >-
+    Codex independently reviewed Claude's implementation against the
+    recorded base and tested failures in disposable bare repositories.
+    Codex wrote and reviewed the corrections, verified that the full diff
+    contains only the expected code, tests and documentation, and approved
+    the reconciled head after the full Linux suite passed.
 checks:
-  - command: python -m pytest
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest"
     status: passed
-    head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
-    base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
-    detail: "3269 passed, 27 skipped (after rebase and the promotion doc commit)."
-  - command: python -m pytest tests/test_session_exit.py
+    head: 85a9e9e845fa784ef2115027b602c70a09b7d81a
+    base: f9f4fb06f4a7c73c8035cfede2bb2e7cedfce4bd
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12. 3276 passed, 27 skipped in 306.98s. Native Windows and macOS verification is deferred to release."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_session_exit.py"
     status: passed
-    head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
-    base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
-    detail: "32 passed."
-  - command: COGA_SESSION_ROOT=$PWD/coga python -m coga.cli validate --json
+    head: 85a9e9e845fa784ef2115027b602c70a09b7d81a
+    base: f9f4fb06f4a7c73c8035cfede2bb2e7cedfce4bd
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12. 39 passed in 15.54s."
+  - command: "COGA_SESSION_ROOT=$PWD/coga PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json"
     status: passed
-    head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
-    base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
-    detail: "Exit 0; warnings only (obsolete-key, unfrozen-workflow, empty-description, large-blackboard), none from this change."
+    head: 85a9e9e845fa784ef2115027b602c70a09b7d81a
+    base: f9f4fb06f4a7c73c8035cfede2bb2e7cedfce4bd
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12. Exit 0 with valid JSON, 123 OK, 67 warnings, zero errors."
 ```
 
 ## Implementation (2026-12-08, claude, attended)
@@ -795,10 +803,6 @@ Deviations from the proposed shape:
   seen in the two-publisher test) retries like a non-fast-forward.
 - `begin_session` also repairs a malformed inherited id in nested
   processes.
-
-Not covered by an end-to-end test: `coga ticket`/`coga chat` with a fake
-agent (test 2 is covered through `append_log` plus a publish), and a real
-Slack line (test 4 uses a `script exited` line on a done ticket).
 
 Incident: while implementing, running `python -m coga.cli validate` in
 this checkout went through the new hook and pushed `16ae744e0 coga:
@@ -916,3 +920,19 @@ the edge script fits the attached principles.
 - Carry the owner decisions on automatic publication of other tickets'
   hand edits and on command exit status into the acceptance criteria at
   the owner gate.
+
+## Peer review (2026-12-08, Codex)
+
+Codex reproduced both directions of a file/directory collision, a stale
+feature-branch log republished alongside unrelated work, and a landed push
+reported as unpublished after a local ref lock. The corrections check the
+entire proposed tree before pushing, drop each tracking-ref match before
+fetch, and report local Git failures after publication as warnings. The
+same-common-dir lock covers the snapshot and catch-up-only path.
+Broken checkout pointers fail visibly. Staged state on an unborn branch
+produces the unpublished-state note.
+
+The regression suite drives the ticket/chat aliases with a fake agent, a
+real nested bump, owner reassignment, script completion and a stubbed Slack
+transport. A two-item Megalaunch records a first-item failure and runs the
+second. Native Windows and macOS checks are deferred to release.
