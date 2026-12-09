@@ -38,7 +38,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -668,7 +668,151 @@ remote: origin
   - E7: `init` excluded from the hook; non-Git silent; unborn/no remote
     warn once and exit 0.
 
-## Evaluator review
+## PR
+
+```yaml
+title: Publish session logs and Coga state at session end
+author: claude
+author_evidence: "Attended implement session on Claude Opus 5.5 with the owner (nicktoper) present."
+head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
+base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
+depth: deep
+rationale: >-
+  Changes where every no-ticket event is written and adds an automatic push
+  to the base at the end of most commands. Behavior-wide and Git-facing; read
+  the diff, especially session_publish.py and the cli hook.
+implementation: >-
+  Session logs under coga/log/<session-id>.log replace the coga/log.md
+  fallback. The outermost coga process runs the [session] exit script
+  (git/session-exit), which publishes Coga state paths that differ from HEAD
+  as one commit on the base. The remote is the truth (owner decision
+  2026-12-08). Logs need a remote prefix; other paths need the remote to
+  still hold HEAD's version, else refuse. coga sync with no argument
+  retries; megalaunch publishes per item.
+deviations: >-
+  The publisher lives in its own coga_edge/session_publish.py and does not
+  factor _commit_on_base. A ref-lock race rejection retries like a
+  non-fast-forward. The acceptance criteria were rewritten with the owner
+  before coding (see Design notes).
+limitations: >-
+  coga ticket/chat with a fake agent and a real Slack line are not covered
+  end to end. promote-recurring now publishes the source removal while the
+  recurring template stays local; the owner accepted this and it is
+  documented, with follow-up draft
+  simplify/log/publish-the-recurring-template-when-promoting-a-ta. An
+  accidental session publish from this checkout landed as 16ae744e0 during
+  implementation.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: "Source map entries for coga/session.py and the session publisher."
+  src/coga/cli.py: "_session_exit_wanted and _run_with_session run the session exit after dispatch."
+  src/coga/commands/sync.py: "coga sync with no argument runs the session exit now."
+  src/coga/config.py: "Shared-only [session] exit key, default git/session-exit."
+  src/coga/launch_script.py: "run_hook_script factored out of run_launch_hook for the ticket-free runner."
+  src/coga/logfile.py: "Refless events and append_session_log write the session log; coga/log.md is frozen."
+  src/coga/paths.py: "session_log_path; log_path docstring marks coga/log.md frozen."
+  src/coga/recurring.py: "append_shared_log renamed append_session_log."
+  src/coga/recurring_checkout.py: "fetch_base factored out of fetch_and_compare (explicit refspec)."
+  src/coga/recurring_runner.py: "Sweep outcome lines go to the session log."
+  src/coga/resources/prompt.md: "Base prompt names session logs instead of coga/log.md."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "sync usage and which commands publish at session end."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "[session] exit row, shared only."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "New Session publish section (including the promotion caveat); Logs and coga sync rewritten."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Per-item session publish and its result detail."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Publication section: outcome lines go to the session log."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: "Usage lines go to events.log or the session log and publish at session end."
+  src/coga/resources/templates/coga/bootstrap/skills/coga/recurring/verify/SKILL.md: "Outcome line is read from the session log."
+  src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/SKILL.md: "New session-exit skill contract."
+  src/coga/resources/templates/coga/bootstrap/skills/git/session-exit/run.py: "New session-exit script entry point."
+  src/coga/session.py: "New Git-free kernel module: session ids and run_session_exit."
+  src/coga_edge/megalaunch.py: "Publish after each queue item; failures noted on the row."
+  src/coga_edge/session_publish.py: "New edge publisher: candidates, snapshot, remote-is-truth checks, commit, push retries, catch-up."
+  tests/conftest.py: "Clear session env per test; session-log helpers; shared_log_text includes session logs."
+  tests/required_package_resources.txt: "Require the session-exit skill files."
+  tests/test_cli.py: "Isolate the Windows refusal test from the session hook."
+  tests/test_commands.py: "Bootstrap-ref log reads include the session log."
+  tests/test_done_marker_emission.py: "Bootstrap-ref log reads include the session log."
+  tests/test_launch.py: "Isolate an argv-recording test from the session hook."
+  tests/test_logfile.py: "Session-log routing replaces coga/log.md expectations."
+  tests/test_notification.py: "Failure lines are read from the session log."
+  tests/test_packaging.py: "Canonical path list includes session-exit/run.py."
+  tests/test_primitives.py: "append_log without a ticket writes the session log."
+  tests/test_recurring.py: "Sweep lines read from session logs; promotion now publishes the source removal."
+  tests/test_recurring_enter_exit.py: "Outcome lines read from the session log; one test publishes via publish_session."
+  tests/test_session_exit.py: "New end-to-end and unit tests for session logs and session publish."
+  tests/test_ticket.py: "Authoring cancellation runs inside the outer session, as in a real launch."
+  tests/test_ticket_enter_exit.py: "delete/retire now publish the retired log at session end."
+  tests/test_usage.py: "Usage records without a ticket land in the session log."
+  tests/test_usage_report.py: "Report fixture reads the session log."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "Peer review is the next workflow step."
+checks:
+  - command: python -m pytest
+    status: passed
+    head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
+    base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
+    detail: "3269 passed, 27 skipped (after rebase and the promotion doc commit)."
+  - command: python -m pytest tests/test_session_exit.py
+    status: passed
+    head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
+    base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
+    detail: "32 passed."
+  - command: COGA_SESSION_ROOT=$PWD/coga python -m coga.cli validate --json
+    status: passed
+    head: d97da49f104eeaaa4ff8982274144d7f9bf4c784
+    base: 16ae744e0f6c8e22c78c63e42bca036e69cda38c
+    detail: "Exit 0; warnings only (obsolete-key, unfrozen-workflow, empty-description, large-blackboard), none from this change."
+```
+
+## Implementation (2026-12-08, claude, attended)
+
+Done, on top of `main` with ticket 3 merged:
+
+- Kernel: `coga/session.py` (ids, `begin_session`, `run_session_exit`),
+  `cli._session_exit_wanted` / `cli._run_with_session`, `[session] exit` in
+  `config.py`, `launch_script.run_hook_script`, `coga sync` with no
+  argument, `paths.session_log_path`, `logfile.append_session_log`.
+- Edge: `coga_edge/session_publish.py` (its own module, beside
+  `recurring_publication.py`, not in `ticket_git.py`); skill
+  `git/session-exit`; megalaunch `_publish_session` after each item.
+- `recurring_checkout.fetch_base` factored out of `fetch_and_compare`.
+- Docs: `coga/git` (new "Session publish", "Logs", sync), `coga/cli`,
+  `coga/configuration`, `coga/usage`, `coga/megalaunch`, `coga/recurring`
+  ("Publication"), `coga/recurring/verify`, `prompt.md`,
+  `coga-dev/codebase`, group README.
+- Tests: `tests/test_session_exit.py` (32), plus ~60 existing tests updated
+  from "refless events land in `coga/log.md`" to session logs. The conftest
+  `shared_log_text` helper now reads `log.md` plus the session logs.
+
+Deviations from the proposed shape:
+
+- No `_commit_on_base` factoring: with the remote-is-truth rule the publisher
+  shares only read-tree/commit-tree with it, and it needs push-rejection
+  classification that `run_op` hides.
+- A `[remote rejected] (failed to update ref)` push (a lost ref-lock race,
+  seen in the two-publisher test) retries like a non-fast-forward.
+- `begin_session` also repairs a malformed inherited id in nested
+  processes.
+
+Not covered by an end-to-end test: `coga ticket`/`coga chat` with a fake
+agent (test 2 is covered through `append_log` plus a publish), and a real
+Slack line (test 4 uses a `script exited` line on a done ticket).
+
+Incident: while implementing, running `python -m coga.cli validate` in
+this checkout went through the new hook and pushed `16ae744e0 coga:
+session state` to `origin/main`. It carried this checkout's pending
+ticket state: the `simplify/8` edit, the `simplify/9` draft, this ticket's
+`events.log` and body, and the group README. Reported to the owner, not
+reverted. The installed `coga` is an editable install of this checkout.
+
+Owner decisions (2026-12-08): keep the accidental `16ae744e0` push.
+`promote-recurring` leaving its template unpublished is accepted and
+documented in `coga/git`. The fix is the follow-up draft
+`simplify/log/publish-the-recurring-template-when-promoting-a-ta`, created
+locally; it publishes at the next session end or `coga sync`.
+
 
 Resolved 2026-12-08 in the acceptance criteria (see Design notes).
 

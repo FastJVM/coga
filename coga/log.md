@@ -4291,3 +4291,4 @@ CONFLICT (content): Merge conflict in coga/tasks/validate-tickets-at-create-time
 2026-12-08 11:16 v1 [recurring/upstream-coga] [system:recurring] run 2026-W50 ok
 2026-12-08 11:16 v1 [recurring/blocker-reminders] [system] script exited with code 0
 2026-12-08 11:16 v1 [recurring/blocker-reminders] [system:recurring] run 2026-12-08 ok
+2026-12-07 21:54 v1 [simplify/log/4-publish-session-logs-at-session-end] [human:nicktoper] launched (operator=claude, agent=claude)
