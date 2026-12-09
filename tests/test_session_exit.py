@@ -51,12 +51,12 @@ def _env(**extra: str) -> dict[str, str]:
 def _coga(repo, *args: str, cwd: Path | None = None, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "coga.cli", *args], cwd=cwd or repo.coga_os,
-        env=_env(**env), text=True, capture_output=True,
+        env=_env(**env), encoding="utf-8", capture_output=True,
     )
 
 
 def _remote(repo, *args: str) -> str:
-    return subprocess.run(["git", "--git-dir", str(repo.origin), *args], text=True,
+    return subprocess.run(["git", "--git-dir", str(repo.origin), *args], encoding="utf-8",
                           capture_output=True, check=True).stdout
 
 
@@ -668,7 +668,7 @@ def test_a_launch_publishes_its_late_usage_line_in_one_session_commit(sx, monkey
     def agent(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
         (sx.root / "feature.txt").write_text("feature\n", encoding="utf-8")
         result = subprocess.run([sys.executable, "-m", "coga.cli", "bump", ref.id_slug],
-                                cwd=sx.coga_os, env=env, text=True, capture_output=True)
+                                cwd=sx.coga_os, env=env, encoding="utf-8", capture_output=True)
         assert result.returncode == 0, result.stdout + result.stderr
         return ReplOutcome(0, "natural")
 

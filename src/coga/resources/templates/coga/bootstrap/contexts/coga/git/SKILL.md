@@ -231,7 +231,10 @@ stops at once. Publishers sharing a Git common dir are serialized by
 Otherwise it resolves the base (`git ls-remote` only when the local
 `<remote>/HEAD` symref is missing), drops candidates the tracking ref
 already has, and fetches only if any remain. Dropped paths stay out of that
-push even if the fetch reveals that someone changed or removed them.
+push even if the fetch reveals that someone changed or removed them. On a
+feature branch, a later session can still see a leftover log as new if the
+tracking ref already records its deletion. Remove the local copy to keep
+that deletion.
 
 **Catch-up.** After a push, or when every candidate is already on the
 remote and the local base is behind, the local base follows without
