@@ -272,6 +272,29 @@ def test_mode_and_symlink_changes_publish_as_such(sx):
     assert "120000 blob" in next(l for l in listed.splitlines() if l.endswith("link.md"))
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+def test_disabled_filemode_keeps_the_tracked_mode(sx):
+    d = _ticket(sx, "filemode")
+    plain = d / "notes.md"
+    script = d / "tool.sh"
+    plain.write_text("v1\n", encoding="utf-8")
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    script.chmod(0o755)
+    sx.git("add", "-A")
+    sx.git("commit", "-qm", "files")
+    sx.git("push", "-q", "origin", "main")
+    sx.git("config", "core.filemode", "false")
+    plain.write_text("v2\n", encoding="utf-8")
+    plain.chmod(0o755)
+    script.write_text("#!/bin/sh\necho\n", encoding="utf-8")
+    script.chmod(0o644)
+    _publish(sx)
+    listed = _remote(sx, "ls-tree", "main", "--", "coga/tasks/filemode/")
+    assert "100644 blob" in next(l for l in listed.splitlines() if l.endswith("notes.md"))
+    assert "100755 blob" in next(l for l in listed.splitlines() if l.endswith("tool.sh"))
+    assert _remote_show(sx, "coga/tasks/filemode/notes.md") == "v2\n"
+
+
 # --- 8: deletion --------------------------------------------------------------------
 
 

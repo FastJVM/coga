@@ -193,6 +193,8 @@ an untouched old copy of a ticket on an old branch, or a ticket the branch
 predates, is never published. Only changed entries are written into the
 remote tip's tree. If adding a file would displace a remote-only directory
 or one of its parent files, publication refuses and names the displaced paths.
+Where Git ignores the executable bit (Windows, or `core.filemode=false`),
+a regular file keeps the mode `HEAD` records for it.
 
 **The remote is the truth.** Ticket state is pushed to the base as soon as
 possible, so the remote is authoritative. With every candidate's blob and

@@ -189,11 +189,24 @@ def _tree_entries(top: Path, rev: str | None, paths: StatePaths) -> dict[str, tu
     return entries
 
 
+def _trusts_exec_bit(top: Path) -> bool:
+    """Whether Git honours the working-tree executable bit (`core.filemode`).
+
+    Windows has no POSIX executable bit; elsewhere `core.filemode=false`
+    (for example on CIFS mounts) tells Git to ignore it.
+    """
+    if os.name == "nt":
+        return False
+    completed = _git(top, "config", "--type=bool", "--get", "core.filemode")
+    return os.fsdecode(completed.stdout).strip() != "false"
+
+
 def snapshot(
     paths: StatePaths, candidates: list[str], head: dict[str, tuple[str, str]],
 ) -> dict[str, Entry]:
     """Each candidate's working entry, written to the object store once."""
     top = paths.top
+    trust_exec_bit = _trusts_exec_bit(top)
     entries: dict[str, Entry] = {}
     for rel in candidates:
         path = top / rel
@@ -219,9 +232,10 @@ def snapshot(
             entries[rel] = ("120000", oid)
         elif stat.S_ISREG(mode):
             oid = _out(top, "hash-object", "-w", f"--path={rel}", "--", rel)
-            file_mode = "100755" if mode & stat.S_IXUSR else "100644"
-            if os.name == "nt":
-                # Windows has no POSIX executable bit. Preserve Git's mode.
+            if trust_exec_bit:
+                file_mode = "100755" if mode & stat.S_IXUSR else "100644"
+            else:
+                # Git ignores the working-tree executable bit. Preserve its mode.
                 previous_mode = head.get(rel, ("100644", ""))[0]
                 file_mode = "100755" if previous_mode == "100755" else "100644"
             entries[rel] = (file_mode, oid)
