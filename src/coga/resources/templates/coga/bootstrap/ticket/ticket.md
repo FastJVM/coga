@@ -12,7 +12,7 @@ run this directory's `ticket.py` from the host repository root. Omit the
 operand for an empty interview. The script starts one guided session and
 validates local edits after a successful interview.
 
-Use `coga create "<title>"` to write a raw draft directly.
+Use `coga create "<title>"` to write a raw ticket directly.
 
 ## Context
 

@@ -181,7 +181,7 @@ client file still writes the finding, marked `owner: coga` (see the finding
 block below); Phase 6 routes it to the client checkout's append-only
 `coga/upstream-coga.md`, which the Coga repo's `recurring/upstream-coga` job
 sweeps and turns into real tickets there. An `owner: coga` finding never
-proposes a local edit — no proposal PR, no draft ticket, no context change in
+proposes a local edit — no proposal PR, no ticket, no context change in
 the client repo. In the Coga source repo every Coga-owned file is in the corpus,
 so no `owner: coga` finding arises there.
 

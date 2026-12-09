@@ -76,6 +76,7 @@ def ss(git_repo, monkeypatch, tmp_path):
     created = create_task(
         cfg=cfg, title="Step scripts", workflow_name="ss", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        description="Exercise the step scripts.",
     )
     ref = resolve_task(cfg, created["slug"])
     for key in [k for k in os.environ if k.startswith("COGA_") and k != "COGA_SYSTEM_TMPDIR"]:
@@ -157,7 +158,7 @@ def test_leftover_frozen_git_mode_is_reported_and_refused(ss):
     assert _calls(log) == []
 
 
-def test_step_script_reads_frozen_and_draft(ss):
+def test_step_script_reads_frozen_and_bare_refs(ss):
     repo, _, _ = ss
     cfg = load_config(repo.coga_os)
     assert step_script(None, cfg, "exit") is None
@@ -224,13 +225,6 @@ def test_mark_and_block_run_exit(ss, argv):
     result = CliRunner().invoke(app, [a.replace("{slug}", ref.id_slug) for a in argv])
     assert result.exit_code == 0, result.output
     assert len(_calls(log)) == 1 and _calls(log)[0].startswith("exit ")
-
-
-def test_mark_active_and_paused_do_not_run_exit(ss):
-    _, ref, log = ss
-    assert CliRunner().invoke(app, ["mark", "paused", ref.id_slug]).exit_code == 0
-    assert CliRunner().invoke(app, ["mark", "active", ref.id_slug]).exit_code == 0
-    assert _calls(log) == []
 
 
 def test_failed_exit_keeps_the_write_and_fails_the_command(ss, monkeypatch):
@@ -417,7 +411,7 @@ def test_launch_enters_once_for_a_step_with_script_and_agent_phases(ss, monkeypa
 
 
 @pytest.mark.parametrize("first_step", ["script", "agent"])
-def test_megalaunch_preserves_draft_activation_after_enter(ss, monkeypatch, first_step):
+def test_megalaunch_preserves_launch_preparation_after_enter(ss, monkeypatch, first_step):
     from packaged.megalaunch import run_megalaunch
 
     repo, ref, log = ss
@@ -427,10 +421,10 @@ def test_megalaunch_preserves_draft_activation_after_enter(ss, monkeypatch, firs
             WORKFLOW.replace("    run: test/advance\n", "") + "\n## prepare\nPrepare it.\n",
             encoding="utf-8",
         )
-    draft = read_ticket(ref)
-    draft.frontmatter.update(status="draft", workflow="ss")
-    draft.frontmatter.pop("step")
-    draft.write(ref.ticket_path)
+    stub = read_ticket(ref)
+    stub.frontmatter.update(workflow="ss")
+    stub.frontmatter.pop("step")
+    stub.write(ref.ticket_path)
     monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
 
     def fake_spawn(cfg, agent_ref, ticket, agent, *, env, **kwargs):

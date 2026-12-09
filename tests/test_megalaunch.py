@@ -47,7 +47,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [git]
         enabled = false
         [notification.slack]
@@ -102,8 +101,6 @@ def test_megalaunch_help_describes_drain_order() -> None:
     assert all(prefix in help_text for prefix in ("1-", "2-", "3-"))
 
 
-
-
 def test_drain_order_follows_created_without_a_log(repo: Path) -> None:
     """Queue order needs no `coga/log.md`: `created:` orders, blocks kept."""
     from packaged.megalaunch import _tasks_in_service_order
@@ -143,8 +140,6 @@ def _no_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
     monkeypatch.setattr("packaged.megalaunch.notification.post", lambda cfg, msg: None)
     monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
-
-
 
 
 _UNSIGNALLED = "but the supervisor saw no done signal"
@@ -187,6 +182,7 @@ def test_megalaunch_skips_open_blocker(repo: Path) -> None:
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     result = CliRunner().invoke(
         cli_app,
@@ -219,6 +215,7 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
             owner="lea",
             agent="claude",
             status="active",
+            description="Do the work.",
         )
         ticket = Ticket.read(dependency["path"] / "ticket.md")
         ticket.frontmatter["status"] = status if status != "human" else "active"
@@ -234,6 +231,7 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     reasons = [
         f"Depends on {dependencies[0]['slug']}: need its result",
@@ -265,10 +263,10 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
         assert run.results[0].outcome == "skipped-unresolved-blocker"
 
 
-def test_megalaunch_drain_keeps_ask_open_when_activation_refuses(
+def test_megalaunch_drain_keeps_ask_open_when_preparation_refuses(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A drained ticket that cannot activate keeps its ask and stays reportable."""
+    """A drained ticket that cannot be prepared keeps its ask and stays reportable."""
     from coga.blackboard import append_blocker, open_blockers
     from packaged.blocker_reminders import scan_blocker_reminders
 
@@ -281,6 +279,7 @@ def test_megalaunch_drain_keeps_ask_open_when_activation_refuses(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     dependency = create_task(
         cfg=cfg,
@@ -290,6 +289,7 @@ def test_megalaunch_drain_keeps_ask_open_when_activation_refuses(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     append_blocker(
         Path(blocked["path"]) / "ticket.md",
@@ -298,7 +298,7 @@ def test_megalaunch_drain_keeps_ask_open_when_activation_refuses(
     )
     ticket = Ticket.read(blocked["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
-    # No `workflow:` — activation refuses, so the drain must not resolve.
+    # No `workflow:` — preparation refuses, so the drain must not resolve.
     ticket.frontmatter.pop("workflow", None)
     ticket.frontmatter.pop("step", None)
     ticket.write(blocked["path"] / "ticket.md")
@@ -342,6 +342,7 @@ def test_megalaunch_dependency_drain_reaches_fixed_point(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     middle = create_task(
         cfg=cfg,
@@ -351,6 +352,7 @@ def test_megalaunch_dependency_drain_reaches_fixed_point(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     first = create_task(
         cfg=cfg,
@@ -360,6 +362,7 @@ def test_megalaunch_dependency_drain_reaches_fixed_point(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     for ref, dependency in ((last, middle), (middle, first)):
         append_blocker(
@@ -396,6 +399,7 @@ def test_megalaunch_drain_shares_max_tasks_budget(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     dependency = create_task(
         cfg=cfg,
@@ -405,6 +409,7 @@ def test_megalaunch_drain_shares_max_tasks_budget(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     append_blocker(
         Path(blocked["path"]) / "ticket.md",
@@ -441,6 +446,7 @@ def test_megalaunch_drain_normalizes_trailing_slash_directory_scope(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     dependency_ticket = Ticket.read(dependency["path"] / "ticket.md")
     dependency_ticket.frontmatter["status"] = "done"
@@ -455,6 +461,7 @@ def test_megalaunch_drain_normalizes_trailing_slash_directory_scope(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     append_blocker(
         Path(blocked["path"]) / "ticket.md",
@@ -488,6 +495,7 @@ def test_megalaunch_explicit_selection_does_not_expand_into_dependency_drain(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     dependency = create_task(
         cfg=cfg,
@@ -497,6 +505,7 @@ def test_megalaunch_explicit_selection_does_not_expand_into_dependency_drain(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     append_blocker(
         Path(blocked["path"]) / "ticket.md",
@@ -582,6 +591,7 @@ def test_megalaunch_selection_reports_unlaunchable_picks(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(done["path"] / "ticket.md")
     ticket.frontmatter["status"] = "done"
@@ -595,33 +605,42 @@ def test_megalaunch_selection_reports_unlaunchable_picks(
         owner="marc",
         agent="claude",
         status="canceled",
+        description="Do the work.",
     )
     workflowless = create_task(
         cfg=cfg,
-        title="Shapeless draft",
+        title="Shapeless stub",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(workflowless["path"] / "ticket.md")
     ticket.frontmatter["workflow"] = None
+    ticket.frontmatter.pop("step", None)
     ticket.write(workflowless["path"] / "ticket.md")
+    undescribed = _ticket(cfg, "Undescribed stub")
+    _undescribed(Path(undescribed["path"]))
 
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(
         cfg,
-        selection=[done["slug"], canceled["slug"], workflowless["slug"]],
+        selection=[
+            done["slug"], canceled["slug"], workflowless["slug"],
+            undescribed["slug"],
+        ],
     )
 
     assert launched == []
-    assert run.counts["skipped-unlaunchable"] == 3
+    assert run.counts["skipped-unlaunchable"] == 4
     outcomes = {result.slug: result.detail for result in run.results}
     assert outcomes[done["slug"]] == "status is done"
     assert outcomes[canceled["slug"]] == "status is canceled"
     assert "no workflow" in outcomes[workflowless["slug"]]
+    assert "its `## Description` is empty" in outcomes[undescribed["slug"]]
 
 
 def test_megalaunch_selection_launches_other_owners_ticket(
@@ -638,6 +657,7 @@ def test_megalaunch_selection_launches_other_owners_ticket(
         owner="lea",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
 
     launched = _done_on_spawn(monkeypatch)
@@ -648,41 +668,264 @@ def test_megalaunch_selection_launches_other_owners_ticket(
     assert run.counts["completed"] == 1
 
 
-def test_megalaunch_selection_activates_draft_and_paused(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A picked draft / paused ticket activates inline, like `coga launch`."""
-    cfg = load_config(repo)
-    draft = create_task(
+def _ticket(cfg, title: str, **overrides) -> dict:
+    """A launchable `code` ticket; `overrides` edit its frontmatter after create."""
+    created = create_task(
         cfg=cfg,
-        title="Draft pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    paused = create_task(
-        cfg=cfg,
-        title="Paused pick",
+        title=title,
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
-    ticket = Ticket.read(paused["path"] / "ticket.md")
-    ticket.frontmatter["status"] = "paused"
-    ticket.write(paused["path"] / "ticket.md")
+    if overrides:
+        ticket = Ticket.read(created["path"] / "ticket.md")
+        for key, value in overrides.items():
+            if value is None:
+                ticket.frontmatter.pop(key, None)
+            else:
+                ticket.frontmatter[key] = value
+        ticket.write(created["path"] / "ticket.md")
+    return created
+
+
+def _undescribed(task_dir: Path) -> None:
+    """Empty the ticket's `## Description`, leaving a stub launch refuses."""
+    path = task_dir / "ticket.md"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("Do the work.\n", "", 1),
+        encoding="utf-8", newline="\n",
+    )
+
+
+def test_megalaunch_selection_prepares_bare_ref_pick(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A picked ticket with a bare `workflow:` ref is prepared inline, like
+    `coga launch`: frozen, step 1 seeded, one log line, then it runs."""
+    cfg = load_config(repo)
+    pick = _ticket(cfg, "Bare pick", workflow="code", step=None)
+    seen: list[tuple[str, object, object]] = []
+    import packaged.megalaunch as megalaunch_module
+
+    launched = _done_on_spawn(monkeypatch)
+    real_spawn = megalaunch_module.spawn_agent_session
+
+    def spy(cfg_, ref_obj, ticket, agent, **kwargs):  # type: ignore[no-untyped-def]
+        on_disk = Ticket.read(ref_obj.ticket_path)
+        seen.append((on_disk.status, on_disk.step, on_disk.workflow))
+        return real_spawn(cfg_, ref_obj, ticket, agent, **kwargs)
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spy)
+
+    run = run_megalaunch(cfg, selection=[pick["slug"]])
+
+    assert launched == [pick["slug"]]
+    assert run.counts["completed"] == 1
+    status, step, workflow = seen[0]
+    assert status == "active" and step == "1 (implement)"
+    assert isinstance(workflow, dict) and workflow["name"] == "code"
+    lines = [
+        line for line in ticket_log_text(pick["path"]).splitlines()
+        if f"[{pick['slug']}]" in line
+    ]
+    assert sum(
+        "prepared for launch (workflow code frozen, step 1 (implement), "
+        "agent claude) via coga megalaunch" in line
+        for line in lines
+    ) == 1
+    assert not any("started (" in line for line in lines)
+
+
+def test_megalaunch_selection_blocked_pick_keeps_status_and_ask(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An explicit blocked pick with a real ask resumes as `blocked`: the check
+    phase's preparation never flips it, and the ask reaches the session open."""
+    from coga.blackboard import append_blocker, open_blockers
+
+    cfg = load_config(repo)
+    pick = _ticket(cfg, "Blocked pick")
+    append_blocker(
+        Path(pick["path"]) / "ticket.md", actor="claude",
+        reason="Which region should we use?",
+    )
+    ticket = Ticket.read(pick["path"] / "ticket.md")
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(pick["path"] / "ticket.md")
+    seen: list[tuple[str, list[str]]] = []
+
+    def fake_spawn(cfg_, ref_obj, ticket, agent, **kwargs):  # type: ignore[no-untyped-def]
+        seen.append((
+            Ticket.read(ref_obj.ticket_path).status,
+            [b.reason for b in open_blockers(ref_obj.ticket_path)],
+        ))
+
+        class _Session:
+            exit_code = 0
+            termination_kind = "natural"
+            done_signalled = False
+
+        return _Session()
+
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+
+    run_megalaunch(cfg, selection=[pick["slug"]])
+
+    assert seen == [("blocked", ["Which region should we use?"])]
+    after = Ticket.read(pick["path"] / "ticket.md")
+    assert after.status == "blocked"
+    assert [b.reason for b in open_blockers(Path(pick["path"]) / "ticket.md")] == [
+        "Which region should we use?"
+    ]
+
+
+def test_megalaunch_sweep_silently_skips_stubs(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bare sweep passes over stubs without a result row; ready work runs."""
+    cfg = load_config(repo)
+    workflowless = _ticket(cfg, "Aaa no workflow", workflow=None, step=None)
+    undescribed = _ticket(cfg, "Bbb no description")
+    _undescribed(Path(undescribed["path"]))
+    ready = _ticket(cfg, "Ccc ready")
+    before = {
+        task["slug"]: (Path(task["path"]) / "ticket.md").read_bytes()
+        for task in (workflowless, undescribed)
+    }
+    launched = _done_on_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [ready["slug"]]
+    assert [result.slug for result in run.results] == [ready["slug"]]
+    assert run.counts["skipped-unlaunchable"] == 0
+    for task in (workflowless, undescribed):
+        assert (Path(task["path"]) / "ticket.md").read_bytes() == before[task["slug"]]
+
+
+def test_megalaunch_selection_does_not_prepare_pick_refused_by_preflight(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pick the launch preflights refuse is never written as prepared.
+
+    The refusal lands before the preparation write, so the ticket keeps its
+    bytes and gets no `prepared for launch` line — and one bad pick does not
+    end the sweep.
+    """
+    cfg = load_config(repo)
+    # Mapping-form `secrets:` is malformed — `build_launch_env` refuses it.
+    refused = _ticket(
+        cfg, "Bad secrets pick", workflow="code", step=None,
+        secrets={"stripe_key": "env:STRIPE_SECRET_KEY"},
+    )
+    healthy = _ticket(cfg, "Good pick", workflow="code", step=None)
+    before = (Path(refused["path"]) / "ticket.md").read_bytes()
 
     launched = _done_on_spawn(monkeypatch)
 
-    run = run_megalaunch(cfg, selection=[draft["slug"], paused["slug"]])
+    run = run_megalaunch(cfg, selection=[refused["slug"], healthy["slug"]])
 
-    assert sorted(launched) == sorted([draft["slug"], paused["slug"]])
-    assert run.counts["completed"] == 2
-    assert Ticket.read(draft["path"] / "ticket.md").status == "done"
-    assert Ticket.read(paused["path"] / "ticket.md").status == "done"
+    result = next(r for r in run.results if r.slug == refused["slug"])
+    assert result.outcome == "failed"
+    assert "secrets" in result.detail
+    assert result.launched is False
+    assert (Path(refused["path"]) / "ticket.md").read_bytes() == before
+    assert _log_lines_for(cfg, refused["slug"], "prepared for launch") == []
+    assert launched == [healthy["slug"]]
+    assert len(_log_lines_for(cfg, healthy["slug"], "prepared for launch")) == 1
+
+
+def test_megalaunch_selection_does_not_prepare_pick_without_agent_cli(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The missing-CLI refusal is upstream of the preparation write too."""
+    cfg = load_config(repo)
+    pick = _ticket(cfg, "No CLI pick", workflow="code", step=None)
+    before = (Path(pick["path"]) / "ticket.md").read_bytes()
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name: None)
+
+    run = run_megalaunch(cfg, selection=[pick["slug"]])
+
+    result = next(r for r in run.results if r.slug == pick["slug"])
+    assert result.outcome == "failed"
+    assert "claude" in result.detail
+    assert "Set `cli` in [agents.claude] in coga.toml" in result.detail
+    assert "PATH" not in result.detail
+    assert (Path(pick["path"]) / "ticket.md").read_bytes() == before
+    assert _log_lines_for(cfg, pick["slug"], "prepared for launch") == []
+
+
+def test_megalaunch_selection_leaves_picks_beyond_max_tasks_unprepared(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--max-tasks` stops before the second pick, so it is never prepared:
+    nothing on disk claims work began on a session that never started."""
+    cfg = load_config(repo)
+    first = _ticket(cfg, "Aaa reached pick", workflow="code", step=None)
+    second = _ticket(cfg, "Bbb unreached pick", workflow="code", step=None)
+    before = (Path(second["path"]) / "ticket.md").read_bytes()
+
+    launched = _done_on_spawn(monkeypatch)
+
+    run_megalaunch(cfg, selection=[first["slug"], second["slug"]], max_tasks=1)
+
+    assert launched == [first["slug"]]
+    assert (Path(second["path"]) / "ticket.md").read_bytes() == before
+    assert _log_lines_for(cfg, second["slug"], "prepared for launch") == []
+
+
+def test_megalaunch_selection_without_opt_in_skips_authoring(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A picked stub with `author_stubs=False` (the default) is never authored;
+    it is reported unlaunchable with the fix, and ready picks still run."""
+    cfg = load_config(repo)
+    stub = _ticket(cfg, "Aaa stub")
+    _undescribed(Path(stub["path"]))
+    ready = _ticket(cfg, "Bbb ready")
+
+    def boom(  # type: ignore[no-untyped-def]
+        cfg_, ref, ticket, *, agent_override=None
+    ):
+        raise AssertionError("authoring must not run without opt-in")
+
+    monkeypatch.setattr("packaged.megalaunch._author_stub", boom)
+    launched = _done_on_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg, selection=[stub["slug"], ready["slug"]])
+
+    assert launched == [ready["slug"]]
+    row = next(r for r in run.results if r.slug == stub["slug"])
+    assert row.outcome == "skipped-unlaunchable"
+    assert "its `## Description` is empty" in row.detail
+    assert f"coga ticket {stub['slug']}" in row.detail
+    assert Ticket.read(stub["path"] / "ticket.md").status == "active"
+
+
+def test_megalaunch_selection_stub_unready_after_authoring_is_reported(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the authoring interview leaves a stub unlaunchable, the pick is
+    reported as unlaunchable rather than silently dropped."""
+    cfg = load_config(repo)
+    stub = _ticket(cfg, "Never made ready", workflow=None, step=None)
+
+    # The interview runs but the human leaves without adding a workflow.
+    monkeypatch.setattr(
+        "packaged.megalaunch._author_stub",
+        lambda cfg_, ref, ticket, *, agent_override=None: None,
+    )
+    launched = _done_on_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg, selection=[stub["slug"]], author_stubs=True)
+
+    assert launched == []
+    assert run.counts["skipped-unlaunchable"] == 1
+    assert "no workflow" in run.results[0].detail
 
 
 def _log_lines_for(cfg, slug: str, needle: str) -> list[str]:
@@ -694,91 +937,10 @@ def _log_lines_for(cfg, slug: str, needle: str) -> list[str]:
     ]
 
 
-def test_megalaunch_selection_does_not_activate_pick_refused_by_preflight(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A pick the launch preflights refuse is never written as `active`.
-
-    `active` on disk means a session began. The refusal now lands before the
-    durable flip, so the ticket stays a draft with no `activated` log line —
-    and one bad pick does not end the sweep.
-    """
-    cfg = load_config(repo)
-    refused = create_task(
-        cfg=cfg,
-        title="Bad secrets pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    healthy = create_task(
-        cfg=cfg,
-        title="Good pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    ticket = Ticket.read(refused["path"] / "ticket.md")
-    # Mapping-form `secrets:` is malformed — `build_launch_env` refuses it in
-    # the preflight, which the old code only reached after activating.
-    ticket.frontmatter["secrets"] = {"stripe_key": "env:STRIPE_SECRET_KEY"}
-    ticket.write(refused["path"] / "ticket.md")
-    before = (Path(refused["path"]) / "ticket.md").read_bytes()
-
-    launched = _done_on_spawn(monkeypatch)
-
-    run = run_megalaunch(cfg, selection=[refused["slug"], healthy["slug"]])
-
-    result = next(r for r in run.results if r.slug == refused["slug"])
-    assert result.outcome == "failed"
-    assert "secrets" in result.detail
-    assert result.launched is False
-    # Nothing durable happened: same bytes, same status, no activation logged.
-    assert (Path(refused["path"]) / "ticket.md").read_bytes() == before
-    assert Ticket.read(refused["path"] / "ticket.md").status == "draft"
-    assert _log_lines_for(cfg, refused["slug"], "activated") == []
-    # The sweep carried on, and the healthy pick activated as it launched.
-    assert launched == [healthy["slug"]]
-    assert len(_log_lines_for(cfg, healthy["slug"], "activated")) == 1
-
-
-def test_megalaunch_selection_does_not_activate_pick_without_agent_cli(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The missing-CLI refusal is upstream of activation too."""
-    cfg = load_config(repo)
-    draft = create_task(
-        cfg=cfg,
-        title="No CLI pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    before = (Path(draft["path"]) / "ticket.md").read_bytes()
-    monkeypatch.setattr("coga.launch.shutil.which", lambda name: None)
-
-    run = run_megalaunch(cfg, selection=[draft["slug"]])
-
-    result = next(r for r in run.results if r.slug == draft["slug"])
-    assert result.outcome == "failed"
-    assert "claude" in result.detail
-    assert "Set `cli` in [agents.claude] in coga.toml" in result.detail
-    assert "PATH" not in result.detail
-    assert (Path(draft["path"]) / "ticket.md").read_bytes() == before
-    assert Ticket.read(draft["path"] / "ticket.md").status == "draft"
-    assert _log_lines_for(cfg, draft["slug"], "activated") == []
-
-
 def test_megalaunch_selection_refuses_invalid_status_before_spawn(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Narrowing for prospective activation must not admit malformed state."""
+    """Narrowing for prospective preparation must not admit malformed state."""
     cfg = load_config(repo)
     malformed = create_task(
         cfg=cfg,
@@ -788,6 +950,7 @@ def test_megalaunch_selection_refuses_invalid_status_before_spawn(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(malformed["path"] / "ticket.md")
     ticket.frontmatter["status"] = "unexpected"
@@ -803,162 +966,25 @@ def test_megalaunch_selection_refuses_invalid_status_before_spawn(
     assert Ticket.read(malformed["path"] / "ticket.md").status == "unexpected"
 
 
-def test_megalaunch_selection_leaves_picks_beyond_max_tasks_unactivated(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`--max-tasks` stops before the second pick, so it is never activated.
-
-    Activation is deferred into each ticket's own launch, so a pick the run
-    never reaches keeps its draft status. Deliberate: nothing on disk should
-    claim work began on a session that never started.
-    """
-    cfg = load_config(repo)
-    first = create_task(
-        cfg=cfg,
-        title="Aaa reached pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    second = create_task(
-        cfg=cfg,
-        title="Bbb unreached pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    before = (Path(second["path"]) / "ticket.md").read_bytes()
-
-    launched = _done_on_spawn(monkeypatch)
-
-    run_megalaunch(
-        cfg,
-        selection=[first["slug"], second["slug"]],
-        max_tasks=1,
-    )
-
-    assert launched == [first["slug"]]
-    assert (Path(second["path"]) / "ticket.md").read_bytes() == before
-    assert Ticket.read(second["path"] / "ticket.md").status == "draft"
-    assert _log_lines_for(cfg, second["slug"], "activated") == []
-
-
-def test_megalaunch_selection_logs_activation_before_start(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A working pick is activated before its session; the start writes nothing."""
-    cfg = load_config(repo)
-    draft = create_task(
-        cfg=cfg,
-        title="Ordinary pick",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-
-    launched = _done_on_spawn(monkeypatch)
-
-    run = run_megalaunch(cfg, selection=[draft["slug"]])
-
-    assert launched == [draft["slug"]]
-    assert run.counts["completed"] == 1
-    lines = [
-        line
-        for line in ticket_log_text(draft["path"]).splitlines()
-        if f"[{draft['slug']}]" in line
-    ]
-    assert any("activated (draft → active) via coga megalaunch" in line for line in lines)
-    assert not any("started (" in line for line in lines)
-
-
-def test_megalaunch_selection_without_opt_in_skips_authoring(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A draft with `author_drafts=False` (the default) is never authored — it
-    activates and launches on the workflow it already has."""
-    cfg = load_config(repo)
-    draft = create_task(
-        cfg=cfg,
-        title="Ready draft",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-
-    def boom(  # type: ignore[no-untyped-def]
-        cfg_, ref, ticket, *, agent_override=None
-    ):
-        raise AssertionError("authoring must not run without opt-in")
-
-    monkeypatch.setattr("packaged.megalaunch._author_draft", boom)
-    launched = _done_on_spawn(monkeypatch)
-
-    run = run_megalaunch(cfg, selection=[draft["slug"]])  # author_drafts defaults off
-
-    assert launched == [draft["slug"]]
-    assert run.counts["completed"] == 1
-    assert Ticket.read(draft["path"] / "ticket.md").status == "done"
-
-
-def test_megalaunch_selection_draft_unready_after_authoring_is_reported(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """If the authoring interview leaves a draft not-ready, the pick is
-    reported as unlaunchable rather than silently dropped."""
-    cfg = load_config(repo)
-    draft = create_task(
-        cfg=cfg,
-        title="Never made ready",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    t = Ticket.read(draft["path"] / "ticket.md")
-    t.frontmatter["workflow"] = None
-    t.write(draft["path"] / "ticket.md")
-
-    # The interview runs but the human leaves without adding a workflow.
-    monkeypatch.setattr(
-        "packaged.megalaunch._author_draft",
-        lambda cfg_, ref, ticket, *, agent_override=None: None,
-    )
-    launched = _done_on_spawn(monkeypatch)
-
-    run = run_megalaunch(cfg, selection=[draft["slug"]], author_drafts=True)
-
-    assert launched == []
-    assert run.counts["skipped-unlaunchable"] == 1
-    assert "no workflow" in run.results[0].detail
-
-
-def test_author_draft_reports_incomplete_bootstrap_override(
+def test_author_stub_reports_incomplete_bootstrap_override(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from packaged.megalaunch import _author_draft
+    from packaged.megalaunch import _author_stub
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
-    draft = create_task(
+    stub = create_task(
         cfg=cfg,
-        title="Lonely draft",
+        title="Lonely stub",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
-    ref = resolve_task(cfg, draft["slug"])
-    before = Ticket.read(draft["path"] / "ticket.md").frontmatter
+    ref = resolve_task(cfg, stub["slug"])
+    before = Ticket.read(stub["path"] / "ticket.md").frontmatter
     local = repo / "bootstrap/ticket"
     local.mkdir(parents=True)
     (local / "ticket.md").write_text("---\ntitle: Authoring override\n---\n", encoding="utf-8")
@@ -967,34 +993,35 @@ def test_author_draft_reports_incomplete_bootstrap_override(
         pytest.fail("incomplete override launched the authoring child")
 
     monkeypatch.setattr("packaged.megalaunch.invoke_ticket_authoring", unexpected_interview)
-    _author_draft(cfg, ref, Ticket.read(draft["path"] / "ticket.md"))
+    _author_stub(cfg, ref, Ticket.read(stub["path"] / "ticket.md"))
 
     assert "Restore the packaged script entry" in capsys.readouterr().err
-    assert Ticket.read(draft["path"] / "ticket.md").frontmatter == before
+    assert Ticket.read(stub["path"] / "ticket.md").frontmatter == before
 
 
-def test_author_draft_prefers_megalaunch_agent_override(
+def test_author_stub_prefers_megalaunch_agent_override(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The megalaunch override also selects the picked draft's authoring
+    """The megalaunch override also selects the picked stub's authoring
     assistant, without changing the ticket's persisted assignee."""
-    from packaged.megalaunch import _author_draft
+    from packaged.megalaunch import _author_stub
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
-    draft = create_task(
+    stub = create_task(
         cfg=cfg,
         title="Author with Codex",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
-    ref = resolve_task(cfg, draft["slug"])
+    ref = resolve_task(cfg, stub["slug"])
     captured: dict[str, object] = {}
 
-    # Reusing the draft as the bootstrap ref gives the fallback path a Claude
+    # Reusing the stub as the bootstrap ref gives the fallback path a Claude
     # main agent. The explicit Codex override must still win.
     monkeypatch.setattr(
         "packaged.megalaunch.resolve_bootstrap", lambda cfg_, name: ref
@@ -1004,19 +1031,19 @@ def test_author_draft_prefers_megalaunch_agent_override(
         lambda cfg, ref, *, agent_name: captured.update(launch_agent=agent_name) or 0,
     )
 
-    _author_draft(
+    _author_stub(
         cfg,
         ref,
-        Ticket.read(draft["path"] / "ticket.md"),
+        Ticket.read(stub["path"] / "ticket.md"),
         agent_override="codex",
     )
 
     assert captured["launch_agent"] == "codex"
-    # `--agent` selects the interviewer only; it never lands on the edited draft.
-    assert Ticket.read(draft["path"] / "ticket.md").agent == "claude"
+    # `--agent` selects the interviewer only; it never lands on the edited stub.
+    assert Ticket.read(stub["path"] / "ticket.md").agent == "claude"
 
 
-def _capture_author_draft(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+def _capture_author_stub(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """Stub the interview and fail on any prompt: the batched pass never asks."""
     captured: dict[str, object] = {}
 
@@ -1031,54 +1058,56 @@ def _capture_author_draft(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     return captured
 
 
-def test_author_draft_prefers_draft_agent_over_bootstrap(
+def test_author_stub_prefers_stub_agent_over_bootstrap(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The picked draft's own `agent:` beats the packaged bootstrap/ticket's
+    """The picked stub's own `agent:` beats the packaged bootstrap/ticket's
     `agent: claude`."""
-    from packaged.megalaunch import _author_draft
+    from packaged.megalaunch import _author_stub
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
-    draft = create_task(
+    stub = create_task(
         cfg=cfg,
-        title="Author as draft agent",
+        title="Author as stub agent",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="codex",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
-    captured = _capture_author_draft(monkeypatch)
+    captured = _capture_author_stub(monkeypatch)
 
-    _author_draft(cfg, resolve_task(cfg, draft["slug"]), Ticket.read(draft["path"] / "ticket.md"))
+    _author_stub(cfg, resolve_task(cfg, stub["slug"]), Ticket.read(stub["path"] / "ticket.md"))
 
     assert captured["launch_agent"] == "codex"
 
 
-def test_author_draft_honors_authoring_agent_env(
+def test_author_stub_honors_authoring_agent_env(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from packaged.megalaunch import _author_draft
+    from packaged.megalaunch import _author_stub
     from coga.tasks import resolve_task
 
     cfg = load_config(repo)
-    draft = create_task(
+    stub = create_task(
         cfg=cfg,
         title="Author during quota outage",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
     monkeypatch.setenv("COGA_AUTHORING_AGENT", "codex")
-    captured = _capture_author_draft(monkeypatch)
+    captured = _capture_author_stub(monkeypatch)
 
-    _author_draft(cfg, resolve_task(cfg, draft["slug"]), Ticket.read(draft["path"] / "ticket.md"))
+    _author_stub(cfg, resolve_task(cfg, stub["slug"]), Ticket.read(stub["path"] / "ticket.md"))
 
     assert captured["launch_agent"] == "codex"
-    assert Ticket.read(draft["path"] / "ticket.md").agent == "claude"
+    assert Ticket.read(stub["path"] / "ticket.md").agent == "claude"
 
 
 def test_megalaunch_authoring_reports_unknown_agent_and_continues(
@@ -1086,28 +1115,29 @@ def test_megalaunch_authoring_reports_unknown_agent_and_continues(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A bad authoring agent skips each picked draft's interview loudly —
-    naming the task, the source, and the override — leaves the draft bytes
+    """A bad authoring agent skips each picked stub's interview loudly —
+    naming the task, the source, and the override — leaves the stub bytes
     untouched, and lets the rest of the batch run."""
     cfg = load_config(repo)
-    drafts = []
+    stubs = []
     for title in ("First unready", "Second unready"):
-        draft = create_task(
+        stub = create_task(
             cfg=cfg,
             title=title,
             workflow_name="code",
             contexts=[],
             owner="marc",
             agent="claude",
-            status="draft",
+            status="active",
+            description="Do the work.",
         )
-        t = Ticket.read(draft["path"] / "ticket.md")
+        t = Ticket.read(stub["path"] / "ticket.md")
         t.frontmatter["workflow"] = None
-        t.write(draft["path"] / "ticket.md")
-        drafts.append(draft)
-    before = {d["slug"]: (Path(d["path"]) / "ticket.md").read_bytes() for d in drafts}
+        t.write(stub["path"] / "ticket.md")
+        stubs.append(stub)
+    before = {d["slug"]: (Path(d["path"]) / "ticket.md").read_bytes() for d in stubs}
     monkeypatch.setenv("COGA_AUTHORING_AGENT", "ghost")
-    _capture_author_draft(monkeypatch)
+    _capture_author_stub(monkeypatch)
     monkeypatch.setattr(
         "packaged.megalaunch.invoke_ticket_authoring",
         lambda *args, **kwargs: pytest.fail("no interview may spawn"),
@@ -1115,15 +1145,15 @@ def test_megalaunch_authoring_reports_unknown_agent_and_continues(
     launched = _done_on_spawn(monkeypatch)
 
     run = run_megalaunch(
-        cfg, selection=[d["slug"] for d in drafts], author_drafts=True
+        cfg, selection=[d["slug"] for d in stubs], author_stubs=True
     )
 
     assert launched == []
     assert run.counts["skipped-unlaunchable"] == 2
     err = capsys.readouterr().err
-    for draft in drafts:
-        assert f"{draft['slug']}: skipping guided authoring" in err
-        assert (Path(draft["path"]) / "ticket.md").read_bytes() == before[draft["slug"]]
+    for stub in stubs:
+        assert f"{stub['slug']}: skipping guided authoring" in err
+        assert (Path(stub["path"]) / "ticket.md").read_bytes() == before[stub["slug"]]
     assert "from COGA_AUTHORING_AGENT" in err
     assert "pass --agent" in err
 
@@ -1152,6 +1182,7 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     running = create_task(
         cfg=cfg,
@@ -1161,19 +1192,21 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(running["path"] / "ticket.md")
     ticket.frontmatter["status"] = "active"
     ticket.write(running["path"] / "ticket.md")
-    draft = create_task(
-        # draft with a workflow — offered (activates inline)
+    bare = create_task(
+        # bare workflow ref, no step — offered (prepared at launch)
         cfg=cfg,
-        title="Still a draft",
+        title="Unprepared one",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
     foreign = create_task(  # someone else's — offered (explicit picks launch it)
         cfg=cfg,
@@ -1184,18 +1217,20 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         agent="claude",
         status="active",
     )
-    paused = create_task(
+    _unprepare(Path(bare["path"]))
+    held = create_task(
         cfg=cfg,
-        title="Paused one",
+        title="Blocked one",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
-    ticket = Ticket.read(paused["path"] / "ticket.md")
-    ticket.frontmatter["status"] = "paused"
-    ticket.write(paused["path"] / "ticket.md")
+    ticket = Ticket.read(held["path"] / "ticket.md")
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(held["path"] / "ticket.md")
     # done — never offered
     done = create_task(
         cfg=cfg,
@@ -1205,6 +1240,7 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(done["path"] / "ticket.md")
     ticket.frontmatter["status"] = "done"
@@ -1219,6 +1255,7 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         owner="marc",
         agent="claude",
         status="canceled",
+        description="Do the work.",
     )
     # Owner-held — still offered; the picker no longer pre-filters
     # launchability, the run reports the gate. The handoff comes from the
@@ -1231,21 +1268,23 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(human["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
     ticket.workflow["steps"][0]["assignee"] = "owner"
     ticket.write(human["path"] / "ticket.md")
-    # Draft with no workflow — still offered: the prepare phase authors it into
+    # Stub with no workflow — still offered: the prepare phase authors it into
     # shape.
     workflowless = create_task(
         cfg=cfg,
-        title="Shapeless draft",
+        title="Shapeless stub",
         workflow_name="code",
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(workflowless["path"] / "ticket.md")
     ticket.frontmatter["workflow"] = None
@@ -1259,9 +1298,9 @@ def test_launchable_candidates_all_owners_offers_any_non_terminal_status(
     assert offered == {
         active["slug"],
         running["slug"],
-        draft["slug"],
+        bare["slug"],
         foreign["slug"],
-        paused["slug"],
+        held["slug"],
         workflowless["slug"],
         human["slug"],
     }
@@ -1288,6 +1327,7 @@ def test_launchable_candidates_blocked_needs_open_asks(repo: Path) -> None:
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     append_blocker(Path(with_ask["path"]) / "ticket.md", actor="claude", reason="Which region?")
     ticket = Ticket.read(with_ask["path"] / "ticket.md")
@@ -1301,6 +1341,7 @@ def test_launchable_candidates_blocked_needs_open_asks(repo: Path) -> None:
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ticket = Ticket.read(askless["path"] / "ticket.md")
     ticket.frontmatter["status"] = "blocked"
@@ -1332,6 +1373,7 @@ def test_launchable_candidates_ordered_like_status_updated_first(
             owner="marc",
             agent="claude",
             status="active",
+            description="Do the work.",
         )
     # Rewrite each ticket's own log: stale was created first but touched
     # earlier than fresh, and silent has no log line at all (and no git
@@ -1564,6 +1606,7 @@ def test_megalaunch_cli_picker_launches_checked_tasks(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     second = create_task(
         cfg=cfg,
@@ -1573,6 +1616,7 @@ def test_megalaunch_cli_picker_launches_checked_tasks(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
 
     monkeypatch.setattr(
@@ -1595,11 +1639,12 @@ def test_megalaunch_cli_picker_launches_checked_tasks(
     assert not (repo / ".coga").exists()
 
 
-def test_megalaunch_cli_pick_prompts_before_authoring_drafts(
+def test_megalaunch_cli_pick_prompts_before_authoring_stubs(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Picking a draft raises the one-shot batch prompt; 'y' runs authoring,
-    'n' skips it — either way the ready draft still launches."""
+    """Picking a stub raises the one-shot batch prompt; 'y' runs authoring
+    (here, filling the description) and the pick launches, 'n' skips it and
+    the stub is reported unlaunchable."""
     from typer.testing import CliRunner
 
     cfg = load_config(repo)
@@ -1611,38 +1656,35 @@ def test_megalaunch_cli_pick_prompts_before_authoring_drafts(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
     )
 
+    def author(cfg_, ref, ticket, *, agent_override=None):  # type: ignore[no-untyped-def]
+        authored.append(ref.id_slug)
+        text = ref.ticket_path.read_text(encoding="utf-8")
+        ref.ticket_path.write_text(
+            text.replace("## Description\n", "## Description\n\nAuthored.\n", 1),
+            encoding="utf-8", newline="\n",
+        )
+
     for answer, expect_authored in (("y", True), ("n", False)):
-        draft = create_task(
-            cfg=cfg,
-            title=f"Draft answered {answer}",
-            workflow_name="code",
-            contexts=[],
-            owner="marc",
-            agent="claude",
-            status="draft",
-        )
+        stub = _ticket(cfg, f"Stub answered {answer}")
+        _undescribed(Path(stub["path"]))
         authored: list[str] = []
-        monkeypatch.setattr(
-            "packaged.megalaunch._author_draft",
-            lambda cfg_, ref, ticket, *, agent_override=None, _a=authored: (
-                _a.append(ref.id_slug)
-            ),
-        )
+        monkeypatch.setattr("packaged.megalaunch._author_stub", author)
         _done_on_spawn(monkeypatch)
-        # Only this draft is offered (prior iterations' tasks are already done).
+        # Only this stub is offered: the "y" iteration's ticket is done.
         _feed_keys(monkeypatch, ["space", "enter"])
         result = CliRunner().invoke(app, ["megalaunch", "--pick"], input=f"{answer}\n")
 
         assert result.exit_code == 0, result.output
         assert "run the guided authoring interview" in result.output
-        assert (draft["slug"] in authored) is expect_authored
-        assert Ticket.read(draft["path"] / "ticket.md").status == "done"
+        assert (stub["slug"] in authored) is expect_authored
+        expected = "done" if expect_authored else "active"
+        assert Ticket.read(stub["path"] / "ticket.md").status == expected
 
 
 def test_megalaunch_cli_pick_ready_work_is_not_prompted(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A pick with no drafts never raises the authoring prompt."""
+    """A pick with no stubs never raises the authoring prompt."""
     from typer.testing import CliRunner
 
     cfg = load_config(repo)
@@ -1654,6 +1696,7 @@ def test_megalaunch_cli_pick_ready_work_is_not_prompted(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     monkeypatch.setattr(
         "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
@@ -1688,6 +1731,7 @@ def test_megalaunch_cli_picker_moves_and_toggles(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     second = create_task(
         cfg=cfg,
@@ -1697,6 +1741,7 @@ def test_megalaunch_cli_picker_moves_and_toggles(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     monkeypatch.setattr(
         "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
@@ -1736,6 +1781,7 @@ def test_megalaunch_cli_picker_resize_keeps_state(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     monkeypatch.setattr(
         "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
@@ -1768,6 +1814,7 @@ def test_megalaunch_cli_quit_launches_nothing(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     monkeypatch.setattr(
         "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
@@ -1798,6 +1845,7 @@ def test_megalaunch_cli_pick_scopes_to_directory(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
         directory="marketing",
     )
     outside = create_task(
@@ -1808,6 +1856,7 @@ def test_megalaunch_cli_pick_scopes_to_directory(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     monkeypatch.setattr(
         "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
@@ -1857,6 +1906,7 @@ def _owner_tickets(cfg, *, ownerless: bool = False) -> dict[str, dict]:  # type:
             owner=owner,
             agent="claude",
             status="active",
+            description="Do the work.",
         )
         for owner in ("marc", "zach", *(("nobody-yet",) if ownerless else ()))
     }
@@ -1921,6 +1971,7 @@ def test_megalaunch_owner_sweeps_that_owners_tickets(
             owner=owner,
             agent="claude",
             status="active",
+            description="Do the work.",
         )
         for owner in ("marc", "zach")
     }
@@ -1967,6 +2018,7 @@ def test_megalaunch_owner_sweep_drains_that_owners_blockers(
             owner=owner,
             agent="claude",
             status="active",
+            description="Do the work.",
         )
     dependency = create_task(
         cfg=cfg,
@@ -1976,6 +2028,7 @@ def test_megalaunch_owner_sweep_drains_that_owners_blockers(
         owner="zach",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     for blocked in tickets.values():
         append_blocker(
@@ -2230,10 +2283,6 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
     assert all(Ticket.read(ref.ticket_path).status == "active" for ref, _ in candidates)
 
 
-
-
-
-
 # --- an agent that fails to start stops the run ------------------------------
 
 
@@ -2263,24 +2312,37 @@ def _agent_exec_fails(
     return spawned
 
 
-def _two_tasks(repo: Path, status: str) -> tuple[dict, dict]:
+def _two_tasks(repo: Path) -> tuple[dict, dict]:
+    """Two launchable tickets that still carry a bare `workflow:` ref, so each
+    one's launch has to write its preparation (frozen workflow, step 1)."""
     cfg = load_config(repo)
-    return tuple(  # type: ignore[return-value]
-        create_task(
+    created = []
+    for title in ("First broken", "Second untouched"):
+        task = create_task(
             cfg=cfg, title=title, workflow_name="code", contexts=[],
-            owner="marc", agent="claude", status=status,
+            owner="marc", agent="claude", status="active",
+            description="Do the work.",
         )
-        for title in ("First broken", "Second untouched")
-    )
+        _unprepare(Path(task["path"]))
+        created.append(task)
+    return tuple(created)  # type: ignore[return-value]
 
 
-def test_megalaunch_pick_retains_failed_start_and_activates_no_later_pick(
+def _unprepare(task_dir: Path) -> None:
+    """Turn a created ticket back into an unprepared one: bare ref, no step."""
+    ticket = Ticket.read(task_dir / "ticket.md")
+    ticket.frontmatter["workflow"] = ticket.workflow["name"]
+    ticket.frontmatter.pop("step", None)
+    ticket.write(task_dir / "ticket.md")
+
+
+def test_megalaunch_pick_retains_failed_start_and_prepares_no_later_pick(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coga.blackboard import open_blockers
 
     cfg = load_config(repo)
-    first, second = _two_tasks(repo, "draft")
+    first, second = _two_tasks(repo)
     before = {task["slug"]: (Path(task["path"]) / "ticket.md").read_bytes() for task in (first, second)}
     spawned = _agent_exec_fails(monkeypatch)
 
@@ -2306,7 +2368,7 @@ def test_megalaunch_posix_pty_distinguishes_exec_failure_from_agent_exit(
     import sys
 
     cfg = load_config(repo)
-    first, second = _two_tasks(repo, "draft")
+    first, second = _two_tasks(repo)
     before = [(Path(task["path"]) / "ticket.md").read_bytes() for task in (first, second)]
     artifact = repo / "work.txt"
     agent = repo / "claude"
@@ -2374,7 +2436,7 @@ def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeyp
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title="Failed computation", workflow_name="compute",
-        contexts=[], owner="marc", agent="claude", status="draft",
+        contexts=[], owner="marc", agent="claude", status="active", description="Do the work.",
     )
     monkeypatch.setattr(
         "packaged.megalaunch.spawn_agent_session",
@@ -2400,7 +2462,7 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title="Scoped child", workflow_name="code", contexts=[],
-        owner="marc", agent="claude", status="active",
+        owner="marc", agent="claude", status="active", description="Do the work.",
     )
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
     seen: dict[str, object] = {}
@@ -2442,7 +2504,7 @@ def test_megalaunch_script_phase_receives_the_child_scope(
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title="Scripted child", workflow_name="code", contexts=[],
-        owner="marc", agent="claude", status="active",
+        owner="marc", agent="claude", status="active", description="Do the work.",
     )
     from coga.tasks import resolve_task
 

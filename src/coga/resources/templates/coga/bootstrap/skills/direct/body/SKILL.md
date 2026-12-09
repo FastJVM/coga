@@ -14,8 +14,8 @@ not decompose into reusable workflow steps handed between roles. Dream (and
 other workflow-less recurring templates) and retire tasks are the canonical
 cases: each creates straight to `active` and carries an ordered phase list
 in its `## Description`. Wrapping that body in a real one-step workflow is
-what lets the task be activated, bumped, and validated like any other —
-every task past `draft` carries a workflow.
+what lets the task be launched, bumped, and validated like any other —
+launch refuses a ticket without a workflow.
 
 ## How to do it
 
@@ -33,7 +33,7 @@ every task past `draft` carries a workflow.
 - **Finish by marking the task done.** This is the workflow's only step, so
   there is no later step to bump into. When the body's work is complete,
   first file every open item the ticket or blackboard still records as its
-  own draft (`coga create`) and link it, since a closed ticket owns nothing
+  own ticket (`coga create`) and link it, since a closed ticket owns nothing
   (`coga/workflows`, "Obligations that outlast a merge"). Then run
   `coga mark done <slug>` (with a one-line `--message` summary). If the body
   specifies its own completion command, that command IS this instruction —

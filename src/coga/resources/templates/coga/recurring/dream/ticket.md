@@ -19,8 +19,8 @@ template.
 Dream is Coga's generic cleanup pass. It runs in two halves. The **decide**
 half reads the whole repo while it is still intact and classifies every
 housekeeping repair and knowledge change worth making. The **execute** half
-turns those decisions into reviewable PRs, tracked draft tickets, and safe
-repairs. Every Dream finding ends in a durable artifact — a PR, a draft
+turns those decisions into reviewable PRs, tracked tickets, and safe
+repairs. Every Dream finding ends in a durable artifact — a PR, a ticket
 ticket, or a recorded marker — never only in this task's blackboard, which a
 later Dream run retires along with the task.
 
@@ -39,7 +39,7 @@ how many shards were launched and how many wrote a completion line. If a phase
 is skipped, say why.
 The blackboard is this run's record of what happened; console progress is for
 the human watching it happen. Neither is durable — that word belongs to the
-PRs, draft tickets, and markers a finding has to end in.
+PRs, tickets, and markers a finding has to end in.
 
 ### Run order
 
@@ -129,7 +129,7 @@ worker excludes from commits. It reports failed deletions as warnings.
 The worker's three buckets are inputs to Phase 6, not results. `direct-fix`
 repairs land in the safe-repair pass; Phase 6 routes `pr-proposal` issues to
 proposal PRs or covering tickets; `human-needed` issues are routed to hygiene
-draft tickets, one per validator `kind`, by the Phase 6 rule below. The
+tickets, one per validator `kind`, by the Phase 6 rule below. The
 `## Dream Skill: validate-drift` section is deleted with this task at the next firing, so an
 issue left only there was never reported.
 
@@ -457,11 +457,11 @@ finding gets a durable home. The `## Findings` and
 rest — this task is retired and its blackboard with it. A finding whose only
 record is this blackboard was lost, not reported.
 
-**Filing rules for every draft ticket Dream creates.** File at the top level:
+**Filing rules for every ticket Dream creates.** File at the top level:
 `coga create "<title>" ...` with no `/` in the title; put paths in the
 description. Dream never files
 into a parked (`_`-prefixed) directory such as `coga/tasks/_v2/` — parking is
-the human's decision, made after reading a draft, and a Dream draft parked
+the human's decision, made after reading a ticket, and a Dream ticket parked
 there by construction decays unread. The `--description` names the Dream run (period, phase, shard) and the
 target path or validator `kind`, so a later run can find the owner by grep.
 Before any `coga create`, search for an existing owner (the per-class rules say
@@ -469,22 +469,22 @@ what to search for): an open ticket — any status but `done` or `canceled` —
 whose title or body already covers the finding is the owner. Create nothing for
 an owned finding; report it as "already ticketed as `<slug>`" in the run
 summary. Dream does not edit another ticket's body or blackboard to add
-members or evidence. Wherever a rule below files a `code/with-review` draft,
+members or evidence. Wherever a rule below files a `code/with-review` ticket,
 first check `[agents.*]` in `coga/coga.toml` and `coga.local.toml`: in a
 one-agent repo — only one agent configured, or three or more with no `peer =`
 on the main agent — file it with `code/with-self-review` instead.
 
-**Phase 1 blackboard state edits.** `large-blackboard` and
-`unsynthesized-draft-blackboard` are `human-needed` owner-directed state edits,
-even when an older recipe lists them in `PR Proposal`. Reroute those entries
+**Phase 1 blackboard state edits.** `large-blackboard` is a `human-needed`
+owner-directed state edit, even when an older recipe lists it in `PR Proposal`.
+Reroute those entries
 here before applying the PR-proposal rule. Read `coga/blackboard` for the
 remedy: done tickets follow Phase 4's Retro/retirement split, and a recurring
-writer's own state goes to that writer's owner. Do not create slimming drafts
+writer's own state goes to that writer's owner. Do not create slimming tickets
 for done tickets. For live tickets needing cleanup or an owner decision,
 apply the grouping and ownership rule below to file or reuse a
-`brief-for-human` draft with no branch or PR requirement. The owner can edit locally and share changes through ordinary Git. Dream does not rewrite another ticket's blackboard.
+`brief-for-human` ticket with no branch or PR requirement. The owner can edit locally and share changes through ordinary Git. Dream does not rewrite another ticket's blackboard.
 
-Route the remaining Phase 1 `human-needed` issues by validator `kind`, one draft ticket
+Route the remaining Phase 1 `human-needed` issues by validator `kind`, one ticket
 per **systematic class**, never one per issue:
 
 - Machine-local kinds — `missing-user`, `unset-secret-env`, `slack-*`,
@@ -509,7 +509,7 @@ per **systematic class**, never one per issue:
   title and description under the filing rules above. If one covers them,
   create nothing, and report the class in the run summary as
   "already ticketed as `<slug>`" with this run's member count and the slugs
-  that are new since the owner was filed. If none does, create one draft:
+  that are new since the owner was filed. If none does, create one ticket:
   `coga create "validate-drift: <kind> — <one-line class description>"
   --workflow brief-for-human --description "<...>"` whose description carries
   the tag line `validate-drift: <kind>` verbatim, the worker's remediation
@@ -533,7 +533,7 @@ Report an existing owner instead of opening another proposal. Reuse a PR only
 when its diff or description actually carries the finding; report its link
 and create no duplicate. A shared target path alone is not coverage. If an
 overlapping PR does not carry the finding, file or reuse a scoped
-`code/with-review` draft under the filing rules above. Its description must
+`code/with-review` ticket under the filing rules above. Its description must
 preserve the finding, source evidence, target, and overlapping PR link so it
 can be handled after that PR's review. An overlap noted only on this run's
 blackboard is not a disposition.
@@ -543,7 +543,7 @@ blackboard is not a disposition.
 message, and suggested remediation. Route blackboard state edits by the rule
 above before handling the remaining proposals. Apply the proposal-ownership rule above to
 each issue before opening anything: report the covering ticket or PR, or
-preserve uncovered overlap in a scoped draft. For an unowned issue with an
+preserve uncovered overlap in a scoped ticket. For an unowned issue with an
 evidenced correction, open a proposal PR applying that correction to the named
 reference, template, or other contract. Group only coherent fixes, edit each
 shipped definition at its package owner, and include the Dream period,
@@ -551,17 +551,17 @@ shipped definition at its package owner, and include the Dream period,
 Validate each affected task with `coga validate --task <slug> --json`; for
 template or shared-contract fixes, compare repo validation before and after
 and account for any remaining issues. If the correction needs a human choice,
-file or reuse a scoped `code/with-review` draft preserving the issue,
+file or reuse a scoped `code/with-review` ticket preserving the issue,
 remediation, and specific decision needed under the filing rules above.
 These are `pr-required` proposals: never apply them directly on `main` or
-auto-merge them. List each issue's PR or owner draft in the run summary; an
+auto-merge them. List each issue's PR or owner ticket in the run summary; an
 entry left only in the worker's disposable blackboard bucket is unfinished.
 
 **Coga-owned findings go upstream, whatever their class.** Before routing by
 class, take every Phase 2 and Phase 3 finding that carries `owner: coga` — a
 client-owned file making a claim only Coga's implementation can settle, per
 the scan protocol's Rule B — and append it to `<checkout-root>/coga/upstream-coga.md`.
-They are **not** routed to a proposal PR, a draft ticket, or a local knowledge
+They are **not** routed to a proposal PR, a ticket, or a local knowledge
 edit: the repo that owns the code is the Coga source repo, and its
 `recurring/upstream-coga` job sweeps this file from every configured client
 checkout and files real tickets there. Nothing here reaches into that repo.
@@ -617,7 +617,7 @@ Route each remaining Phase 2 and Phase 3 finding by class:
     deletes a done ticket without Retro, so this finding is the only route
     for what it saw. Apply the proposal-ownership rule above before opening
     anything. Open a proposal PR that edits the target context or skill with
-    the durable fact when no existing proposal or overlap draft owns it,
+    the durable fact when no existing proposal or overlap ticket owns it,
     citing the source ticket by slug. The PR is `pr-required` like `stale`,
     and Dream leaves the ticket on disk. Also list the ticket under the run
     summary's retirement-debt section so the human can retire it.
@@ -646,7 +646,7 @@ Route each remaining Phase 2 and Phase 3 finding by class:
   bodies in each live-tree `ticket.md` under `coga/tasks/` for the
   finding's target path and two or three of its distinctive terms, read each
   hit's title and description, and treat an open ticket that covers the same
-  gap as its owner — including a draft an earlier Dream run filed and one
+  gap as its owner — including a ticket an earlier Dream run filed and one
   this run created moments ago for a duplicate finding from another shard.
   A `done` ticket is evidence to inspect, not an open owner. Verify its
   promised change in the current corpus or an open PR before reporting the
@@ -656,9 +656,9 @@ Route each remaining Phase 2 and Phase 3 finding by class:
   the `gap` and find an open owner or file it; `status: done` alone must not
   suppress follow-up. For an owned gap, create nothing
   and report "already ticketed as `<slug>`". Otherwise create a tracked
-  draft ticket with `coga create "<title>" --workflow code/with-review`
+  ticket with `coga create "<title>" --workflow code/with-review`
   under the filing rules above. A gap needs human design judgment about
-  whether and how to add the context, skill, or workflow; a draft ticket is
+  whether and how to add the context, skill, or workflow; a ticket is
   where that judgment happens, and unlike a blackboard note it survives this
   task's retirement.
 
@@ -668,7 +668,7 @@ blackboard: the generation time, a phase result table using the vocabulary
 `human-needed`, `upstream-captured`, the finding counts with one-line
 summaries, the number of entries appended to `coga/upstream-coga.md` (zero in
 the Coga source repo), links to every PR
-opened and draft ticket created, every `already ticketed as` line, the
+opened and ticket created, every `already ticketed as` line, the
 already-decided classes with their context citations, reused proposal PRs,
 the retirement-debt list with the `extract` findings each retirement unlocks, the
 machine-local validator issues, and any `human-needed` decisions or review
@@ -695,7 +695,7 @@ pending, the block makes the sweep count the run as a problem.
 
 Otherwise, run `coga mark done <this-dream-task>` once the blackboard is up to
 date and the Slack summary is posted. That is the last action — **do not
-delete this task yourself.** The run's durable artifacts — every PR, draft
+delete this task yourself.** The run's durable artifacts — every PR, ticket
 ticket, and the Slack summary — carry the findings, so this run ticket and its
 blackboard are disposable: completion's exit step publishes its removal and
 deletes it. Git history preserves the completed run.
@@ -707,6 +707,6 @@ it at the start to pick up where the last run left off, and updates it at the
 end with whatever the next run needs.
 
 Dream's run ticket is deleted at completion. Dream keeps no durable state
-here — every finding ends in a PR, a draft ticket, or a recorded marker
+here — every finding ends in a PR, a ticket, or a recorded marker
 instead. `coga recurring` keeps Dream's serviced period in this blackboard's
 `## Recurring` section; `log.md` keeps retained human history; [trim-log](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) preserves histories of tickets still on disk.

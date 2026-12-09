@@ -32,7 +32,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"
@@ -58,6 +57,12 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
           - name: pr
             assignee: agent
         ---
+
+        ## implement
+        Write the code.
+
+        ## pr
+        Open the pull request.
         """,
     )
     return company
@@ -92,7 +97,7 @@ def test_clean_repo_has_no_issues(repo: Path) -> None:
         contexts=["email/payment-flow"],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         description="Described.",
     )
     report = run(cfg)
@@ -144,7 +149,7 @@ def test_unresolvable_other_agent_step_is_an_error(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ticket = Ticket.read(created["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
@@ -169,7 +174,7 @@ def test_unresolvable_other_agent_step_is_an_error(repo: Path) -> None:
         (["codex", "local-llm"], "codex", False),
     ],
 )
-def test_agentless_draft_validates_future_peer_without_selecting_main_agent(
+def test_other_agent_step_validates_the_main_agents_peer(
     repo: Path,
     other_agents: list[str],
     peer: str | None,
@@ -189,11 +194,11 @@ def test_agentless_draft_validates_future_peer_without_selecting_main_agent(
         workflow_name="code/with-review",
         contexts=[],
         owner="marc",
-        status="draft",
+        status="active",
         description="Described.",
     )
     ticket = Ticket.read(created["path"] / "ticket.md")
-    assert "agent" not in ticket.frontmatter
+    assert ticket.agent == "claude"
     assert isinstance(ticket.workflow, dict)
     ticket.workflow["steps"][1]["assignee"] = "other-agent"
     assert ticket.step_index() == 1
@@ -211,7 +216,6 @@ def test_agentless_draft_validates_future_peer_without_selecting_main_agent(
     else:
         assert report.issues == []
     assert (created["path"] / "ticket.md").read_bytes() == before
-    assert "agent" not in Ticket.read(created["path"] / "ticket.md").frontmatter
 
 
 @pytest.mark.parametrize(
@@ -228,7 +232,7 @@ def test_other_agent_check_preserves_bad_shape_for_malformed_agent(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ticket = Ticket.read(created["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
@@ -769,7 +773,7 @@ def test_validate_rejects_frozen_delegate_combined_with_period_script(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         slug_override="recurring/delegate-check",
         delegate="bootstrap/resolve-conflicts",
     )
@@ -804,7 +808,7 @@ def test_validate_rejects_unsafe_frozen_delegate_component(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         slug_override="recurring/delegate-check",
         delegate="bootstrap/resolve-conflicts",
     )
@@ -832,12 +836,12 @@ def test_validate_tolerates_legacy_null_script_key(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         description="Described.",
     )
     path = Path(created["path"]) / "ticket.md"
     text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace("status: draft\n", "status: draft\nscript: null\n"), encoding="utf-8", newline="\n")
+    path.write_text(text.replace("status: active\n", "status: active\nscript: null\n"), encoding="utf-8", newline="\n")
 
     ticket = Ticket.read(path)
     report = run(cfg)
@@ -862,11 +866,11 @@ def test_validate_tolerates_legacy_non_null_script_key(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     path = Path(created["path"]) / "ticket.md"
     text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace("status: draft\n", "status: draft\nscript: run.py\n"), encoding="utf-8", newline="\n")
+    path.write_text(text.replace("status: active\n", "status: active\nscript: run.py\n"), encoding="utf-8", newline="\n")
 
     ticket = Ticket.read(path)
     report = run(cfg)
@@ -886,7 +890,7 @@ def test_validate_checks_only_the_reserved_ticket_py_entry_point(repo: Path) -> 
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     task_dir = Path(created["path"])
     (task_dir / "helper.py").write_text("this is not valid Python\n", encoding="utf-8", newline="\n")
@@ -1104,7 +1108,7 @@ def test_unfrozen_workflow_string_does_not_crash(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     t = Ticket.read(ref.ticket_path)
@@ -1126,7 +1130,7 @@ def test_unfrozen_workflow_group_name_is_a_broken_workflow(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     t = Ticket.read(ref.ticket_path)
@@ -1141,7 +1145,7 @@ def test_unfrozen_workflow_group_name_is_a_broken_workflow(repo: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "status", ["active", "blocked", "paused"]
+    "status", ["active", "blocked"]
 )
 def test_validate_json_flags_deleted_frozen_workflow(
     repo: Path,
@@ -1278,7 +1282,7 @@ def test_skill_backed_frozen_step_does_not_require_inline_instructions(
     ]
 
 
-@pytest.mark.parametrize("status", ["draft", "done", "canceled"])
+@pytest.mark.parametrize("status", ["done", "canceled"])
 def test_non_live_ticket_does_not_require_frozen_workflow_to_resolve(
     repo: Path,
     status: str,
@@ -1313,7 +1317,7 @@ def test_invalid_status(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     t = Ticket.read(ref.ticket_path)
@@ -1380,7 +1384,7 @@ def test_canceled_ticket_with_step_is_invalid(repo: Path) -> None:
     )
 
 
-def _draft_with_secrets(repo: Path, cfg, secrets_value) -> None:
+def _ticket_with_secrets(repo: Path, cfg, secrets_value) -> None:
     create_task(
         cfg=cfg,
         title="X",
@@ -1388,7 +1392,7 @@ def _draft_with_secrets(repo: Path, cfg, secrets_value) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     t = Ticket.read(ref.ticket_path)
@@ -1398,14 +1402,14 @@ def _draft_with_secrets(repo: Path, cfg, secrets_value) -> None:
 
 def test_secrets_null_is_valid(repo: Path) -> None:
     cfg = load_config(repo)
-    _draft_with_secrets(repo, cfg, None)
+    _ticket_with_secrets(repo, cfg, None)
     report = run(cfg)
     assert not [i for i in report.issues if "secret" in i.kind]
 
 
 def test_secrets_non_list_is_error(repo: Path) -> None:
     cfg = load_config(repo)
-    _draft_with_secrets(repo, cfg, "stripe_key")
+    _ticket_with_secrets(repo, cfg, "stripe_key")
     report = run(cfg)
     bad = [i for i in report.issues if i.kind == "bad-shape" and "secrets" in i.message]
     assert bad and bad[0].severity == "error"
@@ -1416,13 +1420,13 @@ def test_secrets_bad_shape_errors(repo: Path) -> None:
     literal value is a hard `bad-shape` error, not a warning."""
     cfg = load_config(repo)
     # Bare string entry — the removed catalog-key form.
-    _draft_with_secrets(repo, cfg, ["nope"])
+    _ticket_with_secrets(repo, cfg, ["nope"])
     report = run(cfg)
     issues = [i for i in report.issues if i.kind == "bad-shape"]
     assert issues and issues[0].severity == "error"
 
     # A raw literal value (not op://… or env:VAR) is also rejected.
-    _draft_with_secrets(repo, cfg, [{"API": "just-a-value"}])
+    _ticket_with_secrets(repo, cfg, [{"API": "just-a-value"}])
     report = run(cfg)
     issues = [i for i in report.issues if i.kind == "bad-shape"]
     assert issues and issues[0].severity == "error"
@@ -1431,7 +1435,7 @@ def test_secrets_bad_shape_errors(repo: Path) -> None:
 def test_secrets_unset_env_warns(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MISSINGVAR", raising=False)
     cfg = load_config(repo)
-    _draft_with_secrets(repo, cfg, [{"API": "env:MISSINGVAR"}])
+    _ticket_with_secrets(repo, cfg, [{"API": "env:MISSINGVAR"}])
     report = run(cfg)
     issues = [i for i in report.issues if i.kind == "unset-secret-env"]
     assert issues and issues[0].severity == "warn"
@@ -1444,7 +1448,7 @@ def test_secrets_declared_and_set_is_clean(
     monkeypatch.setenv("SETVAR", "sk_test_abc")
     cfg = load_config(repo)
     # An env ref whose var is set, plus an op:// ref (never probed by validate).
-    _draft_with_secrets(
+    _ticket_with_secrets(
         repo, cfg, [{"API": "env:SETVAR"}, {"DB_PASS": "op://Prod/db/pass"}]
     )
     report = run(cfg)
@@ -1464,7 +1468,7 @@ def test_missing_blackboard_fence_is_error(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     ticket_path = ref.ticket_path
@@ -1488,7 +1492,7 @@ def test_apply_safe_fixes_adds_missing_blackboard_fence(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     # Single-file format: strip the blackboard fence so the ticket.md is
@@ -1516,7 +1520,7 @@ def test_run_fix_repairs_before_reporting(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     # Single-file format: strip the fence so the ticket.md is fence-less; the
@@ -1543,7 +1547,7 @@ def test_large_blackboard_warns(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     # Single-file format: the measured blackboard is the region below the fence
@@ -1557,82 +1561,6 @@ def test_large_blackboard_warns(repo: Path) -> None:
     assert "included in launch prompts" in issue.message
 
 
-def test_draft_authoring_blackboard_errors_without_fixing(repo: Path) -> None:
-    cfg = load_config(repo)
-    create_task(
-        cfg=cfg,
-        title="X",
-        workflow_name=None,
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    ref = list_tasks(cfg)[0]
-    replace_blackboard(ref.ticket_path, "\n## Evaluator review\n\nNeeds synthesis.\n")
-
-    report = run(cfg, fix=True)
-
-    issue = next(
-        i for i in report.issues if i.kind == "unsynthesized-draft-blackboard"
-    )
-    assert issue.severity == "error"
-    assert "## Evaluator review" in issue.message
-    assert "`## Production notes`" in issue.message
-    assert report.fixes == []
-
-
-def test_authoring_blackboard_error_is_draft_only(repo: Path) -> None:
-    cfg = load_config(repo)
-    create_task(
-        cfg=cfg,
-        title="X",
-        workflow_name="code/with-review",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    ref = list_tasks(cfg)[0]
-    # This fixture's workflow intentionally has no inline instructions. Build
-    # the invalid active state on disk so the new create-time validation gate
-    # does not obscure this test's draft-only blackboard assertion.
-    ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "active"
-    ticket.write(ref.ticket_path)
-    replace_blackboard(ref.ticket_path, "\n## Evaluator review\n\nActive work note.\n")
-
-    report = run(cfg)
-
-    assert not [
-        i for i in report.issues if i.kind == "unsynthesized-draft-blackboard"
-    ]
-
-
-def test_draft_authoring_blackboard_allows_production_notes(repo: Path) -> None:
-    cfg = load_config(repo)
-    create_task(
-        cfg=cfg,
-        title="X",
-        workflow_name=None,
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    ref = list_tasks(cfg)[0]
-    replace_blackboard(
-        ref.ticket_path,
-        "\n## Production notes\n\nKeep this for launch.\n\n## Evaluator review\n\nReviewed.\n",
-    )
-
-    report = run(cfg)
-
-    assert not [
-        i for i in report.issues if i.kind == "unsynthesized-draft-blackboard"
-    ]
-
-
 def test_empty_description_warns_as_title_only(repo: Path) -> None:
     cfg = load_config(repo)
     # `coga create` without `--description` leaves the canonical skeleton with
@@ -1644,7 +1572,7 @@ def test_empty_description_warns_as_title_only(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
 
     report = run(cfg)
@@ -1666,7 +1594,7 @@ def test_empty_description_warns_when_heading_is_missing(repo: Path) -> None:
         """
         ---
         title: Headless
-        status: draft
+        status: active
         owner: marc
         workflow: null
         ---
@@ -1697,7 +1625,7 @@ def test_empty_description_is_silent_on_terminal_tickets(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     # A finished or abandoned ticket with an empty body is history, not
@@ -1720,7 +1648,7 @@ def test_described_ticket_has_no_empty_description_issue(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         description="One sentence is enough to make the intent recoverable.",
     )
 
@@ -1729,7 +1657,7 @@ def test_described_ticket_has_no_empty_description_issue(repo: Path) -> None:
     assert not [i for i in report.issues if i.kind == "empty-description"]
 
 
-def _write_spec_ticket(repo: Path, body: str, *, status: str = "draft") -> None:
+def _write_spec_ticket(repo: Path, body: str, *, status: str = "active") -> None:
     _write(
         repo / "tasks" / "spec" / "ticket.md",
         "---\ntitle: Spec\nstatus: " + status + "\nowner: marc\n"
@@ -2052,7 +1980,7 @@ def test_task_scoped_validate_includes_important_webhook_warning(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
 
     report = validate_task(cfg, created["slug"])
@@ -2158,7 +2086,7 @@ def test_validate_accepts_declared_extension_fields(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         description="Described.",
     )
     report = run(cfg)
@@ -2174,7 +2102,7 @@ def test_validate_flags_missing_declared_extension(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     # Add the declaration AFTER the ticket exists — simulates declaring a new
     # extension once tickets are already on disk.
@@ -2204,7 +2132,7 @@ def test_validate_warns_orphan_extension(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     # Now remove the declaration.
     (repo / "coga.toml").write_text(
@@ -2239,7 +2167,7 @@ def test_validate_flags_enum_violation(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     t = Ticket.read(ref.ticket_path)
@@ -2254,7 +2182,7 @@ def test_validate_flags_enum_violation(repo: Path) -> None:
 
 def test_validate_allows_empty_extension_value(repo: Path) -> None:
     """Empty extension values are fine at validate time — they only block
-    `mark active` when the field is `required = true`."""
+    `coga launch` when the field is `required = true`."""
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")
         + (
@@ -2273,37 +2201,15 @@ def test_validate_allows_empty_extension_value(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         description="Described.",
     )
     report = run(cfg)
     assert report.issues == []
 
 
-def test_workflow_less_draft_is_clean(repo: Path) -> None:
-    """A `draft` with `workflow: null` is valid (concept-capture: stash the
-    idea before its shape settles). It is NOT flagged — `draft` is the one
-    status where a workflow is optional."""
-    cfg = load_config(repo)
-    create_task(
-        cfg=cfg,
-        title="X",
-        workflow_name=None,
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="draft",
-    )
-    report = run(cfg)
-    kinds = [i.kind for i in report.issues]
-    assert "missing-workflow" not in kinds
-    assert "active-no-workflow" not in kinds
-
-
 def _write_workflow_less_task(repo: Path, slug: str, status: str) -> Path:
-    """Write a workflow-less task directly to disk. `create_task` refuses to
-    create a workflow-less non-draft task now, so on-disk construction is the
-    only way to exercise the validator against that (invalid) shape."""
+    """Write a workflow-less, undescribed task directly to disk."""
     task_dir = repo / "tasks" / slug
     task_dir.mkdir(parents=True)
     (task_dir / "ticket.md").write_text(dedent(f"""
@@ -2323,16 +2229,90 @@ def _write_workflow_less_task(repo: Path, slug: str, status: str) -> Path:
     return task_dir
 
 
-@pytest.mark.parametrize("status", ["active", "paused"])
-def test_workflow_less_non_draft_is_error(repo: Path, status: str) -> None:
-    """A workflow-less `active`/`paused` ticket can never be
-    bumped — it is structurally stuck. The validator flags it as an error."""
+@pytest.mark.parametrize("status", ["active", "blocked"])
+def test_workflow_less_live_ticket_is_a_valid_stub(repo: Path, status: str) -> None:
+    """A live ticket without a workflow is a stub: valid, refused at launch."""
     cfg = load_config(repo)
-    _write_workflow_less_task(repo, "stuck-x", status)
+    _write_workflow_less_task(repo, "stub-x", status)
     report = run(cfg)
-    stuck = [i for i in report.issues if i.kind == "active-no-workflow"]
-    assert stuck, [i.kind for i in report.issues]
-    assert all(i.severity == "error" for i in stuck)
+    assert not [i for i in report.issues if i.severity == "error"], report.issues
+    assert "active-no-workflow" not in [i.kind for i in report.issues]
+
+
+def test_active_bare_workflow_without_step_is_valid(repo: Path) -> None:
+    """A bare-string `workflow:` is frozen, with its step, at launch."""
+    cfg = load_config(repo)
+    task_dir = _write_workflow_less_task(repo, "bare-x", "active")
+    path = task_dir / "ticket.md"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(
+            "workflow: null", "workflow: code/with-review"
+        ),
+        encoding="utf-8", newline="\n",
+    )
+    report = run(cfg)
+    assert not [
+        i for i in report.issues if i.task == "bare-x" and i.severity == "error"
+    ], report.issues
+
+
+@pytest.mark.parametrize("status", ["draft", "paused"])
+def test_removed_statuses_are_invalid_with_migration_hint(
+    repo: Path, status: str
+) -> None:
+    cfg = load_config(repo)
+    _write_workflow_less_task(repo, "legacy-x", status)
+    issue = next(i for i in run(cfg).issues if i.kind == "invalid-status")
+    assert issue.severity == "error"
+    assert f"`{status}` was removed" in issue.message
+    assert "simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta" in issue.message
+
+
+def test_validate_requires_a_main_agent_once_a_step_is_seeded(repo: Path) -> None:
+    """A stepped live ticket names the agent it routes to; a stepless one need not."""
+    cfg = load_config(repo)
+    created = create_task(
+        cfg=cfg,
+        title="X",
+        workflow_name="code/with-review",
+        contexts=[],
+        owner="marc",
+        status="active",
+        description="Described.",
+    )
+    path = created["path"] / "ticket.md"
+    ticket = Ticket.read(path)
+    assert ticket.agent == "claude"
+    assert not [i for i in run(cfg).issues if i.task == created["slug"]]
+
+    # Stepless, with a bare ref: launch fills `agent:` when it seeds the step.
+    ticket.frontmatter.pop("agent")
+    ticket.frontmatter.pop("step")
+    ticket.frontmatter["workflow"] = "code/with-review"
+    ticket.write(path)
+    assert not [
+        i for i in run(cfg).issues
+        if i.task == created["slug"] and i.severity == "error"
+    ]
+
+    # A hand-authored stepped ticket without one is an error.
+    created_again = create_task(
+        cfg=cfg,
+        title="Y",
+        workflow_name="code/with-review",
+        contexts=[],
+        owner="marc",
+        status="active",
+        description="Described.",
+    )
+    stepped = Ticket.read(created_again["path"] / "ticket.md")
+    stepped.frontmatter.pop("agent")
+    stepped.write(created_again["path"] / "ticket.md")
+    issue = next(
+        issue for issue in run(cfg).issues if issue.kind == "missing-main-agent"
+    )
+    assert issue.severity == "error"
+    assert "has a `step:` but no `agent:`" in issue.message
 
 
 def test_workflow_less_done_is_not_flagged(repo: Path) -> None:
@@ -2353,7 +2333,7 @@ def test_removed_in_progress_status_is_invalid_with_migration_hint(repo: Path) -
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ref = list_tasks(cfg)[0]
     ticket = Ticket.read(ref.ticket_path)
@@ -2375,7 +2355,7 @@ def _write_full_task(repo: Path, rel: str, title: str = "X") -> Path:
     (task_dir / "ticket.md").write_text(dedent(f"""
         ---
         title: {title}
-        status: draft
+        status: active
         owner: marc
         agent: claude
         workflow: null
@@ -2509,7 +2489,7 @@ def test_validate_rejects_removed_metadata_by_name(repo: Path, removed: str) -> 
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ticket = Ticket.read(created["path"] / "ticket.md")
     ticket.frontmatter[removed] = "marc"
@@ -2525,33 +2505,6 @@ def test_validate_rejects_removed_metadata_by_name(repo: Path, removed: str) -> 
     assert "simplified ticket format" in issue.message
 
 
-def test_validate_requires_a_main_agent_once_activated(repo: Path) -> None:
-    """The activation invariant: a live ticket names the agent it routes to."""
-    cfg = load_config(repo)
-    created = create_task(
-        cfg=cfg,
-        title="X",
-        workflow_name="code/with-review",
-        contexts=[],
-        owner="marc",
-        status="draft",
-        description="Described.",
-    )
-    # A draft may omit it.
-    ticket = Ticket.read(created["path"] / "ticket.md")
-    assert "agent" not in ticket.frontmatter
-    assert not [i for i in run(cfg).issues if i.task == created["slug"]]
-
-    # A hand-authored live ticket may not.
-    ticket.frontmatter["status"] = "active"
-    ticket.write(created["path"] / "ticket.md")
-    issue = next(
-        issue for issue in run(cfg).issues if issue.kind == "missing-main-agent"
-    )
-    assert issue.severity == "error"
-    assert "activation selects the configured default" in issue.message
-
-
 def test_validate_rejects_an_unconfigured_selected_agent(repo: Path) -> None:
     """Deleting a selected agent's config breaks a real routing input."""
     cfg = load_config(repo)
@@ -2562,7 +2515,7 @@ def test_validate_rejects_an_unconfigured_selected_agent(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ticket = Ticket.read(created["path"] / "ticket.md")
     ticket.frontmatter["agent"] = "gone"
@@ -2585,7 +2538,7 @@ def test_validate_reports_an_underivable_operator(repo: Path) -> None:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ticket = Ticket.read(created["path"] / "ticket.md")
     ticket.frontmatter["status"] = "active"
@@ -2612,7 +2565,7 @@ def test_validate_reports_the_retired_human_role_in_a_frozen_snapshot(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
     )
     ticket = Ticket.read(created["path"] / "ticket.md")
     assert isinstance(ticket.workflow, dict)
@@ -2623,8 +2576,8 @@ def test_validate_reports_the_retired_human_role_in_a_frozen_snapshot(
     assert "bad-shape" in kinds
 
 
-def test_validate_accepts_a_draft_with_no_optional_declarations(repo: Path) -> None:
-    """The minimal draft shape passes cleanly."""
+def test_validate_accepts_a_ticket_with_no_optional_declarations(repo: Path) -> None:
+    """The minimal stub shape passes cleanly."""
     cfg = load_config(repo)
     path = repo / "tasks" / "minimal" / "ticket.md"
     _write(
@@ -2632,7 +2585,7 @@ def test_validate_accepts_a_draft_with_no_optional_declarations(repo: Path) -> N
         """
         ---
         title: Minimal
-        status: draft
+        status: active
         owner: marc
         workflow: null
         ---
@@ -2662,7 +2615,7 @@ def test_validation_entries_fix_only_selected_ticket_without_user_or_publication
     import sys
     root = tmp_path / "coga"
     _write(root / "coga.toml", 'version = 1\n[git]\nenabled = true\n[notification]\nchannels = []\n')
-    content = '---\ntitle: Kept title\nstatus: draft\nowner: tester\nworkflow: null\n---\n\n## Description\nKeep this exact body.\n'
+    content = '---\ntitle: Kept title\nstatus: active\nowner: tester\nworkflow: null\n---\n\n## Description\nKeep this exact body.\n'
     selected = root / "tasks" / "selected" / "ticket.md"
     unrelated = root / "tasks" / "unrelated" / "ticket.md"
     _write(selected, content)
@@ -2731,7 +2684,7 @@ def test_validate_checks_run_entry_and_inherited_role(repo, assignee, diagnostic
         """
         ---
         title: Check
-        status: draft
+        status: active
         owner: marc
         workflow: check-run
         ---
@@ -2846,7 +2799,7 @@ def _created_issues(repo: Path, created_line: str | None) -> list:
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         description="Described.",
     )
     path = Path(made["path"]) / "ticket.md"
@@ -2899,13 +2852,13 @@ def test_validate_reports_impossible_yaml_date_and_keeps_scanning(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
         description="Described.",
     )
     sibling_path = Path(sibling["path"]) / "ticket.md"
     sibling_path.write_text(
         sibling_path.read_text(encoding="utf-8").replace(
-            "status: draft\n", "status: draft\nbogus: 1\n"
+            "status: active\n", "status: active\nbogus: 1\n"
         ),
         encoding="utf-8",
         newline="\n",

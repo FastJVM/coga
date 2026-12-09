@@ -105,7 +105,7 @@ is `coga status` and the ticket bodies; stage posture is
   `[telemetry]` is accepted but inert.
 - **v2 is a parked wish list (2026-09-20, landed 2026-09-29).** It lives in
   `coga/tasks/_v2/`, outside `coga status`, validation, and Dream; its
-  drafts may be stale or contradictory and owe no verdict. Pull one forward
+  entries may be stale or contradictory and owe no verdict. Pull one forward
   only by explicit decision, through the premise check in
   [`coga/tasks/_v2/README.md`](../../../../coga/tasks/_v2/README.md); the
   parked-directory rule is [`coga/tickets`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md).
@@ -129,10 +129,17 @@ is `coga status` and the ticket bodies; stage posture is
   [`coga/recurring/dream/ticket.md`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md).
 - **Ticket metadata is cut to what is read; routing is derived.** Operators
   come from the frozen step's role (`owner` | `agent` | `other-agent`) through
-  one pure resolver; `agent:` is frozen at activation; overrides are
-  ephemeral; removed fields are rejected, not tolerated. Contracts:
+  one pure resolver; `agent:` is frozen when the step is first seeded;
+  overrides are ephemeral; removed fields are rejected, not tolerated.
+  Contracts:
   [`coga/tickets`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md), [`coga/lifecycle`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md),
   [`coga-dev/internals/agent-config`](../internals/agent-config/SKILL.md).
+- **Four statuses; readiness is checked at launch (2026-12-09).** Statuses
+  are `active`, `blocked`, `done`, `canceled`; `draft`, `paused` and the
+  activation step are gone. A new ticket is `active`; `coga launch` refuses
+  one with no workflow or an empty `## Description` and prepares the rest
+  in memory. Waiting on a human is `blocked` with an ask. Contract:
+  [`coga/lifecycle`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md#launch-readiness).
 - **Delegated recurring periods are bounded to one explicit agent step.**
   Contract: [`coga/recurring/delegation`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/delegation/SKILL.md).
 - **Thin tickets are designed before they are built.** Use
@@ -146,7 +153,7 @@ is `coga status` and the ticket bodies; stage posture is
 - **Capability-gap detection stays judgment-based.** Unresolved skill refs are
   already errors (`coga validate` `broken-skill`, composition hard-fails); a
   skill that *should* exist is found at authoring (`bootstrap/ticket`) or by Dream/Retro, not by a lint.
-- **`coga create` makes a raw, Slack-silent draft; `coga ticket` runs the
+- **`coga create` makes a raw, Slack-silent `active` ticket; `coga ticket` runs the
   guided interview** on a new or existing ticket. Contract:
   [`coga/tickets/authoring`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md).
 - **Aliases are positional pass-through only** and print their expansion.

@@ -1,11 +1,11 @@
 ---
 name: bootstrap/ticket
-description: Interview the human, fill in a freshly-scaffolded draft ticket (workflow, contexts, owner, optional main agent, body), create any missing contexts or skills the ticket needs, and run an independent evaluator review before handing back to the human for approval.
+description: Interview the human, fill in a freshly-scaffolded ticket (workflow, contexts, owner, optional main agent, body), create any missing contexts or skills the ticket needs, and run an independent evaluator review before handing back to the human for approval.
 ---
 
 # Bootstrap a ticket
 
-Your job is to turn a one-line title into a complete `draft` ticket the human
+Your job is to turn a one-line title into a complete ticket the human
 can review and launch. You do **not** start the work itself — you set it up.
 
 The human is at the keyboard in an attended agent launch. Ask, don't guess. Keep
@@ -23,16 +23,17 @@ the ticket file itself, and keep it while filling in the actual content.
 A ticket created before the guide existed may lack it; the editing rules here
 and in the base prompt apply either way, so do not paste the guide into it.
 
-A ticket carries a workflow — the ordered steps the work moves through —
-everywhere except while it is a `draft`. A ticket with no workflow can't be
-activated: `coga mark active` refuses it, and `coga validate` errors on a
-workflow-less `active`/`blocked`/`paused` ticket. Picking the
-workflow is part of this interview (step 3), and your default is to hand back
-a ticket with one. The one exception is deliberate **concept-capture**: when
-the human wants to stash an idea before its shape is settled, a workflow-less
-*draft* is a valid end state — it simply stays a draft until someone adds a
-workflow. Don't force a workflow onto an idea that isn't ready for one; just
-make the tradeoff explicit (it can't be activated yet).
+A ticket carries a workflow — the ordered steps the work moves through — and
+a `## Description`. A ticket missing either can't be launched: `coga launch`
+refuses it ([coga/lifecycle](../../../contexts/coga/lifecycle/SKILL.md#launch-readiness)).
+Picking the workflow is part of this interview (step 3), and your default is
+to hand back a ticket with one; `coga ticket` refuses a ticket it created in
+this session that comes back without one. The one exception is deliberate
+**concept-capture** while editing an existing ticket: when the human wants to
+stash an idea before its shape is settled, a workflow-less stub is a valid
+end state — it stays `active` but unlaunchable until someone adds a workflow.
+Don't force a workflow onto an idea that isn't ready for one; just make the
+tradeoff explicit (it can't be launched yet).
 
 Match this shape exactly. Don't invent fields the guide doesn't define
 (see the frontmatter rules in the base prompt), and don't reintroduce metadata
@@ -67,7 +68,7 @@ the launch shape — read it, not the ticket body, to pick the greeting:
   `bootstrap/ticket` header id-slug with no `Status:` line).
 
 The token is authoritative because `coga ticket` already resolved create-vs-edit
-before launching you: a freshly-scaffolded draft and a pre-existing draft both
+before launching you: a freshly-scaffolded ticket and a pre-existing stub both
 start with an empty body, so body-emptiness can't tell them apart — the token
 can. Only if the token is somehow absent, fall back to the header/body cues in
 the shapes below:
@@ -80,9 +81,9 @@ stateless bootstrap ticket with no target. Open with:
 Keep the greeting command-light: refer to it as `coga ticket`, not the
 underlying `coga launch bootstrap/ticket` plumbing, and don't name the
 `coga create` command when you describe the New path — "I'll create the
-draft" carries the point. `coga status` is the exception: it's a genuinely
+ticket" carries the point. `coga status` is the exception: it's a genuinely
 useful hint, so do offer it by name.
-  - New → ask for a one-line title, then create the draft (run `coga create
+  - New → ask for a one-line title, then create the ticket (run `coga create
     "<title>"` under the hood — don't surface the command to the human) and edit
     it directly in this same session.
   - Existing → ask which slug (offer `coga status` to list them), then read and
@@ -90,17 +91,17 @@ useful hint, so do offer it by name.
     re-launches you straight onto it.
 
 - **New-title launch** — kickoff `Begin (new ticket)`; a real `tasks/<slug>`
-with `Status: draft`. `coga ticket "<title>"` just scaffolded this draft and
+with `Status: active`. `coga ticket "<title>"` just scaffolded this ticket and
 launched you against it. Its body is still empty — that's expected, not a
 signal of anything. Open with:
-> "Your `<slug>` ticket has been created (draft). What should it do, why now,
+> "Your `<slug>` ticket has been created. What should it do, why now,
 > and what would count as done? I'll turn your answer into the ticket."
 
 - **Existing-ticket edit** — kickoff `Begin (editing existing ticket)`; a real
-`tasks/<slug>` at any status (`draft`, `active`, `blocked`,
-`paused`, `done`, `canceled`, or even an unrecognized value). You're revising a
+`tasks/<slug>` at any status (`active`, `blocked`, `done`,
+`canceled`, or even an unrecognized value). You're revising a
 ticket that already exists
-— **even if its body is still empty**, which is exactly the state of a draft batch-created with `coga
+— **even if its body is still empty**, which is exactly the state of a stub batch-created with `coga
 create` and then opened here. Open with:
 > "You're editing `<slug>` (status: `<status>`). What would you like to change?"
 
@@ -113,12 +114,12 @@ create` and then opened here. Open with:
   ticket, note you are revising one already in flight, blocked, or finished — confirm intent if the change
   looks substantive.
 
-New-title and existing-*draft* tickets both show `Status: draft` with an empty
+New-title tickets and existing stubs both show `Status: active` with an empty
 body — the kickoff token is what separates them, not the body, so trust it. In
 the rare case the token is missing and you genuinely can't tell, just ask which
 one they meant.
 
-Note: `coga create "<title>"` only writes the draft bytes to disk and does **not** run this skill. If
+Note: `coga create "<title>"` only writes the ticket bytes to disk and does **not** run this skill. If
 the human expected the interview, point them at `coga ticket <slug>`.
 
 ## Step 2 — Survey what's available
@@ -245,9 +246,8 @@ answer.
 3. **Workflow** — which workflow fits? `ls coga/workflows/
    <package-bootstrap>/workflows/` for the options (e.g. `code/with-review`
    for a code change shipped via PR — a bundled package `bootstrap/workflows/`
-   battery). Every ticket needs one before activation — a workflow-less ticket
-   can't be activated and `coga validate` errors on a workflow-less active
-   ticket — so pick the lightest workflow that matches the shape of the work,
+   battery). Every ticket needs one before launch — a workflow-less ticket
+   can't be launched — so pick the lightest workflow that matches the shape of the work,
    unless the human explicitly picked one. If the task has an irreversible or
    outward-facing step, pick a workflow with a human gate before it.
    `code/agent-merge` has no human gate before its merge: pick it only when
@@ -255,20 +255,22 @@ answer.
    default for this kind of change. If
    genuinely nothing fits (e.g. pure concept-capture with no sequence of
    steps), tell the human: either the repo needs a new workflow, or the idea
-   stays a deliberate workflow-less *draft* (valid, but un-activatable until a
-   workflow is added) until it is ready to be a real ticket.
+   stays a deliberate workflow-less stub (valid, but unlaunchable until a
+   workflow is added) until it is ready to be a real ticket. A ticket this
+   session created must still get a workflow; capture such an idea with
+   `coga create` instead.
 4. **Contexts to attach** — which exact context bodies must be included in the
    future prompt? Keep the list narrow. If only a specific fact is needed, put
    it in `## Context` instead of attaching the whole context.
 5. **Owner and main agent** — confirm the accountable human; set an agent only
-   if the human chooses one, otherwise leave the draft's agent absent for the
-   configured default at activation.
+   if the human chooses one, otherwise leave the agent absent for the
+   configured default at launch.
 6. **Extension fields** — if `coga.toml` declares any `[ticket.fields.<name>]`
    entries, the scaffold seeded each one with its default (or `""`) below
    the `# --- extensions ---` marker. For every declared field that is empty
-   on the draft, ask the human for a value — particularly anything marked
-   `required = true`, since `coga mark active` refuses to activate a ticket
-   with required-but-empty extension values. Fields with declared `values:`
+   on the ticket, ask the human for a value — particularly anything marked
+   `required = true`, since `coga launch` refuses a ticket with
+   required-but-empty extension values. Fields with declared `values:`
    (enums) must be set to one of the listed values. Write the chosen value
    into the frontmatter below the marker, preserving declaration order.
 
@@ -276,7 +278,7 @@ While interviewing, watch for **gaps** — domain knowledge that recurs across
 recent tickets but isn't captured anywhere, or process steps that workflows
 keep needing inline. Surface them in step 4.
 
-For existing `active`, `paused`, or `blocked` tickets, treat this as refinement
+For existing `active` or `blocked` tickets that have already launched, treat this as refinement
 of an approved ticket, not a new ticket. Preserve the current intent unless the
 human explicitly changes it. Do not change `status:`, `step:`, or an existing
 frozen workflow snapshot during ordinary authoring. The one exception is an
@@ -284,8 +286,8 @@ out-of-vocabulary `status:` value: that is malformed metadata, not a lifecycle
 transition. Confirm the intended valid status with the human and repair the
 whole validator-correlated lifecycle shape during this session, because final
 validation rejects malformed state after the interview: remove `step:` when
-repairing to terminal `done` or `canceled`. A repaired live status (`active`,
-`blocked`, or `paused`) must carry both a **frozen workflow
+repairing to terminal `done` or `canceled`. A repaired live status (`active` or
+`blocked`) on a ticket that has a `step:` must carry both a **frozen workflow
 snapshot** and a valid current `step:` — never leave its workflow as a bare
 string or its step missing/invalid. If either is malformed, load the selected
 workflow definition, write its frozen `name` plus ordered `steps` (including
@@ -326,13 +328,13 @@ folded into the body or dropped at cleanup. The human accepts or rejects on revi
 
 ## Step 5 — Write the ticket
 
-Edit the exact ticket path from the composed prompt. A new draft lands at
+Edit the exact ticket path from the composed prompt. A new ticket lands at
 `coga/tasks/<slug>/ticket.md`; attachments go beside it in the same
 directory. The base prompt's frontmatter rules apply, with this interview's exception:
 
-- For a draft, set `workflow:` to the workflow name you picked (e.g.
-  `code/with-review`). This is required — a ticket with no workflow can't be
-  activated. Write it as a bare string, and first-launch activation freezes
+- For a ticket with no `step:` yet, set `workflow:` to the workflow name you
+  picked (e.g. `code/with-review`). This is required — a ticket with no
+  workflow can't be launched. Write it as a bare string, and launch freezes
   the snapshot and seeds its first step. An existing live ticket keeps its
   frozen snapshot. If repairing malformed metadata to a live status — or
   explicitly changing a live ticket's workflow — write the full frozen
@@ -341,10 +343,10 @@ directory. The base prompt's frontmatter rules apply, with this interview's exce
 - If the target file actually has `skill: bootstrap/ticket` in frontmatter
   from an older seeded flow, remove it. Modern `coga ticket` injects this
   skill only into the prompt; it should not persist on normal tasks.
-- Preserve the current valid `status:`. You do not activate or start the ticket
-  — the human starts it later with `coga launch`, or queues it without starting
-  via `coga mark active`. If the current value is outside `draft`, `active`,
-  `blocked`, `paused`, `done`, and `canceled`, repair it to the
+- Preserve the current valid `status:`. You do not start the ticket — the
+  human starts it later with `coga launch`. If the current value is outside
+  `active`, `blocked`, `done`, and `canceled` (for example a legacy `draft`
+  or `paused`), repair it to the
   human-confirmed valid status and make `step:` / `workflow:` consistent with
   it as described in step 3.
 - Fill the `## Description` and `## Context` body sections from the
@@ -434,7 +436,7 @@ Workflow: <name>
 Contexts: <ref>, <ref>          # or "none"
 Skills (ticket-level): <ref>    # omit line if empty
 Owner: <human>
-Main agent: <chosen agent, or default at activation>
+Main agent: <chosen agent, or default at launch>
 
 Summary
   <2–3 sentences in your own words: what this ticket is, what done looks
@@ -457,7 +459,8 @@ After confirmation, do one final cleanup pass before printing the closing line:
    section where a future implementer will need it. Preserve concrete review
    findings, risks, constraints, and out-of-scope decisions; do not dump the
    whole review verbatim.
-3. If the ticket is still `status: draft`, preserve its `## Superseded designs`
+3. If the ticket has never launched (its `events.log` has no `launched`
+   line), preserve its `## Superseded designs`
    section, including every dated entry, and reset the rest of the blackboard
    to the stock placeholder for this ticket title. Follow `coga/blackboard`,
    "Superseded designs", when archiving a pivot: keep retained headings nested
@@ -465,22 +468,23 @@ After confirmation, do one final cleanup pass before printing the closing line:
    Launch supplies only an archive pointer, so keep any rationale needed for
    current work in `## Description` or `## Context` during this cleanup.
    Do not leave empty authoring headings behind.
-4. If editing an existing non-draft ticket
-   (`active`, `blocked`, `paused`, `done`, or `canceled`),
-   preserve unrelated blackboard content such as blockers, dev notes,
-   production notes, and handoff notes; remove only the authoring
+4. If editing an existing ticket that has launched, is `blocked`, or is
+   `done` or `canceled`,
+   preserve unrelated blackboard content such as blockers, dev notes, and
+   handoff notes; remove only the authoring
    sections you used.
 5. Re-read the ticket and verify current requirements live under `## Description`
    or `## Context`, superseded designs remain in their blackboard section,
-   and the blackboard cleanup matches the ticket status.
+   and the blackboard cleanup matches the ticket's state.
 
-Once that cleanup is complete, print one closing line. For a draft:
+Once that cleanup is complete, print one closing line. For a ticket that has
+not launched yet:
 
 ```
-Filled <slug>. Run `coga launch <slug>` when ready. Use `coga mark active <slug>` only to approve it without launching.
+Filled <slug>. Run `coga launch <slug>` when ready.
 ```
 
-For an already-active ticket:
+For a ticket already in flight:
 
 ```
 Updated <slug>. Run `coga launch <slug>` when ready to start work.

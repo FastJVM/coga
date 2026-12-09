@@ -40,12 +40,11 @@ Launching a ticket does not post: starting a step is not a status change.
 | A refused recurring checkout, or recurring state that could not be published | important |
 
 Merging a PR outside a closing workflow step leaves its ticket open. The
-owner can close it with the final bump or `coga mark done`. Manual pauses are
-silent.
+owner can close it with the final bump or `coga mark done`.
 
 ## Silent
 
-`coga create` and `coga ticket`; `mark active`; manual `mark paused`;
+`coga create` and `coga ticket`; launch preparation;
 message-less intermediate `bump`; successful recurring creates; `coga retire`;
 and the `resolve-conflicts` and `address-pr-comments`
 templates, whose own period tasks emit nothing while their bootstrap

@@ -799,7 +799,7 @@ def test_blackboard_is_read_from_the_period_task(cfg_repo) -> None:
         workflow_name=None,
         contexts=[],
         owner="tester",
-        status="draft",
+        status="active",
     )
     ref = resolve_task(cfg_repo, created["slug"])
     ticket = ref.ticket_path.read_text(encoding="utf-8")
@@ -836,7 +836,7 @@ def _ref_with_status(cfg, status: str):  # type: ignore[no-untyped-def]
         workflow_name=None,
         contexts=[],
         owner="tester",
-        status="draft",
+        status="active",
     )
     ref = resolve_task(cfg, created["slug"])
     ticket = Ticket.read(ref.ticket_path)
@@ -872,7 +872,7 @@ def test_a_script_that_stopped_early_is_unfinished(cfg_repo) -> None:
 def test_a_wedged_run_is_recorded_as_timed_out(cfg_repo) -> None:
     from coga.recurring_runner import _task_outcome
 
-    ref = _ref_with_status(cfg_repo, "paused")
+    ref = _ref_with_status(cfg_repo, "blocked")
     outcome = _task_outcome(cfg_repo, "nightly-check", ref, kind="timeout")
     assert outcome.result == "timed-out"
     assert outcome.is_problem
@@ -1511,7 +1511,7 @@ def test_a_run_that_is_not_active_is_refused_without_launching(
         lambda slug, **kwargs: pytest.fail("launched a parked template"),
     )
 
-    ref = _ref_with_status(cfg_repo, "paused")
+    ref = _ref_with_status(cfg_repo, "blocked")
     record = RunRecord(started=datetime(2026, 8, 24, 9, 0))
     assert not recurring_runner._launch_period(
         cfg_repo,
@@ -1524,7 +1524,7 @@ def test_a_run_that_is_not_active_is_refused_without_launching(
         agent_override=None,
     )
     assert [o.result for o in record.outcomes] == ["refused"]
-    assert "run is paused; not launched" in record.outcomes[0].detail
+    assert "run is blocked; not launched" in record.outcomes[0].detail
 
 
 # --- the bootstrap/autofix-analyze command ticket ------------------------------

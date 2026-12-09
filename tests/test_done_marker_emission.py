@@ -7,10 +7,8 @@ the supervising
 (`$COGA_DONE_SENTINEL`) and nothing else: a success writes the task's
 `id_slug` into the file, scoped to this session. The slug (not the resolved
 path) is what makes the signal survive a bump run from a different checkout
-of the repo, where the same ticket lives at two absolute paths. Other
-transitions (`mark active`, `mark paused`, or any error path) must NOT write
-it at all — the
-session is not over.
+of the repo, where the same ticket lives at two absolute paths. Any error
+path must NOT write it at all — the session is not over.
 """
 
 from __future__ import annotations
@@ -40,7 +38,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         [agents.claude]
@@ -82,9 +79,8 @@ def _make_task(
     repo: Path, *, workflow: str | None = "code", status: str = "active"
 ) -> tuple[str, Path]:
     cfg = load_config(repo)
-    if workflow is None and status != "draft":
-        # `create_task` refuses to create a workflow-less non-draft task now,
-        # so the workflow-less bump-error test constructs that shape on disk.
+    if workflow is None:
+        # The workflow-less bump-error test constructs that shape on disk.
         return _write_workflow_less_task(repo, status=status)
     ref = create_task(
         cfg=cfg,
@@ -185,7 +181,7 @@ def test_bump_error_no_workflow_does_not_signal(
 def test_bump_error_wrong_status_does_not_signal(
     repo: Path, sentinel: Path
 ) -> None:
-    slug, _ = _make_task(repo, status="paused")
+    slug, _ = _make_task(repo, status="blocked")
     result = CliRunner().invoke(app, ["bump", slug])
     assert result.exit_code == 2
     assert not sentinel.exists()
@@ -213,7 +209,7 @@ def test_mark_done_success_unsupervised_is_noop(
 
 
 def test_mark_done_error_does_not_signal(repo: Path, sentinel: Path) -> None:
-    slug, _ = _make_task(repo, status="draft")
+    slug, _ = _make_task(repo, status="blocked")
     result = CliRunner().invoke(app, ["mark", "done", slug])
     assert result.exit_code == 2
     assert not sentinel.exists()
@@ -236,21 +232,6 @@ def test_mark_canceled_error_does_not_signal(repo: Path, sentinel: Path) -> None
         app, ["mark", "canceled", slug, "--message", "   "]
     )
     assert result.exit_code == 2
-    assert not sentinel.exists()
-
-
-def test_mark_active_does_not_signal(repo: Path, sentinel: Path) -> None:
-    """Non-terminal mark transitions do not signal session end."""
-    slug, _ = _make_task(repo, status="draft")
-    result = CliRunner().invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-    assert not sentinel.exists()
-
-
-def test_mark_paused_does_not_signal(repo: Path, sentinel: Path) -> None:
-    slug, _ = _make_task(repo, status="active")
-    result = CliRunner().invoke(app, ["mark", "paused", slug])
-    assert result.exit_code == 0, result.output
     assert not sentinel.exists()
 
 
@@ -471,8 +452,6 @@ def _main(monkeypatch: pytest.MonkeyPatch, *argv: str) -> int | str | None:
     return 0
 
 
-
-
 def test_main_writes_the_sentinel_only_after_the_boundary(
     repo: Path, sentinel: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -501,8 +480,6 @@ def test_main_final_bump_holds_the_terminal_backstop_through_the_boundary(
 
     assert Ticket.read(task_path).status == "done"
     assert sentinel.read_text(encoding="utf-8").strip() == slug
-
-
 
 
 def test_main_failed_command_does_not_signal(
@@ -608,8 +585,6 @@ def test_mark_done_bootstrap_rejects_options_before_effects(
 @pytest.mark.parametrize(
     "argv",
     [
-        ["mark", "active", "bootstrap/resolve-conflicts"],
-        ["mark", "paused", "bootstrap/resolve-conflicts"],
         ["mark", "canceled", "bootstrap/resolve-conflicts", "--message", "stop"],
         ["mark", "done", "bootstrap/no-such-command"],
     ],

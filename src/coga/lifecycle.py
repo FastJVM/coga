@@ -9,20 +9,18 @@ from __future__ import annotations
 
 
 VALID_STATUSES: frozenset[str] = frozenset(
-    {"draft", "active", "blocked", "paused", "done", "canceled"}
+    {"active", "blocked", "done", "canceled"}
 )
+
+# Statuses that were removed, mapped to the rewrite that replaces them.
+# Validation names the rewrite instead of a bare "unknown status" error. The
+# bulk migration is `simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta`.
+REMOVED_STATUS_MIGRATIONS: dict[str, str] = {
+    "draft": "set `status: active`; launch checks readiness",
+    "paused": "set `status: blocked` and record the reason with `coga block`",
+}
 
 TERMINAL_STATUSES: frozenset[str] = frozenset({"done", "canceled"})
-
-# Statuses whose tickets must carry a main-agent choice. Activation is when a
-# ticket first has approved work to route, so that is when an absent `agent:`
-# is filled in with the configured default and frozen there (see
-# `coga.mark.prepare_active`). Before then — and once a ticket is terminal — the
-# field stays optional, so drafts, finished records, templates, and stateless
-# bootstrap targets are not required to name an agent they may never use.
-MAIN_AGENT_REQUIRED_STATUSES: frozenset[str] = (
-    VALID_STATUSES - TERMINAL_STATUSES - {"draft"}
-)
 
 CANCELABLE_STATUSES: frozenset[str] = VALID_STATUSES - TERMINAL_STATUSES
 
@@ -30,8 +28,6 @@ CANCELABLE_STATUSES: frozenset[str] = VALID_STATUSES - TERMINAL_STATUSES
 STATUS_DISPLAY_ORDER: tuple[str, ...] = (
     "blocked",
     "active",
-    "draft",
-    "paused",
     "done",
     "canceled",
 )
@@ -40,7 +36,7 @@ STATUS_DISPLAY_ORDER: tuple[str, ...] = (
 __all__ = [
     "VALID_STATUSES",
     "TERMINAL_STATUSES",
-    "MAIN_AGENT_REQUIRED_STATUSES",
+    "REMOVED_STATUS_MIGRATIONS",
     "CANCELABLE_STATUSES",
     "STATUS_DISPLAY_ORDER",
 ]

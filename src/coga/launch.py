@@ -1,11 +1,14 @@
 """`coga launch` — run a ticket's deterministic and/or agent phases.
 
-Launching an `active` task runs its current step without a status write. A
-draft / paused ticket is activated inline first — typing `coga launch` is the
-readiness signal, so launch performs the `coga mark active` step itself rather
-than refusing. (A workflow-less or required-extension-incomplete ticket still
-can't be activated, so those fail loud with the same remedy `mark active`
-gives.) Terminal `done` / `canceled` tickets are refused and left untouched.
+Launching an `active` task runs its current step without a status write.
+Launch first checks readiness (`coga.readiness`): a ticket with no workflow,
+an empty `## Description`, an unresolvable operator or an empty required
+extension field is refused before any write, enter script or agent spawn, with
+the fix. A ticket whose `workflow:` is still a bare ref, or that has no
+`step:` or `agent:` yet, is prepared in place (workflow frozen, step 1 seeded,
+main agent chosen) and that preparation is written once, after the agent
+preflight passes. Terminal `done` / `canceled` tickets are refused and left
+untouched.
 
 Human-owned steps remain unlaunchable by default. An explicit `--agent`
 override starts one visible assist session without rewriting `assignee:`.
@@ -80,14 +83,11 @@ from coga.launch_script import (
 )
 from coga.logfile import append_log
 from coga.paths import load_workflow
-from coga.mark import (
-    MainAgentUnavailable,
-    BlackboardNeedsSynthesis,
-    RequiredExtensionMissing,
-    WorkflowMissing,
-    format_blackboard_synthesis_refusal,
-    mark_active,
-    prepare_active,
+from coga.readiness import (
+    LAUNCH_PREP_ERRORS,
+    prepare_launch,
+    prepared_copy,
+    refusal_message,
 )
 from coga.notification import post, preflight_post
 from coga.repl_supervisor import (
@@ -486,7 +486,6 @@ class _LaunchInvocation:
                     idle_timeout=self.idle_timeout,
                     max_session=self.max_session,
                     launch_context=self.launch_context,
-                    activate_if_needed=True,
                 )
                 if self.return_timeout:
                     return LaunchResult(delegated.kind, delegated.exit_code)
@@ -523,12 +522,12 @@ class _LaunchInvocation:
         self.ticket = Ticket.parse(self.source_ticket_bytes.decode("utf-8"))
         try:
             workflow = self.ticket.workflow
-            # Script discovery loads bare refs for draft/paused tickets. Check
-            # legacy live refs here too, before routing or composing a report.
+            # A live ticket's bare workflow ref is frozen at launch; load it
+            # here so an unknown name fails before routing or a report.
             if (
                 isinstance(self.ref, TaskRef)
                 and isinstance(workflow, str)
-                and self.ticket.status not in {"draft", "paused", *TERMINAL_STATUSES}
+                and self.ticket.status not in TERMINAL_STATUSES
             ):
                 load_workflow(self.cfg, workflow)
             self.entry = script_entry_point(self.ref, self.ticket, cfg=self.cfg)
@@ -541,7 +540,7 @@ class _LaunchInvocation:
             )
         if self.entry is not None and not self.is_bootstrap and self.launch_args:
             # Only a stateless command ticket takes operands. Refuse before any
-            # secret, activation, lifecycle, or log effect: arguments to a
+            # secret, preparation, lifecycle, or log effect: arguments to a
             # stateful script would be hidden mutable input (coga/extension-model).
             _bail(
                 f"Cannot pass trailing arguments to {self.ref.id_slug}: its "
@@ -586,8 +585,8 @@ class _LaunchInvocation:
         )
 
         # A terminal ticket is closed: launching it must not restart its frozen
-        # workflow. Re-activating would re-seed `step: 1` and quietly reopen
-        # finished work. Refuse loud. Draft/paused still activate inline below.
+        # workflow. Re-preparing would re-seed `step: 1` and quietly reopen
+        # finished work. Refuse loud.
         if (
             not self.is_bootstrap
             and isinstance(self.ref, TaskRef)
@@ -628,9 +627,10 @@ class _LaunchInvocation:
                 )
 
         if not self.is_bootstrap and isinstance(self.ref, TaskRef):
-            # Activation can change every routing input, so classify the recorded
-            # assist from the prepared activation rather than the parked ticket.
-            self.operator, self.current_step = _prospective_activation_identity(self.cfg, self.ref, self.ticket)
+            # Preparation can change every routing input, so classify the
+            # recorded assist from the prepared ticket. This also refuses an
+            # unlaunchable ticket before any enter script, secret or write.
+            self.operator, self.current_step = _prospective_launch_identity(self.cfg, self.ref, self.ticket)
         else:
             try:
                 self.operator = _target_operator(self.cfg, self.ref, self.ticket)
@@ -661,10 +661,13 @@ class _LaunchInvocation:
         if self.entry is not None:
             try:
                 if isinstance(self.ref, TaskRef):
+                    # Gate the handoff on the prepared step: a stepless ticket
+                    # sits with its owner until preparation seeds step 1.
+                    prepared = _prepare_for_launch(self.cfg, self.ref, self.ticket)
                     _refuse_human_handoff_launch(self.cfg, self.ref, self.ticket, self.agent_override)
-                    if self.ticket.status in {"draft", "paused"}:
+                    if prepared:
                         build_launch_env(self.cfg, self.ticket.secrets)
-                        _auto_activate(self.cfg, self.ref, self.ticket)
+                        _commit_launch_preparation(self.cfg, self.ref, self.ticket)
 
                 self.script_outcome = run_script_chain(
                     self.cfg,
@@ -759,12 +762,15 @@ class _LaunchInvocation:
             return LaunchResult('agent-refused' if self.return_timeout else None)
         return None
 
-    def _prepare_agent_ticket(self) -> str | None:
-        """Prepare activation and route the agent using the current checkout."""
-        auto_activate_prior: str | None = None
-        if isinstance(self.ref, TaskRef) and self.ticket.status in {"draft", "paused"}:
-            auto_activate_prior = self.ticket.status
-            _prepare_auto_activate(self.cfg, self.ref, self.ticket)
+    def _prepare_agent_ticket(self) -> bool:
+        """Prepare the ticket and route the agent using the current checkout.
+
+        Returns whether launch preparation changed the in-memory ticket, so
+        `_prepare_agent` writes it once the agent preflight has passed.
+        """
+        prepared = False
+        if isinstance(self.ref, TaskRef):
+            prepared = _prepare_for_launch(self.cfg, self.ref, self.ticket)
 
         try:
             self.operator = _target_operator(self.cfg, self.ref, self.ticket)
@@ -781,7 +787,7 @@ class _LaunchInvocation:
             not self.is_bootstrap and self.agent_override is not None and self.operator.is_human
         )
         self.launch_agent = self.agent_override or self.operator.name
-        return auto_activate_prior
+        return prepared
 
     def _enter_agent_step(self) -> bool:
         """Enter a step unless its deterministic phase already did so."""
@@ -812,7 +818,7 @@ class _LaunchInvocation:
                 self.cfg.agent_type(self.agent_override)
             except ConfigError as exc:
                 _bail(str(exc))
-        auto_activate_prior = self._prepare_agent_ticket()
+        ticket_changed = self._prepare_agent_ticket()
         if not interactive_stdio_has_tty():
             _refuse_tty_launch(self.ref)
 
@@ -825,7 +831,7 @@ class _LaunchInvocation:
         if shutil.which(agent.cli) is None:
             _bail(agent_cli_missing_message(agent.name, agent.cli))
         if self._enter_agent_step():
-            auto_activate_prior = self._prepare_agent_ticket()
+            ticket_changed = self._prepare_agent_ticket()
         _refresh_agent_skills_for_launch(self.cfg.repo_root)
 
         if self.human_assist:
@@ -863,8 +869,8 @@ class _LaunchInvocation:
         _report(f"Launch: found agent CLI at {prepared.cli_path}")
 
         if isinstance(self.ref, TaskRef):
-            if auto_activate_prior is not None:
-                _commit_auto_activate(self.cfg, self.ref, self.ticket, prior=auto_activate_prior)
+            if ticket_changed:
+                _commit_launch_preparation(self.cfg, self.ref, self.ticket)
             elif self.ticket.status == "active":
                 assert_task_valid(self.cfg, self.ref, action="launch", ticket_override=self.ticket)
 
@@ -1050,7 +1056,7 @@ class _LaunchInvocation:
             # Freeze the pre-session `(status, step)` at the last boundary
             # before the PTY spawn, after every start-state write (including a
             # delegated period's start record in the caller's guard), so the
-            # session's own activation can never read as an agent change.
+            # session's own launch preparation can never read as an agent change.
             state_before_session: tuple[str | None, str | None] | None = None
 
             def freeze_state_before_session(
@@ -1323,141 +1329,86 @@ def _explicit_step_role(step: dict | None) -> str | None:
     return step.get("assignee") if isinstance(step, dict) else None
 
 
-def _prospective_activation_identity(
+def _prospective_launch_identity(
     cfg: Config,
     ref: TaskRef,
     ticket: Ticket,
 ) -> tuple[Operator | None, dict | None]:
-    """The operator and step a draft/paused ticket would have once activated.
+    """The operator and step an `active` ticket has once prepared for launch.
 
-    Activation freezes a bare workflow ref, seeds step 1, and selects a main
+    Preparation freezes a bare workflow ref, seeds step 1, and selects a main
     agent — all three change how routing resolves, so classifying a recorded
-    human assist from the *unactivated* draft gets both transitions wrong:
-    human→agent needlessly enters strict assist handling, and agent→human misses
-    it entirely. `coga/workflows` requires launch to choose the agent and
-    check human handoffs from the prepared activation, so resolve it here,
-    before that classification.
+    human assist from the unprepared ticket gets both transitions wrong:
+    human→agent needlessly enters strict assist handling, and agent→human
+    misses it entirely. `coga/workflows` requires launch to choose the agent
+    and check human handoffs from the prepared ticket, so resolve it here.
 
-    This runs on a copy and writes nothing. Activation and resolution refusals
-    are deliberately swallowed: the real `_prepare_auto_activate` still runs
-    later and owns the operator-facing error, so this must
-    not change which message a refused launch produces or when it appears.
+    This runs on a copy and writes nothing. A readiness refusal (no workflow,
+    empty description, empty required field, unresolvable operator) bails
+    here, before any enter script, secret resolution or log write. A blocked
+    ticket resuming interactively is not prepared.
     """
-    def _current() -> tuple[Operator | None, dict | None]:
+    if ticket.status != "active":
         try:
             return _target_operator(cfg, ref, ticket), ticket.current_step()
         except OperatorResolutionError:
             return None, ticket.current_step()
-
-    if ticket.status not in {"draft", "paused"}:
-        return _current()
-    prospective = Ticket(frontmatter=dict(ticket.frontmatter), body=ticket.body)
     try:
-        prepare_active(cfg, ref, prospective)
-        return (
-            _target_operator(cfg, ref, prospective),
-            prospective.current_step(),
-        )
-    except Exception:
-        return _current()
-
-
-_AUTO_ACTIVATE_SUFFIX = " — auto on launch"
-
-
-def _prepare_auto_activate(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
-    """Bring a draft or paused ticket to `active` in memory.
-
-    This prepares the status, frozen workflow and step for launch composition.
-    `_commit_auto_activate` writes the prepared activation.
-    The split lets ordinary agent launch run its readiness checks before it
-    writes the activation.
-
-    Fails loud, leaving the ticket untouched, when activation can't legally
-    happen: the ticket has no workflow to advance, its `workflow:` ref can't
-    be frozen, a `required` extension field is empty, or a draft still carries
-    unsynthesized authoring notes. These mirror the `coga mark active` errors
-    so the remedy is the same. The commit half calls `mark_active`, which can
-    raise `TaskValidationError` when it validates the prospective ticket before
-    writing it.
-    """
-    prior = ticket.status
+        prospective, _changed = prepared_copy(cfg, ref, ticket)
+    except LAUNCH_PREP_ERRORS as exc:
+        _bail(refusal_message(ref.id_slug, exc))
     try:
-        prepare_active(cfg, ref, ticket)
-    except WorkflowMissing:
-        _bail(
-            f"Cannot launch {ref.id_slug}: it is {prior!r} and has no workflow, "
-            "so there is nothing to activate or advance. Set `workflow: <name>` "
-            "in `ticket.md` (see coga/workflows/) or run "
-            f"`coga ticket {ref.id_slug}` to fill it in, then retry."
-        )
-    except WorkflowError as exc:
-        _bail(
-            f"Cannot launch {ref.id_slug}: its `workflow:` ref could not be "
-            f"frozen — {exc}"
-        )
-    except RequiredExtensionMissing as exc:
-        names = ", ".join(repr(f) for f in exc.fields)
-        _bail(
-            f"Cannot launch {ref.id_slug}: required extension field(s) empty: "
-            f"{names}. Fill them in `ticket.md` then retry."
-        )
-    except BlackboardNeedsSynthesis as exc:
-        _bail(
-            format_blackboard_synthesis_refusal(
-                ref.id_slug, action="launch", reason=exc.reason
-            )
-        )
-    except MainAgentUnavailable as exc:
+        return _target_operator(cfg, ref, prospective), prospective.current_step()
+    except OperatorResolutionError as exc:
         _bail(f"Cannot launch {ref.id_slug}: {exc}")
+    raise AssertionError("unreachable")
 
 
-def _commit_auto_activate(
-    cfg: Config, ref: TaskRef, ticket: Ticket, *, prior: str
-) -> None:
-    """Write the activation `_prepare_auto_activate` already staged in memory.
+def _prepare_for_launch(cfg: Config, ref: TaskRef, ticket: Ticket) -> bool:
+    """Prepare an `active` ticket for launch in memory; report whether it changed.
 
-    `prior` is the status the ticket held *before* the prepare half mutated it;
-    the caller must carry it across, because `ticket.status` reads `active` by
-    the time we get here and the audit line names the real transition.
+    Runs the full readiness check on every launch, even when nothing needs
+    preparing, so a required field left empty after `coga create --workflow`
+    is refused. Bails (leaving the ticket untouched on disk) on any of
+    `LAUNCH_PREP_ERRORS`. `_commit_launch_preparation` writes the change.
+    """
+    if ticket.status != "active":
+        return False
+    try:
+        return prepare_launch(cfg, ref, ticket)
+    except LAUNCH_PREP_ERRORS as exc:
+        _bail(refusal_message(ref.id_slug, exc))
+    raise AssertionError("unreachable")
 
-    `mark_active` re-runs `prepare_active` on the already-prepared ticket. That
-    is deliberately idempotent: the canceled check and the unsynthesized-draft
-    refusal both key off `prior_status`, which is now `active`, so neither
-    fires twice; `_freeze_workflow_ref` is a documented no-op on a frozen
-    workflow dict that already carries a step; and the extension check and the
-    status assignment are pure re-reads. Keep it that way — the split relies on
-    the second run being free of side effects the first already had.
 
-    This assumes nothing rewrote `ref.ticket_path` while the preflights ran:
-    the in-memory ticket is written over whatever is on disk, unguarded. Coga
+def _commit_launch_preparation(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
+    """Write the preparation `_prepare_for_launch` staged in memory, and log it.
+
+    Called once, after the agent preflight (or before the first `ticket.py`
+    phase), so a refused preflight never leaves a written preparation. This
+    assumes nothing rewrote `ref.ticket_path` while the preflights ran: Coga
     is a single-writer, locally operated tool and tickets are not edited
-    concurrently with a launch of the same ticket; the blocked-resume gate in
-    `_launch` makes the same assumption across the same preflights.
+    concurrently with a launch of the same ticket.
     """
     try:
-        mark_active(
-            cfg,
-            ref,
-            ticket,
-            actor=f"human:{cfg.current_user}",
-            log_message=f"activated ({prior} → active){_AUTO_ACTIVATE_SUFFIX}",
-            echo=f"{ref.id_slug}: active{_AUTO_ACTIVATE_SUFFIX}",
-        )
+        assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
     except TaskValidationError as exc:
         _bail(str(exc))
+    ticket.write(ref.ticket_path)
+    append_log(
+        cfg,
+        ref.id_slug,
+        f"human:{cfg.current_user}",
+        preparation_log_message(ticket),
+    )
 
 
-def _auto_activate(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
-    """Prepare and durably write an activation in one step.
-
-    For callers that have no refusing preflight to run in between — the script
-    path, whose `ticket.py` run genuinely *is* work starting, and the
-    blocked-resume gate, which already sits below every preflight.
-    """
-    prior = ticket.status
-    _prepare_auto_activate(cfg, ref, ticket)
-    _commit_auto_activate(cfg, ref, ticket, prior=prior)
+def preparation_log_message(ticket: Ticket) -> str:
+    """The audit line for a launch preparation write."""
+    wf = ticket.workflow
+    name = wf.get("name") if isinstance(wf, dict) else None
+    workflow = f"workflow {name} frozen" if name else "workflow frozen"
+    return f"prepared for launch ({workflow}, step {ticket.step}, agent {ticket.agent})"
 
 
 def _diagnostic_ticket_state(
@@ -1619,7 +1570,7 @@ def agent_command_refusal(
     """Windows preflight: why this agent's command cannot be built, else None.
 
     Plans the pointer form, the smallest command a launch can use, before
-    activation, draft creation or queue admission. The placeholder prompt
+    launch preparation, ticket creation or queue admission. The placeholder prompt
     path and marker have the real ones' width. A missing CLI is left to the
     caller's own CLI check. POSIX always returns None.
     """
@@ -2232,8 +2183,6 @@ def _harness_stop_reason(
     if after.status != "active":
         if after.status in TERMINAL_STATUSES:
             return f"{ref.id_slug}: task is {after.status}"
-        if after.status == "paused":
-            return f"{ref.id_slug}: task is paused"
         return f"{ref.id_slug}: task status is {after.status!r}"
 
     # A workflow-less task has no step machinery — the whole ticket is the one

@@ -302,10 +302,9 @@ list names, plus its current workflow step.
 
 - `coga status` — triage view of all tasks
 - `coga ticket "<title>"` — guided task authoring
-- `coga create "<title>"` — raw draft create
+- `coga create "<title>"` — create an `active` ticket (launch refuses it until it has a workflow and a description)
 - `coga dream` — run the Coga cleanup pass now
-- `coga mark active <slug>` — activate a draft without launching it (launch activates inline on its own)
-- `coga launch <slug>` — start or resume a task (any unique prefix works)
+- `coga launch <slug>` — start or resume a task (any unique prefix works); freezes the workflow on first launch
 - `coga show <slug>` — read a task's ticket / blackboard / log
 - `coga bump <slug>` — advance one workflow step
 - `coga mark done <slug>` — finish active work

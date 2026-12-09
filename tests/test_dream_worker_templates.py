@@ -170,12 +170,12 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     drift_norm = " ".join(drift_text.split())
 
     # Phase 1 tells the reader its buckets are Phase 6 inputs, not results.
-    assert "`human-needed` issues are routed to hygiene draft tickets" in norm
+    assert "`human-needed` issues are routed to hygiene tickets" in norm
     assert "an issue left only there was never reported" in norm
 
     # Hole 1: one ticket per validator kind, deduplicated by a greppable tag,
     # with machine-local kinds kept out of the ticket corpus.
-    assert "one draft ticket per systematic class, never one per issue" in norm
+    assert "one ticket per systematic class, never one per issue" in norm
     assert "`validate-drift: <kind>`" in text
     assert "--workflow brief-for-human" in text
     assert "`missing-user`, `unset-secret-env`, `slack-*`, `github-*`" in norm
@@ -225,13 +225,12 @@ def test_dream_routes_blackboard_cleanup_to_owner_state_edits() -> None:
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     norm = " ".join(text.replace("**", "").split())
 
-    assert "`large-blackboard` and `unsynthesized-draft-blackboard`" in norm
-    assert "owner-directed state edits" in norm
-    assert "`brief-for-human` draft with no branch or PR requirement" in norm
+    assert "`large-blackboard` is a `human-needed` owner-directed state edit" in norm
+    assert "`brief-for-human` ticket with no branch or PR requirement" in norm
     assert "ordinary Git" in norm
     assert "done tickets follow Phase 4's Retro/retirement split" in norm
     assert "a recurring writer's own state goes to that writer's owner" in norm
-    assert "even when an older recipe lists them in `PR Proposal`" in norm
+    assert "even when an older recipe lists it in `PR Proposal`" in norm
 
 
 def test_dream_leaves_parked_directories_alone() -> None:
@@ -498,7 +497,7 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
     # Phase 6: upstream capture with a parseable, append-only entry shape.
     assert "Coga-owned findings go upstream, whatever their class" in dream
     assert "<checkout-root>/coga/upstream-coga.md" in dream_text
-    assert "not routed to a proposal PR, a draft ticket, or a local knowledge edit" in dream
+    assert "not routed to a proposal PR, a ticket, or a local knowledge edit" in dream
     assert "# Upstream Coga findings" in dream_text
     for line in (
         "- id: 2026-09-09-phase-6-names-a-dead-recipe",

@@ -344,7 +344,7 @@ extra Windows-only tests.
   `git log -S'<exact token>' -- <test file>` and the absolute-`PYTHONPATH`
   run, and record a partial fix as half-applied, not absent.
 - **Scope validation with `coga validate --task <slug>`.** The repo-wide run
-  has no known error baseline: its last standing error sat on a draft now
+  has no known error baseline: its last standing error sat on a ticket now
   parked under `_v2/`, which validation never reads. Any repo-wide error is a
   real change, not drift to report and move on from.
 

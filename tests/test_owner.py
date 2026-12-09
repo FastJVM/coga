@@ -27,7 +27,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"
@@ -59,7 +58,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _make_task(
-    repo: Path, *, workflow: str | None = "code", status: str = "draft"
+    repo: Path, *, workflow: str | None = "code", status: str = "active"
 ) -> tuple[str, Path]:
     cfg = load_config(repo)
     ref = create_task(
@@ -79,7 +78,7 @@ def _read_log(repo: Path) -> str:
     return event_log_text(repo)
 
 
-@pytest.mark.parametrize("status", ["draft", "active", "paused", "blocked"])
+@pytest.mark.parametrize("status", ["active", "blocked"])
 def test_owner_reassigns_non_terminal_ticket(repo: Path, status: str) -> None:
     slug, task_path = _make_task(repo, status=status)
     result = CliRunner().invoke(app, ["owner", slug, "marc"])
@@ -91,7 +90,7 @@ def test_owner_reassigns_non_terminal_ticket(repo: Path, status: str) -> None:
 
 
 def test_owner_preserves_step_and_body(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="paused")
+    slug, task_path = _make_task(repo, status="blocked")
     before = Ticket.read(task_path)
     before.frontmatter["step"] = "2 (review)"
     before.write(task_path)
@@ -102,7 +101,7 @@ def test_owner_preserves_step_and_body(repo: Path) -> None:
     assert after.body == before.body
 
 
-def test_owner_accepts_workflow_less_draft(repo: Path) -> None:
+def test_owner_accepts_workflow_less_stub(repo: Path) -> None:
     slug, task_path = _make_task(repo, workflow=None)
     result = CliRunner().invoke(app, ["owner", slug, "marc"])
     assert result.exit_code == 0, result.output

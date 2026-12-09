@@ -1,6 +1,6 @@
 ---
 title: Triage inbound email
-status: draft
+status: active
 owner: marc
 agent: claude
 contexts:

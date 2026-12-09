@@ -26,9 +26,11 @@ ticket carries it.
 
 ## Frontmatter validation
 
-- An activated task must have an `agent` naming a configured agent. Null,
-  blank, unknown, or since-removed names fail validation. Activation fills
-  an absent draft value with the configured default agent; default resolution
+- A non-terminal task with a `step:` must have an `agent` naming a
+  configured agent. Null, blank, unknown, or since-removed names fail
+  validation. Whatever seeds `step:` (`coga create --workflow`, launch
+  preparation, `coga bump` freezing a bare ref) fills an absent value with the
+  configured default agent, so a stepless stub may omit it; default resolution
   is explained beside `default_agent` in the shipped `coga.toml`
   ([coga/configuration](../configuration/SKILL.md)).
 - `contexts`, `skills`, `secrets`: absence is empty and an empty list is not

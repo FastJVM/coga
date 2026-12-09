@@ -18,7 +18,7 @@ packaged; operators supply their own copies
 **Local-first also applies to this repo.** A live `coga/<kind>/<name>`
 shadows the packaged copy; where none exists, the packaged file is what this
 repo resolves and freezes. This repo has no live `coga/workflows/code/`, so
-editing `bootstrap/workflows/code/*.md` changes what `mark_active` freezes into
+editing `bootstrap/workflows/code/*.md` changes what launch preparation freezes into
 Coga's own tickets. Check which side is live before assuming an edit is
 downstream-only.
 

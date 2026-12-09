@@ -27,8 +27,9 @@ raise a migration error naming the file that holds them
 
 ## The default agent
 
-`Config.default_agent()` is the type stamped into `agent:` at first
-activation (or at a create straight into a live status), and the fallback for
+`Config.default_agent()` is the type stamped into `agent:` whenever a step
+is first seeded (`coga create --workflow`, launch preparation, or `coga bump`
+freezing a bare ref), and the fallback for
 `coga retire`, the autofix analyst, and the authoring interviewer.
 Precedence: local `default_agent`, then shared `default_agent`, then the
 first-declared table in the merged `[agents.*]` (the behaviour from before
@@ -43,12 +44,12 @@ known types. Both values are checked even when the local one wins. A shared
 value naming a type some clone declares only locally breaks other clones on
 their next command; that failure is loud, not a silent fallback.
 
-Resolved once, then frozen: activation writes it into `agent:`, so later
-changes affect only tickets activated afterwards. An existing recurring
+Resolved once, then frozen: seeding the step writes it into `agent:`, so
+later changes affect only tickets prepared afterwards. An existing recurring
 run ticket keeps its agent; the new default applies from the next run the
 sweep creates. Read-only surfaces
-(status, show, compose, validate) report the default activation *would*
-stamp, and the `other-agent` peer of an unactivated ticket derives from it.
+(status, show, compose, validate) report the default preparation *would*
+stamp, and the `other-agent` peer of a stepless ticket derives from it.
 
 More specific knobs win: a recurring agent-backed launch uses `--agent`,
 else the period's `agent:`; the autofix analyst uses `--agent`, else

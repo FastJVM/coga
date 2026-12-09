@@ -1,10 +1,5 @@
 version = 1
 
-# Default status for new tasks. Tickets stay `draft` until approved —
-# `coga launch` activates a draft inline, or `coga mark active` activates
-# it without launching.
-default_status = "draft"
-
 # The operator who runs recurring sweeps here. Committed, so every clone
 # agrees: `coga recurring` (including `--force`) and `coga recurring launch`
 # refuse to run for anyone whose `user` in coga.local.toml differs, which is

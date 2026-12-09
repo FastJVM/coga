@@ -17,8 +17,8 @@ finishes.
    Never delete a section a Coga command or runner wrote (`## Dev`,
    `## Blockers`, `## Blocker reminders`, `## Step exit failure`,
    `## Recipe Failure`), `## PR`,
-   `## Superseded designs`, an `## Evaluator review` or `## Production notes`
-   a gate still reads, or recurring cross-run state. This light pass needs no
+   `## Superseded designs`, an `## Evaluator review` a gate still reads, or
+   recurring cross-run state. This light pass needs no
    separate review; if unsure, keep the note. `coga/blackboard` ("Stale-note
    cleanup") owns this policy.
 2. **Do the current step.** Follow the ticket, contexts, and step skill. Record

@@ -2,7 +2,7 @@
 
 `coga bump` normally advances exactly one workflow step; human-triggered
 rewinds move to an earlier workflow step. Status transitions
-(active/paused/done/canceled) live in `coga.mark`.
+(blocked/done/canceled) live in `coga.mark`.
 """
 
 from __future__ import annotations
@@ -32,14 +32,12 @@ class OperatorResolutionError(Exception):
     """
 
 
-REWINDABLE_STATUSES: frozenset[str] = frozenset({"active", "paused"})
+REWINDABLE_STATUSES: frozenset[str] = frozenset({"active"})
 """Statuses a human rewind (`coga bump --to/--backward`) may move the step of.
 
 A rewind is reposition-only: it writes `step:` and never touches `status:`.
-For a `paused` ticket the caller additionally requires the target to resolve
-to a configured agent so the unchanged status remains launchable. `draft` has
-no step yet, `blocked` belongs to `coga unblock`, and the terminal statuses
-have no `step:` at all (`mark_done` pops it).
+`blocked` belongs to `coga unblock`, and the terminal statuses have no
+`step:` at all (`mark_done` pops it).
 """
 
 
@@ -102,18 +100,18 @@ def resolve_main_agent(
 
     `allow_prospective_default=True` lets an *absent* choice resolve to
     `Config.default_agent()`. Read-only surfaces (status, show, compose,
-    validate) and prospective preparation use it to report the agent activation
-    *would* select; nothing persists that name except the activation transition
-    itself.
+    validate) and prospective preparation use it to report the agent launch
+    preparation *would* select; nothing persists that name except whatever
+    seeds a step (create, launch preparation, a freezing bump).
     """
     where = f" on {task_label}" if task_label else ""
     if agent is None:
         if not allow_prospective_default:
             raise OperatorResolutionError(
                 f"no main agent recorded{where}, but the current workflow step "
-                "routes to one. An activated ticket must carry `agent:`; run "
-                "`coga mark active` to select the configured default, or choose "
-                "one explicitly through authoring."
+                "routes to one. A ticket with a step must carry `agent:`; "
+                "launch it to select the configured default, or choose one "
+                "explicitly through authoring."
             )
         default = cfg.default_agent()
         if default is None:
@@ -275,9 +273,9 @@ def resolve_operator(
         if ticket.status in TERMINAL_STATUSES:
             # Terminal tasks keep no `step:`, so there is nobody holding them.
             return None
-        # A draft — including one whose `workflow:` is still a bare string ref —
-        # sits with its owner for triage. `coga launch` derives again from the
-        # prepared activation, which freezes the snapshot and seeds step 1.
+        # A stepless live ticket — including one whose `workflow:` is still a
+        # bare string ref — sits with its owner. `coga launch` derives again
+        # from the prepared ticket, which freezes the snapshot and seeds step 1.
         return Operator("owner", ticket.owner or cfg.current_user)
     wf = ticket.workflow
     steps = wf.get("steps") if isinstance(wf, dict) else None

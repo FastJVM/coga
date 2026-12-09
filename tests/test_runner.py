@@ -154,7 +154,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         enabled = false

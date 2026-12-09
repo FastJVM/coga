@@ -1,6 +1,6 @@
 ---
 name: coga-dev/codebase/gotchas
-description: Module seams and code-level hazards to respect when editing Coga's own Python (operator resolution, activation seam, blackboard writers, prospective validation, create guards, Typer calls, branch probes, resource packages, prompt resources, native Windows imports and writes).
+description: Module seams and code-level hazards to respect when editing Coga's own Python (operator resolution, launch-preparation seam, blackboard writers, prospective validation, create guards, Typer calls, branch probes, resource packages, prompt resources, native Windows imports and writes).
 ---
 
 # Editing gotchas in Coga's source
@@ -15,20 +15,23 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   resolver that launch, transitions, script handoffs, status/show,
   notifications, and sweep eligibility read. Nothing stores or caches an
   assignment; a new consumer calls the resolver.
-- **Activation splits at `prepare_active` / `mark_active`.** `prepare_active`
-  validates, freezes the workflow ref, selects the main agent, re-derives the
-  operator, and mutates an in-memory copy without writing. `mark_active`
-  validates that copy, writes it, and audits it. `bootstrap/megalaunch/ticket.py`
-  imports `mark.PREPARE_ACTIVE_ERRORS`, which
-  encodes the division: `WorkflowMissing`, `WorkflowError`,
-  `RequiredExtensionMissing`, `BlackboardNeedsSynthesis`, and
-  `MainAgentUnavailable` refuse before any
-  byte is written;
-  `TaskValidationError` comes from `mark_active`'s `assert_task_valid`, which
-  checks the prospective ticket before anything is written.
-  Megalaunch prepares a copy with `_prepare_for_launch`. During dependency
-  drain, `_activate_for_launch` adds the blocker answers to that copy and
-  validates it before writing activation and resolution together. See
+- **Launch preparation splits check-and-prepare from the write.**
+  `readiness.prepare_launch` is pure: it refuses a terminal, workflow-less or
+  undescribed ticket (`check_launchable`), freezes a bare workflow ref, seeds
+  `step: 1`, fills `agent:`, re-derives the operator and checks required
+  extension fields on an in-memory ticket, returns whether the frontmatter
+  changed, and never touches `status:`. `prepared_copy` does the same on a
+  copy. `readiness.LAUNCH_PREP_ERRORS` encodes the refusals raised before any
+  byte is written: `TicketTerminal`, `WorkflowMissing`, `DescriptionMissing`,
+  `WorkflowError`, `RequiredExtensionMissing`, and `MainAgentUnavailable`;
+  `refusal_message` renders them. Callers write once, after their own
+  preflights: launch through `_prepare_for_launch` then
+  `_commit_launch_preparation` (`assert_task_valid` on the prospective ticket,
+  write, `preparation_log_message` audit line); the recurring delegate in its
+  `before_spawn`; megalaunch through its own `_prepare_for_launch` and
+  `_write_preparation`. During dependency drain, `_release_for_launch` adds
+  the blocker answers to the prepared copy and validates it before writing
+  release and preparation together. See
   [coga/megalaunch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md).
 - **Blackboard writers are fence-aware.** Persist state below
   `<!-- coga:blackboard -->` only through `taskfile.read_blackboard` /
@@ -57,8 +60,8 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   check that can fail on configuration (such as `unresolvable-step-assignee`)
   must run against a prospective copy before writing: copy the `Ticket`,
   apply the change, pass `ticket_override=...`, then write and log.
-  `mark_done`, `mark_canceled`, `mark_active`, `mark_blocked`,
-  `mark_paused`, bump's step advance, the assist freeze, and
+  `mark_done`, `mark_canceled`, `mark_blocked`, launch preparation, bump's
+  step advance, the assist freeze, and
   `coga owner` do this. `create_task` still validates after writing. The shared
   finalizers live in `src/coga/mark.py`. `bump.REWINDABLE_STATUSES` holds the
   rewind set.
@@ -157,7 +160,7 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   and would ship CRLF templates in a wheel built there. Renormalize an older
   Windows checkout once with `git rm --cached -r -q . && git reset --hard`.
   A new agent-session entry point must run `launch.agent_command_refusal()`
-  before activation, draft creation or queue admission, so it can refuse an
+  before launch preparation, ticket creation or queue admission, so it can refuse an
   unrepresentable Windows command line before those writes.
 - **Retired-ticket searches span two trees.** Tasks lived under
   `relay-os/tasks/` before the relay → coga rename (`d0645a197`, #454); add

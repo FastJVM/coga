@@ -19,37 +19,30 @@ launch or megalaunch can resume the task from the files.
 
 Once a day this recurring task's `ticket.py`, a frozen copy of the job, runs.
 It finds unresolved asks on
-blocked tasks and paused recurring runs, posts an owner reminder, and
+blocked tasks, posts an owner reminder, and
 records a watermark on the affected task's blackboard. A hand run with
 `--manual` reports without advancing a task (the `coga/blockers/remind`
 skill shows the command).
 A full local fork is a copy of this whole directory
 ([coga/edge-code](context:coga/edge-code)).
 
-The reminder does not launch or reactivate work. A run the recurring runner
-blocked is an ordinary blocked task; a paused run is a human's pause and
-waits for `coga launch`.
+The reminder does not launch or unblock work. A run the recurring runner
+blocked is an ordinary blocked task.
 
 ### One attempt per blocker
 
-`scan_blocker_reminders` includes `status: blocked` tasks and `status: paused`
-run tickets under `tasks/recurring/` that still have unresolved `## Blockers`
-asks. Ordinary paused tickets, paused runs without open asks, and terminal
-tasks are excluded. A paused run with an open ask qualifies so the ask stays
-visible, while the reminder leaves status and scheduling untouched.
+`scan_blocker_reminders` includes `status: blocked` tasks that still have
+unresolved `## Blockers` asks. Other statuses are excluded, and the reminder
+leaves status and scheduling untouched.
 
-Blocked-task reminders, a runner-blocked run's included, point to
-`coga unblock <slug> --answer "..."`. A paused run stays paused after its
-asks are answered
-([lifecycle](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md)),
-so its reminder points to `coga launch <slug>` to resume and review the ask,
-then `coga unblock <slug> --answer "..."` inside the resumed session.
+Every reminder, a runner-blocked run's included, points to
+`coga unblock <slug> --answer "..."`.
 
 `remind_blocked_tasks` posts one reminder per unresolved blocker, then
 `record_reminder` appends a `- <fingerprint> last_reminded: <stamp>` line
 under `## Blocker reminders` on the task's blackboard. The fingerprint is a
 **permanent dedup key, not a cooldown**: a watermarked blocker is never
-reminded again, including after a blocked-to-paused transition.
+reminded again.
 
 The post uses the default `fatal=True`, so the watermark is written only after
 `post` returns:

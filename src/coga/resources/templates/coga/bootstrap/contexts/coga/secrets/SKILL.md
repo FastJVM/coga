@@ -21,7 +21,7 @@ lives, and a raw literal is rejected.
 Launch resolves each ref live: `op://` refs through `op read` (one trailing
 newline stripped), `env:VAR` refs from the operator's environment. Failure is
 loud and happens before any agent or recipe process spawns, and before a
-draft's activation is written ([coga/launch](../launch/SKILL.md)). Failures
+ticket's launch preparation is written ([coga/launch](../launch/SKILL.md)). Failures
 are `op` missing, `op read` non-zero (not signed in, no access), or an unset
 variable. Messages name the Coga secret and reference, never the value.
 

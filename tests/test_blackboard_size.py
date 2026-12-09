@@ -53,7 +53,7 @@ def _task_with_notes(coga_root: Path, title: str, notes_bytes: int) -> str:
     cfg = load_config(coga_root)
     slug = create_task(
         cfg=cfg, title=title, workflow_name=None, contexts=[],
-        owner="marc", status="draft",
+        owner="marc", status="active",
     )["slug"]
     ref = resolve_task(cfg, slug)
     replace_blackboard(ref.ticket_path, "\n## Notes\n\n" + "n" * notes_bytes + "\n")
@@ -76,7 +76,7 @@ def test_period_reports_only_the_oversized_blackboard(
     # nothing is blocked. The report reaches the operator on stdout and in the
     # alert, not on the deleted run's blackboard.
     assert not ref.path.exists()
-    assert read_ticket(resolve_task(cfg, big)).status == "draft"
+    assert read_ticket(resolve_task(cfg, big)).status == "active"
     report = capfd.readouterr().out
     assert "## Oversized blackboards" in report
     assert "Threshold: 32.0 KiB" in report
@@ -120,6 +120,7 @@ def test_ticket_prompt_carries_the_stale_note_cleanup_pass(seeded: Path) -> None
     slug = create_task(
         cfg=cfg, title="Resume me", workflow_name="code/with-review",
         contexts=[], owner="marc", agent="claude", status="active",
+        description="Do the work.",
     )["slug"]
     ref = resolve_task(cfg, slug)
     prompt = " ".join(compose_prompt(cfg, ref, read_ticket(ref)).split())
@@ -142,7 +143,7 @@ def test_ticket_layer_and_owning_topic_agree() -> None:
     assert "## Stale-note cleanup" in topic
     for kept in (
         "## Dev", "## Blockers", "## Blocker reminders", "## Recipe Failure", "## PR",
-        "## Superseded designs", "## Evaluator review", "## Production notes",
+        "## Superseded designs", "## Evaluator review",
     ):
         assert kept in layer and kept in topic, kept
     assert "`blackboard-size` recurring job" in topic

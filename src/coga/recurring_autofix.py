@@ -65,8 +65,8 @@ from coga.ticket import TicketError
 # directory — `mkdir`/`mv`/`rm` manage it like any other (principle 3).
 AUTOFIX_DIRECTORY = "autofix"
 
-# Autofix tickets are created `active`, so they need a frozen workflow (the
-# activation gate refuses a workflow-less non-draft ticket). `with-review` has
+# Autofix tickets are launched unattended, so they need a frozen workflow
+# (launch refuses a workflow-less ticket). `with-review` has
 # the code reviewed by the main agent's peer and ends at an owner PR review,
 # which is where the human judgment belongs; its `code/implement` step carries
 # the already-satisfied path, so a transient problem closes itself with

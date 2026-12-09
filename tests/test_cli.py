@@ -28,7 +28,7 @@ def _write(path: Path, text: str) -> None:
 TICKET = """
 ---
 title: X
-status: draft
+status: active
 mode: agent
 owner: marc
 agent: claude
@@ -50,7 +50,6 @@ def clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"

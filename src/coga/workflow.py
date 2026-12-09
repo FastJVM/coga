@@ -175,7 +175,7 @@ class Workflow:
 def step_script(workflow: Any, cfg: Any, key: str) -> str | None:
     """The `enter` or `exit` step-script skill ref a ticket's workflow names.
 
-    A frozen mapping carries its own refs; a draft's string reference loads
+    A frozen mapping carries its own refs; an unprepared string reference loads
     the definition it would freeze. A missing workflow names none. A malformed
     frozen value raises `WorkflowError`; `coga validate` reports it.
     """

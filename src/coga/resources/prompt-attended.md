@@ -14,8 +14,8 @@ ask them.
   what you are giving up so the human can judge it.
 - **Switching tickets needs a launch.** If the human redirects you to another
   ticket, ask them to run `coga launch <ref>` for it from their own terminal
-  before you do its step's work. Do not `coga mark active` it and work it
-  here: only launch starts a step, so `coga bump` would refuse. If you already
+  before you do its step's work. Do not work it here: only launch starts
+  a step, so `coga bump` would refuse. If you already
   did that work, write a handoff note on its blackboard and ask for the
   launch; the launched session verifies the note and bumps once. This holds
   for an agent-held step; on an owner-held step plain `coga launch` refuses,

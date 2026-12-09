@@ -993,7 +993,7 @@ def test_init_ships_build_ticket_template(
     ).read_text(encoding="utf-8")
     assert "--workflow\n  code/design-then-implement" in onboarding
     assert "--workflow draft-for-human" in onboarding
-    assert "such a draft cannot be activated or launched" in onboarding
+    assert "such a ticket cannot be launched" in onboarding
     # Bare init on an empty repo points at `coga build` (the alias that
     # launches this ticket) rather than at a manual launch.
     assert "Run `coga build`" in result.output

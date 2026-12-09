@@ -1,6 +1,6 @@
 ---
 name: direct/body
-description: One-step workflow whose single step runs the ticket body directly as its spec. Used by machine-authored tasks (Dream-created tasks, retire) whose process lives in the body rather than a multi-step workflow, so every task past `draft` still carries a workflow. Recurring periods default to `recurring/body`.
+description: One-step workflow whose single step runs the ticket body directly as its spec. Used by machine-authored tasks (Dream-created tasks, retire) whose process lives in the body rather than a multi-step workflow, so every such task still carries the workflow launch requires. Recurring periods default to `recurring/body`.
 steps:
   - name: execute
     skills:

@@ -54,7 +54,7 @@ remains the default and retains its completion boundary.
 
 The read-only child receives `COGA_SCRIPT_READ_ONLY=1` for that dispatch.
 The stock `bootstrap/ticket` script refuses with exit 2 before starting an
-interview, writing a draft or recording audit. Local scripts own their
+interview, writing a ticket or recording audit. Local scripts own their
 behavior under this mode.
 
 The shipped report aliases and the `recurring list` adapter use this same
@@ -67,11 +67,13 @@ same valid repo configuration: outside a repository, or with a broken
 
 ## Status is the signal
 
-Draft and paused tickets activate after readiness checks. Active tickets
-run their current step with no status write, so the ticket stays `active`
-until a transition moves it ([coga/lifecycle](../lifecycle/SKILL.md)).
-Launch validates active tickets before running the script or agent and
-refuses tickets with an invalid or terminal status.
+Launch first checks readiness: it refuses a ticket with no workflow, an
+empty `## Description`, or a terminal or invalid status, and writes any
+preparation (frozen workflow, step 1, `agent:`) only after its preflights
+pass ([coga/lifecycle](../lifecycle/SKILL.md#launch-readiness)). Active
+tickets then run their current step with no status write, so the ticket
+stays `active` until a transition moves it. Launch validates active tickets
+before running the script or agent.
 
 A blocked agent ticket can launch from an attended terminal with the
 blocker-resolution preamble. Its status stays `blocked` until an answer is
@@ -101,7 +103,7 @@ usage audit lines append to the local log.
 
 An advancing script or agent hands the next step back to the supervisor.
 It resolves the next executor from the current ticket file. Owner-held
-steps, terminal states, blocked states and paused states stop the chain.
+steps, terminal states and blocked states stop the chain.
 Agent sessions also stop on process failure or a liveness limit.
 
 A workflow's `enter` step script runs before each step of the chain, and its
@@ -177,7 +179,7 @@ limit of about 108 bytes.
   Recurring and megalaunch sessions that arm it from defaults or config warn
   once and run with `max_session` only.
 - On native Windows, an agent command that no transport can represent exits
-  2 before activation, audit or spawn. That means a
+  2 before preparation, audit or spawn. That means a
   pointer-form command over CreateProcess's 32,767 UTF-16 units (or cmd.exe's
   8,191 for a `.cmd`/`.bat` CLI), or a raw CR/LF in a `.cmd`/`.bat` CLI's
   title, launch option, discussion token or kickoff. The message names the

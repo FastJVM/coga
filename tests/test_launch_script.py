@@ -46,7 +46,6 @@ def script_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [agents.claude]
         cli = "claude"
@@ -87,6 +86,7 @@ def _create_script_task(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
         secrets=secrets,
     )
     ref = resolve_task(cfg, created["slug"])
@@ -134,6 +134,7 @@ def _create_two_step_script_task(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     assert ref.task_dir is not None
@@ -159,7 +160,8 @@ def test_classifier_reserves_only_ticket_py_in_a_task_directory(
         contexts=[],
         owner="marc",
         agent="claude",
-        status="draft",
+        status="active",
+        description="Do the work.",
     )
     plain_ref = resolve_task(cfg, created["slug"])
     assert script_entry_point(plain_ref) is None
@@ -335,6 +337,49 @@ def test_ticket_py_phase_resolves_op_secret_without_1password_auth(
     assert op_reads and set(op_reads) == {"parent-auth"}
     observed = json.loads(observed_path.read_text(encoding="utf-8"))
     assert observed == {"token": "op-value", "op_auth": []}
+
+
+def test_stepless_script_ticket_is_prepared_then_runs_its_first_step(
+    script_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bare workflow ref without a step is frozen and seeded before the
+    `ticket.py` phase, and the phase sees the prepared step 1."""
+    observed = script_repo.parent / "observed-step"
+    ref = _create_script_task(
+        script_repo,
+        f"""
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        Path({str(observed)!r}).write_text(os.environ["COGA_TASK_STEP"])
+        raise SystemExit(subprocess.run(
+            [sys.executable, "-m", "coga.cli", "bump", os.environ["COGA_TASK_SLUG"]]
+        ).returncode)
+        """,
+    )
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["workflow"] = "direct/body"
+    ticket.frontmatter.pop("step")
+    ticket.frontmatter.pop("agent")
+    ticket.write(ref.ticket_path)
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: False)
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("agent spawned"))
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 0, result.output
+    assert observed.read_text(encoding="utf-8") == "1 (execute)"
+    after = Ticket.read(ref.ticket_path)
+    assert after.status == "done"
+    assert after.agent == "claude"
+    log = (ref.path / "events.log").read_text(encoding="utf-8")
+    assert (
+        "prepared for launch (workflow direct/body frozen, step 1 (execute), "
+        "agent claude)" in log
+    )
 
 
 def test_script_chain_attributes_each_child_bump_to_system(
@@ -863,6 +908,7 @@ def test_script_chain_stops_when_next_step_hands_off_to_human(
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     assert ref.task_dir is not None
@@ -1170,7 +1216,7 @@ def test_bootstrap_script_runs_without_configured_agents(
 
 
 
-@pytest.mark.parametrize("status", ["active", "draft", "paused", "assist"])
+@pytest.mark.parametrize("status", ["active", "stepless", "assist"])
 def test_stateful_script_target_refuses_launch_args_before_any_effect(
     script_repo: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1188,8 +1234,10 @@ def test_stateful_script_target_refuses_launch_args_before_any_effect(
         hold_by_owner(ticket)
         launch_argv += ["--agent", "codex"]
         monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
-    elif status != "active":
-        ticket.frontmatter["status"] = status
+    elif status == "stepless":
+        # Launch would have to prepare it; the argument refusal comes first.
+        ticket.frontmatter["workflow"] = ticket.workflow["name"]
+        ticket.frontmatter.pop("step")
     ticket.write(ref.ticket_path)
     ticket_before = ref.ticket_path.read_bytes()
     log_path = ref.path / "events.log"
@@ -1485,7 +1533,7 @@ def test_packaged_reports_preserve_dirty_git_checkout(
     # Dirty tracked log plus untracked ticket, context and full local definition.
     _write(read_only_repo / "log.md", "unpublished audit\n")
     _write(read_only_repo / "tasks" / "sample" / "ticket.md",
-           "---\ntitle: Sample\nstatus: draft\n---\n\n## Description\nSample\n\n<!-- coga:blackboard -->\n")
+           "---\ntitle: Sample\nstatus: active\n---\n\n## Description\nSample\n\n<!-- coga:blackboard -->\n")
     _write(read_only_repo / "contexts" / "dirty.md", "unpublished context\n")
     source = _SOURCE_ROOT / "src/coga/resources/templates/coga/bootstrap" / name
     shutil.copytree(source, read_only_repo / "bootstrap" / name,
@@ -1666,6 +1714,7 @@ def test_slack_alias_runs_the_edge_script_end_to_end(script_repo: Path, tmp_path
     slug = create_task(
         cfg=cfg, title="Work", workflow_name="direct/body", contexts=[],
         owner="marc", agent="claude", status="active",
+        description="Do the work.",
     )["slug"]
     sentinel = tmp_path / "outer.done"
     env = {**os.environ, "COGA_DONE_SENTINEL": str(sentinel)}
@@ -1768,6 +1817,7 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
         owner="marc",
         agent="claude",
         status="active",
+        description="Do the work.",
     )
     slug = created["slug"]
     ref = resolve_task(cfg, slug)
@@ -1858,7 +1908,6 @@ def test_cli_lifecycle_in_a_directory_without_git(tmp_path, monkeypatch):
     )
     slug = "local-check"
     cli("create", "Local check", "--description", "Exercise the local lifecycle.", "--workflow", "local")
-    cli("mark", "active", slug)
     cli("launch", slug)
     path = root / "tasks" / slug / "ticket.md"
     assert Ticket.read(path).step == "2 (inspect)"
@@ -2029,6 +2078,7 @@ def test_prompt_report_creates_no_run_state(script_repo: Path, monkeypatch: pyte
     created = create_task(
         cfg=cfg, title="Report only", workflow_name="direct/body", contexts=[],
         owner="marc", agent="claude", status="active",
+        description="Do the work.",
     )
     monkeypatch.setattr(launch_module, "_refresh_agent_skills_for_launch", lambda coga_os: None)
     result = CliRunner().invoke(app, ["launch", "--prompt-report", created["slug"]])

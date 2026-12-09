@@ -8,9 +8,9 @@ description: Re-notify owners about first-class blocked tasks and watermark remi
 This skill documents the blocker-reminder sweep behind the
 `recurring/blocker-reminders` ticket. That ticket's `ticket.py` is the whole job (its `main` runs through
 `coga.runner.run_entry`) — no agent, no composed prompt. The sweep
-scans unresolved asks on blocked tasks and paused recurring runs, posts
+scans unresolved asks on blocked tasks, posts
 owner reminders, and writes a compact `## Blocker reminders` watermark on
-the affected task's blackboard. It never launches or reactivates the task.
+the affected task's blackboard. It never launches or unblocks the task.
 
 Eligibility, recovery guidance and deduplication (the one-attempt watermark)
 are owned by the [blocker-reminders template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md);

@@ -86,7 +86,6 @@ def _company(tmp_path: Path, checkouts: list[Path]) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"
@@ -186,7 +185,7 @@ def test_first_run_files_every_entry_and_second_run_files_none(
         "phase-6-names-a-dead-recipe",
     ]
     ticket = read_ticket(refs[1])
-    assert ticket.frontmatter["status"] == "draft"
+    assert ticket.frontmatter["status"] == "active"
     assert ticket.frontmatter["workflow"] is None
     assert ticket.frontmatter["title"] == "Phase 6 names a dead recipe"
     body = ticket.body
@@ -201,7 +200,7 @@ def test_first_run_files_every_entry_and_second_run_files_none(
         assert line in body
     assert "The client's developer-flow context says" in body
     log = event_log_text(company)
-    assert "[recurring/upstream-coga] created (status=draft)" in log
+    assert "[recurring/upstream-coga] created (status=active)" in log
     assert _template_cursors(company) == {
         "multiply": "2026-09-10-bump-flag-is-undocumented"
     }

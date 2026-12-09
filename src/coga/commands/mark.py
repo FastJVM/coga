@@ -1,9 +1,9 @@
 """`coga mark <state> <slug>` — change a ticket's status.
 
-Four subcommands: `mark active`, `mark paused`, `mark done`, and `mark
-canceled`. Each verb is
-the literal `status` value it sets, so the command shape mirrors the
-frontmatter field.
+Two subcommands: `mark done` and `mark canceled`. Each verb is the literal
+`status` value it sets, so the command shape mirrors the frontmatter field.
+There is no activation: a new ticket is `active`, launch checks whether it
+can run, and `coga block` / `coga unblock` own the `blocked` hold.
 
 Launching writes no status: an `active` ticket stays `active` while its step
 runs. On a workflow's final step, `coga bump` delegates to the same shared `mark_done`
@@ -22,122 +22,25 @@ from coga.commands.common import (
 )
 from coga.config import Config, ConfigError, load_config
 from coga.lifecycle import CANCELABLE_STATUSES
-from coga.mark import (
-    BlackboardNeedsSynthesis,
-    MainAgentUnavailable,
-    CancellationError,
-    RequiredExtensionMissing,
-    WorkflowMissing,
-)
-from coga.mark import format_blackboard_synthesis_refusal
-from coga.mark import mark_active as _mark_active
+from coga.mark import CancellationError
 from coga.mark import mark_canceled as _mark_canceled
 from coga.mark import mark_done as _mark_done
-from coga.mark import mark_paused as _mark_paused
 from coga.repl_supervisor import emit_done_marker
 from coga.step_scripts import StepScriptError, finish_transition, preflight_exit, run_exit_after_transition
 from coga.notification import preflight_post
 from coga.tasks import TaskNotFoundError, TaskRef, read_ticket, resolve_task
 from coga.validate import TaskValidationError
-from coga.workflow import WorkflowError
 
 app = typer.Typer(
     name="mark",
-    help="Change a ticket's status (active / paused / done / canceled).",
+    help="Close a ticket (done / canceled).",
     no_args_is_help=True,
     add_completion=False,
 )
 
 
-_ACTIVE_FROM = {"draft", "paused"}
-_PAUSED_FROM = {"active"}
 _DONE_FROM = {"active"}
 _CANCELED_FROM = set(CANCELABLE_STATUSES)
-
-
-@app.command("active")
-def active(
-    task: str = typer.Argument(..., help="Task ID or id-slug."),
-    message: str | None = typer.Option(
-        None,
-        "--message",
-        help="Optional FYI to piggy-back on the state-transition broadcast.",
-    ),
-) -> None:
-    """Set status to `active`. Allowed from `draft` or `paused`."""
-    cfg, ref, ticket = _load(task)
-    _require_message_nonempty(message)
-    _check_transition(ref.id_slug, ticket.status, _ACTIVE_FROM, "active")
-
-    suffix = f" — {message}" if message else ""
-    actor = f"human:{cfg.current_user}"
-    log_message = f"activated ({ticket.status} → active){suffix}"
-
-    try:
-        _mark_active(
-            cfg, ref, ticket,
-            actor=actor,
-            log_message=log_message,
-            echo=f"{ref.id_slug}: active",
-        )
-    except WorkflowMissing:
-        _bail(
-            f"Cannot activate {ref.id_slug}: ticket has no workflow. A "
-            "workflow-less ticket has no steps and can't be advanced via "
-            "`coga bump`. Set `workflow: <name>` in `ticket.md` (see "
-            f"coga/workflows/) or run `coga ticket {ref.id_slug}` to "
-            "fill it in, then retry."
-        )
-    except WorkflowError as exc:
-        _bail(
-            f"Cannot activate {ref.id_slug}: its `workflow:` ref could not "
-            f"be frozen — {exc}"
-        )
-    except MainAgentUnavailable as exc:
-        _bail(f"Cannot activate {ref.id_slug}: {exc}")
-    except RequiredExtensionMissing as exc:
-        names = ", ".join(repr(f) for f in exc.fields)
-        _bail(
-            f"Cannot activate {ref.id_slug}: required extension field(s) "
-            f"empty: {names}. Fill them in `ticket.md` then retry."
-        )
-    except BlackboardNeedsSynthesis as exc:
-        _bail(
-            format_blackboard_synthesis_refusal(
-                ref.id_slug, action="activate", reason=exc.reason
-            )
-        )
-    except TaskValidationError as exc:
-        _bail(str(exc))
-
-
-@app.command("paused")
-def paused(
-    task: str = typer.Argument(..., help="Task ID or id-slug."),
-    message: str | None = typer.Option(
-        None,
-        "--message",
-        help="Optional FYI to piggy-back on the state-transition broadcast.",
-    ),
-) -> None:
-    """Set status to `paused`. Allowed from `active`."""
-    cfg, ref, ticket = _load(task)
-    _require_message_nonempty(message)
-    _check_transition(ref.id_slug, ticket.status, _PAUSED_FROM, "paused")
-    assist = _assist_session(cfg, ref)
-
-    suffix = f" — {message}" if message else ""
-    log_message = f"paused ({ticket.status} → paused){suffix}"
-
-    try:
-        _mark_paused(
-            cfg, ref, ticket,
-            actor=_actor(cfg, assist),
-            log_message=log_message,
-            echo=f"{ref.id_slug}: paused",
-        )
-    except TaskValidationError as exc:
-        _bail(str(exc))
 
 
 @app.command("done")
@@ -201,9 +104,7 @@ def done(
         _bail(str(exc))
 
     # `mark done` is a session-end transition; tell a supervising
-    # `coga launch` to tear down the agent's REPL. Other `mark`
-    # transitions (active / paused) are not terminal and intentionally
-    # skip the marker. The task's `id_slug` scopes the signal to this
+    # `coga launch` to tear down the agent's REPL. The task's `id_slug` scopes the signal to this
     # ticket (see `emit_done_marker`) — worktree-independent, unlike a
     # resolved path, so it matches whichever checkout the command runs in.
     exit_code = run_exit_after_transition(cfg, ref, ticket.workflow)

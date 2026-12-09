@@ -12,7 +12,7 @@ follow [Dissolving `coga_edge`](#dissolving-coga_edge). Its replacement
 commands accept every older shim generation directly. Work in a reviewed migration
 branch in the host Git root. Use the actual configured recurring/tasks roots
 below if the repository changes the default layout. This includes parked,
-paused and blocked copies, not just the active recurring task.
+blocked and legacy `paused` copies, not just the active recurring task.
 
 1. Inventory first. These commands deliberately include hidden and ignored
    files; inspect each candidate's contents and provenance, not just its name.

@@ -36,7 +36,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification]
         channels = ["slack"]
         [notification.slack]
@@ -162,47 +161,21 @@ def test_runner_blocked_recurring_run_is_reminded_like_any_blocked_task(
     assert len(posts) == 1
 
 
-def test_human_paused_recurring_blocker_keeps_launch_guidance(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    slug = _task_with_blocker(repo, status="paused", slug="recurring/resolve-conflicts")
-    cfg = load_config(repo)
-    append_log(cfg, slug, "human:alice", "paused — holding for review")
-    posts = _capture_posts(monkeypatch)
-
-    reminders = scan_blocker_reminders(cfg)
-
-    assert reminders[0].next_command == f"coga launch {slug}"
-    assert remind_blocked_tasks(cfg, now=datetime(2026, 6, 30, 10, 0)) == 1
-    assert f"`coga launch {slug}`" in posts[0]
-    assert f'`coga unblock {slug} --answer "..."`' in posts[0]
-    assert "next recurring sweep" not in posts[0]
-    assert read_ticket(resolve_task(cfg, slug)).status == "paused"
-
-
 @pytest.mark.parametrize(
     ("slug", "status", "resolved"),
     [
-        ("ordinary", "paused", False),
-        ("recurring/parked", "paused", True),
+        ("ordinary", "active", False),
+        ("recurring/answered", "blocked", True),
         ("recurring/finished", "done", False),
         ("recurring/canceled", "canceled", False),
     ],
 )
-def test_reminders_exclude_ordinary_pauses_and_resolved_or_terminal_periods(
+def test_reminders_exclude_unblocked_resolved_or_terminal_tasks(
     repo: Path, slug: str, status: str, resolved: bool
 ) -> None:
     _task_with_blocker(repo, slug=slug, status=status, resolved=resolved)
 
     assert scan_blocker_reminders(load_config(repo)) == []
-
-
-def test_paused_recurring_task_without_blockers_is_not_reminded(repo: Path) -> None:
-    slug = _task_with_blocker(repo, status="paused", slug="recurring/parked")
-    cfg = load_config(repo)
-    replace_blackboard(resolve_task(cfg, slug).ticket_path, "\nParked by the owner.\n")
-
-    assert scan_blocker_reminders(cfg) == []
 
 
 def test_remind_blocked_tasks_posts_once_and_records_watermark(

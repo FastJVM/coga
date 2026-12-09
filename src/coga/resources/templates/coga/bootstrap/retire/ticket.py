@@ -100,10 +100,9 @@ def retire(
         result = create_task(
             cfg=cfg,
             title=title,
-            # Retire creates straight to `active`; every task past `draft`
-            # carries a workflow, so it runs its body through the one-step
-            # `direct/body` workflow rather than being a workflow-less active
-            # task the validator (rightly) rejects as un-bumpable.
+            # Retire creates a launchable ticket, so it carries a workflow:
+            # it runs its body through the one-step `direct/body` workflow
+            # rather than being a workflow-less stub launch would refuse.
             workflow_name="direct/body",
             contexts=[],
             owner=cfg.current_user,

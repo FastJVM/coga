@@ -27,7 +27,7 @@ def _write(path: Path, text: str) -> None:
 TICKET = """
 ---
 title: X
-status: draft
+status: active
 owner: marc
 agent: claude
 workflow: null
@@ -44,7 +44,6 @@ def repo(tmp_path: Path):
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"

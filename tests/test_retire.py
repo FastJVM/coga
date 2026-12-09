@@ -56,7 +56,6 @@ def repo(tmp_path: Path) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [agents.claude]
         cli = "claude"
@@ -328,7 +327,7 @@ def test_retire_alias_deletes_a_done_ticket(repo: Path) -> None:
 def test_retire_alias_retires_a_done_ticket_without_configured_agents(
     repo: Path,
 ) -> None:
-    (repo / "coga.toml").write_text('version = 1\ndefault_status = "draft"\n', encoding="utf-8", newline="\n")
+    (repo / "coga.toml").write_text('version = 1\n', encoding="utf-8", newline="\n")
     task_dir = _seed_finished_task(repo, "fix-retry-logic", status="done")
 
     result = _run_coga(repo, "retire", "fix-retry-logic")
