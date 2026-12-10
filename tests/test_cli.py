@@ -274,3 +274,38 @@ def test_launch_adapter_keeps_windows_dword_exit_codes(
     result = CliRunner().invoke(app, ["launch", "x"])
     assert result.exit_code == expected
     assert expected & 0xFFFFFFFF == code
+
+
+def test_uncaught_exception_is_logged_to_the_session_log_and_reraised(
+    clone: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`recurring/autofix` finds a crashed command's traceback in the logs."""
+    from coga import cli
+
+    def crash() -> None:
+        raise ValueError("boom in a command")
+
+    monkeypatch.setattr(cli, "app", crash)
+    monkeypatch.setattr(cli.sys, "argv", ["coga", "status", "--all"])
+
+    with pytest.raises(ValueError, match="boom in a command"):
+        cli._run_app()
+
+    [log] = (clone / "log").glob("*.log")
+    text = log.read_text(encoding="utf-8")
+    assert "[coga] [system] crashed: coga status --all\\nTraceback (most recent call last):" in text
+    assert "ValueError: boom in a command" in text
+    assert text.count("\n") == 1  # one event
+
+
+def test_uncaught_exception_without_config_is_reraised_unlogged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from coga import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "app", lambda: (_ for _ in ()).throw(KeyError("x")))
+
+    with pytest.raises(KeyError):
+        cli._run_app()
+    assert not (tmp_path / "log").exists()

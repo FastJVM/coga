@@ -58,6 +58,7 @@ from coga.tasks import (
     resolve_target,
 )
 from coga.ticket import Ticket, TicketError
+from coga.text import TRACEBACK_HEADER, failure_report, last_line
 
 
 @dataclass(frozen=True)
@@ -69,8 +70,9 @@ class ScriptPhaseResult:
     ran: bool = True
     cfg: Config | None = None
     ref: TargetRef | None = None
-    # Last non-empty stderr line of a failed child, for the audit line and
-    # callers' failure summaries; the full stream still reaches the terminal.
+    # A failed child's stderr report (`text.failure_report`: its last
+    # traceback, else its last line) for the audit line; one-line summaries
+    # use `text.last_line` of it. The full stream still reaches the terminal.
     stderr_tail: str | None = None
 
 
@@ -149,6 +151,9 @@ def _normalize_exit_code(returncode: int) -> int:
 
 
 _STDERR_TAIL_LIMIT = 300
+# Stderr kept from a failing child to find its last traceback; bounded so a
+# chatty script cannot grow the launcher's memory without limit.
+_STDERR_KEEP_BYTES = 64 * 1024
 
 
 def _redact_secret_values(text: str, secret_values: Sequence[str]) -> str:
@@ -166,16 +171,17 @@ def _run_teeing_stderr(
     env: dict[str, str],
     secret_values: Sequence[str] = (),
 ) -> tuple[int, str | None]:
-    """Run `argv`, relaying its stderr live while keeping the last line.
+    """Run `argv`, relaying its stderr live while keeping its failure report.
 
-    A failing step script usually explains itself in one final stderr line
-    (`push-and-open-pr: ...`). Without a copy, that reason scrolls away in a
-    megalaunch run and the log keeps only the exit code. The kept line goes
-    to the tracked audit log and a notification, so the ticket's resolved
-    secret values are redacted from it before truncation; the live relay to
-    the terminal is unchanged.
+    A failing step script explains itself at the end of stderr: a Python
+    traceback, or one final line (`push-and-open-pr: ...`). Without a copy,
+    that reason scrolls away in a megalaunch run and the log keeps only the
+    exit code. The report (`text.failure_report`: the last traceback, capped,
+    else the last line) goes to the tracked audit log, where
+    `recurring/autofix` finds it, so the ticket's resolved secret values are
+    redacted from it first; the live relay to the terminal is unchanged.
     """
-    last: str | None = None
+    kept = bytearray()
     # Relay to fd 2, the stream the child would have inherited, not to a
     # possibly swapped `sys.stderr`.
     try:
@@ -189,19 +195,20 @@ def _run_teeing_stderr(
                 view = memoryview(raw)
                 while view:
                     view = view[os.write(2, view):]
-                text = raw.decode("utf-8", "replace")
-                if text.strip():
-                    last = text.strip()
+                kept += raw
+                if len(kept) > _STDERR_KEEP_BYTES:
+                    del kept[: len(kept) - _STDERR_KEEP_BYTES]
         except BaseException:
             # As `subprocess.run` does: never leave the child running.
             process.kill()
             raise
         returncode = process.wait()
-    if last is not None:
-        last = _redact_secret_values(last, secret_values)
-    if last is not None and len(last) > _STDERR_TAIL_LIMIT:
-        last = last[: _STDERR_TAIL_LIMIT - 1] + "…"
-    return _normalize_exit_code(returncode), last
+    report = failure_report(
+        _redact_secret_values(kept.decode("utf-8", "replace"), secret_values)
+    )
+    if report is not None and TRACEBACK_HEADER not in report and len(report) > _STDERR_TAIL_LIMIT:
+        report = report[: _STDERR_TAIL_LIMIT - 1] + "…"
+    return _normalize_exit_code(returncode), report
 
 
 def run_script_phase(
@@ -339,7 +346,7 @@ def run_script_phase(
             cfg,
             f"💥 script failed on *{ref.id_slug}* "
             f"\"{observed.title}\": exit {exit_code}{where}"
-            + (f" — {stderr_tail}" if stderr_tail else ""),
+            + (f" — {last_line(stderr_tail)}" if stderr_tail else ""),
             task_path=ref.path,
             owner=observed.owner or cfg.current_user,
             important=failure_important,

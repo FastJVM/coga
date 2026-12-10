@@ -258,9 +258,11 @@ runs `runner.run_entry` against the invoking root. `--manual` reports and
 never bumps. A copy of that file in a full local definition is a complete
 fork.
 
-The autofix run-log replay also left `runner.RECIPES`. It has one consumer,
-so the whole adapter lives in the `bootstrap/autofix-analyze` command
-ticket's `ticket.py`, and core keeps only the analysis and ticket creation
-that live sweeps share.
+The autofix run-log replay also left `runner.RECIPES`, then went away with
+the post-sweep analyst. Autofix is now the bundled `recurring/autofix` job:
+its log scan is the job's `ticket.py` and its draft filing is the sibling
+`draft.py` the agent runs, both beside the definition; core keeps only the
+traceback logging every command shares (`text.failure_report`,
+`cli._log_crash`).
 
 Size exception: placement rules, open decisions and retained proofs stay together so reviewers can assess each command against the same kernel boundary.

@@ -1,113 +1,136 @@
 ---
 name: coga/recurring/autofix
-description: The post-sweep autofix loop — the built run record, the one-shot text-only analyst, autofix tickets, template-damage detection, operator knobs, and why the loop never changes the sweep's exit code.
+description: The bundled daily autofix job — which log lines it treats as problems, its window, the traceback events it relies on, the drafts it files, its `[autofix] contexts`, and template-damage detection.
 ---
 
-# Recurring autofix loop
+# Recurring autofix
 
-Under cron nobody reads the sweep's console, so every `coga recurring` sweep —
-and every `coga recurring launch <name>` (including `coga dream`) — ends with one analysis of what happened. It runs after a sweep with nothing due and
-after one that died partway. A gate that refused to launch (closed or parked
-template) is not a run and is not analyzed.
-Neither is a sweep on an inactive repo that launched nothing; the
-[inactivity](../scheduling/inactivity/SKILL.md) topic owns when autofix runs
-there.
-The console output is unchanged.
+`recurring/autofix` is a bundled recurring job. Once a day it reads Coga's
+event logs and files a draft `autofix/` ticket for each real problem it
+finds: a crash, a failing `ticket.py`, a recurring run that failed or is
+stuck, an error a command logged. It is an ordinary job: a run ticket at
+`coga/tasks/recurring/autofix/`, the default `recurring/body` workflow, and a
+`ticket.py` deterministic half followed by an agent half
+([templates](../templates/SKILL.md)). The definition is the packaged
+[`recurring/autofix/ticket.md`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/autofix/ticket.md).
 
-## The loop
+A fresh `coga init` selects it in `recurring/jobs.toml`; an existing repo
+opts in with `autofix = true` there. The sweep launches it after every other
+due job, just after Dream ([scheduling](../scheduling/SKILL.md)), so its
+window includes that sweep's own failures.
 
-1. **The run record is built, not scraped.** Per run: how the launch
-   ended (clean, timed out, failing `ticket.py`, unfinished, refused by
-   `--force`, or `damaged-template`), the status afterwards, and the run
-   **blackboard**, plus templates that failed to load, failures observed
-   outside the launch loop (on a `coga recurring` sweep: periods created but
-   never launched, open runs) under
-   `## Unresolved recurring failures`, and sweep notes. Console output is not
-   captured, so the blackboard — the only durable per-run channel — is what
-   carries detail.
-   A launch that refuses before `ticket.py` runs leaves that blackboard
-   blank, so the record carries the refusal's message as the outcome's note.
-   Successful runs contribute a report only if they write one; failures follow
-   the reporting contract in [templates](../templates/SKILL.md).
-2. **One one-shot agent call reads it** and answers `ok`, `duplicate`, or
-   `problem` plus a ticket body. It is the only place Coga spawns an agent
-   without a PTY: text in, text out, no REPL, no lifecycle, told not to mutate
-   anything; Coga performs every write. Open `autofix/` tickets are included in
-   the prompt so a nightly failure answers `duplicate` instead of minting a
-   ticket a night.
-3. **A `problem` becomes an `active` ticket** under `coga/tasks/autofix/` on the
-   `code/with-review` workflow, so the main agent's peer reviews the code,
-   with the run record committed beside it as `run-log.md` and the repo's
-   configured default contexts attached (see Operating it below). When no
-   `other-agent` peer resolves for the default agent at creation (a
-   single-agent install), the ticket uses `code/with-self-review` instead and
-   the sweep says so on stderr, rather than minting a ticket that would stall
-   at `unresolvable-step-assignee`. Coga supplies this metadata; the analyst
-   supplies the finding. The analyst's body becomes the ticket's `## Description`, with
-   headings demoted so the shallowest is `###`, because a `##` would end that
-   section and drop the rest of the write-up from every launch prompt
-   ([coga/tickets](../../tickets/SKILL.md), Body regions). The next
-   `coga megalaunch` picks it up; the human gate is the
-   workflow's owner PR review, and a transient finding closes through the
-   already-satisfied path.
+## What it reads
 
-Two properties keep a broken analyst from breaking the sweep:
+Every event log: each live ticket's `events.log`, the session logs
+`coga/log/*.log`, the retired ticket logs under `coga/log/retired/` and the
+frozen `coga/log.md`. A blocked recurring run and a template that failed to
+load need no separate scan: the sweep writes their `run <period> failed` or
+`skipped` outcome lines to the session log.
 
-- **It never changes the sweep's exit code.** A timeout, non-zero exit or
-  missing CLI is loud on stderr and nothing more.
-- **It fails toward surfacing.** An unparseable reply is treated as a problem
-  carrying the raw text.
+The script keeps the events in its window that are problem lines:
 
-Whatever a run writes to its period blackboard travels verbatim into the prompt
-and possibly a committed `run-log.md`; never write a secret there.
+- a Python traceback anywhere in the message;
+- `crashed: coga ...`, an uncaught exception in a `coga` command;
+- `script exited with code N` with N other than 0;
+- the sweep's `run <period> failed (...)` and `skipped (...)` outcome lines;
+- a usage record whose session failed or timed out, ended in a timeout or
+  crash, or whose usage could not be parsed (an interrupted session is not a
+  problem);
+- any other line naming an `...Error:` or `...Exception:`, or saying
+  `timed out`.
+
+The window starts at the sweep's last `run <period> ok` line for
+`recurring/autofix`, written when a run finishes, or seven days back when
+there is none (a new repo, or the line was trimmed). No cursor or
+`state_keys` is stored, so a relaunched or blocked run recomputes the same
+list.
+
+### Tracebacks in the logs
+
+Two writers put stack traces into the logs for this job to find. Each
+traceback is capped at 4,000 characters, keeping its end, where the exception
+line is.
+
+- **A failing `ticket.py`.** The launcher appends the script's stderr report
+  to the ticket's `script exited with code N` event: its last traceback, else
+  its last line. The ticket's resolved secret values are redacted first.
+  Notifications keep one line.
+- **A crashing `coga` command.** An uncaught exception is logged to the
+  session log as `crashed: coga <argv>` followed by the traceback, under the
+  ref `coga`, and then re-raised. It is written before the session exit
+  publishes the logs.
+
+The logs are tracked and published to the base, so a traceback is shared with
+the repo. Coga never logs a resolved secret, and a script must not print one.
+
+## The run
+
+**Script half.** With no problem lines, the script completes the run
+(`coga bump`) and no agent starts. Otherwise it writes `## Autofix worklist` to
+the run blackboard, replacing an earlier copy: the window, the open
+`autofix/` tickets, each problem line with its time, ref, actor, log file and
+message, and the exact command for `draft.py`. It exits 0 with the step open.
+
+**Agent half.** Following the template body, the agent:
+
+1. groups the lines by cause;
+2. appends new evidence for a cause an open `autofix/` ticket already covers
+   to that ticket's blackboard, instead of filing a second draft;
+3. files one draft per remaining cause with the job's `draft.py`;
+4. finishes with `coga mark done`.
+
+It does not investigate or change code (finding the fix is the draft's work),
+edit the tickets it reads, open a PR or push. The session-end publish
+([coga/git](../../git/SKILL.md)) commits the drafts and the appended notes.
+
+The agent half needs a TTY. Run unattended with problem lines, the agent
+phase is refused and the runner blocks the run with that reason, keeping the
+worklist on its blackboard. A blocked autofix run is skipped like any other
+open run until its owner resolves it.
+
+### `draft.py`
+
+The run copies only `ticket.py`, so the worklist names `draft.py` in the job's
+definition directory (a local override first, else the package):
+
+```sh
+python <definition dir>/draft.py --title "<imperative title>" --description-file <file>
+```
+
+It creates a `draft` ticket under `coga/tasks/autofix/`, owned by the current
+user, and prints its ref:
+
+- **Workflow.** `code/with-review` when an `other-agent` peer resolves for the
+  default agent on this machine, else `code/with-self-review`.
+- **Contexts.** The repo's `[autofix] contexts`.
+- **Description.** The file's text, with headings shifted so the shallowest is
+  `###`: a `#` or `##` line would end the ticket's `## Description`
+  ([coga/tickets](../../tickets/SKILL.md)). Fenced code is left alone.
+
+A draft for a blocked recurring run says in its done criteria to delete that
+run (`coga delete recurring/<name>`) once fixed, so the template stops being
+skipped.
+
+## `[autofix] contexts`
+
+Optional and shared-only in `coga.toml`: a list of non-empty context refs, for
+example `contexts = ["coga/upstream", "team/triage"]`. `draft.py` attaches them
+in declaration order to every new draft; existing tickets keep their contexts.
+Every ref must resolve at config load through the
+[context layout](../../context-layout/SKILL.md): the effective local root
+(including `[layout] contexts`) first, the bundled fallback only when the local
+artifact is absent. An invalid local override is an error even when a bundled
+copy exists, and a missing ref stops every config-loading command. `contexts`
+is the table's only key.
 
 ## Template damage
 
-Independent of the analyst: immediately before dispatch the runner snapshots
-the template's Description (bytes above its single blackboard fence) and
-compares after the firing. A change, or a template no longer readable with
-exactly one fence, records `damaged-template` and prints a stderr warning even
-with `COGA_AUTOFIX=0`. `coga validate` separately reports
-`recurring-template-fence`. Repair from git history before the next firing and
-keep cross-run notes below the single fence; merely appending a fence would turn
-the last run's output into the next run's instructions.
-
-## Operating it
-
-- `COGA_AUTOFIX=0` (or `false`/`off`/`no`) disables analysis and ticketing, not
-  the damage warning or validation. `COGA_AUTOFIX_TIMEOUT` (seconds, default
-  300, `<= 0` disarms) is one deadline shared by the first call, the auth probe
-  and any retry.
-- Every run record is written to gitignored `.coga/recurring-runs/<stamp>.md`,
-  ticketed or not.
-- `coga autofix-analyze [<run-log.md>] [--dry-run]` re-analyzes a record
-  (default: the newest by file name); see its
-  [command ticket](../../../../autofix-analyze/ticket.md).
-- Analyst agent: `--agent` on `coga recurring` or `autofix-analyze`, else the
-  shared-only `[autofix] agent` key in `coga.toml` (must name a configured
-  type; validated at config load), else `Config.default_agent()`: the
-  `default_agent` key (local over shared), else the first-declared
-  `[agents.*]` table.
-- Generated-ticket contexts: optional shared-only `[autofix] contexts` in
-  `coga.toml`, a list of non-empty context refs, for example
-  `contexts = ["coga/upstream", "team/triage"]`. Coga attaches them in
-  declaration order to every newly generated `autofix/` ticket; existing
-  tickets keep their contexts. An absent table/key or `contexts = []` attaches
-  none, and a contexts-only table keeps the agent fallback above. Non-string
-  or blank entries fail config loading. Errors for these defaults name
-  `[autofix].contexts` and the offending value or ref, including invalid local
-  overrides under a relocated root. Every ref must resolve at config load
-  through the [context layout](../../context-layout/SKILL.md): the
-  effective local root (including `[layout] contexts`) first, bundled fallback
-  only when the local artifact is absent. An invalid local override is an
-  error even when a bundled copy exists. A missing ref deliberately stops
-  every config-loading command, surfacing bad policy before an unattended
-  sweep. These defaults express the repo's triage policy; the text-only
-  analyst does not choose contexts or mutate tickets.
-- The one-shot argv is built in for `claude` and `codex`; another CLI needs
-  `[agents.<name>].analyze` (e.g. `"-p {prompt}"`) or the loop skips loudly.
-- A non-zero analyst exit is reported with both `stdout:` and `stderr:` tails.
-- A `claude` analyst whose ambient `ANTHROPIC_API_KEY` fails for
-  authentication or billing makes one announced retry on a confirmed
-  subscription login. Spawn and retry details are in
-  [recurring-autofix](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-autofix/SKILL.md).
+The runner, not this job, checks every run for damage. Immediately before
+dispatch it snapshots the template's Description (the bytes above its single
+blackboard fence) and compares after the firing. A change, or a template no
+longer readable with exactly one fence, records `damaged-template` in the
+run's outcome line and prints a red warning. `coga validate` separately
+reports `recurring-template-fence`. Repair the template from Git history
+before the next firing, and keep cross-run notes below the single fence:
+merely appending a fence would turn the last run's output into the next run's
+instructions.

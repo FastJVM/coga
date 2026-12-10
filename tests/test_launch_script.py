@@ -1534,7 +1534,7 @@ def test_report_dispatch_uses_read_executor_without_writer_effects(
     assert "COGA_SUPERVISED" not in calls[0][1]["env"]
 
 
-@pytest.mark.parametrize("command", ["autofix-analyze", "megalaunch", "pick", "retire", "slack", "ticket"])
+@pytest.mark.parametrize("command", ["megalaunch", "pick", "retire", "slack", "ticket"])
 @pytest.mark.parametrize("workspace", ["absent", "no-user", "invalid-config"])
 def test_command_script_help_without_setup(tmp_path: Path, command: str, workspace: str) -> None:
     cwd = tmp_path / "help"
@@ -2101,6 +2101,36 @@ def test_failed_script_records_its_last_stderr_line(
     assert "script exited with code 2: step: the reason" in log
     (args, _), = notifications
     assert "step: the reason" in str(args[1])
+
+
+def test_failed_script_records_its_traceback(
+    script_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A crashing script's traceback reaches the log for `recurring/autofix`;
+    the notification keeps one line."""
+    ref = _create_script_task(
+        script_repo,
+        "import sys\nprint('noise before', file=sys.stderr)\n"
+        "def lookup():\n    return {}['COGA_MISSING']\nlookup()\n",
+    )
+    notifications: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        "coga.launch_script.post",
+        lambda *args, **kwargs: notifications.append((args, kwargs)),
+    )
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("agent spawned"))
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: False)
+
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+
+    assert result.exit_code == 1
+    log = event_log_text(script_repo)
+    assert "script exited with code 1: Traceback (most recent call last):\\n" in log
+    assert "in lookup" in log and "KeyError: 'COGA_MISSING'" in log
+    assert "noise before" not in log
+    (args, _), = notifications
+    assert str(args[1]).endswith("KeyError: 'COGA_MISSING'")
 
 
 def test_failed_script_redacts_declared_secrets_from_its_stderr_tail(

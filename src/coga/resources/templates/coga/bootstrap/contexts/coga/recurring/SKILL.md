@@ -160,17 +160,16 @@ contains an invalid value.
   owns the repo-inactivity gate.
 - [coga/recurring/delegation](delegation/SKILL.md) — `delegate:` periods
   serviced by one bootstrap agent launch; never a nested `coga launch`.
-- [coga/recurring/autofix](autofix/SKILL.md) — the post-sweep run record,
-  one-shot analyst, autofix tickets, and template-damage detection.
+- [coga/recurring/autofix](autofix/SKILL.md) — the bundled daily job that
+  files draft tickets from problem lines in the logs, and template-damage
+  detection.
 - [coga/period-task](../period-task/SKILL.md) — the small context the creator
   attaches to every run ticket: parent-blackboard state versus per-run scratch.
 - [Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) — the built-in janitor template and its fixed
   phases; REM for repo-specific maintenance.
 - Internals:
   [recurring-admission](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-admission/SKILL.md)
-  (scan selection, routing and `--all`) and
-  [recurring-autofix](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-autofix/SKILL.md)
-  (analyst spawning and parsing).
+  (scan selection, routing and `--all`).
 
 Attaching `coga/recurring` composes only this overview; attach the child you need.
 
