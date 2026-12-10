@@ -36,13 +36,13 @@ The walk skips symlinks and prunes `.git`, `__pycache__`, `node_modules`, and
 `.venv` (`validate._check_shebang_executables`).
 
 For artifact-level reproduction, use the
-[Linux clean-install harness](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md). It covers current PyPI
+[Linux clean-install harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/SKILL.md). It covers current PyPI
 and a wheel from `main` in a fresh Python 3.11 container, with an attended
 continuation for agent login, the first-run `coga build`, and the first
 ticket. The
-[macOS harness on AWS](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md) runs the same walk on
+[macOS harness on AWS](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/macos-aws/SKILL.md) runs the same walk on
 an EC2 Mac dedicated host, and the
-[Windows harness on AWS](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md) on EC2 Windows
+[Windows harness on AWS](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/windows-aws/SKILL.md) on EC2 Windows
 Server. The
 [attended human walk](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/human-walk/SKILL.md)
 is their hand-run counterpart: a first-time user installs on a fresh
@@ -253,7 +253,7 @@ Rule these out before blaming the change under test.
 **Coga has no hosted test CI** (owner decision, 2026-11-05). Agents and the
 release operator run every check on real machines. The only workflow is the
 publish-only `.github/workflows/release.yml`
-([coga/releasing](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md)).
+([coga/releasing](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/releasing/SKILL.md)).
 It builds, runs `twine check` (metadata only), and uploads. It runs no tests.
 
 History, so nobody re-adds CI without the reasons: a 2026-09-24 no-CI policy
@@ -284,11 +284,11 @@ before tagging.
    evidence.
 2. **Every release, before tagging.** Run the full suite at the exact commit
    to be tagged on Linux, natively on Windows through the
-   [Windows AWS harness](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md#long-native-runs),
+   [Windows AWS harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/windows-aws/SKILL.md#long-native-runs),
    and natively on macOS through the
-   [macOS AWS harness](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md#full-suite-at-a-commit),
+   [macOS AWS harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/macos-aws/SKILL.md#full-suite-at-a-commit),
    plus the build, `twine check` and clean-install checks. Record the receipts
-   with the release ticket. [coga/releasing](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md)
+   with the release ticket. [coga/releasing](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/releasing/SKILL.md)
    owns the release procedure. A failure or missing receipt on any platform
    means no tag. A changed release commit needs new receipts; earlier PR
    receipts do not substitute for verification of that commit.

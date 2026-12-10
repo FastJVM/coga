@@ -217,7 +217,7 @@ def test_packaged_script_mode_failure_needs_package_remediation() -> None:
     classified = classify_issue(
         ValidationIssue(
             kind="non-executable-script",
-            task="bootstrap/skills/coga/gmail/gmail.py",
+            task="bootstrap/skills/git/push-and-open-pr/run.py",
             message="installed package script is not executable",
             severity="error",
         )

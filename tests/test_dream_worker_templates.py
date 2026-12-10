@@ -289,7 +289,8 @@ def test_cleanup_orphan_markers_declares_contract() -> None:
     assert "## Known Skill Contract" in text
     assert "- Purpose: detect already-processed done tickets" in text
     assert "- Action: `pr-required`" in text
-    assert "`bootstrap/delete-task`" in text
+    assert "`coga run delete-task`" in text
+    assert "bootstrap/delete-task" not in text
     assert "exact `status: done`" in text
     assert "`skill: retro/done-ticket`" in text
     assert "`status: processed`" in text

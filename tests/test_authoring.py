@@ -23,21 +23,6 @@ from coga.ticket import Ticket
 from coga.validate import TaskValidationError
 
 
-FINALIZE_SKILL = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "coga"
-    / "resources"
-    / "templates"
-    / "coga"
-    / "bootstrap"
-    / "skills"
-    / "coga"
-    / "ticket"
-    / "finalize"
-)
-
-
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dedent(text).lstrip(), encoding="utf-8", newline="\n")
@@ -127,13 +112,6 @@ def test_validate_authored_task_reports_schema_errors(repo: Path) -> None:
     assert exc.value.action == "ticket authoring"
     assert "task validation failed after ticket authoring" in str(exc.value)
     assert "missing/context" in str(exc.value)
-
-
-def test_ticket_finalize_skill_is_documentation_only() -> None:
-    skill = (FINALIZE_SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "name: coga/ticket/finalize" in skill
-    assert "contexts/coga/git/SKILL.md" in skill
-    assert not (FINALIZE_SKILL / "run.py").exists()
 
 
 @pytest.mark.parametrize("edit_again", [False, True])
