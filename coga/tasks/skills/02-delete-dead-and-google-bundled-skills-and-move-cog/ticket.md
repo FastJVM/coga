@@ -61,6 +61,7 @@ if 03 has landed, else `coga/skills/`), and drop the shipped link from
 - Decide the fate of the unused third-party installs in this repo
   (`google-agents-cli-*`, `clarity`, `anthropic/skill-creator`,
   `competition-testing/hands-on-trial`): delete unless the owner names a use.
+- Delete the local `marketing/write-post` skill that depended on Clarity.
 - Update `required_package_resources.txt`, packaging tests, and every
   shipped reference.
 
@@ -195,14 +196,25 @@ remote: origin
   in `coga/edge-code/edge-code-upgrades.md` and `tests/fixtures/edge-migration/`
   still say `bootstrap/delete-task`; they match text frozen in existing repos.
   Only the current `dissolve-dream-phase-5` target was updated.
-- Kept `coga/skills/marketing/write-post` (not in the ticket's list).
-- **Owed outside this branch:** link repoints in other tickets' bodies
-  (v1/07, v1/11, simplify/1, simplify/log/4,
-  fix-the-windows-aws-walk-step-and-add-the-v1-14-at) are working-tree edits
-  under `coga/tasks/**`; ticket-exit does not publish other tickets, so they
-  need a separate commit on `main`. v1/10, v1/12 and v1/14 needed no change.
+- Owner confirmed during peer review that the local `marketing/write-post`
+  procedure can go with Clarity. Its craft step required Clarity's guides and scripts.
+- Ticket-state path updates for v1/07, v1/11, the Windows walk follow-up,
+  and skills/04 are published on the base through Coga's state publisher.
+  v1/10 and v1/14 already use the local paths. v1/12 names the runbooks
+  without a package path. Prior PR receipts retain their original paths.
 - Now moot: `fix-the-google-skills-dead-helper-invocation-paths` (owner to
   cancel); `fix-coga-show` may also be affected.
+
+## Peer review
+
+- Codex reviewed Claude's implementation independently. The owner requested
+  removal of the marketing skill after its Clarity dependency was identified.
+  Codex also corrected the shipped skill starter and limited the mixed-candidate
+  cleanup report's deletion instruction to eligible tickets.
+- The branch validator and the validator from `origin/main` report identical
+  issues against the same tickets, including 24 legacy draft statuses and
+  70 warnings. The owner accepted this baseline exception subject to a passing
+  Linux suite. Ticket status migration belongs to simplify/11.
 
 ## PR
 

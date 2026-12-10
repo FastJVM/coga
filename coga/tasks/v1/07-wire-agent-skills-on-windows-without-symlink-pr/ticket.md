@@ -366,7 +366,7 @@ ordinary ticket.
   checkout and temp directory on different drives") cites it. Junctions use
   absolute targets anyway, so that note still holds.
 - **Windows verification harness.** The `coga/testing/clean-install/windows-aws`
-  skill (`src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md`)
+  skill (`coga/skills/coga/testing/clean-install/windows-aws/SKILL.md`)
   says each walk creates a fresh local user in Users, Remote Desktop Users,
   and OpenSSH Users, and runs `scripts/clean-install/windows-walk.ps1 walk`
   over a password SSH logon. That user is not an Administrator, so it lacks

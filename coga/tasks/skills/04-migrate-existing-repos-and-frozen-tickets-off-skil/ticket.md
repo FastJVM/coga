@@ -58,7 +58,7 @@ breaking live tickets.
   launching, bumping, and validating.
 - **Repo-local `coga/skills/`**: hand-written skills (e.g.
   `coga/usage-report/post`, `coga/testing/clean-install/human-walk`,
-  `coga/testing/fresh-vm`, `marketing/write-post`) move under the contexts
+  `coga/testing/fresh-vm`) move under the contexts
   root; third-party installs are left to the repo (or removed by 02 here).
 - **Local workflow definitions** under `coga/workflows/` that name step
   skills or skill-backed scripts.

@@ -58,7 +58,7 @@ Already checked during ticket authoring (2026-11-07), on the owner's Linux check
 ### Running on Zach's Mac
 
 - **Launch the implement step on Zach's Mac** (`coga launch` from his checkout). The peer-review and open-pr steps can run anywhere.
-- The starting procedure is the "Full suite at a commit" section of `src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md` (unverified). Run its step 2–3 command bodies locally, without the `aws-mac.sh ssh` wrapper. Record every substitution (for example, uv not at `~/.local/bin/uv`) and which prerequisites were already installed. Those notes become the corrected procedure in `coga-dev/testing`.
+- The starting procedure is the "Full suite at a commit" section of `coga/skills/coga/testing/clean-install/macos-aws/SKILL.md` (unverified). Run its step 2–3 command bodies locally, without the `aws-mac.sh ssh` wrapper. Record every substitution (for example, uv not at `~/.local/bin/uv`) and which prerequisites were already installed. Those notes become the corrected procedure in `coga-dev/testing`.
 - **Never run `macos-walk.sh reset`** or any other step that removes the Command Line Tools on Zach's Mac.
 - Use a fresh clone (for example `~/coga-work`), not Zach's working checkout.
 - Right after the `nohup` start, write the start time, PID and SHA to the blackboard, so a resumed session can pick the run up. Confirm that no `pytest` process remains at the end. The run time on macOS is unknown; the Windows native run takes about 2 hours.
@@ -76,18 +76,16 @@ Already checked during ticket authoring (2026-11-07), on the owner's Linux check
 
 ### Files to change
 
-Package owners and their legacy live copies change together. AGENTS.md and `tests/test_packaging.py` require them to match, and require the inventory to list only existing pairs.
+These Coga-dev skills no longer ship: `skills/02-delete-dead-and-google-bundled-skills-and-move-cog` moved them from the package to this repo's `coga/skills/coga/`, so each has one copy.
 
-- Delete: `src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md` and `coga/skills/coga/testing/clean-install/macos-aws/SKILL.md`, plus `scripts/clean-install/aws-mac.sh` and `scripts/clean-install/macos-walk.sh`.
+- Delete: `coga/skills/coga/testing/clean-install/macos-aws/SKILL.md`, plus `scripts/clean-install/aws-mac.sh` and `scripts/clean-install/macos-walk.sh`.
 - Test bookkeeping. These are the only tests that pin these paths:
-  - `tests/legacy_removal_inventory.txt`: delete the macos-aws line.
-  - `tests/test_packaging.py`: delete the macos-aws path from `EXPECTED_BOOTSTRAP_RESOURCES`.
   - `tests/test_clean_install_harness.py`: delete the `aws_mac` fixture and every test that uses it or `macos-walk.sh` (including `test_macos_walk_provisions_and_pins_python_311`). Keep the shared install, release and Windows cases.
 - Update references in:
-  - the clean-install parent skill (`.../testing/clean-install/SKILL.md`, both copies);
-  - `.../testing/clean-install/windows-aws/SKILL.md` (both copies);
-  - `.../skills/coga/releasing/SKILL.md` (both copies; tier-3 macOS step). It ships to adopters, so say "the macOS test machine", never "Zach's Mac", and link to a named anchor in the new `coga-dev/testing` procedure section;
-  - `coga/skills/coga/testing/clean-install/human-walk/SKILL.md` (it has no package owner, so only this copy changes);
+  - the clean-install parent skill (`coga/skills/coga/testing/clean-install/SKILL.md`);
+  - `coga/skills/coga/testing/clean-install/windows-aws/SKILL.md`;
+  - `coga/skills/coga/releasing/SKILL.md` (tier-3 macOS step). Say "the macOS test machine", never "Zach's Mac", and link to a named anchor in the new `coga-dev/testing` procedure section;
+  - `coga/skills/coga/testing/clean-install/human-walk/SKILL.md`;
   - `docs/README.md`;
   - `docs/contexts/coga-dev/testing/SKILL.md`.
 - Leave historical mentions alone: `coga/tasks/**`, `coga/log.md`, `docs/archive/**`, and "PR #1046 (macOS harness)" in `docs/contexts/coga-dev/current-direction/SKILL.md`. `coga-dev/codebase` has no clean-install entry, so nothing to change there.
