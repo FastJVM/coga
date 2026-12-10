@@ -362,8 +362,8 @@ def test_invalid_local_skill_and_bootstrap_overrides_never_select_stock(repo: Pa
         resolve_bootstrap(cfg, "bootstrap/retire")
     # Namespace directories holding only nested refs are not overrides.
     (repo / "skills" / "coga" / "extra").mkdir(parents=True)
-    assert resolve_skill_path(cfg, "coga/show") == packaged_template_path(
-        "bootstrap", "skills", "coga", "show", "SKILL.md"
+    assert resolve_skill_path(cfg, "coga/blockers/remind") == packaged_template_path(
+        "bootstrap", "skills", "coga", "blockers", "remind", "SKILL.md"
     )
 
 

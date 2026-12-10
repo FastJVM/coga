@@ -5,7 +5,7 @@ description: Provision, use, and tear down an AWS Windows host for Coga clean-in
 
 # Windows clean-install harness on AWS
 
-The Windows counterpart of the [macOS harness](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md). It rents
+The Windows counterpart of the [macOS harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/macos-aws/SKILL.md). It rents
 a fresh native Windows machine (EC2 Windows Server 2025), drives it over SSH,
 and throws it away. It serves two purposes. **Walks** run the documented
 [install](https://github.com/FastJVM/coga/blob/main/README.md#get-started) and [init](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md) path as
