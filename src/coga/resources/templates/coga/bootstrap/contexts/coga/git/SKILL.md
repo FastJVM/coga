@@ -338,6 +338,48 @@ conflicts, unpublished branch work or different recorded base first.
 recovery; a relative path resolves against the directory `coga` was run
 from.
 
+## Format migration bridge
+
+Temporary: simplify/13 added it, and simplify/9 removes it after
+**2027-03-09**. It runs once at the start of an outermost ordinary task launch, a
+named recurring launch and every recurring sweep (each repo of
+`recurring --all`). Bootstrap targets, `--read-only`, prompt reports, nested
+launches and the periods a sweep launches skip it.
+
+- **Stale workflows refuse.** Any live ticket whose frozen workflow is
+  `stale-workflow` (see above) refuses the whole invocation. The refusal
+  names the ref and `coga launch bootstrap/migrate-step-scripts`, and starts
+  nothing. That migration can rewrite published branches, so the operator
+  runs it.
+- **Two local migrations apply automatically.** These are live
+  `status: in_progress` tickets ([coga/lifecycle](../lifecycle/SKILL.md#status-whether-work-happens))
+  and recurring templates whose serviced period is only in the legacy
+  `coga/log.md` ledger ([coga/recurring](../recurring/SKILL.md#upgrading-from-the-log-ledger)).
+  A sweep runs the packaged `migrate-in-progress` and then
+  `migrate-recurring-state` with `--apply` when the repo is active, and
+  continues. In an inactive repo it changes nothing, names the commands and
+  runs no job. A launch asks `migrate now? [y/N]` when attended. Without a
+  terminal it refuses with the commands.
+- **Checkout rules.** Before applying, the checkout must be on the base with
+  a clean index and work tree: nothing untracked, and no ignored files under
+  `tasks/`, `log/` or `log.md`. With a remote, the local base must equal the
+  fetched `<remote>/<base>`. A target reached through a symlink refuses
+  before any write. Outside Git the workers apply in place.
+- **One publication.** `git/migration-publish` stages exactly the Coga-root
+  paths the workers changed in a temporary index read from the verified base
+  OID. It commits `coga: migrate legacy ticket and recurring state` and
+  pushes it as an ordinary fast-forward, before any other work. Without a
+  remote the commit stays on the local base.
+- **Failures leave the remote as it was.** A failed worker restores the
+  changed paths to the base OID. A rejected push keeps the commit at
+  `refs/coga/migration/pending` and also restores, so the next invocation
+  detects the legacy state again and produces one fresh commit. Success
+  deletes that ref. Every refusal, skip or failure also skips the session
+  exit ("Session publish"), so nothing unrelated publishes. A checkout
+  refusal that comes before the bridge keeps its existing behavior.
+
+A current-format repo pays one task walk and no Git call.
+
 ## Logs
 
 Coga commands append events; agents and humans never edit a log.

@@ -28,6 +28,9 @@ from coga.config import Config
 SESSION_ROOT_ENV = "COGA_SESSION_ROOT"
 SESSION_ID_ENV = "COGA_SESSION_ID"
 NESTED_ENV = "COGA_SESSION_NESTED"
+#: A file a `recurring --all` parent hands its same-root sweep child: the
+#: child creates it to suppress the parent's session exit (`suppress_session_exit`).
+SUPPRESS_FILE_ENV = "COGA_SESSION_SUPPRESS_FILE"
 
 _SESSION_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{12}$")
 
@@ -35,6 +38,11 @@ _SESSION_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{12}$")
 # example a wheel-owned edge worker run with `python -m`), created once per
 # process.
 _lazy_id: str | None = None
+
+# Whether `begin_session` made this process the session owner, and whether
+# something asked the owner to skip its session exit.
+_owns = False
+_suppressed = False
 
 
 def new_session_id() -> str:
@@ -73,7 +81,10 @@ def begin_session(cfg: Config) -> bool:
     process marks its script environment as nested and repairs a missing or
     malformed inherited id.
     """
+    global _owns, _suppressed
     outermost = is_outermost(cfg)
+    _owns = outermost
+    _suppressed = False
     if outermost:
         os.environ.pop(NESTED_ENV, None)
         os.environ[SESSION_ROOT_ENV] = _root(cfg)
@@ -83,6 +94,30 @@ def begin_session(cfg: Config) -> bool:
         if not valid_session_id(os.environ.get(SESSION_ID_ENV)):
             os.environ[SESSION_ID_ENV] = new_session_id()
     return outermost
+
+
+def owns_session() -> bool:
+    """Whether `begin_session` made this process the outermost session owner."""
+    return _owns
+
+
+def suppress_session_exit() -> None:
+    """Skip the session exit for this invocation.
+
+    Used only by the temporary format bridge (`coga.format_bridge`) when it
+    refuses or fails before admitting work, so a refusal never publishes
+    unrelated pending state. A nested sweep child also creates the file its
+    `recurring --all` parent named in `COGA_SESSION_SUPPRESS_FILE`.
+    """
+    global _suppressed
+    _suppressed = True
+    marker = os.environ.get(SUPPRESS_FILE_ENV)
+    if marker:
+        Path(marker).touch()
+
+
+def session_exit_suppressed() -> bool:
+    return _suppressed
 
 
 def session_id(cfg: Config) -> str:
@@ -121,6 +156,10 @@ def run_session_exit(cfg: Config) -> int:
     ref = cfg.session_exit
     if not ref:
         return 0
+    if _suppressed:
+        print("session-exit: skipped; the format migration stopped this command",
+              file=sys.stderr)
+        return 0
     from coga.launch_script import prepare_launch_hook, run_hook_script
     from coga.run_state import launch_tmp_scope
 
@@ -155,7 +194,10 @@ __all__ = [
     "begin_session",
     "is_outermost",
     "new_session_id",
+    "owns_session",
     "run_session_exit",
+    "session_exit_suppressed",
+    "suppress_session_exit",
     "session_exit_env",
     "session_id",
     "valid_session_id",

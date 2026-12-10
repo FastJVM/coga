@@ -1068,6 +1068,7 @@ def test_packaged_workflow_scripts_have_their_canonical_paths() -> None:
         "bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
         "bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py",
         "bootstrap/skills/code/merge-pr/run.py",
+        "bootstrap/skills/git/migration-publish/run.py",
         "bootstrap/skills/git/open-branch/run.py",
         "bootstrap/skills/git/push-and-open-pr/run.py",
         "bootstrap/skills/git/recurring-enter/run.py",

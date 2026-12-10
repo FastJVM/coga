@@ -242,6 +242,7 @@ def launch(
         require_agent_target=False,
         record_launch=True,
         recurring_authorized=False,
+        format_bridge=not prompt_report,
     )
 
 
@@ -295,6 +296,7 @@ def _launch(
     record_launch: bool,
     recurring_authorized: bool,
     agent_spawn_refusal: str | None = None,
+    format_bridge: bool = False,
 ) -> LaunchResult:
     """Run the fixed launch phases; each may finish without starting an agent."""
     invocation = _LaunchInvocation(
@@ -312,6 +314,7 @@ def _launch(
         record_launch=record_launch,
         recurring_authorized=recurring_authorized,
         agent_spawn_refusal=agent_spawn_refusal,
+        format_bridge=format_bridge,
     )
     result = invocation._prepare_target()
     if result is not None:
@@ -364,8 +367,10 @@ class _LaunchInvocation:
         record_launch: bool,
         recurring_authorized: bool,
         agent_spawn_refusal: str | None = None,
+        format_bridge: bool = False,
     ) -> None:
         self.task = task
+        self.format_bridge = format_bridge
         self.args = args
         self.agent_override = agent_override
         self.prompt_report = prompt_report
@@ -416,6 +421,19 @@ class _LaunchInvocation:
             refusal = recurring_owner_refusal(self.cfg)
             if refusal is not None:
                 _bail(refusal)
+
+        if self.format_bridge and isinstance(self.ref, TaskRef):
+            # Temporary (simplify/13): removed by simplify/9 after 2027-03-09.
+            # Only the outermost ordinary launch checks; ownership was fixed
+            # when the CLI began its session.
+            from coga.session import owns_session
+
+            if owns_session():
+                from coga.format_bridge import admit
+
+                code = admit(self.cfg, sweep=False)
+                if code is not None:
+                    raise LaunchBail(code)
 
         if isinstance(self.ref, TaskRef):
             frozen_ticket = read_ticket(self.ref)
