@@ -29,7 +29,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -183,6 +183,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/skills-02-delete-dead-and-google-bundled-skills-
 base: main
 remote: origin
+reviewed: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
 
 ## Handoff (implement)
 
@@ -200,8 +201,7 @@ remote: origin
   procedure can go with Clarity. Its craft step required Clarity's guides and scripts.
 - Ticket-state path updates for v1/07, v1/11, the Windows walk follow-up,
   and skills/04 are published on the base through Coga's state publisher.
-  v1/10 and v1/14 already use the local paths. v1/12 names the runbooks
-  without a package path. Prior PR receipts retain their original paths.
+  v1/10 and v1/14 already use the local paths. v1/12 now names both local runbook paths. Prior PR receipts retain their original paths.
 - Now moot: `fix-the-google-skills-dead-helper-invocation-paths` (owner to
   cancel); `fix-coga-show` may also be affected.
 
@@ -219,266 +219,287 @@ remote: origin
 ## PR
 
 ```yaml
-title: Delete dead and Google bundled skills and move Coga-dev skills into this
-  repo
+title: 'Delete dead and Google bundled skills and move Coga-dev skills into this repo'
 author: claude
-author_evidence: Attended implement session run by Claude (claude-opus-5-5) with
-  the owner present.
-head: db501039ed6eff8f928257d4223fc8b6fc151d7b
-base: 20cfd31c93c6974f72decf5604f0c4714fc9a7b6
-depth: skim
-rationale: Mostly deletions and path moves of Markdown skills; the one behavior
-  change is Dream cleanup-orphan-markers dropping its delete-skill file gate. Read
-  the description for that and for the verbatim legacy migration passages.
-implementation: Deletes coga/show, coga/ticket/finalize, bootstrap/delete-task and
-  the three Google skills from the package; moves coga/releasing, coga/testing/clean-install
-  (+macos-aws, windows-aws) and coga/recurring/verify to coga/skills/; removes unused
-  third-party installs; repoints shipped and docs references and the v1 tickets.
-deviations: bootstrap/import was already gone (skills/01). Legacy migration passages
-  in coga/edge-code/edge-code-upgrades.md and tests/fixtures/edge-migration still
-  name bootstrap/delete-task on purpose, because they quote text frozen in existing
-  repos. The /resolved/ placeholder packaging check was deleted because no shipped
-  resource uses the convention any more.
-limitations: Edits to other tickets' bodies (v1/07, v1/11, simplify/1, simplify/log/4,
-  fix-the-windows-aws-walk-step-and-add-the-v1-14-at) repoint links to the moved
-  skills; they live under coga/tasks/** so they are not in this branch and need
-  a separate commit on main. The parked ticket fix-the-google-skills-dead-helper-invocation-paths
-  is now moot. Clean-install and release procedures were not executed; only their
-  location changed.
+author_evidence: 'Claude (claude-opus-5-5) implemented the change in the attended implementation session.
+  Codex made the marketing, starter and mixed-candidate report corrections during peer review.'
+head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+depth: deep
+rationale: 'The owner accepted the 24 legacy ticket-status errors reproduced on main. The checkout''s
+  repo-wide validation still exits 1. The Linux suite, scoped validation, wheel inventory, and cleanup
+  worker checks passed.'
+implementation: 'Removes the dead and Google bundled skills and relocates five development procedures
+  to this repo. Removes unused third-party installs and marketing/write-post. Dream''s report now
+  names the registered delete-task recipe and limits instructions to eligible candidates. The shipped
+  starter no longer describes removed local examples.'
+deviations: 'bootstrap/import was already removed by skills/01. Older Dream migration passages remain
+  byte-for-byte inputs for existing repos. The owner requested deletion of marketing/write-post during
+  review after its Clarity dependency surfaced.'
+limitations: 'The 24 invalid draft statuses on main belong to simplify/11. Native Windows, macOS,
+  clean-install and release checks are deferred to release. Ticket path updates were published separately
+  on main in 9d62d25e2 and 2be666ad3.'
 files:
-  .github/workflows/release.yml: Repoint the releasing skill path in a comment.
-  coga/skills/anthropic/skill-creator/ATTRIBUTION.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/LICENSE.txt: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/SKILL.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/agents/analyzer.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/agents/comparator.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/agents/grader.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/assets/eval_review.html: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/eval-viewer/generate_review.py: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/eval-viewer/viewer.html: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/references/schemas.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/__init__.py: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/aggregate_benchmark.py: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/generate_report.py: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/improve_description.py: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/package_skill.py: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/quick_validate.py: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/run_eval.py: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/run_loop.py: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/anthropic/skill-creator/scripts/utils.py: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/clarity/LICENSE: Unused third-party install deleted; no ticket or
-    workflow attaches it.
-  coga/skills/clarity/SKILL.md: Unused third-party install deleted; no ticket or
-    workflow attaches it.
-  coga/skills/clarity/references/edit.md: Unused third-party install deleted; no
-    ticket or workflow attaches it.
-  coga/skills/clarity/references/interview.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/clarity/references/longform.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/clarity/references/medium.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/clarity/references/review.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/clarity/scripts/prose_stats.py: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/clarity/scripts/strip_markdown.py: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/recurring/verify/SKILL.md: Coga-dev-only
-    skill moved out of the package to this repo's coga/skills/ (old path).
-  coga/skills/coga/recurring/verify/SKILL.md: Coga-dev-only skill moved out of the
-    package (new local path).
-  src/coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md: Coga-dev-only
-    skill moved out of the package to this repo's coga/skills/ (old path).
-  coga/skills/coga/releasing/SKILL.md: Coga-dev-only skill moved out of the package
-    (new local path).
-  src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md: Coga-dev-only
-    skill moved out of the package to this repo's coga/skills/ (old path).
-  coga/skills/coga/testing/clean-install/SKILL.md: Coga-dev-only skill moved out
-    of the package (new local path).
-  coga/skills/coga/testing/clean-install/human-walk/SKILL.md: Repoint links to the
-    moved clean-install harness skills.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md: Coga-dev-only
-    skill moved out of the package to this repo's coga/skills/ (old path).
-  coga/skills/coga/testing/clean-install/macos-aws/SKILL.md: Coga-dev-only skill
-    moved out of the package (new local path).
-  src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md: Coga-dev-only
-    skill moved out of the package to this repo's coga/skills/ (old path).
-  coga/skills/coga/testing/clean-install/windows-aws/SKILL.md: Coga-dev-only skill
-    moved out of the package (new local path).
-  coga/skills/competition-testing/hands-on-trial/SKILL.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/SKILL.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/adk-go-workflows.md: Unused
-    third-party install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/adk-go.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/adk-python-live.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/adk-python-workflows.md: Unused
-    third-party install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/adk-python.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/adk-workflows.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/recipes.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-adk-code/references/samples.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/SKILL.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/agent-runtime.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/batch-inference.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/cicd-pipeline.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/cloud-run.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/cmek.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/gke.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/terraform-patterns.md: Unused
-    third-party install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-deploy/references/testing-deployed-agents.md: Unused
-    third-party install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/SKILL.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/references/advanced-commands.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/references/builtin-tools-eval.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/references/dataset_schema.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/references/live-eval.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/references/metrics-guide.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/references/multimodal-eval.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-eval/references/user-simulation.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-observability/SKILL.md: Unused third-party install
-    deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-observability/references/adk-docs.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-observability/references/bigquery-agent-analytics.md: Unused
-    third-party install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-observability/references/cloud-trace-and-logging.md: Unused
-    third-party install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-observability/references/feedback-mechanism.md: Unused
-    third-party install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-publish/SKILL.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-scaffold/SKILL.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-scaffold/references/flags.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-workflow/SKILL.md: Unused third-party install deleted;
-    no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-workflow/references/brainstorming.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-workflow/references/commands.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-workflow/references/extension.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-workflow/references/internals.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-workflow/references/spec-template.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  coga/skills/google-agents-cli-workflow/references/terminology.md: Unused third-party
-    install deleted; no ticket or workflow attaches it.
-  docs/README.md: Repoint index links to the moved Coga-dev skills.
-  docs/contexts/coga-dev/codebase/SKILL.md: Repoint the coga/releasing link.
-  docs/contexts/coga-dev/testing/SKILL.md: Repoint clean-install and releasing links.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: Update
-    only the current dissolve-dream-phase-5 target passage to match Dream; legacy
-    passages stay verbatim.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Drop
-    the shipped link to the moved coga/recurring/verify skill.
-  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/delete-task/SKILL.md: Pointer
-    skill deleted; Dream now cites coga/tickets/discovery and the delete-task recipe.
-  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/SKILL.md: Name
-    the coga run delete-task recipe and cite coga/tickets/discovery instead of the
-    deleted skill.
-  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py: Remove
-    the delete-skill file gate; the recipe always ships.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/calendar-reminder/SKILL.md: Google
-    skill deleted with no replacement.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/gmail/SKILL.md: Google
-    skill deleted with no replacement.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/gmail/gmail.py: Google
-    skill deleted with no replacement.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/gmail/requirements.txt: Google
-    skill deleted with no replacement.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/google-calendar/SKILL.md: Google
-    skill deleted with no replacement.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/google-calendar/gcal.py: Google
-    skill deleted with no replacement.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/google-calendar/requirements.txt: Google
-    skill deleted with no replacement.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/show/SKILL.md: Dead skill
-    restating the bootstrap/show command ticket; deleted.
-  src/coga/resources/templates/coga/bootstrap/skills/coga/ticket/finalize/SKILL.md: Unreferenced
-    shipped skill; deleted.
-  src/coga/resources/templates/coga/recurring/dream/ticket.md: Phase 5 names the
-    delete-task recipe instead of the deleted skill.
-  tests/required_package_resources.txt: Drop the deleted and moved package paths.
-  tests/test_authoring.py: Drop the test of the deleted ticket/finalize skill.
-  tests/test_commands.py: Comment no longer names the deleted skill.
-  tests/test_dream_validate_drift.py: Use a still-shipped script path in a classifier
-    fixture.
-  tests/test_dream_worker_templates.py: Assert the cleanup contract names the recipe,
-    not the deleted skill.
-  tests/test_google_helpers.py: Tests for the deleted Google helpers.
-  tests/test_init.py: Rename a fake local skill away from a deleted ref.
-  tests/test_packaging.py: Drop moved and deleted paths and the /resolved/ placeholder
-    check only the Google skills used.
-  tests/test_recurring_state.py: Resolve a still-shipped nested skill instead of
-    coga/show.
+  .github/workflows/release.yml: 'Repoint the releasing skill path in a comment.'
+  coga/skills/anthropic/skill-creator/ATTRIBUTION.md: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/LICENSE.txt: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/SKILL.md: 'Unused third-party install deleted; no ticket or
+    workflow attaches it.'
+  coga/skills/anthropic/skill-creator/agents/analyzer.md: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/agents/comparator.md: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/agents/grader.md: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/assets/eval_review.html: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/eval-viewer/generate_review.py: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/eval-viewer/viewer.html: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/references/schemas.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/__init__.py: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/aggregate_benchmark.py: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/generate_report.py: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/improve_description.py: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/package_skill.py: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/quick_validate.py: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/run_eval.py: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/run_loop.py: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/anthropic/skill-creator/scripts/utils.py: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/clarity/LICENSE: 'Unused third-party install deleted; no ticket or workflow attaches
+    it.'
+  coga/skills/clarity/SKILL.md: 'Unused third-party install deleted; no ticket or workflow attaches
+    it.'
+  coga/skills/clarity/references/edit.md: 'Unused third-party install deleted; no ticket or workflow
+    attaches it.'
+  coga/skills/clarity/references/interview.md: 'Unused third-party install deleted; no ticket or workflow
+    attaches it.'
+  coga/skills/clarity/references/longform.md: 'Unused third-party install deleted; no ticket or workflow
+    attaches it.'
+  coga/skills/clarity/references/medium.md: 'Unused third-party install deleted; no ticket or workflow
+    attaches it.'
+  coga/skills/clarity/references/review.md: 'Unused third-party install deleted; no ticket or workflow
+    attaches it.'
+  coga/skills/clarity/scripts/prose_stats.py: 'Unused third-party install deleted; no ticket or workflow
+    attaches it.'
+  coga/skills/clarity/scripts/strip_markdown.py: 'Unused third-party install deleted; no ticket or
+    workflow attaches it.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/recurring/verify/SKILL.md: 'Coga-dev-only
+    skill moved out of the package to this repo''s coga/skills/ (old path).'
+  coga/skills/coga/recurring/verify/SKILL.md: 'Coga-dev-only skill moved out of the package (new local
+    path).'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md: 'Coga-dev-only skill
+    moved out of the package to this repo''s coga/skills/ (old path).'
+  coga/skills/coga/releasing/SKILL.md: 'Coga-dev-only skill moved out of the package (new local path).'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md: 'Coga-dev-only
+    skill moved out of the package to this repo''s coga/skills/ (old path).'
+  coga/skills/coga/testing/clean-install/SKILL.md: 'Coga-dev-only skill moved out of the package (new
+    local path).'
+  coga/skills/coga/testing/clean-install/human-walk/SKILL.md: 'Repoint links to the moved clean-install
+    harness skills.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md: 'Coga-dev-only
+    skill moved out of the package to this repo''s coga/skills/ (old path).'
+  coga/skills/coga/testing/clean-install/macos-aws/SKILL.md: 'Coga-dev-only skill moved out of the
+    package (new local path).'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md: 'Coga-dev-only
+    skill moved out of the package to this repo''s coga/skills/ (old path).'
+  coga/skills/coga/testing/clean-install/windows-aws/SKILL.md: 'Coga-dev-only skill moved out of the
+    package (new local path).'
+  coga/skills/competition-testing/hands-on-trial/SKILL.md: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/SKILL.md: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/adk-go-workflows.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/adk-go.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/adk-python-live.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/adk-python-workflows.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/adk-python.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/adk-workflows.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/recipes.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-adk-code/references/samples.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/SKILL.md: 'Unused third-party install deleted; no ticket or
+    workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/agent-runtime.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/batch-inference.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/cicd-pipeline.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/cloud-run.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/cmek.md: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/gke.md: 'Unused third-party install deleted; no
+    ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/terraform-patterns.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-deploy/references/testing-deployed-agents.md: 'Unused third-party
+    install deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-eval/SKILL.md: 'Unused third-party install deleted; no ticket or workflow
+    attaches it.'
+  coga/skills/google-agents-cli-eval/references/advanced-commands.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-eval/references/builtin-tools-eval.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-eval/references/dataset_schema.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-eval/references/live-eval.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-eval/references/metrics-guide.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-eval/references/multimodal-eval.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-eval/references/user-simulation.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-observability/SKILL.md: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/google-agents-cli-observability/references/adk-docs.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-observability/references/bigquery-agent-analytics.md: 'Unused third-party
+    install deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-observability/references/cloud-trace-and-logging.md: 'Unused third-party
+    install deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-observability/references/feedback-mechanism.md: 'Unused third-party
+    install deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-publish/SKILL.md: 'Unused third-party install deleted; no ticket or
+    workflow attaches it.'
+  coga/skills/google-agents-cli-scaffold/SKILL.md: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/google-agents-cli-scaffold/references/flags.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-workflow/SKILL.md: 'Unused third-party install deleted; no ticket
+    or workflow attaches it.'
+  coga/skills/google-agents-cli-workflow/references/brainstorming.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-workflow/references/commands.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-workflow/references/extension.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-workflow/references/internals.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-workflow/references/spec-template.md: 'Unused third-party install
+    deleted; no ticket or workflow attaches it.'
+  coga/skills/google-agents-cli-workflow/references/terminology.md: 'Unused third-party install deleted;
+    no ticket or workflow attaches it.'
+  docs/README.md: 'Repoint index links to the moved Coga-dev skills.'
+  docs/contexts/coga-dev/codebase/SKILL.md: 'Repoint the coga/releasing link.'
+  docs/contexts/coga-dev/testing/SKILL.md: 'Repoint clean-install and releasing links.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: 'Update
+    only the current dissolve-dream-phase-5 target passage to match Dream; legacy passages stay verbatim.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: 'Drop the shipped
+    link to the moved coga/recurring/verify skill.'
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/delete-task/SKILL.md: 'Pointer skill
+    deleted; Dream now cites coga/tickets/discovery and the delete-task recipe.'
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/SKILL.md: 'Name
+    the coga run delete-task recipe and cite coga/tickets/discovery instead of the deleted skill.'
+  src/coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py: 'Remove
+    the obsolete skill-file gate and direct cleanup instructions only to eligible candidates.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/calendar-reminder/SKILL.md: 'Google skill
+    deleted with no replacement.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/gmail/SKILL.md: 'Google skill deleted with
+    no replacement.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/gmail/gmail.py: 'Google skill deleted with
+    no replacement.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/gmail/requirements.txt: 'Google skill deleted
+    with no replacement.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/google-calendar/SKILL.md: 'Google skill
+    deleted with no replacement.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/google-calendar/gcal.py: 'Google skill deleted
+    with no replacement.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/google-calendar/requirements.txt: 'Google
+    skill deleted with no replacement.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/show/SKILL.md: 'Dead skill restating the
+    bootstrap/show command ticket; deleted.'
+  src/coga/resources/templates/coga/bootstrap/skills/coga/ticket/finalize/SKILL.md: 'Unreferenced
+    shipped skill; deleted.'
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: 'Phase 5 names the delete-task recipe
+    instead of the deleted skill.'
+  tests/required_package_resources.txt: 'Drop the deleted and moved package paths.'
+  tests/test_authoring.py: 'Drop the test of the deleted ticket/finalize skill.'
+  tests/test_commands.py: 'Comment no longer names the deleted skill.'
+  tests/test_dream_validate_drift.py: 'Use a still-shipped script path in a classifier fixture.'
+  tests/test_dream_worker_templates.py: 'Assert the cleanup contract names the recipe, not the deleted
+    skill.'
+  tests/test_google_helpers.py: 'Tests for the deleted Google helpers.'
+  tests/test_init.py: 'Rename a fake local skill away from a deleted ref.'
+  tests/test_packaging.py: 'Drop moved and deleted paths and the /resolved/ placeholder check only
+    the Google skills used.'
+  tests/test_recurring_state.py: 'Resolve a still-shipped nested skill instead of coga/show.'
+  coga/skills/marketing/write-post/SKILL.md: 'Remove the Clarity-dependent marketing workflow at the
+    owner''s request.'
+  src/coga/resources/templates/coga/skills/_template/SKILL.md: 'Remove the shipped starter''s references
+    to deleted local examples.'
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the next workflow step (peer-review).
-checks:
-- command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  reviewer: codex
+  kind: independent
   status: passed
-  head: db501039ed6eff8f928257d4223fc8b6fc151d7b
-  base: 20cfd31c93c6974f72decf5604f0c4714fc9a7b6
-  detail: 3128 passed, 27 skipped in 255s on Linux (Python 3.12 venv).
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: 'Codex independently reviewed Claude''s diff against the merge-base, traced retained consumers
+    and migration inputs, and verified the final tree. Codex authored and self-reviewed the small
+    corrections made in this step. The owner accepted the reproduced baseline validation failure.'
+checks:
+- command: TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q -p no:cacheprovider
+  status: passed
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: 'Pop!_OS 24.04 LTS, Python 3.12.12. 3128 passed, 27 skipped in 277.38s (0:04:37).'
+- command: PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate --json
+  status: failed
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: '24 invalid draft statuses, 70 warnings. The main validator produced the same 24 errors
+    against the same ticket tree. The owner accepted that baseline for this review.'
 - command: coga validate --json
   status: passed
-  head: db501039ed6eff8f928257d4223fc8b6fc151d7b
-  base: 20cfd31c93c6974f72decf5604f0c4714fc9a7b6
-  detail: 0 errors; 70 pre-existing warnings (obsolete-key, unfrozen-workflow, empty-description,
-    large-blackboard), none from this change.
-- command: resolve_skill_path for the moved and deleted refs
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: 'The separately installed CLI on PATH reported 0 errors and 70 warnings. The preceding check
+    used the reviewed source.'
+- command: PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate --task skills/02-delete-dead-and-google-bundled-skills-and-move-cog
+    --json
   status: passed
-  head: db501039ed6eff8f928257d4223fc8b6fc151d7b
-  base: 20cfd31c93c6974f72decf5604f0c4714fc9a7b6
-  detail: The five moved refs resolve to coga/skills/; the deleted refs and third-party
-    installs resolve to None.
-
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: 'One ticket validated with zero issues.'
+- command: .venv/bin/python -m pip wheel --disable-pip-version-check --no-cache-dir --no-deps --no-build-isolation
+    --no-index -w "$TMPDIR/review-wheel/dist" "$TMPDIR/review-wheel/source"
+  status: passed
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: 'Built from the committed source. Inspected wheel entries with zipfile and called resolve_skill_path
+    for 23 refs. All are absent from the wheel, five resolve locally, and the 18 removed refs do not
+    resolve.'
+- command: bootstrap/dream/tasks/cleanup-orphan-markers/run.py (scratch repo with controlled gh responses)
+  status: passed
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: 'Exercised no candidates, gh unavailable, a mix of eligible and in-flight candidates, and
+    all candidates in flight. Both candidate tickets survived.'
+- command: git diff --check origin/main...HEAD
+  status: passed
+  head: 72f5e973f13f46fea03ac26d879bbad0a1c350b5
+  base: ae3de8c9eca86590e66d16bf94a5f4abae598cf0
+  detail: 'No whitespace errors.'
 ```
