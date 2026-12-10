@@ -1,0 +1,3 @@
+2026-12-09 14:37 v1 [simplify/8-turn-recurring-autofix-into-an-ordinary-job] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-09 14:40 v1 [simplify/8-turn-recurring-autofix-into-an-ordinary-job] [human:nicktoper] unblocked (blocked → active): simplify/9-stop-leaving-the-audit-log-uncommitted was absorbed into simplify/log and deleted; its session-end publish of coga/ state (including coga create drafts) shipped as simplify/log/4-publish-session-logs-at-session-end (done, on main). Dependency satisfied.
+2026-12-09 16:42 v1 [simplify/8-turn-recurring-autofix-into-an-ordinary-job] [agent:claude] advanced to step 2 (peer-review) → codex — Autofix is now a daily log-reading job; see ## Implement handoff for scope changes.

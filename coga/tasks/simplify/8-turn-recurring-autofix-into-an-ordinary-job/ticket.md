@@ -1,6 +1,6 @@
 ---
 title: 8 Turn recurring autofix into an ordinary job
-status: blocked
+status: active
 owner: nicktoper
 contexts:
 - coga/script-tickets
@@ -27,13 +27,24 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
 ## Description
 
-Replace the post-sweep one-shot analyst (`recurring_autofix`, `.coga/recurring-runs/`) with a bundled, daily `recurring/autofix` job ordered last. Its script builds a worklist from blocked recurring run tickets; its agent half triages them and files draft `autofix/` tickets with `coga create`. No PR: per the owner's rule (2026-12-04), all `coga/` state is pushed to main at the end of each session, which `simplify/9-stop-leaving-the-audit-log-uncommitted` implements. Depends on simplify/1 and simplify/9. Done when the criteria below hold with tests, the suite passes and `coga validate` is clean.
+Replace the post-sweep one-shot analyst (`recurring_autofix`, `.coga/recurring-runs/`) with a bundled, daily `recurring/autofix` job ordered last. Autofix reads the logs of every ticket and session and files draft `autofix/` tickets for the problems it finds (stack traces, errors, failed exits, failed recurring outcomes). Its script selects the problem lines from the logs; its agent half groups them and files the drafts. No PR: all `coga/` state is pushed to main at session end (shipped as `simplify/log/4-publish-session-logs-at-session-end`, which absorbed simplify/9). Done when the criteria below hold with tests, the suite passes and `coga validate` is clean.
+
+### Owner decisions (2026-12-09)
+
+These supersede the original worklist (blocked run tickets plus template load errors):
+
+- **Input is the logs.** Every ticket's `events.log`, the session logs `coga/log/*.log`, `coga/log/retired/*.log` and the frozen legacy `coga/log.md`. A blocked recurring run and a template load error already appear there as the sweep's `run <period> failed|skipped (...)` lines and `blocked:` events, so they need no separate scan.
+- **Stack traces become log events.** A failing `ticket.py` logs its stderr tail (the traceback) on its `script exited with code N` event, and an uncaught exception in a `coga` command logs its traceback to the session log before re-raising. Each traceback is capped (about 4 KB).
+- **Window without stored state:** from the sweep's last `run <period> ok` outcome line for `recurring/autofix`, or the last 7 days when there is none.
+- **Dedupe with evidence:** a problem already covered by an open `autofix/` ticket gets the new lines appended to that ticket's blackboard instead of a second draft.
+- **No code investigation in the job.** The agent groups lines and files drafts; reading the code is the draft's work.
+- Out of scope: `coga validate` drift and knowledge scans (Dream), unanswered blockers (`blocker-reminders`), token/cost anomalies (a separate usage job), fixing anything.
 
 ### Acceptance criteria
 
@@ -56,40 +67,47 @@ Removal
 
 The job (script half, unit-tested)
 
+- [ ] Traceback logging: a failing `ticket.py`'s stderr tail rides its
+      `script exited with code N` event; an uncaught exception in `coga`'s
+      `main()` is logged with its capped traceback to the session log and
+      re-raised. Tested.
 - [ ] A bundled `recurring/autofix` template (daily schedule, default
-      `recurring/body` workflow, one hybrid agent step) with a `ticket.py`
-      shim over `coga_edge.autofix`. **No cursor, no `state_keys`**: each
-      run the script builds the worklist from current state, namely every
-      `blocked` run ticket under `coga/tasks/recurring/` plus every current
-      template load error, minus any already named (run ticket path or
-      template name) in an open (`draft`/`active`/`blocked`/`paused`)
-      `autofix/` ticket's body. An empty worklist closes the step with no
-      agent (`python -m coga.cli bump`). Otherwise the script writes the
-      worklist (template, period, reason, run ticket path) to the run
-      blackboard and exits 0 with the step open.
-- [ ] Tests: empty worklist (no agent), a worklist fully covered by open
-      autofix tickets (no agent), a load-error entry, and a relaunch that
-      recomputes the same worklist. Without a TTY the agent phase is
-      refused (`recurring._AGENT_NEEDS_TTY`) and simplify/1's runner blocks
-      the autofix run; test that path.
+      `recurring/body` workflow, one hybrid agent step) whose `ticket.py`
+      lives beside it (simplify/2 dissolved `coga_edge`). **No cursor, no
+      `state_keys`**: each run the script reads every log line in the
+      window (above) and keeps the problem lines (tracebacks, `Error:` /
+      `Exception` lines, nonzero exits, timeouts, `blocked:` events, the
+      sweep's `failed`/`skipped` outcomes, usage records with a failing
+      `exit_code`/`outcome_status`/`usage_status`), each with its source
+      file and ref. An empty list closes the step with no agent
+      (`python -m coga.cli bump`). Otherwise the script writes the lines
+      and the open `autofix/` tickets to the run blackboard and exits 0
+      with the step open.
+- [ ] Tests: no problem lines (no agent), the window starts after the last
+      `ok` outcome, the 7-day fallback, a traceback event selected, and a
+      relaunch that recomputes the same list. Without a TTY the agent phase
+      is refused (`recurring._AGENT_NEEDS_TTY`) and the runner blocks the
+      autofix run; test that path.
 
 The job (agent half, specified in the template's run instructions)
 
-- [ ] The run instructions tell the agent to read each listed blocked run,
-      group duplicates, and file one draft per distinct problem with
-      `coga create "autofix/<title>" --workflow <code/with-review or
-      code/with-self-review per the peer rule> --description ...`, then add
-      `[autofix] contexts` to its `contexts:` and demote headings in the
-      body. Each draft's done criteria include deleting the blocked run it
-      covers (`coga delete recurring/<name>`) once fixed, so the template
-      stops being skipped and the run leaves the worklist. The agent never
-      edits the failed runs, never opens a PR, and closes its step with
-      `coga bump`. Publishing the drafts is simplify/9's session-end push.
+- [ ] The run instructions tell the agent to group the listed lines by
+      cause; append new evidence to the blackboard of an open `autofix/`
+      ticket that already covers a cause; and file one draft per remaining
+      cause through the job's sibling `draft.py` helper, which applies the
+      peer rule (`code/with-review` or `code/with-self-review`), attaches
+      `[autofix] contexts` and demotes headings (`coga create` cannot
+      attach contexts). A draft that covers a blocked recurring run says
+      in its done criteria to delete that run (`coga delete
+      recurring/<name>`) once fixed. The agent never edits the tickets it
+      reads, never investigates or fixes code, never opens a PR, and closes
+      its step with `coga mark done`. Publishing the drafts is the
+      session-end push.
 
 Order, init, docs
 
-- [ ] `_order_for_launch` puts `dream` before `autofix`, both after every
-      other job. A blocked `recurring/autofix` run is skipped like any other
+- [ ] `DueScan.due` (simplify/1 removed `_order_for_launch`) puts `dream`
+      before `autofix`, both after every other job. A blocked `recurring/autofix` run is skipped like any other
       open run; the notification names it and it is the owner's to clear.
 - [ ] `coga init`'s fresh `jobs.toml` enables `autofix`; existing repos opt
       in by adding it.
@@ -215,12 +233,19 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ---
 
+## Dev
+
+branch: coga/simplify-8-turn-recurring-autofix-into-an-ordina
+base: main
+remote: origin
+
 ## Blockers
 
 - [x] [2026-12-04 15:42] [agent:claude] id=20261204T154251 Depends on simplify/1-simplify-recurring-around-copied-run-tickets: blocked run tickets as the failure record and runner outcome lines.
   resolved: [2026-12-07 10:37] [system] Coga megalaunch automatically resolved this blocker after dependency simplify/1-simplify-recurring-around-copied-run-tickets finished.
 
-- [ ] [2026-12-04 15:42] [agent:claude] id=20261204T154254 Depends on simplify/9-stop-leaving-the-audit-log-uncommitted: session-end push of all coga/ state publishes the autofix drafts.
+- [x] [2026-12-04 15:42] [agent:claude] id=20261204T154254 Depends on simplify/9-stop-leaving-the-audit-log-uncommitted: session-end push of all coga/ state publishes the autofix drafts.
+  resolved: [2026-12-09 14:40] [human:nicktoper] simplify/9-stop-leaving-the-audit-log-uncommitted was absorbed into simplify/log and deleted; its session-end publish of coga/ state (including coga create drafts) shipped as simplify/log/4-publish-session-logs-at-session-end (done, on main). Dependency satisfied.
 
 ---
 
@@ -229,3 +254,148 @@ The blackboard is a notepad to be written to often as the human and agent works 
 - 1f596dea1ed9 last_reminded: 2026-12-08 11:16
 
 - 3911348f31be last_reminded: 2026-12-08 11:16
+
+## Implement handoff (2026-12-09)
+
+Scope was redirected by the owner in the attended session; the ticket body's
+"Owner decisions (2026-12-09)" and acceptance criteria record it. Notes for
+peer review:
+
+- Worker lives beside the job (`recurring/autofix/ticket.py` + `draft.py`):
+  simplify/2 already dissolved `coga_edge`. A run copies only `ticket.py`, so
+  the worklist prints `draft.py`'s path from the job's definition directory
+  (`resolve_template_source`).
+- `draft.py` instead of raw `coga create`: `coga create` cannot attach
+  contexts; the helper keeps the peer rule, `[autofix] contexts` and
+  `demote_headings` deterministic and tested.
+- `blocked:` events are not selected on their own: agent blocks are normal
+  human asks, and a runner-blocked run already logs `run <p> failed (the
+  runner blocked it: ...)`.
+- Also removed `[agents.<name>].analyze` (only the analyst read it); both it
+  and `[autofix] agent` now fail config load as unknown keys.
+  `coga/edge-code` upgrades note tells adopters to drop them.
+- Known gaps: a crash event (`[coga]` ref) counts as repo activity for the
+  inactivity gate; `tests/test_windows_process_recovery.py` (Windows-only,
+  already references removed runner internals) still mentions
+  `.coga/recurring-runs/` and was left alone.
+- Environment note: this shell's stdio passes the TTY check, so
+  `test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it`
+  spawns a real `claude` unless stdin is `/dev/null`. Run the suite with
+  `< /dev/null`. Pre-existing, unrelated to this change.
+
+## PR
+
+```yaml
+title: Turn recurring autofix into an ordinary log-reading job
+author: claude
+author_evidence: >-
+  Attended implement session run by Claude Opus 5.5 (claude-opus-5-5) with
+  the owner present; scope decisions confirmed in session.
+head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
+base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
+depth: deep
+rationale: >-
+  Removes a core module, two config keys, an alias and a command ticket, adds
+  a bundled job with an agent half, and changes what failing scripts and
+  crashing commands write to tracked logs. Inspect the diff, especially the
+  problem-line filter and the traceback logging.
+implementation: >-
+  Deletes recurring_autofix and its bridge in recurring_runner (replaced by a
+  local RunOutcome), bootstrap/autofix-analyze, COGA_AUTOFIX*, [autofix] agent
+  and [agents.*].analyze. Adds recurring/autofix (ticket.md, ticket.py,
+  draft.py): the script selects problem lines from every log since the last
+  `run ... ok` outcome for the job (else 7 days) and either bumps or writes
+  `## Autofix worklist` for the agent half. launch_script keeps the last
+  traceback (capped 4000 chars, secrets redacted) on `script exited` events;
+  cli._run_app logs `crashed: coga <argv>` plus traceback to the session log
+  and re-raises. DueScan.due launches dream then autofix last; fresh init
+  selects autofix.
+deviations: >-
+  Owner redirected the input from blocked run tickets plus load errors to all
+  event logs, added traceback logging to this ticket, and chose
+  evidence-append over a script-side dedupe. Draft filing goes through
+  draft.py rather than plain `coga create`. `_order_for_launch` no longer
+  existed, so ordering lives in DueScan.due. [agents.*].analyze was also
+  removed.
+limitations: >-
+  The filter cannot see a job that silently did nothing. A crash event counts
+  as repo activity for the inactivity gate. The agent half is specified in
+  the template body and not exercised by tests (no agent spawn in tests).
+  Windows/macOS not run (release-only per coga-dev/testing).
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: Source map drops recurring_autofix and adds the autofix job scripts.
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: Point demote_headings at draft.py; note autofix's conditional bump.
+  docs/contexts/coga-dev/internals/SKILL.md: Drop the deleted recurring-autofix internals entry.
+  docs/contexts/coga-dev/internals/agent-config/SKILL.md: Remove the analyst from default-agent consumers.
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: Remove deleted analyst producers.
+  docs/contexts/coga-dev/internals/recurring-autofix/SKILL.md: Deleted with the analyst it described.
+  docs/contexts/coga-dev/microkernel/SKILL.md: Record where autofix code now lives.
+  src/coga/aliases.py: Remove the autofix-analyze alias.
+  src/coga/cli.py: Log an uncaught command exception with its traceback to the session log.
+  src/coga/commands/update.py: Fresh jobs.toml selects autofix.
+  src/coga/config.py: Remove [autofix] agent and [agents.*].analyze; keep [autofix] contexts.
+  src/coga/launch_script.py: Keep a failing script's last traceback for its log event.
+  src/coga/recurring.py: Launch dream then autofix after every other due job.
+  src/coga/recurring_autofix.py: Deleted post-sweep analyst.
+  src/coga/recurring_runner.py: Replace the RunRecord bridge with a local RunOutcome; no post-sweep analysis.
+  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md: Deleted command ticket.
+  src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py: Deleted command ticket script.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Drop the autofix-analyze alias row.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: Update allowed keys.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: Tell adopters to drop autofix-analyze callers and removed keys.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Update the autofix pointer.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md: Rewritten to describe the job and traceback events.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: Launch order and outcome lines as autofix input.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md: Autofix is an ordinary template under the gate.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/secrets/SKILL.md: Drop the analyst from the scrub list.
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: One-line failure summary from the stderr report.
+  src/coga/resources/templates/coga/coga.toml: Replace analyst comments with an [autofix] contexts example.
+  src/coga/resources/templates/coga/recurring/autofix/draft.py: Files one draft with peer-rule workflow, contexts and demoted headings.
+  src/coga/resources/templates/coga/recurring/autofix/ticket.md: The job definition and agent-half instructions.
+  src/coga/resources/templates/coga/recurring/autofix/ticket.py: Selects problem lines from the logs and writes the worklist or bumps.
+  src/coga/runner.py: Update the FAILURE_REPORT_CHARS comment.
+  src/coga/text.py: Shared traceback helpers (failure_report, cap_tail, last_line).
+  tests/conftest.py: Remove the COGA_AUTOFIX autouse fixture.
+  tests/packaged_code.py: Register the autofix scripts for tests.
+  tests/required_package_resources.txt: Require the autofix job files; drop autofix-analyze.
+  tests/test_aliases.py: Assert the autofix-analyze alias is gone.
+  tests/test_autofix_job.py: Unit tests for the log scan, window, worklist, ordering and draft.py.
+  tests/test_cli.py: Crash logging tests.
+  tests/test_config.py: Removed analyst keys are rejected; contexts still parse.
+  tests/test_edge_distribution.py: Inventory also finds `coga autofix-analyze` callers.
+  tests/test_launch_script.py: Traceback reaches the script exit event; drop autofix-analyze help case.
+  tests/test_notification_messages.py: Scan report without RunRecord.
+  tests/test_packaging.py: Expected resources updated.
+  tests/test_recurring.py: Capture RunOutcome instead of RunRecord; scan table actions.
+  tests/test_recurring_autofix.py: Deleted with the analyst.
+  tests/test_recurring_enter_exit.py: End-to-end no-TTY autofix run is blocked with its worklist; drop COGA_AUTOFIX.
+  tests/test_recurring_scripts.py: Autofix ticket.py is a full implementation.
+  tests/test_recurring_state.py: Autofix is a bundled job.
+  tests/test_runner.py: Drop RunRecord rendering and unused imports.
+review:
+  reviewer: none
+  kind: none
+  status: pending
+  detail: Independent review is the next workflow step (code/peer-review).
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider < /dev/null
+    status: passed
+    head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
+    base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
+    detail: >-
+      3137 passed, 27 skipped on the tree committed as head, except an
+      unused-import removal in tests/test_runner.py made afterwards and
+      rechecked with `pytest tests/test_runner.py` (45 passed).
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
+    base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
+    detail: >-
+      Exit 0, no errors; 68 warnings, the same count as on the base
+      (obsolete-key, unfrozen-workflow, empty-description, large-blackboard).
+  - command: uvx ruff check --select F401,F841,F811 <changed python files>
+    status: passed
+    head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
+    base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
+    detail: No new findings beyond those already on the base.
+```
