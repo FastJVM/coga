@@ -37,7 +37,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -364,6 +364,7 @@ to `1af0794c51011123cf2844c219a465b493f007da` before handoff.
 branch: coga/simplify-13-auto-run-the-one-shot-migrations-in-
 base: main
 remote: origin
+reviewed: b73ca92ebd6ca3b635c0dcd8600fb49c9f97b91f
 
 ## Evaluator review
 
@@ -382,29 +383,30 @@ Resolve the following before implementation. The repo-wide stale-workflow rule, 
 - The three spec subsections compose under `## Description`. The split between the shared gate, packaged workers and packaged Git scripts fits the microkernel rule. The frozen `code/design-then-implement` workflow routes this review to the owner.
 - Linux baseline: `.venv/bin/python -m pytest -q tests/test_migrate_recurring_state.py tests/test_recurring_activity.py tests/test_recurring_enter_exit.py::test_sweep_refuses_a_modified_tracked_ticket` passed (14 tests). The two disposable probes above exercised current behavior. Full-suite and validation receipts belong to implementation.
 
-## Implement notes
+## Peer review notes
 
-Owner answers to the four evaluator must-fix items were given in session on
-2026-12-09 and recorded under `### Owner decisions` in the Description:
-1 → only after detection; 2 → recovery ref + restore; 3 → inactive repos are
-not migrated, a sweep skips them, and a launch asks; 4 → refuse linked targets.
-The owner also narrowed the auto-migrated set to active repos (coga,
-solarmonero, magicator).
+Claude implemented the owner decisions in the Description. Codex independently
+reviewed the original head `c8cf2c4f444aeab32e2d4e52841389e8ad42c913` and
+reproduced three failures against disposable bare remotes. Publication and
+rollback consumed concurrent edits, a forced sweep migrated an inactive repo,
+and EOF at the prompt published a pending ticket. The original full Linux suite
+passed (3,220 passed, 27 skipped).
 
-Implementation committed as `c8cf2c4f444aeab32e2d4e52841389e8ad42c913` on the ticket branch, rebased onto
-`origin/main` `6cf991191fadc0eab0a350ace9d14e8da2974243` with `git/ticket-enter/run.py rebase` (base gained only
-ticket and session state). Remaining for peer review:
+The owner authorized corrections in the attended review. Codex committed them
+as `037c9dcfdcd71cb1c6107e5163e8ddb8e6cc28ee`. Each worker now records
+original and converted bytes for its actual targets before installing them.
+The publisher stages those bytes against the verified base, preserves other
+index entries, and retains a rejected commit. Recovery uses the recorded raw
+bytes, including when Git normalizes line endings or the repo is outside Git.
+The first manual script probe left its fixture ticket active and reached the
+agent setup screen before termination. The completed probe and committed CLI
+test close the fixture ticket in the script and exit successfully.
 
-- No test asserts that nested, per-period and delegated launches skip the
-  bridge; it holds by construction (only `launch()` passes
-  `format_bridge=True`, and only when `session.owns_session()`).
-- "A real script target observes active status" is covered indirectly: the
-  tests assert `status: active` and the unchanged step in the published
-  commit, and the attended-yes path admits. No `ticket.py` target test.
-- Changed paths come from a `git status` diff of the Coga root against the
-  verified base OID rather than a worker manifest. A clean checkout is
-  required first, so every change belongs to the migration.
-- The ledger-read spy covers bridge detection only, per the evaluator note.
+The published implementation commit is patch-identical to the rebased
+implementation (`git range-diff` and `git cherry`). Merge
+`b73ca92ebd6ca3b635c0dcd8600fb49c9f97b91f` retains both ancestries for
+the normal fast-forward push. Its tree and the correction commit's tree
+both equal `f6f4cb06713359c5abfe119b7e4cf78c709fac7b`.
 
 ## PR
 
@@ -412,41 +414,43 @@ ticket and session state). Remaining for peer review:
 title: Auto-run the one-shot format migrations until 2027-03-09
 author: claude
 author_evidence: >-
-  Implement session ran Claude Code (claude-opus-5-5), attended by the owner,
-  who answered the four evaluator must-fix items and narrowed scope in session.
-head: c8cf2c4f444aeab32e2d4e52841389e8ad42c913
-base: 6cf991191fadc0eab0a350ace9d14e8da2974243
+  Claude Code implemented the bridge with the owner. Codex reproduced the
+  review findings independently, then authored and verified the corrections
+  in the attended peer-review session.
+head: b73ca92ebd6ca3b635c0dcd8600fb49c9f97b91f
+base: 6b06759c0d315df6f0b13ff428e80396b2a690ca
 depth: deep
 rationale: >-
-  Adds an admission gate to every ordinary launch and sweep, a Git publisher
-  that commits and pushes to the base, and session-exit suppression. The
-  owner changed scope during implement (inactive repos skip, launches ask).
-  No independent review yet.
+  The bridge changes launch and sweep admission, publishes to the base, and
+  owns rollback on failure. Inspect the worker receipts and publication boundary.
 implementation: >-
-  New temporary core module format_bridge.py (detection, refusal, worker
-  dispatch) hooked into launch._prepare_target and the recurring sweep and
-  named launch. New packaged git/migration-publish script (check, publish,
-  restore). session.py records ownership and lets the bridge skip the
-  session exit, including for a same-root recurring --all child.
+  Active sweeps apply the necessary workers, including on single-repo and
+  multi-repo paths. Inactive sweeps skip. An ordinary terminal launch asks
+  first. Stale workflows refuse admission and name the manual command.
+  Before normal work, Git publication builds one commit from the worker
+  receipts. Recovery restores the original bytes for a failed conversion.
 deviations: >-
-  Owner decisions recorded under Description "Owner decisions" replace the
-  original auto-apply-everywhere criteria; changed paths come from a git
-  status diff rather than a worker manifest.
+  The owner's decisions in the Description govern inactive repositories,
+  terminal prompts, checkout refusals, symlinks and rejected pushes.
 limitations: >-
-  No explicit test that nested or per-period launches skip the bridge and no
-  ticket.py script-target test; the attended prompt is tested in process.
+  Verification uses disposable Linux checkouts and bare remotes. Windows
+  and macOS full-suite verification is deferred to release. The reviewer
+  also authored the follow-up correction commit.
 files:
   docs/contexts/coga-dev/codebase/SKILL.md: "Source map entry for format_bridge.py and the session hooks."
   docs/release-notes/format-migration-bridge.md: "Operator release note for the bridge."
   src/coga/format_bridge.py: "Temporary shared admission check and worker dispatch."
   src/coga/launch.py: "Ordinary outermost launch opts into the bridge before reading status."
+  src/coga/migration_files.py: "Capture exact worker inputs and outputs, install the changes, and restore on failure."
   src/coga/recurring.py: "scan_due and unmigrated_templates accept a shared LegacyLedger."
   src/coga/recurring_runner.py: "Sweep and named-launch hooks; --all child suppression marker."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "New Format migration bridge section owning the contract."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Status rewrite now runs through the bridge until 2027-03-09."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Ledger conversion and run retirement through the bridge."
+  src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py: "Declare the status and audit-log paths for bridge publication."
+  src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py: "Declare carrier, run removal and log retirement changes."
   src/coga/resources/templates/coga/bootstrap/skills/git/migration-publish/SKILL.md: "Packaged Git step description."
-  src/coga/resources/templates/coga/bootstrap/skills/git/migration-publish/run.py: "Check, isolated-index commit, push, restore and recovery ref."
+  src/coga/resources/templates/coga/bootstrap/skills/git/migration-publish/run.py: "Verify worker inputs, commit their outputs, push, update the local index, and retain rejected commits."
   src/coga/session.py: "Session ownership and session-exit suppression."
   src/coga/validate.py: "Extract stale_workflow_reason for reuse; severity unchanged."
   tests/conftest.py: "Reset session flags between in-process tests."
@@ -455,19 +459,31 @@ files:
   tests/test_packaging.py: "List the new packaged run.py."
   tests/test_recurring.py: "Legacy-ledger sweep now migrates; named launch refuses with the command."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: "Independent review is the next workflow step (peer-review)."
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: b73ca92ebd6ca3b635c0dcd8600fb49c9f97b91f
+  base: 6b06759c0d315df6f0b13ff428e80396b2a690ca
+  detail: >-
+    Codex traced the full base-to-head diff and independently reproduced
+    failures on Claude's implementation. After owner confirmation Codex
+    wrote and reviewed the follow-up corrections. The focused checks cover
+    actual CLI entry points, concurrent changes, rejected pushes and recovery.
+    All findings were resolved on the reviewed head.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: TMPDIR="$TMPDIR/reviewed-tests" PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: c8cf2c4f444aeab32e2d4e52841389e8ad42c913
-    base: 6cf991191fadc0eab0a350ace9d14e8da2974243
-    detail: "3220 passed, 27 skipped in 255s on Linux."
-  - command: .venv/bin/coga validate --json
+    head: b73ca92ebd6ca3b635c0dcd8600fb49c9f97b91f
+    base: 6b06759c0d315df6f0b13ff428e80396b2a690ca
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12. 3243 passed and 27 skipped in 274.69s."
+  - command: PYTHONPATH=$PWD/src "$TMPDIR/py311-review/bin/python" -m pytest -q -p no:cacheprovider tests/test_format_bridge.py tests/test_migrate_recurring_state.py
     status: passed
-    head: c8cf2c4f444aeab32e2d4e52841389e8ad42c913
-    base: 6cf991191fadc0eab0a350ace9d14e8da2974243
-    detail: "Exit 0; 0 errors, 70 warnings, none legacy-format or on this ticket."
+    head: b73ca92ebd6ca3b635c0dcd8600fb49c9f97b91f
+    base: 6b06759c0d315df6f0b13ff428e80396b2a690ca
+    detail: "Pop!_OS 24.04 LTS, Python 3.11.15. 47 passed in 25.11s."
+  - command: PYTHONPATH=$PWD/src .venv/bin/coga validate --json
+    status: passed
+    head: b73ca92ebd6ca3b635c0dcd8600fb49c9f97b91f
+    base: 6b06759c0d315df6f0b13ff428e80396b2a690ca
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12. Exit 0 with 0 errors and 70 warnings, none on this ticket."
 ```
