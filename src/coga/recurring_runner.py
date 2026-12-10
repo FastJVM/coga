@@ -21,7 +21,8 @@ from coga.config import Config, ConfigError, ConfigParseError, load_config, step
 from coga.launch import LaunchBail, interactive_stdio_has_tty
 from coga.launch_script import SCRIPT_ENTRY_POINT, prepare_launch_hook
 from coga.logfile import append_log, append_session_log
-from coga.mark import PREPARE_ACTIVE_ERRORS, mark_active, mark_blocked, mark_done
+from coga.mark import mark_blocked, mark_done
+from coga.readiness import LAUNCH_PREP_ERRORS, prepare_launch, prepared_copy, refusal_message
 from coga.notification import notify
 from coga.workflow import WorkflowError
 from coga.recurring import (
@@ -952,7 +953,7 @@ def _unfinished_reason(
 def _run_delegated_task(
     cfg: Config, ref: TaskRef, *, agent_override: str | None = None,
     idle_timeout: float | None = None, max_session: float | None = None,
-    launch_context: LaunchContext = "recurring", activate_if_needed: bool = False,
+    launch_context: LaunchContext = "recurring",
 ) -> DelegatedRunResult:
     from coga.launch import launch_with_before_spawn
 
@@ -963,10 +964,14 @@ def _run_delegated_task(
             raise RecurringError(f"{ref.id_slug} has no frozen delegate")
         resolve_agent_delegate(cfg, delegate)
         assert_frozen_delegation(ref, ticket, require_step=False)
-        if ticket.status != "active" and not (
-            activate_if_needed and ticket.status in {"draft", "paused"}
-        ):
+        if ticket.status != "active":
             raise RecurringError(f"{ref.id_slug} is {ticket.status}; cannot start its delegate")
+        # Launch readiness before `enter`, on direct and scheduled dispatch
+        # alike: an undescribed or unroutable period never runs its scripts.
+        try:
+            prepared_copy(cfg, ref, ticket)
+        except LAUNCH_PREP_ERRORS as exc:
+            raise RecurringError(refusal_message(ref.id_slug, exc)) from exc
         # The delegate launches a bootstrap target, not the run, so the run's
         # own step scripts run here: `enter` before the delegate starts,
         # `exit` after the runner completes the run below.
@@ -984,10 +989,16 @@ def _run_delegated_task(
             ) from exc
 
         def start_period() -> None:
-            if ticket.status in {"draft", "paused"}:
-                mark_active(cfg, ref, ticket, actor="system", log_message="activated delegated period")
-            else:
-                assert_task_valid(cfg, ref, action="launch delegate", ticket_override=ticket)
+            try:
+                changed = prepare_launch(cfg, ref, ticket)
+            except LAUNCH_PREP_ERRORS as exc:
+                raise RecurringError(refusal_message(ref.id_slug, exc)) from exc
+            assert_task_valid(cfg, ref, action="launch delegate", ticket_override=ticket)
+            if changed:
+                from coga.launch import preparation_log_message
+
+                ticket.write(ref.ticket_path)
+                append_log(cfg, ref.id_slug, "system", preparation_log_message(ticket))
             assert_frozen_delegation(ref, ticket)
             append_log(cfg, ref.id_slug, "system", f"started delegate {delegate}")
 
@@ -1025,7 +1036,7 @@ def _run_delegated_task(
     except LaunchBail as exc:
         typer.echo(exc.reason or str(exc), err=True)
         return DelegatedRunResult(exc.code, "refused", exc.reason or str(exc))
-    except (ConfigError, RecurringError, TicketError, TaskValidationError, RunStateError, *PREPARE_ACTIVE_ERRORS) as exc:
+    except (ConfigError, RecurringError, TicketError, TaskValidationError, RunStateError) as exc:
         typer.echo(str(exc), err=True)
         return DelegatedRunResult(2, "refused", str(exc))
 
@@ -1096,7 +1107,7 @@ def _launch_period(
             kind = "script-failed"
         if detail:
             typer.echo(detail, err=True)
-    except (RecurringError, TicketError, TaskValidationError, OSError, *PREPARE_ACTIVE_ERRORS) as exc:
+    except (RecurringError, TicketError, TaskValidationError, OSError) as exc:
         code, detail, kind = 2, str(exc), "refused"
         typer.echo(f"{ref.id_slug}: {exc}", err=True)
     handoff = None if code else _human_handoff(cfg, ref)

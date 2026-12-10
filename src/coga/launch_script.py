@@ -118,7 +118,9 @@ def script_entry_point(
         step = ticket.current_step()
         if cfg is None:
             cfg = load_config(find_repo_root(ref.ticket_path.parent), require_user=False)
-        if step is None and ticket.status in {"draft", "paused"}:
+        # A stepless live ticket is prepared at launch (`coga.readiness`), so
+        # its script is the first step of the workflow it will freeze.
+        if step is None and ticket.status == "active":
             workflow = ticket.workflow
             if isinstance(workflow, str):
                 workflow = load_workflow(cfg, workflow).freeze()
@@ -458,8 +460,6 @@ def run_script_chain(
         if after.status != "active":
             if after.status in TERMINAL_STATUSES:
                 reason = f"{ref.id_slug}: task is {after.status}"
-            elif after.status == "paused":
-                reason = f"{ref.id_slug}: task is paused"
             else:
                 reason = f"{ref.id_slug}: task status is {after.status!r}"
             return ScriptChainResult(0, after, False, reason, cfg, ref)
@@ -543,8 +543,6 @@ def _classify_script_handoff(
     if ticket.status != "active":
         if ticket.status in TERMINAL_STATUSES:
             reason = f"{ref.id_slug}: task is {ticket.status}"
-        elif ticket.status == "paused":
-            reason = f"{ref.id_slug}: task is paused"
         else:
             reason = f"{ref.id_slug}: task status is {ticket.status!r}"
         return ScriptChainResult(0, ticket, False, reason, cfg, ref)

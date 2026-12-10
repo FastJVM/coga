@@ -41,10 +41,12 @@ def rec(git_repo, monkeypatch):
     created = create_task(
         cfg=cfg, title="Nightly period", workflow_name="recurring/body", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        description="Do the work.",
     )
     other = create_task(
         cfg=cfg, title="Other work", workflow_name="recurring/body", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        description="Do the work.",
     )
     # A real repo keeps a shared log: legacy lines and the no-ticket fallback.
     (repo.coga_os / "log.md").write_text(
@@ -701,7 +703,7 @@ child = task / "child" / "ticket.md"
 if not child.exists():
     child.parent.mkdir()
     child.write_text(
-        "---\\ntitle: Child\\nstatus: draft\\nowner: marc\\nworkflow: null\\n---\\n\\n"
+        "---\\ntitle: Child\\nstatus: active\\nowner: marc\\nworkflow: null\\n---\\n\\n"
         "## Description\\n\\nNested.\\n\\n<!-- coga:blackboard -->\\n",
         encoding="utf-8", newline="\\n",
     )
@@ -875,6 +877,7 @@ def _finished_run(repo, *, child: bool = False):
     created = create_task(
         cfg=cfg, title="Job", workflow_name="recurring/body", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        description="Do the work.",
         directory="recurring", slug_override="job",
     )
     ref = resolve_task(cfg, created["slug"])
@@ -882,9 +885,9 @@ def _finished_run(repo, *, child: bool = False):
         nested = ref.path / "child"
         nested.mkdir()
         (nested / "ticket.md").write_text(
-            "---\ntitle: Child\nstatus: draft\nowner: marc\nworkflow: null\n---\n\n"
+            "---\ntitle: Child\nstatus: active\nowner: marc\nworkflow: null\n---\n\n"
             "## Description\n\nNested.\n\n<!-- coga:blackboard -->\n", encoding="utf-8")
-        append_log(cfg, "recurring/job/child", "system", "created (status=draft)")
+        append_log(cfg, "recurring/job/child", "system", "created (status=active)")
     repo.git("add", "-A")
     repo.git("commit", "-qm", "publish run")
     repo.git("push", "-q", "origin", "main")

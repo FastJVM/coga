@@ -76,7 +76,7 @@ class TicketField:
 
     Declared in `coga.toml` under `[ticket.fields.<name>]`. The field is
     written into every freshly created ticket below the
-    `# --- extensions ---` marker, and `coga validate` / `coga mark active`
+    `# --- extensions ---` marker, and `coga validate` / `coga launch`
     enforce the declared constraints.
     """
 
@@ -91,7 +91,6 @@ class TicketField:
 class Config:
     repo_root: Path
     current_user: str
-    default_status: str
     agents: dict[str, AgentType]
     # Slack remains as the first notification backend. These fields hold the
     # effective Slack-channel config resolved from `[notification.slack]`.
@@ -135,7 +134,7 @@ class Config:
     # disables publication.
     session_exit: str = "git/session-exit"
     # `[authoring] agent` from coga.local.toml: this operator's default agent
-    # for the `coga ticket` / megalaunch picked-draft authoring interview. It is
+    # for the `coga ticket` / megalaunch picked-stub authoring interview. It is
     # machine-local because agent quota exhaustion is per-operator. Empty means
     # unset. Not validated against `[agents]` here — `coga.authoring.
     # resolve_authoring_agent` does that, so a stale value breaks only
@@ -370,9 +369,15 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
                 "under [notification.slack] (including [notification.slack.gifs] "
                 "and [notification.slack.users]) and delete the [slack] table."
             )
+    for source, table in (("coga.toml", shared), ("coga.local.toml", local)):
+        if "default_status" in table:
+            raise ConfigError(
+                f"`default_status` in {source} is no longer supported: every "
+                "new ticket is `active`, and launch checks whether it can run "
+                "(see coga/lifecycle). Delete the `default_status` line."
+            )
     _reject_unknown_sections(shared, local)
 
-    default_status = shared.get("default_status", "draft")
     owner = parse_owner(shared.get("owner"))
     agents = _parse_agents(shared.get("agents", {}), local.get("agents", {}))
     default_agent_name = _parse_default_agent(
@@ -437,7 +442,6 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     cfg = Config(
         repo_root=root,
         current_user=current_user,
-        default_status=default_status,
         agents=agents,
         slack_webhook=slack_webhook,
         slack_important_webhook=slack_important_webhook,
@@ -545,7 +549,6 @@ def _reject_unknown_keys(table: object, allowed: frozenset[str], label: str) -> 
 # migration errors before this generic check.
 _ALLOWED_SHARED_SECTIONS: frozenset[str] = frozenset({
     "version",
-    "default_status",
     "default_agent",
     "owner",
     "agents",
@@ -1822,7 +1825,7 @@ def step_script_env(declared: object) -> dict[str, str]:
     try:
         bindings = parse_inline_secrets(declared)
     except SecretError:
-        # A cancellation can complete on a draft with malformed declarations.
+        # A cancellation can complete on a ticket with malformed declarations.
         bindings = []
     for name, ref in bindings:
         names.add(name)

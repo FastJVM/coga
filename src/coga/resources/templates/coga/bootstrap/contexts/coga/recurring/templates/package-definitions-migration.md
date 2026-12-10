@@ -48,7 +48,7 @@ Inventory active, parked, disabled and deleted jobs. For every local directory:
 
 The entire blackboard is state, including notes/worklists without `state_keys`.
 It is excluded from definition
-comparison. Check unfinished and paused periods for frozen instructions that
+comparison. Check unfinished and blocked periods for frozen instructions that
 require attachments you would remove. Drain those periods or defer the job;
 never rewrite a frozen workflow or discard a period to finish migration.
 Retained custom attachments need a documented full local override.

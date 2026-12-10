@@ -32,7 +32,6 @@ def repo(tmp_path: Path) -> Path:
         tmp_path / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification]
         channels = ["slack"]
@@ -60,7 +59,7 @@ def test_load_basic(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/xxx")
     cfg = load_config(repo)
     assert cfg.current_user == "marc"
-    assert cfg.default_status == "draft"
+    assert not hasattr(cfg, "default_status")
     assert cfg.agents["claude"].cli == "claude"
     assert cfg.slack_webhook.startswith("https://")
     assert cfg.slack_enabled is True
@@ -129,19 +128,32 @@ def test_secrets_table_in_local_toml_rejected(repo: Path) -> None:
         load_config(repo)
 
 
-def test_default_status_defaults_to_draft(tmp_path: Path) -> None:
-    _write(
-        tmp_path / "coga.toml",
-        """
+@pytest.mark.parametrize("source", ["coga.toml", "coga.local.toml"])
+def test_removed_default_status_names_the_fix(tmp_path: Path, source: str) -> None:
+    """`default_status` was removed with `draft`: a leftover line fails loud
+    with its own remedy, not the generic unknown-key message."""
+    shared = """
         version = 1
+        DEFAULT_STATUS
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"
-        """,
+        """
+    local = 'user = "marc"\n'
+    shared = shared.replace(
+        "DEFAULT_STATUS",
+        'default_status = "draft"' if source == "coga.toml" else "",
     )
-    _write(tmp_path / "coga.local.toml", 'user = "marc"\n')
-    cfg = load_config(tmp_path)
-    assert cfg.default_status == "draft"
+    if source != "coga.toml":
+        local += 'default_status = "draft"\n'
+    _write(tmp_path / "coga.toml", shared)
+    _write(tmp_path / "coga.local.toml", local)
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(tmp_path)
+    message = str(excinfo.value)
+    assert f"`default_status` in {source} is no longer supported" in message
+    assert "Delete the `default_status` line" in message
+    assert "unknown key" not in message
 
 
 def test_owner_defaults_to_unset(repo: Path) -> None:
@@ -905,7 +917,6 @@ def test_unknown_keys_accepts_every_known_key(monkeypatch: pytest.MonkeyPatch, t
         tmp_path / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         owner = "marc"
 
         [agents.claude]
@@ -982,17 +993,17 @@ def test_unknown_top_level_local_section_rejected(repo: Path) -> None:
 
 
 def test_local_ignored_shared_only_key_rejected(repo: Path) -> None:
-    """`version` / `default_status` / `launch` are read only from shared; a stray
-    copy in coga.local.toml is silently ignored today, which is the footgun.
+    """`version` / `launch` are read only from shared; a stray copy in
+    coga.local.toml is silently ignored today, which is the footgun.
     Reject it."""
     _write(
         repo / "coga.local.toml",
         """
         user = "marc"
-        default_status = "active"
+        version = 1
         """,
     )
-    with pytest.raises(ConfigError, match=r"coga.local.toml has unknown key\(s\) \['default_status'\]"):
+    with pytest.raises(ConfigError, match=r"coga.local.toml has unknown key\(s\) \['version'\]"):
         load_config(repo)
 
 
@@ -1784,7 +1795,6 @@ def test_layout_contexts_resolves_from_nested_coga_root(tmp_path: Path) -> None:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [agents.claude]
         cli = "claude"

@@ -1,10 +1,5 @@
 version = 1
 
-# Default status for new tasks. Tickets stay `draft` until approved —
-# `coga launch` activates a draft inline, or `coga mark active` activates
-# it without launching.
-default_status = "draft"
-
 # Optional: the one operator who may run recurring sweeps in this repo.
 # Committed, so every clone agrees on it; unset here, so this fixture's
 # recurring commands stay ungated.
@@ -31,7 +26,7 @@ discussion = "-c developer_instructions={prompt}"
 # --- Notification channels ---
 
 # Notifications are optional on first run: no channels are selected, so this
-# repo runs draft/mark/launch/bump without any setup. Turn Slack on when you
+# repo runs create/launch/bump without any setup. Turn Slack on when you
 # start coordinating with other people by selecting the channel and pointing
 # it at a webhook (use `env:` indirection so the bearer-token URL stays out of
 # the committed file):

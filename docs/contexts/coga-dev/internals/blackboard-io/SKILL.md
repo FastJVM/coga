@@ -1,6 +1,6 @@
 ---
 name: coga-dev/internals/blackboard-io
-description: How Coga's ticket IO parses and writes a ticket file — the fence matcher, body-section parser, superseded-design projection, stock-blackboard comparison, the creation template, and the writer races the shipped helpers do and do not close.
+description: How Coga's ticket IO parses and writes a ticket file — the fence matcher, body-section parser, superseded-design projection, the size warning, the creation template, and the writer races the shipped helpers do and do not close.
 ---
 
 # Ticket body and blackboard IO
@@ -51,8 +51,8 @@ fallback after the blackboard's `## PR`; it is never composed.
 ## Superseded-design projection
 
 `blackboard.blackboard_for_prompt` leaves stored history unchanged and
-includes only a pointer to it. Composition, draft readiness, and blocker
-reading share `_without_superseded_designs`: only the exact, unindented,
+includes only a pointer to it. Composition, blocker reading and blocker
+resolution share `_without_superseded_designs`: only the exact, unindented,
 case-sensitive heading starts an archive (trailing spaces/tabs allowed). It
 ends at the next ATX `#` or `##` heading outside a code fence, or EOF. Deeper
 headings and Setext underlines do not end it; fenced examples, prose mentions
@@ -67,13 +67,13 @@ as ordinary text, so a stray opener in live notes cannot hide a genuine
 blocker. `read_blockers` / `open_blockers`, launch and megalaunch eligibility,
 and the composed blocker preamble all use this interpretation.
 
-## Stock blackboard and activation readiness
+## Stock blackboard and size warning
 
 `render_blackboard` fills packaged resource `blackboard.md` with
-`{task_title}`. `_is_stock_blackboard` counts an empty region or the packaged
-stub as stock, after excluding the ticket's `## Superseded designs`. Activation
-refuses `PRELAUNCH_AUTHORING_HEADINGS` sections or a large custom scratchpad
-before any freeze, status change, log, post, composition or spawn.
+`{task_title}`. Launch no longer inspects blackboard content for readiness:
+the pre-launch synthesis gate and its stock-blackboard comparison were
+removed with `draft` (launch readiness is
+[coga/lifecycle](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md#launch-readiness)).
 `blackboard_size_warning` measures live notes plus the archive pointer against
 `BLACKBOARD_WARN_BYTES`.
 

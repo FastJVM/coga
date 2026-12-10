@@ -54,7 +54,6 @@ def relocated_repo(tmp_path: Path) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         enabled = false
@@ -122,7 +121,6 @@ def test_default_layout_still_resolves_inside_coga_root(tmp_path: Path) -> None:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         enabled = false

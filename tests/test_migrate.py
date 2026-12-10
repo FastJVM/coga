@@ -19,7 +19,7 @@ from conftest import windows_skip
 TICKET = """
 ---
 title: X
-status: draft
+status: active
 owner: marc
 workflow: null
 ---
@@ -40,7 +40,6 @@ def repo(tmp_path: Path) -> Path:
         coga_os / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"

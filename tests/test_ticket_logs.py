@@ -12,7 +12,7 @@ from test_recurring import _run_promote, repo  # noqa: F401  (fixture)
 def _ticket(path: Path, title: str) -> None:
     path.mkdir(parents=True, exist_ok=True)
     (path / "ticket.md").write_text(
-        f"---\ntitle: {title}\nstatus: draft\nowner: marc\n---\n\n## Description\n\nx\n\n"
+        f"---\ntitle: {title}\nstatus: active\nowner: marc\n---\n\n## Description\n\nx\n\n"
         "<!-- coga:blackboard -->\n", encoding="utf-8", newline="\n",
     )
 

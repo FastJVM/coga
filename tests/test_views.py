@@ -33,7 +33,7 @@ def _write(path: Path, text: str) -> None:
 TICKET = """
 ---
 title: X
-status: draft
+status: active
 owner: marc
 agent: claude
 workflow: null
@@ -50,7 +50,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"
@@ -339,10 +338,10 @@ _USAGE = (
     '"ts":"2026-06-0%dT10:00:00Z","usage_status":"ok"}'
 )
 _LINES = [
-    ("alpha", "2026-06-01 10:00 v1 [alpha] [human:marc] created (status=draft)"),
-    ("beta", "2026-06-01 11:00 v1 [beta] [human:marc] created (status=draft)"),
+    ("alpha", "2026-06-01 10:00 v1 [alpha] [human:marc] created (status=active)"),
+    ("beta", "2026-06-01 11:00 v1 [beta] [human:marc] created (status=active)"),
     ("alpha", "2026-06-02 10:00 v1 [alpha] [system] " + _USAGE % (5, "s1", "alpha", 2)),
-    ("gone", "2026-06-02 12:00 v1 [gone] [human:marc] created (status=draft)"),
+    ("gone", "2026-06-02 12:00 v1 [gone] [human:marc] created (status=active)"),
     ("beta", "2026-06-03 10:00 v1 [beta] [agent:claude] advanced to step 2 (x)"),
     ("gone", "2026-06-03 11:00 v1 [gone] [system] " + _USAGE % (7, "s2", "gone", 3)),
     ("system", "2026-06-04 09:00 v1 [system] [system] no ticket"),
@@ -399,12 +398,12 @@ def test_status_log_reads_follow_displayed_rows_and_legacy_fallbacks(
         if slug == "alpha" and legacy_ticket:
             continue
         path = repo / "tasks" / slug / "ticket.md"
-        path.write_text(path.read_text().replace("status: draft", "status: draft\ncreated: 2026-01-01 10:00"))
+        path.write_text(path.read_text().replace("status: active", "status: active\ncreated: 2026-01-01 10:00"))
     if legacy_template:
         _write(repo / "recurring" / "nightly" / "ticket.md",
                '---\nschedule: "0 9 * * *"\ntitle: Nightly\n---\n\n<!-- coga:blackboard -->\n')
     hidden = repo / "tasks/hidden/ticket.md"
-    hidden.write_text(hidden.read_text().replace("status: draft", "status: done"))
+    hidden.write_text(hidden.read_text().replace("status: active", "status: done"))
     (repo / "log.md").write_text("2026-06-01 10:00 v1 [system] [system] x\n")
     (repo / "log" / "retired").mkdir(parents=True)
     (repo / "log" / "retired" / "gone.log").write_text("x\n")

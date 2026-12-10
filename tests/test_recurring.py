@@ -257,8 +257,8 @@ def _seed_direct_body_workflow(company: Path) -> None:
     """Seed the `direct/body` workflow + skill the creator freezes onto
     workflow-less recurring templates (e.g. Dream).
 
-    Recurring tasks create straight to `active`, and every task past `draft`
-    carries a workflow, so a template that declares none now runs through
+    Recurring tasks create straight to `active` and launch at once, so they
+    must carry a workflow: a template that declares none now runs through
     `direct/body`. Real repos get the file from `coga init`; the minimal test
     repos must copy it from the shipped templates or `create_task` fails to
     load the workflow.
@@ -437,7 +437,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         important_webhook = "env:COGA_IMPORTANT_WEBHOOK_URL"
@@ -1600,7 +1599,7 @@ def test_script_template_bypasses_agent_tty_gate(repo: Path) -> None:
     [
         ("active", False),
         ("active", True),
-        ("paused", True),
+        ("blocked", True),
     ],
 )
 def test_headless_scan_reports_an_existing_run_as_open_not_as_a_script(
@@ -2123,9 +2122,7 @@ def test_delegated_completion_reloads_post_session_config(
         kwargs["before_spawn"]()
         config_path = repo / "coga.toml"
         config_path.write_text(
-            config_path.read_text(encoding="utf-8").replace(
-                'default_status = "draft"', 'default_status = "active"'
-            ),
+            'owner = "post-session"\n' + config_path.read_text(encoding="utf-8"),
             encoding="utf-8", newline="\n",
         )
         return LaunchResult("done")
@@ -2143,7 +2140,7 @@ def test_delegated_completion_reloads_post_session_config(
     assert delegated == recurring_cmd.DelegatedRunResult(0, "done")
     assert len(completion_configs) == 1
     assert completion_configs[0] is not cfg
-    assert completion_configs[0].default_status == "active"
+    assert completion_configs[0].owner == "post-session"
 
 
 @pytest.mark.parametrize("exit_code", [0, 3])
@@ -2193,6 +2190,41 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
     assert events == ["enter", "delegate", "done", "exit"]
     expected = (0, "done") if exit_code == 0 else (exit_code, "refused")
     assert (delegated.exit_code, delegated.kind) == expected
+
+
+def test_delegated_period_without_description_refuses_before_enter(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Launch readiness runs before the period's `enter`: an emptied
+    `## Description` refuses with the `coga ticket` fix, and no step script or
+    delegate runs."""
+    from coga.taskfile import join_task_body, split_body
+
+    _write_delegating_template(repo, "delegate-check")
+    cfg = load_config(repo)
+    outcome = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0))
+    ticket = Ticket.read(outcome.ref.ticket_path)
+    _above, below = split_body(ticket.body)
+    ticket.body = join_task_body("## Description\n\n", below or "")
+    ticket.write(outcome.ref.ticket_path)
+    before = outcome.ref.ticket_path.read_bytes()
+    monkeypatch.setattr(
+        recurring_cmd, "run_enter_before_step",
+        lambda *a, **kw: pytest.fail("enter ran for an undescribed period"),
+    )
+    monkeypatch.setattr(
+        "coga.launch.launch_with_before_spawn",
+        lambda *a, **kw: pytest.fail("delegate started for an undescribed period"),
+    )
+
+    delegated = recurring_cmd._run_delegated_task(
+        cfg, outcome.ref, idle_timeout=900.0, max_session=None,
+    )
+
+    assert (delegated.exit_code, delegated.kind) == (2, "refused")
+    assert "`## Description` is empty" in delegated.detail
+    assert f"coga ticket {outcome.ref.id_slug}" in delegated.detail
+    assert outcome.ref.ticket_path.read_bytes() == before
 
 
 def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
@@ -2991,7 +3023,7 @@ def test_scan_due_skips_an_active_run_left_by_a_dead_sweep(repo: Path) -> None:
     assert second.open_runs == [existing]
 
 
-@pytest.mark.parametrize("status", ["paused", "blocked", "canceled", "draft"])
+@pytest.mark.parametrize("status", ["blocked", "canceled"])
 def test_scan_due_skips_an_open_run_in_any_status_even_under_force(
     repo: Path, status: str
 ) -> None:
@@ -3054,7 +3086,6 @@ def dream_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [notification.slack]
         enabled = false
@@ -3877,10 +3908,9 @@ def _in_progress_period(repo: Path) -> tuple[Config, TaskRef]:
         ("active", False, False, True),
         ("active", True, False, True),
         ("blocked", False, False, False),
-        ("paused", False, False, False),
         ("active", False, True, False),
     ],
-    ids=["active", "active-with-ask", "script-blocked", "explicit-pause", "exit-failure"],
+    ids=["active", "active-with-ask", "script-blocked", "exit-failure"],
 )
 def test_block_if_unfinished_blocks_only_an_open_active_run(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
@@ -4355,7 +4385,7 @@ def test_promote_moves_task_into_a_valid_recurring_template(
         """
         ---
         title: Deliverability review
-        status: draft
+        status: active
         owner: marc
         created: 2026-04-22 10:00
         agent: claude
@@ -4462,7 +4492,7 @@ def test_promote_names_template_and_preserves_attachments(
         """
         ---
         title: Nightly drain
-        status: draft
+        status: active
         owner: marc
         ---
 
@@ -4501,7 +4531,7 @@ def test_promote_preserves_sibling_symlinks_without_reading_their_targets(
         """
         ---
         title: Linked task
-        status: draft
+        status: active
         owner: marc
         ---
 
@@ -4586,7 +4616,7 @@ def test_promote_refuses_an_existing_template_and_leaves_the_task(
         """
         ---
         title: Weekly check
-        status: draft
+        status: active
         owner: marc
         ---
 
@@ -4628,7 +4658,7 @@ def test_promote_validates_the_cron_before_moving_anything(
         """
         ---
         title: Bad cron
-        status: draft
+        status: active
         owner: marc
         ---
 
@@ -4700,7 +4730,7 @@ def test_promoted_template_creates_a_real_period_task(
         """
         ---
         title: Monthly report
-        status: draft
+        status: active
         owner: marc
         ---
 
@@ -4745,7 +4775,7 @@ def test_promote_keeps_source_and_reports_partial_failures(
     source = repo / "tasks" / "sample-promotion"
     _write(
         source / "ticket.md",
-        "---\ntitle: Sample promotion\nstatus: draft\n---\n",
+        "---\ntitle: Sample promotion\nstatus: active\n---\n",
     )
     _write(source / "attachment", "supporting material")
     cfg = load_config(repo)
@@ -4789,7 +4819,7 @@ def test_promote_moves_the_whole_ticket_locally(git_repo, extra: str | None) -> 
         """
         ---
         title: Sample promotion
-        status: draft
+        status: active
         ---
 
         ## Description
@@ -4847,7 +4877,7 @@ def test_promote_preserves_local_symlink_attachments(git_repo) -> None:
         """
         ---
         title: Sample promotion
-        status: draft
+        status: active
         ---
 
         ## Description
@@ -4889,7 +4919,7 @@ def test_promote_names_a_shadowed_bundled_definition(repo: Path, monkeypatch: py
         """
         ---
         title: Dream notes
-        status: draft
+        status: active
         ---
 
         ## Description
@@ -5765,7 +5795,7 @@ def test_inactive_template_exemption_does_not_pass_to_period(repo: Path) -> None
     assert scan.inactivity_skips == []
 
 
-@pytest.mark.parametrize("status", ["absent", "active", "paused"])
+@pytest.mark.parametrize("status", ["absent", "active", "blocked"])
 def test_inactive_sweep_leaves_periods_untouched(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, status: str,
 ) -> None:

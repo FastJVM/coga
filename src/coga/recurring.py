@@ -197,9 +197,9 @@ def delegated_frozen_workflow_violation(
 
     `require_step` also requires the period to be at step 1: with one step there
     is nowhere else to be, so any other position means the snapshot and the
-    position disagree. A direct launch of a draft/paused period checks the shape
-    before its prospective activation has seeded a position, and checks the
-    position again afterwards.
+    position disagree. A direct launch of a stepless period checks the shape
+    before launch preparation has seeded a position, and checks the position
+    again afterwards.
     """
     wf = ticket.workflow
     steps = wf.get("steps") if isinstance(wf, dict) else None
@@ -277,7 +277,7 @@ def branch_step_script_violation(workflow: Workflow, name: str) -> str | None:
 def assert_template_step_scripts(cfg: Config, template: "Template") -> None:
     """Refuse a template whose workflow declares the branch step scripts.
 
-    Runs before any period is created, reused, reactivated or prepared, so a
+    Runs before any period is created, reused or prepared, so a
     refusal leaves the period and its serviced record untouched. Recurring
     work stays on the base branch;
     any other `enter`/`exit` script is the workflow's own business.
@@ -1526,11 +1526,11 @@ def _create_at_slug(
         ref = create_task(
             cfg=cfg,
             title=title,
-            # Recurring tasks create straight to `active`, and every task past
-            # `draft` carries a workflow. A template that declares its own
-            # keeps it; a workflow-less one (e.g. Dream, whose process is
-            # its body's ordered phases) runs through the one-step `direct/body`
-            # workflow so it is activatable, bumpable, and valid like any task.
+            # Recurring tasks run unattended, so each one carries a workflow:
+            # launch refuses a workflow-less ticket. A template that declares
+            # its own keeps it; a workflow-less one (e.g. Dream, whose process
+            # is its body's ordered phases) runs through the one-step
+            # `direct/body` workflow so it is launchable and bumpable.
             workflow_name=(
                 template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
             ),
@@ -1539,7 +1539,7 @@ def _create_at_slug(
             # A recurring task is a machine-authored job: it creates straight to
             # `active` and is meant to run, not be triaged. Creating live selects
             # the configured default main agent when the template names none,
-            # exactly as activation would — so a workflow-less template like
+            # exactly as launch preparation would — so a workflow-less template like
             # Dream is launchable from the moment it materializes.
             agent=template.frontmatter.get("agent"),
             status="active",

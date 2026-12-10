@@ -154,7 +154,7 @@ def _repo(tmp_path: Path) -> Path:
     company = tmp_path / "coga"
     company.mkdir()
     (company / "coga.toml").write_text(
-        'version = 1\ndefault_status = "draft"\n'
+        'version = 1\n'
         '[agents.claude]\ncli = "claude"\nfile = "CLAUDE.md"\n',
         encoding="utf-8",
     )

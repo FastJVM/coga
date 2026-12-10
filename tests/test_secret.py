@@ -28,7 +28,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         tmp_path / "coga.toml",
         """
         version = 1
-        default_status = "draft"
 
         [agents.claude]
         cli = "claude"

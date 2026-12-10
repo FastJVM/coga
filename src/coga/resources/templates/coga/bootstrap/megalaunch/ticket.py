@@ -16,16 +16,16 @@ named tasks — whatever their owner; the owner flags only shape the list the
 picker offers, which defaults to the operator's own tickets — and reaches wider —
 any non-terminal status — by staging the run in three phases so every
 human-in-the-loop step lands before the first launch: **prepare** (when the
-operator accepts the CLI's batch prompt, each picked `draft` runs the guided
-`coga ticket` authoring interview so a not-ready ticket becomes launchable),
-**check** (every draft/paused/blocked is validated against the `active` view it
-would get, and the ones that still can't launch are reported), then **launch**
-(each remaining ticket is activated and run, in that order, as its own turn
-comes). A picked `blocked`
+operator accepts the CLI's batch prompt, each picked stub — no workflow or an
+empty `## Description` — runs the guided `coga ticket` authoring interview so
+it becomes launchable), **check** (every pick is validated against the
+prepared view launch would give it, and the ones that still can't launch are
+reported), then **launch** (each remaining ticket is prepared and run, in that
+order, as its own turn comes). A picked `blocked`
 ticket resumes interactively with the resolve-or-re-block preamble, returning
 to `blocked` if the session exits with the ask still open. A selected ticket
-that still can't launch (terminal, or a draft the interview left with no workflow)
-is reported loudly instead of silently skipped — the human named it, so its
+that still can't launch (terminal, or a stub the interview left without a
+workflow or description) is reported loudly instead of silently skipped — the human named it, so its
 outcome is owed back. An optional directory narrows either mode to a `tasks/`
 sub-tree, exactly like `coga status <dir>`.
 
@@ -94,15 +94,17 @@ from coga.config import Config, ConfigError, find_checkout_root, load_config
 from coga.paths import TICKET_LOG_NAME, log_path, logs_dir, tasks_dir
 from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
-from coga.mark import (
-    PREPARE_ACTIVE_ERRORS as _PREPARE_ACTIVE_ERRORS,
-    BlackboardNeedsSynthesis,
+from coga.readiness import (
+    LAUNCH_PREP_ERRORS,
+    DescriptionMissing,
     MainAgentUnavailable,
     RequiredExtensionMissing,
+    TicketTerminal,
     WorkflowMissing,
-    mark_active,
-    prepare_active,
+    prepared_copy,
+    unlaunchable_reason,
 )
+from coga.launch import preparation_log_message
 from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
 from coga.process_relay import run_foreground_child
 from coga.repl_supervisor import (
@@ -207,7 +209,7 @@ def run_megalaunch(
     agent_override: str | None = None,
     directory: str | None = None,
     selection: list[str] | None = None,
-    author_drafts: bool = False,
+    author_stubs: bool = False,
     owner: str | None = None,
     all_owners: bool = False,
     max_steps_per_task: int = 8,
@@ -218,7 +220,7 @@ def run_megalaunch(
     included), same semantics as `coga status <dir>` — an unknown directory
     raises `UnknownDirectoryError` rather than sweeping nothing silently.
 
-    `agent_override` runs picked-draft authoring interviews and launches swept
+    `agent_override` runs picked-stub authoring interviews and launches swept
     agent-held tickets with that configured agent type instead of the default
     authoring agent / each ticket's derived operator. It is ephemeral and applies
     only to authoring plus the first launched step, so `other-agent` rotation on
@@ -235,20 +237,20 @@ def run_megalaunch(
 
     `selection` (exact `id_slug`s) switches to explicit mode: only the named
     tasks run, whatever their owner, and the run is staged so every human-in-the-loop
-    step happens before the first launch — **prepare** (when `author_drafts`,
-    each picked `draft` runs the guided `coga ticket` authoring interview so a
-    not-ready ticket becomes launchable; the human can end the interview at
-    once if it is already fine), then **check** (validate the prospective
-    `active` view without writing it), then **launch** (re-read each pick,
-    preflight its current prospective view, and activate it only as its own
-    launch starts). A picked `blocked` ticket resumes interactively (re-blocked
-    if the session exits with the ask still open); a named task that still
-    can't launch — done, or a draft with no workflow to activate — is reported
-    as `skipped-unlaunchable` instead of dropped. A selection slug matching no
+    step happens before the first launch — **prepare** (when `author_stubs`,
+    each picked stub — no workflow or an empty `## Description` — runs the
+    guided `coga ticket` authoring interview so it becomes launchable; the
+    human can end the interview at once if it is already fine), then **check**
+    (validate the prepared view without writing it), then **launch** (re-read
+    each pick, preflight its current prepared view, and write the preparation
+    only as its own launch starts). A picked `blocked` ticket resumes
+    interactively (re-blocked if the session exits with the ask still open); a
+    named task that still can't launch — done, or a stub with no workflow or
+    description — is reported as `skipped-unlaunchable` instead of dropped. A selection slug matching no
     task raises `MegalaunchError`.
 
-    `author_drafts` gates the prepare phase: the CLI sets it from a one-shot
-    batch prompt when the confirmed selection contains drafts, so authoring is
+    `author_stubs` gates the prepare phase: the CLI sets it from a one-shot
+    batch prompt when the confirmed selection contains stubs, so authoring is
     an opt-in the operator agreed to, never forced on every pick.
 
     The dependency drain belongs only to the default sweep. Explicit
@@ -283,7 +285,7 @@ def run_megalaunch(
         return _run_megalaunch_from(
             cfg,
             max_tasks=max_tasks, agent_override=agent_override,
-            directory=directory, selection=selection, author_drafts=author_drafts,
+            directory=directory, selection=selection, author_stubs=author_stubs,
             owner=owner, all_owners=all_owners, owner_filter=owner_filter,
             max_steps_per_task=max_steps_per_task,
         )
@@ -307,7 +309,7 @@ def _run_megalaunch_from(
     agent_override: str | None,
     directory: str | None,
     selection: list[str] | None,
-    author_drafts: bool,
+    author_stubs: bool,
     owner: str | None,
     all_owners: bool,
     owner_filter: str | None,
@@ -337,7 +339,7 @@ def _run_megalaunch_from(
             cfg,
             queue,
             agent_override=agent_override,
-            author_drafts=author_drafts,
+            author_stubs=author_stubs,
             max_tasks=max_tasks,
             max_steps_per_task=max_steps_per_task,
             idle_timeout=idle_timeout,
@@ -406,8 +408,10 @@ def _run_sweep(
     max_session: float | None,
 ) -> list[MegalaunchResult]:
     """The unattended sweep: the target owner's ready `active`
-    work (the operator's own by default), one launchable step at a time. Draft/paused/terminal tasks are
-    ignored and blocked work waits until the post-sweep dependency drain. A
+    work (the operator's own by default), one launchable step at a time.
+    Terminal tasks and unlaunchable stubs (no workflow or an empty
+    `## Description`) are skipped silently, and blocked work waits until the
+    post-sweep dependency drain. A
     blocker that names a known task finished by this run is resolved and
     relaunched without a human; every other blocker remains reported and
     parked.
@@ -441,6 +445,10 @@ def _run_sweep(
         if not _owner_in_scope(ticket, owner_filter):
             continue
         if ticket.status not in {"active", "blocked"}:
+            continue
+        # A stub is not ready yet; the sweep never named it, so it owes no
+        # result row. Only an explicit pick reports `skipped-unlaunchable`.
+        if ticket.status == "active" and unlaunchable_reason(ticket) is not None:
             continue
         candidate = _candidate_result(cfg, ref, ticket, explicit=False)
         if candidate is not None:
@@ -509,9 +517,10 @@ def _drain_satisfied_blockers(
     dependent reaches this drain.
 
     A partial resolution rewrites only the blackboard and keeps the task
-    blocked. Once every remaining ask is satisfied, prospective activation
-    validates first, then one ticket write records activation and resolution
-    together. A ticket that cannot activate keeps its remaining asks. Each task
+    blocked. Once every remaining ask is satisfied, prospective launch
+    preparation validates first, then one ticket write records the release to
+    `active`, the preparation and the resolution together. A ticket that cannot
+    be prepared keeps its remaining asks. Each task
     may launch from the drain at most once, preventing a new blocker from
     relaunching it forever.
     """
@@ -573,7 +582,7 @@ def _drain_satisfied_blockers(
 
             # Re-read the ticket and its blockers as one revision. The earlier
             # read established that this task is worth considering; this
-            # snapshot is what the activation plus resolution write starts from.
+            # snapshot is what the release plus resolution write starts from.
             try:
                 captured = ref.ticket_path.read_bytes()
             except FileNotFoundError:
@@ -586,7 +595,7 @@ def _drain_satisfied_blockers(
                         _result(
                             ref,
                             "failed",
-                            "ticket disappeared before dependency activation",
+                            "ticket disappeared before dependency release",
                         ),
                         dependency,
                     ),
@@ -611,7 +620,7 @@ def _drain_satisfied_blockers(
                         _result(
                             ref,
                             "failed",
-                            f"unreadable ticket before dependency activation: {exc}",
+                            f"unreadable ticket before dependency release: {exc}",
                         ),
                         dependency,
                     ),
@@ -623,7 +632,7 @@ def _drain_satisfied_blockers(
                     _result(
                         ref,
                         "failed",
-                        "ticket changed before dependency activation; retry",
+                        "ticket changed before dependency release; retry",
                         _operator_name(cfg, ref, ticket),
                     ),
                 )
@@ -682,23 +691,23 @@ def _drain_satisfied_blockers(
 
             drained_slugs.add(ref.id_slug)
 
-            # Validate the prospective activation before writing anything.
-            # `_activate_for_launch` then writes activation and these answers
-            # in one ticket write; a refused activation leaves the blocked
-            # ticket and its actionable ask untouched.
+            # Validate the prospective launch before writing anything.
+            # `_release_for_launch` then writes the release to `active`, the
+            # preparation and these answers in one ticket write; a refusal
+            # leaves the blocked ticket and its actionable ask untouched.
             prepared = _prepare_for_launch(cfg, ref, ticket)
             if isinstance(prepared, MegalaunchResult):
                 _replace_result(results, _as_drained(prepared, dependency))
                 continue
-            failure = _activate_for_launch(
+            failure = _release_for_launch(
                 cfg,
                 ref,
                 ticket,
                 log_message=(
-                    "activated (blocked → active) — coga megalaunch "
+                    "unblocked (blocked → active) — coga megalaunch "
                     f"resolved finished dependency {dependency}"
                 ),
-                prepared=prepared,
+                prepared=prepared[0],
                     blocker_resolution=("system", answers),
             )
             if failure is not None:
@@ -748,7 +757,7 @@ def _drain_satisfied_blockers(
                 idle_timeout=idle_timeout,
                 max_session=max_session,
             )
-            # The exact launch reread can reclassify a dependency activation
+            # The exact launch reread can reclassify a dependency release
             # just like a main-sweep candidate. Only real attempts share the
             # budget; a late gate skip leaves room for the next dependency.
             if result.launched or not result.outcome.startswith("skipped-"):
@@ -829,53 +838,52 @@ def _run_selection(
     queue: list[TaskRef],
     *,
     agent_override: str | None,
-    author_drafts: bool,
+    author_stubs: bool,
     max_tasks: int | None,
     max_steps_per_task: int,
     idle_timeout: float | None,
     max_session: float | None,
 ) -> list[MegalaunchResult]:
     """The explicit picker path, staged so all human-in-the-loop prep lands
-    before the first launch: **prepare** (author picked drafts, when the
-    operator opted in), then **check** (validate every draft/paused/blocked
-    against the `active` view it would get), then **launch** (activate and run
+    before the first launch: **prepare** (author picked stubs, when the
+    operator opted in), then **check** (validate every pick against the
+    prepared view launch would give it), then **launch** (prepare and run
     each). Picks run whatever their owner: the owner flags only shaped the
     list the picker offered, never the confirmed set.
 
     Batching the phases means the operator answers every authoring interview
     and sees every unlaunchable pick up front, then the working launches
     proceed without further gating them on a not-yet-ready ticket further down
-    the list. Activation itself is *not* batched: it is durable state saying
-    work began, so each pick is flipped inside its own launch, after the
+    the list. Writing the preparation is *not* batched: each pick's frozen
+    workflow and seeded step are written inside its own launch, after the
     preflights that can still refuse it.
     """
     results: list[MegalaunchResult] = []
 
     # Phase 1 — Prepare. When the operator opted in (the CLI's one-shot batch
-    # prompt, asked only when the pick contains drafts), run the guided
-    # `coga ticket` authoring interview on each picked draft, bringing a
-    # not-ready ticket to a launchable shape (workflow, contexts, agent).
-    # The human ends the interview immediately if the draft is already fine —
-    # authoring leaves the status at `draft`, and an unreadable/vanished ref is
-    # left for phase 2 to report.
-    if author_drafts:
+    # prompt, asked only when the pick contains stubs), run the guided
+    # `coga ticket` authoring interview on each picked stub (no workflow or an
+    # empty `## Description`), bringing it to a launchable shape. The human
+    # ends the interview immediately if the stub is already fine, and an
+    # unreadable/vanished ref is left for phase 2 to report.
+    if author_stubs:
         for ref in queue:
             try:
                 ticket = read_ticket(ref)
             except TicketError:
                 continue
-            if ticket.status == "draft":
-                _author_draft(
+            if _is_stub(ticket):
+                _author_stub(
                     cfg,
                     ref,
                     ticket,
                     agent_override=agent_override,
                 )
 
-    # Phase 2 — Check. Validate every picked draft/paused/blocked against the
-    # `active` view it would get, and report the ones that still can't launch.
-    # Nothing is written: the durable flip happens in phase 3, inside each
-    # ticket's own launch. Only refs survive into the launch plan: every
+    # Phase 2 — Check. Validate every pick against the prepared view launch
+    # would give it, and report the ones that still can't launch. Nothing is
+    # written: the preparation is written in phase 3, inside each ticket's own
+    # launch. Only refs survive into the launch plan: every
     # lifecycle-dependent decision is re-derived from the fresh phase-3 read,
     # after any earlier picked ticket has finished running.
     launch_plan: list[TaskRef] = []
@@ -900,29 +908,28 @@ def _run_selection(
                 )
             )
             continue
-        candidate = _candidate_result(cfg, ref, ticket, explicit=True)
+        blockers = open_blockers(ref.ticket_path)
+        candidate = _candidate_result(
+            cfg, ref, ticket, explicit=True, blockers=blockers
+        )
         if candidate is not None:
             results.append(candidate)
             continue
-        needs_activation = ticket.status in {"draft", "paused", "blocked"}
-        if needs_activation:
-            # Prepare only — a blocked ticket also keeps its open asks here for
-            # the launch-time preamble. A refusal reads exactly as the durable
-            # flip used to report it, with nothing written to disk.
-            prepared = _prepare_for_launch(cfg, ref, ticket)
-            if isinstance(prepared, MegalaunchResult):
-                results.append(prepared)
-                continue
-            # Activation freezes the snapshot, seeds step 1, and selects a main
-            # agent — all routing inputs. Classify that prospective state before
-            # admitting the pick to the plan.
-            # The source ticket's blockers were already classified above.
-            candidate = _candidate_result(
-                cfg, ref, prepared, explicit=True, blockers=[]
-            )
-            if candidate is not None:
-                results.append(candidate)
-                continue
+        # Prepare only — a blocked pick keeps its status and open asks for the
+        # launch-time preamble. A refusal is reported with nothing written.
+        prepared = _prepare_for_launch(cfg, ref, ticket)
+        if isinstance(prepared, MegalaunchResult):
+            results.append(prepared)
+            continue
+        # Preparation freezes the snapshot, seeds step 1, and selects a main
+        # agent — all routing inputs. Classify that prospective state before
+        # admitting the pick to the plan, with the same open asks.
+        candidate = _candidate_result(
+            cfg, ref, prepared[0], explicit=True, blockers=blockers
+        )
+        if candidate is not None:
+            results.append(candidate)
+            continue
         launch_plan.append(ref)
 
     # Phase 3 — Launch. Activate and run the plan one entry at a time,
@@ -930,11 +937,9 @@ def _run_selection(
     attempted = 0
     for ref in launch_plan:
         if max_tasks is not None and attempted >= max_tasks:
-            # `--max-tasks` stops the run here and activation is deferred into
-            # each launch, so a pick the run never reaches keeps its
-            # draft/paused/blocked status untouched. That is deliberate: an
-            # `active` ticket on disk means a session started, and this one
-            # never did. Re-pick it to run it.
+            # `--max-tasks` stops the run here and preparation is deferred
+            # into each launch, so a pick the run never reaches is left
+            # untouched on disk. Re-pick it to run it.
             break
         try:
             ticket = read_ticket(ref)
@@ -946,11 +951,10 @@ def _run_selection(
         except TicketError as exc:
             results.append(_result(ref, "failed", f"unreadable ticket: {exc}"))
             continue
-        # Deferring activation widens the window between the check phase and
+        # Deferring preparation widens the window between the check phase and
         # the launch. Reclassify the fresh ticket instead of carrying phase-2
-        # status decisions across earlier agent sessions: a concurrent start
-        # must not be reactivated, and a newly blocked pick must retain the
-        # resume/re-block contract.
+        # decisions across earlier agent sessions: a newly blocked pick must
+        # retain the resume/re-block contract.
         if ticket.status in TERMINAL_STATUSES:
             results.append(
                 _result(
@@ -983,7 +987,7 @@ def _run_selection(
             attempted += 1
         results.append(result)
         if result.stops_run:
-            # Later picks stay untouched: none is reread or activated.
+            # Later picks stay untouched: none is reread or prepared.
             break
     return results
 
@@ -1003,19 +1007,19 @@ def invoke_ticket_authoring(cfg: Config, ref: TaskRef, *, agent_name: str) -> in
     return code
 
 
-def _author_draft(
+def _author_stub(
     cfg: Config,
     ref: TaskRef,
     ticket: Ticket,
     *,
     agent_override: str | None = None,
 ) -> None:
-    """Run the guided `coga ticket` authoring interview on a picked draft.
+    """Run the guided `coga ticket` authoring interview on a picked stub.
 
     Best-effort prep, not a launch: it reuses the same authoring session
-    `coga ticket <slug>` runs, so the draft can be edited into a launchable
-    shape before phase 2 tries to activate it. Interview failures leave the
-    draft for checking.
+    `coga ticket <slug>` runs, so the stub can be edited into a launchable
+    shape before phase 2 checks it. Interview failures leave the stub for
+    checking.
     """
     try:
         bootstrap_ref = resolve_bootstrap(cfg, "ticket")
@@ -1032,7 +1036,7 @@ def _author_draft(
     # Interviewer selection is the same chain `coga ticket` uses, minus its
     # picker: this batched pass never prompts. It picks who runs the interview
     # and never persists onto the edited ticket. A bad agent from any term is
-    # reported, then the draft is left as it is and the run continues.
+    # reported, then the stub is left as it is and the run continues.
     try:
         launch_agent = resolve_authoring_agent(
             cfg,
@@ -1048,7 +1052,7 @@ def _author_draft(
         )
         return
     invoke_ticket_authoring(cfg, ref, agent_name=launch_agent)
-    # Ordinary interview failures leave the draft for the check phase.
+    # Ordinary interview failures leave the stub for the check phase.
 
 
 def launchable_candidates(
@@ -1077,7 +1081,7 @@ def launchable_candidates(
     operator pick "everything" and quietly miss real work. Checking a row that
     can't actually launch is not an error — the staged run reports it
     (`skipped-human-gate` / `skipped-unlaunchable`) instead of dropping it.
-    Drafts are offered as-is; the prepare phase authors them into shape.
+    Stubs are offered as-is; the prepare phase authors them into shape.
     Unreadable tickets are the only silent skip (the picker offers choices; the
     run reports failures).
     """
@@ -1136,13 +1140,20 @@ def _candidate_result(
             f"workflow.git {workflow['git']!r}: {REMOVED_GIT_FIELD_HINT}",
             _operator_name(cfg, ref, ticket),
         )
+    if ticket.status == "active" and (reason := unlaunchable_reason(ticket)):
+        return _result(
+            ref,
+            "skipped-unlaunchable",
+            f"{reason} — fill it in ticket.md or run `coga ticket {ref.id_slug}`",
+            _operator_name(cfg, ref, ticket),
+        )
     if blockers is None:
         blockers = open_blockers(ref.ticket_path)
     if ticket.status == "blocked":
         # The initial unattended pass does not resume a blocked ticket. Its
-        # terminal dependency drain may later resolve and activate one whose
+        # terminal dependency drain may later resolve and release one whose
         # blocker names a finished task. An explicit pick *is* a separate
-        # human act: the launch activates it and the composed prompt gains the
+        # human act: the launch resumes it and the composed prompt gains the
         # resolve-or-re-block preamble, so only an ask-less blocked ticket
         # (nothing to resolve) stays unlaunchable.
         if explicit:
@@ -1173,20 +1184,11 @@ def _candidate_result(
             _operator_name(cfg, ref, ticket),
         )
 
-    # A picked stepless ticket acquires its first step during activation. The
-    # check phase and final preflight apply these gates to that prepared view;
-    # an unactivated draft has no position to route from.
-    if (
-        explicit
-        and ticket.status in {"draft", "paused", "blocked"}
-        and not ticket.step
-    ):
-        return None
-
-    # A draft has no current step yet — activation freezes the workflow and
-    # seeds step 1, so its step gate runs post-activation in
-    # `_launch_until_stop`. Everything else is gated here.
-    if ticket.status == "draft":
+    # A stepless ticket (or one whose workflow is still a bare ref) acquires
+    # its first step during launch preparation. The check phase and the launch
+    # chain apply these gates to that prepared view; an unprepared ticket has
+    # no position to route from.
+    if not ticket.step or isinstance(ticket.workflow, str):
         return None
     if ticket.current_step() is None:
         return _result(
@@ -1486,12 +1488,12 @@ def _launch_chain(
         if candidate is not None:
             return replace(candidate, launched=launched)
 
-        prior = ticket.status
-        if prior in {"draft", "paused"}:
-            prepared = _prepare_for_launch(cfg, ref, ticket)
-            if isinstance(prepared, MegalaunchResult):
-                return prepared
-            ticket = prepared
+        # Route from the same prepared view used to admit the ticket. A
+        # blocked pick keeps its status and open asks through preparation.
+        prepared = _prepare_for_launch(cfg, ref, ticket)
+        if isinstance(prepared, MegalaunchResult):
+            return replace(prepared, launched=launched)
+        ticket, changed = prepared
         try:
             operator = resolve_operator(cfg, ref, ticket)
             entry = script_entry_point(ref, ticket, cfg=cfg)
@@ -1499,7 +1501,10 @@ def _launch_chain(
             return _result(ref, "failed", str(exc), launched=launched)
         if operator is None or operator.is_human:
             who = "no operator" if operator is None else operator.name
-            return _result(ref, "completed", f"handed off to {who}", launched=launched)
+            return _result(
+                ref, "skipped-human-gate", f"current step hands off to {who}",
+                None if operator is None else operator.name, launched=launched,
+            )
         launch_agent = (agent_override or operator.name) if step_count == 0 else operator.name
 
         if entry is not None and ticket.status == "blocked":
@@ -1517,11 +1522,10 @@ def _launch_chain(
                 # differs from the base: compose with that checkout's config.
                 cfg = load_config(cfg.repo_root)
                 ticket = read_ticket(ref)
-                if prior in {"draft", "paused"}:
-                    prepared = _prepare_for_launch(cfg, ref, ticket)
-                    if isinstance(prepared, MegalaunchResult):
-                        return replace(prepared, launched=launched, stops_run=True)
-                    ticket = prepared
+                prepared = _prepare_for_launch(cfg, ref, ticket)
+                if isinstance(prepared, MegalaunchResult):
+                    return replace(prepared, launched=launched, stops_run=True)
+                ticket, changed = prepared
         except (StepScriptError, TicketError, OSError, ConfigError,
                 tomllib.TOMLDecodeError) as exc:
             return _result(ref, "failed", f"enter script: {exc}", launch_agent,
@@ -1543,11 +1547,9 @@ def _launch_chain(
         if entry is not None:
             before_step = ticket.step
             try:
-                if prior in {"draft", "paused"}:
-                    mark_active(
-                        cfg, ref, ticket, actor="megalaunch",
-                        log_message=f"activated ({prior} → active) via coga megalaunch",
-                    )
+                if changed:
+                    _write_preparation(cfg, ref, ticket)
+                    changed = False
                 phase = run_script_phase(
                     cfg, ref, ticket, stateless=False, failure_important=True,
                     tmp_scope=tmp_scope,
@@ -1580,11 +1582,8 @@ def _launch_chain(
                     env, task_path=ref.path, step=ticket.step, agent=launch_agent,
                 ),
             )
-            if prior in {"draft", "paused"} and entry is None:
-                mark_active(
-                    cfg, ref, ticket, actor="megalaunch",
-                    log_message=f"activated ({prior} → active) via coga megalaunch",
-                )
+            if changed:
+                _write_preparation(cfg, ref, ticket)
             elif ticket.status == "active":
                 assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
             before = (ticket.status, ticket.step)
@@ -1665,31 +1664,29 @@ def _launch_chain(
     )
 
 
-def _activation_refusal(
+def _preparation_refusal(
     cfg: Config,
     ref: TaskRef,
     ticket: Ticket,
-    prior: str,
     exc: Exception,
 ) -> MegalaunchResult:
-    """Map a refused activation to the loud result the sweep reports.
-
-    Shared by the prepare and commit halves so a refusal reads identically
-    whichever side of the durable write raised it.
-    """
-    if isinstance(exc, WorkflowMissing):
+    """Map a refused launch preparation to the loud result the run reports."""
+    if isinstance(exc, (WorkflowMissing, DescriptionMissing)):
+        reason = (
+            "it has no workflow" if isinstance(exc, WorkflowMissing)
+            else "its `## Description` is empty"
+        )
         return _result(
             ref,
             "skipped-unlaunchable",
-            f"{prior} with no workflow — set `workflow:` in ticket.md or run "
-            f"`coga ticket {ref.id_slug}`",
+            f"{reason} — fill it in ticket.md or run `coga ticket {ref.id_slug}`",
             _operator_name(cfg, ref, ticket),
         )
     if isinstance(exc, WorkflowError):
         return _result(
             ref,
             "skipped-unlaunchable",
-            f"`workflow:` ref could not be frozen — {exc}",
+            f"`workflow:` could not be prepared — {exc}",
             _operator_name(cfg, ref, ticket),
         )
     if isinstance(exc, RequiredExtensionMissing):
@@ -1700,18 +1697,18 @@ def _activation_refusal(
             f"required extension field(s) empty: {names}",
             _operator_name(cfg, ref, ticket),
         )
-    if isinstance(exc, BlackboardNeedsSynthesis):
-        return _result(
-            ref,
-            "skipped-unlaunchable",
-            f"blackboard needs synthesis before first launch: {exc.reason}",
-            _operator_name(cfg, ref, ticket),
-        )
     if isinstance(exc, MainAgentUnavailable):
         return _result(
             ref,
             "skipped-unlaunchable",
             f"main agent unavailable: {exc}",
+            _operator_name(cfg, ref, ticket),
+        )
+    if isinstance(exc, TicketTerminal):
+        return _result(
+            ref,
+            "skipped-unlaunchable",
+            f"status is {ticket.status}",
             _operator_name(cfg, ref, ticket),
         )
     return _result(ref, "failed", str(exc), _operator_name(cfg, ref, ticket))
@@ -1721,25 +1718,33 @@ def _prepare_for_launch(
     cfg: Config,
     ref: TaskRef,
     ticket: Ticket,
-) -> Ticket | MegalaunchResult:
-    """The `active` view a picked ticket *would* get, without writing it.
+) -> tuple[Ticket, bool] | MegalaunchResult:
+    """The prepared view a pick *would* get, without writing it.
 
-    The prepare half of the activation: `prepare_active` on a throwaway copy,
-    so every refusal it can raise — and every preflight run against the view it
-    returns — happens before anything durable exists. Returns the prospective
-    ticket, or the refusal result to report instead.
+    `coga.readiness.prepare_launch` on a throwaway copy, so every refusal it
+    can raise — and every preflight run against the view it returns — happens
+    before anything durable exists. Returns the prospective ticket and whether
+    preparation changed it, or the refusal result to report instead. Status is
+    never changed: a blocked pick stays blocked.
 
     Callers must re-run this after any re-read of the ticket rather than
     carrying the prepared view across one: it is an uncommitted mutation, and a
     fresh `read_ticket` discards it.
     """
-    prospective = Ticket(frontmatter=dict(ticket.frontmatter), body=ticket.body)
-    prior = ticket.status
     try:
-        prepare_active(cfg, ref, prospective)
-    except _PREPARE_ACTIVE_ERRORS as exc:
-        return _activation_refusal(cfg, ref, ticket, prior, exc)
-    return prospective
+        return prepared_copy(cfg, ref, ticket)
+    except LAUNCH_PREP_ERRORS as exc:
+        return _preparation_refusal(cfg, ref, ticket, exc)
+
+
+def _write_preparation(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
+    """Persist a launch preparation (frozen workflow, step, agent) and log it."""
+    assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
+    ticket.write(ref.ticket_path)
+    append_log(
+        cfg, ref.id_slug, "megalaunch",
+        f"{preparation_log_message(ticket)} via coga megalaunch",
+    )
 
 
 def _resolve_partial_dependency_blockers(
@@ -1932,20 +1937,23 @@ __all__ = [
 ]
 
 
-def _activate_for_launch(
+def _release_for_launch(
     cfg: Config, ref: TaskRef, ticket: Ticket, *,
     log_message: str, prepared: Ticket,
     blocker_resolution: tuple[str, dict[Blocker, str]],
 ) -> MegalaunchResult | None:
+    """Release a blocked ticket whose dependency finished: set `active`, write
+    its launch preparation and the resolved asks in one ticket write."""
     actor, answers = blocker_resolution
     try:
+        prepared.frontmatter["status"] = "active"
         _, region = split_body(prepared.body)
         prepared.body = with_blackboard(prepared.body, resolve_blockers_text(region or "", actor, answers))
-        assert_task_valid(cfg, ref, action="activate dependency", ticket_override=prepared)
+        assert_task_valid(cfg, ref, action="release dependency", ticket_override=prepared)
         prepared.write(ref.ticket_path)
         append_log(cfg, ref.id_slug, actor, log_message)
     except (OSError, TaskFileError, TaskValidationError) as exc:
-        return _activation_refusal(cfg, ref, ticket, ticket.status, exc)
+        return _preparation_refusal(cfg, ref, ticket, exc)
     return None
 
 
@@ -1968,9 +1976,9 @@ def megalaunch(
             "tasks (any status except done/canceled; see --owner and "
             "--all-owners), "
             "nothing pre-checked; the confirmed set is prepared (a batch "
-            "prompt offers to run the authoring interview on picked drafts), "
-            "checked, then launched — each pick is activated as its own launch "
-            "starts. The selection is not saved; for a repeatable batch, "
+            "prompt offers to run the authoring interview on picked stubs "
+            "with no workflow or description), checked, then launched — each "
+            "pick's workflow is frozen as its own launch starts. The selection is not saved; for a repeatable batch, "
             "put the tasks in one directory and run `coga megalaunch <DIR>`."
             " Selection filters the service-ordered queue; the order tasks "
             "are picked does not set their run order."
@@ -2007,7 +2015,7 @@ def megalaunch(
         None,
         "--agent",
         help=(
-            "Use this configured agent type for picked-draft authoring and "
+            "Use this configured agent type for picked-stub authoring and "
             "the first launched step (ephemeral; human-assigned working "
             "steps still skip, unlike an explicit `coga launch --agent` "
             "assist)."
@@ -2051,11 +2059,11 @@ def megalaunch(
         # The picker (or an empty candidate list) already said why.
         return
 
-    # A picked selection that includes drafts gets one batch question: run the
+    # A picked selection that includes stubs gets one batch question: run the
     # guided authoring interview on them first, or launch what's ready and let
-    # the not-ready drafts report themselves. Only asked when there's a draft
-    # to author, so a pick of ready work is never interrupted.
-    author_drafts = _confirm_author_drafts(cfg, selection) if selection else False
+    # the stubs report themselves. Only asked when there's a stub to author,
+    # so a pick of ready work is never interrupted.
+    author_stubs = _confirm_author_stubs(cfg, selection) if selection else False
 
     try:
         run = run_megalaunch(
@@ -2064,7 +2072,7 @@ def megalaunch(
             agent_override=agent,
             directory=directory,
             selection=selection,
-            author_drafts=author_drafts,
+            author_stubs=author_stubs,
             # A pick already applied the owner filter to the list it offered;
             # the confirmed selection runs as the human checked it.
             owner=owner if selection is None else None,
@@ -2087,36 +2095,43 @@ def megalaunch(
         sys.exit(1)
 
 
-def _confirm_author_drafts(cfg: Config, selection: list[str]) -> bool:
-    """Ask once whether to author the picked drafts, or `False` if none.
+def _confirm_author_stubs(cfg: Config, selection: list[str]) -> bool:
+    """Ask once whether to author the picked stubs, or `False` if none.
 
-    A picked `draft` is not-yet-ready work: authoring it (the guided
-    `coga ticket` interview) is what makes it launchable. But forcing an
+    A picked stub — a live ticket with no workflow or an empty
+    `## Description` — cannot launch yet: authoring it (the guided
+    `coga ticket` interview) is what makes it launchable. Forcing an
     interview on every pick is heavy, so this is a single opt-in prompt raised
-    only when the confirmed selection actually contains a draft — a pick of
+    only when the confirmed selection actually contains a stub — a pick of
     ready work is never interrupted.
     """
     wanted = set(selection)
-    drafts = [
-        ref.id_slug
-        for ref in list_tasks(cfg)
-        if ref.id_slug in wanted and _is_draft(ref)
-    ]
-    if not drafts:
+    stubs: list[str] = []
+    for ref in list_tasks(cfg):
+        if ref.id_slug not in wanted:
+            continue
+        try:
+            if _is_stub(read_ticket(ref)):
+                stubs.append(ref.id_slug)
+        except TicketError:
+            continue
+    if not stubs:
         return False
-    noun = "draft" if len(drafts) == 1 else "drafts"
+    noun = "ticket" if len(stubs) == 1 else "tickets"
     return typer.confirm(
-        f"{len(drafts)} picked {noun} ({', '.join(sorted(drafts))}) — run the "
-        "guided authoring interview to make them ready before launching?",
+        f"{len(stubs)} picked {noun} not ready to launch "
+        f"({', '.join(sorted(stubs))}: no workflow or no description) — run "
+        "the guided authoring interview on them before launching?",
         default=True,
     )
 
 
-def _is_draft(ref: TaskRef) -> bool:
-    try:
-        return read_ticket(ref).status == "draft"
-    except TicketError:
-        return False
+def _is_stub(ticket: Ticket) -> bool:
+    """A live ticket launch would refuse for a missing workflow or description."""
+    return (
+        ticket.status not in TERMINAL_STATUSES
+        and unlaunchable_reason(ticket) is not None
+    )
 
 
 def _resolve_selection(
@@ -2317,7 +2332,7 @@ class _WindowsKeys:
 def _pick_selection(candidates: list[tuple[TaskRef, Ticket]]) -> list[str]:
     """Arrow-key picker: ↑/↓ (or j/k) move, Space toggles, Enter launches.
 
-    Nothing starts checked — the list reaches wide (drafts, paused, blocked,
+    Nothing starts checked — the list reaches wide (stubs, blocked tickets,
     and other owners' tickets under --owner/--all-owners), so every launch is an explicit opt-in. Returns
     the confirmed slugs, or an empty list when the human backed out (`q`/Esc,
     Ctrl+C, or confirming with nothing checked).

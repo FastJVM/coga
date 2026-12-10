@@ -24,7 +24,7 @@ def resolve_authoring_agent(
 ) -> str:
     """Pick the agent type that runs a ticket-authoring interview.
 
-    Shared by `coga ticket` and megalaunch's picked-draft authoring pass. The
+    Shared by `coga ticket` and megalaunch's picked-stub authoring pass. The
     first non-empty term wins:
 
     1. `agent_override` (`--agent`, `coga megalaunch --agent`, or the

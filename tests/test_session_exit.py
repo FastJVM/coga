@@ -104,7 +104,7 @@ def _ticket(repo, slug: str, *, log: str | None = "2026-01-01 00:00 v1 [x] [syst
     directory = repo.coga_os / "tasks" / slug
     directory.mkdir(parents=True)
     (directory / "ticket.md").write_text(
-        f"---\ntitle: {slug}\nstatus: draft\nowner: marc\n---\n\n## Description\n\n{body}"
+        f"---\ntitle: {slug}\nstatus: active\nowner: marc\n---\n\n## Description\n\n{body}"
         "\n<!-- coga:blackboard -->\n", encoding="utf-8")
     if log is not None:
         (directory / "events.log").write_text(log.replace("[x]", f"[{slug}]"), encoding="utf-8")
@@ -122,17 +122,17 @@ def _publish(repo) -> session_publish.PublishResult:
     return publish_session(repo.coga_os)
 
 
-def _draft(repo, title: str = "A draft") -> subprocess.CompletedProcess[str]:
+def _stub(repo, title: str = "A stub") -> subprocess.CompletedProcess[str]:
     return _coga(repo, "create", title, "--description", "Something to do.")
 
 
-# --- 1, 5: drafts ---------------------------------------------------------------
+# --- 1, 5: new tickets -----------------------------------------------------------
 
 
-def test_create_publishes_the_draft_and_leaves_base_clean(sx):
-    result = _draft(sx)
+def test_create_publishes_the_ticket_and_leaves_base_clean(sx):
+    result = _stub(sx)
     assert result.returncode == 0, result.stderr
-    assert any(p.endswith("/a-draft/ticket.md") for p in _remote_files(sx)), _remote_files(sx)
+    assert any(p.endswith("/a-stub/ticket.md") for p in _remote_files(sx)), _remote_files(sx)
     assert _status(sx) == ""
     assert sx.git("rev-parse", "main").strip() == _remote_head(sx)
     assert _remote(sx, "log", "-1", "--format=%s", "main").strip() == "coga: session state"
@@ -144,11 +144,11 @@ def test_create_on_a_feature_branch_publishes_without_touching_the_branch(sx):
     sx.git("add", "code.py")
     sx.git("commit", "-qm", "feature work")
     head = sx.git("rev-parse", "HEAD").strip()
-    result = _draft(sx)
+    result = _stub(sx)
     assert result.returncode == 0, result.stderr
     assert sx.git("rev-parse", "HEAD").strip() == head
     assert sx.git("branch", "--show-current").strip() == "feature"
-    assert any(p.endswith("/a-draft/ticket.md") for p in _remote_files(sx))
+    assert any(p.endswith("/a-stub/ticket.md") for p in _remote_files(sx))
     assert "code.py" not in _remote(sx, "ls-tree", "--name-only", "main")
     # The local base follows with update-ref.
     assert sx.git("rev-parse", "main").strip() == _remote_head(sx)
@@ -321,7 +321,7 @@ def test_a_ticket_missing_on_an_old_branch_is_not_deleted(sx):
     _ticket(sx, "newer")
     sx.git("checkout", "-q", "old")
     assert not (sx.coga_os / "tasks" / "newer").exists()
-    _draft(sx)
+    _stub(sx)
     assert "coga/tasks/newer/ticket.md" in _remote_files(sx)
 
 
@@ -416,14 +416,14 @@ def test_two_concurrent_publishers_both_land(sx, tmp_path):
 @pytest.mark.skipif(os.name != "posix", reason="shell hook")
 def test_a_rejected_automatic_publish_preserves_command_status_and_sync_retries(sx):
     hook = _reject_pushes(sx)
-    result = _draft(sx)
+    result = _stub(sx)
     assert result.returncode == 0
     assert "session-exit:" in result.stderr and HINT in result.stderr
     assert _coga(sx, "sync").returncode != 0
     hook.unlink()
     retry = _coga(sx, "sync")
     assert retry.returncode == 0, retry.stderr
-    assert any(p.endswith("/a-draft/ticket.md") for p in _remote_files(sx))
+    assert any(p.endswith("/a-stub/ticket.md") for p in _remote_files(sx))
 
 
 @pytest.mark.skipif(os.name != "posix", reason="shell hook")
@@ -559,7 +559,7 @@ def test_init_is_excluded_from_the_hook(sx):
 
 def test_no_remote_warns_once_and_succeeds(sx):
     sx.git("remote", "remove", "origin")
-    result = _draft(sx)
+    result = _stub(sx)
     assert result.returncode == 0, result.stderr
     lines = [l for l in result.stderr.splitlines() if l.startswith("session-exit:")]
     assert len(lines) == 1 and "no remote" in lines[0]
@@ -596,7 +596,8 @@ def test_megalaunch_notes_a_failed_publish_and_keeps_going(sx, monkeypatch):
     cfg = load_config(sx.coga_os)
     for slug in ("first", "second"):
         create_task(cfg=cfg, title=slug, workflow_name="direct/body", contexts=[],
-                    owner=cfg.current_user, status="active", agent="claude")
+                    owner=cfg.current_user, status="active",
+        description="Do the work.", agent="claude")
     sx.git("add", "-A")
     sx.git("commit", "-qm", "Seed queue")
     sx.git("push", "-q", "origin", "main")
@@ -691,7 +692,7 @@ def test_a_launch_publishes_its_late_usage_line_in_one_session_commit(sx, monkey
     cfg = load_config(sx.coga_os)
     created = create_task(cfg=cfg, title="Branch work", workflow_name="te", contexts=[],
                           owner=cfg.current_user, agent=cfg.default_agent().name,
-                          status="active")
+                          status="active", description="Do the work.")
     ref = resolve_task(cfg, created["slug"])
     sx.git("add", "-A")
     sx.git("commit", "-qm", "Seed ticket")
@@ -736,7 +737,8 @@ def test_late_lines_on_a_done_ticket_are_published(sx, tmp_path):
 
     cfg = load_config(sx.coga_os)
     task = create_task(cfg=cfg, title="Finished", workflow_name="direct/body", contexts=[],
-                       owner=cfg.current_user, status="active", agent="claude")
+                       owner=cfg.current_user, status="active",
+        description="Do the work.", agent="claude")
     script = Path(task["path"]) / "ticket.py"
     script.write_text(
         "import os, subprocess, sys\n"

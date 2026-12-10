@@ -8,15 +8,16 @@ description: Creating, authoring and showing tickets — `coga create`, the guid
 Part of [coga/tickets](../SKILL.md). Installed `coga <cmd> --help` is the
 syntax authority for every flag.
 
-- `coga create "<dir/>Title"` writes a raw `draft` (no Slack, no launch). A
+- `coga create "<dir/>Title"` writes a raw `active` ticket (no Slack, no launch). A
   `/` separates an optional group path (created if missing) from the title
   leaf, which is slugified for the ref and kept verbatim as the title. It
   rejects `..`, nesting inside an existing task, and non-slug-like group
   components. A `_`-prefixed segment makes the target parked
-  ([discovery](../discovery/SKILL.md)). A workflow is optional in draft
-  ([coga/workflows](../../workflows/SKILL.md)). A supplied description may not
+  ([discovery](../discovery/SKILL.md)). A workflow is optional at creation; launch
+  refuses a ticket without one or with an empty `## Description`
+  ([coga/lifecycle](../../lifecycle/SKILL.md#launch-readiness)). A supplied description may not
   contain a `##` heading outside a closed code fence or an own-line blackboard
-  fence anywhere. A blank description is meant only for parked captures, and
+  fence anywhere. A blank description is meant only for stubs and parked captures, and
   `coga validate` warns `empty-description` on non-terminal tickets.
 - `coga ticket [title|ref]` expands to `coga launch bootstrap/ticket -- [title|ref]`.
   Both run one guided interview from the host repository root, using the
@@ -27,7 +28,7 @@ syntax authority for every flag.
   The interviewer chooses workflow, contexts and main agent with the human
   and can repair an out-of-vocabulary status.
   On native Windows an agent command no transport can represent refuses
-  before a new draft is created, including after `--pick-agent`
+  before a new ticket is created, including after `--pick-agent`
   ([coga/launch](../../launch/SKILL.md#options-and-exits)).
   `bootstrap/ticket` is injected only into that prompt, never persisted in
   `skills:`; a local `coga/skills/bootstrap/ticket/` overrides it. Standard
@@ -36,7 +37,7 @@ syntax authority for every flag.
   The interview uses the same [managed run state](../../launch/SKILL.md#run-state)
   as a launch.
 - **Authoring agent.** The same resolution picks who runs the interview for
-  `coga ticket` and megalaunch's picked drafts; the first set term wins:
+  `coga ticket` and megalaunch's picked stubs; the first set term wins:
   (1) `--agent`, `coga megalaunch --agent`, or the `--pick-agent` answer;
   (2) `COGA_AUTHORING_AGENT`; (3) `[authoring] agent` in `coga.local.toml`;
   (4) the target ticket's `agent:`; (5) `bootstrap/ticket`'s `agent:`, the
@@ -45,7 +46,7 @@ syntax authority for every flag.
   choice selects the interviewer only and is never written to the ticket.
   `--pick-agent` (TTY only) lists the configured types and marks the would-be
   default; it writes no config. Megalaunch never prompts: an unresolvable
-  agent is reported and the draft left.
+  agent is reported and the stub left.
 - `coga show <ref>` renders the ticket and its log history (its `events.log` and its
   `coga/log.md` lines) for
   humans; bootstrap targets show only `ticket.md`. Read files directly for
@@ -67,13 +68,14 @@ covers changing the procedure itself.
 
 After the interviewer exits successfully, the command validates new and
 changed local tickets and resolves the named target again to validate it
-even when unchanged. A draft left without a
-workflow fails validation. Validation failures exit 2 and retain edits.
-A failed interview returns its process status and skips validation. Drafts,
-edits and the interview audit stay local for the operator's Git workflow.
+even when unchanged. A ticket the interview created that is left without a
+workflow fails validation; an existing stub may stay workflow-less. Validation
+failures exit 2 and retain edits. A failed interview returns its process
+status and skips validation. New tickets, edits and the interview audit stay
+local for the operator's Git workflow.
 
 Megalaunch runs the same command with inherited streams and a preselected
 interviewer. The child clears outer task and supervisor identity and passes
 `COGA_AUTHORING_EXISTING_TARGET=1`. The stock script consumes that marker
 before the interview and requires the picked qualified slug to match
-exactly. An interview failure leaves the draft for the queue's check phase.
+exactly. An interview failure leaves the stub for the queue's check phase.

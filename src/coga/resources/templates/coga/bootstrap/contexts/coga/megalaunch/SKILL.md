@@ -62,10 +62,13 @@ non-default filter (`Owner: <name>`).
 
 ## Bare sweep
 
-Silently ignores tickets outside the owner filter and every status but
-`active` and `blocked`.
+Silently ignores tickets outside the owner filter, every status but
+`active` and `blocked`, and `active` stubs that launch would refuse (no
+workflow or an empty `## Description`;
+[coga/lifecycle](../lifecycle/SKILL.md#launch-readiness)). A stepless ticket
+with a workflow is prepared and launched.
 Blocked tickets and ones with open asks report `skipped-unresolved-blocker`;
-a missing current step or an owner-held step reports `skipped-human-gate`.
+an owner-held step reports `skipped-human-gate`.
 Coordinate with a ticket’s owner before queuing work they already started. The queue
 scan is only a hint: each launch rereads exact bytes and reapplies the same
 owner filter plus the status, blocker, and current-step gates to them. A task that vanished since
@@ -78,22 +81,25 @@ default) with no launchability filter, displayed like default `coga status` (las
 nothing checked. The confirmed set is not saved. For a repeatable batch, put
 its tasks in one `tasks/` sub-directory, numbered for [order](#order), and run
 `coga megalaunch <dir>`. This applies the [bare sweep](#bare-sweep) rules to
-that directory. Use `--pick <dir>` to include drafts or paused tasks.
+that directory. Use `--pick <dir>` to include stubs and blocked tasks.
 A picker run has three stages:
 
-1. **Prepare** — if the pick has drafts, one `[Y/n]` prompt offers the guided
-   `coga ticket` interview for each; an authoring failure leaves the draft.
+1. **Prepare** — if the pick has stubs (no workflow or an empty
+   `## Description`), one `[Y/n]` prompt offers the guided `coga ticket`
+   interview for each; an authoring failure leaves the stub.
    The interviewer follows the authoring-agent order in
    [coga/tickets/authoring](../tickets/authoring/SKILL.md) and is never prompted for.
-2. **Check** — draft/paused/blocked picks are validated against their
-   prospective `active` view without writing; failures report now.
+2. **Check** — picks are validated against their prepared view without
+   writing; a stub still unready reports `skipped-unlaunchable` now.
 3. **Launch** — each pick is reread and reclassified when reached, then
-   preflighted, and only then activated. A pick not reached under
+   preflighted, and only then is its preparation written (logged
+   `prepared for launch … via coga megalaunch`). A pick not reached under
    `--max-tasks` stays untouched.
 
 A picked blocked ticket with open asks resumes with the resolve-or-re-block
 preamble and returns to `blocked` if the ask stays open; an ask-less one is
-`skipped-unlaunchable`, as are terminal and unactivatable picks. The owner
+`skipped-unlaunchable`, as are terminal and unlaunchable picks. Preparing a
+blocked pick keeps it `blocked` with its asks. The owner
 flags only shape the offered list; confirmed picks run whatever their owner. A human
 step is `skipped-human-gate` even under `--agent`. Explicit selections never
 run the dependency drain, so they cannot expand into unpicked work.
@@ -119,16 +125,18 @@ The ticket and its open asks are recaptured as exact bytes before selecting
 satisfied entries. Each selected entry gets an automatic answer naming its
 finished dependency; other entries keep their asks and answers untouched.
 Partial resolutions update the blocked ticket locally and consume no
-launch attempt. After all asks are answered, the queue validates and
-activates the ticket. A ticket that cannot activate keeps its remaining asks.
+launch attempt. After all asks are answered, the queue checks the ticket
+can launch and releases it to `active`. A ticket that cannot launch keeps its
+remaining asks.
 After a launch the drain restarts at the oldest blocked ticket.
 
 ## Budget, agent, scope, summary
 
-`--max-tasks` counts launch attempts across sweep, drain, and selection; a
+An owner-held first step consumes no launch slot, including when the workflow
+is still a bare reference. `--max-tasks` counts launch attempts across sweep, drain, and selection; a
 `skipped-*` reclassification at the exact reread consumes nothing, a real
 attempt counts even if it fails. `--agent` must be configured and applies to
-draft interviews plus each task's first launched step only. `DIR` scopes to
+stub interviews plus each task's first launched step only. `DIR` scopes to
 `tasks/<DIR>/` like `coga status <dir>`; an unknown directory fails loud.
 
 The summary counts launched, drained, completed, canceled, blocked,

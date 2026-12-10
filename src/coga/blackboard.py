@@ -29,13 +29,6 @@ from coga.taskfile import (
 
 
 BLACKBOARD_WARN_BYTES = 32 * 1024
-PRODUCTION_NOTES_HEADING = "Production notes"
-PRELAUNCH_AUTHORING_HEADINGS = (
-    "Evaluator review",
-    "Ticket authoring notes",
-    "Proposals",
-)
-PRELAUNCH_SYNTHESIS_TEXT_CHARS = 600
 BLOCKER_TS_FORMAT = "%Y-%m-%d %H:%M"
 
 
@@ -296,35 +289,9 @@ def append_to_section_text(text: str, heading: str, entry: str) -> str:
     return text + f"{tail}\n---\n\n## {heading}\n\n{entry}"
 
 
-def _normalize_section_heading(heading: str) -> str:
-    stripped = heading.strip()
-    if stripped.startswith("## "):
-        return stripped
-    return f"## {stripped}"
-
-
-def _has_section(text: str, heading: str) -> bool:
-    target = _normalize_section_heading(heading)
-    return any(
-        match.group(1).strip() == target for match in _SECTION_RE.finditer(text)
-    )
-
-
-def _section_headings(text: str) -> list[str]:
-    headings: list[str] = []
-    for match in _SECTION_RE.finditer(text):
-        headings.append(match.group(1).removeprefix("## ").strip())
-    return headings
-
-
 def _stock_placeholder() -> str:
     """The stripped packaged blackboard stub."""
     return read_packaged_resource("blackboard.md").strip()
-
-
-def _is_stock_blackboard(text: str) -> bool:
-    """Whether a blackboard region is empty or the untouched packaged stub."""
-    return text.strip() in {"", _stock_placeholder()}
 
 
 def without_stock_placeholder(text: str) -> str:
@@ -370,47 +337,6 @@ def _standalone_block(
     return None
 
 
-def _is_prelaunch_authoring_heading(heading: str) -> bool:
-    normalized = " ".join(heading.split()).casefold()
-    for marker in PRELAUNCH_AUTHORING_HEADINGS:
-        marker_normalized = marker.casefold()
-        if normalized == marker_normalized:
-            return True
-        suffix = normalized.removeprefix(marker_normalized)
-        if suffix != normalized and suffix and not suffix[0].isalnum():
-            return True
-    return False
-
-
-def prelaunch_blackboard_synthesis_reason_text(text: str) -> str | None:
-    """Return why a draft blackboard must be synthesized before launch.
-
-    A draft ticket's stock placeholder is empty authoring space. A
-    `## Production notes` section is an explicit operator signal that the
-    remaining blackboard content is intentional launch/handoff material.
-    """
-    # Archived designs are intentional history. Exclude only their section;
-    # unrelated authoring notes must still pass the readiness gate.
-    text = _without_superseded_designs(text)
-    if _has_section(text, PRODUCTION_NOTES_HEADING):
-        return None
-    if _is_stock_blackboard(text):
-        return None
-
-    headings = [
-        heading
-        for heading in _section_headings(text)
-        if _is_prelaunch_authoring_heading(heading)
-    ]
-    if headings:
-        return "authoring section(s): " + ", ".join(f"## {h}" for h in headings)
-
-    size = len(text.strip())
-    if size >= PRELAUNCH_SYNTHESIS_TEXT_CHARS:
-        return f"non-placeholder blackboard is {size} characters"
-    return None
-
-
 def append_to_section(
     ticket_path: Path,
     heading: str,
@@ -432,21 +358,6 @@ def append_to_section(
     )
     if after_write is not None:
         after_write(written)
-
-
-def prelaunch_blackboard_synthesis_reason(
-    ticket_path: Path,
-    *,
-    blackboard_required: bool = True,
-) -> str | None:
-    """Return why a ticket blackboard must be synthesized before first launch."""
-    if (
-        not blackboard_required
-        and fence_count(ticket_path.read_text(encoding="utf-8")) == 0
-    ):
-        return None
-    region = read_blackboard(ticket_path, blackboard_required=blackboard_required)
-    return prelaunch_blackboard_synthesis_reason_text(region)
 
 
 @dataclass(frozen=True)
@@ -768,18 +679,13 @@ def blackboard_size_warning(
 
 __all__ = [
     "BLACKBOARD_WARN_BYTES",
-    "PRODUCTION_NOTES_HEADING",
-    "PRELAUNCH_AUTHORING_HEADINGS",
-    "PRELAUNCH_SYNTHESIS_TEXT_CHARS",
     "update_blackboard",
     "append_blackboard_report",
     "render_blackboard",
     "blackboard_for_prompt",
     "Blocker",
     "append_to_section_text",
-    "prelaunch_blackboard_synthesis_reason_text",
     "append_to_section",
-    "prelaunch_blackboard_synthesis_reason",
     "append_blocker",
     "parse_blockers_text",
     "without_open_blockers",

@@ -12,7 +12,7 @@ It does the parts an agent should not be trusted to repeat by hand:
 - headings in the description are shifted so the shallowest is `###`, because
   a `#`/`##` line would end the ticket's `## Description` section.
 
-The draft is created `draft`, owned by the current user; the session-end
+The draft is created `active`, owned by the current user; the session-end
 publish commits it. Prints the new ticket's ref.
 """
 
@@ -78,7 +78,7 @@ def file_draft(cfg: Config, title: str, description: str) -> str:
         workflow_name=autofix_workflow(cfg),
         contexts=list(cfg.autofix_contexts),
         owner=cfg.current_user,
-        status="draft",
+        status="active",
         directory=AUTOFIX_DIRECTORY,
         description=demote_headings(description.strip()),
         created_by="system",

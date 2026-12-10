@@ -45,9 +45,8 @@ def _write_workflow_less_task(
     status: str = "active",
     assignee: str | None = "claude",
 ) -> tuple[str, Path]:
-    """Write a workflow-less task directly to disk. `create_task` refuses to
-    create a workflow-less non-draft task now, so on-disk construction is the
-    only way to exercise the workflow-less collapse messages."""
+    """Write a workflow-less task directly to disk for the workflow-less
+    collapse messages."""
     task_dir = repo / "tasks" / slug
     task_dir.mkdir(parents=True)
     (task_dir / "ticket.md").write_text(dedent(f"""
@@ -75,7 +74,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification]
         channels = ["slack"]
         [notification.slack]
@@ -122,15 +120,14 @@ def _make_task(
     repo: Path,
     *,
     workflow: str | None = "code",
-    status: str = "draft",
+    status: str = "active",
     assignee: str | None = "claude",
     on_final: bool = False,
     pr_url: str | None = None,
 ) -> tuple[str, Path]:
     cfg = load_config(repo)
-    if workflow is None and status != "draft":
-        # `create_task` refuses to create a workflow-less non-draft task now,
-        # so the workflow-less collapse tests construct that shape on disk.
+    if workflow is None:
+        # The workflow-less collapse tests construct that shape on disk.
         slug, path = _write_workflow_less_task(
             repo, status=status, assignee=assignee
         )
@@ -193,23 +190,7 @@ def _body(posts: list[str], emoji: str) -> str:
     return msg[msg.index(emoji):]
 
 
-# --- mark active / done -------------------------------------------------------
-
-
-def test_mark_active_is_silent(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    slug, _ = _make_task(repo, status="draft")
-    posts = _capture(monkeypatch)
-    result = CliRunner().invoke(app, ["mark", "active", slug])
-    assert result.exit_code == 0, result.output
-    assert posts == []
-
-
-# Note: the `(assignee: unassigned)` fallback is unreachable on a valid ticket
-# — `assignee` is a required non-empty frontmatter key (see validate.py), so
-# `mark active` fails validation before posting if it is empty. The fallback is
-# defensive only, so there is no live-path test for it.
+# --- mark done ----------------------------------------------------------------
 
 
 def test_mark_done_with_workflow_shows_prev_to_done(

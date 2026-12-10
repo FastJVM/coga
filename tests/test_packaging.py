@@ -1498,7 +1498,7 @@ def promote(slug):
     source = Path("coga/tasks", slug, "ticket.md")
     source.parent.mkdir(parents=True)
     source.write_text(
-        "---\ntitle: Wheel promotion\nstatus: draft\n---\n\n"
+        "---\ntitle: Wheel promotion\nstatus: active\n---\n\n"
         "## Description\n\nPromote this task.\n\n<!-- coga:blackboard -->\n",
         encoding="utf-8",
     )

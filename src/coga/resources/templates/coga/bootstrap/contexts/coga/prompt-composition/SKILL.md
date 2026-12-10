@@ -126,7 +126,7 @@ Guided `coga ticket` authoring composes an ephemeral projection: `skills:`
 becomes only `bootstrap/ticket`, `step:` is removed so no step layer
 composes, and the blocker preamble is off. Blocker text, open asks included,
 still appears in the blackboard layer, so authoring a blocked ticket neither runs its step,
-resolves its asks, nor reactivates it. The stored ticket keeps its workflow
+resolves its asks, nor unblocks it. The stored ticket keeps its workflow
 position. Authoring composes through the same normalization, so the ticket
 guide comment is absent from its prompt; `bootstrap/ticket` directs the agent
 to read the guide in the ticket file, which it must read to edit anyway.
@@ -145,7 +145,7 @@ to read the guide in the ticket file, which it must read to edit anyway.
 bytes, `approx_tokens` = ceil(chars/4)) and the total, all measured on the
 normalized text; the `session_conduct`
 line names the selected resource, the ticket's regions stay separate lines so
-an oversized blackboard is visible. It works on drafts. A prompt too large for
+an oversized blackboard is visible. It works on unlaunchable stubs. A prompt too large for
 one argv argument is delivered as a pointer to the prompt file;
 such a size usually means context bloat.
 

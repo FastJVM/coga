@@ -1,6 +1,6 @@
 ---
 name: coga/lifecycle
-description: The two per-ticket state machines — status (whether work happens) and step (where in the frozen workflow) — with the single writer for each transition, blocking and blocked resume, bump and human rewind, cancellation rules, and the read-only `coga status` triage views.
+description: The two per-ticket state machines — status (whether work happens) and step (where in the frozen workflow) — with the single writer for each transition, launch readiness and preparation, blocking and blocked resume, bump and human rewind, cancellation rules, and the read-only `coga status` triage views.
 ---
 
 # Ticket lifecycle
@@ -11,35 +11,27 @@ one shared writer. Workflow shape and routing are
 
 ## Status: whether work happens
 
-Values: `draft`, `active`, `paused`, `blocked`, and the terminal outcomes
-`done` and `canceled`.
+Values: `active`, `blocked`, and the terminal outcomes `done` and
+`canceled`.
 
 | Transition | Writer | Allowed from |
 | --- | --- | --- |
-| create `draft` | `coga create` (ignores `default_status`) | — |
-| `active` | `coga mark active` | `draft`, `paused` |
-| `paused` | `coga mark paused` (keeps `step:`) | `active` |
+| create `active` | `coga create`, `coga ticket` | — |
 | `done` | `coga mark done`, or final-step `coga bump` (clears `step:`) | `active` |
 | `canceled` | `coga mark canceled --message <reason>` (clears `step:`) | any non-terminal |
 | `blocked` | `coga block --task <ref> --reason ...` (keeps `step:`) | `active`, `blocked` |
-| `blocked → active` | `coga unblock` (keeps `step:`; on `active` or a paused `recurring/` run it only resolves asks) | `blocked` |
+| `blocked → active` | `coga unblock` (keeps `step:`; on `active` it only resolves asks) | `blocked` |
 
 Each writer reads and updates the ticket in the current checkout.
 
-`active` covers both waiting and running work. Starting a step writes no
-status: with step scripts the ticket reaches the base only at step changes,
-so a start write would sit unpublished for the whole session. Status
-therefore never says whether a session is live; `step:` and the audit log
-say how far the work got. Launching is itself the readiness signal:
-`coga launch` performs `mark active` inline on a `draft` or `paused` ticket
-before running the step. Activation refuses a
-ticket with no workflow, empty required extension fields, or unsynthesized
-pre-launch authoring notes on the blackboard
-([coga/blackboard](../blackboard/SKILL.md)); first activation also fills
-`agent:` and freezes a bare workflow ref ([coga/tickets](../tickets/SKILL.md)).
-Tickets without a workflow move through statuses only via `coga mark`.
+`active` covers work that is waiting, running, or not yet ready to run.
+Starting a step writes no status: with step scripts the ticket reaches the
+base only at step changes, so a start write would sit unpublished for the
+whole session. Status therefore never says whether a session is live;
+`step:` and the audit log say how far the work got. Waiting on a human is
+`blocked` with an open ask, never a separate parked status.
 
-- `--message` adds an FYI to active/paused/done notifications; for canceled
+- `--message` adds an FYI to done notifications; for canceled
   it is the required audit reason, appended to the ticket's `events.log`. Cancellation
   leaves the body and blackboard (including open blocker text) untouched.
 - Completion writes the local ticket and audit log. `coga bump`,
@@ -51,7 +43,7 @@ Tickets without a workflow move through statuses only via `coga mark`.
 - Mark abandoned or superseded work `canceled` with the reason.
 - A terminal transition is a verdict about the ticket, never a repair of
   validator output. "Clears a validate error" is not a cancellation reason:
-  cancelling parked drafts is the cheapest route to a green gate and trades
+  cancelling unready tickets is the cheapest route to a green gate and trades
   the record of intent for an exit code.
 - A cancellation that records an owner decision *not* to act is a verdict
   worth keeping, and the ticket is not where it lives: land it in the topic
@@ -59,8 +51,11 @@ Tickets without a workflow move through statuses only via `coga mark`.
   and let the cancellation reason point there. Dream's knowledge scan is the
   backstop for one that did not land.
 
-Tickets written before `in_progress` was removed fail `coga validate` with
-`invalid-status`. Run `coga launch bootstrap/migrate-in-progress` in the
+Tickets that still say `status: draft` or `status: paused` fail
+`coga validate` with `invalid-status`; the message names the fix (`draft`
+becomes `active`; `paused` becomes `blocked` with its reason recorded through
+`coga block`). Tickets written before `in_progress` was removed fail the same
+way. Run `coga launch bootstrap/migrate-in-progress` in the
 checkout that holds ticket state to list them. With affected sessions
 stopped, rerun with `-- --apply` to rewrite each to `active` and keep its
 step; `-- --path <ticket>` limits it to one ticket. The command ticket is
@@ -68,9 +63,42 @@ temporary.
 Review and commit the ticket and audit log changes.
 
 Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
-runs this rewrite for you. An active repo's sweep applies it, and an attended
+runs the `in_progress` rewrite for you. An active repo's sweep applies it, and an attended
 launch asks first. Each rewritten ticket gains one `system` event in its own
 `events.log`. The legacy `coga/log.md` stays as it is.
+
+## Launch readiness
+
+There is no activation step: a new ticket is `active`, and `coga launch`
+checks whether it can run. Launch refuses, before any status write, log
+line, enter script, secret resolution or agent spawn, a ticket that:
+
+- has no workflow (fix: set `workflow:` or run `coga ticket <id>`);
+- has an empty `## Description` (fix: write it or run `coga ticket <id>`);
+  the description must contain text visible in the composed prompt. Whole-line
+  HTML comments and prose under other level-two headings do not count;
+- is `done` or `canceled`.
+
+A ticket that passes is then prepared in memory: a bare `workflow:` ref is
+frozen, `step: 1` is seeded, and an empty `agent:` is filled from
+`default_agent` ([coga/tickets](../tickets/SKILL.md)). Preparation also
+refuses an unknown workflow, an unresolvable step-1 role, an unavailable main
+agent and an empty required extension field, checking these even when
+nothing needs preparing. Launch writes the prepared ticket once, after its
+remaining preflights pass, with one audit line:
+`prepared for launch (workflow <name> frozen, step <N (name)>, agent <agent>)`.
+A launch where nothing needed preparing writes nothing extra, and a refused
+launch leaves the ticket bytes untouched. Preparation never changes
+`status:`: a blocked ticket stays `blocked`.
+
+Whatever seeds `step:` also fills `agent:`: `coga create --workflow`, launch
+preparation, and `coga bump` freezing a bare ref. A stepless ticket needs no
+`agent:` yet. A stub with no workflow or description is valid to
+`coga validate` (`empty-description` is a warning), so ideas can be captured
+before their shape settles; [megalaunch](../megalaunch/SKILL.md) sweeps skip
+such stubs silently and report an explicit pick as `skipped-unlaunchable`.
+Tickets without a workflow move through statuses only via `coga mark` and
+`coga block`.
 
 ## Blocking and resume
 
@@ -80,8 +108,10 @@ Launch leaves the ticket blocked, including when the session exits without
 an answer. A blocked script requires an answer before launch.
 
 `coga unblock <id> --answer "<answer>"` records the answer and returns a
-blocked ticket to `active`. A paused recurring run stays paused when its
-asks are resolved; `coga launch` resumes it. The [unblock command ticket](../../../unblock/ticket.md)
+blocked ticket to `active`. It does not check or prepare the ticket: a stub
+released this way is refused by `coga launch` until it has a workflow and a
+description. An answer also releases a ticket whose workflow no longer resolves;
+the next launch reports the missing workflow. The [unblock command ticket](../../../unblock/ticket.md)
 owns the interactive prompts, batch selection and instructions for customizing them.
 
 ## Step: where in the workflow
@@ -99,14 +129,13 @@ owns the interactive prompts, batch selection and instructions for customizing t
   are untouched, everything learned stays. When the premise itself turns out
   wrong, the usual move is not a rewind:
   cancel the ticket with its reason, update the context that owns the fact,
-  and open a new ticket. It repositions only: accepts
-  `active` and `paused`, never changes
-  status, and derives the target operator without persisting it. From
-  `paused` it must target an agent step (an owner step could not be
-  resumed or bumped); `active` may target either. It refuses `blocked`
-  (unblock first) and terminal tickets. It reads the current step from the local ticket.
+  and open a new ticket. It repositions only: accepts `active`, never
+  changes status, and derives the target operator without persisting it.
+  It may target an agent or an owner step. It refuses `blocked` (unblock
+  first) and terminal tickets. It reads the current step from the local
+  ticket.
 
-Pausing preserves the step; cancellation clears it.
+Blocking preserves the step; cancellation clears it.
 
 ## Triage: `coga status`
 
@@ -126,7 +155,7 @@ files (or `-` without git). `--blocked` shows one row per open ask on
 A dependency is an open blocker ask on the **dependent** ticket:
 `coga block --task <B> --reason "Depends on <A>: <what B needs from it>"`.
 Use A's exact path-qualified slug (for example `v2/some-ticket`), as a whole
-token, not its title or a partial slug. B must be active or blocked; activate a draft first. This uses the existing blocker mechanism:
+token, not its title or a partial slug. B must be active or blocked. This uses the existing blocker mechanism:
 status and reminders show the ask, and the
 [megalaunch dependency drain](../megalaunch/SKILL.md#dependency-drain) resolves
 each dependency ask only when its exact named task is `done` or was seen
@@ -143,8 +172,8 @@ When a newer ticket supersedes an older one, use
 exact path-qualified slug. The cancellation reason starts with `Superseded by `;
 an optional date or explanation may follow. Cancellation removes the old ticket
 from live queues, clears its step, and keeps its body and blackboard as history.
-There is no separate `superseded` status. Leaving the replaced ticket paused or
-draft keeps it live. If file readers need the pointer, open `## Context` with
+There is no separate `superseded` status. Leaving the replaced ticket active or
+blocked keeps it live. If file readers need the pointer, open `## Context` with
 **Superseded by `<new>` (<date>).** as a courtesy copy of the logged reason.
 A superseded design within one ticket follows
 [coga/blackboard](../blackboard/SKILL.md#superseded-designs).

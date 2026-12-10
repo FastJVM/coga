@@ -1,4 +1,11 @@
-"""`coga unblock` — record the human answer and reactivate blocked work."""
+"""`coga unblock` — record the human answer and release blocked work.
+
+Unblocking resolves the open asks and sets a `blocked` ticket back to
+`active`. It does not prepare the ticket for launch: the next `coga launch`
+checks readiness (workflow, description, routing) and names any fix. So an
+ask on a still-undesigned stub can be answered here and the stub finished
+afterwards.
+"""
 
 from __future__ import annotations
 
@@ -9,14 +16,12 @@ import typer
 from coga.blackboard import Blocker, open_blockers, parse_blockers_text, resolve_open_blockers_text
 from coga.config import Config, ConfigError, load_config
 from coga.logfile import append_log
-from coga.mark import MainAgentUnavailable, RequiredExtensionMissing, WorkflowMissing, prepare_active
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import (
     TaskLayoutError, TaskNotFoundError, TaskRef, list_tasks, read_ticket, resolve_task,
 )
 from coga.ticket import Ticket, TicketError
-from coga.validate import TaskValidationError, assert_task_valid
-from coga.workflow import WorkflowError
+from coga.validate import TaskValidationError, validate_task_dir
 
 
 app = typer.Typer(add_completion=False)
@@ -43,11 +48,7 @@ def unblock(
         "answer per ticket (blank to skip).",
     ),
 ) -> None:
-    """Resolve open blockers and resume work locally.
-
-    A paused recurring run with open asks has them resolved and stays
-    `paused`; resume it with `coga launch`.
-    """
+    """Resolve open blockers and release the ticket to `active`."""
     if os.environ.get("COGA_SCRIPT_HELP") == "1":
         raise typer.Exit(2)
     try:
@@ -146,19 +147,11 @@ def _unblock_all(cfg: Config) -> None:
     typer.echo(f"Unblocked {unblocked}, skipped {skipped}.")
 
 
-def _paused_period(ref: TaskRef, status: str) -> bool:
-    """A paused `recurring/` period — the one paused status unblock accepts."""
-    return status == "paused" and ref.id_slug.startswith("recurring/")
-
-
 def _check_unblockable(ref: TaskRef, ticket: Ticket) -> list[Blocker]:
-    if ticket.status not in {"blocked", "active"} and not _paused_period(
-        ref, ticket.status
-    ):
+    if ticket.status not in {"blocked", "active"}:
         raise _UnblockError(
             f"Task {ref.id_slug} is {ticket.status!r}; unblock requires "
-            "'blocked' (or 'active' or a paused recurring period with "
-            "open asks)."
+            "'blocked' (or 'active' with open asks)."
         )
     region = split_body(ticket.body)[1] or ""
     asks = [b for b in parse_blockers_text(region) if not b.resolved]
@@ -185,8 +178,15 @@ def _apply_unblock(
         ticket.body = with_blackboard(ticket.body, resolved)
 
         if prior == "blocked":
-            prepare_active(cfg, ref, ticket)
-            assert_task_valid(cfg, ref, action="unblock", ticket_override=ticket)
+            ticket.frontmatter["status"] = "active"
+            # An answer can release a ticket whose workflow no longer resolves.
+            # Keep reporting other ticket errors at the transition.
+            errors = [
+                issue for issue in validate_task_dir(cfg, ref, ticket_override=ticket)
+                if issue.severity == "error" and issue.kind != "broken-workflow"
+            ]
+            if errors:
+                raise TaskValidationError(errors, action="unblock")
         ticket.write(ref.ticket_path)
         status = ticket.status
         detail = f"{prior} → {status}" if prior != status else f"asks resolved, still {status}"
@@ -195,23 +195,7 @@ def _apply_unblock(
             typer.echo(f"{ref.id_slug}: open asks resolved (still {status})")
         else:
             typer.echo(f"{ref.id_slug}: {status} (unblocked)")
-    except WorkflowMissing:
-        raise _UnblockError(
-            f"Cannot unblock {ref.id_slug}: ticket has no workflow. Set "
-            "`workflow: <name>` in `ticket.md`, then retry."
-        )
-    except WorkflowError as exc:
-        raise _UnblockError(
-            f"Cannot unblock {ref.id_slug}: its `workflow:` ref could not "
-            f"be frozen — {exc}"
-        ) from exc
-    except RequiredExtensionMissing as exc:
-        names = ", ".join(repr(f) for f in exc.fields)
-        raise _UnblockError(
-            f"Cannot unblock {ref.id_slug}: required extension field(s) "
-            f"empty: {names}. Fill them in `ticket.md` then retry."
-        ) from exc
-    except (MainAgentUnavailable, TaskFileError, TaskValidationError, TicketError) as exc:
+    except (TaskFileError, TaskValidationError, TicketError) as exc:
         raise _UnblockError(str(exc)) from exc
 
 

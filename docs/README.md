@@ -8,7 +8,7 @@ understanding its files and commands, or contributing to Coga itself.
 
 1. [Get started](../README.md#get-started) — install Coga and check prerequisites.
 2. [Set up a repo](../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md) — fresh, or a clone already using Coga.
-3. [Take a first task](../src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md) from draft to PR.
+3. [Take a first task](../src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md) from idea to PR.
 4. [Remove Coga](../src/coga/resources/templates/coga/bootstrap/contexts/coga/uninstall/SKILL.md) if you need to.
 
 The project README's Get started section is the only install path. The

@@ -246,7 +246,7 @@ In the ticket's frontmatter as a top-level field:
 ```yaml
 ---
 title: Brex Automation
-status: draft
+status: active
 owner: zach
 agent: claude
 contexts:

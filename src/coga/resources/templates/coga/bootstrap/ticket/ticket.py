@@ -16,8 +16,9 @@ from coga import run_state
 from coga.authoring import AUTHORING_AGENT_ENV, resolve_authoring_agent
 from coga.compose import ComposeError
 from coga.config import Config, ConfigError, load_config, step_script_env
-from coga.create import create_draft, is_parked_dir, split_create_path
+from coga.create import create_stub, is_parked_dir, split_create_path
 from coga.dependencies import agent_cli_missing_message
+from coga.lifecycle import TERMINAL_STATUSES
 from coga.launch import (
     LaunchBail,
     interactive_stdio_has_tty,
@@ -52,7 +53,7 @@ EXISTING_TARGET_ENV = "COGA_AUTHORING_EXISTING_TARGET"
 # `coga ticket` already knows create-vs-edit definitively (it just resolved or
 # created the target), so it tells the skill via this token rather than letting
 # the skill guess from body-emptiness — which misfires on `coga create`d empty
-# drafts. Bare `Begin` is the no-target empty interview (the skill also detects
+# stubs. Bare `Begin` is the no-target empty interview (the skill also detects
 # that structurally from the `bootstrap/ticket` header).
 AUTHORING_KICKOFF = "Begin"
 AUTHORING_KICKOFF_NEW = "Begin (new ticket)"
@@ -97,7 +98,7 @@ def ticket(
     if pick_agent and agent_override:
         _bail("Pass --agent or --pick-agent, not both.")
     # Checked before any target is scaffolded, so a non-TTY `--pick-agent`
-    # never leaves a fresh draft behind or blocks on a prompt.
+    # never leaves a fresh stub behind or blocks on a prompt.
     if pick_agent and not interactive_stdio_has_tty():
         _bail(TTY_REQUIRED_MESSAGE)
     # Script dispatch starts from the host root, which may have its own
@@ -126,10 +127,10 @@ def ticket(
     picked = False
 
     def before_create() -> None:
-        """Pick and preflight the interviewer before a new draft exists.
+        """Pick and preflight the interviewer before a new ticket exists.
 
-        A fresh draft has no `agent:`, so its interviewer resolves exactly as
-        the bootstrap ticket's would. A refusal leaves no draft behind.
+        A fresh stub has no `agent:`, so its interviewer resolves exactly as
+        the bootstrap ticket's would. A refusal leaves no stub behind.
         """
         nonlocal agent_override, picked
         if pick_agent:
@@ -150,6 +151,7 @@ def ticket(
             cfg, bootstrap_ref, agent_name, kickoff=AUTHORING_KICKOFF_NEW
         )
 
+    created = False
     if target is None:
         ref = bootstrap_ref
         source_ticket = bootstrap_ticket
@@ -161,7 +163,7 @@ def ticket(
         kickoff = AUTHORING_KICKOFF_NEW if created else AUTHORING_KICKOFF_EDIT
 
     # Interviewer selection is `resolve_authoring_agent`'s precedence chain,
-    # shared with megalaunch's picked-draft pass. It selects the *interviewer*
+    # shared with megalaunch's picked-stub pass. It selects the *interviewer*
     # only — the interview never writes an agent onto the ticket it is editing;
     # the human chooses that through the authoring allowlist.
     if pick_agent and not picked:
@@ -186,6 +188,7 @@ def ticket(
         launch_agent=launch_agent,
         kickoff=kickoff,
         bootstrap_title=bootstrap_ticket.title or "",
+        created=created,
     )
 
 
@@ -270,10 +273,10 @@ def _resolve_or_create_target(
     before_create: Callable[[], None] | None = None,
     exact_pick: bool = False,
 ) -> tuple[TaskRef, Ticket, bool]:
-    """Resolve `target` to an existing task to edit, or scaffold a new draft.
+    """Resolve `target` to an existing task to edit, or scaffold a new stub.
 
     Returns `(ref, ticket, created)` — `created` is True only when a brand-new
-    draft was scaffolded here, False when an existing task was resolved. The
+    stub was scaffolded here, False when an existing task was resolved. The
     boolean is the authoritative create-vs-edit signal `coga ticket` already
     knows; it flows into the authoring kickoff token so the skill greets off it
     instead of guessing from body-emptiness.
@@ -293,7 +296,7 @@ def _resolve_or_create_target(
         # `resolve_task` matches a nested task only by its full `<dir>/<slug>`
         # path, so `coga ticket <bare-leaf>` for a nested ticket lands here even
         # though the ticket exists. Scan the leaf names before scaffolding a
-        # duplicate top-level draft: exactly one leaf match *is* that existing
+        # duplicate top-level stub: exactly one leaf match *is* that existing
         # ticket (edit it); several are ambiguous (re-run with the qualified
         # slug); none is genuinely new. This leaves `resolve_task`'s global
         # semantics — and `coga launch` / `coga status` — untouched.
@@ -308,7 +311,7 @@ def _resolve_or_create_target(
             )
         directory, _ = split_create_path(target)
         if is_parked_dir(directory):
-            # Discovery skips parked directories, so the draft could not be
+            # Discovery skips parked directories, so the stub could not be
             # resolved back for the interview. Capture with `coga create`.
             _bail(
                 f"{directory!r} is a parked directory: guided authoring works "
@@ -318,10 +321,10 @@ def _resolve_or_create_target(
         if before_create is not None:
             before_create()
         try:
-            result = create_draft(cfg=cfg, title=target)
+            result = create_stub(cfg=cfg, title=target)
         except (TaskValidationError, ValueError, WorkflowError) as exc:
             _bail(str(exc))
-        typer.echo(f"{result['slug']}: created (draft)")
+        typer.echo(f"{result['slug']}: created (active)")
         ref = resolve_task(cfg, str(result["slug"]))
         typer.echo(f"{ref.id_slug}: launching guided ticket authoring")
         return ref, read_ticket(ref), True
@@ -334,7 +337,7 @@ def _resolve_existing(ref: TaskRef) -> tuple[TaskRef, Ticket, bool]:
 
     Shared by the normal `resolve_task` hit and the nested bare-leaf scan, so
     both edit paths behave identically. `created` is always False — an existing
-    ticket is never a fresh draft.
+    ticket is never a fresh stub.
     """
     ticket = read_ticket(ref)
     return ref, ticket, False
@@ -362,6 +365,7 @@ def _run_authoring_session(
     launch_agent: str,
     kickoff: str = AUTHORING_KICKOFF,
     bootstrap_title: str,
+    created: bool = False,
 ) -> None:
     if not interactive_stdio_has_tty():
         _bail(TTY_REQUIRED_MESSAGE)
@@ -424,7 +428,9 @@ def _run_authoring_session(
         sys.exit(process_exit_status(session.exit_code))
 
     try:
-        finalize_authored(cfg, before_snapshot=before_authoring, ref=ref)
+        finalize_authored(
+            cfg, before_snapshot=before_authoring, ref=ref, created=created,
+        )
     except (AuthoringError, TaskValidationError) as exc:
         _bail(f"{exc}\nAuthoring edits are retained on disk for inspection.")
 
@@ -524,21 +530,20 @@ def authored_task_refs(
     return [refs[slug] for slug in sorted(refs)]
 
 
-def validate_authored_task(cfg: Config, ref: TaskRef) -> None:
-    """Validate an authored task and gate workflow-less drafts."""
+def validate_authored_task(cfg: Config, ref: TaskRef, *, created: bool = False) -> None:
+    """Validate an authored task and gate a new ticket left without a workflow."""
     assert_task_valid(cfg, ref, action="ticket authoring")
 
-    # Guided authoring of a draft must land on a workflow. A workflow-less
-    # draft can't be activated (`coga mark active` refuses it), so handing
-    # one back would strand the human. Catch it here, at the terminal,
-    # rather than later at activation. Only drafts are gated: an already
-    # `active` ticket edited here may be a workflow-less recurring/retire
-    # task, which is legitimate.
+    # A ticket this interview created must land on a workflow. A
+    # workflow-less ticket can't launch (`coga launch` refuses it), so handing
+    # one back would strand the human. Catch it here, at the terminal, rather
+    # than later at launch. Only new tickets are gated: an existing ticket
+    # edited here may be a deliberate stub or a terminal record.
     authored = read_ticket(ref)
-    if authored.status == "draft" and not authored.workflow:
+    if created and authored.status not in TERMINAL_STATUSES and not authored.workflow:
         raise AuthoringError(
             f"Ticket authoring left {ref.id_slug} with no workflow. "
-            "Every ticket needs one to be activated — relaunch "
+            "Every ticket needs one to launch — relaunch "
             f"`coga ticket {ref.id_slug}` and pick a workflow "
             "(see coga/workflows/)."
         )
@@ -549,8 +554,14 @@ def finalize_authored(
     *,
     before_snapshot: AuthoringSnapshot,
     ref: TaskRef | BootstrapRef,
+    created: bool = False,
 ) -> None:
-    """Validate the local files edited during a completed interview."""
+    """Validate the local files edited during a completed interview.
+
+    `created` says the named target was scaffolded for this interview; any
+    other ticket absent from `before_snapshot` was created during it. Both
+    must end with a workflow.
+    """
     try:
         cfg = load_config(cfg.repo_root, require_user=False)
     except ConfigError as exc:
@@ -583,8 +594,15 @@ def finalize_authored(
                 if sibling.id_slug != authored_ref.id_slug
             )]
 
+    new_slugs = {
+        r.id_slug for r in authored_refs if r.id_slug not in before_snapshot.tasks
+    }
+    if created and isinstance(ref, TaskRef):
+        new_slugs.add(ref.id_slug)
     for authored_ref in authored_refs:
-        validate_authored_task(cfg, authored_ref)
+        validate_authored_task(
+            cfg, authored_ref, created=authored_ref.id_slug in new_slugs,
+        )
 
 
 app = typer.Typer(add_completion=False)

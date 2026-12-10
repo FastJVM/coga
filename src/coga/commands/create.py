@@ -1,8 +1,7 @@
-"""Raw draft-ticket creating for `coga create`.
+"""Ticket creation for `coga create`.
 
-Leaves the new ticket as `draft`. Does not post to Slack and does not launch
-an agent. For guided authoring use `coga ticket`; to start work, mark the
-ticket active and then launch it.
+Writes the new ticket as `active`. Does not post to Slack and does not launch
+an agent. For guided authoring use `coga ticket`; to start work, launch it.
 
 The positional reads like the task ref it becomes: a `/` separates an optional
 sub-directory path from the title leaf, so `coga create "v2/Build the flow"`
@@ -11,13 +10,13 @@ lands the ticket at `tasks/v2/build-the-flow` (referenced as
 means a top-level create. A `_`-prefixed directory such as `_v2/` is parked:
 discovery skips it, so a ticket created there is kept but never listed.
 
-`--workflow` is optional: a workflow-less draft is a valid authoring
-intermediate, it just can't be activated. `coga mark active` refuses a
-ticket with no workflow (workflow-less tickets can never be `coga bump`ed),
-so add a `workflow:` before activating, or pass `--workflow` up front.
+`--workflow` is optional: a workflow-less ticket is a valid stub, it just
+can't run. `coga launch` refuses a ticket with no workflow or an empty
+`## Description` and names the fix, so add both before launching, or pass
+`--workflow` and `--description` up front.
 
 `--description` and `--owner` are optional too, so one command can scaffold a
-described, correctly-owned draft. `--description` fills the ticket's
+described, correctly-owned ticket. `--description` fills the ticket's
 `## Description` section; `--owner` sets `owner:` to a coga name instead of
 the local `user`, which is also the operator every human-role step derives.
 A description carrying a level-2 heading line or
@@ -32,7 +31,7 @@ import sys
 import typer
 
 from coga.config import ConfigError, load_config
-from coga.create import create_draft
+from coga.create import create_stub
 from coga.validate import TaskValidationError
 from coga.workflow import WorkflowError
 
@@ -53,8 +52,8 @@ def create(
         "--workflow",
         help=(
             "Workflow name (path under coga/workflows/) to attach. "
-            "Optional, but a workflow-less draft can't be activated until "
-            "one is added."
+            "Optional, but `coga launch` refuses a workflow-less ticket "
+            "until one is added."
         ),
     ),
     description: str | None = typer.Option(
@@ -77,17 +76,17 @@ def create(
         ),
     ),
 ) -> None:
-    """Create a new raw draft ticket."""
+    """Create a new `active` ticket."""
     try:
         cfg = load_config()
-        result = create_draft(
+        result = create_stub(
             cfg=cfg, title=title, workflow=workflow, description=description, owner=owner
         )
     except (
         ConfigError, TaskValidationError, ValueError, WorkflowError,
     ) as exc:
         _bail(str(exc))
-    typer.echo(f"{result['slug']}: created (draft)")
+    typer.echo(f"{result['slug']}: created (active)")
 
 
 def _bail(msg: str) -> None:

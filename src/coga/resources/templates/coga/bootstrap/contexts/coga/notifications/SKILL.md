@@ -12,7 +12,7 @@ approving, unblocking, or watching them. Slack is the supported channel.
 
 - **Surface** — post or stay silent. Urgent events and explicit FYIs post
   live; ticket outcomes (`done`, `canceled`, recurring errors) post as
-  outcomes. Everything else — draft creation, `mark active`, manual pauses,
+  outcomes. Everything else — ticket creation, launch preparation,
   message-less `bump`, successful recurring creates, launching a ticket — is
   silent; the [event logs](../git/SKILL.md#logs) and git are the record.
 - **Destination** — the ordinary flow webhook (operating awareness, outcomes,

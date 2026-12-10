@@ -474,7 +474,7 @@ def first_activity_map(cfg: Config) -> dict[str, datetime]:
 
     The mirror of `last_activity_map`. This is the legacy creation-time
     fallback for tickets without a `created:` field: the earliest parseable
-    line of any kind per ref, normally the draft/create entry.
+    line of any kind per ref, normally the create entry.
     `coga.service_order.creation_times` consults it only for refs that lack
     the field. The minimum timestamp is kept rather than the first line seen
     because cross-checkout publication can leave the log unsorted.

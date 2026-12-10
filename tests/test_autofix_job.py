@@ -140,7 +140,7 @@ def test_ordinary_lines_are_not_problems(seeded: Path, message: str) -> None:
 def test_ticket_and_retired_logs_are_read(seeded: Path) -> None:
     cfg = load_config(seeded)
     ref = resolve_task(cfg, create_task(
-        cfg=cfg, title="Broken job", workflow_name=None, contexts=[], owner="marc", status="draft",
+        cfg=cfg, title="Broken job", workflow_name=None, contexts=[], owner="marc", status="active",
     )["slug"])
     _event(ref.path / "events.log", NOW - timedelta(hours=2), ref.id_slug, "system", "script exited with code 3")
     _event(seeded / "log" / "retired" / "recurring" / "old.log", NOW - timedelta(hours=1),
@@ -196,7 +196,7 @@ def test_worklist_written_once_and_recomputed_on_relaunch(seeded: Path, monkeypa
     cfg = load_config(seeded)
     open_ref = resolve_task(cfg, create_task(
         cfg=cfg, title="Fix the slug lookup", workflow_name=None, contexts=[],
-        owner="marc", status="draft", directory="autofix",
+        owner="marc", status="active", directory="autofix",
     )["slug"])
     ticket = _run(seeded, monkeypatch)
 
@@ -209,7 +209,7 @@ def test_worklist_written_once_and_recomputed_on_relaunch(seeded: Path, monkeypa
     assert second.count(autofix.WORKLIST_HEADING) == 1
     assert "1 problem line(s)" in second
     assert "KeyError: 'COGA_TASK_SLUG'" in second
-    assert f"`{open_ref.id_slug}` — Fix the slug lookup (draft)" in second
+    assert f"`{open_ref.id_slug}` — Fix the slug lookup (active)" in second
     assert "draft.py --title" in second
     assert "The blackboard is a notepad" in second  # earlier notes survive
 
@@ -245,7 +245,7 @@ def test_draft_command_files_in_the_selected_workspace(seeded: Path, monkeypatch
     description.write_text("A recurring run failed.", encoding="utf-8")
     assert autofix_draft.main(["--title", "Fix the run", "--description-file", str(description)]) == 0
     ref = resolve_task(load_config(seeded), capsys.readouterr().out.strip())
-    assert read_ticket(ref).status == "draft"
+    assert read_ticket(ref).status == "active"
 
 
 def test_draft_attaches_contexts_demotes_headings_and_follows_the_peer_rule(
@@ -263,7 +263,7 @@ def test_draft_attaches_contexts_demotes_headings_and_follows_the_peer_rule(
 
     ticket = read_ticket(resolve_task(cfg, ref_id))
     assert ref_id.startswith("autofix/")
-    assert ticket.status == "draft"
+    assert ticket.status == "active"
     assert ticket.frontmatter["contexts"] == ["coga/architecture"]
     workflow = ticket.workflow
     assert (workflow["name"] if isinstance(workflow, dict) else workflow) == autofix_draft.autofix_workflow(cfg)

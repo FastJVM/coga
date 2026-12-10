@@ -25,7 +25,6 @@ Checks (whole-repo):
 - Live frozen workflows load, and skill-less steps retain inline instructions.
 - step is consistent with workflow shape and status.
 - Blackboard files are not large enough to bloat composed prompts.
-- Draft blackboards do not still carry prelaunch authoring notes.
 - Live tickets say something: an empty `## Description` is a title-only stub.
 - Assignees referenced in tickets exist in coga.toml.
 - No two tasks in one directory claim the same `<n>-` drain position.
@@ -50,11 +49,9 @@ from typing import Any, Callable, Iterable
 from coga import run_state
 from coga.aliases import split_alias
 from coga.atomicio import atomic_write_text
-from coga.compose import _extract_section
 from coga.blackboard import (
     BLACKBOARD_WARN_BYTES,
     blackboard_size_warning,
-    prelaunch_blackboard_synthesis_reason,
     render_blackboard,
 )
 from coga.config import (
@@ -66,7 +63,7 @@ from coga.config import (
 )
 from coga.launch_script import SCRIPT_ENTRY_POINT, resolve_step_script, script_entry_point
 from coga.lifecycle import (
-    MAIN_AGENT_REQUIRED_STATUSES,
+    REMOVED_STATUS_MIGRATIONS,
     TERMINAL_STATUSES,
     VALID_STATUSES,
 )
@@ -74,8 +71,10 @@ from coga.taskfile import (
     BLACKBOARD_FENCE,
     TaskFileError,
     fence_count,
+    section_text,
     split_body,
     uncomposed_body_message,
+    without_html_comments,
 )
 from coga.period_state import read_snapshot, stale_keys
 from coga.paths import (
@@ -133,7 +132,7 @@ REQUIRED_TASK_KEYS: tuple[str, ...] = (
 # Optional keys that may appear in addition to the required set. `contexts`,
 # `skills`, and `secrets` are declarations: absence means empty, so an empty
 # list is simply not written. `agent` is the optional main-agent choice, which
-# activation makes mandatory (see `_check_main_agent`).
+# a seeded `step:` makes mandatory (see `_check_main_agent`).
 OPTIONAL_TASK_KEYS: frozenset[str] = frozenset(
     {
         "step",
@@ -151,7 +150,7 @@ _NON_EMPTY_STRING_KEYS: tuple[str, ...] = (
     "agent",
 )
 _LIVE_WORKFLOW_STATUSES: frozenset[str] = frozenset(
-    {"active", "blocked", "paused"}
+    {"active", "blocked"}
 )
 
 
@@ -516,23 +515,6 @@ def _check_one_task(
     out.extend(_check_refs(cfg, task_label, ticket))
     out.extend(_check_workflow_shape(cfg, task_label, ticket))
 
-    if ticket.status == "draft" and fences == 1:
-        reason = prelaunch_blackboard_synthesis_reason(
-            ref.ticket_path, blackboard_required=False
-        )
-        if reason is not None:
-            out.append(Issue(
-                kind="unsynthesized-draft-blackboard",
-                task=task_label,
-                message=(
-                    "draft blackboard has pre-launch authoring notes "
-                    f"({reason}); synthesize durable content into the ticket "
-                    "body or move intentional launch notes under "
-                    "`## Production notes` before activation"
-                ),
-                severity="error",
-            ))
-
     # A title-only ticket: the body says nothing, so the intent lives only
     # with its author and nothing downstream (launch, Dream) can act on it. Terminal tickets are history, not capture debt, so they
     # are exempt. A warning, not an error: `coga create` without
@@ -544,8 +526,9 @@ def _check_one_task(
         # Preamble prose and extra sections can hold the missing write-up.
         # Name the relocation repair instead of asking the author to recreate
         # intent that is already on disk with an empty-description warning.
+        above = without_html_comments(above)
         uncomposed = uncomposed_body_message(above)
-        if not uncomposed and not _extract_section(above, "Description"):
+        if not uncomposed and not section_text(above, "Description"):
             out.append(Issue(
                 kind="empty-description",
                 task=task_label,
@@ -660,8 +643,8 @@ def _check_task_delegate(
     # sweep instead of only at the moment a run refuses.
     #
     # The position is only checked when the ticket carries one: a finished period
-    # has had its `step:` popped, and a draft/paused one may not have been
-    # activated yet. A live task missing a step it should have is the ordinary
+    # has had its `step:` popped, and a live one may not have been prepared
+    # for launch yet. A live task missing a step it should have is the ordinary
     # workflow-shape check's finding, not this one's.
     violation = delegated_frozen_workflow_violation(
         ticket, require_step=bool(ticket.step)
@@ -811,10 +794,10 @@ def _check_frontmatter_schema(
                 severity="error",
             ))
             continue
-        # Empty values are allowed at validate time (draft tickets carry
+        # Empty values are allowed at validate time (a new ticket carries
         # them until the human or `bootstrap/ticket` fills them in). Enum
-        # constraints only apply to non-empty values; `coga mark active`
-        # enforces required-non-empty.
+        # constraints only apply to non-empty values; every launch enforces
+        # required-non-empty (`coga.readiness.prepare_launch`).
         if spec.values is not None and value != "" and value not in spec.values:
             out.append(Issue(
                 kind="bad-extension-value",
@@ -844,12 +827,7 @@ def _check_frontmatter_schema(
                 kind="invalid-status",
                 task=task_label,
                 message=f"status {status!r} not in {sorted(VALID_STATUSES)}"
-                + (
-                    "; `in_progress` was removed — migrate the ticket to "
-                    "`active` as `coga/lifecycle` describes"
-                    if status == "in_progress"
-                    else ""
-                ),
+                + _removed_status_hint(status),
                 severity="error",
             ))
 
@@ -920,16 +898,33 @@ def _check_frontmatter_schema(
     return out
 
 
+def _removed_status_hint(status: object) -> str:
+    """The migration remedy for a status value Coga used to accept."""
+    if status == "in_progress":
+        return (
+            "; `in_progress` was removed — migrate the ticket to `active` as "
+            "`coga/lifecycle` describes"
+        )
+    if isinstance(status, str) and status in REMOVED_STATUS_MIGRATIONS:
+        return (
+            f"; `{status}` was removed — {REMOVED_STATUS_MIGRATIONS[status]} "
+            "(simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta "
+            "migrates existing tickets; see `coga/lifecycle`)"
+        )
+    return ""
+
+
 def _check_main_agent(
     cfg: Config, task_label: str, ticket: Ticket
 ) -> list[Issue]:
-    """Check the optional main-agent choice, and the activation invariant.
+    """Check the optional main-agent choice, and the stepped-ticket invariant.
 
-    `agent:` is optional on drafts, terminal records, templates, and stateless
-    targets. It stops being optional at activation: a ticket with approved work
-    must name the agent it routes to, the same way a live ticket must carry a
-    frozen workflow. A hand-authored live ticket missing the field is therefore
-    an error, not something a later launch quietly fills in.
+    `agent:` is optional on a stepless ticket, terminal records, templates, and
+    stateless targets. It stops being optional once a live ticket has a
+    `step:`: whatever seeds the step (`coga create --workflow`, launch
+    preparation, `coga bump` freezing a bare ref) also fills `agent:`, so a
+    stepped live ticket without one was hand-authored or hand-edited — an
+    error, not something a later step quietly fills in.
 
     An explicitly present value must name a configured agent. Deleting a
     selected agent's `[agents.*]` table breaks a real routing input, so it
@@ -953,15 +948,18 @@ def _check_main_agent(
         # A malformed value (null, blank, non-string) is the schema check's.
         return []
     status = fm.get("status")
-    if isinstance(status, str) and status in MAIN_AGENT_REQUIRED_STATUSES:
+    if (
+        isinstance(status, str)
+        and status in VALID_STATUSES - TERMINAL_STATUSES
+        and fm.get("step") is not None
+    ):
         return [Issue(
             kind="missing-main-agent",
             task=task_label,
             message=(
-                f"status {status!r} requires a main-agent choice but no `agent:` "
-                "is recorded; activation selects the configured default, so a "
-                "live ticket without one was hand-authored — add `agent: "
-                "<type>`"
+                f"{status!r} ticket has a `step:` but no `agent:`; whatever "
+                "seeds a step also selects the configured default, so this "
+                "one was hand-authored — add `agent: <type>`"
             ),
             severity="error",
         )]
@@ -973,8 +971,8 @@ def _check_operator(cfg: Config, ref: TaskRef, ticket: Ticket) -> list[Issue]:
 
     Reports the same structural refusal a launch or transition would hit, so a
     broken routing input surfaces in a sweep instead of at dispatch time. Purely
-    read-only: it resolves the *prospective* default agent for a draft that has
-    not chosen one, and persists nothing.
+    read-only: it resolves the *prospective* default agent for a ticket that
+    has not chosen one, and persists nothing.
     """
     # Deferred to avoid the coga.bump -> coga.validate module cycle.
     from coga.bump import OperatorResolutionError, resolve_operator
@@ -1847,30 +1845,8 @@ def _check_workflow_shape(
                 message="`step:` set but `workflow:` is null",
                 severity="error",
             ))
-        # The governing rule: a workflow is mandatory everywhere EXCEPT while a
-        # ticket is a `draft`. `draft` is the authoring grace period — a
-        # workflow-less draft (concept-capture: stash an idea before its shape
-        # settles) is valid and intentional, so it is NOT flagged. Once a
-        # ticket is `active`/`blocked`/`paused`, a missing workflow means it
-        # can never be bumped — structurally stuck — so that is an error.
-        # Terminal tickets (`done` / `canceled`) are left alone: a closed
-        # workflow-less task is harmless and flagging it would only nag closed
-        # history. Machine-authored tasks that
-        # used to be workflow-less here — recurring/Dream and retire — now
-        # create with the `direct/body` workflow, so no whitelist is needed.
-        if ticket.status in _LIVE_WORKFLOW_STATUSES:
-            out.append(Issue(
-                kind="active-no-workflow",
-                task=task_label,
-                message=(
-                    f"{ticket.status} ticket has no `workflow:` — it can never "
-                    "be advanced (`coga bump` has no step to move). A workflow "
-                    "is required once a ticket leaves `draft`. Set "
-                    "`workflow: <name>` (e.g. `direct/body` to run the body "
-                    "directly) or rewind it to `draft`."
-                ),
-                severity="error",
-            ))
+        # A live ticket without a workflow is a stub: valid, but `coga
+        # launch` refuses it until a workflow is set (`coga.readiness`).
         return out
 
     if not isinstance(wf, dict):

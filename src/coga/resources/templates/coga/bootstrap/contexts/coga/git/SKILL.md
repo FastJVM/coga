@@ -164,7 +164,7 @@ as any command does.
 ## Session publish
 
 Step exits publish a ticket while it moves. Everything else a session
-leaves — drafts from `coga create`, events written after a ticket's last
+leaves — new tickets from `coga create`, events written after a ticket's last
 step exit (usage, `script exited`, `coga owner`, Slack, unblock), session
 logs, retired logs and hand edits under `coga/tasks/` — is published when
 the session ends.
@@ -302,7 +302,7 @@ base once, before they create a run or delete a leftover:
    edit. Appends to `coga/log.md` or a ticket's `events.log`, changes
    under `coga/log/`, and changes below the blackboard fence
    in `coga/recurring/<name>/ticket.md` are exempt. Untracked files,
-   such as new drafts, and changes outside the Coga root never refuse.
+   such as new tickets, and changes outside the Coga root never refuse.
 3. A fetch of `<remote>/<base>` with an explicit refspec, then a
    fast-forward of the local base to it. Pending log bytes are carried
    across the fast-forward. For a ticket log or a file in `coga/log/`, local

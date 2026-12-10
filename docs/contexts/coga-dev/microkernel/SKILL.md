@@ -57,8 +57,8 @@ All command placements reviewed for v1 have been settled.
 ## Lifecycle command placements
 
 The complete unblock procedure lives in `bootstrap/unblock/ticket.py`.
-Single and batch answers use the same local write and the shared activation
-validator. A repo can change how it selects tickets and asks for answers.
+Single and batch answers use the same local write and validation; unblock
+returns a ticket to `active` without launch preparation. A repo can change how it selects tickets and asks for answers.
 
 `block`, `mark` and `bump` stay direct because their transitions use the
 calling session's identity and can signal its supervisor after saving.
@@ -110,8 +110,8 @@ environment and config parsing between recurring and megalaunch.
 Guided authoring lives at the edge in `bootstrap/ticket/ticket.py`.
 Megalaunch invokes that same command ticket in
 a child process. Core shares the interviewer precedence in
-`authoring.resolve_authoring_agent` and the raw draft path in
-`create.create_draft`.
+`authoring.resolve_authoring_agent` and the raw stub path in
+`create.create_stub`.
 
 Slack is settled by separating completion from notification (owner decision,
 2026-11-17, `move-slack-fyis-to-a-command-ticket`). The former head joined

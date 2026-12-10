@@ -103,7 +103,7 @@ Then check whether the gap already has an owner. Grep the titles and bodies
 of all live-tree `ticket.md` files under `coga/tasks/` for the target path and two or three of the
 finding's distinctive terms, and read each hit's title and description. An open
 ticket (any status but `done` or `canceled`) that already covers the same gap
-is its owner; earlier Dream runs file gaps as drafts and name the run, phase,
+is its owner; earlier Dream runs file gaps as tickets and name the run, phase,
 and shard in the description, so an owned gap usually greps on its own target.
 Still write the finding — the count must stay honest — but add
 `owner: <slug>` so Phase 6 reports "already ticketed" instead of filing a
@@ -159,7 +159,7 @@ inside the subagent. Classify each finding as exactly one of:
 Any class may additionally carry `owner: coga` when its source of truth is
 Coga's implementation rather than this repo (the protocol's Rule B). Such a
 finding never proposes a local edit — Phase 4 does not write it into a local
-context and Phase 6 does not open a PR or draft for it — and it is never
+context and Phase 6 does not open a PR or ticket for it — and it is never
 searched for a local ticket owner, so `owner: coga` and `owner: <slug>` never
 appear on the same finding. It only arises in a client repo.
 

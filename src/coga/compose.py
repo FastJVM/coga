@@ -30,7 +30,7 @@ from coga.paths import (
     resolve_workflow_path,
     workflow_path,
 )
-from coga.taskfile import body_sections, markdown_lines, split_body
+from coga.taskfile import markdown_lines, section_text, split_body, without_html_comments
 from coga.tasks import BootstrapRef, TargetRef
 from coga.ticket import Ticket
 from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
@@ -219,9 +219,8 @@ def _prompt_blackboard(task_ref: TargetRef, ticket: Ticket) -> tuple[str, str | 
         ticket.body, blackboard_required=not isinstance(task_ref, BootstrapRef)
     )
     # Comments go before section extraction too: a complete comment holding a
-    # `## Context` line must neither end a section nor start one. Composition
-    # only; the file and `body_sections` callers elsewhere are unchanged.
-    body_above = _without_html_comments(body_above)
+    # `## Context` line must neither end a section nor start one.
+    body_above = without_html_comments(body_above)
     if blackboard_text is not None:
         # The stock placeholder goes first, while it is still in place: the
         # archive projection below prepends a pointer line.
@@ -258,7 +257,7 @@ def resolve_prompt_layers(
     This is where a missing context, skill, or resource raises `ComposeError`
     and a layer file that vanished between resolve and read raises
     `FileNotFoundError`; the ticket's own shape (a missing blackboard fence)
-    is checked here too. `coga launch` calls it as its pre-activation refusal
+    is checked here too. `coga launch` calls it as its pre-write refusal
     point and hands the result to the one composition the spawn uses, so a
     launch reads each layer file once and assembles the prompt once.
     """
@@ -580,7 +579,6 @@ _FRONTMATTER_RE = re.compile(
     r"\A---[ \t]*\r?\n(?:.*?\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.DOTALL
 )
 _ATX_HEADING_RE = re.compile(r"^( {0,3})(#{1,6})(?=[ \t\r\n]|$)")
-_COMMENT_OPEN_RE = re.compile(r"^ {0,3}<!--")
 _LAYER_BODY_MIN_LEVEL = 3
 
 
@@ -596,7 +594,7 @@ def _prompt_text(text: str, *, drop_title: bool, frontmatter: bool = True) -> st
     """
     if frontmatter:
         text = _FRONTMATTER_RE.sub("", text, count=1)
-    lines = list(markdown_lines(_without_html_comments(text)))
+    lines = list(markdown_lines(without_html_comments(text)))
     headings = [
         (index, len(match.group(2)))
         for index, (line, fenced) in enumerate(lines)
@@ -627,7 +625,7 @@ def _prompt_text(text: str, *, drop_title: bool, frontmatter: bool = True) -> st
 
 def _leading_heading(text: str) -> str | None:
     """The text of a resource's leading ATX heading, if it opens with one."""
-    text = _without_html_comments(_FRONTMATTER_RE.sub("", text, count=1))
+    text = without_html_comments(_FRONTMATTER_RE.sub("", text, count=1))
     for line, fenced in markdown_lines(text):
         if not line.strip():
             continue
@@ -638,55 +636,9 @@ def _leading_heading(text: str) -> str | None:
     return None
 
 
-def _without_html_comments(text: str) -> str:
-    """Remove whole-line HTML comment blocks outside code fences.
-
-    A block starts on a line whose content (after up to three spaces) opens
-    with `<!--` and runs through the first `-->`, which must end its line.
-    An unterminated opener, or a block with text after its `-->`, is kept as
-    written; inline comments mid-line are prose. One blank line after a
-    removed block goes with it.
-    """
-    lines = list(markdown_lines(text))
-    out: list[str] = []
-    index = 0
-    while index < len(lines):
-        line, fenced = lines[index]
-        end = None if fenced or not _COMMENT_OPEN_RE.match(line) else _comment_end(
-            lines, index
-        )
-        if end is None:
-            out.append(line)
-            index += 1
-            continue
-        index = end + 1
-        if index < len(lines) and not lines[index][0].strip():
-            index += 1
-    return "".join(out)
-
-
-def _comment_end(lines: list[tuple[str, bool]], start: int) -> int | None:
-    """Index of the line closing the comment opened at `start`, if clean."""
-    for index in range(start, len(lines)):
-        line = lines[index][0]
-        if index == start:
-            line = line[line.index("<!--") + 4:]
-        close = line.find("-->")
-        if close != -1:
-            return index if not line[close + 3:].strip() else None
-    return None
-
-
 def _extract_section(body: str, heading: str) -> str:
-    """Extract the contents of `## <heading>` from a markdown body.
-
-    Sections come from the shared fence-aware `taskfile.body_sections`, so a
-    `##` line inside a fenced example does not end the section.
-    """
-    for section in body_sections(body):
-        if section.key == heading.lower():
-            return body[section.content_start:section.end].strip()
-    return ""
+    """Extract the contents of `## <heading>` (see `taskfile.section_text`)."""
+    return section_text(body, heading)
 
 
 def _skill_layers(cfg: Config, skill_ref: str, *, slug: str) -> list[PromptLayer]:

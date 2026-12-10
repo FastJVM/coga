@@ -48,7 +48,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         important_webhook = "https://hooks.slack.com/services/important-test"
@@ -111,9 +110,7 @@ def _make_task(
 def _write_workflow_less_task(
     repo: Path, slug: str = "work", status: str = "active"
 ) -> tuple[str, Path]:
-    """Write a workflow-less task directly to disk. `create_task` refuses to
-    create a workflow-less non-draft task now, so on-disk construction is the
-    only way to exercise the workflow-less (structurally stuck) shape.
+    """Write a workflow-less, undescribed stub directly to disk.
 
     Written as `tasks/<slug>/ticket.md`; the returned path is the ticket file
     itself, so callers read it directly like a `_make_task` result."""
@@ -281,7 +278,7 @@ def _advance_then_set_status(repo: Path, status: str) -> tuple[str, Path]:
     return slug, task_path
 
 
-@pytest.mark.parametrize("status", ["active", "paused"])
+@pytest.mark.parametrize("status", ["active"])
 def test_bump_rewinds_from_rewindable_status(repo: Path, status: str) -> None:
     # A rewind repositions `step:` only and leaves status untouched.
     slug, task_path = _advance_then_set_status(repo, status)
@@ -293,17 +290,6 @@ def test_bump_rewinds_from_rewindable_status(repo: Path, status: str) -> None:
     assert t.step == "1 (implement)"
     assert t.status == status
     assert "rewound to step 1 (implement)" in _log_text(repo, slug)
-
-
-def test_bump_rewind_to_number_from_paused(repo: Path) -> None:
-    slug, task_path = _advance_then_set_status(repo, "paused")
-
-    result = CliRunner().invoke(app, ["bump", slug, "--to", "1"])
-
-    assert result.exit_code == 0, result.output
-    t = Ticket.read(task_path)
-    assert t.step == "1 (implement)"
-    assert t.status == "paused"
 
 
 def test_bump_rewind_refuses_blocked_and_points_at_unblock(repo: Path) -> None:
@@ -319,7 +305,7 @@ def test_bump_rewind_refuses_blocked_and_points_at_unblock(repo: Path) -> None:
     assert t.status == "blocked"
 
 
-@pytest.mark.parametrize("status", ["done", "canceled", "draft"])
+@pytest.mark.parametrize("status", ["done", "canceled"])
 def test_bump_rewind_refuses_non_rewindable_status(repo: Path, status: str) -> None:
     slug, task_path = _advance_then_set_status(repo, status)
 
@@ -381,27 +367,6 @@ def _make_human_rewind_task(repo: Path, role: str) -> tuple[str, Path]:
     advanced = runner.invoke(app, ["bump", slug])
     assert advanced.exit_code == 0, advanced.output
     return slug, task_path
-
-
-@pytest.mark.parametrize("status", ["paused"])
-def test_bump_rewind_refuses_paused_human_target(
-    repo: Path, status: str
-) -> None:
-    slug, task_path = _make_human_rewind_task(repo, "owner")
-    ticket = Ticket.read(task_path)
-    ticket.frontmatter["status"] = status
-    ticket.write(task_path)
-
-    result = CliRunner().invoke(app, ["bump", slug, "--backward"])
-
-    assert result.exit_code == 2, result.output
-    assert "target is not agent-owned" in result.output
-    assert "Only an active ticket" in result.output
-    ticket = Ticket.read(task_path)
-    assert ticket.status == status
-    assert ticket.step == "2 (implement)"
-    assert derived_operator(repo, slug) == "claude"
-    assert "rewound" not in _log_text(repo, slug)
 
 
 def _make_active_owner_step_task(repo: Path) -> tuple[str, Path]:
@@ -745,7 +710,7 @@ def test_bump_supervised_final_step_prints_terminal_hint(repo: Path) -> None:
     assert Ticket.read(task_path).status == "done"
 
 
-@pytest.mark.parametrize("status", ["paused", "canceled"])
+@pytest.mark.parametrize("status", ["blocked", "canceled"])
 def test_bump_rejects_non_active(repo: Path, status: str) -> None:
     slug, _ = _make_task(repo, status=status)
     runner = CliRunner()
@@ -839,7 +804,6 @@ def test_bump_rewind_ignores_requires_gate(repo: Path) -> None:
     assert Ticket.read(task_path).step == "1 (implement)"
 
 
-
 def test_bump_branch_gate_blocks_until_dev_linkage_recorded(repo: Path) -> None:
     """The `branch` gate refuses the bump when `## Dev` never reached this copy.
 
@@ -898,7 +862,7 @@ def test_bump_branch_gate_accepts_recorded_sandbox_clone(repo: Path) -> None:
 def _make_git_task(git_repo, *, branch: str, worktree: Path) -> tuple[str, Path]:
     """An active `code` task committed on `main`, with `## Dev` recorded.
 
-    Create and activate through the CLI so the ticket reaches origin.
+    Create through the CLI so the ticket reaches origin.
     The `## Dev` write stays uncommitted in the primary checkout, where
     `coga bump` reads it.
     """
@@ -906,8 +870,6 @@ def _make_git_task(git_repo, *, branch: str, worktree: Path) -> tuple[str, Path]
     created = runner.invoke(app, ["create", "Demo task", "--workflow", "code"])
     assert created.exit_code == 0, created.output
     slug = created.output.split(":", 1)[0].strip()
-    activated = runner.invoke(app, ["mark", "active", slug])
-    assert activated.exit_code == 0, activated.output
     ticket = git_repo.coga_os / "tasks" / slug / "ticket.md"
     _record_dev(ticket, f"branch: {branch}\nworktree: {worktree}")
     return slug, ticket
@@ -918,10 +880,6 @@ def _commit_ticket_on_branch(git_repo, worktree: Path, slug: str, note: str) -> 
     copy.write_text(copy.read_text(encoding="utf-8") + f"\n{note}\n", encoding="utf-8", newline="\n")
     git_repo.git("add", "--", f"coga/tasks/{slug}/ticket.md", cwd=worktree)
     git_repo.git("commit", "-m", f"stranded: {note}", cwd=worktree)
-
-
-
-
 
 
 def test_bump_stays_silent_when_recorded_branch_merely_behind(
@@ -1054,62 +1012,41 @@ def test_unblock_active_without_asks_refuses(repo: Path) -> None:
     assert "no open blockers" in result.stderr
 
 
-def test_unblock_refuses_other_statuses(repo: Path) -> None:
-    slug, task_path = _make_task(repo, status="draft")
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_unblock_refuses_other_statuses(repo: Path, status: str) -> None:
+    slug, task_path = _write_workflow_less_task(repo, status=status)
     append_blocker(task_path, "agent:claude", "which retry ceiling?")
     result = command_cli(["unblock", slug, "--answer", "cap it"])
     assert result.returncode == 2
     assert "unblock requires" in result.stderr
 
 
-def _make_paused_task(repo: Path, slug: str) -> tuple[str, Path]:
-    ref = create_task(
-        cfg=load_config(repo),
-        title="Parked work",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="paused",
-        slug_override=slug,
-    )
-    return ref["slug"], ref["path"] / "ticket.md"
-
-
-def test_unblock_paused_recurring_period_resolves_asks_and_stays_paused(
-    repo: Path,
+@pytest.mark.parametrize("workflow", [None, "removed-workflow"])
+def test_unblock_releases_a_blocked_stub_without_preparing_it(
+    repo: Path, workflow: str | None,
 ) -> None:
-    """The sweep parked a recurring run that blocked; answering its asks is
-    what lets the next sweep resume it, so status and step stay put."""
-    slug, task_path = _make_paused_task(repo, "recurring/resolve-conflicts")
-    append_blocker(task_path, "agent:claude", "which retry ceiling?")
+    """Unblock only answers the asks: a workflow-less, undescribed ticket
+    goes back to `active`, and `coga launch` refuses it until it is ready."""
+    slug, task_path = _write_workflow_less_task(repo, status="blocked")
+    append_blocker(task_path, "human:marc", "what should this ticket do?")
+    before = Ticket.read(task_path)
+    before.frontmatter["workflow"] = workflow
+    before.write(task_path)
 
-    result = command_cli(["unblock", slug, "--answer", "cap at 5 minutes"])
+    result = command_cli(["unblock", slug, "--answer", "write it up first"])
 
     assert result.returncode == 0, result.stderr
-    ticket = Ticket.read(task_path)
-    assert ticket.status == "paused"
-    assert ticket.step == "1 (implement)"
-    blackboard = read_blackboard(task_path)
-    assert "- [x]" in blackboard
-    assert "cap at 5 minutes" in blackboard
-    assert "asks resolved, still paused" in _log_text(repo, slug)
+    after = Ticket.read(task_path)
+    assert after.status == "active"
+    assert after.workflow == workflow and after.step is None
+    assert after.frontmatter.keys() == before.frontmatter.keys()
+    assert "- [x]" in read_blackboard(task_path)
+    assert "prepared for launch" not in _log_text(repo, slug)
 
-
-def test_unblock_paused_recurring_period_without_asks_refuses(repo: Path) -> None:
-    slug, _ = _make_paused_task(repo, "recurring/parked")
-    result = command_cli(["unblock", slug, "--answer", "nothing open"])
-    assert result.returncode == 2
-    assert "no open blockers" in result.stderr
-
-
-def test_unblock_refuses_ordinary_paused_ticket(repo: Path) -> None:
-    slug, task_path = _make_paused_task(repo, "ordinary")
-    append_blocker(task_path, "agent:claude", "which retry ceiling?")
-    result = command_cli(["unblock", slug, "--answer", "cap it"])
-    assert result.returncode == 2
-    assert "unblock requires" in result.stderr
-    assert Ticket.read(task_path).status == "paused"
+    refused = CliRunner().invoke(app, ["launch", slug])
+    assert refused.exit_code == 2
+    assert (workflow or "no workflow") in refused.output
+    assert Ticket.read(task_path).status == "active"
 
 
 def _make_named_task(repo: Path, title: str) -> tuple[str, Path]:
@@ -2021,8 +1958,12 @@ def test_unresolvable_peer_refuses_mark_done_without_closing_the_ticket(
     assert t.step == "2 (peer-review)"
 
 
-def test_bump_freezes_bare_string_workflow_then_advances(repo: Path) -> None:
+@pytest.mark.parametrize("agent_line", ["agent: claude\n", ""])
+def test_bump_freezes_bare_string_workflow_then_advances(
+    repo: Path, agent_line: str
+) -> None:
     # Hand-authored ticket: `workflow:` is a bare string ref, no `step:`.
+    # Seeding the step also fills a missing `agent:`, as launch would.
     legacy = repo / "tasks" / "legacy"
     legacy.mkdir(parents=True)
     (legacy / "ticket.md").write_text(dedent(
@@ -2031,13 +1972,13 @@ def test_bump_freezes_bare_string_workflow_then_advances(repo: Path) -> None:
         title: Legacy
         status: active
         owner: marc
-        agent: claude
+        AGENT_LINE
         workflow: code
         ---
 
         <!-- coga:blackboard -->
         """
-    ).lstrip(), encoding="utf-8", newline="\n")
+    ).lstrip().replace("AGENT_LINE\n", agent_line), encoding="utf-8", newline="\n")
 
     runner = CliRunner()
     result = runner.invoke(app, ["bump", "legacy"])
@@ -2046,6 +1987,13 @@ def test_bump_freezes_bare_string_workflow_then_advances(repo: Path) -> None:
     # Workflow now frozen; bump advanced step 1 → 2.
     assert isinstance(t.workflow, dict)
     assert t.step == "2 (pr)"
+    assert t.agent == "claude"
+    from coga.validate import run as validate_run
+
+    assert not [
+        i for i in validate_run(load_config(repo)).issues
+        if i.task == "legacy" and i.kind == "missing-main-agent"
+    ]
 
 
 def test_bump_handoff_appears_in_slack_text(repo: Path) -> None:

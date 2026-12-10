@@ -102,8 +102,10 @@ definition directory (a local override first, else the package):
 python <definition dir>/draft.py --title "<imperative title>" --description-file <file>
 ```
 
-It creates a `draft` ticket under `coga/tasks/autofix/`, owned by the current
-user, and prints its ref:
+It creates an `active` ticket under `coga/tasks/autofix/`, owned by the
+current user, and prints its ref. With a workflow and a description it is
+launchable at once, so a bare [megalaunch](../../megalaunch/SKILL.md) sweep
+can pick it up:
 
 - **Workflow.** `code/with-review` when an `other-agent` peer resolves for the
   default agent on this machine, else `code/with-self-review`.

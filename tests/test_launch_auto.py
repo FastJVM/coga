@@ -48,7 +48,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [notification.slack]
         webhook = "env:SLACK_WEBHOOK_URL"
         [agents.claude]
@@ -85,8 +84,8 @@ def test_prompt_report_tolerates_legacy_null_script_key(repo: Path) -> None:
 @pytest.mark.parametrize(
     ("status", "options"),
     [
-        ("draft", []),
-        ("draft", ["--prompt-report"]),
+        ("blocked", []),
+        ("blocked", ["--prompt-report"]),
         ("active", []),
         ("active", ["--prompt-report"]),
     ],

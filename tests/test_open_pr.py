@@ -39,6 +39,7 @@ def git_ticket(git_repo, monkeypatch):
     created = create_task(
         cfg=cfg, title="Git workflow", workflow_name="direct/body", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     ticket = read_ticket(ref)
@@ -183,6 +184,7 @@ def test_open_branch_preserves_directory_ticket_attachment_metadata(git_ticket, 
     created = create_task(
         cfg=cfg, title="Ticket with attachments", workflow_name="direct/body", contexts=[],
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
+        description="Do the work.",
     )
     ref = resolve_task(cfg, created["slug"])
     attachment = ref.ticket_path.parent / "helper"

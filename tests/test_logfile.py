@@ -38,7 +38,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         company / "coga.toml",
         """
         version = 1
-        default_status = "draft"
         [agents.claude]
         cli = "claude"
         file = "CLAUDE.md"
@@ -217,7 +216,7 @@ from coga.tasks import resolve_task  # noqa: E402
 
 def _ticket(repo: Path, slug: str) -> Path:
     directory = repo / "tasks" / slug
-    _write(directory / "ticket.md", "---\ntitle: T\nstatus: draft\n---\n\nBody\n")
+    _write(directory / "ticket.md", "---\ntitle: T\nstatus: active\n---\n\nBody\n")
     return directory
 
 
