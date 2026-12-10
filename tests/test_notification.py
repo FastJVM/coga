@@ -283,10 +283,18 @@ def test_notification_slack_table_without_channels_infers_slack(
     assert cfg.notification_channels == ("slack",)
 
 
-def test_bare_env_without_config_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("local_policy", "expected_channels"),
+    [
+        ("", ()),
+        ("[notification]\nchannels = []", ()),
+        ("[notification.slack]\nenabled = false", ("slack",)),
+    ],
+)
+def test_inactive_slack_ignores_bare_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    local_policy: str, expected_channels: tuple[str, ...],
 ) -> None:
-    """The old bare-env spelling fails loud instead of silently opting in."""
     _write(
         tmp_path / "coga.toml",
         """
@@ -297,10 +305,11 @@ def test_bare_env_without_config_is_rejected(
         file = "CLAUDE.md"
         """,
     )
-    _write(tmp_path / "coga.local.toml", 'user = "marc"\n')
+    _write(tmp_path / "coga.local.toml", f'user = "marc"\n{local_policy}\n')
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/x")
-    with pytest.raises(ConfigError, match=r"Bare `SLACK_WEBHOOK_URL`.*webhook"):
-        load_config(tmp_path)
+    cfg = load_config(tmp_path)
+    assert cfg.notification_channels == expected_channels
+    assert cfg.slack_webhook is None
 
 
 def test_empty_notification_channels_suppresses_post(

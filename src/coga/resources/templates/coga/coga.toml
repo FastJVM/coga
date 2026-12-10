@@ -148,8 +148,9 @@ launch_args = "--no-daemon"
 # coga.local.toml (local wins), e.g. a literal URL there for a personal
 # channel. Never commit a real URL. `coga validate --check-slack` probes the
 # webhook (with an empty payload Slack rejects without posting) so dead URLs
-# surface at config time, not at first bump. A bare SLACK_WEBHOOK_URL export
-# fails config load; the explicit `webhook` key above is required.
+# surface at config time, not at first bump. When Slack is selected and
+# enabled, exporting SLACK_WEBHOOK_URL without declaring a webhook fails
+# config load. Otherwise Coga ignores the undeclared variable.
 #
 # Already opted in but want Slack temporarily silent (solo runs, dev/test, CI
 # without notifications)? Keep the channel selected and set in coga.local.toml:
