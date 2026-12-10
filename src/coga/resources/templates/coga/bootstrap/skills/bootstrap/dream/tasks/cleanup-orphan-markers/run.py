@@ -250,7 +250,7 @@ def render_report(
 
     lines.append("Result: human-needed.")
     lines.append(
-        "Cleanup PR dispatch is not wired yet; delete each candidate with "
+        "Cleanup PR dispatch is pending. For each eligible candidate listed below, run "
         f"`{DELETE_SURFACE}` in a reviewable cleanup PR worktree. Do not delete "
         "through private filesystem helpers."
     )
