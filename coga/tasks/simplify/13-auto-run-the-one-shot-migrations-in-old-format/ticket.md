@@ -37,7 +37,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -336,3 +336,20 @@ to `1af0794c51011123cf2844c219a465b493f007da` before handoff.
 branch: coga/simplify-13-auto-run-the-one-shot-migrations-in-
 base: main
 remote: origin
+
+## Evaluator review
+
+Resolve the following before implementation. The repo-wide stale-workflow rule, the two worker entry points and the owner gate match the current code and frozen workflow.
+
+### Must fix
+
+1. **Define publication on a checkout refusal that precedes detection.** With a committed `in_progress` ticket and an unrelated modified tracked ticket, I ran the current outermost `coga recurring` against a disposable bare remote. It exited 2, created no period, and pushed the unrelated edit to the remote base. In `src/coga/recurring_runner.py`, `_prepare_checkout()` can return before the proposed hook. In `src/coga/cli.py`, `_run_with_session()` still runs the session exit. The specified untracked fixture tests the later refusal only. Decide whether checkout refusal suppresses publication even when the format is still unknown, and add a CLI assertion for the tracked-edit case on the chosen contract. Cover the participating parent of `recurring --all` as well.
+2. **Define what a second invocation sees after a rejected migration push.** If the workers' converted bytes remain in the checkout, both detection predicates can become false while the remote still holds the legacy state. A fresh launch could then dispatch work and publish only part of the conversion through ordinary session exit, which omits recurring carriers (`coga/git`, “Session publish”). Keeping the commit OID alone does not settle this. Specify the worktree, index and recovery ref after rejection. One option is to retain the commit at a recovery ref and restore the original bytes before returning. Test an immediate ordinary retry while the remote is still rejecting pushes, followed by successful recovery and a single migration commit.
+3. **Decide whether migration wakes an inactive repository.** In a disposable fixture, `check_activity()` reported inactive before the real packaged status worker ran and active immediately afterwards. The worker appends a present-day event to an ordinary ticket. In `src/coga/recurring_activity.py`, `check_activity()` counts that ref even when the actor is `system`. A due job with `run_when_inactive: false` can therefore run in one of the inactive repos named in the description. State the intended result for the converting sweep and the following sweep, and test it with an otherwise-due job. Sampling activity before conversion only settles the first sweep.
+4. **Bound worker writes to the selected checkout before apply.** In `src/coga/tasks.py`, `list_tasks()` follows directory links and accepts a linked `ticket.md`. In `bootstrap/migrate-in-progress/ticket.py`, `main()` resolves the path before rewriting it. A clean index can therefore describe a link while the worker changes a file outside the checkout. `src/coga/logfile.py::ticket_dir_for_ref()` also declines linked ticket paths, so their event would go to the session log. Require automatic admission to refuse migration targets that would write through such a link before either worker writes. A disposable linked-ticket fixture can assert that the target bytes and the remote stay unchanged.
+
+### Verification notes
+
+- Scope the ledger-read spy to legacy-period detection and scheduling. A normal non-forced sweep with idle detection enabled also reads `coga/log.md` through `logfile.last_activity_map()`. A whole-command assertion of zero reads on current-format state would measure that existing behavior too.
+- The three spec subsections compose under `## Description`. The split between the shared gate, packaged workers and packaged Git scripts fits the microkernel rule. The frozen `code/design-then-implement` workflow routes this review to the owner.
+- Linux baseline: `.venv/bin/python -m pytest -q tests/test_migrate_recurring_state.py tests/test_recurring_activity.py tests/test_recurring_enter_exit.py::test_sweep_refuses_a_modified_tracked_ticket` passed (14 tests). The two disposable probes above exercised current behavior. Full-suite and validation receipts belong to implementation.
