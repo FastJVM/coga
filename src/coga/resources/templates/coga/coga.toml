@@ -30,7 +30,7 @@ version = 1
 #   mode         "local", the default and only mode.
 #   launch_args  extra argv tokens (one string, shell-split) placed right
 #                after `cli` in every interactive spawn: launch, megalaunch,
-#                `coga ticket` and `coga chat`. Not used by `analyze`.
+#                `coga ticket` and `coga chat`.
 #   peer         the reviewer type an `other-agent` workflow step selects;
 #                see the commented example under [agents.claude].
 #
@@ -64,11 +64,6 @@ session_id_flag = "--session-id"
 # sessions (`coga chat`, `coga ticket`) so the human's first ask becomes
 # the session title instead of a 20KB Coga prompt.
 discussion = "--append-system-prompt {prompt}"
-# `analyze` is the one-shot, non-interactive argv the recurring sweep's autofix
-# loop uses to have this CLI read a finished run (text in, text out — no REPL).
-# `claude` and `codex` have working built-in defaults, so this line only needs
-# writing for another CLI; without one, the loop skips loudly.
-# analyze = "-p {prompt}"
 # `peer` picks the reviewer for `other-agent` steps when this type is the
 # ticket's main agent. It must name another configured type, and it is
 # one-directional: it says nothing about who reviews codex's tickets. Unset,
@@ -115,12 +110,10 @@ launch_args = "--no-daemon"
 # absolute directory outside the checkout, usually in coga.local.toml.
 #   work_dir = "/path"
 #
-# The agent type that analyzes a finished sweep and files fix tickets
-# (autofix). Unset, it's `default_agent`; `--agent` overrides it per run.
-# It must name a configured type; a type some clone declares only in its
-# coga.local.toml breaks the other clones.
+# Context refs the `recurring/autofix` job attaches to the draft tickets it
+# files from the logs. Each must resolve to a context.
 #   [autofix]
-#   agent = "codex"
+#   contexts = ["coga/architecture"]
 
 # --- Notification channels ---
 # Coga's notification system is the team sync point. It is optional on first

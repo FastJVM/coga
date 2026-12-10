@@ -24,6 +24,10 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   [Dream ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) through
   `coga.paths.script_skill_library` and `runner.run_entry` (they never bump);
   their `SKILL.md` files own the contracts.
+- `recurring/autofix/{ticket,draft}.py`: the daily log scan that writes the
+  worklist, and the helper its agent half runs to file each draft; the
+  [`coga/recurring/autofix`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md)
+  topic owns the contract.
 - `recurring/blackboard-size/ticket.py`: the weekly oversized-blackboard
   report; its [template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md) owns the contract.
 - `recurring/blocker-reminders/ticket.py` implements the scheduled reminder
@@ -97,7 +101,17 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
 - `session.py` owns the session id (`COGA_SESSION_ID`, `COGA_SESSION_ROOT`;
   one session log per outermost `coga` process) and runs the `[session]
   exit` script after dispatch (`cli._run_with_session`, megalaunch per item,
-  `coga sync` with no argument). It is Git-free.
+  `coga sync` with no argument). It is Git-free. It also records whether this
+  process owns the session (`owns_session`) and lets the format bridge skip
+  the exit (`suppress_session_exit`).
+- `format_bridge.py` is temporary (simplify/13; simplify/9 deletes it after
+  2027-03-09). It holds the one admission check that ordinary launch, named
+  recurring launch and the sweep share. It detects stale workflows,
+  `in_progress` tickets and unmigrated ledgers, runs the two packaged
+  migration workers, and hands Git to the packaged `git/migration-publish`
+  script ([coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#format-migration-bridge)).
+- `migration_files.py` records the two format workers’ file changes in
+  invocation scratch for verified publication and byte-preserving rollback.
 - `launch.py` owns launch supervision and writes the preparation
   `readiness` stages (`_prepare_for_launch`, `_commit_launch_preparation`,
   `preparation_log_message`). `launch_script.py`
@@ -107,7 +121,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   and command planner `repl_supervisor_nt.py` (imported only on Windows by
   the shared entry),
   `service_order.py` (drain), `session_limits.py` (shared liveness parsing), `process_relay.py`
-  (foreground command/relay waits), `recurring_runner.py`, `recurring_autofix.py`,
+  (foreground command/relay waits), `recurring_runner.py`,
   `recurring_checkout.py` (shared base-branch checks,
   sweep preparation and repository identity), and `git_carry.py` (selected
   file backup, restore and log appends for both sweep and step scripts). `recurring.py` also owns the effective recurring

@@ -18,4 +18,3 @@ The kernel operates on local ticket and audit files. Read the
 - [Blackboard I/O](blackboard-io/SKILL.md) covers ticket-body boundaries.
 - [Audit log](spool-merge/SKILL.md) covers append and retention.
 - [Recurring admission](recurring-admission/SKILL.md) covers scheduled dispatch.
-- [Recurring autofix](recurring-autofix/SKILL.md) covers the analyst run record and parsing.

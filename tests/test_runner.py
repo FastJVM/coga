@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from textwrap import dedent
 from typing import cast
@@ -13,7 +12,6 @@ from typer.testing import CliRunner
 from coga.cli import app
 from coga.commands import run as run_command
 from coga.config import Config, load_config
-from coga.recurring_autofix import RunRecord, TaskOutcome
 from coga import runner as runner_module
 from coga.runner import FAILURE_REPORT_CHARS, RECIPES, render_failure_section, run_recipe
 from coga.taskfile import BLACKBOARD_FENCE, fence_count, read_blackboard
@@ -469,21 +467,9 @@ def test_render_failure_section_survives_the_run_record_budget() -> None:
     assert "Task: `recurring/branch-sweep`" in section
     assert "Recorded: 2026-09-16T00:00:00+00:00" in section
     # The budget includes headings, metadata, and diagnostic indentation.
-    # Passing it through the real run-record renderer must preserve all of it.
     assert len(section) <= FAILURE_REPORT_CHARS
     assert "    …" in section
     assert section.endswith("    the final diagnostic\n")
-    record = RunRecord(
-        started=datetime.now(timezone.utc),
-        outcomes=[TaskOutcome(
-            template="branch-sweep",
-            slug="recurring/branch-sweep",
-            result="failed",
-            exit_code=2,
-            blackboard="earlier reports\n" * 1000 + section,
-        )],
-    )
-    assert section.rstrip() in record.render()
 
     empty = render_failure_section(
         "autoclose", 1, generated_at="t", task_slug=None, stderr=""
@@ -741,7 +727,7 @@ def test_cwd_option_root_uses_the_workers_parser(
 
 
 @pytest.mark.parametrize("name", ["autofix-analyze"])
-def test_run_command_rejects_recipes_moved_to_command_tickets(monkeypatch, name) -> None:
+def test_run_command_rejects_removed_recipes(monkeypatch, name) -> None:
     """A moved recipe has no stub: `coga run` reports it unknown and exits 2."""
     monkeypatch.setattr(run_command, "load_config", lambda: cast(Config, object()))
 

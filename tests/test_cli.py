@@ -273,3 +273,51 @@ def test_launch_adapter_keeps_windows_dword_exit_codes(
     result = CliRunner().invoke(app, ["launch", "x"])
     assert result.exit_code == expected
     assert expected & 0xFFFFFFFF == code
+
+
+def test_uncaught_exception_is_logged_to_the_session_log_and_reraised(
+    clone: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`recurring/autofix` finds a crashed command's traceback in the logs."""
+    from coga import cli
+    from coga.config import LAUNCH_SECRET_NAMES_ENV
+    from coga.logfile import parse_events
+    from coga.text import TRACEBACK_LIMIT
+
+    def crash() -> None:
+        raise ValueError("boom in a command with " + cli.os.environ["TASK_TOKEN"])
+
+    monkeypatch.setenv("TASK_TOKEN", "example-bound-value")
+    monkeypatch.setenv(LAUNCH_SECRET_NAMES_ENV, '["TASK_TOKEN"]')
+    monkeypatch.setattr(cli, "app", crash)
+    monkeypatch.setattr(cli.sys, "argv", ["coga", "create", "private draft title"])
+    observed = []
+    monkeypatch.setattr("coga.session.run_session_exit", lambda cfg: observed.extend(
+        (cfg.repo_root / "log").glob("*.log")
+    ))
+
+    with pytest.raises(ValueError, match="boom in a command"):
+        cli.main()
+
+    [log] = observed  # Already present when the session publishes.
+    [event] = parse_events(log.read_bytes())
+    assert event.ref == "coga" and event.actor == "system"
+    label, trace = event.message.split("\n", 1)
+    assert label == "crashed: coga create"
+    assert len(trace) <= TRACEBACK_LIMIT
+    assert trace.endswith("ValueError: boom in a command with [redacted]")
+    assert "example-bound-value" not in trace and "private draft title" not in trace
+
+
+def test_uncaught_exception_without_config_is_reraised_unlogged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from coga import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "app", lambda: (_ for _ in ()).throw(KeyError("x")))
+    monkeypatch.setattr(cli.sys, "argv", ["coga", "--version"])
+
+    with pytest.raises(KeyError):
+        cli.main()
+    assert not (tmp_path / "log").exists()

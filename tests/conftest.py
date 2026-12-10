@@ -352,6 +352,16 @@ def _isolate_tmpdir(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_session_flags(monkeypatch):
+    # In-process tests share `coga.session`'s ownership and suppression flags;
+    # one test's format-bridge stop must not skip another test's session exit.
+    from coga import session
+
+    monkeypatch.setattr(session, "_owns", False)
+    monkeypatch.setattr(session, "_suppressed", False)
+
+
+@pytest.fixture(autouse=True)
 def _quiet_run_state_socket_warning(monkeypatch):
     # pytest's basetemp paths exceed the 64-byte socket warning threshold, so
     # every in-process launch would add a stderr line that output-parsing tests
@@ -455,26 +465,6 @@ def _clear_authoring_agent_env(monkeypatch):
     and megalaunch fixture as that agent. Tests of the override set it
     themselves (autouse runs first, so their `monkeypatch.setenv` wins)."""
     monkeypatch.delenv("COGA_AUTHORING_AGENT", raising=False)
-
-
-@pytest.fixture(autouse=True)
-def _disable_autofix(monkeypatch, request):
-    """Default-off the recurring autofix loop so no test spawns an agent.
-
-    `coga recurring` ends every sweep with a one-shot analysis call to the
-    configured agent CLI. That CLI is really installed on a developer machine,
-    so without this the recurring tests shell out to `claude` for real —
-    slow, non-hermetic, and billed. Tests that exercise the loop request the
-    `autofix_enabled` fixture (autouse runs first, so its `setenv` wins)."""
-    if "autofix_enabled" in request.fixturenames:
-        return
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
-
-
-@pytest.fixture
-def autofix_enabled(monkeypatch):
-    """Opt back into the autofix loop for tests that cover it."""
-    monkeypatch.setenv("COGA_AUTOFIX", "1")
 
 
 @pytest.fixture

@@ -30,11 +30,10 @@ raise a migration error naming the file that holds them
 `Config.default_agent()` is the type stamped into `agent:` whenever a step
 is first seeded (`coga create --workflow`, launch preparation, or `coga bump`
 freezing a bare ref), and the fallback for
-`coga retire`, the autofix analyst, and the authoring interviewer.
+`coga retire` and the authoring interviewer.
 Precedence: local `default_agent`, then shared `default_agent`, then the
 first-declared table in the merged `[agents.*]` (the behaviour from before
-the key existed). The key is local-capable on purpose, unlike shared-only
-`[autofix]`: which vendor a machine can run right now is an operator fact,
+the key existed). The key is local-capable on purpose: which vendor a machine can run right now is an operator fact,
 and a local table cannot reorder the shared ones, so before the key existed a
 machine had no way to change its default.
 
@@ -52,8 +51,7 @@ sweep creates. Read-only surfaces
 stamp, and the `other-agent` peer of a stepless ticket derives from it.
 
 More specific knobs win: a recurring agent-backed launch uses `--agent`,
-else the period's `agent:`; the autofix analyst uses `--agent`, else
-`[autofix] agent`, else the default; the authoring interviewer reaches the
+else the period's `agent:`; the authoring interviewer reaches the
 default only after `[authoring] agent`, `COGA_AUTHORING_AGENT`, and the
 ticket's own `agent:`. The packaged `bootstrap/ticket`, `bootstrap/orient`,
 and onboarding tickets pin `agent: claude`, which outranks the default.

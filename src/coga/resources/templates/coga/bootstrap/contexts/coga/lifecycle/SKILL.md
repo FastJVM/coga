@@ -62,6 +62,11 @@ step; `-- --path <ticket>` limits it to one ticket. The command ticket is
 temporary.
 Review and commit the ticket and audit log changes.
 
+Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
+runs the `in_progress` rewrite for you. An active repo's sweep applies it, and an attended
+launch asks first. Each rewritten ticket gains one `system` event in its own
+`events.log`. The legacy `coga/log.md` stays as it is.
+
 ## Launch readiness
 
 There is no activation step: a new ticket is `active`, and `coga launch`

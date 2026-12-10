@@ -35,13 +35,14 @@ import argparse
 import os
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from coga.config import Config, ConfigError, load_config
 from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
 from coga.delete_task import DeleteTaskError, run_delete_task
 from coga.logfile import iter_log_messages
+from coga.migration_files import deletion_paths, record_changes
 from coga.recurring import RecurringError, period_key_at_least, resolve_template_source, valid_template_name
 from coga.recurring_state import (
     RecurringStateError,
@@ -143,10 +144,11 @@ def migrate_repo(cfg: Config, *, apply: bool) -> tuple[list[str], int]:
         lines.append(f"{ref}: {verb} serviced_period: {period} in {state.path}")
         if apply:
             try:
-                write_serviced_period(
-                    cfg, name, period,
-                    seed_ticket=src.ticket_path if src.origin == "package" else None,
-                )
+                with record_changes(cfg, lambda: (state.path,)) as working:
+                    write_serviced_period(
+                        working, name, period,
+                        seed_ticket=src.ticket_path if src.origin == "package" else None,
+                    )
             except RecurringStateError as exc:
                 problems += 1
                 lines.append(f"{ref}: {exc}")
@@ -181,7 +183,9 @@ def _migrate_runs(cfg: Config, *, apply: bool) -> tuple[list[str], int]:
             lines.append(f"{slug}: would delete finished run")
             continue
         try:
-            run_delete_task(cfg, ref)
+            with record_changes(cfg, lambda: deletion_paths(cfg, ref.path)) as working:
+                directory = working.repo_root / ref.path.relative_to(cfg.repo_root)
+                run_delete_task(working, replace(ref, path=directory))
         except DeleteTaskError as exc:
             problems += 1
             lines.append(f"{slug}: cannot delete finished run: {exc}")

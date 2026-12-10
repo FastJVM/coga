@@ -11,8 +11,6 @@ src/coga/resources/retire.md
 src/coga/resources/templates/coga/.gitattributes
 src/coga/resources/templates/coga/.gitignore
 src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md
-src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.md
-src/coga/resources/templates/coga/bootstrap/autofix-analyze/ticket.py
 src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md
@@ -119,6 +117,9 @@ src/coga/resources/templates/coga/contexts/.gitignore
 src/coga/resources/templates/coga/contexts/_template/SKILL.md
 src/coga/resources/templates/coga/log.md
 src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md
+src/coga/resources/templates/coga/recurring/autofix/draft.py
+src/coga/resources/templates/coga/recurring/autofix/ticket.md
+src/coga/resources/templates/coga/recurring/autofix/ticket.py
 src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md
 src/coga/resources/templates/coga/recurring/blackboard-size/ticket.py
 src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md
@@ -144,6 +145,8 @@ src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.md
 src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.py
 src/coga/resources/templates/coga/bootstrap/migrate/ticket.md
 src/coga/resources/templates/coga/bootstrap/migrate/ticket.py
+src/coga/resources/templates/coga/bootstrap/skills/git/migration-publish/SKILL.md
+src/coga/resources/templates/coga/bootstrap/skills/git/migration-publish/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/open-branch/SKILL.md
 src/coga/resources/templates/coga/bootstrap/skills/git/open-branch/run.py
 src/coga/resources/templates/coga/bootstrap/skills/git/push-and-open-pr/SKILL.md

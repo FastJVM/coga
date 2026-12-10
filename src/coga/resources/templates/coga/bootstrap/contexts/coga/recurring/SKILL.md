@@ -102,6 +102,15 @@ commit and publish the result. Until a template is migrated, the sweep, a
 named launch, `coga validate` and trim-log refuse it rather than re-fire a
 serviced period or trim the evidence.
 
+Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
+runs this migration with `--apply` at the start of a sweep in an active repo.
+The sweep then schedules from the migrated periods in the same invocation.
+The bridge uses the same selection rules: it keeps a higher existing value,
+deletes eligible `done` runs and retires their logs, and leaves open runs and
+pending exit handoffs. An inactive repo skips the sweep, including a
+forced sweep, and names the manual commands. A named launch asks first when attended, and
+otherwise refuses with the command.
+
 ## Checkout policy
 
 Run recurring work in an ordinary checkout of the base branch on the
@@ -160,17 +169,16 @@ contains an invalid value.
   owns the repo-inactivity gate.
 - [coga/recurring/delegation](delegation/SKILL.md) — `delegate:` periods
   serviced by one bootstrap agent launch; never a nested `coga launch`.
-- [coga/recurring/autofix](autofix/SKILL.md) — the post-sweep run record,
-  one-shot analyst, autofix tickets, and template-damage detection.
+- [coga/recurring/autofix](autofix/SKILL.md) — the bundled daily job that
+  files draft tickets from problem lines in the logs, and template-damage
+  detection.
 - [coga/period-task](../period-task/SKILL.md) — the small context the creator
   attaches to every run ticket: parent-blackboard state versus per-run scratch.
 - [Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) — the built-in janitor template and its fixed
   phases; REM for repo-specific maintenance.
 - Internals:
   [recurring-admission](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-admission/SKILL.md)
-  (scan selection, routing and `--all`) and
-  [recurring-autofix](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/recurring-autofix/SKILL.md)
-  (analyst spawning and parsing).
+  (scan selection, routing and `--all`).
 
 Attaching `coga/recurring` composes only this overview; attach the child you need.
 

@@ -351,11 +351,10 @@ def test_slack_fyi_includes_title(
 
 
 def _report_scan_notes(cfg, scan):  # type: ignore[no-untyped-def]
-    """Run the sweep's scan report with a throwaway record and publication."""
-    from coga.recurring_autofix import RunRecord
+    """Run the sweep's scan report with a throwaway publication."""
     from coga.recurring_runner import _Publication, _report_scan
 
-    return _report_scan(cfg, scan, RunRecord(started=datetime(2026, 6, 9)), _Publication())
+    return _report_scan(cfg, scan, _Publication())
 
 
 def test_recurring_create_is_silent(

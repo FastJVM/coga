@@ -51,7 +51,6 @@ output. State files use UTF-8 and LF.
 | `recurring` (`--force`, `--all`, `launch`) | [coga/recurring](../recurring/SKILL.md) and its children |
 | `recurring list` → `launch --read-only bootstrap/recurring-list --` (fixed adapter) | [report ticket](../../../recurring-list/ticket.md) |
 | `dream` → `recurring launch dream` | [Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) |
-| `autofix-analyze` → `launch bootstrap/autofix-analyze --` | [command ticket](../../../autofix-analyze/ticket.md), [coga/recurring/autofix](../recurring/autofix/SKILL.md) |
 
 ## Extension, integrations, and records
 

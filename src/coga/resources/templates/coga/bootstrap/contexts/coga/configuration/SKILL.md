@@ -31,7 +31,7 @@ file declares every supported agent and installing one needs no edit.
 
 Init disables a table by adding one `# ` only to its header and key lines. The
 packaged explanatory comments between and after those keys, including the
-`# analyze` and `# peer` examples, were already comments and stay as shipped.
+`# peer` example, were already comments and stay as shipped.
 To re-enable the table, remove only that leading `# ` from the
 `[agents.<name>]` header and its key lines; stripping `# ` from the whole
 region turns prose into invalid TOML, which config load (and so
@@ -86,7 +86,7 @@ explained beside the key in the shipped `coga.toml`.
 
 | Table | Keys | Where |
 |---|---|---|
-| `[agents.<name>]` | `cli`, `file` (both required), `mode`, `name_flag`, `session_id_flag`, `launch_args`, `discussion`, `analyze`, `peer` | both; local overlays shared key by key (explained in the shipped `coga.toml`) |
+| `[agents.<name>]` | `cli`, `file` (both required), `mode`, `name_flag`, `session_id_flag`, `launch_args`, `discussion`, `peer` | both; local overlays shared key by key (explained in the shipped `coga.toml`) |
 | `[notification]` | `channels`, `slack` | both |
 | `[notification.slack]` | `webhook`, `important_webhook`, `enabled`, `gifs`, `users` | both; local wins ([coga/notifications](../notifications/SKILL.md)) |
 | `[log]` | `retention_days` (non-negative integer, default `30`; `0` disables trimming) | shared only |
@@ -96,7 +96,7 @@ explained beside the key in the shipped `coga.toml`.
 | `[launch]` | `work_dir` | both, local wins ([coga/launch](../launch/SKILL.md#run-state)) |
 | `[ticket]` / `[ticket.fields.<name>]` | `fields` / `description`, `values`, `default`, `required` | shared ([coga/tickets](../tickets/SKILL.md)) |
 | `[layout]` | `contexts` | shared only ([coga/context-layout](../context-layout/SKILL.md)) |
-| `[autofix]` | `agent`, `contexts` | shared only ([coga/recurring/autofix](../recurring/autofix/SKILL.md)) |
+| `[autofix]` | `contexts` | shared only ([coga/recurring/autofix](../recurring/autofix/SKILL.md)) |
 | `[upstream]` | `checkouts` | local only |
 | `[authoring]` | `agent` | local only ([coga/tickets/authoring](../tickets/authoring/SKILL.md)) |
 | `[telemetry]` | `enabled` (boolean only) | both; retired: accepted and shape-checked so old configs load, but inert |

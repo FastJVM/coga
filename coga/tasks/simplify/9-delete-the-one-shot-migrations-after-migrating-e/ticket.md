@@ -2,14 +2,156 @@
 title: 9-Delete the one-shot migrations after migrating every repo
 status: draft
 owner: nicktoper
-workflow: null
+workflow: code/with-review
 ---
 
 ## Description
 
-simplify/2 moves three one-shot migrations to bootstrap command tickets: bootstrap/migrate-step-scripts, bootstrap/migrate-in-progress and bootstrap/migrate-recurring-state. This ticket runs them in every repo that uses Coga. Then it deletes the three tickets, their tests and the coga validate remediations that point at them (stale-workflow, invalid-status, and any pointer for recurring state). Open design question from the owner (2026-12-07): should Coga gain a 'one-time recurring task', a packaged job that runs once in each repo after an upgrade and then retires, so future migrations reach every repo without a manual launch? Decide whether to build it here or in its own ticket, and how a repo records that a one-time job has already run. Depends on simplify/2-dissolve-coga-edge-into-ticket-and-skill-code.
+simplify/2 (done) moved three one-shot migrations into packaged command
+tickets: `bootstrap/migrate-step-scripts`, `bootstrap/migrate-in-progress` and
+`bootstrap/migrate-recurring-state`. Each ticket says it is "kept until every
+repo has run it". simplify/13 adds a bridge until 2027-03-09: Coga
+auto-runs the migrations in old-format repos. **Do not launch this ticket
+before 2027-03-09, or before simplify/13 is done.** After that date it
+deletes the three tickets and the simplify/13 bridge. That includes their
+tests and every piece of code or documentation that exists only to detect
+unmigrated state and point at them.
+
+Done means: the three ticket directories and their tests are gone. `coga
+validate` no longer emits `stale-workflow`, the `in_progress` hint on
+`invalid-status`, or the legacy-ledger `bad-recurring-state` refusal.
+The legacy `git/open-branch` skill is deleted as well (owner decision,
+2026-12-09). `rg -n "migrate-step-scripts|migrate-in-progress|migrate-recurring-state|open-branch"
+src/ tests/ docs/contexts AGENTS.md` finds nothing except the new
+release note. `python -m pytest` and `coga validate --json` pass. The
+change merges through the PR.
+
+The owner's open question (2026-12-07) is decided here: the "one-time
+recurring task" does **not** belong in this ticket. It is simplify/12, with
+simplify/13 as the concrete bridge. This ticket deletes code. See *Out of
+scope*.
 
 ## Context
+
+### Precondition: active repos migrated, bridge expired
+
+The owner decided (2026-12-09) that only three repos are actively
+maintained. Each must be fully migrated before this ticket launches:
+
+- [x] coga (this repo; `coga validate` showed none of the three issue kinds on 2026-12-09)
+- [x] magicator (report on 2026-12-09: nothing to migrate)
+- [ ] solarmonero: 6 tickets need the step-scripts rewrite, which is
+      refused until branches are reconciled; the other two migrations
+      have nothing to do
+
+The owner runs `coga launch bootstrap/migrate-step-scripts -- --apply` in
+solarmonero; an agent may not launch it or write to that repo without a
+grant. Every other repo is left to the simplify/13 bridge until 2027-03-09.
+patents and admin are Zach's, coga-installed is a clone of coga, and
+case-report, multiply, tablet, thinkpick and demo-hackathon are inactive.
+A repo still in the old format after this ships loses its fail-loud
+guards: an `open-branch` frozen workflow just stops publishing state, an
+`in_progress` ticket gets a bare `invalid-status` error, and an unmigrated
+recurring template re-fires a period that has already been serviced. The
+owner accepts that cost after the bridge period.
+
+The implement step starts by checking the date, simplify/13's status and
+this list. If any check fails, it asks the owner and deletes nothing.
+
+### What to delete (inventory on 2026-12-09; re-grep before trusting it)
+
+The simplify/13 bridge: its auto-run and refusal code in launch and the
+recurring sweep, its tests, and its doc and release-note text. Re-read
+simplify/13's final PR for the exact list.
+
+Packaged tickets and tests:
+- `src/coga/resources/templates/coga/bootstrap/{migrate-step-scripts,migrate-in-progress,migrate-recurring-state}/`
+- `tests/test_migrate_step_scripts.py`, `tests/test_migrate_in_progress.py`,
+  `tests/test_migrate_recurring_state.py`
+- Tests that exercise the removed guards: the stale-workflow tests in
+  `tests/test_validate.py`, the legacy-ledger tests in
+  `tests/test_recurring.py`, and the ledger refusal test in
+  `tests/test_trim_log.py`. (`test_recurring.py` also has an unrelated
+  template named `stale-workflow`. Leave it.)
+- Seeded fixture: `tests/fixtures/seeded-repo/coga/recurring/trim-log/ticket.py`
+  is a copy of the packaged one and imports `unmigrated_templates`. Update
+  it the same way.
+- Their entries in `tests/packaged_code.py`, `tests/test_edge_distribution.py`,
+  `tests/test_packaging.py` and `tests/required_package_resources.txt`. Also
+  drop the `bootstrap/migrate-step-scripts` exception from the packaged-import
+  guard. That guard lets it import `git/_lib`; the exception lives in
+  `tests/test_edge_distribution.py` and
+  `docs/contexts/coga-dev/microkernel/SKILL.md` (not in AGENTS.md).
+
+Validate remediations (`src/coga/validate.py`):
+- `stale-workflow`: the whole check that emits it (it reads
+  `STEP_SCRIPT_KEYS` and looks for an `open-branch` step) plus
+  `MIGRATE_STEP_SCRIPTS_HINT` (`validate._check_pre_step_script_snapshot`).
+  Delete the check; do not keep it with a new message. Its second branch also
+  warns when a workflow definition gains `enter:`/`exit:` after a live
+  ticket froze. That is general drift, not only migration. The owner
+  accepted losing that warning (2026-12-09).
+- `invalid-status`: keep the kind. Only the `in_progress` suffix that
+  points at `coga/lifecycle` goes.
+- Recurring state: in `recurring.py`, delete the legacy-ledger block
+  (`LegacyLedger`, `MIGRATION_HINT`, `unmigrated_message`,
+  `unmigrated_templates`, and their `__all__` entries). Also delete their
+  consumers: the sweep and named launch in `recurring.py`, the
+  `serviced_period(..., legacy)` call in `validate.py`, and the refusal in
+  `recurring/trim-log/ticket.py`. Fix `serviced_period`'s signature and
+  `logfile.iter_log_messages`'s docstring to match. A template with no
+  `## Recurring` section then just means "never serviced".
+  `_legacy_single_file_templates` is unrelated; keep it.
+- Dream: `bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py`
+  classifies `stale-workflow`. Remove that branch.
+
+Docs that point at the migrations (package paths are under
+`src/coga/resources/templates/coga/bootstrap/`):
+- `contexts/coga/lifecycle/SKILL.md` (the `in_progress` paragraph),
+  `contexts/coga/git/SKILL.md` (the paragraph on tickets frozen before step
+  scripts), and `contexts/coga/recurring/SKILL.md` (the migration commands).
+- The `## open-branch` section in `workflows/code/{with-review,
+  with-self-review,design-then-implement,agent-merge}.md` and
+  `workflows/docs/with-review.md`. Workflow sections are composed by step
+  name, so check that no live frozen snapshot in this repo still has an
+  `open-branch` step before you drop them. The seeded fixture still has
+  one: `tests/fixtures/seeded-repo/coga/workflows/code/with-review.md` and
+  `tasks/auto/triage-inbound-email/ticket.md` (`step: 1 (open-branch)`).
+  Rewrite them to current `enter:`/`exit:` snapshots.
+- `docs/contexts/coga-dev/codebase/SKILL.md`,
+  `docs/contexts/coga-dev/microkernel/SKILL.md` and
+  `docs/contexts/coga-dev/internals/recurring-admission/SKILL.md`
+  (`LegacyLedger`).
+- The `git/open-branch` skill
+  (`skills/git/open-branch/{SKILL.md,run.py}`), its tests in
+  `tests/test_open_pr.py`, and its entries in
+  `tests/required_package_resources.txt` and `tests/test_edge_distribution.py`.
+  Also the sentence in `contexts/coga/git/SKILL.md` about an older workflow
+  with a `git/open-branch` step, and the mention in
+  `docs/contexts/coga-dev/codebase/gotchas/SKILL.md`.
+- Add a release note under `docs/release-notes/`. It should say the
+  migrations are gone and name the last commit that still ships them, for
+  any repo that missed them.
+
+### Keep
+
+- `bootstrap/migrate` (tickets-to-directories, `tasks.MIGRATE_COMMAND`) is a
+  permanent, ordered migration command, not one of the three. Leave it and
+  its references alone.
+- simplify/11 (migrating draft and paused tickets to the new statuses) may
+  add another one-shot migration. It is not in this ticket's scope to delete.
+
+### Out of scope: one-time recurring task
+
+This is the owner's idea: a packaged job that runs once in each repo after
+an upgrade and then retires, so a migration reaches every repo without a
+manual launch. It goes to its own ticket,
+simplify/12-run-packaged-one-time-jobs-once-per-repo-after. Starting points:
+`bootstrap/migrate` already runs an ordered list of idempotent steps.
+Recurring already records "serviced" per job in the template's
+`## Recurring` / `serviced_period:` field, so a once-only job could record
+completion the same way (or in a committed marker). That ticket should also
+decide how a repo that skips several releases catches up.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -97,3 +239,14 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Production notes
+
+Migration run (2026-12-09, authoring session): report mode only, with the
+owner's go-ahead.
+- Side effect: `coga launch` session-exit in magicator (fc0135f52) and
+  solarmonero (eb1ce73e) committed and pushed pending Coga state to
+  origin/main. The owner should review it.
+- The owner then narrowed the scope to coga, magicator and solarmonero
+  (see Context). Config fixes in the other repos were not made.
+- No `--apply` has been run anywhere.
