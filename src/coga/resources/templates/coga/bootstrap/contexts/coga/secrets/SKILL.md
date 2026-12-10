@@ -76,8 +76,8 @@ launched task. Launch resolves the declared refs in the parent, then builds
 the child environment from the parent's minus every 1Password CLI auth
 variable (`OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN`, `OP_CONNECT_HOST`,
 `OP_SESSION_*`) and each named `env:VAR` source, then adds each resolved value
-under its declared name. The same scrub covers the `coga ticket` interviewer,
-and the recurring autofix analysis call. Coga's own child processes are not
+under its declared name. The same scrub covers the `coga ticket` interviewer.
+Coga's own child processes are not
 tasks and keep it: `coga recurring` runs its inner scan unscrubbed, so the
 launches it makes can still resolve `op://` refs.
 

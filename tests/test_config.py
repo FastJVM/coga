@@ -623,66 +623,32 @@ def test_authoring_table_in_shared_toml_rejected(repo: Path) -> None:
         load_config(repo)
 
 
-def test_autofix_agent_defaults_to_none(repo: Path) -> None:
-    """No `[autofix]` table → the analyst keeps `default_agent()`."""
-    assert load_config(repo).autofix_agent is None
-
-
-def test_autofix_agent_parsed(repo: Path) -> None:
-    """`[autofix].agent` names a declared agent type; it does not have to be
-    the first-declared one (that is the point of the key)."""
+def test_autofix_contexts_parsed(repo: Path) -> None:
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")
-        + '\n[agents.codex]\ncli = "codex"\nfile = "AGENTS.md"\n'
-        + '\n[autofix]\nagent = "codex"\ncontexts = ["coga/architecture"]\n',
+        + '\n[autofix]\ncontexts = ["coga/architecture"]\n',
         encoding="utf-8", newline="\n",
     )
-    cfg = load_config(repo)
-    assert cfg.autofix_agent == "codex"
-    assert cfg.autofix_contexts == ("coga/architecture",)
-    assert cfg.default_agent().name == "claude"
+    assert load_config(repo).autofix_contexts == ("coga/architecture",)
 
 
-def test_autofix_agent_may_be_declared_machine_locally(repo: Path) -> None:
-    """The key is checked against the *effective* agents table, so a type
-    declared only in `coga.local.toml` is a valid analyst on that machine."""
+@pytest.mark.parametrize("table", [
+    '[autofix]\nagent = "claude"',
+    '[agents.other]\ncli = "other"\nfile = "AGENTS.md"\nanalyze = "-p {prompt}"',
+])
+def test_removed_analyst_keys_rejected(repo: Path, table: str) -> None:
+    """`[autofix] agent` and `[agents.*].analyze` left with the post-sweep analyst."""
     (repo / "coga.toml").write_text(
-        (repo / "coga.toml").read_text(encoding="utf-8") + '\n[autofix]\nagent = "codex"\n',
+        (repo / "coga.toml").read_text(encoding="utf-8") + f"\n{table}\n",
         encoding="utf-8", newline="\n",
     )
-    (repo / "coga.local.toml").write_text(
-        (repo / "coga.local.toml").read_text(encoding="utf-8")
-        + '\n[agents.codex]\ncli = "codex"\nfile = "AGENTS.md"\n',
-        encoding="utf-8", newline="\n",
-    )
-    assert load_config(repo).autofix_agent == "codex"
-
-
-def test_autofix_agent_unknown_type_rejected(repo: Path) -> None:
-    """A typo fails at load, not at the end of an unattended sweep."""
-    (repo / "coga.toml").write_text(
-        (repo / "coga.toml").read_text(encoding="utf-8") + '\n[autofix]\nagent = "codx"\n',
-        encoding="utf-8", newline="\n",
-    )
-    with pytest.raises(
-        ConfigError, match=r"\[autofix\].agent names 'codx', which is not defined"
-    ):
-        load_config(repo)
-
-
-def test_autofix_agent_non_string_rejected(repo: Path) -> None:
-    (repo / "coga.toml").write_text(
-        (repo / "coga.toml").read_text(encoding="utf-8") + "\n[autofix]\nagent = 1\n",
-        encoding="utf-8", newline="\n",
-    )
-    with pytest.raises(ConfigError, match=r"\[autofix\].agent must be a non-empty"):
+    with pytest.raises(ConfigError, match=r"unknown|not allowed|Unknown"):
         load_config(repo)
 
 
 @pytest.mark.parametrize(
     "settings",
-    ["", "\n[autofix]\n", '\n[autofix]\nagent = "claude"\n',
-     "\n[autofix]\ncontexts = []\n"],
+    ["", "\n[autofix]\n", "\n[autofix]\ncontexts = []\n"],
 )
 def test_autofix_contexts_default_to_empty(repo: Path, settings: str) -> None:
     toml = repo / "coga.toml"
@@ -713,7 +679,6 @@ def test_autofix_contexts_resolve_locally_in_declaration_order(
     cfg = load_config(layout_repo)
 
     assert cfg.autofix_contexts == refs
-    assert cfg.autofix_agent is None  # A contexts-only table keeps agent fallback.
     assert cfg.default_agent().name == "claude"
     # Uncommitted, unignored contexts work, including an override of a bundle ref.
     for ref in refs:

@@ -207,6 +207,39 @@ def _run_app() -> None:
     except TaskLayoutError as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
+    except Exception as exc:
+        _log_crash(exc)
+        raise
+
+
+# The log ref of a crash event: a crash belongs to the invocation, not to a
+# ticket, so it always goes to the session log.
+CRASH_LOG_REF = "coga"
+
+
+def _log_crash(exc: BaseException) -> None:
+    """Write an uncaught exception's traceback to the session log.
+
+    One event, `crashed: coga <argv>` followed by the capped traceback, so
+    `recurring/autofix` finds the crash in the logs. It runs before the session
+    exit publishes them. A repo with no loadable configuration has no log to
+    write to; a failed write is reported and never replaces the crash itself.
+    """
+    import traceback
+
+    from coga.logfile import append_session_log
+    from coga.text import TRACEBACK_LIMIT, cap_tail
+
+    try:
+        cfg = load_config(require_user=False)
+    except ConfigError:
+        return
+    trace = cap_tail("".join(traceback.format_exception(exc)).strip(), TRACEBACK_LIMIT)
+    message = f"crashed: coga {shlex.join(sys.argv[1:])}\n{trace}"
+    try:
+        append_session_log(cfg, CRASH_LOG_REF, "system", message)
+    except OSError as log_exc:
+        print(f"coga: could not log the crash: {log_exc}", file=sys.stderr)
 
 
 def main() -> None:

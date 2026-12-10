@@ -104,9 +104,7 @@ down, so grep for the real call before editing a producer row:
   `launch_script.py`; Dream's `validate-drift/run.py`;
   `bootstrap/megalaunch/ticket.py`;
   the repo-local `coga/recurring/usage-report/ticket.py` (`important=True,
-  fatal=False`);
-  `recurring_autofix.py` `run_autofix`; the `bootstrap/autofix-analyze` command
-  ticket's `ticket.py`.
+  fatal=False`).
   Downstream sweeps on `src/coga/reminders.py` ride `coga slack`.
 - Outcome: `mark.py` `mark_done`, `mark_canceled`, and `mark_paused` when the
   watchdog supplies `slack_text`; `recurring_runner._report_scan_notes`

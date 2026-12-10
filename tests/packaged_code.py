@@ -33,6 +33,8 @@ PACKAGED_MODULES: dict[str, tuple[str, ...]] = {
     "trim_log": ("recurring", "trim-log", "ticket.py"),
     "blocker_reminders": ("recurring", "blocker-reminders", "ticket.py"),
     "blackboard_size": ("recurring", "blackboard-size", "ticket.py"),
+    "autofix": ("recurring", "autofix", "ticket.py"),
+    "autofix_draft": ("recurring", "autofix", "draft.py"),
     "validate_drift": ("bootstrap", "skills", "bootstrap", "dream", "tasks", "validate-drift", "run.py"),
     "cleanup_orphan_markers": (
         "bootstrap", "skills", "bootstrap", "dream", "tasks", "cleanup-orphan-markers", "run.py",

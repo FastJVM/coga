@@ -853,6 +853,17 @@ class DueTask:
         return self.created and self.status == "active"
 
 
+# Jobs that run after every other due job, in this order. Dream tidies what
+# the earlier jobs left; autofix reads the logs every job before it wrote,
+# so its window includes this sweep's failures.
+LAUNCH_LAST: tuple[str, ...] = ("dream", "autofix")
+
+
+def _launch_rank(template: str) -> int:
+    """0 for an ordinary job; 1.. for a `LAUNCH_LAST` job, in its order."""
+    return LAUNCH_LAST.index(template) + 1 if template in LAUNCH_LAST else 0
+
+
 @dataclass
 class DueScan:
     """Outcome of scanning every recurring template for the current period."""
@@ -883,9 +894,11 @@ class DueScan:
 
     @property
     def due(self) -> list[DueTask]:
-        """Runs this scan created, most-overdue first."""
+        """Runs this scan created, most-overdue first, then the
+        `LAUNCH_LAST` jobs in their listed order."""
         return sorted(
-            (t for t in self.tasks if t.launchable), key=lambda t: t.last_fire
+            (t for t in self.tasks if t.launchable),
+            key=lambda t: (_launch_rank(t.template), t.last_fire),
         )
 
     @property

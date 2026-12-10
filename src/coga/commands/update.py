@@ -77,6 +77,7 @@ FRESH_SCAFFOLDS: tuple[str, ...] = (
 # disabled until a repo selects it. Owner review decides this default list.
 FRESH_RECURRING_SELECTION: tuple[str, ...] = (
     "address-pr-comments",
+    "autofix",
     "blackboard-size",
     "blocker-reminders",
     "dream",

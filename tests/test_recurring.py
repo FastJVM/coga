@@ -398,6 +398,24 @@ def _finish_period_task(coga_os: Path, slug: str) -> None:
     ticket.write(ticket_path)
 
 
+def _capture_outcomes(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Collect every `RunOutcome` the runner records, in order."""
+    outcomes: list = []
+    real = recurring_cmd._record_outcome
+
+    def record(cfg, pub, outcome, *args, **kwargs):  # type: ignore[no-untyped-def]
+        outcomes.append(outcome)
+        return real(cfg, pub, outcome, *args, **kwargs)
+
+    monkeypatch.setattr(recurring_cmd, "_record_outcome", record)
+    return outcomes
+
+
+def _scan_actions(scan) -> list[str]:  # type: ignore[no-untyped-def]
+    """The scan table's action column, one string per row."""
+    return [action for _, _, action, _ in recurring_cmd.scan_rows(scan, datetime.now())]
+
+
 def _finishing_launch(coga_os: Path, calls: list | None = None, record=None):
     """A fake child launch that closes the run's step (`done`), as a session
     that finished its work does; `record(slug, kwargs)` is appended to
@@ -2199,12 +2217,12 @@ def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
         lambda task, **kwargs: launched.append(task),
     )
     monkeypatch.setattr(recurring_cmd, "run_exit_after_transition", lambda *a, **k: 0)
-    record = recurring_cmd.RunRecord(started=datetime.now(), repo="repo")
+    recorded = _capture_outcomes(monkeypatch)
     pub = recurring_cmd._Publication()
 
     ok = recurring_cmd._launch_period(
         cfg, outcome.ref, template="delegate-check", period=outcome.period_key,
-        interactive=False, agent_override=None, record=record, pub=pub,
+        interactive=False, agent_override=None, pub=pub,
     )
 
     assert ok is False
@@ -2213,7 +2231,7 @@ def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
     after = Ticket.read(outcome.ref.ticket_path)
     assert after.status == "blocked"
     assert "enter script 'git/recurring-enter' failed (exit 1)" in after.body
-    [task_outcome] = record.outcomes
+    [task_outcome] = recorded
     assert task_outcome.result == "unfinished" and task_outcome.exit_code == 2
     assert f"Cannot start {outcome.ref.id_slug} step 1" in task_outcome.detail
     assert "enter script 'git/recurring-enter' failed (exit 1)" in task_outcome.detail
@@ -2400,16 +2418,15 @@ def test_launch_due_tasks_skips_a_later_run_removed_by_an_earlier_child(
 
     _patch_recurring_command_launch(monkeypatch, repo, fake_ordinary_launch)
     monkeypatch.setattr(recurring_cmd, "_block_if_unfinished", lambda *a, **k: False)
-    records = []
+    recorded = _capture_outcomes(monkeypatch)
     monkeypatch.setattr(recurring_cmd, "scan_due", lambda *a, **kw: DueScan(due, []))
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record))
 
     result = recurring_cmd.run_recurring_scan(cfg, interactive=True)
 
     # The vanished run is not launched; it is reported as refused, not a crash.
     assert result == 2
     assert launches == [refs[0].id_slug]
-    outcomes = {o.template: o for o in records[0].outcomes}
+    outcomes = {o.template: o for o in recorded}
     assert outcomes["later-check"].result == "refused"
 
 
@@ -2512,7 +2529,6 @@ def test_direct_launch_routes_frozen_recurring_delegate(
         return LaunchResult("done")
 
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *args, **kwargs: 0)
 
     result = CliRunner().invoke(app, ["launch", outcome.ref.id_slug])
 
@@ -2526,28 +2542,23 @@ def test_sweep_records_delegated_timeout_as_timed_out(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A delegated timeout blocks the run with a specific reason, fails the
-    sweep, and keeps the timeout classification in the run record."""
+    sweep, and keeps the timeout classification in its outcome."""
     shutil.rmtree(repo / "recurring" / "weekly-check")
     _write_delegating_template(repo, "delegate-check")
     monkeypatch.chdir(repo)
     _allow_interactive_recurring(monkeypatch)
-    records = []
+    recorded = _capture_outcomes(monkeypatch)
 
     def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
         kwargs["before_spawn"]()
         return LaunchResult("timeout")
 
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
-    monkeypatch.setattr(
-        recurring_cmd,
-        "run_autofix",
-        lambda cfg, record, **kwargs: records.append(record) or 0,
-    )
 
     result = CliRunner().invoke(app, ["recurring"])
 
     assert result.exit_code == 2, result.output
-    assert records[-1].outcomes[0].result == "timed-out"
+    assert recorded[0].result == "timed-out"
     ticket = Ticket.read(
         repo / "tasks" / "recurring" / "delegate-check" / "ticket.md"
     )
@@ -3972,7 +3983,6 @@ def test_bare_recurring_blocks_a_run_whose_ticket_py_failed(
     )
     _write_recurring_script(repo, "script-check", "raise SystemExit(3)\n")
     monkeypatch.chdir(repo)
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **k: None)
     monkeypatch.setattr("coga.recurring_runner.interactive_stdio_has_tty", lambda: False)
     _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
 
@@ -5210,7 +5220,6 @@ def test_named_launch_with_an_unmigrated_ledger_is_refused(
     launched: list[str] = []
     _allow_interactive_recurring(monkeypatch)
     _patch_recurring_command_launch(monkeypatch, repo, _finishing_launch(repo, launched))
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **k: None)
 
     assert recurring_cmd.run_recurring_named(cfg, "weekly-check") == 2
 
@@ -5335,7 +5344,6 @@ def test_sweep_refuses_a_template_committed_without_a_fence(
     _patch_recurring_command_launch(
         monkeypatch, git_repo.coga_os, _finishing_launch(git_repo.coga_os, launched)
     )
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **k: None)
 
     code = recurring_cmd.run_recurring_scan(cfg)
 
@@ -5435,15 +5443,12 @@ def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
         script.write_bytes(script.read_bytes().replace(b"\n", b"\r\n"))
     git_repo.git("add", "-A")  # refresh stat info; the content is unchanged
     assert git_repo.git("status", "--porcelain") == ""
-    records: list[recurring_cmd.RunRecord] = []
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
+    recorded = _capture_outcomes(monkeypatch)
 
     cfg = load_config(git_repo.coga_os)
     assert recurring_cmd.run_recurring_scan(cfg) == 0
 
-    assert [(o.slug, o.result, o.exit_code) for o in records[0].outcomes] == [
+    assert [(o.slug, o.result, o.exit_code) for o in recorded] == [
         (f"recurring/{name}", "completed", None) for name in names
     ]
     assert git_repo.git("diff", "--cached", "--name-only") == ""
@@ -5462,7 +5467,7 @@ def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
 def test_sweep_records_why_a_child_launch_bailed_before_its_recipe(
     git_repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A pre-recipe launch refusal names its reason in the run record.
+    """A pre-recipe launch refusal names its reason in the outcome line.
 
     The refusal leaves the period blackboard blank, so without its message
     the record shows only an exit code.
@@ -5479,20 +5484,18 @@ def test_sweep_records_why_a_child_launch_bailed_before_its_recipe(
     monkeypatch.setattr(
         launch_module, "launch_recurring_period", refuse
     )
-    records: list[recurring_cmd.RunRecord] = []
-    monkeypatch.setattr(
-        recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record)
-    )
+    recorded = _capture_outcomes(monkeypatch)
 
     cfg = load_config(git_repo.coga_os)
     assert recurring_cmd.run_recurring_scan(cfg) == 2
 
-    [outcome] = records[0].outcomes
+    [outcome] = recorded
     # The run is left open, so the runner blocks it with the refusal as reason.
     assert (outcome.result, outcome.exit_code) == ("unfinished", 2)
     assert outcome.detail.startswith("the runner blocked it: ")
     assert outcome.detail.endswith(reason)
-    assert reason in records[0].render()
+    [line] = [l for l in _sweep_lines(cfg, "z-script-check") if "] run " in l]
+    assert reason in line
     ticket = git_repo.coga_os / "tasks" / "recurring" / "z-script-check" / "ticket.md"
     assert Ticket.read(ticket).status == "blocked"
     assert reason in ticket.read_text(encoding="utf-8")
@@ -5710,7 +5713,6 @@ def test_inactive_sweep_skips_broken_template_without_strict_load(
     if skipped:
         monkeypatch.setattr(recurring_cmd, "check_activity", lambda *a: RepoActivity(date(2026, 9, 4), True))
         monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **kw: pytest.fail("alerted"))
-        monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **kw: pytest.fail("autofix ran"))
         capsys.readouterr()
         assert recurring_cmd.run_recurring_scan(load_config(repo)) == 0
         captured = capsys.readouterr()
@@ -5742,15 +5744,13 @@ def test_sweep_reports_malformed_yaml_and_continues(
 
 
 def test_inactive_sweep_skips_template_with_bad_schedule(repo: Path) -> None:
-    from coga.recurring_autofix import scan_lines_for_record
-
     path = repo / "recurring/weekly-check/ticket.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(re.sub(r"^schedule:.*$", 'schedule: "not a cron"', text, count=1, flags=re.M), encoding="utf-8", newline="\n")
     scan = scan_due(load_config(repo), inactive_since="never")
     assert scan.errors == []
     assert scan.inactivity_skips == [("weekly-check", None)]
-    assert "skip (repo inactive since never)" in "\n".join(scan_lines_for_record(scan))
+    assert "skip (repo inactive since never)" in _scan_actions(scan)
 
 
 def test_inactive_template_exemption_does_not_pass_to_period(repo: Path) -> None:
@@ -5765,12 +5765,11 @@ def test_inactive_template_exemption_does_not_pass_to_period(repo: Path) -> None
 
 
 @pytest.mark.parametrize("status", ["absent", "active", "paused"])
-def test_inactive_sweep_leaves_periods_untouched_and_skips_autofix(
+def test_inactive_sweep_leaves_periods_untouched(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, status: str,
 ) -> None:
     from datetime import date
     from coga.recurring_activity import RepoActivity
-    from coga.recurring_autofix import scan_lines_for_record
 
     cfg = load_config(repo)
     if status != "absent":
@@ -5780,7 +5779,6 @@ def test_inactive_sweep_leaves_periods_untouched_and_skips_autofix(
         ticket.write(ref.ticket_path)
     saved = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()}
     monkeypatch.setattr(recurring_cmd, "check_activity", lambda *a: RepoActivity(date(2026, 9, 4), True))
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **kw: pytest.fail("autofix ran"))
     monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **kw: pytest.fail("notified"))
     monkeypatch.setattr(
         "coga.launch.launch_recurring_period", lambda *a, **kw: pytest.fail("launched")
@@ -5794,7 +5792,7 @@ def test_inactive_sweep_leaves_periods_untouched_and_skips_autofix(
     assert {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()} == saved
     scan = scan_due(cfg, inactive_since="2026-09-04")
     assert not scan.tasks and not scan.agent_refusals and not scan.errors
-    assert "skip (repo inactive since 2026-09-04)" in scan_lines_for_record(scan)[0]
+    assert "skip (repo inactive since 2026-09-04)" in _scan_actions(scan)[0]
 
 
 @pytest.mark.parametrize("override", ["force", "named", "exempt", "disabled"])
@@ -5816,7 +5814,7 @@ def test_inactivity_override_launches(repo: Path, monkeypatch: pytest.MonkeyPatc
         monkeypatch.setattr(recurring_cmd, "check_activity", activity)
     monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: True)
     launched = []
-    records = []
+    recorded = _capture_outcomes(monkeypatch)
 
     def finish(slug: str, **kwargs) -> None:
         launched.append(slug)
@@ -5826,15 +5824,13 @@ def test_inactivity_override_launches(repo: Path, monkeypatch: pytest.MonkeyPatc
         ticket.write(ticket_path)
 
     _patch_recurring_command_launch(monkeypatch, repo, finish)
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda cfg, record, **kw: records.append(record))
     cfg = load_config(repo)
     if override == "named":
         assert recurring_cmd.run_recurring_named(cfg, "weekly-check") == 0
     else:
         assert recurring_cmd.run_recurring_scan(cfg, force=override == "force") == 0
     assert launched == ["recurring/weekly-check"]
-    assert len(records) == 1
-    assert len(records[0].outcomes) == 1
+    assert len(recorded) == 1
 
 
 def test_shipped_inactivity_exemptions() -> None:
@@ -5848,7 +5844,6 @@ def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pyte
 
     monkeypatch.setattr(recurring_cmd, "check_activity", lambda *a: RepoActivity(error="git failed"))
     monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr(recurring_cmd, "run_autofix", lambda *a, **kw: None)
     launched = []
 
     def finish(slug: str, **kwargs) -> None:
