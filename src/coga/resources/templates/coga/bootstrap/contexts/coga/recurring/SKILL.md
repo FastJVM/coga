@@ -102,6 +102,15 @@ commit and publish the result. Until a template is migrated, the sweep, a
 named launch, `coga validate` and trim-log refuse it rather than re-fire a
 serviced period or trim the evidence.
 
+Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
+runs this migration with `--apply` at the start of a sweep in an active repo.
+The sweep then schedules from the migrated periods in the same invocation.
+The bridge uses the same selection rules: it keeps a higher existing value,
+deletes eligible `done` runs and retires their logs, and leaves open runs and
+pending exit handoffs. An inactive repo skips the sweep, including a
+forced sweep, and names the manual commands. A named launch asks first when attended, and
+otherwise refuses with the command.
+
 ## Checkout policy
 
 Run recurring work in an ordinary checkout of the base branch on the

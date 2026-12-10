@@ -30,6 +30,8 @@ from coga.atomicio import atomic_write_bytes
 from coga.config import ConfigError, load_config
 from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
 from coga.logfile import append_log
+from coga.migration_files import record_changes
+from coga.paths import ticket_log_path
 from coga.tasks import list_tasks
 from coga.ticket import Ticket, TicketError
 
@@ -112,22 +114,24 @@ def main(argv: list[str] | None = None) -> int:
         if not args.apply:
             print(f"{ref.id_slug}: in_progress → active")
             continue
-        try:
-            text = path.read_bytes().decode("utf-8")
-            if Ticket.parse(text).status != "in_progress":
+        with record_changes(cfg, lambda: (ref.ticket_path, ticket_log_path(ref.path))) as working:
+            target = working.repo_root / path.relative_to(cfg.repo_root) if working is not cfg else path
+            try:
+                text = target.read_bytes().decode("utf-8")
+                if Ticket.parse(text).status != "in_progress":
+                    continue
+                updated = rewrite_status(text)
+                if updated is None or Ticket.parse(updated).status != "active":
+                    raise TicketError("could not rewrite the status value; edit it by hand")
+                atomic_write_bytes(target, updated.encode("utf-8"))
+            except (OSError, UnicodeError, TicketError) as exc:
+                print(f"{ref.id_slug}: {exc}", file=sys.stderr)
+                failed = True
                 continue
-            updated = rewrite_status(text)
-            if updated is None or Ticket.parse(updated).status != "active":
-                raise TicketError("could not rewrite the status value; edit it by hand")
-            atomic_write_bytes(path, updated.encode("utf-8"))
-        except (OSError, UnicodeError, TicketError) as exc:
-            print(f"{ref.id_slug}: {exc}", file=sys.stderr)
-            failed = True
-            continue
-        append_log(
-            cfg, ref.id_slug, "system",
-            "migrated (in_progress → active): the in_progress status was removed",
-        )
+            append_log(
+                working, ref.id_slug, "system",
+                "migrated (in_progress → active): the in_progress status was removed",
+            )
         print(f"{ref.id_slug}: active")
     if not args.apply:
         print("Rerun with --apply to rewrite these tickets.")

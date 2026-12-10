@@ -89,7 +89,17 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
 - `session.py` owns the session id (`COGA_SESSION_ID`, `COGA_SESSION_ROOT`;
   one session log per outermost `coga` process) and runs the `[session]
   exit` script after dispatch (`cli._run_with_session`, megalaunch per item,
-  `coga sync` with no argument). It is Git-free.
+  `coga sync` with no argument). It is Git-free. It also records whether this
+  process owns the session (`owns_session`) and lets the format bridge skip
+  the exit (`suppress_session_exit`).
+- `format_bridge.py` is temporary (simplify/13; simplify/9 deletes it after
+  2027-03-09). It holds the one admission check that ordinary launch, named
+  recurring launch and the sweep share. It detects stale workflows,
+  `in_progress` tickets and unmigrated ledgers, runs the two packaged
+  migration workers, and hands Git to the packaged `git/migration-publish`
+  script ([coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#format-migration-bridge)).
+- `migration_files.py` records the two format workers’ file changes in
+  invocation scratch for verified publication and byte-preserving rollback.
 - `launch.py` owns launch readiness and supervision. `launch_script.py`
   resolves workflow scripts and ticket scripts and runs step scripts
   (`run_hook_script`). `task_env.py` exports

@@ -915,6 +915,7 @@ def scan_due(
     agent_unavailable_reason: str | None = None,
     agent_unavailable_label: str = _AGENT_NEEDS_TTY_LABEL,
     inactive_since: str | None = None,
+    legacy: LegacyLedger | None = None,
 ) -> DueScan:
     """Scan every recurring template and create the run tickets that are due.
 
@@ -949,7 +950,7 @@ def scan_due(
     if not root.is_dir() and not any(src.enabled for src in sources):
         return scan
 
-    legacy = LegacyLedger(cfg)
+    legacy = legacy or LegacyLedger(cfg)
     for legacy_file in _legacy_single_file_templates(root):
         # A recurring task is now a ticket-format directory, not a single
         # file. Flag a leftover `<name>.md` loudly so the migration to
@@ -1125,13 +1126,16 @@ def unmigrated_message(name: str, path: Path) -> str:
     )
 
 
-def unmigrated_templates(cfg: Config) -> list[tuple[str, str]]:
+def unmigrated_templates(
+    cfg: Config, legacy: LegacyLedger | None = None
+) -> list[tuple[str, str]]:
     """`(name, message)` for each active template or state file the migration has not reached.
 
     A parked template that keeps its state ticket is included: its old ledger
     lines are still the only serviced-period record until it is migrated.
+    `legacy` lets a caller share one lazy ledger read with a later scan.
     """
-    legacy = LegacyLedger(cfg)
+    legacy = legacy or LegacyLedger(cfg)
     out: list[tuple[str, str]] = []
     for src in iter_template_sources(cfg):
         if src.definition_dir is None:
