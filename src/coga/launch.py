@@ -114,6 +114,7 @@ from coga.tasks import (
 from coga.ticket import (
     Ticket,
     TicketError,
+    TicketNotFoundError,
 )
 from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
 from coga.validate import TaskValidationError, assert_task_valid
@@ -242,6 +243,7 @@ def launch(
         require_agent_target=False,
         record_launch=True,
         recurring_authorized=False,
+        format_bridge=not prompt_report,
     )
 
 
@@ -295,6 +297,7 @@ def _launch(
     record_launch: bool,
     recurring_authorized: bool,
     agent_spawn_refusal: str | None = None,
+    format_bridge: bool = False,
 ) -> LaunchResult:
     """Run the fixed launch phases; each may finish without starting an agent."""
     invocation = _LaunchInvocation(
@@ -312,6 +315,7 @@ def _launch(
         record_launch=record_launch,
         recurring_authorized=recurring_authorized,
         agent_spawn_refusal=agent_spawn_refusal,
+        format_bridge=format_bridge,
     )
     result = invocation._prepare_target()
     if result is not None:
@@ -364,8 +368,10 @@ class _LaunchInvocation:
         record_launch: bool,
         recurring_authorized: bool,
         agent_spawn_refusal: str | None = None,
+        format_bridge: bool = False,
     ) -> None:
         self.task = task
+        self.format_bridge = format_bridge
         self.args = args
         self.agent_override = agent_override
         self.prompt_report = prompt_report
@@ -402,9 +408,6 @@ class _LaunchInvocation:
                 _bail(f"{exc}\n{_onboarding_missing_message()}")
             _bail(str(exc))
 
-        if not self.prompt_report and (failure := exit_failure(self.cfg, self.ref)) is not None:
-            _bail(f"Cannot launch {self.ref.id_slug}: {failure}", exit_code=1)
-
         if (
             isinstance(self.ref, TaskRef)
             and self.ref.directory == "recurring"
@@ -417,8 +420,28 @@ class _LaunchInvocation:
             if refusal is not None:
                 _bail(refusal)
 
+        if self.format_bridge and isinstance(self.ref, TaskRef):
+            # Temporary (simplify/13): removed by simplify/9 after 2027-03-09.
+            # Only the outermost ordinary launch checks; ownership was fixed
+            # when the CLI began its session.
+            from coga.session import owns_session
+
+            if owns_session():
+                from coga.format_bridge import admit
+
+                code = admit(self.cfg, sweep=False)
+                if code is not None:
+                    raise LaunchBail(code)
+
+        if not self.prompt_report and (failure := exit_failure(self.cfg, self.ref)) is not None:
+            _bail(f"Cannot launch {self.ref.id_slug}: {failure}", exit_code=1)
+
         if isinstance(self.ref, TaskRef):
-            frozen_ticket = read_ticket(self.ref)
+            try:
+                frozen_ticket = read_ticket(self.ref)
+            except TicketNotFoundError as exc:
+                # A successful recurring-state migration can retire this done run.
+                _bail(str(exc))
             status = frozen_ticket.status
             if not self.prompt_report and (
                 not isinstance(status, str) or status not in VALID_STATUSES

@@ -44,7 +44,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 
 from coga import run_state
@@ -1215,39 +1215,10 @@ MIGRATE_STEP_SCRIPTS_HINT = (
 def _check_pre_step_script_snapshot(
     cfg: Config, task_label: str, ticket: Ticket, wf: dict
 ) -> list[Issue]:
-    """A live snapshot frozen before `enter`/`exit` existed never publishes.
-
-    It has an `open-branch` step, or its workflow definition now declares step
-    scripts the snapshot has neither of. Either way the ticket's state stays
-    uncommitted in the checkout until someone commits it by hand.
-    """
-    from coga.workflow import STEP_SCRIPT_KEYS
-
-    if ticket.status in TERMINAL_STATUSES:
+    """A live snapshot frozen before `enter`/`exit` existed never publishes."""
+    reason = stale_workflow_reason(cfg, ticket.status, wf)
+    if reason is None:
         return []
-    if any(key in wf for key in STEP_SCRIPT_KEYS):
-        return []
-    steps = wf.get("steps")
-    if isinstance(steps, list) and any(
-        isinstance(step, dict) and step.get("name") == "open-branch"
-        for step in steps
-    ):
-        reason = "has an `open-branch` step"
-    else:
-        name = wf.get("name")
-        if not isinstance(name, str):
-            return []
-        try:
-            definition = load_workflow(cfg, name)
-        except (ConfigError, OSError, ValueError, WorkflowError):
-            return []
-        declared = [k for k in STEP_SCRIPT_KEYS if getattr(definition, k, None)]
-        if not declared:
-            return []
-        reason = (
-            f"lacks the {', '.join(f'`{k}:`' for k in declared)} "
-            f"that workflow {name!r} now declares"
-        )
     return [Issue(
         kind="stale-workflow",
         task=task_label,
@@ -1257,6 +1228,49 @@ def _check_pre_step_script_snapshot(
         ),
         severity="warn",
     )]
+
+
+def stale_workflow_reason(
+    cfg: Config,
+    status: object,
+    wf: object,
+    lookup: Callable[[str], object] | None = None,
+) -> str | None:
+    """Why a live frozen workflow predates step scripts, or None.
+
+    It has an `open-branch` step, or its workflow definition now declares step
+    scripts the snapshot has neither of. Either way the ticket's state stays
+    uncommitted in the checkout until someone commits it by hand. Terminal
+    tickets and snapshots carrying an `enter` or `exit` key never qualify.
+    `lookup` loads a definition by workflow name (default `load_workflow`);
+    a lookup failure means "not stale".
+    """
+    from coga.workflow import STEP_SCRIPT_KEYS
+
+    if not isinstance(wf, dict) or (isinstance(status, str) and status in TERMINAL_STATUSES):
+        return None
+    if any(key in wf for key in STEP_SCRIPT_KEYS):
+        return None
+    steps = wf.get("steps")
+    if isinstance(steps, list) and any(
+        isinstance(step, dict) and step.get("name") == "open-branch"
+        for step in steps
+    ):
+        return "has an `open-branch` step"
+    name = wf.get("name")
+    if not isinstance(name, str):
+        return None
+    try:
+        definition = (lookup or (lambda n: load_workflow(cfg, n)))(name)
+    except (ConfigError, OSError, ValueError, WorkflowError):
+        return None
+    declared = [k for k in STEP_SCRIPT_KEYS if getattr(definition, k, None)]
+    if not declared:
+        return None
+    return (
+        f"lacks the {', '.join(f'`{k}:`' for k in declared)} "
+        f"that workflow {name!r} now declares"
+    )
 
 
 def _check_workflow_runs(cfg: Config, task_label: str, workflow: Workflow) -> list[Issue]:

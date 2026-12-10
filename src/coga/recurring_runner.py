@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -24,13 +26,14 @@ from coga.notification import notify
 from coga.workflow import WorkflowError
 from coga.recurring import (
     _AGENT_NEEDS_TTY, _AGENT_NEEDS_TTY_LABEL, _last_firing,
-    _period_key, DueScan, DueTask, RecurringError, SWEEP_ACTOR,
+    _period_key, DueScan, DueTask, LegacyLedger, RecurringError, SWEEP_ACTOR,
     assert_frozen_delegation, create_named, frozen_task_delegate,
     load_effective_template, resolve_agent_delegate,
     resolve_template_source, recurring_dir, run_status, scan_due, valid_template_name,
 )
 from coga.recurring_activity import RepoActivity, check_activity
 from coga.recurring_checkout import prepare_checkout, repo_identity
+from coga.session import NESTED_ENV, SESSION_ROOT_ENV, SUPPRESS_FILE_ENV, suppress_session_exit
 from coga.recurring_state import (
     RecurringStateError,
     restore_recurring_section,
@@ -586,6 +589,13 @@ def _publish_recurring_state(
     return True
 
 
+def admit_format(cfg: Config, **kwargs) -> int | None:
+    """The temporary format bridge (`coga.format_bridge.admit`), imported late."""
+    from coga.format_bridge import admit
+
+    return admit(cfg, **kwargs)
+
+
 def _refuse_non_owner(cfg: Config) -> bool:
     refusal = recurring_owner_refusal(cfg)
     if refusal is None:
@@ -721,6 +731,8 @@ def _run_repo_recurring(
     repo: Path, *, force: bool, interactive: bool,
     agent_override: str | None,
 ) -> int:
+    """Sweep one repo in a child; a same-root child cannot skip this process's session exit
+    by itself, so its format-bridge stop reaches here through a marker file."""
     argv = [sys.executable, "-m", "coga.cli", "run", "recurring-scan"]
     if force:
         argv.append("--force")
@@ -730,7 +742,15 @@ def _run_repo_recurring(
         argv.extend(("--agent", agent_override))
     # The `--all` parent already prepared this checkout and re-read its config.
     argv.append("--checkout-prepared")
-    return subprocess.run(argv, cwd=repo, check=False).returncode
+    with tempfile.TemporaryDirectory() as tmp:
+        marker = Path(tmp) / "suppress"
+        env = {**os.environ, SUPPRESS_FILE_ENV: str(marker)}
+        try:
+            return subprocess.run(argv, cwd=repo, env=env, check=False).returncode
+        finally:
+            parent_root = os.environ.get(SESSION_ROOT_ENV)
+            if marker.exists() and parent_root and Path(parent_root).resolve() == repo.resolve():
+                suppress_session_exit()
 
 
 def run_recurring_scan_recipe(cfg: Config, argv: list[str]) -> int:
@@ -777,6 +797,11 @@ def run_recurring_scan(
     activity = RepoActivity() if force else check_activity(cfg, today)
     if activity.error:
         typer.echo(f"Recurring activity unknown ({activity.error}); treating repo as active.", err=True)
+    # Forced scheduling still needs the real activity decision if a migration is due.
+    legacy = LegacyLedger(cfg)
+    bridged = admit_format(cfg, sweep=True, inactive=None if force else activity.inactive, legacy=legacy)
+    if bridged is not None:
+        return bridged
     if activity.inactive:
         typer.echo(
             f"Local ticket activity last recorded {activity.inactive_since} "
@@ -792,6 +817,7 @@ def run_recurring_scan(
             inactive_since=activity.inactive_since,
             agent_unavailable_reason=agent_refusal,
             agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
+            legacy=legacy,
         )
         problem = _report_scan(cfg, scan, pub)
         due = scan.due
@@ -1128,6 +1154,11 @@ def run_recurring_named(
     except RunStateError as exc:
         typer.echo(str(exc), err=True)
         return 2
+    # Temporary (simplify/13): removed by simplify/9 after 2027-03-09.
+    if os.environ.get(NESTED_ENV) != "1":
+        bridged = admit_format(cfg, sweep=False)
+        if bridged is not None:
+            return bridged
     pub = _Publication()
     code = 2
     published = True

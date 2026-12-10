@@ -5190,13 +5190,15 @@ def test_scan_due_refuses_a_template_with_an_unmigrated_ledger(repo: Path) -> No
     assert migrated.due == []
 
 
-def test_sweep_with_an_unmigrated_ledger_fails_that_template_and_continues(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+def test_sweep_migrates_an_unmigrated_ledger_and_continues(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
+    # Temporary format bridge (simplify/13): an active sweep converts the
+    # ledger, then schedules from the migrated period.
     _seed_agent_workflow(repo)
     _write_recurring_agent(repo, "z-check", schedule="0 9 * * 1", title="z")
     cfg = load_config(repo)
-    _append_legacy(cfg, "recurring/weekly-check", _legacy_ledger_line("weekly-check", "2026-W16", verb="reused"))
+    _append_legacy(cfg, "recurring/weekly-check", _legacy_ledger_line("weekly-check", "2026-W17", verb="reused"))
     launched: list[str] = []
     monkeypatch.chdir(repo)
     _allow_interactive_recurring(monkeypatch)
@@ -5204,12 +5206,11 @@ def test_sweep_with_an_unmigrated_ledger_fails_that_template_and_continues(
     _patch_recurring_command_launch(monkeypatch, repo, _finishing_launch(repo, launched))
     monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **k: None)
 
-    assert recurring_cmd.run_recurring_scan(cfg) == 2
+    assert recurring_cmd.run_recurring_scan(cfg) == 0
 
     assert launched == ["recurring/z-check"]
-    line = _sweep_lines(cfg, "weekly-check")[-1]
-    assert "run 2026-W17 failed (" in line
-    assert "still holds serviced-period ledger records" in line
+    assert "wrote serviced_period: 2026-W17" in capfd.readouterr().out
+    assert recurring_module.serviced_period(cfg, "weekly-check") == "2026-W17"
 
 
 def test_named_launch_with_an_unmigrated_ledger_is_refused(
@@ -5225,8 +5226,8 @@ def test_named_launch_with_an_unmigrated_ledger_is_refused(
 
     assert launched == []
     assert list_tasks(cfg) == []
-    assert recurring_module.MIGRATION_HINT in capsys.readouterr().err
-    assert "failed (" in _sweep_lines(cfg, "weekly-check")[-1]
+    # Without a terminal the format bridge asks nothing and names the command.
+    assert "coga launch bootstrap/migrate-recurring-state -- --apply" in capsys.readouterr().err
 
 
 def test_creation_log_line_is_not_mistaken_for_a_legacy_ledger(repo: Path) -> None:

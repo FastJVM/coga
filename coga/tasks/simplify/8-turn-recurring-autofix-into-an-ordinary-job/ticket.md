@@ -27,7 +27,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 4 (review)
 agent: claude
 ---
 
@@ -39,7 +39,7 @@ Replace the post-sweep one-shot analyst (`recurring_autofix`, `.coga/recurring-r
 
 These supersede the original worklist (blocked run tickets plus template load errors):
 
-- **Input is the logs.** Every ticket's `events.log`, the session logs `coga/log/*.log`, `coga/log/retired/*.log` and the frozen legacy `coga/log.md`. A blocked recurring run and a template load error already appear there as the sweep's `run <period> failed|skipped (...)` lines and `blocked:` events, so they need no separate scan.
+- **Input is the logs.** Every ticket's `events.log`, the session logs `coga/log/*.log`, `coga/log/retired/*.log` and the frozen legacy `coga/log.md`. A standalone `blocked:` event is an owner ask handled by `recurring/blocker-reminders`. Autofix triages evidence of execution failures, including the sweep's `run <period> failed|skipped (...)` lines. A draft needs an underlying problem beyond the ticket's blocked status.
 - **Stack traces become log events.** A failing `ticket.py` logs its stderr tail (the traceback) on its `script exited with code N` event, and an uncaught exception in a `coga` command logs its traceback to the session log before re-raising. Each traceback is capped (about 4 KB).
 - **Window without stored state:** from the sweep's last `run <period> ok` outcome line for `recurring/autofix`, or the last 7 days when there is none.
 - **Dedupe with evidence:** a problem already covered by an open `autofix/` ticket gets the new lines appended to that ticket's blackboard instead of a second draft.
@@ -76,7 +76,7 @@ The job (script half, unit-tested)
       lives beside it (simplify/2 dissolved `coga_edge`). **No cursor, no
       `state_keys`**: each run the script reads every log line in the
       window (above) and keeps the problem lines (tracebacks, `Error:` /
-      `Exception` lines, nonzero exits, timeouts, `blocked:` events, the
+      `Exception` lines, nonzero exits, timeouts, the
       sweep's `failed`/`skipped` outcomes, usage records with a failing
       `exit_code`/`outcome_status`/`usage_status`), each with its source
       file and ref. An empty list closes the step with no agent
@@ -235,9 +235,11 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1347
 branch: coga/simplify-8-turn-recurring-autofix-into-an-ordina
 base: main
 remote: origin
+reviewed: dc8019e5208d89f9e0a5fbbad3a94db0c7591855
 
 ## Blockers
 
@@ -255,33 +257,11 @@ remote: origin
 
 - 3911348f31be last_reminded: 2026-12-08 11:16
 
-## Implement handoff (2026-12-09)
+## Owner follow-up
 
-Scope was redirected by the owner in the attended session; the ticket body's
-"Owner decisions (2026-12-09)" and acceptance criteria record it. Notes for
-peer review:
-
-- Worker lives beside the job (`recurring/autofix/ticket.py` + `draft.py`):
-  simplify/2 already dissolved `coga_edge`. A run copies only `ticket.py`, so
-  the worklist prints `draft.py`'s path from the job's definition directory
-  (`resolve_template_source`).
-- `draft.py` instead of raw `coga create`: `coga create` cannot attach
-  contexts; the helper keeps the peer rule, `[autofix] contexts` and
-  `demote_headings` deterministic and tested.
-- `blocked:` events are not selected on their own: agent blocks are normal
-  human asks, and a runner-blocked run already logs `run <p> failed (the
-  runner blocked it: ...)`.
-- Also removed `[agents.<name>].analyze` (only the analyst read it); both it
-  and `[autofix] agent` now fail config load as unknown keys.
-  `coga/edge-code` upgrades note tells adopters to drop them.
-- Known gaps: a crash event (`[coga]` ref) counts as repo activity for the
-  inactivity gate; `tests/test_windows_process_recovery.py` (Windows-only,
-  already references removed runner internals) still mentions
-  `.coga/recurring-runs/` and was left alone.
-- Environment note: this shell's stdio passes the TTY check, so
-  `test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it`
-  spawns a real `claude` unless stdin is `/dev/null`. Run the suite with
-  `< /dev/null`. Pre-existing, unrelated to this change.
+The owner confirmed that unanswered asks belong to the existing blocker-reminders
+job. A separate draft, `simplify/resolve-blockers-that-need-follow-up-work`,
+captures how to handle blockers that require follow-up work.
 
 ## PR
 
@@ -290,9 +270,10 @@ title: Turn recurring autofix into an ordinary log-reading job
 author: claude
 author_evidence: >-
   Attended implement session run by Claude Opus 5.5 (claude-opus-5-5) with
-  the owner present; scope decisions confirmed in session.
-head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
-base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
+  the owner present. Codex authored the corrections during independent
+  peer review after the owner confirmed their scope.
+head: dc8019e5208d89f9e0a5fbbad3a94db0c7591855
+base: a9c622bed87ccbc7e61deaba5dcc44f1ab1b81e5
 depth: deep
 rationale: >-
   Removes a core module, two config keys, an alias and a command ticket, adds
@@ -307,8 +288,9 @@ implementation: >-
   `run ... ok` outcome for the job (else 7 days) and either bumps or writes
   `## Autofix worklist` for the agent half. launch_script keeps the last
   traceback (capped 4000 chars, secrets redacted) on `script exited` events;
-  cli._run_app logs `crashed: coga <argv>` plus traceback to the session log
-  and re-raises. DueScan.due launches dream then autofix last; fresh init
+  cli._run_app records the command name and a redacted traceback before
+  re-raising. The job and draft helper use the launch-selected workspace.
+  DueScan.due launches dream then autofix last; fresh init
   selects autofix.
 deviations: >-
   Owner redirected the input from blocked run tickets plus load errors to all
@@ -316,12 +298,14 @@ deviations: >-
   evidence-append over a script-side dedupe. Draft filing goes through
   draft.py rather than plain `coga create`. `_order_for_launch` no longer
   existed, so ordering lives in DueScan.due. [agents.*].analyze was also
-  removed.
+  removed. Blocked events are owner asks. Autofix triages the recurring
+  sweep's failed and skipped outcomes for evidence of an execution problem.
 limitations: >-
   The filter cannot see a job that silently did nothing. A crash event counts
   as repo activity for the inactivity gate. The agent half is specified in
   the template body and not exercised by tests (no agent spawn in tests).
-  Windows/macOS not run (release-only per coga-dev/testing).
+  Windows and macOS verification is deferred to release. The pre-existing
+  Windows process-recovery test still references retired runner internals.
 files:
   docs/contexts/coga-dev/codebase/SKILL.md: Source map drops recurring_autofix and adds the autofix job scripts.
   docs/contexts/coga-dev/codebase/gotchas/SKILL.md: Point demote_headings at draft.py; note autofix's conditional bump.
@@ -354,7 +338,7 @@ files:
   src/coga/resources/templates/coga/recurring/autofix/ticket.md: The job definition and agent-half instructions.
   src/coga/resources/templates/coga/recurring/autofix/ticket.py: Selects problem lines from the logs and writes the worklist or bumps.
   src/coga/runner.py: Update the FAILURE_REPORT_CHARS comment.
-  src/coga/text.py: Shared traceback helpers (failure_report, cap_tail, last_line).
+  src/coga/text.py: Shared traceback limits, tail selection and secret redaction.
   tests/conftest.py: Remove the COGA_AUTOFIX autouse fixture.
   tests/packaged_code.py: Register the autofix scripts for tests.
   tests/required_package_resources.txt: Require the autofix job files; drop autofix-analyze.
@@ -373,29 +357,39 @@ files:
   tests/test_recurring_state.py: Autofix is a bundled job.
   tests/test_runner.py: Drop RunRecord rendering and unused imports.
 review:
-  reviewer: none
-  kind: none
-  status: pending
-  detail: Independent review is the next workflow step (code/peer-review).
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: dc8019e5208d89f9e0a5fbbad3a94db0c7591855
+  base: a9c622bed87ccbc7e61deaba5dcc44f1ab1b81e5
+  detail: >-
+    Codex independently reviewed Claude's full branch diff and reproduced
+    omissions with synthetic logs, a long traceback and a nested workspace.
+    Codex also authored and reviewed the resulting corrections. Regressions
+    cover crash headings and redaction, retention of the final traceback
+    line, launch-selected scanning, completion and filing, legacy log
+    continuations, usage exits, ordinary asks and the same-minute window.
+    The published and rebased implementation trees matched outside ticket
+    state. The reconciliation commit preserved both histories and changed no files.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider < /dev/null
+  - command: 'UV_CACHE_DIR="$TMPDIR/uv-cache" PYTHONPATH="$PWD/src" TERM=dumb uv run --no-sync python -m pytest -q -p no:cacheprovider < /dev/null'
     status: passed
-    head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
-    base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
+    head: dc8019e5208d89f9e0a5fbbad3a94db0c7591855
+    base: a9c622bed87ccbc7e61deaba5dcc44f1ab1b81e5
     detail: >-
-      3137 passed, 27 skipped on the tree committed as head, except an
-      unused-import removal in tests/test_runner.py made afterwards and
-      rechecked with `pytest tests/test_runner.py` (45 passed).
-  - command: .venv/bin/coga validate --json
+      Pop!_OS 24.04 LTS x86_64, Python 3.12.12. 3,149 passed, 27 skipped,
+      zero failures in 275.15 seconds. This includes the real script and
+      bump subprocesses, draft creation and runner refusal without a TTY.
+  - command: 'PYTHONPATH="$PWD/src" .venv/bin/coga validate --json'
     status: passed
-    head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
-    base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
+    head: dc8019e5208d89f9e0a5fbbad3a94db0c7591855
+    base: a9c622bed87ccbc7e61deaba5dcc44f1ab1b81e5
     detail: >-
-      Exit 0, no errors; 68 warnings, the same count as on the base
-      (obsolete-key, unfrozen-workflow, empty-description, large-blackboard).
-  - command: uvx ruff check --select F401,F841,F811 <changed python files>
+      Pop!_OS 24.04 LTS x86_64, Python 3.12.12. Exit 0.
+      Zero errors and 68 warnings, matching the pre-correction count.
+  - command: 'git diff --check origin/main...HEAD'
     status: passed
-    head: d5891f45aa51227cd59b31a8cbee0d7c7e334685
-    base: 09f062cd9530697a4b727c1eb4e585f8f6ca0d4b
-    detail: No new findings beyond those already on the base.
+    head: dc8019e5208d89f9e0a5fbbad3a94db0c7591855
+    base: a9c622bed87ccbc7e61deaba5dcc44f1ab1b81e5
+    detail: "Exit 0. The review covers all 49 paths in the base-to-head diff."
 ```
