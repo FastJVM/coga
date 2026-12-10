@@ -20,7 +20,7 @@ that fits the tools you use to author the skill.
   matching the directory you copied this into. This is what most
   repo-authored skills here do, because the file then says what it is called.
   The cost is portability: slashes are outside the Agent Skills metadata
-  grammar, so the vendored `anthropic/skill-creator` `quick_validate.py`
+  grammar, so Anthropic's `skill-creator` validator
   rejects it as not kebab-case, and `skill-creator`'s validation/packaging
   flow will not run on it. For a repo-authored skill that rejection is
   expected, not a defect to fix.
@@ -28,9 +28,7 @@ that fits the tools you use to author the skill.
   and hyphens, no slash). Choose it whenever the skill has to satisfy the
   portable grammar or round-trip through `skill-creator`. Coga resolves it to
   the same namespaced ref from the path, so nothing about the skill's
-  addressing changes. `clarity` is the checked-in example, and
-  vendored skills can keep their upstream leaf `name:` for
-  the same reason.
+  addressing changes. Imported skills can keep their upstream leaf `name:`.
 
 Skills are process knowledge. They attach to a workflow step and inline
 into the agent's prompt at launch time when the task reaches that step.
