@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import windows_skip
+
 from coga import format_bridge
 from coga.config import load_config
 from coga.recurring import LegacyLedger, _last_firing, _period_key
@@ -265,7 +267,8 @@ def test_an_active_sweep_migrates_publishes_one_commit_and_continues(bx, in_prog
     assert len(_migration_commits(bx)) == 1
 
 
-def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx):
+@pytest.mark.parametrize("args", [(), ("--force",)])
+def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx, args):
     old = "2025-01-01 00:00"
     for slug in ("recent",):
         (bx.coga_os / "tasks" / slug / "events.log").write_text(
@@ -275,7 +278,7 @@ def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx):
     _legacy(bx, in_progress=False)
     head = _remote_head(bx)
 
-    result = _coga(bx, "recurring")
+    result = _coga(bx, "recurring", *args)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "inactive" in result.stdout
@@ -303,6 +306,13 @@ def test_a_dirty_checkout_refuses_before_applying_and_publishes_nothing(bx):
 def test_a_rejected_push_restores_the_checkout_and_a_retry_lands_once(bx):
     _legacy(bx)
     head = _remote_head(bx)
+    ticket = bx.coga_os / "tasks/legacy/ticket.md"
+    original = ticket.read_bytes().replace(b"\n", b"\r\n")
+    with (bx.root / ".gitattributes").open("a", encoding="utf-8") as stream:
+        stream.write("*.md text eol=lf\n")
+    ticket.write_bytes(original)
+    _commit(bx, "clean working tree with CRLF ticket bytes")
+    head = _remote_head(bx)
     hook = bx.origin / "hooks" / "pre-receive"
     hook.write_text("#!/bin/sh\necho denied >&2\nexit 1\n", encoding="utf-8")
     hook.chmod(0o755)
@@ -314,6 +324,7 @@ def test_a_rejected_push_restores_the_checkout_and_a_retry_lands_once(bx):
         assert _remote_head(bx) == head
         assert _status(bx) == ""
         assert _ticket_status(bx, "legacy") == "status: in_progress"
+        assert ticket.read_bytes() == original
         assert bx.git("rev-parse", "HEAD").strip() == head
     assert bx.git("rev-parse", "--verify", "refs/coga/migration/pending").strip()
 
@@ -471,3 +482,255 @@ def test_detection_reads_each_ticket_and_definition_once_and_the_ledger_lazily(b
     assert len(ledger_reads) == 1
     legacy.refs  # shared with the scan: no second read
     assert len(ledger_reads) == 1
+
+
+def _launch_from_terminal(repo, target: str, reply: bytes) -> subprocess.CompletedProcess[str]:
+    import pty
+
+    master, slave = pty.openpty()
+    try:
+        os.write(master, reply)
+        return subprocess.run(
+            [sys.executable, "-m", "coga.cli", "launch", target], cwd=repo.coga_os,
+            env=_env(), stdin=slave, capture_output=True, text=True, timeout=20,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+@windows_skip("POSIX terminal input; the platform-independent attended-yes test covers admission")
+@pytest.mark.parametrize("status,ledger", [(True, True), (True, False), (False, True)])
+def test_a_terminal_launch_publishes_before_its_script_with_redirected_output(bx, status, ledger):
+    if ledger:
+        _legacy(bx, in_progress=False)
+    target = _ticket(bx, "script", "in_progress" if status else "active")
+    # The new audit log for this ticket must be included even when ignored.
+    (target / "events.log").unlink()
+    with (bx.root / ".gitignore").open("a", encoding="utf-8") as stream:
+        stream.write("events.log\n")
+    _write(target / "ticket.py", """from pathlib import Path
+import subprocess
+path = Path(__file__).with_name("ticket.md")
+text = path.read_text(encoding="utf-8")
+assert "status: active" in text and "step: 1 (implement)" in text
+oid = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+print(f"script observed migration {oid}")
+path.write_text(text.replace("status: active", "status: done", 1), encoding="utf-8")
+""")
+    _commit(bx, "legacy state and script target")
+    base = _remote_head(bx)
+    result = _launch_from_terminal(bx, "script", b"y\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    [entry] = _migration_commits(bx)
+    oid = entry.split()[0]
+    assert _remote(bx, "rev-parse", f"{oid}^").strip() == base
+    assert "migrate now?" in result.stderr
+    assert f"script observed migration {oid}" in result.stdout
+    assert ("script: active" in result.stdout) == status
+    assert ("migrate-recurring-state:" in result.stdout) == ledger
+    if status:
+        assert "migrated (in_progress → active)" in _remote(bx, "show", f"{oid}:coga/tasks/script/events.log")
+    assert "status: done" in _remote(bx, "show", "main:coga/tasks/script/ticket.md")
+
+
+@windows_skip("POSIX terminal EOF; platform-independent prompt tests cover a declined migration")
+def test_eof_at_the_migration_prompt_suppresses_session_publication(bx):
+    _legacy(bx)
+    _ticket(bx, "pending", "draft")
+    base = _remote_head(bx)
+    result = _launch_from_terminal(bx, "legacy", b"\x04")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert format_bridge.STATUS_COMMAND in result.stderr
+    assert "session-exit: skipped" in result.stderr
+    assert _remote_head(bx) == base
+    assert _ticket_status(bx, "legacy") == "status: in_progress"
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_worker_receipts_preserve_concurrent_files_and_staging(bx, monkeypatch, failure):
+    _legacy(bx)
+    base = _remote_head(bx)
+    worker = format_bridge._run_worker
+    notes = bx.coga_os / "notes.txt"
+    staged = bx.root / "code.txt"
+
+    def concurrent_edit(cfg, name, journal):
+        result = worker(cfg, name, journal)
+        if name == "migrate-in-progress":
+            _write(notes, "separate local work\n")
+            _write(staged, "staged work\n")
+            bx.git("add", "--", "code.txt")
+            if failure:
+                return 1
+        return result
+
+    monkeypatch.setattr(format_bridge, "_run_worker", concurrent_edit)
+    result = format_bridge.admit(load_config(bx.coga_os), sweep=True)
+    assert result == (1 if failure else None)
+    assert notes.read_text() == "separate local work\n"
+    assert bx.git("diff", "--cached", "--name-only").splitlines() == ["code.txt"]
+    assert not bx.origin_tracks("code.txt")
+    assert not bx.origin_tracks("coga/notes.txt")
+    assert (_remote_head(bx) == base) == failure
+
+
+@pytest.mark.parametrize("all_repos", [False, True])
+def test_checkout_refusal_before_detection_retains_session_publication(bx, all_repos):
+    _legacy(bx)
+    pending = bx.coga_os / "tasks/recent/ticket.md"
+    with pending.open("a", encoding="utf-8") as stream:
+        stream.write("\npending edit\n")
+    args = ("--all", str(bx.root)) if all_repos else ()
+    result = _coga(bx, "recurring", *args)
+    assert result.returncode != 0
+    assert "pending edit" in _remote(bx, "show", "main:coga/tasks/recent/ticket.md")
+    assert _ticket_status(bx, "legacy") == "status: in_progress"
+    assert not _migration_commits(bx)
+
+
+def test_failure_outside_git_restores_the_first_workers_changes(bx):
+    _legacy(bx)
+    saved = {p.relative_to(bx.coga_os): p.read_bytes() for p in bx.coga_os.rglob("*") if p.is_file()}
+    ledger = bx.coga_os / "log.md"
+    ledger.write_text(ledger.read_text().replace(_current_period(), "malformed"))
+    saved[Path("log.md")] = ledger.read_bytes()
+    (bx.root / ".git").rename(bx.root.parent / "saved.git")
+    result = _coga(bx, "recurring")
+    assert result.returncode != 0
+    assert "the checkout was restored" in result.stderr
+    for path, data in saved.items():
+        assert (bx.coga_os / path).read_bytes() == data
+    assert not (bx.coga_os / "log/retired/recurring/weekly.log").exists()
+
+
+@pytest.mark.parametrize("entry", ["nested", "period", "delegated", "report"])
+def test_other_launch_entry_points_skip_format_admission(bx, monkeypatch, entry):
+    from coga import launch, session
+
+    _ticket(bx, "old-branch", "active", STALE_WORKFLOW)
+    monkeypatch.setattr(session, "_owns", entry != "nested")
+    monkeypatch.setattr(format_bridge, "detect", lambda *args: pytest.fail("repeated format detection"))
+    # Run real target resolution and admission and stop before script/agent dispatch.
+    monkeypatch.setattr(launch._LaunchInvocation, "_classify_target", lambda self: launch.LaunchResult())
+    options = dict(agent_override=None, idle_timeout=None, max_session=None, launch_context="recurring")
+    if entry == "period":
+        launch.launch_recurring_period("recent", **options)
+    elif entry == "delegated":
+        launch.launch_with_before_spawn("recent", **options, return_timeout=True, before_spawn=lambda: None)
+    else:
+        launch.launch("recent", prompt_report=entry == "report")
+
+
+def test_stale_definition_refuses_but_an_existing_script_key_exempts_the_snapshot(bx):
+    definition = bx.coga_os / "workflows/code.md"
+    definition.write_text(definition.read_text().replace("name: code", "name: code\nenter: git/ticket-enter"))
+    cfg = load_config(bx.coga_os)
+    assert [ref for ref, _ in format_bridge.detect(cfg, LegacyLedger(cfg)).stale] == ["recent"]
+    _ticket(bx, "recent", "active", CURRENT_WORKFLOW.replace("  name: code", "  name: code\n  exit: null"))
+    assert not format_bridge.detect(cfg, LegacyLedger(cfg)).stale
+
+
+@pytest.mark.parametrize("existing_state", [False, True])
+def test_bridge_and_scan_share_a_lazy_ledger(bx, monkeypatch, existing_state):
+    from coga import recurring
+    from coga.recurring_state import write_serviced_period
+
+    cfg = load_config(bx.coga_os)
+    if existing_state:
+        write_serviced_period(cfg, "weekly", _current_period())
+    read = recurring.iter_log_messages
+    reads = []
+    monkeypatch.setattr(recurring, "iter_log_messages", lambda cfg: reads.append(cfg) or read(cfg))
+    ledger = LegacyLedger(cfg)
+    assert format_bridge.admit(cfg, sweep=True, legacy=ledger) is None
+    recurring.scan_due(cfg, legacy=ledger, allow_interactive=False)
+    assert len(reads) == (0 if existing_state else 1)
+
+
+def test_package_carrier_and_retired_log_are_in_the_migration_commit(bx):
+    from coga.recurring_state import is_carrier_file
+
+    _legacy(bx)
+    _write(bx.coga_os / "recurring/jobs.toml", "[jobs]\nblackboard-size = true\n")
+    with (bx.coga_os / "log.md").open("a", encoding="utf-8") as stream:
+        stream.write(f"{NOW} v1 [recurring/blackboard-size] [system] "
+                     f"created recurring/blackboard-size for {_current_period()}\n")
+    _commit(bx, "enable packaged job with a ledger")
+    old_run_log = (bx.coga_os / "tasks/recurring/weekly/events.log").read_bytes()
+    cfg = load_config(bx.coga_os)
+    assert format_bridge.admit(cfg, sweep=True) is None
+    [entry] = _migration_commits(bx)
+    commit = entry.split()[0]
+    carrier = bx.coga_os / "recurring/blackboard-size/ticket.md"
+    assert is_carrier_file(carrier)
+    assert carrier.read_bytes() == _remote(bx, "show", f"{commit}:coga/recurring/blackboard-size/ticket.md").encode()
+    assert _remote(bx, "show", f"{commit}:coga/log/retired/recurring/weekly.log").encode() == old_run_log
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_launch_refuses_to_convert_off_the_base(bx, monkeypatch, capfd, detached):
+    _legacy(bx)
+    if detached:
+        bx.git("checkout", "--detach")
+    else:
+        bx.checkout_branch("feature")
+    head = _remote_head(bx)
+    monkeypatch.setattr(format_bridge.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(format_bridge.typer, "confirm", lambda *a, **kw: True)
+    assert format_bridge.admit(load_config(bx.coga_os), sweep=False) == 2
+    assert "base" in capfd.readouterr().err
+    assert _ticket_status(bx, "legacy") == "status: in_progress"
+    assert _remote_head(bx) == head
+
+
+def test_second_invocation_cannot_admit_converted_files_before_publication(bx, monkeypatch):
+    _legacy(bx)
+    publish = format_bridge._publish
+    calls = []
+
+    def publish_while_another_launch_checks(cfg, state):
+        calls.append(format_bridge.admit(cfg, sweep=False))
+        return publish(cfg, state)
+
+    monkeypatch.setattr(format_bridge, "_publish", publish_while_another_launch_checks)
+    assert format_bridge.admit(load_config(bx.coga_os), sweep=True) is None
+    assert calls == [2]
+    assert len(_migration_commits(bx)) == 1
+
+
+def test_catchup_failure_reports_the_published_commit_and_preserves_staging(bx, monkeypatch, capfd):
+    _legacy(bx)
+    publish = format_bridge._publish
+    ticket = bx.coga_os / "tasks/legacy/ticket.md"
+    staged = "concurrent staged change\n"
+
+    def stage_before_push(cfg, state):
+        converted = ticket.read_bytes()
+        ticket.write_text(staged, encoding="utf-8")
+        bx.git("add", str(ticket))
+        ticket.write_bytes(converted)
+        return publish(cfg, state)
+
+    monkeypatch.setattr(format_bridge, "_publish", stage_before_push)
+    cfg = load_config(bx.coga_os)
+    assert format_bridge.admit(cfg, sweep=True) == 1
+    [entry] = _migration_commits(bx)
+    assert entry.split()[0] in capfd.readouterr().err
+    assert bx.git("show", ":coga/tasks/legacy/ticket.md") == staged
+    assert _ticket_status(bx, "legacy") == "status: active"
+    assert format_bridge.admit(cfg, sweep=True) == 2
+
+
+def test_stale_workflow_stops_launch_before_a_targets_exit_handoff(bx):
+    _ticket(bx, "old-branch", "active", STALE_WORKFLOW)
+    target = bx.coga_os / "tasks/recent/ticket.md"
+    with target.open("a", encoding="utf-8") as stream:
+        stream.write("\n## Step exit failure\n\n2026-11-01\n\nretry publication\n")
+    _commit(bx, "stale workflow and pending exit")
+    base = _remote_head(bx)
+    _ticket(bx, "pending", "draft")
+    result = _coga(bx, "launch", "recent")
+    assert result.returncode != 0
+    assert format_bridge.STEP_SCRIPTS_COMMAND in result.stderr
+    assert _remote_head(bx) == base

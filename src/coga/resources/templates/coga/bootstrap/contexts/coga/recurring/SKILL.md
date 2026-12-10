@@ -107,8 +107,8 @@ runs this migration with `--apply` at the start of a sweep in an active repo.
 The sweep then schedules from the migrated periods in the same invocation.
 The bridge uses the same selection rules: it keeps a higher existing value,
 deletes eligible `done` runs and retires their logs, and leaves open runs and
-pending exit handoffs. A sweep in an inactive repo changes nothing; it names
-the commands and runs no job. A named launch asks first when attended, and
+pending exit handoffs. An inactive repo skips the sweep, including a
+forced sweep, and names the manual commands. A named launch asks first when attended, and
 otherwise refuses with the command.
 
 ## Checkout policy

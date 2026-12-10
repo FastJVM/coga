@@ -98,6 +98,8 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `in_progress` tickets and unmigrated ledgers, runs the two packaged
   migration workers, and hands Git to the packaged `git/migration-publish`
   script ([coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#format-migration-bridge)).
+- `migration_files.py` records the two format workers’ file changes in
+  invocation scratch for verified publication and byte-preserving rollback.
 - `launch.py` owns launch readiness and supervision. `launch_script.py`
   resolves workflow scripts and ticket scripts and runs step scripts
   (`run_hook_script`). `task_env.py` exports

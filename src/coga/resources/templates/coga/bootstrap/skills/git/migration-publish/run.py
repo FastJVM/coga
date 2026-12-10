@@ -1,19 +1,20 @@
 """Temporary format-migration publisher (simplify/13).
 
 Removed by simplify/9 after 2027-03-09, together with `coga.format_bridge`.
-See SKILL.md for the three subcommands and `coga/git` for the contract.
+See SKILL.md for the two subcommands and `coga/git` for the contract.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from coga.migration_files import Image, changed_files, verify_result
 from coga.recurring_checkout import (
     RecurringCheckoutError,
     base_remote,
@@ -106,55 +107,52 @@ def check() -> int:
                 f"`{remote}/{branch}`; pull or reconcile `{branch}` with "
                 f"`{remote}/{branch}`, then retry"
             )
-    ignored = [path for code, path in _status(coga or ".", ignored=True) if code == "!!"]
     print(json.dumps({
         "mode": "git", "base": branch, "remote": remote, "oid": head,
-        "coga": coga or ".", "ignored": ignored,
+        "coga": coga or ".",
     }))
     return 0
 
 
-def _changed(state: dict) -> list[str]:
-    before = set(state["ignored"])
-    return sorted(
-        path for code, path in _status(state["coga"], ignored=True)
-        if not (code == "!!" and path in before)
-    )
+def _entry(
+    journal: Path, path: str, image: Image, *, write: bool = False, git_mode: str | None = None,
+) -> tuple[str, str] | None:
+    if image is None or image[1] is None:
+        return None
+    mode, digest = image
+    args = ["hash-object"]
+    if write:
+        args.append("-w")
+    oid = _out(*args, "--path", path, str(journal / digest))
+    return git_mode or ("100755" if mode & stat.S_IXUSR else "100644"), oid
 
 
-def _restore(state: dict, paths: list[str]) -> None:
-    oid = state["oid"]
-    top = Path(_out("rev-parse", "--show-toplevel")).resolve()
-    for path in paths:
-        if _git("cat-file", "-e", f"{oid}:{path}").returncode == 0:
-            _out("checkout", oid, "--", path)
-            continue
-        target = top / path
-        if target.is_dir() and not target.is_symlink():
-            shutil.rmtree(target)
-        elif target.exists() or target.is_symlink():
-            target.unlink()
-        parent = target.parent
-        while parent != top and parent.is_dir() and not any(parent.iterdir()):
-            parent.rmdir()
-            parent = parent.parent
-
-
-def restore(state: dict) -> int:
-    if state["mode"] != "git":
-        return 0
-    paths = _changed(state)
-    try:
-        _restore(state, paths)
-    except (MigrationGitError, OSError) as exc:
-        raise MigrationGitError(
-            f"could not restore {', '.join(paths)} to {state['oid'][:12]}: {exc}; "
-            f"restore them with `git checkout {state['oid'][:12]} -- <path>` and "
-            "delete the files it does not know"
-        ) from exc
-    if paths:
-        print(f"{PREFIX}: restored {len(paths)} path(s) to {state['oid'][:12]}", file=sys.stderr)
-    return 0
+def _migration_tree(state: dict, journal: Path) -> str:
+    root = Path(state["coga"])
+    changes = changed_files(journal)
+    verify_result(root.absolute(), changes)
+    trust_mode = _git("config", "--bool", "core.filemode").stdout.strip() != "false"
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        _out("read-tree", state["oid"], env=env)
+        for name, (before, after) in changes.items():
+            if (before and before[1] is None) or (after and after[1] is None):
+                continue  # Git tracks files, not directory entries.
+            path = (root / name).as_posix()
+            base = _out("--literal-pathspecs", "ls-files", "--stage", "--", path, env=env)
+            base_entry = tuple(base.split()[:2]) if base else None
+            # Without executable-bit support Git retains a tracked file's mode.
+            git_mode = None if trust_mode else (base_entry[0] if base_entry else "100644")
+            expected = _entry(journal, path, before, git_mode=git_mode)
+            if base_entry != expected:
+                raise MigrationGitError(f"{path} changed after checkout preflight; reconcile and retry")
+            entry = _entry(journal, path, after, write=True, git_mode=git_mode)
+            if entry is None:
+                _out("update-index", "--force-remove", "--", path, env=env)
+            else:
+                mode, oid = entry
+                _out("update-index", "--add", "--cacheinfo", mode, oid, path, env=env)
+        return _out("write-tree", env=env)
 
 
 def publish(state: dict) -> int:
@@ -163,30 +161,20 @@ def publish(state: dict) -> int:
     oid, base, remote = state["oid"], state["base"], state["remote"]
     if _out("rev-parse", "HEAD") != oid or current_branch() != base:
         raise MigrationGitError(f"HEAD moved off `{base}` at {oid[:12]} during the migration")
-    paths = _changed(state)
-    if not paths:
+    tree = _migration_tree(state, Path(state["journal"]))
+    if tree == _out("rev-parse", f"{oid}^{{tree}}"):
         print(f"{PREFIX}: nothing changed; no migration commit")
         return 0
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
-            _out("read-tree", oid, env=env)
-            _out("add", "--all", "--force", "--", *paths, env=env)
-            tree = _out("write-tree", env=env)
-        commit = _out("commit-tree", tree, "-p", oid, "-m", MESSAGE)
-    except (MigrationGitError, OSError):
-        restore(state)
-        raise
+    commit = _out("commit-tree", tree, "-p", oid, "-m", MESSAGE)
     if remote is not None:
         pushed = _git("push", "--quiet", remote, f"{commit}:refs/heads/{base}")
         if pushed.returncode != 0:
             _out("update-ref", PENDING_REF, commit)
-            restore(state)
             print(
                 f"{PREFIX}: pushing the migration commit {commit[:12]} to "
                 f"`{remote}/{base}` was rejected: {pushed.stderr.strip()}\n"
-                f"{PREFIX}: the commit is kept at {PENDING_REF} and the checkout "
-                f"is back at {oid[:12]}. Fix the cause (for example pull "
+                f"{PREFIX}: the commit is kept at {PENDING_REF}. "
+                f"Fix the cause (for example pull "
                 f"`{base}` if `{remote}/{base}` moved), then rerun the command; "
                 "it migrates again and replaces the kept commit.",
                 file=sys.stderr,
@@ -194,14 +182,14 @@ def publish(state: dict) -> int:
             return 3
     try:
         _out("update-ref", f"refs/heads/{base}", commit, oid)
-        _out("reset", "--quiet")
-        _git("update-ref", "-d", PENDING_REF)
+        _out("read-tree", "-i", "-m", oid, commit)
+        _out("update-ref", "-d", PENDING_REF)
     except MigrationGitError as exc:
         where = f"`{remote}/{base}`" if remote else "nowhere (no remote)"
-        raise MigrationGitError(
-            f"published {commit} to {where}, but updating local `{base}` failed: "
-            f"{exc}; run `git reset --soft {commit}` on `{base}`"
-        ) from exc
+        print(f"{PREFIX}: migration commit {commit} published to {where}, but updating "
+              f"local `{base}` failed: {exc}. Reconcile the local ref and index with "
+              f"{commit} before retrying.", file=sys.stderr)
+        return 4  # The remote may already have the commit. Keep the worker output.
     if remote is None:
         print(f"{PREFIX}: committed {commit[:12]} on `{base}`; there is no remote to publish to")
     else:
@@ -210,8 +198,8 @@ def publish(state: dict) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 1 or argv[0] not in ("check", "publish", "restore"):
-        print("usage: run.py check|publish|restore", file=sys.stderr)
+    if len(argv) != 1 or argv[0] not in ("check", "publish"):
+        print("usage: run.py check|publish", file=sys.stderr)
         return 2
     try:
         if argv[0] == "check":
@@ -219,7 +207,7 @@ def main(argv: list[str]) -> int:
         state = json.loads(sys.stdin.read())
         if state["mode"] == "git":
             os.chdir(_out("rev-parse", "--show-toplevel"))
-        return publish(state) if argv[0] == "publish" else restore(state)
+        return publish(state)
     except (MigrationGitError, RecurringCheckoutError, OSError) as exc:
         print(f"{PREFIX}: {exc}", file=sys.stderr)
         return 2

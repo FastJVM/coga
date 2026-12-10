@@ -114,6 +114,7 @@ from coga.tasks import (
 from coga.ticket import (
     Ticket,
     TicketError,
+    TicketNotFoundError,
 )
 from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
 from coga.validate import TaskValidationError, assert_task_valid
@@ -407,9 +408,6 @@ class _LaunchInvocation:
                 _bail(f"{exc}\n{_onboarding_missing_message()}")
             _bail(str(exc))
 
-        if not self.prompt_report and (failure := exit_failure(self.cfg, self.ref)) is not None:
-            _bail(f"Cannot launch {self.ref.id_slug}: {failure}", exit_code=1)
-
         if (
             isinstance(self.ref, TaskRef)
             and self.ref.directory == "recurring"
@@ -435,8 +433,15 @@ class _LaunchInvocation:
                 if code is not None:
                     raise LaunchBail(code)
 
+        if not self.prompt_report and (failure := exit_failure(self.cfg, self.ref)) is not None:
+            _bail(f"Cannot launch {self.ref.id_slug}: {failure}", exit_code=1)
+
         if isinstance(self.ref, TaskRef):
-            frozen_ticket = read_ticket(self.ref)
+            try:
+                frozen_ticket = read_ticket(self.ref)
+            except TicketNotFoundError as exc:
+                # A successful recurring-state migration can retire this done run.
+                _bail(str(exc))
             status = frozen_ticket.status
             if not self.prompt_report and (
                 not isinstance(status, str) or status not in VALID_STATUSES

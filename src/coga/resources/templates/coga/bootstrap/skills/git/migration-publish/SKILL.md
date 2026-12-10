@@ -11,10 +11,9 @@ run it by hand. `coga/git` ("Format migration bridge") owns the contract.
   `<coga root>/tasks/`, `<coga root>/log/` or `<coga root>/log.md`). With a
   remote it also requires the local base to be at the fetched
   `<remote>/<base>`. It prints the verified state as JSON.
-- `publish` reads that JSON on stdin and commits every Coga-root path that
-  differs from the verified base OID. The commit is built in a temporary index
-  read from that OID and pushed as an ordinary fast-forward. A rejected push
-  keeps the commit at `refs/coga/migration/pending` and restores the
-  pre-apply bytes. Without a remote the commit lands on the local base only.
-- `restore` reads the same JSON and puts every changed Coga-root path back to
-  the verified base OID after a worker failed.
+- `publish` reads the check result and the path to the worker receipts on
+  stdin. It verifies the original file entries against the base, builds a
+  tree from the workers' converted bytes, and pushes its commit to the
+  base. Local catch-up carries unrelated index entries across. A rejected
+  push keeps the commit at `refs/coga/migration/pending`. The bridge uses
+  the receipts for rollback. Without a remote the commit lands locally.

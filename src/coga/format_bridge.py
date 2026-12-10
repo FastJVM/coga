@@ -25,20 +25,31 @@ deliberate, temporary exception to fail-loud detection.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 import typer
 
-from coga.config import Config
-from coga.paths import bootstrap_path, load_workflow, packaged_template_path, recurring_dir
+from coga.config import Config, ConfigError
+from coga.migration_files import JOURNAL_ENV, checked_path, deletion_paths, restore_files
+from coga.paths import (
+    bootstrap_path, load_workflow, packaged_template_path, recurring_dir,
+    ticket_log_path,
+)
+from coga.recurring_activity import check_activity
+from coga.run_state import preflight_work_dir, tmp_root
+from coga.step_scripts import exit_failure
 from coga.recurring import LegacyLedger, unmigrated_templates
-from coga.session import suppress_session_exit
+from coga.session import SUPPRESS_FILE_ENV, suppress_session_exit
 from coga.tasks import TaskRef, list_tasks, read_ticket
 from coga.ticket import TicketError
 from coga.validate import stale_workflow_reason
+from coga.workflow import WorkflowError
 
 REMOVE_AFTER = "2027-03-09"
 STEP_SCRIPTS_COMMAND = "coga launch bootstrap/migrate-step-scripts"
@@ -85,7 +96,7 @@ def detect(cfg: Config, legacy: LegacyLedger) -> Detection:
         if name not in definitions:
             try:
                 definitions[name] = load_workflow(cfg, name)
-            except Exception as exc:  # noqa: BLE001 — replayed to the predicate
+            except (ConfigError, OSError, ValueError, WorkflowError) as exc:
                 definitions[name] = exc
         value = definitions[name]
         if isinstance(value, Exception):
@@ -105,27 +116,22 @@ def detect(cfg: Config, legacy: LegacyLedger) -> Detection:
             found.in_progress.append(ref)
         elif status == "done" and ref.directory == "recurring":
             found.done_runs.append(ref)
-    found.unmigrated = [name for name, _ in unmigrated_templates(cfg, legacy)]
+    if not found.stale:
+        found.unmigrated = [name for name, _ in unmigrated_templates(cfg, legacy)]
     return found
 
 
-def _linked(root: Path, path: Path) -> bool:
-    """Whether any component of `path` below `root` is a symlink."""
-    current = root
-    for part in path.relative_to(root).parts:
-        current = current / part
-        if current.is_symlink():
-            return True
-    return False
-
-
-def _linked_targets(cfg: Config, found: Detection) -> list[Path]:
+def _check_targets(cfg: Config, found: Detection) -> None:
     root = cfg.repo_root
-    targets = [ref.ticket_path for ref in found.in_progress]
+    for ref in found.in_progress:
+        checked_path(root, ref.ticket_path)
+        checked_path(root, ticket_log_path(ref.path))
     if found.unmigrated:
-        targets += [ref.path for ref in found.done_runs]
-        targets += [recurring_dir(cfg) / name / "ticket.md" for name in found.unmigrated]
-    return [path for path in targets if _linked(root, path)]
+        for name in found.unmigrated:
+            checked_path(root, recurring_dir(cfg) / name / "ticket.md")
+        for ref in found.done_runs:
+            if not exit_failure(cfg, ref):
+                deletion_paths(cfg, ref.path)
 
 
 def _say(message: str, *, err: bool = True) -> None:
@@ -136,20 +142,31 @@ def _commands(lines: list[str]) -> str:
     return "\n".join(f"  {line}" for line in lines)
 
 
-def _git_script(cfg: Config, command: str, state: dict | None = None) -> subprocess.CompletedProcess[str]:
-    script = packaged_template_path("bootstrap", "skills", "git", "migration-publish", "run.py")
-    return subprocess.run(
-        [sys.executable, str(script), command],
-        cwd=cfg.repo_root, text=True, check=False,
-        input=None if state is None else json.dumps(state),
-        stdout=subprocess.PIPE if command == "check" else None,
-    )
+def _git_script() -> Path:
+    return packaged_template_path("bootstrap", "skills", "git", "migration-publish", "run.py")
 
 
-def _run_worker(cfg: Config, name: str) -> int:
+def _publish(cfg: Config, state: dict) -> tuple[int, bool]:
+    # Defer cancellation until we know whether Git published the commit.
+    with subprocess.Popen(
+        [sys.executable, str(_git_script()), "publish"], cwd=cfg.repo_root,
+        stdin=subprocess.PIPE, text=True, start_new_session=os.name == "posix",
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+    ) as child:
+        interrupted = False
+        try:
+            child.communicate(json.dumps(state))
+        except KeyboardInterrupt:
+            interrupted = True
+            child.communicate()
+    return child.returncode, interrupted
+
+
+def _run_worker(cfg: Config, name: str, journal: Path) -> int:
     script = bootstrap_path(cfg, name) / "ticket.py"
     return subprocess.run(
         [sys.executable, str(script), "--apply"], cwd=cfg.repo_root, check=False,
+        env={**os.environ, JOURNAL_ENV: str(journal)},
     ).returncode
 
 
@@ -159,7 +176,7 @@ def _stop(code: int) -> int:
 
 
 def admit(
-    cfg: Config, *, sweep: bool, inactive: bool = False,
+    cfg: Config, *, sweep: bool, inactive: bool | None = False,
     legacy: LegacyLedger | None = None,
 ) -> int | None:
     """None admits the invocation; an int ends it with that exit code.
@@ -168,15 +185,27 @@ def admit(
     `inactive`); otherwise the caller is a launch, which asks first. Every
     non-None result has already suppressed the session exit.
     """
+    location = os.environ.get(SUPPRESS_FILE_ENV)
+    marker = Path(location) if location else None
     try:
-        return _admit(cfg, sweep=sweep, inactive=inactive, legacy=legacy or LegacyLedger(cfg))
-    except KeyboardInterrupt:
+        if marker:
+            marker.touch()
+        code = _admit(cfg, sweep=sweep, inactive=inactive, legacy=legacy or LegacyLedger(cfg))
+        if marker and code is None:
+            marker.unlink(missing_ok=True)
+        return code
+    except BaseException:
         suppress_session_exit()
         raise
 
 
-def _admit(cfg: Config, *, sweep: bool, inactive: bool, legacy: LegacyLedger) -> int | None:
+def _admit(cfg: Config, *, sweep: bool, inactive: bool | None, legacy: LegacyLedger) -> int | None:
+    journal = tmp_root(cfg) / "format-migration"
+    if journal.exists():
+        return _busy(journal)
     found = detect(cfg, legacy)
+    if journal.exists():
+        return _busy(journal)
     if found.stale:
         ref, reason = found.stale[0]
         more = f" (and {len(found.stale) - 1} more)" if len(found.stale) > 1 else ""
@@ -193,6 +222,8 @@ def _admit(cfg: Config, *, sweep: bool, inactive: bool, legacy: LegacyLedger) ->
         f"(temporary bridge, removed after {REMOVE_AFTER}):\n"
         + _commands(found.summary())
     )
+    if sweep and inactive is None:
+        inactive = check_activity(cfg, date.today()).inactive
     if sweep and inactive:
         _say(
             f"{header}\nThe repo is inactive, so the sweep leaves it unchanged and "
@@ -200,59 +231,103 @@ def _admit(cfg: Config, *, sweep: bool, inactive: bool, legacy: LegacyLedger) ->
             err=False,
         )
         return _stop(0)
-    linked = _linked_targets(cfg, found)
-    if linked:
+    try:
+        _check_targets(cfg, found)
+    except OSError as exc:
         _say(
-            f"{header}\nThe migration would write through a symlink: "
-            f"{', '.join(str(p) for p in linked)}. Migrate by hand with\n"
+            f"{header}\n{exc}. Migrate by hand with\n"
             f"{_commands(found.commands())}\nNothing was started."
         )
         return _stop(2)
     if not sweep:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if not sys.stdin.isatty():
             _say(f"{header}\nRun\n{_commands(found.commands())}\nthen retry. Nothing was started.")
             return _stop(2)
         _say(header)
-        if not typer.confirm("migrate now?", default=False):
+        try:
+            accepted = typer.confirm("migrate now?", default=False, err=True)
+        except typer.Abort:  # Click translates terminal EOF and Ctrl-C to Abort.
+            accepted = False
+        if not accepted:
             _say(f"Not migrated. Run\n{_commands(found.commands())}\nthen retry.")
             return _stop(2)
-    return _apply(cfg, found)
+    return _apply(cfg, found, journal)
 
 
-def _apply(cfg: Config, found: Detection) -> int | None:
-    checked = _git_script(cfg, "check")
+def _busy(journal: Path) -> int:
+    _say(f"a migration already owns {journal}. Wait for it to finish. If its process "
+         "ended, reconcile the recorded files and remove that scratch directory before retrying.")
+    return _stop(2)
+
+
+class _RecoveryNeeded(Exception):
+    """The checkout needs human reconciliation with the retained receipts."""
+
+
+def _apply(cfg: Config, found: Detection, journal: Path) -> int | None:
+    preflight_work_dir(cfg)
+    try:
+        journal.mkdir(mode=0o700)
+    except FileExistsError:
+        return _busy(journal)
+    keep = False
+    try:
+        return _migrate(cfg, found, journal)
+    except _RecoveryNeeded as exc:
+        keep = True
+        _say(f"{exc}. Inspect the receipts in {journal} before retrying.")
+        return _stop(1)
+    finally:
+        if not keep:
+            shutil.rmtree(journal)
+
+
+def _migrate(cfg: Config, found: Detection, journal: Path) -> int | None:
+    checked = subprocess.run(
+        [sys.executable, str(_git_script()), "check"], cwd=cfg.repo_root,
+        text=True, stdout=subprocess.PIPE, check=False,
+    )
     if checked.returncode != 0:
         _say(f"cannot migrate automatically; nothing was changed. Or migrate by hand with\n"
              f"{_commands(found.commands())}")
+        return _stop(2)
+    if detect(cfg, LegacyLedger(cfg)) != found:
+        _say("migration targets changed during preflight; retry from the current checkout")
         return _stop(2)
     state = json.loads(checked.stdout)
     workers = (
         (["migrate-in-progress"] if found.in_progress else [])
         + (["migrate-recurring-state"] if found.unmigrated else [])
     )
-    for name in workers:
-        code = _run_worker(cfg, name)
-        if code != 0:
-            restored = _git_script(cfg, "restore", state).returncode == 0
-            if state["mode"] != "git":
-                note = "this checkout is not in Git, so its changes stay in place; review them"
-            elif restored:
-                note = "the checkout was restored"
-            else:
-                note = "restoring the checkout failed; see above"
-            _say(f"`{name}` failed (exit {code}); {note}. Nothing was published or started.")
+    state["journal"] = str(journal)
+    rollback = True
+    try:
+        for name in workers:
+            code = _run_worker(cfg, name, journal)
+            if code:
+                _say(f"`{name}` failed (exit {code}). Nothing was published or started.")
+                return _stop(1)
+        after = detect(cfg, LegacyLedger(cfg))
+        if after.convertible or after.stale:
+            _say("old-format state remains after applying migrations; run\n"
+                 + _commands(found.commands()))
             return _stop(1)
-    published = _git_script(cfg, "publish", state)
-    if published.returncode != 0:
-        return _stop(1)
-    if state["mode"] != "git":
-        _say("not a Git checkout; migrated in place without a commit", err=False)
-    after = detect(cfg, LegacyLedger(cfg))
-    if after.convertible or after.stale:
-        _say("the migration finished but old-format state remains:\n"
-             + _commands(after.summary()))
-        return _stop(1)
-    return None
+        code, interrupted = _publish(cfg, state)
+        rollback = code not in (0, 4)  # 4 reports a failure after publication.
+        if code == 4:
+            raise _RecoveryNeeded("local Git catch-up failed after creating the migration commit")
+        if interrupted or code:
+            return _stop(1)
+        if state["mode"] != "git":
+            _say("not a Git checkout; migrated in place without a commit", err=False)
+        return None
+    finally:
+        if rollback:
+            try:
+                restore_files(cfg.repo_root, journal)
+            except OSError as exc:
+                raise _RecoveryNeeded(f"could not finish restoring the checkout: {exc}") from exc
+            _say("the checkout was restored")
 
 
 __all__ = ["REMOVE_AFTER", "Detection", "admit", "detect"]

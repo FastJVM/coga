@@ -13,7 +13,7 @@ What changes for operators:
   publishes them as one base commit, `coga: migrate legacy ticket and
   recurring state`, then sweeps as usual.
 - **Inactive repos are left alone.** A sweep in an inactive repo prints the
-  two commands and does nothing else. When you work on such a repo again,
+  applicable commands and skips the repo, even with `--force`. When you work on such a repo again,
   `coga launch` asks before migrating. Answer `y`, or run the commands
   yourself:
 
@@ -23,7 +23,7 @@ What changes for operators:
   ```
 
 - **Stale frozen workflows refuse.** A live ticket frozen before step scripts
-  refuses every launch and sweep in that repo. Run
+  stops ordinary task launches and sweeps in that repo. Run
   `coga launch bootstrap/migrate-step-scripts` yourself; it can rewrite
   published branches.
 - **The migration needs a clean base checkout** that matches the remote.

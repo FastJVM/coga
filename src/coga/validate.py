@@ -1247,7 +1247,7 @@ def stale_workflow_reason(
     """
     from coga.workflow import STEP_SCRIPT_KEYS
 
-    if status in TERMINAL_STATUSES or not isinstance(wf, dict):
+    if not isinstance(wf, dict) or (isinstance(status, str) and status in TERMINAL_STATUSES):
         return None
     if any(key in wf for key in STEP_SCRIPT_KEYS):
         return None

@@ -37,7 +37,7 @@ from coga.recurring_autofix import (
     scan_lines_for_record,
 )
 from coga.recurring_checkout import prepare_checkout, repo_identity
-from coga.session import SESSION_ROOT_ENV, SUPPRESS_FILE_ENV, suppress_session_exit
+from coga.session import NESTED_ENV, SESSION_ROOT_ENV, SUPPRESS_FILE_ENV, suppress_session_exit
 from coga.recurring_state import (
     RecurringStateError,
     restore_recurring_section,
@@ -730,13 +730,12 @@ def _run_repo_recurring(
     with tempfile.TemporaryDirectory() as tmp:
         marker = Path(tmp) / "suppress"
         env = {**os.environ, SUPPRESS_FILE_ENV: str(marker)}
-        code = subprocess.run(argv, cwd=repo, env=env, check=False).returncode
-        if marker.exists() and os.environ.get(SESSION_ROOT_ENV) and (
-            Path(os.environ[SESSION_ROOT_ENV]).resolve() == repo.resolve()
-        ):
-            # The child shares this session's root: its stop is this session's.
-            suppress_session_exit()
-    return code
+        try:
+            return subprocess.run(argv, cwd=repo, env=env, check=False).returncode
+        finally:
+            parent_root = os.environ.get(SESSION_ROOT_ENV)
+            if marker.exists() and parent_root and Path(parent_root).resolve() == repo.resolve():
+                suppress_session_exit()
 
 
 def run_recurring_scan_recipe(cfg: Config, argv: list[str]) -> int:
@@ -783,16 +782,16 @@ def run_recurring_scan(
     activity = RepoActivity() if force else check_activity(cfg, today)
     if activity.error:
         typer.echo(f"Recurring activity unknown ({activity.error}); treating repo as active.", err=True)
+    # Forced scheduling still needs the real activity decision if a migration is due.
+    legacy = LegacyLedger(cfg)
+    bridged = admit_format(cfg, sweep=True, inactive=None if force else activity.inactive, legacy=legacy)
+    if bridged is not None:
+        return bridged
     if activity.inactive:
         typer.echo(
             f"Local ticket activity last recorded {activity.inactive_since} "
             f"(window {cfg.recurring_idle_days} days)."
         )
-    # Temporary (simplify/13): removed by simplify/9 after 2027-03-09.
-    legacy = LegacyLedger(cfg)
-    bridged = admit_format(cfg, sweep=True, inactive=activity.inactive, legacy=legacy)
-    if bridged is not None:
-        return bridged
     record = RunRecord(
         started=datetime.now(), repo=cfg.repo_root.name, force=force,
         interactive=interactive, agent_override=agent_override,
@@ -1147,9 +1146,10 @@ def run_recurring_named(
         typer.echo(str(exc), err=True)
         return 2
     # Temporary (simplify/13): removed by simplify/9 after 2027-03-09.
-    bridged = admit_format(cfg, sweep=False)
-    if bridged is not None:
-        return bridged
+    if os.environ.get(NESTED_ENV) != "1":
+        bridged = admit_format(cfg, sweep=False)
+        if bridged is not None:
+            return bridged
     record = RunRecord(
         started=datetime.now(), repo=cfg.repo_root.name, on_demand=name,
         interactive=interactive, agent_override=agent_override,
