@@ -396,6 +396,7 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     ) = _parse_slack_notification(
         shared.get("notification"),
         local.get("notification"),
+        selected="slack" in notification_channels,
     )
     aliases = _parse_aliases(shared.get("aliases", {}))
     extensions = _parse_extensions(shared.get("extensions", {}))
@@ -1021,6 +1022,8 @@ def _notification_slack_table(raw: dict | None, label: str) -> dict | None:
 def _parse_slack_notification(
     shared_notification: dict | None,
     local_notification: dict | None,
+    *,
+    selected: bool,
 ) -> tuple[
     str | None,
     str | None,
@@ -1035,15 +1038,13 @@ def _parse_slack_notification(
     local_slack = _notification_slack_table(
         local_notification, "[notification] in coga.local.toml"
     )
+    enabled = _resolve_notification_slack_enabled(shared_slack, local_slack)
     webhook = _resolve_notification_slack_webhook(
         shared_slack,
         local_slack,
+        active=selected and enabled,
     )
     important_webhook = _resolve_notification_slack_important_webhook(
-        shared_slack,
-        local_slack,
-    )
-    enabled = _resolve_notification_slack_enabled(
         shared_slack,
         local_slack,
     )
@@ -1067,6 +1068,8 @@ def _parse_slack_notification(
 def _resolve_notification_slack_webhook(
     shared: dict | None,
     local: dict | None,
+    *,
+    active: bool,
 ) -> str | None:
     """Resolve Slack webhook with local overriding shared."""
     for table in (local, shared):
@@ -1078,8 +1081,7 @@ def _resolve_notification_slack_webhook(
                     f"(got {type(value).__name__})"
                 )
             return _resolve_secret_value(value) or None
-    value = os.environ.get("SLACK_WEBHOOK_URL")
-    if value:
+    if active and os.environ.get("SLACK_WEBHOOK_URL"):
         raise ConfigError(
             "Bare `SLACK_WEBHOOK_URL` is no longer supported. Declare "
             '`[notification.slack].webhook = "env:SLACK_WEBHOOK_URL"` in '

@@ -25,12 +25,6 @@ command with `PIP_REQUIRE_HASHES=0`. A venv made with `uv venv` (or
 or `uv pip install -e ".[test]"` installs all test tools, including pip. Run
 `coga validate --json` after config, workflow, or task-model changes.
 
-**Validate `tests/fixtures/seeded-repo/coga` with `env -u SLACK_WEBHOOK_URL coga validate --json`**
-when your shell exports that variable. The fixture has notifications off, and
-the config-load guard rejects a bare exported `SLACK_WEBHOOK_URL` with no
-`webhook` key (the shipped `coga.toml` notification comments). Unset the
-variable for the one command; do not edit the fixture's config to satisfy it.
-
 **A repo-wide `coga validate` refuses a shebang script that is not
 executable** (`non-executable-script`); the user-facing rule, remedy, and
 mode sources live in [coga/first-task](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md#0-check-readiness).

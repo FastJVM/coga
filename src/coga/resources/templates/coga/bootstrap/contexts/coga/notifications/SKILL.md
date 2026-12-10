@@ -33,7 +33,8 @@ ends a session, even for a stateless `bootstrap/<name>` target.
 The `--- Notification channels ---` comments in the shipped `coga.toml` own
 the keys: opting in, `env:` webhook references, the important webhook, GIFs,
 the owner-to-Slack-ID map, the local opt-out, and `coga validate
---check-slack`. Notifications are off in a fresh repo. Webhook URLs are
+--check-slack`. Notifications are off in a fresh repo, even if its shell
+exports `SLACK_WEBHOOK_URL`. Webhook URLs are
 bearer tokens: commit only `env:` references (`coga/secrets`).
 
 ## Pinging the owner

@@ -20,7 +20,7 @@ import coga.logfile as logfile
 from coga.cli import app
 from coga.commands import init as init_cmd
 from coga.commands import update as update_cmd
-from coga.config import ConfigError, load_config
+from coga.config import load_config
 from coga.dependencies import AGENT_CLIS, AgentCLI
 from coga.notification import post
 from coga.paths import (
@@ -1123,11 +1123,7 @@ def test_init_hosting_scaffold_repo_seeds_onboarding(
 def test_init_tolerates_bare_slack_webhook_env_on_both_paths(
     tmp_path: Path, fake_vendor, monkeypatch: pytest.MonkeyPatch, filled: bool
 ) -> None:
-    """A bare `SLACK_WEBHOOK_URL` in the operator's environment must not crash
-    init. The empty-repo path loads the scaffolded config for its own audit
-    write, where the bare-env migration guard used to raise a traceback; the
-    filled path never loads config. Both must finish and print the same
-    opt-in tip, while the guard itself stays armed for the next command."""
+    """The fresh config loads during and after init with the same environment."""
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/xxx")
     target = _make_git_repo(tmp_path / "company")
     if filled:
@@ -1145,11 +1141,10 @@ def test_init_tolerates_bare_slack_webhook_env_on_both_paths(
         target / "coga" / "tasks" / "coga-build"
     )
     assert ("[coga-build] [coga:init] created" in log) is not filled
-    # The tolerance is scoped to init's one internal read: the variable is
-    # still exported afterwards, and an ordinary config load still refuses it.
     assert os.environ["SLACK_WEBHOOK_URL"] == "https://hooks.slack.com/services/xxx"
-    with pytest.raises(ConfigError, match="Bare `SLACK_WEBHOOK_URL`"):
-        load_config(target / "coga")
+    cfg = load_config(target / "coga")
+    assert cfg.notification_channels == ()
+    assert cfg.slack_webhook is None
 
 
 def test_init_next_steps_name_the_agent_cli_prerequisite(
