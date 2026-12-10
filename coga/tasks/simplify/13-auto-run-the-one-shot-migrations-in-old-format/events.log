@@ -1,0 +1,4 @@
+2026-12-09 20:58 v1 [simplify/13-auto-run-the-one-shot-migrations-in-old-format] [human:nicktoper] created (status=draft)
+2026-12-09 21:20 v1 [simplify/13-auto-run-the-one-shot-migrations-in-old-format] [human:nicktoper] activated (draft → active) — auto on launch
+2026-12-09 21:20 v1 [simplify/13-auto-run-the-one-shot-migrations-in-old-format] [human:nicktoper] launched (operator=claude, launch_agent=codex, agent=codex)
+2026-12-09 21:26 v1 [simplify/13-auto-run-the-one-shot-migrations-in-old-format] [agent:codex] advanced to step 2 (evaluate-design) → codex
