@@ -37,18 +37,46 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
 ## Description
 
 Several repositories still have tickets or recurring state from before Coga's
-current formats. These include patents and admin (owned by Zach), and the
-inactive case-report, multiply, tablet, thinkpick and demo-hackathon. Their
-next ordinary launch or recurring sweep should do the two local migrations
-and continue. The step-script migration can rewrite published branches, so
-the operator remains responsible for starting it.
+current formats. The active ones (coga, solarmonero, magicator) should
+migrate on their next recurring sweep and continue. The others (patents and
+admin, owned by Zach, and the inactive case-report, multiply, tablet,
+thinkpick and demo-hackathon) must not be migrated while inactive. When
+someone acts on one again, Coga asks before migrating. The step-script
+migration can rewrite published branches, so the operator remains
+responsible for starting it.
+
+### Owner decisions (2026-12-09, implement step)
+
+These override any conflicting criterion below.
+
+- **Sweep.** A sweep in an active repo applies both local migrations and
+  continues. A sweep in an old-format repo that `check_activity()` reports
+  inactive migrates nothing, prints one notice naming the bootstrap
+  commands, and skips the sweep. It runs no job, records no outcome and
+  publishes nothing.
+- **Ordinary launch.** On old format, an ordinary outermost launch asks
+  `migrate now? [y/N]` when stdin is a TTY. Yes applies the migrations
+  through the same publication boundary. No, or a non-interactive session,
+  refuses with the exact bootstrap commands. A launch never auto-applies
+  silently.
+- **Checkout refusals before detection** keep today's publication
+  behavior. The bridge suppresses session-exit publication only for its own
+  refusals and failures.
+- **Rejected migration push.** Keep the commit at
+  `refs/coga/migration/pending`, then restore the worktree and index to
+  their pre-apply bytes. The next invocation detects the legacy state again
+  and re-runs the workers, producing one fresh commit. Success deletes the
+  ref.
+- **Linked targets.** If any migration target (a ticket rewritten, or a run
+  directory deleted) resolves through a symlink, refuse the whole
+  invocation before any write. Name the path and the manual command.
 
 ### Acceptance criteria
 
@@ -353,3 +381,93 @@ Resolve the following before implementation. The repo-wide stale-workflow rule, 
 - Scope the ledger-read spy to legacy-period detection and scheduling. A normal non-forced sweep with idle detection enabled also reads `coga/log.md` through `logfile.last_activity_map()`. A whole-command assertion of zero reads on current-format state would measure that existing behavior too.
 - The three spec subsections compose under `## Description`. The split between the shared gate, packaged workers and packaged Git scripts fits the microkernel rule. The frozen `code/design-then-implement` workflow routes this review to the owner.
 - Linux baseline: `.venv/bin/python -m pytest -q tests/test_migrate_recurring_state.py tests/test_recurring_activity.py tests/test_recurring_enter_exit.py::test_sweep_refuses_a_modified_tracked_ticket` passed (14 tests). The two disposable probes above exercised current behavior. Full-suite and validation receipts belong to implementation.
+
+## Implement notes
+
+Owner answers to the four evaluator must-fix items were given in session on
+2026-12-09 and recorded under `### Owner decisions` in the Description:
+1 → only after detection; 2 → recovery ref + restore; 3 → inactive repos are
+not migrated, a sweep skips them, and a launch asks; 4 → refuse linked targets.
+The owner also narrowed the auto-migrated set to active repos (coga,
+solarmonero, magicator).
+
+Implementation committed as `c8cf2c4f444aeab32e2d4e52841389e8ad42c913` on the ticket branch, rebased onto
+`origin/main` `6cf991191fadc0eab0a350ace9d14e8da2974243` with `git/ticket-enter/run.py rebase` (base gained only
+ticket and session state). Remaining for peer review:
+
+- No test asserts that nested, per-period and delegated launches skip the
+  bridge; it holds by construction (only `launch()` passes
+  `format_bridge=True`, and only when `session.owns_session()`).
+- "A real script target observes active status" is covered indirectly: the
+  tests assert `status: active` and the unchanged step in the published
+  commit, and the attended-yes path admits. No `ticket.py` target test.
+- Changed paths come from a `git status` diff of the Coga root against the
+  verified base OID rather than a worker manifest. A clean checkout is
+  required first, so every change belongs to the migration.
+- The ledger-read spy covers bridge detection only, per the evaluator note.
+
+## PR
+
+```yaml
+title: Auto-run the one-shot format migrations until 2027-03-09
+author: claude
+author_evidence: >-
+  Implement session ran Claude Code (claude-opus-5-5), attended by the owner,
+  who answered the four evaluator must-fix items and narrowed scope in session.
+head: c8cf2c4f444aeab32e2d4e52841389e8ad42c913
+base: 6cf991191fadc0eab0a350ace9d14e8da2974243
+depth: deep
+rationale: >-
+  Adds an admission gate to every ordinary launch and sweep, a Git publisher
+  that commits and pushes to the base, and session-exit suppression. The
+  owner changed scope during implement (inactive repos skip, launches ask).
+  No independent review yet.
+implementation: >-
+  New temporary core module format_bridge.py (detection, refusal, worker
+  dispatch) hooked into launch._prepare_target and the recurring sweep and
+  named launch. New packaged git/migration-publish script (check, publish,
+  restore). session.py records ownership and lets the bridge skip the
+  session exit, including for a same-root recurring --all child.
+deviations: >-
+  Owner decisions recorded under Description "Owner decisions" replace the
+  original auto-apply-everywhere criteria; changed paths come from a git
+  status diff rather than a worker manifest.
+limitations: >-
+  No explicit test that nested or per-period launches skip the bridge and no
+  ticket.py script-target test; the attended prompt is tested in process.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: "Source map entry for format_bridge.py and the session hooks."
+  docs/release-notes/format-migration-bridge.md: "Operator release note for the bridge."
+  src/coga/format_bridge.py: "Temporary shared admission check and worker dispatch."
+  src/coga/launch.py: "Ordinary outermost launch opts into the bridge before reading status."
+  src/coga/recurring.py: "scan_due and unmigrated_templates accept a shared LegacyLedger."
+  src/coga/recurring_runner.py: "Sweep and named-launch hooks; --all child suppression marker."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "New Format migration bridge section owning the contract."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Status rewrite now runs through the bridge until 2027-03-09."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Ledger conversion and run retirement through the bridge."
+  src/coga/resources/templates/coga/bootstrap/skills/git/migration-publish/SKILL.md: "Packaged Git step description."
+  src/coga/resources/templates/coga/bootstrap/skills/git/migration-publish/run.py: "Check, isolated-index commit, push, restore and recovery ref."
+  src/coga/session.py: "Session ownership and session-exit suppression."
+  src/coga/validate.py: "Extract stale_workflow_reason for reuse; severity unchanged."
+  tests/conftest.py: "Reset session flags between in-process tests."
+  tests/required_package_resources.txt: "Require the new packaged script."
+  tests/test_format_bridge.py: "Subprocess CLI tests on a bare remote plus detection budget."
+  tests/test_packaging.py: "List the new packaged run.py."
+  tests/test_recurring.py: "Legacy-ledger sweep now migrates; named launch refuses with the command."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "Independent review is the next workflow step (peer-review)."
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: c8cf2c4f444aeab32e2d4e52841389e8ad42c913
+    base: 6cf991191fadc0eab0a350ace9d14e8da2974243
+    detail: "3220 passed, 27 skipped in 255s on Linux."
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: c8cf2c4f444aeab32e2d4e52841389e8ad42c913
+    base: 6cf991191fadc0eab0a350ace9d14e8da2974243
+    detail: "Exit 0; 0 errors, 70 warnings, none legacy-format or on this ticket."
+```
