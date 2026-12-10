@@ -352,6 +352,16 @@ def _isolate_tmpdir(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_session_flags(monkeypatch):
+    # In-process tests share `coga.session`'s ownership and suppression flags;
+    # one test's format-bridge stop must not skip another test's session exit.
+    from coga import session
+
+    monkeypatch.setattr(session, "_owns", False)
+    monkeypatch.setattr(session, "_suppressed", False)
+
+
+@pytest.fixture(autouse=True)
 def _quiet_run_state_socket_warning(monkeypatch):
     # pytest's basetemp paths exceed the 64-byte socket warning threshold, so
     # every in-process launch would add a stderr line that output-parsing tests
