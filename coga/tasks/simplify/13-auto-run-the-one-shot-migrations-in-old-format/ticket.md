@@ -37,7 +37,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -361,6 +361,7 @@ to `1af0794c51011123cf2844c219a465b493f007da` before handoff.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1348
 branch: coga/simplify-13-auto-run-the-one-shot-migrations-in-
 base: main
 remote: origin
