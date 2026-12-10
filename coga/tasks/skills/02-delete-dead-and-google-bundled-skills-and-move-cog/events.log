@@ -1,0 +1,3 @@
+2026-12-10 14:16 v1 [skills/02-delete-dead-and-google-bundled-skills-and-move-cog] [human:nicktoper] activated (draft → active) — auto on launch
+2026-12-10 14:16 v1 [skills/02-delete-dead-and-google-bundled-skills-and-move-cog] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-10 15:17 v1 [skills/02-delete-dead-and-google-bundled-skills-and-move-cog] [agent:claude] advanced to step 2 (peer-review) → codex — Implemented in db501039e; suite green (3128 passed). Other tickets' link repoints still need a separate commit on main.
