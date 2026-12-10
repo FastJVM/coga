@@ -1,6 +1,6 @@
 ---
 title: 13-Auto-run the one-shot migrations in old-format repos until 2027-03-09
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-09 20:58
 workflow:
@@ -37,7 +37,6 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
