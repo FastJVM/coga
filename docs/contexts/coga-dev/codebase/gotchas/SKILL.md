@@ -47,8 +47,9 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   validation leaves the ticket and a `created` log line on disk. For the
   `description` argument, `create.description_structure_problem` rejects a
   `##` line outside a code fence and an own-line blackboard fence before
-  anything is written, for every caller; generated text such as the autofix
-  analyst's body must be fitted first (`recurring_autofix.demote_headings`).
+  anything is written, for every caller; generated text such as an autofix
+  draft's description must be fitted first (`recurring/autofix/draft.py`
+  `demote_headings`).
   The verbatim `body` argument has no such guard: an extra `##` there only
   earns validate's `uncomposed-section` warning.
 - **Validate a prospective ticket before a config-dependent write.**
@@ -69,7 +70,9 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
   complete implementation, not a wrapper. `blackboard-size` and
   `blocker-reminders` reach `runner.run_entry`, which records failures and
   bumps a launched script task once on success. `trim-log` calls
-  `runner.run_reported` and bumps its own step. A period copies the file when
+  `runner.run_reported` and bumps its own step; `autofix` does the same only
+  when it found no problem lines, leaving the step open for its agent half
+  otherwise. A period copies the file when
   it is created, so editing the packaged file changes only later periods
   ([coga/edge-code](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md#upgrades)).
 - **`reminders.py` is only `run()` plus `SweepResult`** for downstream sweep

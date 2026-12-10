@@ -24,6 +24,10 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   [Dream ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) through
   `coga.paths.script_skill_library` and `runner.run_entry` (they never bump);
   their `SKILL.md` files own the contracts.
+- `recurring/autofix/{ticket,draft}.py`: the daily log scan that writes the
+  worklist, and the helper its agent half runs to file each draft; the
+  [`coga/recurring/autofix`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md)
+  topic owns the contract.
 - `recurring/blackboard-size/ticket.py`: the weekly oversized-blackboard
   report; its [template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md) owns the contract.
 - `recurring/blocker-reminders/ticket.py` implements the scheduled reminder
@@ -107,7 +111,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   and command planner `repl_supervisor_nt.py` (imported only on Windows by
   the shared entry),
   `service_order.py` (drain), `session_limits.py` (shared liveness parsing), `process_relay.py`
-  (foreground command/relay waits), `recurring_runner.py`, `recurring_autofix.py`,
+  (foreground command/relay waits), `recurring_runner.py`,
   `recurring_checkout.py` (shared base-branch checks,
   sweep preparation and repository identity), and `git_carry.py` (selected
   file backup, restore and log appends for both sweep and step scripts). `recurring.py` also owns the effective recurring

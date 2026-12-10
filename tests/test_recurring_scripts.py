@@ -35,6 +35,7 @@ PACKAGED = REPO_ROOT / "src" / "coga" / "resources" / "templates" / "coga"
 # Packaged recurring jobs whose `ticket.py` is a full implementation:
 # (template, worker function the scheduled `main` runs).
 SCRIPTED_TEMPLATES = (
+    ("autofix", "build"),
     ("blackboard-size", "run"),
     ("blocker-reminders", "run_blocker_reminders"),
     ("trim-log", "run_trim_log"),

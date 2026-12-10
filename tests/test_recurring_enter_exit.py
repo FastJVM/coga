@@ -221,7 +221,6 @@ def test_exit_leaves_a_base_checked_out_in_another_worktree_alone(rec):
 
 def test_recurring_relaunch_preserves_the_period_after_a_failed_push(rec, monkeypatch):
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     repo.git("config", "remote.origin.pushurl", str(repo.root.parent / "missing.git"))
     _enable_jobs(repo, "blackboard-size")
     runner = CliRunner()
@@ -318,7 +317,6 @@ def _push_from_other_clone(repo) -> None:
 
 def _sweep_creates_nothing(repo, monkeypatch, *jobs: str):
     """Run a bare sweep; assert it refused before creating any period task."""
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     _enable_jobs(repo, *jobs)
     log = repo.coga_os / "log.md"
     audit = log.read_bytes() if log.exists() else None
@@ -396,7 +394,6 @@ def test_without_the_preflight_a_base_ahead_breaks_the_second_period(rec, monkey
     import coga.recurring_runner as runner_module
 
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     monkeypatch.setattr(runner_module, "prepare_checkout", lambda cwd: PreparedCheckout())
     repo.git("commit", "--allow-empty", "-m", "unpushed")
     _enable_jobs(repo, "blackboard-size", "trim-log")
@@ -412,7 +409,6 @@ def test_without_the_preflight_a_base_ahead_breaks_the_second_period(rec, monkey
 
 def test_sweep_on_a_base_behind_its_remote_runs(rec, monkeypatch):
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     _push_from_other_clone(repo)
     _enable_jobs(repo, "blackboard-size")
     result = CliRunner().invoke(app, ["recurring"])
@@ -550,7 +546,6 @@ def test_sweep_refuses_a_failed_fast_forward_and_keeps_local_state(rec, monkeypa
     log = repo.coga_os / "log.md"
     log.write_text(log.read_text(encoding="utf-8") + "pending local line\n", encoding="utf-8")
     pending_log = log.read_bytes()
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     _enable_jobs(repo, "trim-log")
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
@@ -563,7 +558,6 @@ def test_sweep_refuses_a_failed_fast_forward_and_keeps_local_state(rec, monkeypa
 
 def test_daily_sweep_runs_when_only_the_log_is_dirty_and_incoming_commits_touch_it(rec, monkeypatch):
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     incoming = "2026-12-04T09:00:00Z remote v1 [other/1-remote] incoming line\n"
     local = "2026-12-04T09:05:00Z marc v1 [other/2-local] pending local line\n"
     remote_tip = _push_edit(repo, "coga/log.md", incoming)
@@ -606,7 +600,6 @@ def test_prepare_ignores_untracked_drafts_and_template_state(rec):
 def test_sweep_rereads_config_after_a_moving_fast_forward(rec, monkeypatch):
     """The pulled `coga.toml` names another owner: the sweep stops before scanning."""
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     remote_tip = _push_edit(repo, "coga/coga.toml", prepend='owner = "nick"\n')
     _enable_jobs(repo, "trim-log")
     result = CliRunner().invoke(app, ["recurring", "launch", "trim-log"])
@@ -734,7 +727,6 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
     and `## Recurring` travel together, nested tickets are published with the
     open run and removed with the finished one, outcome lines appear once."""
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     template = repo.coga_os / "recurring" / "cursor-job"
     template.mkdir(parents=True)
     (template / "ticket.md").write_text(_CURSOR_JOB, encoding="utf-8", newline="\n")
@@ -829,7 +821,6 @@ def test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it(rec
 
 def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     _enable_jobs(repo, "blackboard-size")
     # Git for Windows also runs server-side hooks with its shell.
     hook = repo.origin / "hooks/update"
@@ -862,7 +853,6 @@ def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
 
 def test_load_error_without_a_state_file_publishes_its_outcome(rec, monkeypatch):
     repo, _, _ = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     _enable_jobs(repo, "missing-definition")
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
@@ -1012,7 +1002,6 @@ def test_sweep_carries_a_late_ticket_log_line_across_an_incoming_commit(rec, mon
     from coga.logfile import append_log
 
     repo, ref, other = rec
-    monkeypatch.setenv("COGA_AUTOFIX", "0")
     remote_tip = _push_edit(repo, "README.md", "incoming\n")
     # A line written after the ticket's final exit (ticket 4 publishes it).
     late = append_log(load_config(repo.coga_os), other.id_slug, "human:marc", "owner 'a' → 'b'")
@@ -1117,3 +1106,45 @@ def test_prepare_compares_and_restores_exact_event_bytes(rec, diverged):
         assert _head(repo) == tip
     assert path.read_bytes() == working
     assert subprocess.check_output(["git", "cat-file", "blob", f":{rel}"], cwd=repo.root) == staged
+
+
+def test_autofix_with_problem_lines_and_no_tty_is_blocked_with_its_worklist(rec, monkeypatch):
+    """The bundled autofix job end to end without a TTY.
+
+    Its script finds a traceback in a ticket log and leaves the step open for
+    the agent half; with no TTY the agent phase is refused and the runner
+    blocks the run, so the worklist stays on the published run blackboard.
+    """
+    repo, nightly, _ = rec
+    (repo.coga_os / "recurring").mkdir(exist_ok=True)
+    (repo.coga_os / "recurring" / "jobs.toml").write_text(
+        "[jobs]\nautofix = true\n", encoding="utf-8", newline="\n",
+    )
+    from coga.logfile import append_log
+
+    append_log(
+        load_config(repo.coga_os), nightly.id_slug, "system",
+        "script exited with code 1: Traceback (most recent call last):\n"
+        "  File \"ticket.py\", line 1\nKeyError: 'X'",
+    )
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "select autofix")
+    repo.git("push", "-q", "origin", "main")
+
+    import coga.recurring_runner as recurring_runner
+
+    monkeypatch.setattr(recurring_runner, "interactive_stdio_has_tty", lambda: False)
+    result = CliRunner().invoke(app, ["recurring"])
+
+    assert result.exit_code == 2, result.output
+    assert "recurring/autofix: blocked — an agent run requires a TTY" in result.output
+    cfg = load_config(repo.coga_os)
+    ref = resolve_task(cfg, "recurring/autofix")
+    assert read_ticket(ref).status == "blocked"
+    board = read_blackboard(ref.ticket_path)
+    assert "## Autofix worklist" in board
+    assert f"`{nightly.id_slug}`" in board and "KeyError: 'X'" in board
+    clone = _second_clone(repo)
+    assert "## Autofix worklist" in (
+        clone / "coga/tasks/recurring/autofix/ticket.md"
+    ).read_text(encoding="utf-8")

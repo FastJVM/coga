@@ -50,9 +50,7 @@ ONBOARDING_TASK = "coga-build"
 # the script command ticket ``bootstrap/retire``; its trailing ``--`` keeps
 # ``--agent`` and ``--no-launch`` away from launch's own parser, so they reach
 # the script's argv. ``slack`` fronts the script command ticket
-# ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script,
-# and ``autofix-analyze`` fronts ``bootstrap/autofix-analyze`` so ``--agent`` and
-# ``--dry-run`` reach the run-log replay.
+# ``bootstrap/slack`` the same way, so ``--task``/``--message`` reach its script.
 DEFAULT_ALIASES: dict[str, str] = {
     "ticket": "launch bootstrap/ticket --",
     "usage": "launch --read-only bootstrap/usage --",
@@ -69,7 +67,6 @@ DEFAULT_ALIASES: dict[str, str] = {
     "retire": "launch bootstrap/retire --",
     "promote-recurring": "launch bootstrap/recurring-promote --",
     "slack": "launch bootstrap/slack --",
-    "autofix-analyze": "launch bootstrap/autofix-analyze --",
 }
 
 

@@ -216,9 +216,9 @@ def test_default_retire_alias_keeps_its_options_for_the_script(
     ]
 
 
-def test_autofix_analyze_is_default_alias_for_script_command_ticket() -> None:
-    """`autofix-analyze` fronts the run-log replay ticket, past launch's options."""
-    assert _DEFAULT_ALIASES["autofix-analyze"] == "launch bootstrap/autofix-analyze --"
+def test_autofix_analyze_alias_is_gone() -> None:
+    """The run-log replay was deleted with the post-sweep analyst."""
+    assert "autofix-analyze" not in _DEFAULT_ALIASES
     assert "autofix-analyze" not in _BUILTIN_COMMANDS
 
 

@@ -57,8 +57,7 @@ class AgentType:
     # spawn (positional and discussion shapes alike). Split with shlex. Used
     # for launch-mode flags the agent needs so its shell commands inherit
     # Coga's launch env — e.g. `--no-daemon` for Codex, whose shared
-    # app-server daemon otherwise runs shell commands with its own env. Not
-    # applied to the one-shot `analyze` argv.
+    # app-server daemon otherwise runs shell commands with its own env.
     launch_args: str = ""
     # Optional argv override for discussion prompts (`coga chat`, `coga ticket`):
     # the composed prompt rides as system/developer context instead of becoming
@@ -66,15 +65,6 @@ class AgentType:
     # token `{prompt}` is replaced with the composed prompt. Empty string lets
     # launch use its built-in defaults for known CLIs, then positional fallback.
     discussion: str = ""
-    # Optional argv override for the recurring sweep's post-run analysis call
-    # (`coga/recurring_autofix.py`). Not a launch: this is a one-shot,
-    # text-in/text-out call with no PTY, no REPL, and no lifecycle — the
-    # analyst reads a run record and answers, and Coga does every mutation.
-    # Parsed via `shlex.split`; the literal token `{prompt}` is replaced with
-    # the analysis prompt. Empty string uses the built-in defaults for known
-    # `claude` / `codex` CLIs; an unknown CLI with no override skips the
-    # analysis loudly rather than guessing an argv.
-    analyze: str = ""
     # Optional explicit target for the `other-agent` workflow role. This is
     # one-directional: each agent type chooses its own peer.
     peer: str | None = None
@@ -171,15 +161,9 @@ class Config:
     # tuple, because the processor is what skips a moved checkout — see
     # `_parse_upstream`.
     upstream_checkouts: tuple[Path, ...] = ()
-    # Agent type name for the recurring sweep's autofix analyst, from the
-    # shared `[autofix]` table. None means unset and `default_agent()` applies.
-    # It sits between the explicit `coga recurring --agent` override and that
-    # repo default so the meta-loop can use a different vendor than the work
-    # without changing the default or rerouting the whole sweep.
-    # Read by `coga.recurring_autofix._analyze_agent`; nothing else does.
-    autofix_agent: str | None = None
     # Shared `[autofix].contexts`, resolved at load and attached in declaration
-    # order to newly generated autofix tickets. Empty means no defaults.
+    # order to the draft tickets the `recurring/autofix` job files. Empty
+    # means no defaults.
     autofix_contexts: tuple[str, ...] = ()
     # Agent type named by top-level `default_agent`, machine-local
     # `coga.local.toml` winning over shared `coga.toml`. None means unset in
@@ -421,7 +405,7 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     ) = _parse_launch(shared.get("launch"), local.get("launch"))
     contexts_dir = _parse_layout(shared.get("layout"), root)
     upstream_checkouts = _parse_upstream(local.get("upstream"))
-    autofix_agent, autofix_contexts = _parse_autofix(shared.get("autofix"), agents)
+    autofix_contexts = _parse_autofix(shared.get("autofix"))
     authoring_agent = _parse_authoring(local.get("authoring"))
 
     # The operator's `user` must be set explicitly in `coga.local.toml` — coga
@@ -475,7 +459,6 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         owner=owner,
         contexts_dir=contexts_dir,
         upstream_checkouts=upstream_checkouts,
-        autofix_agent=autofix_agent,
         autofix_contexts=autofix_contexts,
         default_agent_name=default_agent_name,
         authoring_agent=authoring_agent,
@@ -602,7 +585,6 @@ _ALLOWED_AGENT_KEYS: frozenset[str] = frozenset({
     "session_id_flag",
     "launch_args",
     "discussion",
-    "analyze",
     "peer",
 })
 _ALLOWED_NOTIFICATION_KEYS: frozenset[str] = frozenset({"channels", "slack"})
@@ -631,9 +613,9 @@ _ALLOWED_TICKET_KEYS: frozenset[str] = frozenset({"fields"})
 # so it is deliberately absent from `_ALLOWED_LOCAL_SECTIONS`: one clone must
 # not resolve a context ref somewhere another clone doesn't.
 _ALLOWED_LAYOUT_KEYS: frozenset[str] = frozenset({"contexts"})
-# `[autofix]` is likewise shared-only: the analyst and generated tickets'
-# contexts are repo policy. See `Config.autofix_agent` and `autofix_contexts`.
-_ALLOWED_AUTOFIX_KEYS: frozenset[str] = frozenset({"agent", "contexts"})
+# `[autofix]` is likewise shared-only: the contexts the `recurring/autofix`
+# job attaches to its drafts are repo policy. See `Config.autofix_contexts`.
+_ALLOWED_AUTOFIX_KEYS: frozenset[str] = frozenset({"contexts"})
 # `[upstream]` is the mirror image of `[layout]`: local-only, never shared.
 # Its `checkouts` are absolute paths to *other* repos on this machine, so
 # committing them in coga.toml would name directories no other clone has.
@@ -758,12 +740,6 @@ def _parse_agents(raw: dict, local_raw: dict | None = None) -> dict[str, AgentTy
                 f"agents.{name}.launch_args must be a string "
                 f"(got {type(launch_args).__name__})"
             )
-        analyze = data.get("analyze", "")
-        if not isinstance(analyze, str):
-            raise ConfigError(
-                f"agents.{name}.analyze must be a string "
-                f"(got {type(analyze).__name__})"
-            )
         peer = data.get("peer")
         if peer is not None and not isinstance(peer, str):
             raise ConfigError(
@@ -779,7 +755,6 @@ def _parse_agents(raw: dict, local_raw: dict | None = None) -> dict[str, AgentTy
             session_id_flag=session_id_flag,
             launch_args=launch_args,
             discussion=discussion,
-            analyze=analyze,
             peer=peer,
         )
     for name, agent in out.items():
@@ -1599,33 +1574,16 @@ def _parse_authoring(local: object) -> str:
     return value.strip()
 
 
-def _parse_autofix(
-    shared: object, agents: dict[str, AgentType],
-) -> tuple[str | None, tuple[str, ...]]:
-    """Parse `[autofix]` analyst selection and generated-ticket context refs.
+def _parse_autofix(shared: object) -> tuple[str, ...]:
+    """Parse `[autofix].contexts`, the context refs `recurring/autofix` drafts get.
 
-    Validate the agent against the effective shared/local agent table here;
-    load_config resolves contexts once Config carries the effective root.
-    Both keys are optional. An absent agent keeps default_agent() fallback.
+    load_config resolves the refs once Config carries the effective root.
     """
     if shared is None:
-        return None, ()
+        return ()
     if not isinstance(shared, dict):
         raise ConfigError(f"[autofix] must be a table (got {type(shared).__name__})")
     _reject_unknown_keys(shared, _ALLOWED_AUTOFIX_KEYS, "[autofix]")
-    name = None
-    if "agent" in shared:
-        value = shared["agent"]
-        if not isinstance(value, str) or not value.strip():
-            raise ConfigError(
-                f"[autofix].agent must be a non-empty agent type name (got {value!r})"
-            )
-        name = value.strip()
-        if name not in agents:
-            raise ConfigError(
-                f"[autofix].agent names {name!r}, which is not defined in [agents]. "
-                f"Known: {sorted(agents)}."
-            )
     contexts = shared.get("contexts", [])
     if not isinstance(contexts, list):
         raise ConfigError(
@@ -1638,7 +1596,7 @@ def _parse_autofix(
                 f"[autofix].contexts[{index}] must be a non-empty context ref "
                 f"(got {ref!r})"
             )
-    return name, tuple(contexts)
+    return tuple(contexts)
 
 
 def _parse_default_agent(
@@ -1649,7 +1607,7 @@ def _parse_default_agent(
     The machine-local value wins over the shared one. Both are validated even
     when local wins, so a broken committed value still fails on the machine
     that overrides it. Each must name a type in the effective (merged)
-    `[agents.*]` table, checked at load like `[autofix] agent`, so a typo fails
+    `[agents.*]` table, checked at load, so a typo fails
     on the next command rather than mid-sweep. Unset in both, this returns None
     and `Config.default_agent()` keeps the first-declared fallback.
     """
@@ -1849,6 +1807,11 @@ def _launch_secret_names(env: Mapping[str, str]) -> set[str]:
     if not isinstance(names, list):
         return set()
     return {name for name in names if isinstance(name, str)}
+
+
+def launch_secret_values(env: Mapping[str, str]) -> tuple[str, ...]:
+    """Values already bound by launch that need redaction in tracked diagnostics."""
+    return tuple(env[name] for name in _launch_secret_names(env) if env.get(name))
 
 
 def step_script_env(declared: object) -> dict[str, str]:

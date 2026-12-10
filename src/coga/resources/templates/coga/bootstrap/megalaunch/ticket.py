@@ -131,6 +131,7 @@ from coga.tasks import (
     UnknownDirectoryError,
 )
 from coga.ticket import Ticket, TicketError, TicketNotFoundError
+from coga.text import last_line
 from coga.views import last_updated_map
 from rich.console import Console, Group
 from rich.live import Live
@@ -1558,7 +1559,7 @@ def _launch_chain(
             if phase.exit_code:
                 detail = f"script exited with code {phase.exit_code}"
                 if phase.stderr_tail:
-                    detail += f": {phase.stderr_tail}"
+                    detail += f": {last_line(phase.stderr_tail)}"
                 return _result(ref, "failed", detail,
                                launch_agent, launched=launched, stops_run=entered)
             if phase.ticket is None:

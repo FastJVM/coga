@@ -44,9 +44,9 @@ RECIPE_ROOTS: dict[str, RootResolver] = {
 }
 
 RECIPE_FAILURE_HEADING = "Recipe Failure"
-# Matches the per-task budget the sweep's run record keeps for a blackboard
-# (`recurring_autofix._MAX_BLACKBOARD_CHARS_PER_TASK`). Budget the whole
-# section so a long diagnostic cannot evict its recipe/exit/task header.
+# Budget the whole section, the same cap as a traceback in a log event
+# (`text.TRACEBACK_LIMIT`), so a long diagnostic cannot evict its
+# recipe/exit/task header.
 FAILURE_REPORT_CHARS = 4000
 
 

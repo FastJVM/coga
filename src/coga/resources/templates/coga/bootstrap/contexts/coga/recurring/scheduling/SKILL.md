@@ -51,8 +51,9 @@ For each enabled template, in order:
 4. Otherwise the run ticket is created, `serviced_period:` written, and the
    run launched ([run lifecycle](../SKILL.md#run-lifecycle)).
 
-Launches are sequential, most-overdue first. The sweep prints a scan table
-before launching.
+Launches are sequential, most-overdue first, except that `dream` and then
+[`autofix`](../autofix/SKILL.md) launch after every other due job
+(`recurring.LAUNCH_LAST`). The sweep prints a scan table before launching.
 
 ## Variants
 
@@ -75,7 +76,7 @@ step open is blocked with that reason.
 
 A checkout that runs cannot publish from (off the base branch, or a base
 ahead of or diverged from its remote) refuses the whole sweep or named launch
-before anything is created. It exits 2, sends one alert, and runs no autofix
+before anything is created. It exits 2 and sends one alert
 ([checkout check](../../git/SKILL.md#recurring-step-scripts)).
 
 One template's failure never cancels the rest: the sweep records it and runs
@@ -85,5 +86,5 @@ create) logs `failed (<reason>)` and is named on stderr, in the alert and in
 `problems:`. A run left blocked logs `failed (the runner blocked it:
 <reason>)`. The sweep and a named launch exit 2 when any template was
 skipped, refused or failed, or when the state commit could not be published;
-otherwise 0. The [autofix](../autofix/SKILL.md) loop runs afterwards without
-changing the exit code.
+otherwise 0. These outcome lines are what the
+[autofix](../autofix/SKILL.md) job reads.

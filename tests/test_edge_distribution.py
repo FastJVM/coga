@@ -717,7 +717,7 @@ def test_documented_trim_adoption_uses_resolved_interpreter(tmp_path, edge_wheel
 
 @windows_skip("POSIX shell migration runbook")
 def test_callers_inventory_finds_removed_autofix_analyze_recipe(tmp_path):
-    """Stock, customized and parked callers of the moved replay are inventoried."""
+    """Stock, customized, parked and alias callers of the deleted replay are inventoried."""
     root = tmp_path / "company"
     stock = root / "coga/recurring/nightly/ticket.md"
     custom = root / "coga/recurring/_custom-nightly/ticket.py"
@@ -736,6 +736,6 @@ def test_callers_inventory_finds_removed_autofix_analyze_recipe(tmp_path):
     found = _operator_command("callers", root, dict(os.environ)).splitlines()
 
     assert sorted(line.split(":", 1)[0] for line in found) == sorted(
-        str(p.relative_to(root)) for p in (stock, custom, parked)
+        str(p.relative_to(root)) for p in (stock, custom, parked, migrated)
     )
     assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before

@@ -32,10 +32,6 @@ from coga.recurring import (
     resolve_template_source, recurring_dir, run_status, scan_due, valid_template_name,
 )
 from coga.recurring_activity import RepoActivity, check_activity
-from coga.recurring_autofix import (
-    RunRecord, TaskOutcome, blackboard_for_ref, outcome_for_ref, run_autofix,
-    scan_lines_for_record,
-)
 from coga.recurring_checkout import prepare_checkout, repo_identity
 from coga.session import NESTED_ENV, SESSION_ROOT_ENV, SUPPRESS_FILE_ENV, suppress_session_exit
 from coga.recurring_state import (
@@ -115,6 +111,33 @@ def _repo_label(coga_os: Path, root: Path) -> str:
 
 
 
+@dataclass(frozen=True)
+class RunOutcome:
+    """How one run ended, for its outcome line and the damage warning.
+
+    `result` is `completed`, `failed`, `timed-out`, `unfinished`, `refused`
+    or `damaged-template`; `final_status` is the run ticket's status after the
+    launch (None once a finished run is deleted).
+    """
+
+    template: str
+    slug: str
+    result: str
+    exit_code: int | None = None
+    final_status: str | None = None
+    detail: str = ""
+
+
+def _status_after_run(ref: TaskRef | None) -> str | None:
+    """The run ticket's status after its launch, or None when it is gone."""
+    if ref is None or not ref.ticket_path.exists():
+        return None
+    try:
+        return read_ticket(ref).status
+    except TicketError:
+        return None
+
+
 def _task_outcome(
     cfg: Config,
     template: str,
@@ -126,8 +149,8 @@ def _task_outcome(
     template_damage: str | None = None,
     detail: str = "",
     blocked: str = "",
-) -> TaskOutcome:
-    """Classify one run for the record.
+) -> RunOutcome:
+    """Classify one run for its outcome line.
 
     The ticket's status after the run *is* the outcome. A finished run is
     deleted at completion, so a missing ticket after a clean launch means it
@@ -138,7 +161,7 @@ def _task_outcome(
     its own step cleanly *and* overwrote the template it was composed from. It
     overrides an otherwise-clean result so the sweep counts it as a problem.
     """
-    status = outcome_for_ref(cfg, ref)
+    status = _status_after_run(ref)
     if not result:
         # Status first, `kind` only to explain it. `kind == "script"` says the
         # deterministic phase ended the launch — including the ordinary success
@@ -188,29 +211,25 @@ def _task_outcome(
         # check exists for, so it must not be reportable as success.
         result = "damaged-template"
         detail = f"{detail}; {template_damage}" if detail else template_damage
-    return TaskOutcome(
+    return RunOutcome(
         template=template,
         slug=ref.id_slug if ref else template,
         result=result,
         exit_code=exit_code,
         final_status=status,
         detail=detail,
-        blackboard=blackboard_for_ref(ref),
     )
 
 
 def _record_outcome(
-    cfg: Config, record: RunRecord, pub: _Publication, outcome: TaskOutcome,
+    cfg: Config, pub: _Publication, outcome: RunOutcome,
     period: str | None, notes: list[str] | None = None,
 ) -> None:
-    """Record one run: run record, damage warning, and its outcome line.
+    """Record one run: its outcome line, and a warning on template damage.
 
-    `COGA_AUTOFIX=0` deliberately disables run-log rendering and analysis, but
-    damage to the next firing's instructions cannot become silent with it.
-    The structured outcome still feeds the analyst when enabled; stderr is the
-    unconditional correction-loop signal.
+    The outcome line is what `recurring/autofix` reads back from the logs;
+    damage to the next firing's instructions is also printed in red.
     """
-    record.add(outcome)
     reasons = list(notes or [])
     if outcome.result == "completed":
         _log_outcome(cfg, pub, outcome.template, period, "ok", "; ".join(reasons))
@@ -237,7 +256,7 @@ class DelegatedRunResult:
     """Exit status plus the delegated supervisor's termination class.
 
     `detail` carries a refusal's reason (an enter-script failure, a bad
-    status) into the run record's note, as `LaunchBail.reason` does for an
+    status) into the outcome line, as `LaunchBail.reason` does for an
     ordinary period.
     """
 
@@ -385,8 +404,7 @@ def _row_action(task: DueTask) -> tuple[str, str | None]:
 def scan_rows(scan: DueScan, now: datetime) -> list[tuple[str, str, str, str | None]]:
     """`(template, when, action, color)` for every row of the scan table.
 
-    Shared by the console table and the plain-text run record so both say the
-    same thing about each template.
+    The console table's rows.
     """
     rows: list[tuple[str, str, str, str | None]] = []
     for task in scan.tasks:
@@ -467,7 +485,7 @@ def _recurring_ref(template_name: str) -> str:
 
 
 def _report_open_run(
-    cfg: Config, pub: _Publication, record: RunRecord, task: DueTask,
+    cfg: Config, pub: _Publication, task: DueTask,
 ) -> None:
     """Skip a template whose run ticket already exists: notify once, log once."""
     assert task.ref is not None
@@ -478,7 +496,6 @@ def _report_open_run(
     )
     if task.detail:
         detail += f". {task.detail}"
-    record.scan_problems.append((task.ref.id_slug, detail))
     owner = None
     try:
         owner = read_ticket(task.ref).owner
@@ -493,7 +510,7 @@ def _report_open_run(
 
 
 def _report_scan(
-    cfg: Config, scan: DueScan, record: RunRecord, pub: _Publication,
+    cfg: Config, scan: DueScan, pub: _Publication,
 ) -> bool:
     """Print, notify and log everything the scan decided; True on any problem.
 
@@ -506,13 +523,11 @@ def _report_scan(
         if task.created and task.ref is not None:
             typer.echo(f"Created {task.ref.id_slug}")
     _print_table(scan)
-    record.scan_lines.extend(scan_lines_for_record(scan))
-    record.scan_errors.extend(scan.errors)
     pub.states.update(task.template for task in scan.tasks if not task.open_run)
     pub.removed.extend(scan.removed_runs)
     pub.templates.update(ref.slug for ref in scan.removed_runs)
     for task in scan.open_runs:
-        _report_open_run(cfg, pub, record, task)
+        _report_open_run(cfg, pub, task)
     for name, msg in scan.errors:
         _log_outcome(cfg, pub, name, scan.error_periods.get(name), "failed", msg)
     for name, _, reason in scan.agent_refusals:
@@ -792,10 +807,6 @@ def run_recurring_scan(
             f"Local ticket activity last recorded {activity.inactive_since} "
             f"(window {cfg.recurring_idle_days} days)."
         )
-    record = RunRecord(
-        started=datetime.now(), repo=cfg.repo_root.name, force=force,
-        interactive=interactive, agent_override=agent_override,
-    )
     pub = _Publication()
     agent_refusal = None if interactive_stdio_has_tty() else _AGENT_NEEDS_TTY
     problem = False
@@ -808,7 +819,7 @@ def run_recurring_scan(
             agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
             legacy=legacy,
         )
-        problem = _report_scan(cfg, scan, record, pub)
+        problem = _report_scan(cfg, scan, pub)
         due = scan.due
         if not due:
             if scan.open_runs:
@@ -824,13 +835,11 @@ def run_recurring_scan(
             ok = _launch_period(
                 cfg, task.ref, template=task.template, period=task.period_key,
                 interactive=interactive, agent_override=agent_override,
-                record=record, pub=pub, agent_spawn_refusal=agent_refusal,
+                pub=pub, agent_spawn_refusal=agent_refusal,
             )
             problem = problem or not ok
     finally:
         published = _publish_recurring_state(cfg, pub)
-        if not activity.inactive or record.outcomes:
-            run_autofix(cfg, record, agent_override=agent_override)
     return 2 if problem or not published or pub.log_failed else 0
 
 
@@ -1023,7 +1032,7 @@ def _run_delegated_task(
 
 def _launch_period(
     cfg: Config, ref: TaskRef, *, template: str, period: str, interactive: bool,
-    agent_override: str | None, record: RunRecord, pub: _Publication,
+    agent_override: str | None, pub: _Publication,
     agent_spawn_refusal: str | None = None,
 ) -> bool:
     """Launch one run this call created and settle it; True when it finished.
@@ -1037,14 +1046,14 @@ def _launch_period(
         ticket = read_ticket(ref)
     except (TicketError, OSError, UnicodeError) as exc:
         _record_outcome(
-            cfg, record, pub,
+            cfg, pub,
             _task_outcome(cfg, template, ref, result="refused", detail=str(exc)),
             period,
         )
         return False
     if ticket.status != "active":
         _record_outcome(
-            cfg, record, pub,
+            cfg, pub,
             _task_outcome(
                 cfg, template, ref, result="refused",
                 detail=f"run is {ticket.status}; not launched",
@@ -1120,7 +1129,7 @@ def _launch_period(
         template_damage=_damage_since(cfg, template, before),
         detail=detail if (code or handoff) and not blocked else "", blocked=blocked,
     )
-    _record_outcome(cfg, record, pub, outcome, period, notes)
+    _record_outcome(cfg, pub, outcome, period, notes)
     return outcome.result == "completed"
 
 
@@ -1150,22 +1159,16 @@ def run_recurring_named(
         bridged = admit_format(cfg, sweep=False)
         if bridged is not None:
             return bridged
-    record = RunRecord(
-        started=datetime.now(), repo=cfg.repo_root.name, on_demand=name,
-        interactive=interactive, agent_override=agent_override,
-    )
     pub = _Publication()
     code = 2
     published = True
     try:
         code = _run_named(
             cfg, name, interactive=interactive, agent_override=agent_override,
-            record=record, pub=pub,
+            pub=pub,
         )
     finally:
         published = _publish_recurring_state(cfg, pub)
-        if record.outcomes or record.scan_errors:
-            run_autofix(cfg, record, agent_override=agent_override)
     return code or (0 if published and not pub.log_failed else 2)
 
 
@@ -1179,7 +1182,7 @@ def _current_period(cfg: Config, name: str) -> str | None:
 
 def _run_named(
     cfg: Config, name: str, *, interactive: bool, agent_override: str | None,
-    record: RunRecord, pub: _Publication,
+    pub: _Publication,
 ) -> int:
     if not valid_template_name(name):
         typer.echo(f"invalid recurring template name {name!r}", err=True)
@@ -1188,7 +1191,6 @@ def _run_named(
     if source.definition_dir is None and source.error is None and source.reason is None:
         reason = f"no recurring task `recurring/{name}/`"
         typer.echo(reason, err=True)
-        record.scan_errors.append((name, reason))
         _log_outcome(cfg, pub, name, None, "failed", reason)
         return 2
     if source.error is None and not source.enabled:
@@ -1199,7 +1201,6 @@ def _run_named(
         outcome = create_named(cfg, name, removed_runs=pub.removed)
     except (RecurringError, WorkflowError) as exc:
         typer.echo(str(exc), err=True)
-        record.scan_errors.append((name, str(exc)))
         _log_outcome(cfg, pub, name, _current_period(cfg, name), "failed", str(exc))
         return 2
     for removed in pub.removed:
@@ -1212,7 +1213,7 @@ def _run_named(
             err=True,
         )
         _report_open_run(
-            cfg, pub, record,
+            cfg, pub,
             DueTask(
                 template=name, ref=outcome.ref, last_fire=datetime.now(),
                 created=False, status=status, period_key=outcome.period_key,
@@ -1225,6 +1226,6 @@ def _run_named(
     ok = _launch_period(
         cfg, outcome.ref, template=name, period=outcome.period_key,
         interactive=interactive, agent_override=agent_override,
-        record=record, pub=pub,
+        pub=pub,
     )
     return 0 if ok else 2
