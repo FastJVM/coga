@@ -1809,6 +1809,11 @@ def _launch_secret_names(env: Mapping[str, str]) -> set[str]:
     return {name for name in names if isinstance(name, str)}
 
 
+def launch_secret_values(env: Mapping[str, str]) -> tuple[str, ...]:
+    """Values already bound by launch that need redaction in tracked diagnostics."""
+    return tuple(env[name] for name in _launch_secret_names(env) if env.get(name))
+
+
 def step_script_env(declared: object) -> dict[str, str]:
     """Remove launch credentials without resolving anything for a step script."""
     env = scrub_op_auth_env(os.environ)

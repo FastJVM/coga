@@ -24,7 +24,7 @@ from coga.config import (
     build_launch_env,
     find_repo_root,
     load_config,
-    parse_inline_secrets,
+    launch_secret_values,
     step_script_env,
 )
 from coga.logfile import append_log
@@ -58,7 +58,9 @@ from coga.tasks import (
     resolve_target,
 )
 from coga.ticket import Ticket, TicketError
-from coga.text import TRACEBACK_HEADER, failure_report, last_line
+from coga.text import (
+    TRACEBACK_HEADER, TRACEBACK_LIMIT, cap_tail, last_line, redact_values, strip_ansi,
+)
 
 
 @dataclass(frozen=True)
@@ -70,8 +72,8 @@ class ScriptPhaseResult:
     ran: bool = True
     cfg: Config | None = None
     ref: TargetRef | None = None
-    # A failed child's stderr report (`text.failure_report`: its last
-    # traceback, else its last line) for the audit line; one-line summaries
+    # A failed child's stderr report (its last traceback, else its last
+    # line) for the audit line; one-line summaries
     # use `text.last_line` of it. The full stream still reaches the terminal.
     stderr_tail: str | None = None
 
@@ -150,18 +152,7 @@ def _normalize_exit_code(returncode: int) -> int:
     return 128 - returncode if returncode < 0 else returncode
 
 
-_STDERR_TAIL_LIMIT = 300
-# Stderr kept from a failing child to find its last traceback; bounded so a
-# chatty script cannot grow the launcher's memory without limit.
-_STDERR_KEEP_BYTES = 64 * 1024
-
-
-def _redact_secret_values(text: str, secret_values: Sequence[str]) -> str:
-    """Replace each declared secret value so the tail is safe to persist."""
-    # Longest first, so a value that contains another is replaced whole.
-    for value in sorted({v for v in secret_values if v}, key=len, reverse=True):
-        text = text.replace(value, "[redacted]")
-    return text
+_STDERR_LINE_LIMIT = 300
 
 
 def _run_teeing_stderr(
@@ -176,12 +167,16 @@ def _run_teeing_stderr(
     A failing step script explains itself at the end of stderr: a Python
     traceback, or one final line (`push-and-open-pr: ...`). Without a copy,
     that reason scrolls away in a megalaunch run and the log keeps only the
-    exit code. The report (`text.failure_report`: the last traceback, capped,
+    exit code. The report (the last traceback, capped,
     else the last line) goes to the tracked audit log, where
     `recurring/autofix` finds it, so the ticket's resolved secret values are
     redacted from it first; the live relay to the terminal is unchanged.
     """
-    kept = bytearray()
+    report = ""
+    saw_traceback = False
+    # A multi-line secret can straddle stderr reads. Redact its individual
+    # lines before applying either limit, including to a single long line.
+    secret_lines = [line for value in secret_values for line in value.splitlines()]
     # Relay to fd 2, the stream the child would have inherited, not to a
     # possibly swapped `sys.stderr`.
     try:
@@ -195,20 +190,26 @@ def _run_teeing_stderr(
                 view = memoryview(raw)
                 while view:
                     view = view[os.write(2, view):]
-                kept += raw
-                if len(kept) > _STDERR_KEEP_BYTES:
-                    del kept[: len(kept) - _STDERR_KEEP_BYTES]
+                line = redact_values(raw.decode("utf-8", "replace"), secret_lines)
+                line = strip_ansi(line).rstrip()
+                if not line:
+                    continue
+                header = line.rfind(TRACEBACK_HEADER)
+                if header >= 0:
+                    saw_traceback = True
+                    report = cap_tail(line[header:], TRACEBACK_LIMIT)
+                elif saw_traceback:
+                    report = cap_tail(report + "\n" + line, TRACEBACK_LIMIT)
+                else:
+                    report = line.strip()
+                    if len(report) > _STDERR_LINE_LIMIT:
+                        report = report[:_STDERR_LINE_LIMIT - 1] + "…"
         except BaseException:
             # As `subprocess.run` does: never leave the child running.
             process.kill()
             raise
         returncode = process.wait()
-    report = failure_report(
-        _redact_secret_values(kept.decode("utf-8", "replace"), secret_values)
-    )
-    if report is not None and TRACEBACK_HEADER not in report and len(report) > _STDERR_TAIL_LIMIT:
-        report = report[: _STDERR_TAIL_LIMIT - 1] + "…"
-    return _normalize_exit_code(returncode), report
+    return _normalize_exit_code(returncode), report or None
 
 
 def run_script_phase(
@@ -253,9 +254,7 @@ def run_script_phase(
     env = build_launch_env(cfg, ticket.secrets)
     # The scoped names now hold the resolved values; keep them to redact the
     # stderr tail before it reaches the audit log or a notification.
-    secret_values = tuple(
-        env[name] for name, _ in parse_inline_secrets(ticket.secrets) if env.get(name)
-    )
+    secret_values = launch_secret_values(env)
 
     if not stateless and not isinstance(ref, TaskRef):
         raise ValueError(

@@ -2133,6 +2133,32 @@ def test_failed_script_records_its_traceback(
     assert str(args[1]).endswith("KeyError: 'COGA_MISSING'")
 
 
+@pytest.mark.parametrize("padding", [5_000, 80_000])
+def test_long_script_traceback_keeps_the_final_exception(
+    script_repo: Path, monkeypatch: pytest.MonkeyPatch, padding: int,
+) -> None:
+    from coga.logfile import parse_events
+    from coga.text import TRACEBACK_LIMIT
+
+    ref = _create_script_task(
+        script_repo,
+        "import sys\nprint('Traceback (most recent call last):', file=sys.stderr)\n"
+        f"print('frame ' * {padding // 6}, file=sys.stderr)\n"
+        "print('ValueError: final diagnostic', file=sys.stderr)\nraise SystemExit(1)\n",
+    )
+    monkeypatch.setattr("coga.launch_script.post", lambda *a, **k: None)
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+    assert result.exit_code == 1
+    prefix = "script exited with code 1: "
+    [report] = [
+        event.message.removeprefix(prefix)
+        for event in parse_events((ref.path / "events.log").read_bytes())
+        if event.message and event.message.startswith(prefix)
+    ]
+    assert len(report) <= TRACEBACK_LIMIT
+    assert "frame " in report and report.endswith("ValueError: final diagnostic")
+
+
 def test_failed_script_redacts_declared_secrets_from_its_stderr_tail(
     script_repo: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -14,7 +14,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
+from coga.cli import app
 from coga.config import load_config
 from coga.create import create_task
 from coga.logfile import encode_log_message
@@ -82,6 +84,18 @@ def test_no_problem_lines_writes_nothing(seeded: Path, monkeypatch) -> None:
     assert ticket.read_bytes() == before
 
 
+def test_empty_run_scans_and_completes_in_its_selected_workspace(seeded: Path) -> None:
+    # Launch runs ticket.py from this parent. Discovering config there
+    # would select the other workspace for both the scan and its bump.
+    (seeded.parent / "coga.toml").write_text("version = 999\n", encoding="utf-8")
+    ref = create_named(load_config(seeded), "autofix").ref
+    result = CliRunner().invoke(app, ["launch", ref.id_slug])
+    assert result.exit_code == 0, result.output
+    assert not ref.path.exists()
+    retired = seeded / "log" / "retired" / "recurring" / "autofix.log"
+    assert "[system] task done" in retired.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(("message", "actor", "why"), [
     (f"script exited with code 1: {TRACEBACK}", "system", "traceback"),
     ("crashed: coga status\nValueError: boom", "system", "crash"),
@@ -89,6 +103,10 @@ def test_no_problem_lines_writes_nothing(seeded: Path, monkeypatch) -> None:
     ("run 2026-12-09 failed (the runner blocked it: ticket.py exited 1)", "system:recurring", "recurring run failed"),
     ("run 2026-12-09 skipped (open run (blocked))", "system:recurring", "recurring run skipped"),
     ("post failed: ConnectionError: DNS/name-resolution failure", "slack", "error"),
+    ("Error: disk full", "system", "error"),
+    ("Exception: aborted", "system", "error"),
+    ("job timeout", "system", "timeout"),
+    ('{"usage_status":"ok","exit_code":2}', "system", "session exit code 2"),
     ('{"usage_status":"ok","outcome_status":"failed","exit_kind":"natural"}', "system", "session failed"),
     ('{"usage_status":"ok","outcome_status":"completed","exit_kind":"crash"}', "system", "session exit crash"),
     ('{"usage_status":"unknown","usage_reason":"no transcript"}', "system", "usage unparsed (no transcript)"),
@@ -108,6 +126,9 @@ def test_problem_lines_are_selected(seeded: Path, message: str, actor: str, why:
     '{"usage_status":"ok","outcome_status":"completed","exit_kind":"natural"}',
     '{"usage_status":"ok","outcome_status":"interrupted","exit_kind":"natural"}',
     "launched (operator=claude, idle_timeout=900)",
+    "blocked: what timeout should we use?",
+    '{"usage_status":"ok","outcome_status":"interrupted","exit_kind":"crash","exit_code":130}',
+    '{"usage_status":"ok","exit_code":0,"request":"Explain Traceback (most recent call last):"}',
 ])
 def test_ordinary_lines_are_not_problems(seeded: Path, message: str) -> None:
     actor = "system:recurring" if message.startswith("run ") else "system"
@@ -132,16 +153,29 @@ def test_ticket_and_retired_logs_are_read(seeded: Path) -> None:
     ]
 
 
+def test_legacy_traceback_continuation_stays_with_its_event(seeded: Path) -> None:
+    (seeded / "log.md").write_text(
+        f"2026-12-09 11:00 [old/task] [system] child diagnostic\n{TRACEBACK}\n"
+        "2026-12-09 11:01 [next/task] [system] finished\n", encoding="utf-8",
+    )
+    _, [problem] = autofix.select_problems(load_config(seeded), NOW)
+    assert (problem.source, problem.ref, problem.why) == ("log.md", "old/task", "traceback")
+    assert problem.message == "child diagnostic\n" + TRACEBACK
+
+
 def test_window_starts_at_the_last_ok_outcome(seeded: Path) -> None:
     log = _session(seeded)
     _event(log, NOW - timedelta(days=2), "a/task", "system", "script exited with code 1")
+    _event(log, NOW - timedelta(days=1), "before/task", "system", "Error: already triaged")
     _event(log, NOW - timedelta(days=1), "recurring/autofix", "system:recurring", "run 2026-12-08 ok")
+    _event(log, NOW - timedelta(days=1), "after/task", "system", "Error: new failure")
+    _event(seeded / "log.md", NOW - timedelta(days=1), "other/task", "system", "Error: same minute")
     _event(log, NOW - timedelta(hours=3), "b/task", "system", "script exited with code 1")
 
     start, found = autofix.select_problems(load_config(seeded), NOW)
 
     assert start == (NOW - timedelta(days=1)).replace(second=0, microsecond=0)
-    assert [p.ref for p in found] == ["b/task"]
+    assert [p.ref for p in found] == ["other/task", "after/task", "b/task"]
 
 
 def test_window_falls_back_to_seven_days(seeded: Path) -> None:
@@ -201,6 +235,17 @@ def test_dream_then_autofix_launch_after_every_other_job() -> None:
 
 
 # --- draft.py -----------------------------------------------------------------
+
+
+def test_draft_command_files_in_the_selected_workspace(seeded: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("COGA_COGA_OS_ROOT", str(seeded))
+    monkeypatch.chdir(seeded.parent)
+    (seeded.parent / "coga.toml").write_text("version = 999\n", encoding="utf-8")
+    description = seeded.parent / "diagnostic.md"
+    description.write_text("A recurring run failed.", encoding="utf-8")
+    assert autofix_draft.main(["--title", "Fix the run", "--description-file", str(description)]) == 0
+    ref = resolve_task(load_config(seeded), capsys.readouterr().out.strip())
+    assert read_ticket(ref).status == "draft"
 
 
 def test_draft_attaches_contexts_demotes_headings_and_follows_the_peer_rule(

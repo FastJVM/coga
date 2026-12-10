@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 # Any CSI sequence — colour, cursor movement, erase-line — as emitted by a
 # child that believes it has a TTY.
@@ -26,22 +27,15 @@ def cap_tail(text: str, limit: int) -> str:
     """`text`, or its last `limit` characters behind a truncation marker."""
     if len(text) <= limit:
         return text
-    return "[... truncated ...]\n" + text[-(limit - 20):]
+    marker = "[... truncated ...]\n"
+    return marker + text[-(limit - len(marker)):]
 
 
-def failure_report(stderr: str) -> str | None:
-    """What a failed child's stderr says about its failure, for a log event.
-
-    The last traceback, from its header to the end, capped at
-    `TRACEBACK_LIMIT`; without one, the last non-empty line; None when the
-    stream is blank.
-    """
-    text = strip_ansi(stderr)
-    start = text.rfind(TRACEBACK_HEADER)
-    if start >= 0:
-        return cap_tail(text[start:].strip(), TRACEBACK_LIMIT)
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return lines[-1] if lines else None
+def redact_values(text: str, values: Iterable[str]) -> str:
+    """Replace known secret values before shortening a diagnostic."""
+    for value in sorted({v for v in values if v}, key=len, reverse=True):
+        text = text.replace(value, "[redacted]")
+    return text
 
 
 def last_line(text: str) -> str:
@@ -52,5 +46,5 @@ def last_line(text: str) -> str:
 
 __all__ = [
     "ANSI_RE", "TRACEBACK_HEADER", "TRACEBACK_LIMIT", "cap_tail",
-    "failure_report", "last_line", "strip_ansi",
+    "last_line", "redact_values", "strip_ansi",
 ]

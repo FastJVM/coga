@@ -53,8 +53,8 @@ MESSAGE_CHARS = 1500
 _OK_LINE = re.compile(r"^run \S+ ok\b")
 _SWEEP_PROBLEM = re.compile(r"^run \S+ (failed|skipped)\b")
 _SCRIPT_EXIT = re.compile(r"^script exited with code (\d+)")
-_ERROR_NAME = re.compile(r"\b[A-Z][A-Za-z0-9_]*(Error|Exception)\b:")
-_TIMEOUT = re.compile(r"\btimed out\b", re.IGNORECASE)
+_ERROR_NAME = re.compile(r"\b(?:[A-Z][A-Za-z0-9_]*)?(?:Error|Exception):")
+_TIMEOUT = re.compile(r"\b(?:timed out|timeout)\b", re.IGNORECASE)
 _FAILED_OUTCOMES = frozenset({"failed", "timed_out"})
 _FAILED_EXIT_KINDS = frozenset({"timeout", "crash"})
 
@@ -78,20 +78,24 @@ def _events(cfg: Config) -> list[tuple[Path, LogEvent]]:
     return out
 
 
-def window_start(events: list[tuple[Path, LogEvent]], now: datetime) -> datetime:
-    """The last `run <period> ok` time for this job, else `FALLBACK_DAYS` ago."""
-    finished = [
-        event.timestamp for _, event in events
-        if event.timestamp is not None and event.ref == JOB_REF
-        and event.actor == SWEEP_ACTOR and _OK_LINE.match(event.message or "")
-    ]
-    return max(finished) if finished else now - timedelta(days=FALLBACK_DAYS)
+def window_start(
+    events: list[tuple[Path, LogEvent]], now: datetime,
+) -> tuple[datetime, dict[Path, int]]:
+    """Start minute and offsets after the last success in logs with a tied timestamp."""
+    last_ok: dict[Path, tuple[datetime, int]] = {}
+    for path, event in events:
+        if (event.timestamp is not None and event.ref == JOB_REF
+                and event.actor == SWEEP_ACTOR and _OK_LINE.match(event.message or "")):
+            position = (event.timestamp, event.end)
+            last_ok[path] = max(last_ok.get(path, position), position)
+    if not last_ok:
+        return now - timedelta(days=FALLBACK_DAYS), {}
+    start = max(stamp for stamp, _ in last_ok.values())
+    return start, {path: end for path, (stamp, end) in last_ok.items() if stamp == start}
 
 
 def _usage_problem(message: str) -> str | None:
     """Why a usage record (a JSON message) is a problem, or None."""
-    if not message.startswith("{"):
-        return None
     try:
         data = json.loads(message)
     except ValueError:
@@ -100,16 +104,23 @@ def _usage_problem(message: str) -> str | None:
         return None
     if data.get("outcome_status") in _FAILED_OUTCOMES:
         return f"session {data['outcome_status']}"
-    if data.get("exit_kind") in _FAILED_EXIT_KINDS:
-        return f"session exit {data['exit_kind']}"
+    if data.get("outcome_status") != "interrupted":
+        if data.get("exit_kind") in _FAILED_EXIT_KINDS:
+            return f"session exit {data['exit_kind']}"
+        code = data.get("exit_code")
+        if type(code) is int and code != 0:
+            return f"session exit code {code}"
     if data.get("usage_status") != "ok":
         return f"usage unparsed ({data.get('usage_reason') or 'no reason'})"
     return None
 
 
-def problem_reason(event: LogEvent) -> str | None:
-    """Why `event` is a problem line, or None for an ordinary event."""
-    message = event.message or ""
+def problem_reason(actor: str | None, message: str) -> str | None:
+    """Why a log message is a problem, or None for an ordinary event."""
+    if message.startswith("{"):
+        return _usage_problem(message)
+    if message.startswith("blocked:"):
+        return None
     if TRACEBACK_HEADER in message:
         return "traceback"
     if message.startswith("crashed:"):
@@ -117,12 +128,10 @@ def problem_reason(event: LogEvent) -> str | None:
     exit_match = _SCRIPT_EXIT.match(message)
     if exit_match:
         return "script failed" if exit_match.group(1) != "0" else None
-    if event.actor == SWEEP_ACTOR:
+    if actor == SWEEP_ACTOR:
         sweep = _SWEEP_PROBLEM.match(message)
-        return f"recurring run {sweep.group(1)}" if sweep else None
-    usage = _usage_problem(message)
-    if usage is not None or message.startswith("{"):
-        return usage
+        if sweep:
+            return f"recurring run {sweep.group(1)}"
     if _ERROR_NAME.search(message):
         return "error"
     if _TIMEOUT.search(message):
@@ -133,18 +142,27 @@ def problem_reason(event: LogEvent) -> str | None:
 def select_problems(cfg: Config, now: datetime) -> tuple[datetime, list[Problem]]:
     """`(window start, problem lines in the window)`, oldest first."""
     events = _events(cfg)
-    start = window_start(events, now)
+    start, after_ok = window_start(events, now)
     found: list[Problem] = []
     for path, event in events:
         if event.timestamp is None or event.timestamp < start:
             continue
-        why = problem_reason(event)
+        if event.timestamp == start and event.start < after_ok.get(path, 0):
+            continue
+        message = event.message or ""
+        if event.version is None:
+            # Legacy events can span physical lines. The parser keeps their
+            # continuations in the original byte span, outside event.message.
+            continuation = event.raw.partition(b"\n")[2].decode("utf-8").rstrip("\r\n")
+            if continuation:
+                message += "\n" + continuation
+        why = problem_reason(event.actor, message)
         if why is None:
             continue
         found.append(Problem(
             source=path.relative_to(cfg.repo_root).as_posix(),
             timestamp=event.timestamp, ref=event.ref or "", actor=event.actor or "",
-            message=event.message or "", why=why,
+            message=message, why=why,
         ))
     found.sort(key=lambda p: (p.timestamp, p.source))
     return start, found
@@ -245,7 +263,8 @@ def build(cfg: Config, now: datetime | None = None) -> bool:
 
 
 def main() -> int:
-    cfg = load_config()
+    root = os.environ.get("COGA_COGA_OS_ROOT")
+    cfg = load_config(Path(root) if root else None)
     triage: list[bool] = []
 
     def worker(cfg: Config, argv: list[str]) -> int:
@@ -256,12 +275,13 @@ def main() -> int:
         return 0
 
     code = run_reported(cfg, NAME, worker, sys.argv[1:])
-    if code or triage[0] or not os.environ.get("COGA_TASK_SLUG"):
+    if code or triage[0] or not os.environ.get("COGA_SCRIPT_TASK"):
         # Problem lines: exit 0 with the step open, so the agent half runs.
         # Run by hand, there is no launched step to complete.
         return code
     return subprocess.run(
-        [sys.executable, "-m", "coga.cli", "bump", os.environ["COGA_TASK_SLUG"]], check=False,
+        [sys.executable, "-m", "coga.cli", "bump", os.environ["COGA_TASK_SLUG"]],
+        cwd=cfg.repo_root, check=False,
     ).returncode
 
 

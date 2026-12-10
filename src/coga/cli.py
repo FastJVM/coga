@@ -18,7 +18,7 @@ from coga.aliases import (
     DEFAULT_ALIASES as _DEFAULT_ALIASES,
     validate_aliases as _validate_aliases,
 )
-from coga.config import ConfigError, find_repo_root, load_config
+from coga.config import Config, ConfigError, find_repo_root, load_config
 
 
 def _print_version_and_exit(value: bool) -> None:
@@ -192,7 +192,7 @@ def _restore_default_sigpipe() -> None:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
 
-def _run_app() -> None:
+def _run_app(cfg: Config | None = None) -> None:
     """Dispatch to Typer, reporting a malformed tasks tree without a traceback.
 
     Discovery raises `TaskLayoutError` (file-form tickets, a duplicate slug)
@@ -208,7 +208,8 @@ def _run_app() -> None:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
     except Exception as exc:
-        _log_crash(exc)
+        if cfg is not None:
+            _log_crash(cfg, exc)
         raise
 
 
@@ -217,25 +218,27 @@ def _run_app() -> None:
 CRASH_LOG_REF = "coga"
 
 
-def _log_crash(exc: BaseException) -> None:
+def _log_crash(cfg: Config, exc: BaseException) -> None:
     """Write an uncaught exception's traceback to the session log.
 
-    One event, `crashed: coga <argv>` followed by the capped traceback, so
+    One event, `crashed: coga <command>` followed by the capped traceback, so
     `recurring/autofix` finds the crash in the logs. It runs before the session
     exit publishes them. A repo with no loadable configuration has no log to
     write to; a failed write is reported and never replaces the crash itself.
     """
     import traceback
 
+    from coga.config import launch_secret_values
     from coga.logfile import append_session_log
-    from coga.text import TRACEBACK_LIMIT, cap_tail
+    from coga.slack_response import redact_slack_webhook_credentials
+    from coga.text import TRACEBACK_LIMIT, cap_tail, redact_values
 
-    try:
-        cfg = load_config(require_user=False)
-    except ConfigError:
-        return
-    trace = cap_tail("".join(traceback.format_exception(exc)).strip(), TRACEBACK_LIMIT)
-    message = f"crashed: coga {shlex.join(sys.argv[1:])}\n{trace}"
+    label = "coga"
+    if len(sys.argv) > 1 and sys.argv[1] in _BUILTIN_COMMANDS:
+        label += " " + sys.argv[1]
+    trace = "".join(traceback.format_exception(exc)).strip()
+    trace = redact_slack_webhook_credentials(redact_values(trace, launch_secret_values(os.environ)))
+    message = f"crashed: {label}\n{cap_tail(trace, TRACEBACK_LIMIT)}"
     try:
         append_session_log(cfg, CRASH_LOG_REF, "system", message)
     except OSError as log_exc:
@@ -394,7 +397,7 @@ def _session_exit_wanted(argv: list[str], cfg: object) -> bool:
     return True
 
 
-def _run_with_session(cfg: object) -> None:
+def _run_with_session(cfg: Config | None) -> None:
     """Dispatch, then run the session exit when this process owns the session.
 
     The hook runs after a normal return, `SystemExit`, or any other exception.
@@ -404,10 +407,10 @@ def _run_with_session(cfg: object) -> None:
 
     owns = begin_session(cfg) if cfg is not None else False
     if not (owns and _session_exit_wanted(sys.argv, cfg)):
-        _run_app()
+        _run_app(cfg)
         return
     try:
-        _run_app()
+        _run_app(cfg)
     finally:
         run_session_exit(cfg)
 

@@ -40,8 +40,10 @@ open `autofix/` tickets and the exact `draft.py` command to use.
    fixed. When the cause is a blocked recurring run, its done criteria
    include deleting that run once fixed (`coga delete recurring/<name>`), so
    the template stops being skipped.
-4. Leave noise alone: a line explained by a normal, documented situation
-   (an interrupted session, a run the owner paused) is not a problem.
+4. Leave a routine owner ask to `recurring/blocker-reminders`. Before
+   filing a draft for a failed or skipped run, identify the execution
+   problem in its logs. An expected interruption or owner pause needs
+   no draft.
 5. Finish with `coga mark done <this run's slug>`.
 
 Work from the logs and the tickets they name. Do not investigate or change

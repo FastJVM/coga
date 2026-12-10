@@ -19,6 +19,7 @@ publish commits it. Prints the new ticket's ref.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -94,7 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     description = args.description_file.read_text(encoding="utf-8")
-    print(file_draft(load_config(), args.title.strip(), description))
+    root = os.environ.get("COGA_COGA_OS_ROOT")
+    cfg = load_config(Path(root) if root else None)
+    print(file_draft(cfg, args.title.strip(), description))
     return 0
 
 

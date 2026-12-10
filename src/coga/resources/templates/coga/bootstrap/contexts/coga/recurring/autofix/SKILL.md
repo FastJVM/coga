@@ -24,24 +24,28 @@ window includes that sweep's own failures.
 Every event log: each live ticket's `events.log`, the session logs
 `coga/log/*.log`, the retired ticket logs under `coga/log/retired/` and the
 frozen `coga/log.md`. A blocked recurring run and a template that failed to
-load need no separate scan: the sweep writes their `run <period> failed` or
-`skipped` outcome lines to the session log.
+load appear in the sweep's `run <period> failed` or `skipped` outcome
+lines. A standalone `blocked:` event is an ask for the owner. The
+[`blocker-reminders` job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
+follows up on unanswered asks.
 
 The script keeps the events in its window that are problem lines:
 
-- a Python traceback anywhere in the message;
+- a Python traceback in a diagnostic, including the continuation lines of a
+  legacy event;
 - `crashed: coga ...`, an uncaught exception in a `coga` command;
 - `script exited with code N` with N other than 0;
 - the sweep's `run <period> failed (...)` and `skipped (...)` outcome lines;
-- a usage record whose session failed or timed out, ended in a timeout or
-  crash, or whose usage could not be parsed (an interrupted session is not a
-  problem);
-- any other line naming an `...Error:` or `...Exception:`, or saying
-  `timed out`.
+- a usage record reporting a failed session, timeout, crash, nonzero exit
+  code or unreadable usage data. A recorded user interrupt is an expected exit;
+- an error line such as `Error:`, `Exception:` or `ValueError:`, or a
+  diagnostic that says `timed out` or `timeout`.
 
 The window starts at the sweep's last `run <period> ok` line for
 `recurring/autofix`, written when a run finishes, or seven days back when
-there is none (a new repo, or the line was trimmed). No cursor or
+there is none (a new repo, or the line was trimmed). Timestamps have minute
+precision. Within the outcome's log, only later events in that minute qualify.
+Other logs retain the whole minute because their relative order is unknown. No cursor or
 `state_keys` is stored, so a relaunched or blocked run recomputes the same
 list.
 
@@ -55,10 +59,11 @@ line is.
   to the ticket's `script exited with code N` event: its last traceback, else
   its last line. The ticket's resolved secret values are redacted first.
   Notifications keep one line.
-- **A crashing `coga` command.** An uncaught exception is logged to the
-  session log as `crashed: coga <argv>` followed by the traceback, under the
-  ref `coga`, and then re-raised. It is written before the session exit
-  publishes the logs.
+- **A crashing `coga` command.** During session dispatch, Coga records
+  `crashed: coga <command>` and the traceback in the session log under the
+  ref `coga`. The heading contains only the command name. Launch-bound
+  secret values are redacted from the traceback. Coga re-raises the
+  exception after recording it so the session exit can publish the log.
 
 The logs are tracked and published to the base, so a traceback is shared with
 the repo. Coga never logs a resolved secret, and a script must not print one.

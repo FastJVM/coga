@@ -262,7 +262,7 @@ The autofix run-log replay also left `runner.RECIPES`, then went away with
 the post-sweep analyst. Autofix is now the bundled `recurring/autofix` job:
 its log scan is the job's `ticket.py` and its draft filing is the sibling
 `draft.py` the agent runs, both beside the definition; core keeps only the
-traceback logging every command shares (`text.failure_report`,
+traceback logging at the launch and command boundaries (`launch_script`,
 `cli._log_crash`).
 
 Size exception: placement rules, open decisions and retained proofs stay together so reviewers can assess each command against the same kernel boundary.
