@@ -1,1 +1,3 @@
 2026-12-10 16:05 v1 [skills/03-fold-skills-into-contexts-so-coga-composes-only-do] [system] migrated (draft → active): the draft status was removed
+2026-12-10 20:49 v1 [skills/03-fold-skills-into-contexts-so-coga-composes-only-do] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-10 21:01 v1 [skills/03-fold-skills-into-contexts-so-coga-composes-only-do] [agent:claude] advanced to step 2 (evaluate-design) → codex

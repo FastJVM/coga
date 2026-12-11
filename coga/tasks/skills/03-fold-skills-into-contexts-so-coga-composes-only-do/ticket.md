@@ -44,57 +44,257 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 agent: claude
 ---
 
 ## Description
 
-Coga keeps one kind of composed knowledge: docs attached as contexts.
-Remove the skill concept from the kernel.
+Coga keeps one kind of composed knowledge: docs attached as contexts. Today
+the kernel also has "skills". A composed skill is the same thing as a composed
+context: the whole `SKILL.md` is inlined and only the layer title differs.
+Skills still cost a second resolver, a second override tree
+(`coga/skills/`), a generated agent view (`coga/.agent-skills/` plus
+`.claude/skills/coga` and `.codex/skills/coga` links), separate validation
+kinds, and a second idea for authors to learn. This ticket removes the skill
+concept from the kernel. Procedures become contexts, step scripts move beside
+the workflows, and job-specific docs move beside their owning job. Existing
+repos keep working through a small read-compat shim that 04 migrates away and
+deletes.
 
-### Shape to design (design step decides details)
+Owner decisions taken in this design step (2026-12-10, attended):
 
-- **Attachment**: ticket `skills:` and workflow step `skills:` go away.
-  Ticket-level procedure docs attach via `contexts:`. Step procedure lives in
-  the workflow: an inline `## <step>` section (already composed for a
-  skill-less step), or a shared step doc the step names, so `code/implement`
-  (used by 4 workflows) and `code/address-pr-comments` (5) keep one owner.
-  The design picks: shared step docs, or fewer `code/*` workflows.
-- **Progressive disclosure**: the composed layer must give the doc's path
-  so the agent can resolve its relative links and open them on demand.
-  Verify whether rendering shows it today; add it if not.
-- **Step scripts**: `run:`, `enter:`, `exit:` stop resolving through skill
-  directories. The seven `run.py` scripts (`git/ticket-enter`,
-  `git/ticket-exit`, `git/recurring-enter`, `git/recurring-exit`,
-  `git/push-and-open-pr`, `git/open-branch`, `code/merge-pr`) move beside the
-  workflows (e.g. `workflows/_scripts/<ref>/run.py`), local-first like
-  today.
-- **Bundled step skills move into workflows**: `code/*`, `direct/body`,
-  `coga/blockers/remind`. Dream's skills (`bootstrap/dream/*`,
-  `retro/done-ticket`) move beside the Dream template; `bootstrap/ticket`
-  into the `bootstrap/ticket` command ticket. Extract the ownership facts in
-  `scan-protocol` (Repo identity, Rule A, Rule B) into a context, probably
-  `coga/context-layout`.
-- **Remove**: skill resolution (`resolve_skill_path`, missing-skill
-  messages), `_skill_layers`, the `coga/.agent-skills/` view
-  (`agent_skills.py`) and `init`'s `.claude/skills/coga` / `.codex/skills/coga`
-  links, `bootstrap/skills/`, the `coga/skills/` layout entry, and
-  `coga/skill-management`.
-- `coga/knowledge`: fact vs procedure stays as an authoring convention for
-  docs, not a mechanism.
+- Workflow steps name shared procedure docs with a step-level `contexts:`
+  list, resolved by the same resolver as ticket `contexts:`. The step
+  procedures become user contexts under `coga/steps/`.
+- 03 ships a read-compat shim so it can merge before 04. 04 migrates repos
+  and deletes the shim.
+- The `bootstrap/ticket` interview procedure becomes the user context
+  `coga/tickets/authoring/interview`. The authoring projection attaches it
+  through `contexts:`.
+
+Base: this branch builds on 02 (PR #1350, deletes and moves `coga/show`,
+`coga/ticket/finalize`, `bootstrap/delete-task`, the Google skills,
+`coga/releasing`, `coga/testing/*` and `coga/recurring/verify`). Rebase on
+`main` after 02 merges. Refs removed by 02 are not covered here.
+
+### Acceptance criteria
+
+- [ ] `src/coga/resources/templates/coga/bootstrap/skills/` no longer exists.
+      Every file it held after 02 is moved, folded or deleted as listed under
+      "Where each bundled skill goes".
+- [ ] A workflow step accepts `contexts:` (a list of context refs). `freeze()`
+      writes it into the snapshot when it is non-empty. Compose renders each
+      step context as a layer in the position step skills hold today, titled
+      `Current step: <step> — <ref>`. A step with no `contexts:` and no legacy
+      skills still composes its inline `## <step>` section as it does today.
+- [ ] Every composed context layer (ticket contexts and step contexts) and
+      the repo `context.md` layer begins with one line naming its source file:
+      `Source: <path>`. The path is relative to the checkout root when the file
+      is inside the checkout, else absolute (packaged copies). An agent can
+      resolve the doc's relative links from it. The `--prompt-report` byte
+      counts include the line.
+- [ ] Every shipped workflow composes its step procedure without a skill ref:
+      `code/*` and `docs/with-review` through step `contexts:` refs under
+      `coga/steps/`. `direct/body` and `recurring/body` use
+      `coga/steps/direct/body`. `blocker-reminders/run` uses an inline
+      `## remind` section.
+- [ ] `run:`, `enter:`, `exit:` and `[session] exit` keep their ref strings
+      (`git/ticket-enter` and so on). They resolve to
+      `<coga root>/workflows/_scripts/<ref>/run.py`, else the packaged
+      `bootstrap/workflows/_scripts/<ref>/run.py`. No frozen ticket or config
+      changes for scripts. `git/_lib` moves to `workflows/_scripts/git/_lib/`
+      and is found by the renamed `coga.paths.script_library(ref)`.
+- [ ] Removed from the kernel: `resolve_skill_path`, `skill_unresolved`,
+      `missing_skill_message`, `skill_resolution_paths`, `skill_path`,
+      `skill_dir`, `bootstrap_skill_path`, `bootstrap_skill_dir`,
+      `skills_root`, `bundled_skills_root`, `resolve_skill_library`,
+      `script_skill_library`, `_REMOVED_BUNDLED_SKILL_MESSAGES` (all in
+      `paths.py`), `compose._skill_layers` / `_resolve_skill` /
+      `_missing_skill_message`, `agent_skills.py`,
+      `launch._refresh_agent_skills_for_launch`, init's
+      `_link_skills_for_agents` / `_AGENT_SKILL_DIRS`,
+      `update.packaged_bootstrap_skills_dir`, the `skills/_template` scaffold,
+      `Ticket.skills`, `create_task(skills=)`, and `WorkflowStep.skills`.
+      Only the shim module below may still name skills, plus the uninstall
+      and gitignore cleanup it lists.
+- [ ] The shim keeps an unmigrated repo working:
+      - A frozen step `skills:` entry, a ticket-level `skills:` entry, and a
+        local workflow definition's step `skills:` entry each compose.
+      - A legacy local script override at `coga/skills/<ref>/run.py` still
+        runs.
+      - `coga validate` reports each use as one `legacy-skills` warning.
+        The warning names the file and says 04's migration fixes it.
+- [ ] `coga init` no longer creates `coga/.agent-skills/` or the
+      `.claude/skills/coga` and `.codex/skills/coga` links, and launch no
+      longer refreshes them. `coga uninstall` still removes those links and
+      the view when present, and the managed `.gitignore` block keeps their
+      entries until 04.
+- [ ] `coga/skill-management` is deleted. Every shipped and Coga-dev topic,
+      the README, the prompt resources (`prompt.md`, `prompt-ticket.md`,
+      `prompt-queue.md`, `prompt-megalaunch.md`), the ticket template
+      (`resources/ticket.md`) and the `_template` starters stop describing
+      skills as a Coga concept. The surfaces to fix are listed in Context.
+      `coga/knowledge` keeps fact versus procedure as an authoring convention
+      for contexts.
+- [ ] `python -m pytest` is green. On this repo, before 04, `coga validate`
+      shows no new errors versus `main`, only `legacy-skills` warnings.
+      Every active ticket here still produces a prompt with
+      `coga launch <ref> --prompt-report`; spot-check this ticket, a
+      `code/with-review` ticket and a recurring period.
+
+### Proposed shape
+
+Order of work: steps 1 to 3 first, since they keep the suite runnable. Then
+move content (step 4), then delete (step 5), then docs (step 6).
+
+**1. Step contexts (`src/coga/workflow.py`, `src/coga/compose.py`).**
+- `WorkflowStep` gains `contexts: tuple[str, ...]`. `_parse_step` validates
+  it the way it validates `skills` today (a list of non-empty strings).
+  `skills:` stays parseable only as `legacy_skills` for the shim.
+  `Workflow.freeze()` writes `contexts` when it is non-empty and
+  `skills` only when `legacy_skills` is non-empty. A current definition never
+  writes `skills: []`.
+- `compose._step_layers` composes, in order:
+  - each frozen step `contexts:` ref, through `resolve_context_path` with
+    the same missing-ref `ComposeError` as ticket contexts (factor the ticket
+    loop's body into one `_context_layer(cfg, ref, title, layer_id, slug)`
+    helper used by both);
+  - then any legacy `skills:` through the shim.
+  When both lists are empty it falls back to the inline section as today.
+  The layer ids `workflow_skill` and `top_level_skill` become `step_context`.
+  A shim-composed layer uses `legacy_skill`, so `--prompt-report` shows what
+  still needs migrating.
+- `PromptLayer` already carries `path`. `_section` (or `PromptLayer.rendered`)
+  prepends `Source: <display path>` for layers whose id is `ticket_context`,
+  `step_context`, `legacy_skill` or `repo_context`. Display path: relative to
+  `find_checkout_root(cfg.repo_root)` when the file is under it, else
+  absolute. Do not add it to the inline workflow section, resources or
+  ticket regions. Tests in `tests/test_compose.py` assert the line for a
+  local context, a packaged context and a step context.
+
+**2. Script resolution (`src/coga/paths.py`, `src/coga/launch_script.py`).**
+- Replace `resolve_skill_library(coga_os, ref)` with
+  `resolve_script_library(coga_os, ref)`. It returns
+  `<coga_os>/workflows/_scripts/<ref>` when that exists, else the shim's
+  legacy local `<coga_os>/skills/<ref>` when that holds a `run.py`, else
+  packaged `bootstrap/workflows/_scripts/<ref>`. Keep the same ref validation
+  and `FileNotFoundError` behaviour.
+- Rename `script_skill_library` to `script_library` with the same root
+  discovery (`COGA_COGA_OS_ROOT`, else `discover_coga_os_root`). Update every
+  packaged caller: the Git step scripts, `code/merge-pr`, and
+  `bootstrap/migrate-step-scripts/ticket.py`.
+- `launch_script.resolve_step_script` and `prepare_launch_hook` call the new
+  resolver. `format_bridge` hard-codes the packaged
+  `bootstrap/workflows/_scripts/git/migration-publish/run.py`.
+- `workflows/_scripts/` is already invisible to workflow listing, because
+  `paths` skips underscore-prefixed parts. Add a test that `_scripts` refs
+  never list as workflows or groups.
+
+**3. Shim (`src/coga/legacy_skills.py`, new; the only module that may say
+"skill" besides uninstall and gitignore cleanup).**
+- `LEGACY_SKILL_REFS: dict[str, str | None]` maps each old bundled step ref to
+  its context ref. `code/implement`, `code/peer-review`, `code/design`,
+  `code/review-design`, `code/self-qa` and `code/address-pr-comments` map to
+  `coga/steps/<same>`. `direct/body` maps to `coga/steps/direct/body`.
+  `bootstrap/ticket` maps to `coga/tickets/authoring/interview`.
+  `coga/blockers/remind` maps to `None`, meaning use the live workflow's
+  inline section.
+- `legacy_skill_layers(cfg, refs, *, step_name, slug)`: a mapped ref composes
+  that context. An unmapped ref composes a local
+  `<coga root>/skills/<ref>/SKILL.md` when present. Otherwise it raises
+  `ComposeError`, naming the ref, the paths checked, and that 04's migration
+  converts it.
+- Called from compose for frozen step `skills:` and ticket-level `skills:`
+  (read raw from `ticket.frontmatter`, since `Ticket.skills` goes away).
+- `legacy_skill_issues(cfg) -> list[Issue]` feeds `validate` with
+  `legacy-skills` warnings for:
+  - ticket `skills:`;
+  - frozen step `skills:`;
+  - local workflow step `skills:`;
+  - a non-empty `coga/skills/` tree;
+  - a legacy script override under `coga/skills/<ref>/run.py`;
+  - leftover `.agent-skills` / agent links.
+- Keep `skills` in `ticket.CANONICAL_TICKET_KEYS` and
+  `validate.OPTIONAL_TASK_KEYS` while the shim lives.
+
+**4. Move content (package resources).** See "Where each bundled skill goes"
+in Context. Each move is `git mv` plus link fixes. New user contexts get the
+`name` and `description` frontmatter and must satisfy `REQUIRED_BOOTSTRAP_CONTEXT_REFS`
+and topic size rules. `coga/tickets/authoring/interview` closes with a
+`Size exception:` sentence: it is one procedure read whole in one authoring
+session.
+- In `bootstrap/ticket/ticket.py`, the authoring projection replaces
+  `fm["skills"] = [AUTHORING_SKILL]` with: append
+  `coga/tickets/authoring/interview` to `fm["contexts"]` (no duplicates), and
+  remove any `skills` key. `bootstrap/ticket/ticket.md` drops `skills:`. Its
+  `## Context` names the interview context instead of the skill. The
+  `AUTHORING_SKILL` constant also serves as the stateless identity
+  (`bootstrap/ticket`), so keep that value under a clearer name.
+- Dream: its supporting docs and workers move under the template directory
+  `recurring/dream/`. The Dream body prints the effective definition
+  directory with a one-liner over a new
+  `coga.recurring.script_definition_dir(name)`. It uses the same root
+  discovery as `script_library` and returns
+  `resolve_template_source(cfg, name).definition_dir`, so a state-only local
+  carrier never shadows the package. Phase 1/5 commands become
+  `python "<dir>/validate-drift/run.py"` and so on.
+  `bootstrap/delete-task` references are already gone after 02.
+
+**5. Delete (`src/coga/`).** Remove the symbols listed in the acceptance
+criteria, then fix their callers:
+- `create.create_task`: drop `skills`. Step-ref validation checks step
+  `contexts:` with `resolve_context_path`, as ticket contexts already are.
+- `recurring.assert_template_workflow`: check step `contexts:` refs
+  instead of skills.
+- `validate`:
+  - `_check_frontmatter_schema` and `_check_step_shape` accept step
+    `contexts`;
+  - `_check_refs` resolves step contexts as `broken-context`;
+  - `_check_recurring_templates` replaces
+    `broken-recurring-template-skill` with a context check;
+  - `_check_shebang_executables` scans `workflows/_scripts` roots instead
+    of skills roots;
+  - `_check_workflow_shape` (`frozen_step.get("skills") or
+    frozen_step.get("run")`) also counts `contexts`;
+  - remove the `broken-skill` kind, and update Dream's `validate-drift/run.py`
+    kind table to match.
+- `launch.py` and `commands/init.py`: drop agent-view refresh and linking.
+  `commands/update.py`: drop `packaged_bootstrap_skills_dir` and the
+  `skills/_template` scaffold, and keep `_HOST_GITIGNORE_BODY` entries
+  (shim). `commands/uninstall.py` keeps link removal.
+- `step_gate.py` docstring.
+
+**6. Docs and tests.** Fix every surface in the Context list in the same PR
+(`coga/knowledge` sync rule). Update `tests/required_package_resources.txt`,
+`tests/test_packaging.py` (new owners, no `bootstrap/skills` tree,
+`REQUIRED_BOOTSTRAP_CONTEXT_REFS` additions), and the seeded fixture
+`tests/fixtures/seeded-repo/coga/workflows/code/with-review.md` (step
+`contexts:`). Rename skill-named tests:
+- `test_code_*_skill.py` and `test_address_pr_comments_skill.py` become
+  step-context tests;
+- `test_bootstrap_ticket_skill_template.py` becomes an interview-context
+  test;
+- `test_retro_skill_template.py` and `test_dream_skill_scripts.py` become
+  Dream template tests.
+
+Add shim tests: a fixture with a frozen `skills: [code/implement]` step, a
+ticket `skills:`, a local `coga/skills/foo/SKILL.md`, and a local
+`coga/skills/git/ticket-enter/run.py`. Each composes or runs, and validate
+warns `legacy-skills`.
 
 ### Out of scope
 
-Migrating existing repos and frozen tickets: 04. 03 may keep a read-compat
-shim (e.g. `skills:` read as contexts, old script refs resolved) only as
-04 specifies.
-
-### Done when
-
-- No `skills` concept in `src/coga/` beyond what 04's compat requires.
-- Every shipped workflow composes its step procedure without a skill ref.
-- Suite green; `coga validate` clean on this repo after 04's migration.
+- Migrating repos, frozen tickets, local workflows, `coga/skills/` trees,
+  agent links and `.gitignore` entries, plus deleting the shim: 04.
+- Renaming the `SKILL.md` filename of contexts, or the `name` and
+  `description` frontmatter contract.
+- Any change to contexts' resolution rules, artifact checks or the
+  `[layout] contexts` setting.
+- Changing step-script semantics (`enter`/`exit`/`run` timing, env, secrets).
+- Collapsing or renaming the `code/*` workflows.
+- New features in moved procedures. Content moves verbatim apart from link,
+  ref and wording fixes required by the move.
 
 ### Series (owner decisions, 2026-12-03)
 
@@ -116,6 +316,91 @@ current one.
    migration exists).
 
 ## Context
+
+### Where each bundled skill goes (after 02)
+
+Paths are under `src/coga/resources/templates/coga/`. `S/` is
+`bootstrap/skills/`, `W/` is `bootstrap/workflows/`, `C/` is
+`bootstrap/contexts/`.
+
+| From | To |
+| --- | --- |
+| `S/code/implement`, `peer-review`, `design`, `review-design`, `self-qa`, `address-pr-comments` | `C/coga/steps/code/<same>/SKILL.md`; workflows name them under step `contexts:` |
+| `S/direct/body` | `C/coga/steps/direct/body/SKILL.md` (used by `W/direct/body.md`, `W/recurring/body.md`) |
+| `S/coga/blockers/remind` | inline `## remind` in `W/blocker-reminders/run.md`; fix `recurring/blocker-reminders/ticket.md` |
+| `S/code/open-pr` (legacy pointer) | text folded into the legacy `## open-pr` inline sections of the `code/*` and `docs/with-review` workflows; deleted |
+| `S/bootstrap/ticket` | `C/coga/tickets/authoring/interview/SKILL.md` |
+| `S/git/{ticket-enter,ticket-exit,recurring-enter,recurring-exit,recurring-publish,push-and-open-pr,open-branch,session-exit,migration-publish}`, `S/code/merge-pr` | `W/_scripts/<same ref>/` (`run.py` and helpers; `SKILL.md` renamed `README.md`, as an uncomposed script doc) |
+| `S/git/_lib` | `W/_scripts/git/_lib/` |
+| `S/bootstrap/dream/scan/{scan-protocol,knowledge-scan,contract-audit}` | `recurring/dream/scan/<name>.md`, except the ownership sections below |
+| `S/bootstrap/dream/tasks/{validate-drift,cleanup-orphan-markers}` | `recurring/dream/<name>/` (`run.py` + `README.md`) |
+| `S/retro/done-ticket` | `recurring/dream/retro-done-ticket.md` (the knowledge topic's Retro link repoints) |
+
+`scan-protocol`'s "Repo identity", "Rule A — path ownership in a client
+repo" and "Rule B — source-of-truth ownership" sections are shared ownership
+facts. Extract them into a child topic `coga/context-layout/ownership`
+rather than `coga/context-layout` itself: the parent is already near the size
+limit. `scan-protocol` links that topic.
+
+Recurring creation copies only `ticket.py`, so Dream's supporting files are
+read from the definition directory, never from the period task
+(`coga/knowledge`, "Keep maintenance instructions separate").
+
+### Code facts the change rests on
+
+- `compose.resolve_prompt_layers` builds ticket contexts in a loop over
+  `ticket.contexts` through `paths.resolve_context_path`. Then it calls
+  `_skill_layers` for each `ticket.skills` ref and `_step_layers` for the
+  current step. `_step_layers` composes step skills when the frozen step
+  lists any, else `Workflow.instructions_for(name)` from the live definition.
+  This is the fallback the new step `contexts:` slot reuses.
+- `PromptLayer.rendered` returns `_section(self.title, self.text)`. The
+  `path` field is recorded but never rendered, so no layer shows its source
+  file today. This is the progressive-disclosure gap.
+- `compose._task_path_for_prompt` is the existing precedent for showing a
+  repo-relative path in the prompt.
+- `launch_script.resolve_step_script(cfg, run)` resolves `run:`, and
+  through `prepare_launch_hook` also `enter`/`exit` (`step_scripts._run`), the
+  session exit (`session.py`, `config.Config.session_exit` default
+  `git/session-exit`) and `recurring_runner.RECURRING_STATE_PUBLISHER`
+  (`git/recurring-exit`). All go through `paths.resolve_skill_library`, so
+  changing that one resolver moves every script.
+- `format_bridge` builds the `git/migration-publish` path with
+  `packaged_template_path("bootstrap", "skills", ...)` directly.
+- Packaged scripts import `git/_lib` through
+  `sys.path.insert(0, str(script_skill_library("git/_lib")))`.
+- `paths` workflow listing skips any path part starting with `_`, so
+  `W/_scripts/` never lists as a workflow.
+- `bootstrap/ticket/ticket.py` builds the authoring projection by setting
+  `fm["skills"] = [AUTHORING_SKILL]` and removing `step`. `AUTHORING_SKILL`
+  is also passed as `stateless_identity` and compared with
+  `COGA_TASK_SLUG`.
+- `recurring.TemplateSource.definition_dir` is the effective definition
+  directory, either a repo override or the package. A local
+  `coga/recurring/<name>/` may be a state-only carrier, so a plain local-first
+  directory check is wrong for Dream's files.
+- `commands/update._HOST_GITIGNORE_BODY` owns the managed `.gitignore` lines
+  for the agent links. `commands/uninstall._AGENT_SKILL_DIRS` removes them.
+
+### Doc surfaces to update in the same PR
+
+Shipped topics (`C/coga/`): `skill-management` (delete), `prompt-composition`
+(layer list, step contexts, `Source:` line, What each layer reads),
+`workflows` (step `contexts:`, scripts under `_scripts`), `context-layout`
+(layout tree drops `skills/` and `.agent-skills/`; resolution paragraph),
+`knowledge` (owner table row "Reusable process" → a context; procedure versus
+fact as convention), `tickets` and `tickets/authoring`, `script-tickets`,
+`edge-code` and `edge-code-upgrades.md`, `git`, `recurring`,
+`recurring/templates`, `extension-model`, `architecture`, `first-task`,
+`uninstall`, `changing-coga`, `pr-publication`, `configuration`,
+`cli`. Coga-dev topics (`docs/contexts/coga-dev/`): `microkernel` (script
+paths, `script_library`), `codebase` and `codebase/gotchas`, `packaging`,
+`current-direction`, `internals/compose`, `testing`. Also `README.md`, `AGENTS.md`
+(the definitions-owner paragraph names "skills"), the prompt resources and
+`resources/ticket.md` guide. Grep for `skills:`, `SKILL.md` used as "a skill",
+`bootstrap/skills`, `coga/skills`, `.agent-skills`, `script_skill_library`,
+`resolve_skill`.
+
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -203,3 +488,46 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/skills-03-fold-skills-into-contexts-so-coga-comp
+base: main
+remote: origin
+
+## Design decisions (design step, 2026-12-10, owner present)
+
+- Step procedure: step `contexts:` (one resolver), not a `doc:` field beside
+  workflows (a renamed skill resolver) or inline-only (duplication or fewer
+  workflows). Cost: procedures live in the contexts tree under `coga/steps/`
+  and the refs change, so the shim maps old to new.
+- Compat: the shim ships in 03, so 03 can merge before 04. It lives in one
+  module (`legacy_skills.py`) for 04 to delete.
+- Interview: becomes the context `coga/tickets/authoring/interview`, attached
+  by the authoring projection. Cost: it sits in contexts rather than beside
+  the command ticket, contrary to the `coga/knowledge` "command ticket owns
+  its procedure" row. Accepted because composition only loads contexts.
+- Script refs keep their strings and only the root moves, so frozen
+  `enter`/`exit`/`run` values and `[session] exit` need no migration.
+
+## Open Questions
+
+1. **Ref namespace for step contexts.** Spec: `coga/steps/<old ref>`
+   (`coga/steps/code/implement`). Alternative: children of the workflows
+   topic (`coga/workflows/steps/...`). This matters only for naming, but 04's
+   map and every workflow file depend on it.
+2. **`Source:` line scope.** Spec adds it to ticket contexts, step contexts,
+   legacy skills and `context.md`. Should resources and the inline workflow
+   section get it too? Spec says no: they have no relative links worth
+   resolving.
+3. **Packaged absolute paths in prompts.** For packaged contexts the
+   `Source:` line is an absolute site-packages path. That is machine-specific
+   but stable per install. Acceptable, or render a `coga:` pseudo-path plus a
+   lookup command instead?
+4. **Ownership extraction target.** Spec puts scan-protocol's Repo identity,
+   Rule A and Rule B in a new child topic `coga/context-layout/ownership`,
+   because the parent is about 1,870 tokens. The ticket seed said "probably
+   `coga/context-layout`". Confirm the child topic.
+5. **Shim scope for agent links.** Spec keeps the `.gitignore` entries and
+   uninstall's link removal until 04. Fine, or should 03 drop the gitignore
+   lines now?
