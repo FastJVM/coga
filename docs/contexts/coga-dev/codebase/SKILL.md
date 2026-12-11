@@ -77,7 +77,8 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   not a skill ref. The temporary `bootstrap/migrate-step-scripts` command
   ticket rewrites the older Git workflow snapshots documented in
   [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md);
-  `bootstrap/migrate-in-progress` applies the status migration from
+  `bootstrap/migrate-in-progress` and `bootstrap/migrate-removed-statuses`
+  apply the status migrations from
   [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md),
   and `bootstrap/migrate-recurring-state` the recurring state migration from
   [coga/recurring](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md).

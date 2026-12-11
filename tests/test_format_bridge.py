@@ -267,6 +267,52 @@ def test_an_active_sweep_migrates_publishes_one_commit_and_continues(bx, in_prog
     assert len(_migration_commits(bx)) == 1
 
 
+def test_a_sweep_migrates_draft_and_paused_tickets_including_parked_ones(bx):
+    from coga.recurring_state import write_serviced_period
+
+    write_serviced_period(load_config(bx.coga_os), "weekly", _current_period())
+    _ticket(bx, "drafted", "draft")
+    _ticket(bx, "paused", "paused")
+    _ticket(bx, "_v2/parked", "draft")
+    _commit(bx, "removed statuses")
+
+    result = _coga(bx, "recurring")
+
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
+    assert "drafted: active" in out and "paused: blocked" in out
+    commits = _migration_commits(bx)
+    assert len(commits) == 1
+    oid = commits[0].split()[0]
+    assert "status: active" in _remote(bx, "show", f"{oid}:coga/tasks/drafted/ticket.md")
+    assert "status: active" in _remote(bx, "show", f"{oid}:coga/tasks/_v2/parked/ticket.md")
+    paused = _remote(bx, "show", f"{oid}:coga/tasks/paused/ticket.md")
+    assert "status: blocked" in paused
+    assert "migrated from paused" in paused
+    events = _remote(bx, "show", f"{oid}:coga/tasks/paused/events.log")
+    assert events.count("migrated (paused → blocked)") == 1
+    assert _status(bx) == ""
+
+    again = _coga(bx, "recurring")
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert len(_migration_commits(bx)) == 1
+
+
+def test_an_unrelated_malformed_status_leaves_other_tickets_migratable(bx):
+    from coga.recurring_state import write_serviced_period
+
+    write_serviced_period(load_config(bx.coga_os), "weekly", _current_period())
+    malformed = _ticket(bx, "malformed", "[draft]") / "ticket.md"
+    before = malformed.read_bytes()
+    draft = _ticket(bx, "drafted", "draft") / "ticket.md"
+    _commit(bx, "legacy and malformed status")
+
+    cfg = load_config(bx.coga_os)
+    assert format_bridge.admit(cfg, sweep=True) is None
+    assert malformed.read_bytes() == before
+    assert "status: active" in draft.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("args", [(), ("--force",)])
 def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx, args):
     old = "2025-01-01 00:00"

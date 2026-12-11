@@ -37,6 +37,7 @@ MOVED = (
     "bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py",
     "bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
     "bootstrap/migrate-in-progress/ticket.py",
+    "bootstrap/migrate-removed-statuses/ticket.py",
     "bootstrap/migrate-recurring-state/ticket.py",
 )
 GIT_LIB_CONSUMERS = (
