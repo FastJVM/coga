@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from coga.config import ConfigError, load_config
 from coga.paths import (
     load_workflow,
     LocalOverrideError,
@@ -58,6 +59,17 @@ def test_script_library_prefers_whole_local_directory(tmp_path):
     local = tmp_path / "workflows" / SCRIPTS_DIR / "git" / "_lib"
     local.mkdir(parents=True)
     assert resolve_script_library(tmp_path, "git/_lib") == local
+
+
+def test_unmigrated_override_refuses_config_and_standalone_script_lookup(tmp_path: Path) -> None:
+    (tmp_path / "coga.toml").write_text("version = 1\n", encoding="utf-8")
+    override = tmp_path / "skills/git/ticket-enter/run.py"
+    override.parent.mkdir(parents=True)
+    override.write_text("pass\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="Unsupported directory .*skills"):
+        load_config(tmp_path, require_user=False)
+    with pytest.raises(ConfigError, match="Unsupported directory .*skills"):
+        resolve_script_library(tmp_path, "git/ticket-enter")
 
 
 def test_script_library_refuses_missing_and_invalid_refs(tmp_path):
@@ -213,5 +225,3 @@ def test_unsearchable_workflow_path_reports_workflow_error(
         resolve_workflow_path(cfg, "code/with-review")
     assert str(candidate) in str(caught.value)
     assert isinstance(caught.value.__cause__, PermissionError)
-
-

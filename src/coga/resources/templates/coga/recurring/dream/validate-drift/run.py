@@ -306,11 +306,9 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             issue=issue,
             action=ACTION_PR_PROPOSAL,
             remediation=(
-                "Delete the named keys from the ticket's frontmatter. They are "
-                "metadata the simplified format removed and nothing reads them: "
-                "identity is the task's path, the human of record is `owner:`, "
-                "and the operator is derived from the current workflow step's "
-                "role. Do not translate a stale value into a new field."
+                "Preserve any attached procedures as context refs before removing "
+                "the named keys. The task path supplies identity, `owner:` names "
+                "the human of record, and the current step determines the operator."
             ),
         )
 

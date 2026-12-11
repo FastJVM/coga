@@ -203,6 +203,13 @@ def _parse_step_script_ref(raw: Any, where: str) -> str | None:
     return raw
 
 
+def step_attachment_error(step: dict[str, Any]) -> str | None:
+    for key in ("skill", "skills"):
+        if key in step:
+            return f"has unknown key `{key}:`; attach the step's procedure with `contexts: [<ref>]`"
+    return None
+
+
 def _parse_step(raw: Any, source: Path) -> WorkflowStep:
     if not isinstance(raw, dict) or "name" not in raw:
         raise WorkflowError(
@@ -211,12 +218,8 @@ def _parse_step(raw: Any, source: Path) -> WorkflowStep:
     name = raw["name"]
     if not isinstance(name, str) or not name.strip():
         raise WorkflowError(f"{source}: step `name` must be a non-empty string")
-    for key in ("skill", "skills"):
-        if key in raw:
-            raise WorkflowError(
-                f"{source}: step {name!r} has unknown key `{key}:`; attach the "
-                "step's procedure with `contexts: [<ref>]`"
-            )
+    if error := step_attachment_error(raw):
+        raise WorkflowError(f"{source}: step {name!r} {error}")
     contexts_raw = raw.get("contexts", [])
     if not isinstance(contexts_raw, list):
         raise WorkflowError(

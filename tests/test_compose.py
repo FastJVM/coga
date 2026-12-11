@@ -140,6 +140,23 @@ def test_compose_includes_all_sections(repo: Path) -> None:
     assert "Blackboard" in prompt
 
 
+@pytest.mark.parametrize("owner", ["ticket", "step", "bootstrap"])
+def test_report_refuses_obsolete_procedure_even_with_resolved_layers(repo: Path, owner: str) -> None:
+    cfg = load_config(repo)
+    if owner == "bootstrap":
+        ref = resolve_bootstrap(cfg, "orient")
+    else:
+        create_task(cfg=cfg, title="Review", workflow_name="code/with-review", contexts=[], owner="marc")
+        ref = resolve_task(cfg, "review")
+    ticket = read_ticket(ref)
+    resolved = resolve_prompt_layers(cfg, ref, ticket)
+    attachment = ticket.current_step() if owner == "step" else ticket.frontmatter
+    assert attachment is not None
+    attachment["skills"] = ["infra/testing-conventions"]
+    with pytest.raises(ComposeError, match="skills:.*contexts:"):
+        compose_prompt_report(cfg, ref, ticket, resolved=resolved)
+
+
 def test_compose_reresolves_when_ticket_selects_other_layers(repo: Path) -> None:
     cfg = load_config(repo)
     create_task(

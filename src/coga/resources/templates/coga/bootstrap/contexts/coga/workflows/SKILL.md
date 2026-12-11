@@ -32,6 +32,9 @@ A workflow lists ordered steps in Markdown frontmatter. A step names its
 role with `assignee:`, can attach procedure contexts with `contexts:` for
 judgment work, and can use `run: <script-ref>` to run a step script.
 
+Validation checks each step's procedure refs both on frozen tickets and on
+tickets that name the workflow to freeze at launch.
+
 A step's `contexts:` resolves like a ticket's: local
 `<contexts-root>/<ref>/SKILL.md` first, then the packaged copy
 ([coga/context-layout](../context-layout/SKILL.md)). Each composes as the
