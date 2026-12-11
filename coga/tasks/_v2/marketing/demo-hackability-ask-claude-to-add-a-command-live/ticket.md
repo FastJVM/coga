@@ -6,13 +6,10 @@ workflow:
   name: draft-for-human
   steps:
   - name: agent-produces
-    skills: []
     assignee: agent
   - name: human-owns-and-finishes
-    skills: []
     assignee: owner
   - name: report-to-coga
-    skills: []
     assignee: agent
 step: 1 (agent-produces)
 contexts:

@@ -91,20 +91,14 @@ def remove_test_checkout(path: Path) -> None:
 
 
 def seed_direct_body_workflow(coga_os: Path) -> None:
-    """Copy the shipped `direct/body` workflow + skill into a test repo.
+    """Copy the shipped `direct/body` workflow into a test repo.
 
     The creator freezes `direct/body` onto workflow-less recurring/retire
-    tasks (real repos get it from `coga init`), so any fixture that creates
-    one needs the file present. Copying the shipped bytes keeps it identical to
-    the test-side re-seed, so a committed copy stays diff-clean.
+    tasks, so any fixture that creates one needs the file present. Copying
+    the shipped bytes keeps it identical to the test-side re-seed, so a
+    committed copy stays diff-clean. Its step context resolves from the
+    package.
     """
-    skill_dst = coga_os / "skills" / "direct" / "body"
-    skill_dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        _TEMPLATES_COGA_OS / "bootstrap" / "skills" / "direct" / "body",
-        skill_dst,
-        dirs_exist_ok=True,
-    )
     wf_dst = coga_os / "workflows" / "direct" / "body.md"
     wf_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(_TEMPLATES_COGA_OS / "bootstrap" / "workflows" / "direct" / "body.md", wf_dst)
@@ -592,8 +586,8 @@ def init_git_repo(tmp_path: Path) -> GitRepo:
         encoding="utf-8", newline="\n",
     )
     (coga_os / "coga.local.toml").write_text('user = "marc"\n', encoding="utf-8", newline="\n")
-    # Mirror `coga init`'s ignores: the generated agent-skill view is local.
-    (root / ".gitignore").write_text("coga/coga.local.toml\ncoga/.agent-skills/\n", encoding="utf-8", newline="\n")
+    # Mirror `coga init`'s ignores.
+    (root / ".gitignore").write_text("coga/coga.local.toml\n", encoding="utf-8", newline="\n")
     # Mirror the live repo's union-merge marking so `git check-attr merge`
     # resolves `log.md` as `merge=union` (the subtree sweep's union split
     # depends on it).

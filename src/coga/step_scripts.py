@@ -1,10 +1,10 @@
 """Workflow-declared step scripts: `enter` at step start, `exit` on step change.
 
-A workflow may name two skill refs at top level (`enter:` / `exit:`). The
-kernel runs the `enter` skill's `run.py` before a launched step executes and
-the `exit` skill's `run.py` after every lifecycle write that changes the step
+A workflow may name two script refs at top level (`enter:` / `exit:`). The
+kernel runs the `enter` script's `run.py` before a launched step executes and
+the `exit` script's `run.py` after every lifecycle write that changes the step
 (`coga bump`, `coga mark done|canceled`, `coga block`). The kernel stays
-Git-free: it resolves the ref local-first, copies the skill into a tmp scope
+Git-free: it resolves the ref local-first, copies the script directory into a tmp scope
 (so a branch switch cannot change the code mid-run), and runs it with the
 ticket and tmp environment and no secrets. All Git work lives in the scripts.
 """
@@ -59,31 +59,31 @@ def run_step_script(
     """
     if not isinstance(ref, TaskRef):
         return False
-    skill = step_script_ref(cfg, workflow, key)
-    if skill is None:
+    script = step_script_ref(cfg, workflow, key)
+    if script is None:
         return False
     if tmp_scope is None:
         try:
             with run_state.launch_tmp_scope(cfg, sweep=False) as scope:
-                _run(cfg, ref, skill, key, scope)
+                _run(cfg, ref, script, key, scope)
         except run_state.RunStateError as exc:
             raise StepScriptError(str(exc), code=2) from exc
     else:
-        _run(cfg, ref, skill, key, tmp_scope)
+        _run(cfg, ref, script, key, tmp_scope)
     return True
 
 
-def _run(cfg: Config, ref: TaskRef, skill: str, key: str, scope: TmpScope) -> None:
+def _run(cfg: Config, ref: TaskRef, script_ref: str, key: str, scope: TmpScope) -> None:
     try:
-        script = prepare_launch_hook(cfg, skill, scope)
+        script = prepare_launch_hook(cfg, script_ref, scope)
     except (ConfigError, OSError) as exc:
-        raise StepScriptError(f"{key} script {skill!r}: {exc}") from exc
+        raise StepScriptError(f"{key} script {script_ref!r}: {exc}") from exc
     try:
         code = run_launch_hook(cfg, ref, script, scope)
     except (OSError, TicketError, UnicodeError) as exc:
-        raise StepScriptError(f"cannot run {key} script {skill!r}: {exc}") from exc
+        raise StepScriptError(f"cannot run {key} script {script_ref!r}: {exc}") from exc
     if code != 0:
-        raise StepScriptError(f"{key} script {skill!r} failed (exit {code})", code=code)
+        raise StepScriptError(f"{key} script {script_ref!r} failed (exit {code})", code=code)
 
 
 def run_enter_before_step(

@@ -30,8 +30,11 @@ syntax authority for every flag.
   On native Windows an agent command no transport can represent refuses
   before a new ticket is created, including after `--pick-agent`
   ([coga/launch](../../launch/SKILL.md#options-and-exits)).
-  `bootstrap/ticket` is injected only into that prompt, never persisted in
-  `skills:`; a local `coga/skills/bootstrap/ticket/` overrides it. Standard
+  The interview procedure is the context
+  [`coga/tickets/authoring/interview`](interview/SKILL.md), attached to the
+  `contexts:` of that prompt's ticket projection only and never written to the
+  ticket; a local copy of that ref overrides it
+  ([coga/context-layout](../../context-layout/SKILL.md)). Standard
   `claude`/`codex` receive the prompt as system/developer context
   (`[agents.<type>].discussion` overrides the argv template).
   The interview uses the same [managed run state](../../launch/SKILL.md#run-state)
@@ -55,7 +58,7 @@ syntax authority for every flag.
 
 The interview preserves the ticket's guide comment and supplies only the
 authoring process and its metadata-edit exception; readers need no separate
-editing skill.
+editing procedure.
 
 Use `coga launch bootstrap/ticket -- --agent <name>` to pass an interviewer
 override through direct launch. A configured alias targeting the former

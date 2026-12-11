@@ -129,7 +129,7 @@ changes to those paths before creating the branch.
 `run.py rebase` rebases the ticket branch onto `<remote>/<base>`. It saves
 the live ticket, attachments, and logs at a unique local Git ref and removes
 the ref after restoring the files. If a rebase fails, use the ref printed
-in the error to recover. [Ticket-enter skill](../../../skills/git/ticket-enter/SKILL.md)
+in the error to recover. [Ticket-enter script](../../../workflows/_scripts/git/ticket-enter/README.md)
 
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries (only the session
@@ -187,7 +187,7 @@ content, mode or type: changed, deleted and untracked files under
 `coga/tasks/` (ignore rules honoured, each ticket's `events.log` included
 even when ignored; parked directories and group `README.md` files
 included) and pending files under `coga/log/`. Never code, `coga.toml`,
-`coga.local.toml`, `context.md`, `contexts/`, `skills/`, `workflows/`,
+`coga.local.toml`, `context.md`, `contexts/`, `workflows/`,
 `recurring/` or `coga/log.md`. A path equal to `HEAD` is not a change, so
 an untouched old copy of a ticket on an old branch, or a ticket the branch
 predates, is never published. Only changed entries are written into the

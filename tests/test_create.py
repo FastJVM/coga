@@ -67,7 +67,7 @@ def repo(tmp_path: Path) -> Path:
         description: Standard code workflow.
         steps:
           - name: implement
-            skills:
+            contexts:
               - infra/testing-conventions
             assignee: agent
           - name: pr
@@ -83,7 +83,7 @@ def repo(tmp_path: Path) -> Path:
         Merge and clean up.
         """,
     )
-    _write(company / "skills" / "infra" / "testing-conventions" / "SKILL.md", "---\nname: x\n---\n")
+    _write(company / "contexts" / "infra" / "testing-conventions" / "SKILL.md", "---\nname: x\n---\n")
     _write(company / "contexts" / "email" / "payment-flow" / "SKILL.md", "---\nname: x\n---\n")
     # The recurring creator auto-attaches `coga/period-task` to every
     # period task, so any recurring test path needs a resolvable stub.
@@ -128,10 +128,8 @@ def test_create_minimal(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert ticket.workflow is None
     assert "agent" not in ticket.frontmatter
     assert "contexts" not in ticket.frontmatter
-    assert "skills" not in ticket.frontmatter
     assert "secrets" not in ticket.frontmatter
     assert ticket.contexts == []
-    assert ticket.skills == []
     assert ticket.secrets is None
     for removed in ("slug", "human", "assignee", "watchers"):
         assert removed not in ticket.frontmatter
@@ -728,14 +726,12 @@ def test_create_log_entry_written(repo: Path) -> None:
 
 @pytest.fixture
 def repo_with_bootstrap_ticket(repo: Path) -> Path:
-    """Same fixture as `repo`, plus the `bootstrap/ticket` launch target + skill."""
+    """Same fixture as `repo`, plus the `bootstrap/ticket` launch target + interview."""
     _write(
         repo / "bootstrap" / "ticket" / "ticket.md",
         """
         ---
         title: Create a new ticket
-        skills:
-          - bootstrap/ticket
         ---
 
         ## Description
@@ -744,10 +740,10 @@ def repo_with_bootstrap_ticket(repo: Path) -> Path:
         """,
     )
     _write(
-        repo / "skills" / "bootstrap" / "ticket" / "SKILL.md",
+        repo / "contexts" / "coga" / "tickets" / "authoring" / "interview" / "SKILL.md",
         """
         ---
-        name: bootstrap/ticket
+        name: coga/tickets/authoring/interview
         description: Author a Coga task.
         ---
 
@@ -755,7 +751,7 @@ def repo_with_bootstrap_ticket(repo: Path) -> Path:
         """,
     )
     # Recurring period tasks now create with the `direct/body` workflow, so a
-    # repo that materializes them needs the shipped workflow + skill present.
+    # repo that materializes them needs the shipped workflow present.
     seed_direct_body_workflow(repo)
     return repo
 

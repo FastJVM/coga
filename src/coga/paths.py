@@ -10,16 +10,8 @@ import os
 from pathlib import Path
 import stat
 
-from coga.config import Config, find_checkout_root, require_context_artifact
+from coga.config import Config, find_checkout_root, load_config, require_context_artifact
 from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
-
-
-_REMOVED_BUNDLED_SKILL_MESSAGES = {
-    "coga/megalaunch/run": (
-        "megalaunch is now on-demand only; delete "
-        "`coga/recurring/megalaunch/` and `coga/workflows/megalaunch/`"
-    ),
-}
 
 
 class PackagedResourceMissing(RuntimeError):
@@ -63,7 +55,7 @@ def bootstrap_workflow_path(cfg: Config, name: str) -> Path:
 def resolve_workflow_path(cfg: Config, name: str) -> Path:
     """Resolve a workflow ref from local workflows first, then bundled bootstrap.
 
-    Mirrors `resolve_skill_path` / `resolve_context_path`: a repo's own
+    Mirrors `resolve_context_path`: a repo's own
     `workflows/<name>.md` overrides a package-backed
     `bootstrap/workflows/<name>.md`. Unlike those resolvers this returns a
     `Path` rather than `None` when neither exists — it falls back to the local
@@ -160,56 +152,41 @@ def load_workflow(cfg: Config, name: str) -> Workflow:
         raise WorkflowNotFoundError(message.replace("\r", r"\r").replace("\n", r"\n")) from exc
 
 
-def skills_root(cfg: Config) -> Path:
-    """The project-local skills tree, ``<coga root>/skills``."""
-    return cfg.repo_root / "skills"
+SCRIPTS_DIR = "_scripts"
+"""Workflow step scripts live under `workflows/_scripts/<ref>/`.
+
+The leading underscore keeps the tree out of workflow listing.
+"""
 
 
-def bundled_skills_root(cfg: Config) -> Path:
-    """The package's bundled skills tree, ``bootstrap/skills``."""
-    return packaged_template_path("bootstrap", "skills")
+def resolve_script_library(coga_os: Path | None, ref: str) -> Path:
+    """Directory of a step-script ref, local-first, as a whole directory.
 
-
-def skill_path(cfg: Config, ref: str) -> Path:
-    return cfg.repo_root / "skills" / ref / "SKILL.md"
-
-
-def skill_dir(cfg: Config, ref: str) -> Path:
-    return cfg.repo_root / "skills" / ref
-
-
-def bootstrap_skill_path(cfg: Config, ref: str) -> Path:
-    return packaged_template_path("bootstrap", "skills", *ref.split("/"), "SKILL.md")
-
-
-def bootstrap_skill_dir(cfg: Config, ref: str) -> Path:
-    return packaged_template_path("bootstrap", "skills", *ref.split("/"))
-
-
-def resolve_skill_library(coga_os: Path | None, ref: str) -> Path:
-    """Directory of a skill ref, local-first, as a whole directory.
-
-    Returns `<coga_os>/skills/<ref>` when it exists (or is a link), else the
-    packaged `bootstrap/skills/<ref>`. `coga_os=None` selects the packaged
-    directory. The ref need not be a skill: `git/_lib` has no `SKILL.md` and
-    holds the Python helpers the Git step scripts import. Raises
-    `FileNotFoundError` when the chosen directory is missing.
+    Returns `<coga_os>/workflows/_scripts/<ref>` when it exists (or is a
+    link), else the packaged `bootstrap/workflows/_scripts/<ref>`.
+    `coga_os=None` selects the packaged directory. The ref need not hold a
+    `run.py`: `git/_lib` holds the Python helpers the Git step scripts
+    import. Raises `FileNotFoundError` when the chosen directory is missing.
     """
     parts = ref.split("/")
     if any(part in {"", ".", ".."} for part in parts) or "\\" in ref or ":" in ref:
-        raise ValueError(f"Invalid skill ref {ref!r}")
-    chosen = packaged_template_path("bootstrap", "skills", *parts)
+        raise ValueError(f"Invalid script ref {ref!r}")
+    chosen = packaged_template_path("bootstrap", "workflows", SCRIPTS_DIR, *parts)
     if coga_os is not None:
-        local = coga_os / "skills" / Path(*parts)
+        # Standalone script callers can reach this resolver without loading
+        # config. Apply the same layout check before choosing packaged code.
+        if os.path.lexists(coga_os / "skills"):
+            load_config(coga_os, require_user=False)
+        local = coga_os / "workflows" / SCRIPTS_DIR / Path(*parts)
         if local.exists() or local.is_symlink():
             chosen = local
     if not chosen.is_dir():
-        raise FileNotFoundError(f"skill directory {chosen} is missing")
+        raise FileNotFoundError(f"script directory {chosen} is missing")
     return chosen
 
 
-def script_skill_library(ref: str) -> Path:
-    """`resolve_skill_library` for a packaged or local script's own process.
+def script_library(ref: str) -> Path:
+    """`resolve_script_library` for a packaged or local script's own process.
 
     The Coga OS root is `COGA_COGA_OS_ROOT` when the launch exported it, else
     the one discovered from the working directory; with neither, the
@@ -223,7 +200,7 @@ def script_skill_library(ref: str) -> Path:
         from coga.task_env import discover_coga_os_root
 
         coga_os = discover_coga_os_root(Path.cwd())
-    return resolve_skill_library(coga_os, ref)
+    return resolve_script_library(coga_os, ref)
 
 
 class LocalOverrideError(ValueError):
@@ -293,54 +270,6 @@ def local_definition_entry(
                 "definition or remove the incomplete override"
             )
     return False
-
-
-def resolve_skill_path(cfg: Config, ref: str) -> Path | None:
-    """Resolve a skill ref from local skills first, then bundled bootstrap skills.
-
-    A local skill owns its whole directory; an unusable local override raises
-    `LocalOverrideError` instead of falling through to the packaged skill.
-    """
-    local = skill_path(cfg, ref)
-    if local_definition_entry(local, kind="skill", owner=local.parent):
-        return local
-    bundled = bootstrap_skill_path(cfg, ref)
-    if bundled.is_file():
-        return bundled
-    return None
-
-
-def skill_unresolved(cfg: Config, ref: str) -> bool:
-    """True when a skill ref selects no usable definition.
-
-    An invalid local override counts as unresolved (never as the packaged
-    copy); `missing_skill_message` then names the override problem.
-    """
-    try:
-        return resolve_skill_path(cfg, ref) is None
-    except LocalOverrideError:
-        return True
-
-
-def skill_resolution_paths(cfg: Config, ref: str) -> tuple[Path, Path]:
-    return (skill_path(cfg, ref), bootstrap_skill_path(cfg, ref))
-
-
-def missing_skill_message(cfg: Config, ref: str, *, source: str) -> str:
-    """Describe an unresolved skill, including known package migrations."""
-    local = skill_path(cfg, ref)
-    try:
-        local_definition_entry(local, kind="skill", owner=local.parent)
-    except LocalOverrideError as exc:
-        return f"{source} references skill {ref!r}, but {exc}."
-    migration = _REMOVED_BUNDLED_SKILL_MESSAGES.get(ref)
-    if migration is not None:
-        return f"{source} references removed bundled skill {ref!r}: {migration}."
-    checked = ", ".join(str(path) for path in skill_resolution_paths(cfg, ref))
-    return (
-        f"{source} references skill {ref!r}, but no skill file exists for it. "
-        f"Checked: {checked}."
-    )
 
 
 def context_path(cfg: Config, ref: str) -> Path:
@@ -440,7 +369,7 @@ def local_bootstrap_path(cfg: Config, name: str) -> Path:
 
 
 def bootstrap_resolution_paths(cfg: Config, name: str) -> tuple[Path, Path]:
-    """Local-first candidates for a bootstrap ticket, mirroring skills/contexts."""
+    """Local-first candidates for a bootstrap ticket, mirroring contexts."""
     return (local_bootstrap_path(cfg, name), bootstrap_path(cfg, name))
 
 
@@ -450,16 +379,11 @@ __all__ = [
     "bootstrap_workflow_path",
     "resolve_workflow_path",
     "load_workflow",
-    "skill_path",
-    "skill_dir",
-    "bootstrap_skill_path",
-    "bootstrap_skill_dir",
-    "resolve_skill_path",
+    "SCRIPTS_DIR",
+    "resolve_script_library",
+    "script_library",
     "LocalOverrideError",
-    "skill_unresolved",
     "local_definition_entry",
-    "skill_resolution_paths",
-    "missing_skill_message",
     "context_path",
     "bootstrap_context_path",
     "bootstrap_context_dir",

@@ -22,9 +22,9 @@ After YAML frontmatter, a normal ticket has two regions separated by exactly
 - **Above the fence: ticket body.** This is durable task intent and state.
   You may edit `contexts` and the body sections — nothing else. Every other
   frontmatter field, including `status`, `step`, `workflow`, `owner`, `agent`,
-  `skills`, `secrets`, and any repo extension field, is owned by
+  `secrets`, and any repo extension field, is owned by
   CLI commands and humans; editing one silently reroutes later launches. A
-  specialized authoring skill may grant an explicit exception; absent that,
+  specialized authoring context may grant an explicit exception; absent that,
   the allowlist holds. There is no assignment field to edit: who holds the
   ticket is derived from the current workflow step's `assignee:` role.
 - **Below the fence: blackboard.** This is free-form working memory. Read it
@@ -49,7 +49,7 @@ contexts:
 ## Boundaries
 
 - Do not run `coga launch` from inside an agent launch. Use a subagent or edit
-  files directly. Script-mode launches, which run a skill rather than another
+  files directly. Script-mode launches, which run a script rather than another
   agent, are fine.
 - Do not edit `coga.toml` or `coga.local.toml`.
 

@@ -7,18 +7,13 @@ workflow:
   name: draft-for-human
   steps:
   - name: agent-produces
-    skills: []
     assignee: agent
   - name: human-owns-and-finishes
-    skills: []
     assignee: owner
   - name: open-pr
-    skills:
-    - code/open-pr
     assignee: agent
     requires: pr
   - name: report-to-coga
-    skills: []
     assignee: agent
 step: 2 (human-owns-and-finishes)
 ---

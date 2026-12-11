@@ -7,12 +7,12 @@ steps:
   - name: implement
     assignee: agent
     requires: branch
-    skills:
-      - code/implement
+    contexts:
+      - coga/steps/code/implement
   - name: peer-review
     assignee: other-agent
-    skills:
-      - code/peer-review
+    contexts:
+      - coga/steps/code/peer-review
   - name: push-and-open-pr
     run: git/push-and-open-pr
     assignee: agent
@@ -43,16 +43,15 @@ the base. The owner audits the merged PR.
 
 ## open-pr
 
-On a frozen ticket with this earlier step name, follow the `code/open-pr`
-skill to run the current PR script.
-
-## implement
-
-On a frozen snapshot without a step skill, follow `code/implement`.
+On a frozen ticket with this earlier step name, read `branch:`, `base:` and
+`remote:` under `## Dev`; the workflow's `enter` script records them and
+switches to the branch. If one is missing or Git refuses, stop. Commit the
+code without `coga/tasks/**`, `coga/log/**` or `coga/log.md`. Then run the
+local-first `git/push-and-open-pr` step script with the current ticket
+environment. It opens or reuses the PR, records the URL and bumps the current
+step; the bump's `exit` script publishes the ticket to the base.
 
 ## peer-review
-
-On a frozen snapshot without a step skill, follow `code/peer-review`.
 
 In the review receipt, record the actual reviewer and disclose any overlap with
 the implementation session.

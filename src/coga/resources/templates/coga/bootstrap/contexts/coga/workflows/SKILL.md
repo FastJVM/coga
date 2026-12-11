@@ -1,6 +1,6 @@
 ---
 name: coga/workflows
-description: Workflow definitions and the frozen snapshot — step format, resolution, freezing and what stays live, role routing, launch gating, `requires:` step gates, and rules for editing a shared workflow or step skill.
+description: Workflow definitions and the frozen snapshot — step format, resolution, freezing and what stays live, role routing, launch gating, `requires:` step gates, step contexts and step scripts, and rules for editing a shared workflow.
 ---
 
 # Workflows
@@ -29,20 +29,40 @@ get close matches when available, drawn from both local and bundled workflows.
 ## Definition format
 
 A workflow lists ordered steps in Markdown frontmatter. A step names its
-role with `assignee:`, can attach `skills:` for judgment work, and can use
-`run: <skill-ref>` to run the selected skill directory's `run.py`. The local
-directory takes precedence over the packaged copy. Declare an agent role for
-a script step. An inherited owner role cannot execute a script.
+role with `assignee:`, can attach procedure contexts with `contexts:` for
+judgment work, and can use `run: <script-ref>` to run a step script.
 
-A step with no script or skill can use an inline `## <step>` section. Owner
-steps hand work to the human. See [script tickets](../script-tickets/SKILL.md)
+Validation checks each step's procedure refs both on frozen tickets and on
+tickets that name the workflow to freeze at launch.
+
+A step's `contexts:` resolves like a ticket's: local
+`<contexts-root>/<ref>/SKILL.md` first, then the packaged copy
+([coga/context-layout](../context-layout/SKILL.md)). Each composes as the
+step layer for that step only
+([coga/prompt-composition](../prompt-composition/SKILL.md)). The shipped
+step procedures are under `coga/steps/`, for example
+`coga/steps/code/implement` and `coga/steps/direct/body`. A step with no
+`contexts:` and no script can use an inline `## <step>` section in the
+workflow body instead. Owner steps hand work to the human.
+
+Declare an agent role for a script step. An inherited owner role cannot
+execute a script. See [script tickets](../script-tickets/SKILL.md)
 for deterministic dispatch.
 
 ## Step scripts
 
-Optional top-level `enter: <skill-ref>` and `exit: <skill-ref>` name step
-scripts: launch runs the selected skill's `run.py` the same way it runs a
-`run:` step, with the ticket environment and no secrets.
+A script ref such as `git/ticket-enter` resolves to
+`<coga root>/workflows/_scripts/<ref>/run.py`, else the packaged
+`bootstrap/workflows/_scripts/<ref>/run.py`. A local
+`workflows/_scripts/<ref>/` directory owns the whole directory. Each script
+directory has a `README.md` that documents it and never composes.
+`workflows/_scripts/` is not itself a workflow group. The shared Git helpers
+live in `_scripts/git/_lib/`; [coga/edge-code](../edge-code/SKILL.md) owns
+how scripts import them.
+
+Optional top-level `enter: <script-ref>` and `exit: <script-ref>` name step
+scripts: launch runs the script's `run.py` the same way it runs a `run:`
+step, with the ticket environment and no secrets.
 
 - `enter` runs before each step starts: the first step of a launch, each
   step the supervisor or megalaunch chains, and each script step. A failure
@@ -73,12 +93,12 @@ mode is a load error except for its old `main` default.
 
 ## Frozen snapshot, live content
 
-Creation with `--workflow` and launch preparation freeze the ordered step names, roles, skills, run
+Creation with `--workflow` and launch preparation freeze the ordered step names, roles, step contexts, run
 refs and requirements in the ticket, with `enter`/`exit` after `name`.
 Validation reports a frozen step script whose `run.py` does not resolve,
 and a leftover frozen `git:` mode, as `bad-shape`. A later workflow edit affects newly
-frozen tickets. Attached skills, script files and inline instructions resolve
-from current definitions. Older snapshots retain their positions and step
+frozen tickets. Step context files, script files and inline instructions
+resolve from current definitions. Older snapshots retain their positions and step
 names. Legacy checkout-policy keys are ignored and validation reports them
 as obsolete.
 

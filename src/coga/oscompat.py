@@ -30,7 +30,7 @@ def system_tmpdir() -> str:
     """The system temp directory, even inside a launch's redirected TMPDIR.
 
     Coga's own short-lived files (per-user locks, prompt files, sentinels,
-    skill scratch) stay in the system temp; `coga/launch` "Run state" owns why.
+    script scratch) stay in the system temp; `coga/launch` "Run state" owns why.
     """
     return os.environ.get(SYSTEM_TMPDIR_ENV) or tempfile.gettempdir()
 

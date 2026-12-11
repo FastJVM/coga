@@ -107,7 +107,7 @@ class Config:
     slack_users: dict[str, str] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
     # Repo-owned free-form config namespace. coga does not interpret it; its
-    # contents pass through verbatim for skills/scripts to read (e.g.
+    # contents pass through verbatim for contexts/scripts to read (e.g.
     # `[extensions.patent] calendar_id = "..."`). Like `[aliases]`,
     # the keys are user data, not schema.
     extensions: dict[str, object] = field(default_factory=dict)
@@ -410,6 +410,13 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         launch_work_dir,
     ) = _parse_launch(shared.get("launch"), local.get("launch"))
     contexts_dir = _parse_layout(shared.get("layout"), root)
+    skills_dir = root / "skills"
+    if os.path.lexists(skills_dir) and contexts_dir != skills_dir.absolute():
+        raise ConfigError(
+            f"Unsupported directory {skills_dir}. Move its procedures to "
+            f"{contexts_dir or root / 'contexts'} and its script overrides to "
+            f"{root / 'workflows' / '_scripts'}, then remove {skills_dir}."
+        )
     upstream_checkouts = _parse_upstream(local.get("upstream"))
     autofix_contexts = _parse_autofix(shared.get("autofix"))
     authoring_agent = _parse_authoring(local.get("authoring"))
@@ -922,7 +929,7 @@ def _parse_extensions(raw: object) -> dict[str, object]:
     """Parse the `[extensions]` table — a repo-owned, free-form namespace.
 
     coga does not interpret the contents; they pass through verbatim so a repo's
-    own skills/scripts can read repo-specific config that isn't part of coga's
+    own contexts/scripts can read repo-specific config that isn't part of coga's
     fixed schema (e.g. `[extensions.patent] calendar_id = "..."`). Only the table
     type is enforced — keys and values are user data, exactly like `[aliases]`
     and `[secrets]`, so nested tables and arbitrary scalars are all allowed.

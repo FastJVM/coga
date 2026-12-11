@@ -3,34 +3,22 @@ from __future__ import annotations
 from pathlib import Path
 
 
-TEMPLATES = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "coga"
-    / "resources"
-    / "templates"
-    / "coga"
-    / "bootstrap"
-    / "skills"
-    / "bootstrap"
-    / "dream"
-    / "tasks"
-)
-
-DREAM = TEMPLATES.parent
-SCAN_TEMPLATES = DREAM / "scan"
 RESOURCES = Path(__file__).resolve().parents[1] / "src" / "coga" / "resources"
 CONTEXTS = RESOURCES / "templates" / "coga" / "bootstrap" / "contexts" / "coga"
 RECURRING_TEMPLATES = (
     RESOURCES / "templates" / "coga" / "recurring"
 )
+# Dream's supporting files sit beside its template in the definition directory.
+DREAM = RECURRING_TEMPLATES / "dream"
+SCAN = DREAM / "scan"
+OWNERSHIP = CONTEXTS / "context-layout" / "ownership" / "SKILL.md"
 # Dream is a recurring task template, not a built-in command. Its body lives
 # in the recurring template's `## Description` section.
 DREAM_PROMPT = RECURRING_TEMPLATES / "dream" / "ticket.md"
 # Single-file format: the recurring template's blackboard is the region of
 # `ticket.md` below the `<!-- coga:blackboard -->` fence (no separate file).
 DREAM_BLACKBOARD = DREAM_PROMPT
-RETRO_SKILL = DREAM.parents[1] / "retro" / "done-ticket" / "SKILL.md"
+RETRO = DREAM / "retro-done-ticket.md"
 
 
 def test_dream_ships_as_a_recurring_template() -> None:
@@ -80,75 +68,75 @@ def test_dream_leaves_recurring_runs_to_their_own_lifecycle() -> None:
     assert "self-deleted" not in blackboard
 
 
-def test_dream_documents_the_knowledge_scan_skill() -> None:
+def test_dream_documents_the_knowledge_scan() -> None:
     """Phase 2 delegates the reusable taxonomy/corpus/output contract to a
-    prompt-only Dream scan skill."""
+    supporting file in Dream's definition directory."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
-    skill_text = (SCAN_TEMPLATES / "knowledge-scan" / "SKILL.md").read_text(encoding="utf-8")
-    skill_norm = " ".join(skill_text.split())
+    doc_text = (SCAN / "knowledge-scan.md").read_text(encoding="utf-8")
+    doc_norm = " ".join(doc_text.split())
 
     assert "### Phase 2 — knowledge scan" in text
-    assert "`bootstrap/dream/scan/knowledge-scan`" in text
+    assert "`<dream-dir>/scan/knowledge-scan.md`" in text
     assert "Classify each finding as exactly one of:" not in text
     # The scan covers the whole corpus, but as bounded shards: a single
     # full-corpus read is larger than a subagent can hold, and the run that
     # tried it returned no findings at all.
-    assert "It is the single full-corpus read of the run" not in skill_norm
-    assert "bounded shards, not one sweep" in skill_norm
-    assert "every ticket body and blackboard" in skill_norm
-    assert "every context, skill, and workflow file" in skill_norm
-    assert "`bootstrap/dream/scan/scan-protocol`" in skill_text
+    assert "It is the single full-corpus read of the run" not in doc_norm
+    assert "bounded shards, not one sweep" in doc_norm
+    assert "every ticket body and blackboard" in doc_norm
+    assert "every context and workflow file" in doc_norm
+    assert "`scan-protocol.md`, beside this file in Dream's definition directory" in doc_norm
     # The de-duplication tradeoff the sharding costs is stated, while the
     # required ticket-vs-knowledge comparison is preserved inside area shards.
-    assert "merge-time de-duplication compares titles, targets, and paragraphs" in skill_norm
-    assert "both sides of the comparison in each shard" in skill_norm
-    assert "Do not create disjoint ticket-only and knowledge-only shard groups" in skill_norm
-    assert "For every ticket it includes path, bytes, slug, title, status" in skill_norm
-    assert "the index entry alone is not evidence" in skill_norm
-    assert "at least two independent tickets" in skill_norm
-    assert "`extract`" in skill_text
-    assert "`stale`" in skill_text
-    assert "`gap`" in skill_text
-    assert "raw ticket and blackboard contents stay inside the subagent" in skill_norm
-    assert "Group the `extract` findings" in skill_norm
-    assert "script:" not in skill_text
-    assert "## Known Skill Contract" not in skill_text
+    assert "merge-time de-duplication compares titles, targets, and paragraphs" in doc_norm
+    assert "both sides of the comparison in each shard" in doc_norm
+    assert "Do not create disjoint ticket-only and knowledge-only shard groups" in doc_norm
+    assert "For every ticket it includes path, bytes, slug, title, status" in doc_norm
+    assert "the index entry alone is not evidence" in doc_norm
+    assert "at least two independent tickets" in doc_norm
+    assert "`extract`" in doc_text
+    assert "`stale`" in doc_text
+    assert "`gap`" in doc_text
+    assert "raw ticket and blackboard contents stay inside the subagent" in doc_norm
+    assert "Group the `extract` findings" in doc_norm
+    assert "script:" not in doc_text
+    assert "## Known Skill Contract" not in doc_text
 
 
 def test_dream_documents_the_contract_audit_phase() -> None:
     """Phase 3 is a dedicated consistency audit: a subagent checks the living
-    contract surface (contexts, skills, recurring templates, shipped docs)
+    contract surface (contexts, workflows, recurring templates, shipped docs)
     against code reality, missing artifacts, and live/packaged copy drift,
     and classifies each finding as `drift` for Phase 6 to route."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
-    skill_text = (SCAN_TEMPLATES / "contract-audit" / "SKILL.md").read_text(encoding="utf-8")
-    skill_norm = " ".join(skill_text.split())
+    doc_text = (SCAN / "contract-audit.md").read_text(encoding="utf-8")
+    doc_norm = " ".join(doc_text.split())
 
     assert "### Phase 3 — contract audit" in text
     assert "contract audit" in text
-    assert "`bootstrap/dream/scan/contract-audit`" in text
+    assert "`<dream-dir>/scan/contract-audit.md`" in text
     assert "decide-half audit complements" in text
-    assert "decide-half complement to Phase 1" in skill_norm
-    assert "living contract surface" in skill_norm
-    assert "`drift`" in skill_text
+    assert "decide-half complement to Phase 1" in doc_norm
+    assert "living contract surface" in doc_norm
+    assert "`drift`" in doc_text
     # The three sources of truth the audit checks claims against.
-    assert "code reality" in skill_text
-    assert "referenced artifacts" in skill_text
-    assert "ownership drift" in skill_text
+    assert "code reality" in doc_text
+    assert "referenced artifacts" in doc_text
+    assert "ownership drift" in doc_text
     # Frozen task artifacts are not contracts.
-    assert "Frozen task artifacts under `coga/tasks/` are historical" in skill_text
-    assert "script:" not in skill_text
-    assert "## Known Skill Contract" not in skill_text
+    assert "Frozen task artifacts under `coga/tasks/` are historical" in doc_text
+    assert "script:" not in doc_text
+    assert "## Known Skill Contract" not in doc_text
     # The audit shards too, and the single-source shard reads the suite's
     # derived inventory instead of diffing intentionally different trees.
-    assert "bounded shards, not one sweep" in skill_text or "bounded shards, not one sweep" in skill_norm
-    assert "`bootstrap/dream/scan/scan-protocol`" in skill_text
-    assert "**single-source ownership**" in skill_text
-    assert "tests/required_package_resources.txt" in skill_text
-    assert "never edit installed package resources" in skill_norm
-    assert "recursive diff" in skill_norm
-    assert "diff -r coga/ src/coga/resources/templates/coga/" not in skill_text
-    assert "never read it whole" in skill_norm
+    assert "bounded shards, not one sweep" in doc_norm
+    assert "`scan-protocol.md`, beside this file in Dream's definition directory" in doc_norm
+    assert "**single-source ownership**" in doc_text
+    assert "tests/required_package_resources.txt" in doc_text
+    assert "never edit installed package resources" in doc_norm
+    assert "recursive diff" in doc_norm
+    assert "diff -r coga/ src/coga/resources/templates/coga/" not in doc_text
+    assert "never read it whole" in doc_norm
     # Phase 6 disposition routes `drift` findings to a proposal PR.
     assert (
         "Every Phase 1 `pr-proposal` or `human-needed` issue and every Phase 2 "
@@ -164,9 +152,9 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     a shard from refiling a gap an earlier run had already ticketed."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     norm = " ".join(text.replace("**", "").split())
-    scan_text = (SCAN_TEMPLATES / "knowledge-scan" / "SKILL.md").read_text(encoding="utf-8")
+    scan_text = (SCAN / "knowledge-scan.md").read_text(encoding="utf-8")
     scan_norm = " ".join(scan_text.split())
-    drift_text = (TEMPLATES / "validate-drift" / "SKILL.md").read_text(encoding="utf-8")
+    drift_text = (DREAM / "validate-drift" / "README.md").read_text(encoding="utf-8")
     drift_norm = " ".join(drift_text.split())
 
     # Phase 1 tells the reader its buckets are Phase 6 inputs, not results.
@@ -197,7 +185,7 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     assert "a second copy decays while the source stays fresh" in norm
     assert "`coga retire` deletes a done ticket without Retro, so this finding is the only route" in norm
     assert "`canceled` — the source ticket is retirement debt" in norm
-    assert "Open a proposal PR that edits the target context or skill" in norm
+    assert "Open a proposal PR that edits the target context with the durable fact" in norm
     assert "a done or canceled ticket holds durable knowledge" in scan_norm
     assert "abandoned design is not durable knowledge" in scan_norm
     assert "So does an owner decision *not* to act that the ticket recorded" in scan_norm
@@ -240,9 +228,9 @@ def test_dream_leaves_parked_directories_alone() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     norm = " ".join(text.replace("**", "").split())
-    scan_text = (SCAN_TEMPLATES / "knowledge-scan" / "SKILL.md").read_text(encoding="utf-8")
+    scan_text = (SCAN / "knowledge-scan.md").read_text(encoding="utf-8")
     scan_norm = " ".join(scan_text.split())
-    protocol_text = (SCAN_TEMPLATES / "scan-protocol" / "SKILL.md").read_text(encoding="utf-8")
+    protocol_text = (SCAN / "scan-protocol.md").read_text(encoding="utf-8")
     readme_text = (repo_root / "coga" / "tasks" / "_v2" / "README.md").read_text(encoding="utf-8")
     readme_norm = " ".join(readme_text.replace("**", "").split())
 
@@ -266,16 +254,18 @@ def test_dream_leaves_parked_directories_alone() -> None:
 
 
 def test_validate_drift_worker_declares_contract() -> None:
-    text = (TEMPLATES / "validate-drift" / "SKILL.md").read_text(encoding="utf-8")
+    text = (DREAM / "validate-drift" / "README.md").read_text(encoding="utf-8")
 
-    assert "## Known Skill Contract" in text
+    assert not text.startswith("---")
+    assert "skill" not in text.lower().replace("## dream skill:", "")
+    assert "## Worker Contract" in text
     assert "- Purpose: deterministic repo-health validation" in text
     assert "- Action: `direct-fix`" in text
     assert "- May change: a missing `<!-- coga:blackboard -->` fence + blackboard region" in text
     assert "- Idempotency: `coga validate --fix`" in text
     assert "- Output: append `## Dream Skill: validate-drift`" in text
     assert "COGA_TASK_BLACKBOARD" in text
-    assert 'script_skill_library as s; print(s("bootstrap/dream/tasks/validate-drift") / "run.py")' in text
+    assert 'python "<dream-dir>/validate-drift/run.py"' in text
     assert "coga_edge" not in text
     assert "coga run validate-drift" not in text
     assert "script: run.py" not in text
@@ -283,10 +273,11 @@ def test_validate_drift_worker_declares_contract() -> None:
 
 
 def test_cleanup_orphan_markers_declares_contract() -> None:
-    text = (TEMPLATES / "cleanup-orphan-markers" / "SKILL.md").read_text(encoding="utf-8")
+    text = (DREAM / "cleanup-orphan-markers" / "README.md").read_text(encoding="utf-8")
     norm = " ".join(text.split())
 
-    assert "## Known Skill Contract" in text
+    assert not text.startswith("---")
+    assert "## Worker Contract" in text
     assert "- Purpose: detect already-processed done tickets" in text
     assert "- Action: `pr-required`" in text
     assert "`coga run delete-task`" in text
@@ -297,7 +288,7 @@ def test_cleanup_orphan_markers_declares_contract() -> None:
     assert "`result: no-new-durable-knowledge`" in text
     assert "not a prefix match" in text
     assert "reports eligible candidates as `human-needed`" in norm
-    assert 'script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")' in text
+    assert 'python "<dream-dir>/cleanup-orphan-markers/run.py"' in text
     assert "coga run cleanup-orphan-markers" not in text
     assert "script: run.py" not in text
 
@@ -306,12 +297,11 @@ def test_dream_scans_stream_durable_findings_and_report_completion() -> None:
     """Both decide-half scans deliver findings through an on-disk file and end
     with an explicit per-shard completion line, so Dream can tell "scan ran,
     found nothing" from "scan never returned"."""
-    protocol = (SCAN_TEMPLATES / "scan-protocol" / "SKILL.md").read_text(encoding="utf-8")
+    protocol = (SCAN / "scan-protocol.md").read_text(encoding="utf-8")
     norm = " ".join(protocol.split())
 
-    assert protocol.startswith("---\n")
-    assert "name: bootstrap/dream/scan/scan-protocol" in protocol
-    assert "## Known Skill Contract" not in protocol
+    assert protocol.startswith("# Scan Protocol\n")
+    assert "`knowledge-scan.md` and `contract-audit.md`" in protocol
     assert "script:" not in protocol
 
     # Findings land on disk as they are decided, never only in a final message.
@@ -368,7 +358,7 @@ def test_dream_shards_and_reconciles_the_scan_phases() -> None:
 
     assert "### Decide-half scan mechanics (Phases 2 and 3)" in text
     assert "bounded shards writing durable findings to disk" in norm
-    assert "`bootstrap/dream/scan/scan-protocol`" in text
+    assert "`<dream-dir>/scan/scan-protocol.md`" in text
     assert '$TMPDIR/dream-scans/<phase>' in text
     assert "manifest.md" in text and "index.md" in text
     assert "Immediately create all four as empty regular files" in norm
@@ -402,7 +392,7 @@ def test_dream_roots_scan_directories_in_launch_scratch() -> None:
     needs on the blackboard because the directory ends with the launch."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     norm = " ".join(text.replace("**", "").split())
-    protocol = (SCAN_TEMPLATES / "scan-protocol" / "SKILL.md").read_text(encoding="utf-8")
+    protocol = (SCAN / "scan-protocol.md").read_text(encoding="utf-8")
     protocol_norm = " ".join(protocol.split())
 
     assert '`mkdir -p "$TMPDIR/dream-scans/<phase>"`' in norm
@@ -424,50 +414,53 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
     they were the client's own knowledge: identity is decided once, Rule A is
     applied while writing `index.md`, and a Coga-owned conclusion from a
     client file goes upstream instead of becoming a local edit."""
-    protocol_text = (SCAN_TEMPLATES / "scan-protocol" / "SKILL.md").read_text(encoding="utf-8")
+    protocol_text = (SCAN / "scan-protocol.md").read_text(encoding="utf-8")
     protocol = " ".join(protocol_text.split())
     knowledge = " ".join(
-        (SCAN_TEMPLATES / "knowledge-scan" / "SKILL.md").read_text(encoding="utf-8").split()
+        (SCAN / "knowledge-scan.md").read_text(encoding="utf-8").split()
     )
     audit = " ".join(
-        (SCAN_TEMPLATES / "contract-audit" / "SKILL.md").read_text(encoding="utf-8").split()
+        (SCAN / "contract-audit.md").read_text(encoding="utf-8").split()
     )
+    owner_text = OWNERSHIP.read_text(encoding="utf-8")
+    owner = " ".join(owner_text.split())
     dream_text = DREAM_PROMPT.read_text(encoding="utf-8")
     dream = " ".join(dream_text.replace("**", "").split())
 
-    # Repo identity: one test, evaluated once, recorded in the index.
+    # Repo identity: the user topic owns the test; Dream evaluates it once and
+    # records it in the index.
     assert "## Repo identity" in protocol_text
-    assert "`<checkout-root>/src/coga/resources/templates/coga/` is a directory" in protocol
+    assert "context-layout/ownership" in protocol_text
+    assert "`<checkout-root>/src/coga/resources/templates/coga/` is a directory" in owner
     assert "repo-identity: client | coga-source" in protocol_text
     assert "Nothing re-derives it" in protocol
-    for skill in (knowledge, audit):
-        assert "Repo identity" in skill
-        assert "re-derive" in skill
-        assert "templates/coga/` is a directory" not in skill
+    for doc in (knowledge, audit):
+        assert "Repo identity" in doc
+        assert "re-derive" in doc
+        assert "templates/coga/` is a directory" not in doc
 
     # Rule A: the derivation is the packaging test's twin mapping, per file,
     # applied once at index time, under the interpreter that backs `coga`.
-    assert "### Rule A — path ownership in a client repo" in protocol_text
-    assert "per file, not per directory" in protocol
-    assert "`templates/coga/<rel>` → `coga/<rel>`" in protocol
+    assert "## Rule A — path ownership in a client repo" in owner_text
+    assert "per file, not per directory" in owner
+    assert "`templates/coga/<rel>` → `coga/<rel>`" in owner
     assert (
-        "`templates/coga/bootstrap/<contexts|skills|workflows>/<rel>` → "
-        "`coga/<contexts|skills|workflows>/<rel>`"
-    ) in protocol
-    assert "must not exclude a client's own sibling under `coga/skills/direct/`" in protocol
+        "`templates/coga/bootstrap/<contexts|workflows>/<rel>` → "
+        "`coga/<contexts|workflows>/<rel>`"
+    ) in owner
     for seed in (
         '"coga/coga.toml"', '"coga/log.md"', '"coga/context.md"', '"coga/.gitignore"',
         '"coga/.gitattributes"', '"coga/contexts/.gitignore"',
     ):
-        assert seed in protocol_text
-    assert "digest/spool.md" not in protocol_text
-    assert 'parts[0] == "tasks"' in protocol_text
-    assert 'files("coga.resources").joinpath("templates", "coga")' in protocol_text
-    assert "COGA_PY=$(python3 -c 'from pathlib import Path; from shutil import which;" in protocol_text
-    assert "A non-zero exit is a failed scan, never an empty owned set" in protocol
+        assert seed in owner_text
+    assert 'parts[0] == "tasks"' in owner_text
+    assert 'files("coga.resources").joinpath("templates", "coga")' in owner_text
+    assert "COGA_PY=$(python3 -c 'from pathlib import Path; from shutil import which;" in owner_text
+    assert "A non-zero exit is a failed scan, never an empty owned set" in owner
+    assert "In the Coga source repo Rule A is not applied" in owner
     assert "as it writes `index.md`" in protocol
     assert "excluded-coga-owned: <N>" in protocol_text
-    assert "When `repo-identity: coga-source`, Rule A is not applied" in protocol
+    assert "When `repo-identity: coga-source`, the index gains the identity line" in protocol
     assert "repo-identity: client | coga-source" in dream_text
     assert "subtract the Rule A owned-path list from the corpus as you write the index" in dream
     assert "excluded-coga-owned: <N>" in dream_text
@@ -476,23 +469,23 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
 
     # Rule B: code reality is the client's own code; Coga claims are not local
     # findings, and `owner: coga` never proposes a local edit anywhere.
-    assert "### Rule B — source-of-truth ownership" in protocol_text
+    assert "## Rule B — source-of-truth ownership" in owner_text
     assert "- owner: <local | coga>" in protocol_text
     assert "defaults to `local`" in protocol
     assert "`coga` is a reserved value" in protocol
     assert "code reality means the client's own code" in " ".join(audit.replace("**", "").split())
     assert "not checkable there and not a local finding" in " ".join(audit.replace("**", "").split())
     assert "Do not invent a `drift` from a Coga claim you cannot verify" in audit
-    for skill in (protocol, knowledge, audit):
-        assert "never proposes a local edit" in skill
+    for doc in (owner, knowledge, audit):
+        assert "never proposes a local edit" in doc
 
     # Phase 4: the mark reaches Retro and stops only the Coga-owned fact.
     assert "Pass `## Findings` to Retro as it stands, `owner: coga` lines included" in dream
-    assert "must not write that fact into a local context or skill" in dream
+    assert "must not write that fact into a local context" in dream
     assert "contributes the local one and still gets deleted" in dream
-    retro = " ".join(RETRO_SKILL.read_text(encoding="utf-8").split())
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
     assert "### Coga-owned findings are not local knowledge" in retro
-    assert "Do not write that fact into a local context or skill" in retro
+    assert "Do not write that fact into a local context" in retro
     assert "contributes the local fact and is deleted like any other" in retro
 
     # Phase 6: upstream capture with a parseable, append-only entry shape.
@@ -573,20 +566,7 @@ def test_dream_delegates_fresh_context_subagents_in_waves() -> None:
 
 
 def test_retro_isolation_covers_codex_children_without_a_cwd() -> None:
-    retro = " ".join(
-        (
-            RESOURCES
-            / "templates"
-            / "coga"
-            / "bootstrap"
-            / "skills"
-            / "retro"
-            / "done-ticket"
-            / "SKILL.md"
-        )
-        .read_text(encoding="utf-8")
-        .split()
-    )
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
 
     assert "A Codex child takes no cwd: it starts in the caller's cwd." in retro
     assert "The delegation message therefore names the checkout's absolute path" in retro
@@ -621,7 +601,7 @@ def test_sandboxes_topic_owns_the_codex_sandbox_grant() -> None:
 
 
 def test_retro_checks_a_done_tickets_scope_reached_the_control_branch() -> None:
-    retro = " ".join(RETRO_SKILL.read_text(encoding="utf-8").split())
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
     assert "### Done is a status, not a receipt" in retro
     assert "against the current files of the isolated checkout" in retro
     assert "do not extract its claimed fix, and do not cite it as delivered" in retro
@@ -644,7 +624,7 @@ def test_dream_blocks_instead_of_done_when_retro_work_is_stranded() -> None:
     norm = " ".join(DREAM_PROMPT.read_text(encoding="utf-8").split())
 
     assert "Dream posts each FYI from its own checkout" in norm
-    assert "the isolated checkout holds nothing unlanded, by the check the `retro/done-ticket` skill's **Isolation boundary** defines" in norm
+    assert "the isolated checkout holds nothing unlanded, by the check the Retro file's **Isolation boundary** defines" in norm
     assert "`### Stranded Retro work`" in norm
     assert "This run then ends blocked, never `done`" in norm
     assert "coga block --task <this-dream-task> --reason \"Retro work stranded on" in norm
@@ -653,7 +633,7 @@ def test_dream_blocks_instead_of_done_when_retro_work_is_stranded() -> None:
 
 def test_retro_defines_nothing_unlanded_for_the_caller() -> None:
     """Unpushed commits are unlanded; a landed direct delete's deletion is not."""
-    retro = " ".join(RETRO_SKILL.read_text(encoding="utf-8").split())
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
 
     assert "`git log <remote>/<base>..HEAD` prints nothing" in retro
     assert "`git diff --name-only <remote>/<base> -- <every listed path>` prints nothing" in retro
@@ -662,7 +642,7 @@ def test_retro_defines_nothing_unlanded_for_the_caller() -> None:
 
 def test_retro_hands_pr_fyis_to_the_caller() -> None:
     """Retro never runs `coga slack` in its isolated checkout."""
-    retro = " ".join(RETRO_SKILL.read_text(encoding="utf-8").split())
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
 
     assert "**Hand PR FYIs to the caller.** Do not run `coga slack` here" in retro
     assert "hand each PR's one-line Slack FYI to the caller (step 12)" in retro
@@ -673,4 +653,4 @@ def test_dream_phase4_defers_inbound_reference_rule_to_retro() -> None:
 
     assert "Retro also searches tracked files for durable references" in norm
     assert "leaves in the run's reference-pin PR, not by direct delete" in norm
-    assert "The skill's **Inbound references** section owns the rule." in norm
+    assert "The Retro file's **Inbound references** section owns the rule." in norm

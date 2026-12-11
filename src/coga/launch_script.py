@@ -29,7 +29,7 @@ from coga.config import (
 )
 from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES
-from coga.paths import load_workflow, resolve_skill_library
+from coga.paths import load_workflow, resolve_script_library
 from coga.notification import post
 from coga.repl_supervisor import (
     EXPECTED_AGENT_ENV,
@@ -93,11 +93,11 @@ class ScriptChainResult(NamedTuple):
 
 
 def resolve_step_script(cfg: Config, run: str) -> Path:
-    """Resolve and check the selected skill's script."""
+    """Resolve and check the selected step script's `run.py`."""
     if any(part in {"", ".", ".."} for part in run.split("/")) or "\\" in run or ":" in run:
         raise ConfigError(f"Invalid workflow script ref {run!r}")
     try:
-        candidate = resolve_skill_library(cfg.repo_root, run) / "run.py"
+        candidate = resolve_script_library(cfg.repo_root, run) / "run.py"
     except FileNotFoundError as exc:
         raise FileNotFoundError(f"Cannot read workflow script {run}/run.py: {exc}") from exc
     try:
@@ -136,7 +136,7 @@ def script_entry_point(
         if isinstance(step, dict) and step.get("run") is not None:
             run = step["run"]
             if not isinstance(run, str) or not run.strip():
-                raise ConfigError(f"{ref.id_slug}: workflow run must be a skill ref")
+                raise ConfigError(f"{ref.id_slug}: workflow run must be a script ref")
             if effective_step_role(workflow["steps"], index) == "owner":
                 raise ConfigError(f"{ref.id_slug}: an owner step cannot declare run")
             return resolve_step_script(cfg, run)
@@ -608,9 +608,9 @@ LAUNCH_HOOK_DIR = "launch-hook"
 
 
 def prepare_launch_hook(cfg: Config, hook_ref: str, tmp_scope: TmpScope) -> Path:
-    """Copy a step script's skill into the launch tmp scope; return its run.py.
+    """Copy a step script's directory into the launch tmp scope; return its run.py.
 
-    The skill is resolved local-first like a step's `run:` and copied, so a
+    The directory is resolved local-first like a step's `run:` and copied, so a
     script that switches branches keeps running the code it started with even
     if the switch changes or removes a local override.
     """

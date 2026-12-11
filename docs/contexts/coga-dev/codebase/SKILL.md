@@ -9,7 +9,7 @@ The repo separates implementation from the OS it operates:
 
 - **`src/coga/`**: the kernel package and CLI.
 - **`src/coga/resources/templates/coga/`**: packaged definitions, including
-  edge code beside its owning ticket or skill; placement is owned by
+  edge code beside its owning ticket or workflow script; placement is owned by
   [coga-dev/microkernel](../microkernel/SKILL.md).
 - **`coga/`** plus the configured contexts root (`docs/contexts/` in this
   repo): the Coga OS this repo operates on. Layout is owned by
@@ -19,11 +19,11 @@ The repo separates implementation from the OS it operates:
 
 Packaged edge code (paths under `src/coga/resources/templates/coga/`):
 
-- `bootstrap/skills/bootstrap/dream/tasks/{validate-drift,cleanup-orphan-markers}/run.py`:
+- `recurring/dream/{validate-drift,cleanup-orphan-markers}/run.py`:
   Dream's Phase 1 and Phase 5 workers, run by the packaged
   [Dream ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) through
-  `coga.paths.script_skill_library` and `runner.run_entry` (they never bump);
-  their `SKILL.md` files own the contracts.
+  `runner.run_entry` (they never bump); the `README.md` beside each owns
+  its contract.
 - `recurring/autofix/{ticket,draft}.py`: the daily log scan that writes the
   worklist, and the helper its agent half runs to file each draft; the
   [`coga/recurring/autofix`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md)
@@ -68,17 +68,16 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   table's allowlist and the [coga/configuration](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md)
   table in the same change. Only `_resolve_secret_value` runs `env:`
   indirection, for the two Slack webhook keys.
-- The Git workflow scripts live in the packaged `git/ticket-enter`,
-  `git/ticket-exit`, `git/push-and-open-pr` and `code/merge-pr` skills
-  (`git/open-branch` remains for older snapshots). They import shared
-  helpers from `bootstrap/skills/git/_lib/` (`ticket_git.py`,
-  `git_workflow.py`, `recurring_publication.py`), found with
-  `paths.script_skill_library("git/_lib")`. `_lib` has no `SKILL.md` and is
-  not a skill ref. The temporary `bootstrap/migrate-step-scripts` command
+- The Git workflow scripts live under `bootstrap/workflows/_scripts/`:
+  `git/ticket-enter`, `git/ticket-exit`, `git/push-and-open-pr` and
+  `code/merge-pr` (`git/open-branch` remains for older snapshots). They
+  import shared helpers from `bootstrap/workflows/_scripts/git/_lib/`
+  (`ticket_git.py`, `git_workflow.py`, `recurring_publication.py`), found
+  with `paths.script_library("git/_lib")`. `_lib` has no `run.py` and is
+  not a step script ref. The temporary `bootstrap/migrate-step-scripts` command
   ticket rewrites the older Git workflow snapshots documented in
   [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md);
-  `bootstrap/migrate-in-progress` and `bootstrap/migrate-removed-statuses`
-  apply the status migrations from
+  `bootstrap/migrate-in-progress` applies the status migration from
   [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md),
   and `bootstrap/migrate-recurring-state` the recurring state migration from
   [coga/recurring](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md).
@@ -131,10 +130,10 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   state-only carriers (`parent_state_path`, `ensure_parent_state`), so
   definition lookup and repo-local state writes stay separate. A package-backed period copies the installed `ticket.py` when it is
   created (`recurring._create_at_slug`). Definition
-  resolution for other refs (`resolve_skill_path`, `local_definition_entry`,
-  and whole-directory `resolve_skill_library` / `script_skill_library`)
-  is in `paths.py`; `launch_script.resolve_step_script` uses
-  `resolve_skill_library`. Task-to-template promotion lives in the packaged
+  resolution for other refs (`resolve_context_path`, `local_definition_entry`,
+  and whole-directory `resolve_script_library` / `script_library` for
+  `workflows/_scripts/<ref>/`) is in `paths.py`;
+  `launch_script.resolve_step_script` uses `resolve_script_library`. Task-to-template promotion lives in the packaged
   `bootstrap/recurring-promote` command ticket.
 - `dependencies.py` (supporting-tool install manifest, supported agent CLI
   scan order, and the shared missing-agent requirement).
@@ -158,8 +157,8 @@ in [coga-dev/codebase/gotchas](gotchas/SKILL.md).
 - **Style.** Python 3.11+, 4-space indentation,
   `from __future__ import annotations`, explicit type hints, `snake_case`
   modules and functions, `PascalCase` dataclasses and exceptions, standard
-  library first, small command handlers. Keep projects, skills, contexts,
-  workflows, and tasks distinct.
+  library first, small command handlers. Keep projects, contexts, workflows,
+  and tasks distinct.
 - **Fixtures.** Changes to prompt composition, workflow freezing, config
   loading, or task creation update `tests/fixtures/seeded-repo/` or related fixtures.
 - **Docs travel with behavior.** A behavior change updates its owning topic in
@@ -182,7 +181,7 @@ in [coga-dev/codebase/gotchas](gotchas/SKILL.md).
 - [coga-dev/testing](../testing/SKILL.md): running the suite, environment
   pitfalls, verification tiers (no hosted CI), receipts.
 - [coga-dev/packaging](../packaging/SKILL.md): package owners, state exceptions, wheel.
-- [coga/releasing](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/releasing/SKILL.md): PyPI release and install gate.
-- [coga/skill-management](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md): skill resolution and attachment.
+- [coga-dev/releasing](../releasing/SKILL.md): PyPI release and install gate.
+- [coga/context-layout](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md): context and workflow-script resolution.
 - [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md): code-ticket checkouts and
   the `## Dev` linkage.

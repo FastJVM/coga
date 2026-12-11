@@ -25,11 +25,9 @@ from coga.launch_script import (
 )
 from coga.logfile import append_session_log, iter_log_messages
 from coga.paths import (
-    missing_skill_message,
     packaged_template_path,
     recurring_dir,
-    resolve_skill_path,
-    skill_unresolved,
+    resolve_context_path,
     load_workflow,
     tasks_dir,
 )
@@ -299,7 +297,7 @@ def assert_template_workflow(cfg: Config, template: "Template") -> None:
 
     `create_task` performs the same resolution, but only after the replace-done
     path has already deleted the prior period's task — so a template pointing
-    at a removed workflow (or a workflow naming a removed step skill) must be
+    at a removed workflow (or a workflow naming a missing step context) must be
     refused here, while there is still nothing to roll back.
     """
     name = template.frontmatter.get("workflow") or DEFAULT_PERIOD_WORKFLOW
@@ -312,15 +310,12 @@ def assert_template_workflow(cfg: Config, template: "Template") -> None:
     missing = [
         ref
         for step in workflow.steps
-        for ref in step.skills
-        if skill_unresolved(cfg, ref)
+        for ref in step.contexts
+        if resolve_context_path(cfg, ref) is None
     ]
     if missing:
         raise RecurringError(
-            "\n".join(
-                missing_skill_message(cfg, ref, source=f"Workflow {name!r}")
-                for ref in missing
-            )
+            f"Workflow {name!r} names unknown step contexts: {missing}"
         )
 
 
@@ -1561,7 +1556,7 @@ def _create_at_slug(
     except (OSError, TaskValidationError, ValueError, WorkflowError, ConfigError) as exc:
         # create_task fails with TaskValidationError post-write, plain
         # ValueError pre-write (unknown contexts, slug collision, missing step
-        # skill, ...), WorkflowError when `workflow:` itself does not load,
+        # context, ...), WorkflowError when `workflow:` itself does not load,
         # and ConfigError when a listed context's local artifact is invalid
         # (symlinked, ignored, outside the contexts root); all must become
         # RecurringError so scan_due skips and reports this template instead

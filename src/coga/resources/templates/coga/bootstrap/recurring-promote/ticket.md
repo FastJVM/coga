@@ -13,8 +13,8 @@ also the "recurring from creation" path (`coga create`, write the body,
 promote). The body above the fence travels verbatim; the blackboard resets to
 cross-run state. Promotion drops `status`, `step`, and `created`. A frozen workflow
 collapses to its name (none stays none); `title`, `owner`, `agent`, `contexts`
-(minus `coga/period-task`), `secrets` and extension fields pass through;
-ticket `skills:` drop with a warning. Directory-form attachments are copied
+(minus `coga/period-task`), `secrets` and extension fields pass through.
+Directory-form attachments are copied
 except `.state-snapshot.json`. It refuses: an existing destination, a bad cron
 or name (checked before anything moves), an unresolvable workflow, an invalid
 status, a `blocked` task, and an `active` task past its first step. Stop any

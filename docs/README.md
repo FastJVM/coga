@@ -56,12 +56,12 @@ and [history](../coga/log.md) for recorded transitions.
   [Dream](../src/coga/resources/templates/coga/recurring/dream/ticket.md).
 - Working with Git and pull requests. [Git conventions](../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md), [PR preparation](../src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md).
 - [Notifications](../src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md) and [usage records](../src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md).
-- [Extension choices](../src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md), [packaged ticket and skill code and forks](../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md), and [agent sandboxes](../src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md).
+- [Extension choices](../src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md), [packaged ticket and workflow-script code and forks](../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md), and [agent sandboxes](../src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md).
 
 ## Develop Coga
 
 If you want to change Coga, start with [Contributing](../CONTRIBUTING.md).
-The local-only Coga-dev topics and maintainer skills cover implementation:
+The local-only Coga-dev topics cover implementation:
 
 - [Design principles](contexts/coga-dev/principles/SKILL.md),
   [patterns](contexts/coga-dev/patterns/SKILL.md), and the
@@ -69,14 +69,15 @@ The local-only Coga-dev topics and maintainer skills cover implementation:
 - [Internals index](contexts/coga-dev/internals/SKILL.md) for execution, recurring admission and activity capture.
 - [Codebase](contexts/coga-dev/codebase/SKILL.md) source map and
   [gotchas](contexts/coga-dev/codebase/gotchas/SKILL.md).
-- [Testing](contexts/coga-dev/testing/SKILL.md) and the clean-install skills
-  ([Linux](../coga/skills/coga/testing/clean-install/SKILL.md),
-  [macOS on AWS](../coga/skills/coga/testing/clean-install/macos-aws/SKILL.md),
-  [Windows on AWS](../coga/skills/coga/testing/clean-install/windows-aws/SKILL.md),
-  [attended human walk](../coga/skills/coga/testing/clean-install/human-walk/SKILL.md)
-  on a [fresh VM](../coga/skills/coga/testing/fresh-vm/SKILL.md)),
+- [Testing](contexts/coga-dev/testing/SKILL.md) and the clean-install harnesses
+  ([Linux](contexts/coga-dev/testing/clean-install/SKILL.md),
+  [macOS on AWS](contexts/coga-dev/testing/clean-install/macos-aws/SKILL.md),
+  [Windows on AWS](contexts/coga-dev/testing/clean-install/windows-aws/SKILL.md),
+  [attended human walk](contexts/coga-dev/testing/clean-install/human-walk/SKILL.md)
+  on a [fresh VM](contexts/coga-dev/testing/fresh-vm/SKILL.md)),
   [packaging](contexts/coga-dev/packaging/SKILL.md),
-  [release skill](../coga/skills/coga/releasing/SKILL.md).
+  [releasing](contexts/coga-dev/releasing/SKILL.md), and
+  [verifying a recurring job change](contexts/coga-dev/recurring/verify/SKILL.md).
 - This repo's posture (dated, local to this repo):
   [current direction](contexts/coga-dev/current-direction/SKILL.md),
   [project stage](contexts/coga-dev/project-stage/SKILL.md).

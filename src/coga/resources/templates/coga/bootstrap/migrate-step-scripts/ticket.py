@@ -46,7 +46,7 @@ from typing import Any
 from coga.blackboard import read_dev_fields
 from coga.config import Config, ConfigError, load_config
 from coga.lifecycle import TERMINAL_STATUSES
-from coga.paths import resolve_workflow_path, script_skill_library
+from coga.paths import resolve_workflow_path, script_library
 from coga.taskfile import TaskFileError, split_body
 from coga.ticket import Ticket, TicketError
 from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
@@ -426,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
               "omit --read-only", file=sys.stderr)
         return 2
     try:
-        sys.path.insert(0, str(script_skill_library("git/_lib")))
+        sys.path.insert(0, str(script_library("git/_lib")))
         from ticket_git import TicketGitError, out, ref_tip, run_op
     except (ImportError, OSError) as exc:
         print(f"{PREFIX}: cannot load git/_lib: {exc}", file=sys.stderr)

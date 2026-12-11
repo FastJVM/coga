@@ -6,13 +6,10 @@ workflow:
   name: maintenance/with-approval
   steps:
   - name: inventory
-    skills: []
     assignee: agent
   - name: approve
-    skills: []
     assignee: owner
   - name: cleanup-and-verify
-    skills: []
     assignee: agent
 step: 3 (cleanup-and-verify)
 agent: claude

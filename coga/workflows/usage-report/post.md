@@ -3,8 +3,8 @@ name: usage-report/post
 description: One-step lifecycle for the usage-report recurring task's deterministic half.
 steps:
   - name: post
-    skills:
-      - coga/usage-report/post
+    contexts:
+      - coga-dev/usage-report/post
     assignee: agent
 ---
 

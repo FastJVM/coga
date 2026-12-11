@@ -506,7 +506,7 @@ def test_bump_supervised_prints_chain_hint_on_agent_rotation(repo: Path) -> None
 def test_bump_supervised_prints_chain_hint_when_assignee_unchanged(repo: Path) -> None:
     # `code` workflow has no per-step assignee tokens, so the agent stays
     # the assignee across bumps — the hint should announce the relaunch.
-    # No skills on the next step is fine; chain is gated on assignee, not skills.
+    # No contexts on the next step is fine; chain is gated on assignee, not contexts.
     slug, _ = _make_task(repo)
     runner = CliRunner()
     result = runner.invoke(app, ["bump", slug], env={"COGA_SUPERVISED": "1"})

@@ -1014,13 +1014,13 @@ def _deny_interactive_tty(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _write_skill(repo: Path, ref: str, body: str) -> None:
+def _write_context(repo: Path, ref: str, body: str) -> None:
     _write(
-        repo / "skills" / ref / "SKILL.md",
+        repo / "contexts" / ref / "SKILL.md",
         f"""
         ---
         name: {ref}
-        description: test skill.
+        description: test step context.
         ---
 
         {body}
@@ -1037,11 +1037,11 @@ def _create_chain_task(active_task: Path) -> dict[str, object]:
         description: Agent chain.
         steps:
           - name: implement
-            skills:
+            contexts:
               - code/implement
             assignee: agent
           - name: self-review
-            skills:
+            contexts:
               - code/self-review
             assignee: agent
           - name: review
@@ -1052,8 +1052,8 @@ def _create_chain_task(active_task: Path) -> dict[str, object]:
         Review the change.
         """,
     )
-    _write_skill(active_task, "code/implement", "Implement the change.")
-    _write_skill(active_task, "code/self-review", "Review your own change.")
+    _write_context(active_task, "code/implement", "Implement the change.")
+    _write_context(active_task, "code/self-review", "Review your own change.")
 
     cfg = load_config(active_task)
     return create_task(
@@ -1959,16 +1959,14 @@ def test_launch_override_refuses_when_the_main_agent_is_unconfigured(
     assert Ticket.read(Path(ref["path"]) / "ticket.md").status == "active"
 
 
-def test_launch_chains_when_ticket_has_ticket_level_skills(
+def test_launch_chains_when_ticket_has_ticket_level_contexts(
     active_task: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A ticket-level `skills:` list must not stop the supervised chain.
+    """A ticket-level `contexts:` list does not stop the supervised chain.
 
-    Regression: the loop used to break on `is_bootstrap or ticket.skills`,
-    a rename artifact of the old singular skill-shim field. That silently
-    stopped any normal workflow ticket carrying ticket-level skills from
-    chaining to its next agent step. Only bootstrap tickets should stop here.
+    Only bootstrap tickets stop after one session; a normal workflow ticket
+    carrying contexts chains to its next agent step.
     """
     _write(
         active_task / "workflows" / "chain.md",
@@ -1978,11 +1976,11 @@ def test_launch_chains_when_ticket_has_ticket_level_skills(
         description: Agent chain.
         steps:
           - name: implement
-            skills:
+            contexts:
               - code/implement
             assignee: agent
           - name: self-review
-            skills:
+            contexts:
               - code/self-review
             assignee: agent
           - name: review
@@ -1993,26 +1991,24 @@ def test_launch_chains_when_ticket_has_ticket_level_skills(
         Review the change.
         """,
     )
-    _write_skill(active_task, "code/implement", "Implement the change.")
-    _write_skill(active_task, "code/self-review", "Review your own change.")
+    _write_context(active_task, "code/implement", "Implement the change.")
+    _write_context(active_task, "code/self-review", "Review your own change.")
 
     cfg = load_config(active_task)
     ref = create_task(
         cfg=cfg,
         title="Chain work",
         workflow_name="chain",
-        contexts=[],
+        contexts=["code/implement"],
         owner="marc",
         agent="claude",
         status="active",
         description="Do the work.",
-        skills=["code/implement"],
-        # ticket-level skills — must not block chaining,
     )
     slug = str(ref["slug"])
 
     from coga.ticket import Ticket
-    assert Ticket.read(Path(ref["path"]) / "ticket.md").skills == ["code/implement"]
+    assert Ticket.read(Path(ref["path"]) / "ticket.md").contexts == ["code/implement"]
 
     calls: list[list[str]] = []
     _allow_slack(monkeypatch)
@@ -2037,7 +2033,7 @@ def test_launch_chains_when_ticket_has_ticket_level_skills(
     assert Ticket.read(Path(ref["path"]) / "ticket.md").step == "3 (review)"
 
 
-def test_launch_harness_stops_when_next_skilled_step_changes_assignee(
+def test_launch_harness_stops_when_next_context_step_changes_assignee(
     active_task: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2046,21 +2042,21 @@ def test_launch_harness_stops_when_next_skilled_step_changes_assignee(
         """
         ---
         name: handoff
-        description: Skilled handoff.
+        description: Context-backed handoff.
         steps:
           - name: implement
-            skills:
+            contexts:
               - code/implement
             assignee: agent
           - name: human-check
-            skills:
+            contexts:
               - code/human-check
             assignee: owner
         ---
         """,
     )
-    _write_skill(active_task, "code/implement", "Implement the change.")
-    _write_skill(active_task, "code/human-check", "Human checks the change.")
+    _write_context(active_task, "code/implement", "Implement the change.")
+    _write_context(active_task, "code/human-check", "Human checks the change.")
     cfg = load_config(active_task)
     ref = create_task(
         cfg=cfg,
@@ -2945,13 +2941,13 @@ def test_launch_prompt_report_prints_layers_without_launching(
         description: Measure prompt scope.
         steps:
           - name: implement
-            skills:
+            contexts:
               - code/implement
             assignee: agent
         ---
         """,
     )
-    _write_skill(active_task, "code/implement", "Implement the change.")
+    _write_context(active_task, "code/implement", "Implement the change.")
     cfg = load_config(active_task)
     ref = create_task(
         cfg=cfg,
@@ -2975,7 +2971,7 @@ def test_launch_prompt_report_prints_layers_without_launching(
     assert "Prompt report for measure-prompt-scope" in result.output
     assert "ticket_context" in result.output
     assert "email/payment-flow" in result.output
-    assert "workflow_skill" in result.output
+    assert "step_context" in result.output
     assert "code/implement" in result.output
     assert "Total composed prompt" in result.output
 
@@ -3029,7 +3025,7 @@ def test_resolve_conflicts_bootstrap_launch_is_stateless_and_receives_pr_arg(
 
 @pytest.fixture
 def bootstrap_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A coga/ with a bootstrap/orient launch target and a stub skill, no tasks."""
+    """A coga/ with a bootstrap/orient launch target and a stub context, no tasks."""
     company = tmp_path / "coga"
     _write(
         company / "coga.toml",
@@ -3051,17 +3047,17 @@ def bootstrap_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """
         ---
         title: Create a new ticket
-        skills:
+        contexts:
           - bootstrap/orient
         ---
 
         ## Description
 
-        Persistent launch target for the bootstrap/orient skill.
+        Persistent launch target for the bootstrap/orient interview.
         """,
     )
     _write(
-        company / "skills" / "bootstrap" / "orient" / "SKILL.md",
+        company / "contexts" / "bootstrap" / "orient" / "SKILL.md",
         """
         ---
         name: bootstrap/orient
@@ -3424,10 +3420,10 @@ def test_launch_bootstrap_skips_status_and_lock(
 
     # No lock file left behind; in fact none was ever written.
 
-    # Skill body composed into the prompt.
+    # Context body composed into the prompt.
     prompt = captured["prompt"]
     assert isinstance(prompt, str)
-    assert "Skill: bootstrap/orient" in prompt
+    assert "Context — bootstrap/orient" in prompt
     assert "Interview, create, fill in the ticket." in prompt
     # Header still uses the bootstrap/<name> id_slug.
     assert "bootstrap/orient" in prompt
@@ -3480,7 +3476,7 @@ def test_launch_discussion_bootstrap_uses_discussion_template(
     # Argv: [cli, --append-system-prompt, <prompt>]
     assert cmd[0] == "claude"
     assert cmd[1] == "--append-system-prompt"
-    assert "Skill: bootstrap/orient" in cmd[2]
+    assert "Context — bootstrap/orient" in cmd[2]
     assert len(cmd) == 3
 
 
@@ -3582,7 +3578,7 @@ def test_launch_bootstrap_agent_override_uses_requested_agent(
     assert isinstance(cmd, list)
     assert cmd[0] == "codex"
     assert cmd[1] == "-c"
-    assert "Skill: bootstrap/orient" in _prompt_arg(cmd)
+    assert "Context — bootstrap/orient" in _prompt_arg(cmd)
     assert cmd[-1] != "Begin"
 
     log = _read_log(bootstrap_repo)
@@ -4117,7 +4113,7 @@ def test_queue_conduct_resources_require_durable_terminal_transitions() -> None:
 #
 # `spawn_agent_session` composes the prompt, writes it to disk, and appends the
 # log before it spawns anything. A blanket `except FileNotFoundError` around
-# that call therefore reported a vanished skill/context — or any other missing
+# that call therefore reported a vanished context — or any other missing
 # path — as `Failed to spawn agent: 'claude' not found.`, sending the operator
 # to debug a `cli` setting that `shutil.which` had already verified two lines
 # earlier. Only `AgentCliNotFound` carries the genuine CLI case.
@@ -4135,7 +4131,7 @@ def test_launch_names_the_missing_file_instead_of_blaming_the_cli(
     _allow_slack(monkeypatch)
     _allow_interactive_tty(monkeypatch)
 
-    missing = str(active_task / "skills" / "code" / "open-pr" / "SKILL.md")
+    missing = str(active_task / "contexts" / "code" / "implement" / "SKILL.md")
     calls: list[int] = []
 
     def vanished(*_args, **_kwargs):  # type: ignore[no-untyped-def]

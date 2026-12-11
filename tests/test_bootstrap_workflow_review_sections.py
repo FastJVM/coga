@@ -9,7 +9,7 @@ from coga.workflow import Workflow, _parse_inline_sections
 REPO = Path(__file__).resolve().parents[1]
 TEMPLATES = REPO / "src/coga/resources/templates/coga"
 BOOTSTRAP_WORKFLOWS = TEMPLATES / "bootstrap/workflows"
-PEER_REVIEW_SKILL = TEMPLATES / "bootstrap/skills/code/peer-review/SKILL.md"
+PEER_REVIEW_CONTEXT = TEMPLATES / "bootstrap/contexts/coga/steps/code/peer-review/SKILL.md"
 
 # Every packaged workflow whose implement step records `branch:` under
 # `## Dev`; its `done` ticket leaves a branch (or legacy worktree) behind.
@@ -29,7 +29,6 @@ PEER_REVIEW_WORKFLOWS = (
 
 
 AGENT_MERGE = BOOTSTRAP_WORKFLOWS / "code/agent-merge.md"
-MERGE_PR_SKILL = TEMPLATES / "bootstrap/skills/code/merge-pr/SKILL.md"
 
 
 def _review_section(name: str) -> str:
@@ -58,10 +57,10 @@ def test_peer_review_section_carries_the_authorship_caveat(name: str) -> None:
     assert "record the actual reviewer" in peer_review
 
 
-def test_peer_review_skill_carries_the_authorship_caveat() -> None:
-    text = " ".join(PEER_REVIEW_SKILL.read_text(encoding="utf-8").split())
+def test_peer_review_context_carries_the_authorship_caveat() -> None:
+    text = " ".join(PEER_REVIEW_CONTEXT.read_text(encoding="utf-8").split())
     assert "record the actual reviewer" in text
-    # A shared step skill refers to the next frozen step, never a step by name.
+    # A shared step context refers to the next frozen step, never a step by name.
     assert "`open-pr` step" not in text
 
 
@@ -75,7 +74,8 @@ def _all_workflow_files() -> list[Path]:
         path
         for root in roots
         for path in root.rglob("*.md")
-        if path.name != "_template.md"
+        # Underscore entries (`_template.md`, `_scripts/`) are not workflows.
+        if not any(part.startswith("_") for part in path.relative_to(root).parts)
     )
 
 

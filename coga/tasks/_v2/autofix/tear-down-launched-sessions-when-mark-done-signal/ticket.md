@@ -9,22 +9,20 @@ workflow:
   exit: git/ticket-exit
   steps:
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
     requires: branch
   - name: self-qa
-    skills:
-    - code/self-qa
+    contexts:
+    - coga/steps/code/self-qa
     assignee: agent
   - name: pr
-    skills:
-    - code/open-pr
     assignee: agent
     requires: pr
   - name: review
-    skills:
-    - code/address-pr-comments
+    contexts:
+    - coga/steps/code/address-pr-comments
     assignee: owner
 step: 4 (review)
 ---

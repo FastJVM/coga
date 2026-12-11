@@ -7,7 +7,6 @@ workflow:
   name: deterministic/check
   steps:
   - name: execute
-    skills: []
     assignee: agent
 step: 1 (execute)
 ---

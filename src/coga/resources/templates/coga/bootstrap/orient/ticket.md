@@ -13,7 +13,7 @@ an agent into a coga-aware session with the architecture overview and the
 cli index, without a ticket, workflow, or status. Use it when the human wants
 to direct ad-hoc work — triage, edits to coga/ itself, discussion — without
 committing to a ticket up front. For ticket-bound work, exit and `coga launch
-<slug>`; that loads the ticket's own contexts, workflow step, and skill.
+<slug>`; that loads the ticket's own contexts and workflow step.
 
 ## Context
 

@@ -11,13 +11,13 @@ workflow:
   exit: git/ticket-exit
   steps:
   - name: implement
-    skills:
+    contexts:
     - infra/testing-conventions
     assignee: agent
     requires: branch
   - name: peer-review
-    skills:
-    - code/peer-review
+    contexts:
+    - coga/steps/code/peer-review
     assignee: other-agent
   - name: push-and-open-pr
     run: git/push-and-open-pr

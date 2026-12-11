@@ -9,29 +9,26 @@ workflow:
   name: code/design-then-implement
   steps:
   - name: design
-    skills:
-    - code/design
+    contexts:
+    - coga/steps/code/design
     assignee: agent
   - name: evaluate-design
-    skills:
-    - code/review-design
+    contexts:
+    - coga/steps/code/review-design
     assignee: other-agent
   - name: review-design
-    skills: []
     assignee: owner
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
     requires: branch
   - name: open-pr
-    skills:
-    - code/open-pr
     assignee: agent
     requires: pr
   - name: review
-    skills:
-    - code/address-pr-comments
+    contexts:
+    - coga/steps/code/address-pr-comments
     assignee: owner
 ---
 

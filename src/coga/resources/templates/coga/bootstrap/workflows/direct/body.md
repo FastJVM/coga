@@ -3,8 +3,8 @@ name: direct/body
 description: One-step workflow whose single step runs the ticket body directly as its spec. Used by machine-authored tasks (Dream-created tasks, retire) whose process lives in the body rather than a multi-step workflow, so every such task still carries the workflow launch requires. Recurring periods default to `recurring/body`.
 steps:
   - name: execute
-    skills:
-      - direct/body
+    contexts:
+      - coga/steps/direct/body
     assignee: agent
 ---
 

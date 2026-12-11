@@ -11,7 +11,7 @@ is right. Choose the owner by what the knowledge is:
 | Knowledge | Owner |
 | --- | --- |
 | Shared facts and contracts: behavior, invariants, edge cases, product intent used across capabilities | a local topic under the configured contexts root (`<ref>/SKILL.md`), or the package owner of a shipped topic |
-| Reusable process: how to do a thing | a skill (`coga/skills/<ref>/SKILL.md` or bundled) |
+| Reusable process: how to do a thing | a procedure context, attached by the workflow steps or tickets that follow it (such as the shipped `coga/steps/*`) |
 | One ticket-defined capability's behavior and procedure | its command ticket (`bootstrap/<name>/ticket.md`) or recurring template (`recurring/<name>/ticket.md`) |
 | Maintenance procedures specific to that capability | supporting files beside its persistent ticket, linked for reading when needed |
 | Per-ticket field guide: a summary carried by new tickets that links the owning topics | inline ticket template (`src/coga/resources/ticket.md`) |
@@ -27,22 +27,26 @@ attached one wins, because the fact then costs tokens only where it is needed.
 
 Durability alone does not make a document a context. Command tickets and
 recurring templates persist; their individual executions and period tasks do
-not. Keep a job's contract with the job: Dream owns its phase order. Extract shared facts into a context and
-reusable procedures into a skill when other capabilities need them.
+not. Keep a job's contract with the job: Dream owns its phase order. Extract shared facts or reusable procedures
+into a context when other capabilities need them.
+
+Facts and procedures are both contexts; keep them in separate topics. A fact
+topic states what is true; a procedure context says how to do one job and
+links the fact topics it relies on rather than restating them.
 
 Keep maintenance instructions separate from instructions for each run. A
 template may link a sibling runbook, but recurring creation copies only
 `ticket.py`, not supporting Markdown. Name the persistent template path when
 directing a period to a supporting file; do not assume it is beside that
-period's ticket. Skills and runbooks remain readable documentation for humans.
+period's ticket. Procedure contexts and runbooks remain readable documentation for humans.
 
 An owner decision *not* to act ("we looked at X and chose not to do it") is
-product intent, so it belongs with X's standing owner: the shared topic, skill,
+product intent, so it belongs with X's standing owner: the shared topic,
 command ticket or recurring template, never only the temporary task that
 recorded it. The lifecycle retires work tickets and period tasks; a decision
 left in one gets re-raised. State what was declined, why, and what would reopen it.
 
-[Retro](../../../skills/retro/done-ticket/SKILL.md#inbound-references) repoints
+[Retro](../../../../recurring/dream/retro-done-ticket.md#inbound-references) repoints
 durable live-tree references to commit permalinks before deleting a ticket.
 Direct deletion with `coga delete`, including the path `coga retire` takes for
 a done ticket, skips that repair. A permalink preserves the old ticket as a
@@ -74,10 +78,11 @@ rules needed outside `coga launch`, never an owning statement.
 
 Composition includes attached refs only
 ([coga/prompt-composition](../prompt-composition/SKILL.md)). A markdown link
-in a topic, skill, or ticket is navigation: the agent reads the target only if
+in a context or ticket is navigation: the agent reads the target only if
 it chooses to open the file, subject to that repo’s access rules. So an
 overview does not bring in its children. Knowledge a step requires must be
-attached explicitly by ref or named as a required read in the task or skill;
+attached explicitly by ref or named as a required read in the task or its
+step context;
 a navigation link alone does neither.
 
 ## Attach or cite
@@ -91,11 +96,13 @@ its required knowledge from the user set; a development link is optional
 navigation, never a dependency.
 
 For a job-owned contract or supporting file, name its persistent path and the
-sections to read in the task's `## Context`. Invoke a reusable skill by ref.
-Do not recreate either as a context just to put it in `contexts:`.
+sections to read in the task's `## Context`. Do not recreate it as a context
+just to put it in `contexts:`.
 
-`contexts:` is one ticket-wide list, composed whole into every launch of
-every step. Decide per ticket across all planned steps:
+A ticket's `contexts:` is one ticket-wide list, composed whole into every
+launch of every step; a workflow step's own `contexts:` composes only for
+that step ([coga/workflows](../workflows/SKILL.md)). Decide per ticket across
+all planned steps:
 
 - **Attach** when a step must have the facts without being told to look:
   its correctness depends on rules spread across the topic, or the author

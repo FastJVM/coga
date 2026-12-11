@@ -1,4 +1,4 @@
-"""Load packaged ticket and skill code for unit tests.
+"""Load packaged ticket and workflow-script code for unit tests.
 
 Packaged code lives beside its owner under `src/coga/resources/templates/`
 and is run as a script, never imported by core. Tests still want module
@@ -8,7 +8,7 @@ such as `monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", ...)`
 and repeated loads see one module object.
 
 `install()` (called from conftest) adds a `packaged.<name>` import finder for
-the names in `PACKAGED_MODULES` and puts the Git skill library on `sys.path`,
+the names in `PACKAGED_MODULES` and puts the Git script library on `sys.path`,
 so tests import `ticket_git` exactly as the Git step scripts do.
 """
 
@@ -22,23 +22,21 @@ from pathlib import Path
 from types import ModuleType
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "src" / "coga" / "resources" / "templates" / "coga"
-GIT_LIB = TEMPLATES / "bootstrap" / "skills" / "git" / "_lib"
+GIT_LIB = TEMPLATES / "bootstrap" / "workflows" / "_scripts" / "git" / "_lib"
 PACKAGE = "packaged"
 
 PACKAGED_MODULES: dict[str, tuple[str, ...]] = {
     "authoring": ("bootstrap", "ticket", "ticket.py"),
     "megalaunch": ("bootstrap", "megalaunch", "ticket.py"),
-    "session_publish": ("bootstrap", "skills", "git", "session-exit", "session_publish.py"),
+    "session_publish": ("bootstrap", "workflows", "_scripts", "git", "session-exit", "session_publish.py"),
     "slack": ("bootstrap", "slack", "ticket.py"),
     "trim_log": ("recurring", "trim-log", "ticket.py"),
     "blocker_reminders": ("recurring", "blocker-reminders", "ticket.py"),
     "blackboard_size": ("recurring", "blackboard-size", "ticket.py"),
     "autofix": ("recurring", "autofix", "ticket.py"),
     "autofix_draft": ("recurring", "autofix", "draft.py"),
-    "validate_drift": ("bootstrap", "skills", "bootstrap", "dream", "tasks", "validate-drift", "run.py"),
-    "cleanup_orphan_markers": (
-        "bootstrap", "skills", "bootstrap", "dream", "tasks", "cleanup-orphan-markers", "run.py",
-    ),
+    "validate_drift": ("recurring", "dream", "validate-drift", "run.py"),
+    "cleanup_orphan_markers": ("recurring", "dream", "cleanup-orphan-markers", "run.py"),
     "migrate_step_scripts": ("bootstrap", "migrate-step-scripts", "ticket.py"),
     "migrate_in_progress": ("bootstrap", "migrate-in-progress", "ticket.py"),
     "migrate_removed_statuses": ("bootstrap", "migrate-removed-statuses", "ticket.py"),

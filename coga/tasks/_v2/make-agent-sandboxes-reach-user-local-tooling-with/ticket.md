@@ -9,23 +9,19 @@ workflow:
   exit: git/ticket-exit
   steps:
   - name: design
-    skills:
-    - code/design
+    contexts:
+    - coga/steps/code/design
     assignee: agent
   - name: review-design
-    skills: []
     assignee: owner
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
   - name: open-pr
-    skills:
-    - code/open-pr
     assignee: agent
     requires: pr
   - name: review
-    skills: []
     assignee: owner
 step: 1 (design)
 ---

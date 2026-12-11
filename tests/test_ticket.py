@@ -58,8 +58,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """
         ---
         title: Create a new ticket
-        skills:
-          - bootstrap/ticket
         ---
 
         ## Description
@@ -68,10 +66,10 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """,
     )
     _write(
-        coga_os / "skills" / "bootstrap" / "ticket" / "SKILL.md",
+        coga_os / "contexts" / "coga" / "tickets" / "authoring" / "interview" / "SKILL.md",
         """
         ---
-        name: bootstrap/ticket
+        name: coga/tickets/authoring/interview
         description: Author a Coga task.
         ---
 
@@ -115,7 +113,7 @@ def test_ticket_title_creates_stub_and_launches_authoring(
     ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
 
     def author_workflow() -> None:
-        # Simulate the bootstrap/ticket skill picking a workflow: guided
+        # Simulate the authoring interview picking a workflow: guided
         # authoring of a new ticket must land on a workflow or `coga ticket`
         # hard-refuses the result.
         t = Ticket.read(ticket_path)
@@ -130,14 +128,13 @@ def test_ticket_title_creates_stub_and_launches_authoring(
     ticket = Ticket.read(ticket_path)
     assert ticket.status == "active"
     assert ticket.title == "Investigate retries"
-    assert ticket.skills == []
     log = "\n".join(task_log_lines(load_config(repo), "investigate-retries"))
     assert "ticket authoring launched" in log
 
     assert len(prompts) == 1
     assert "Coga task — investigate-retries" in prompts[0]
     assert "Status: active" in prompts[0]
-    assert "Skill: bootstrap/ticket" in prompts[0]
+    assert "Context — coga/tickets/authoring/interview" in prompts[0]
 
 
 def test_ticket_path_title_creates_in_subdirectory(
@@ -363,8 +360,8 @@ def test_ticket_uses_discussion_template_when_agent_configures_one(
     assert cmd[0] == "claude"
     assert cmd[1] == "--append-system-prompt"
     assert "Coga task — investigate-retries" in cmd[2]
-    assert "Skill: bootstrap/ticket" in cmd[2]
-    # New-title launch → the create kickoff token, which the skill greets off of.
+    assert "Context — coga/tickets/authoring/interview" in cmd[2]
+    # New-title launch → the create kickoff token, which the interview greets off of.
     assert cmd[3] == "Begin (new ticket)"
 
 
@@ -415,7 +412,7 @@ def test_ticket_agent_override_codex_gets_kickoff(
     cmd = captured["cmd"]
     assert cmd[0] == "codex"
     assert cmd[1] == "-c"
-    assert "Skill: bootstrap/ticket" in _prompt_arg(cmd)
+    assert "Context — coga/tickets/authoring/interview" in _prompt_arg(cmd)
     # New-title launch → the create kickoff token (appended last, after the
     # discussion-template prompt).
     assert cmd[-1] == "Begin (new ticket)"
@@ -759,9 +756,8 @@ def test_ticket_existing_active_task_is_editable_without_status_change(
 
     ticket = Ticket.read(Path(ref["path"]) / "ticket.md")
     assert ticket.status == "active"
-    assert ticket.skills == []
     assert "Status: active" in prompts[0]
-    assert "Skill: bootstrap/ticket" in prompts[0]
+    assert "Context — coga/tickets/authoring/interview" in prompts[0]
 
 
 def test_ticket_reports_compose_error_for_broken_editable_task(
@@ -859,7 +855,7 @@ def test_ticket_edits_blocked_task_without_unblocking(
     assert "Which retry ceiling should the ticket specify?" in prompts[0]
     assert "Resolve the open blocker first" not in prompts[0]
     assert "Current step: execute" not in prompts[0]
-    assert "Skill: direct/body" not in prompts[0]
+    assert "coga/steps/direct/body" not in prompts[0]
 
 
 def test_ticket_repairs_invalid_status_with_terminal_shape(
@@ -962,8 +958,8 @@ def test_ticket_without_target_launches_bootstrap_interview(
 
     prompt = _prompt_arg(captured["cmd"])
     assert "Coga task — bootstrap/ticket" in prompt
-    assert "Skill: bootstrap/ticket" in prompt
-    # No-target empty interview keeps the bare kickoff — the skill detects this
+    assert "Context — coga/tickets/authoring/interview" in prompt
+    # No-target empty interview keeps the bare kickoff — the interview detects this
     # shape structurally (bootstrap/ticket header, no Status line).
     assert captured["cmd"][-1] == "Begin"
 
@@ -975,7 +971,7 @@ def test_ticket_existing_ticket_greets_as_edit_not_create(
     """Regression: an existing ticket opened for authoring greets as an *edit*,
     keyed off the CLI's resolve outcome — not misclassified as a new ticket
     because its body is empty (the `coga create` batch state). The kickoff token
-    the CLI appends carries the create-vs-edit decision to the skill."""
+    the CLI appends carries the create-vs-edit decision to the interview."""
     cfg = load_config(repo)
     create_task(
         cfg=cfg,
@@ -1406,7 +1402,6 @@ def test_render_omits_empty_optional_declarations() -> None:
             "status": "active",
             "owner": "marc",
             "contexts": [],
-            "skills": [],
             "workflow": None,
             "secrets": None,
         },
@@ -1416,7 +1411,6 @@ def test_render_omits_empty_optional_declarations() -> None:
     rendered = ticket.render()
 
     assert "contexts:" not in rendered
-    assert "skills:" not in rendered
     assert "secrets:" not in rendered
     # The required keys stay, including an explicit `workflow: null`.
     assert "title: Minimal" in rendered
@@ -1427,9 +1421,7 @@ def test_render_omits_empty_optional_declarations() -> None:
     ("key", "value"),
     [
         ("contexts", None),
-        ("skills", None),
         ("contexts", ""),
-        ("skills", 0),
         ("secrets", ""),
         ("secrets", {}),
     ],
@@ -1451,7 +1443,6 @@ def test_render_keeps_nonempty_declarations_in_order() -> None:
             "status": "active",
             "owner": "marc",
             "contexts": ["b/two", "a/one"],
-            "skills": ["s/one"],
             "workflow": None,
             "secrets": [{"TOKEN": "env:TOKEN"}],
         },
@@ -1462,7 +1453,6 @@ def test_render_keeps_nonempty_declarations_in_order() -> None:
 
     assert "- b/two\n" in rendered
     assert rendered.index("- b/two") < rendered.index("- a/one")
-    assert "- s/one" in rendered
     assert "TOKEN: env:TOKEN" in rendered
 
 

@@ -6,27 +6,25 @@ workflow:
   name: code/with-review
   steps:
   - name: open-branch
-    skills: []
     assignee: agent
     requires: branch
     run: git/open-branch
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
     requires: branch
   - name: peer-review
-    skills:
-    - code/peer-review
+    contexts:
+    - coga/steps/code/peer-review
     assignee: other-agent
   - name: push-and-open-pr
-    skills: []
     assignee: agent
     requires: pr
     run: git/push-and-open-pr
   - name: review
-    skills:
-    - code/address-pr-comments
+    contexts:
+    - coga/steps/code/address-pr-comments
     assignee: owner
 agent: claude
 ---

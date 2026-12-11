@@ -7,21 +7,18 @@ workflow:
   name: code/with-review
   steps:
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
     requires: branch
   - name: peer-review
-    skills: []
     assignee: other-agent
   - name: open-pr
-    skills:
-    - code/open-pr
     assignee: agent
     requires: pr
   - name: review
-    skills:
-    - code/address-pr-comments
+    contexts:
+    - coga/steps/code/address-pr-comments
     assignee: owner
 ---
 

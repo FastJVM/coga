@@ -125,9 +125,9 @@ Each firing goes through the ordinary task creator. It:
 - records the period in the template's `serviced_period:` once the run ticket
   is complete; a failure at any step deletes the partial run.
 
-Ticket-level `skills:` and repo extension-field values are not copied into a
-run ticket; put process skills on workflow steps. `coga validate` resolves
-every step skill of each template and compiles its `ticket.py` before a period
+Repo extension-field values are not copied into a run ticket; put procedure
+contexts on workflow steps ([coga/workflows](../../workflows/SKILL.md)).
+`coga validate` resolves every step context of each template and compiles its `ticket.py` before a period
 exists.
 
 ## Promotion

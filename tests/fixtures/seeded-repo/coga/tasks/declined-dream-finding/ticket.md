@@ -7,17 +7,14 @@ workflow:
   name: code/with-review
   steps:
   - name: implement
-    skills:
+    contexts:
     - infra/testing-conventions
     assignee: agent
   - name: pr
-    skills: []
     assignee: agent
   - name: approve
-    skills: []
     assignee: owner
   - name: merge
-    skills: []
     assignee: owner
 ---
 

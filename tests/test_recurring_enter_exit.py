@@ -27,7 +27,7 @@ from coga.tasks import read_ticket, resolve_task
 from coga.ticket import Ticket
 from conftest import shared_log_text
 
-_SKILLS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/skills"
+_SCRIPTS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/workflows/_scripts"
 
 
 @pytest.fixture
@@ -84,7 +84,7 @@ def _script(name: str, repo, ref, cwd: Path | None = None) -> subprocess.Complet
         COGA_TASK_SLUG=ref.id_slug,
     )
     return subprocess.run(
-        [sys.executable, str(_SKILLS / "git" / name / "run.py")],
+        [sys.executable, str(_SCRIPTS / "git" / name / "run.py")],
         cwd=cwd or repo.root, env=env, text=True, capture_output=True, check=False,
     )
 
@@ -293,7 +293,7 @@ def test_recurring_refuses_bad_work_dir_before_materializing_period(rec, args):
 def test_shipped_recurring_workflows_declare_the_recurring_pair():
     from coga.workflow import Workflow
 
-    root = _SKILLS.parent / "workflows"
+    root = _SCRIPTS.parent
     for name in ("recurring/body", "blackboard-size/run", "blocker-reminders/run",
                  "trim-log/run"):
         wf = Workflow.load(root / f"{name}.md")

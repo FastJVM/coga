@@ -409,7 +409,7 @@ def resolve_task(cfg: Config, task_arg: str) -> TaskRef:
 def resolve_bootstrap(cfg: Config, name: str) -> BootstrapRef:
     """Resolve a bootstrap ticket by name (e.g. "ticket" or "bootstrap/ticket").
 
-    Local-first, mirroring skills/contexts/workflows: a repo-local
+    Local-first, mirroring contexts/workflows: a repo-local
     `coga/bootstrap/<name>/ticket.md` overrides the package resource. That is
     the seam that makes command tickets user-authorable — a repo mints a new
     stateless launch target (and, with an `[aliases]` line, a new `coga <verb>`)

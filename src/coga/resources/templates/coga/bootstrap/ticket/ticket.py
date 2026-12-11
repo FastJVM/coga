@@ -45,15 +45,18 @@ from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
 
 
-AUTHORING_SKILL = "bootstrap/ticket"
+AUTHORING_IDENTITY = "bootstrap/ticket"
+"""The stateless identity of this command ticket."""
+AUTHORING_INTERVIEW = "coga/tickets/authoring/interview"
+"""The context holding the interview procedure."""
 EXISTING_TARGET_ENV = "COGA_AUTHORING_EXISTING_TARGET"
 
 # Kickoff tokens — the authoring session's first user turn, which the
-# `bootstrap/ticket` skill reads to greet the human as the right launch shape.
+# interview context reads to greet the human as the right launch shape.
 # `coga ticket` already knows create-vs-edit definitively (it just resolved or
-# created the target), so it tells the skill via this token rather than letting
-# the skill guess from body-emptiness — which misfires on `coga create`d empty
-# stubs. Bare `Begin` is the no-target empty interview (the skill also detects
+# created the target), so it tells the interview via this token rather than
+# letting it guess from body-emptiness — which misfires on `coga create`d empty
+# stubs. Bare `Begin` is the no-target empty interview (the interview also detects
 # that structurally from the `bootstrap/ticket` header).
 AUTHORING_KICKOFF = "Begin"
 AUTHORING_KICKOFF_NEW = "Begin (new ticket)"
@@ -89,7 +92,7 @@ def ticket(
         ),
     ),
 ) -> None:
-    """Run the bootstrap/ticket authoring skill."""
+    """Run the bootstrap/ticket authoring interview."""
     if os.environ.get("COGA_SCRIPT_HELP") == "1":
         _bail("--help must be passed as an option, not as an option value.")
     if os.environ.get(SCRIPT_READ_ONLY_ENV) == "1":
@@ -106,7 +109,7 @@ def ticket(
     workspace = None
     if (
         os.environ.get(SCRIPT_TASK_ENV)
-        and os.environ.get("COGA_TASK_SLUG") == AUTHORING_SKILL
+        and os.environ.get("COGA_TASK_SLUG") == AUTHORING_IDENTITY
     ):
         workspace = os.environ.get("COGA_COGA_OS_ROOT")
     try:
@@ -278,7 +281,7 @@ def _resolve_or_create_target(
     Returns `(ref, ticket, created)` — `created` is True only when a brand-new
     stub was scaffolded here, False when an existing task was resolved. The
     boolean is the authoritative create-vs-edit signal `coga ticket` already
-    knows; it flows into the authoring kickoff token so the skill greets off it
+    knows; it flows into the authoring kickoff token so the interview greets off it
     instead of guessing from body-emptiness.
     """
     if exact_pick:
@@ -348,11 +351,12 @@ def _authoring_ticket(ticket: Ticket) -> Ticket:
 
     The real ticket's workflow and step remain on disk for the interviewer to
     preserve. Removing ``step`` only from this ephemeral copy prevents prompt
-    composition from mixing the current task-execution skill into the
-    ``bootstrap/ticket`` authoring interview.
+    composition from mixing the current step's procedure into the authoring
+    interview, which this copy attaches as a context instead.
     """
     fm = dict(ticket.frontmatter)
-    fm["skills"] = [AUTHORING_SKILL]
+    contexts = [ref for ref in (fm.get("contexts") or []) if ref != AUTHORING_INTERVIEW]
+    fm["contexts"] = [*contexts, AUTHORING_INTERVIEW]
     fm.pop("step", None)
     return Ticket(frontmatter=fm, body=ticket.body)
 
@@ -407,7 +411,7 @@ def _run_authoring_session(
                 kickoff=kickoff,
                 label="Ticket",
                 secrets_are_scoped=False,
-                stateless_identity=(AUTHORING_SKILL, bootstrap_title),
+                stateless_identity=(AUTHORING_IDENTITY, bootstrap_title),
                 include_blocker_preamble=False,
             )
     except ComposeError as exc:

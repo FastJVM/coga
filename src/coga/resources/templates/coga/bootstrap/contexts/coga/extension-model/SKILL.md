@@ -60,7 +60,7 @@ is owned by [coga/script-tickets](../script-tickets/SKILL.md). Recurring
 ## `coga run <recipe> [args...]`
 
 The recipe set is closed; [coga/cli](../cli/SKILL.md#aliases-and-recipes)
-lists it. Nothing is discovered from skills, config, or entry points, and
+lists it. Nothing is discovered from contexts, workflows, config, or entry points, and
 ticket classification never extends it. An unknown name exits 2 and prints
 the known set. Every token after the name is forwarded as an ordinary
 argument, stdout and stderr pass through, inherited `COGA_TASK_*` metadata is

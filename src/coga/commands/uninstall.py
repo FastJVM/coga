@@ -1,7 +1,7 @@
 """`coga uninstall` — the symmetric inverse of `coga init`.
 
 `coga init` writes a coga footprint into a host repo: the `coga/` tree, the
-configured contexts directory, agent skill symlinks, root-level
+configured contexts directory, root-level
 `CLAUDE.md`/`AGENTS.md` orientation guides, and a coga-managed `.gitignore`
 block. The `coga` CLI itself is the operator's own global install, which init
 never touches. `coga uninstall` removes that footprint so trying Coga is a
@@ -35,9 +35,6 @@ from coga.commands.update import (
 from coga.config import ConfigError, find_repo_root, resolve_layout_contexts_path
 
 
-# Agent skill links init wires up: `<target>/<dir>/skills/coga` symlinks.
-_AGENT_SKILL_DIRS: tuple[str, ...] = (".claude", ".codex")
-
 # Suffix for backing up a CLAUDE.md/AGENTS.md the user has edited away from the
 # shipped template, rather than deleting their work.
 _GUIDE_BACKUP_SUFFIX = ".coga-bak"
@@ -52,7 +49,6 @@ class _Plan:
     coga_os: Path | None = None
     contexts_root: Path | None = None
     contexts_warning: str | None = None
-    skill_links: list[Path] = field(default_factory=list)
     guides_remove: list[Path] = field(default_factory=list)
     guides_backup: list[Path] = field(default_factory=list)
     gitignore: bool = False
@@ -61,7 +57,6 @@ class _Plan:
         return not (
             self.coga_os
             or self.contexts_root
-            or self.skill_links
             or self.guides_remove
             or self.guides_backup
             or self.gitignore
@@ -134,11 +129,6 @@ def _build_plan(target: Path, coga_os: Path) -> _Plan:
         except ValueError:
             plan.contexts_root = contexts_root
 
-    for dirname in _AGENT_SKILL_DIRS:
-        link = target / dirname / "skills" / "coga"
-        if link.is_symlink():
-            plan.skill_links.append(link)
-
     for name in _AGENT_GUIDE_FILES:
         path = target / name
         if not path.is_file():
@@ -192,8 +182,6 @@ def _print_plan(target: Path, coga_os: Path, plan: _Plan, purge: bool) -> None:
         )
     if plan.contexts_warning:
         typer.secho(f"  ! {plan.contexts_warning}", fg=typer.colors.YELLOW)
-    for link in plan.skill_links:
-        typer.echo(f"  - unlink {rel(link)} (agent skill discovery)")
     for path in plan.guides_remove:
         typer.echo(f"  - remove {rel(path)} (unmodified Coga orientation guide)")
     for path in plan.guides_backup:
@@ -234,9 +222,6 @@ def _execute_plan(plan: _Plan) -> None:
             _bail(f"Failed to remove {plan.coga_os}: path still exists")
         typer.echo(f"Removed {plan.coga_os}/")
 
-    for link in plan.skill_links:
-        _remove_skill_link(link)
-
     for path in plan.guides_remove:
         try:
             path.unlink()
@@ -253,24 +238,6 @@ def _execute_plan(plan: _Plan) -> None:
 
     if plan.gitignore and remove_host_gitignore(plan.target):
         typer.echo("Stripped the coga-managed block from .gitignore")
-
-
-def _remove_skill_link(link: Path) -> None:
-    """Unlink an agent skill symlink and prune the now-empty `skills/` and
-    agent dir it lived in, leaving any user content alone."""
-    try:
-        link.unlink()
-    except OSError:
-        return
-    typer.echo(f"Unlinked {link}")
-    skills_dir = link.parent
-    agent_dir = skills_dir.parent
-    for d in (skills_dir, agent_dir):
-        try:
-            if d.is_dir() and not any(d.iterdir()):
-                d.rmdir()
-        except OSError:
-            break
 
 
 def remove_host_gitignore(target: Path) -> bool:

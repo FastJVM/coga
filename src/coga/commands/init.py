@@ -1,12 +1,12 @@
 """`coga init` — create a new coga repo, or finish setting up a clone of one.
 
 `coga init` writes everything from scratch into `<path>/coga/`. Templates come
-from the installed coga package. Init installs no Python packages, skills, or
+from the installed coga package. Init installs no Python packages or
 agent CLIs; in an interactive terminal it offers (never forces) to install
 missing supporting CLIs such as `gh`, only after every precondition has
 passed. On a repo whose `coga/` already exists it
 refuses — unless the gitignored machine-local half
-(`coga.local.toml` with a `user`, the agent skill symlinks) is missing, which
+(`coga.local.toml` with a `user`) is missing, which
 is what a fresh clone looks like: then `coga init --user NAME` creates only
 that half and commits nothing.
 """
@@ -29,8 +29,6 @@ from pathlib import Path
 import tomlkit
 import typer
 
-from coga.agent_skills import refresh_agent_skill_view
-from coga.paths import LocalOverrideError
 from coga.aliases import ONBOARDING_TASK
 from coga.commands.update import (
     _refresh_coga_gitignore,
@@ -813,8 +811,7 @@ def _setup_initialized_clone(target: Path, coga_os: Path, user: str | None) -> N
     """`coga init --user NAME` on an already-initialized repo.
 
     A clone of a Coga repo carries the committed `coga/` but none of what the
-    coga-managed `.gitignore` blocks: `coga.local.toml`, the agent skill
-    symlinks, and the generated `coga/.agent-skills/` view. This is the
+    coga-managed `.gitignore` blocks: `coga.local.toml`. This is the
     supported way to create that machine-local half. It writes only gitignored
     state — nothing is staged or committed — and is idempotent: a second run
     finds the same user and takes the ordinary refusal below. The refusals
@@ -847,7 +844,7 @@ def _setup_initialized_clone(target: Path, coga_os: Path, user: str | None) -> N
             f"{coga_os} is already initialized, but {local_toml} does not set "
             "your name (a clone never carries this gitignored, machine-local "
             "file). Run `coga init --user NAME` (e.g. `coga init --user marc`) "
-            "to create it and wire the agent skill links; coga does not guess "
+            "to create it; coga does not guess "
             "the name.",
             fg=typer.colors.RED,
             err=True,
@@ -855,31 +852,6 @@ def _setup_initialized_clone(target: Path, coga_os: Path, user: str | None) -> N
         sys.exit(2)
     name = _require_user_name(user)
     _offer_optional_tools()
-
-    # A saved user is the completed-setup guard on the next invocation. Keep
-    # the local config unchanged until every agent link is ready, so failures
-    # and interruptions can be retried without hitting the re-init refusal.
-    try:
-        wired_agents, blocked_agents = _link_skills_for_agents(target, coga_os)
-    except (OSError, LocalOverrideError) as exc:
-        typer.secho(
-            f"Could not prepare agent skills for {coga_os}: {exc}. "
-            "Your name has not been saved. Fix the path or its permissions, "
-            "then re-run `coga init --user NAME`.",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        sys.exit(2)
-    if blocked_agents:
-        for label, path in blocked_agents:
-            typer.secho(
-                f"Could not wire {label} skills at {path}. Fix this path or "
-                "its permissions, then re-run `coga init --user NAME`. "
-                "Your name has not been saved.",
-                fg=typer.colors.RED,
-                err=True,
-            )
-        sys.exit(2)
 
     try:
         verb = _write_local_user(local_toml, name)
@@ -898,9 +870,6 @@ def _setup_initialized_clone(target: Path, coga_os: Path, user: str | None) -> N
         f'{verb.capitalize()} {local_toml} (machine-local config — gitignored) '
         f'with user = "{name}".'
     )
-    if wired_agents:
-        names = ", ".join(wired_agents)
-        typer.echo(f"Wired skill discovery for {names} (symlinked into their skill dirs).")
     typer.echo("Nothing was committed: this path writes only gitignored state.")
 
 
@@ -1058,7 +1027,6 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
                 "created (mode=interactive, status=active)",
             )
 
-        wired_agents, blocked_agents = _link_skills_for_agents(target, coga_os)
         host_gitignore_changed = ensure_host_gitignore(target)
         written_guides = _write_agent_guides(target)
     except BaseException:
@@ -1092,15 +1060,6 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
             "Skipped the onboarding ticket (this dir already has a project), "
             "so `coga build` is unavailable here — create tasks with "
             "`coga ticket` when you're ready."
-        )
-    if wired_agents:
-        names = ", ".join(wired_agents)
-        typer.echo(f"Wired skill discovery for {names} (symlinked into their skill dirs).")
-    for label, path in blocked_agents:
-        typer.secho(
-            f"Skipped {label} skill wiring — {path} exists but isn't a directory. "
-            f"Remove or convert it so skill wiring can complete.",
-            fg=typer.colors.YELLOW,
         )
     # Read the outcome back off disk rather than inferring it from the scan:
     # after a failed rewrite the packaged file is still there declaring
@@ -1233,72 +1192,6 @@ def _print_notification_state() -> None:
         "  then export SLACK_WEBHOOK_URL. Once Slack is selected it is fail-loud.",
         fg=typer.colors.GREEN,
     )
-
-
-# Agents we wire skill discovery for. Each entry is the project-level dir
-# that the agent's CLI scans for skills (e.g. Claude Code reads `.claude/skills/`,
-# Codex reads `.codex/skills/`). We symlink `<agent>/skills/coga` ->
-# `coga/.agent-skills`, a generated merged view of local skills plus
-# bundled bootstrap batteries. Other agents (OpenCode etc.) need manual wiring.
-_AGENT_SKILL_DIRS: tuple[tuple[str, str], ...] = (
-    ("Claude Code", ".claude"),
-    ("Codex", ".codex"),
-)
-
-
-def _link_skills_for_agents(
-    target: Path, coga_os: Path
-) -> tuple[list[str], list[tuple[str, Path]]]:
-    """Symlink the generated Coga skill view into known agent skill paths.
-
-    Creates `<target>/<agent-dir>/skills/coga` ->
-    `<target>/coga/.agent-skills` for Claude Code and Codex. Idempotent:
-    refreshes the generated view and leaves a correct link alone,
-    if the agent dir is something we shouldn't touch (e.g. a non-directory
-    marker file), or if the OS doesn't support symlinks.
-
-    Returns `(wired, blocked)` where `wired` is the list of human-readable
-    agent names that ended up with a working link, and `blocked` is a list
-    of `(name, path)` pairs we skipped because something non-directory was
-    sitting in the way.
-    """
-    skills_src = refresh_agent_skill_view(coga_os).view_dir
-
-    wired: list[str] = []
-    blocked: list[tuple[str, Path]] = []
-    for label, dirname in _AGENT_SKILL_DIRS:
-        agent_dir = target / dirname
-        # Some agents leave a marker file (e.g. an empty `.codex` sentinel).
-        # Don't clobber it — surface it to the caller so the human decides.
-        if agent_dir.exists() and not agent_dir.is_dir():
-            blocked.append((label, agent_dir))
-            continue
-
-        skills_dir = agent_dir / "skills"
-        link = skills_dir / "coga"
-        try:
-            rel_target = Path(os.path.relpath(skills_src, skills_dir))
-            if link.is_symlink():
-                try:
-                    if Path(os.readlink(link)) == rel_target:
-                        wired.append(label)
-                        continue
-                except OSError:
-                    blocked.append((label, link))
-                    continue
-                link.unlink()
-            elif link.exists():
-                blocked.append((label, link))
-                continue
-
-            skills_dir.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(rel_target, target_is_directory=True)
-        except OSError:
-            if (label, link) not in blocked:
-                blocked.append((label, link))
-            continue
-        wired.append(label)
-    return wired, blocked
 
 
 _AGENT_GUIDE_FILES: tuple[str, ...] = ("CLAUDE.md", "AGENTS.md")

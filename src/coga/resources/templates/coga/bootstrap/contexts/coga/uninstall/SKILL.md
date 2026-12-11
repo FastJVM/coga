@@ -28,8 +28,6 @@ The plan is gathered read-only first and printed:
   outside `coga/`. The whole configured root is Coga-owned state, including
   any non-context files a repo keeps there
   ([coga/context-layout](../context-layout/SKILL.md));
-- the agent skill symlinks `.claude/skills/coga` and `.codex/skills/coga`,
-  pruning `skills/` and the agent directory only if left empty;
 - `CLAUDE.md` / `AGENTS.md` that still match the shipped guide byte for byte.
   Edited guides are renamed to `<name>.coga-bak`, not deleted;
 - the coga-managed block in the host `.gitignore`.
