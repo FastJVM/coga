@@ -16,7 +16,6 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from importlib.resources import files
 from pathlib import Path
 
 from coga.blackboard import append_blackboard_report
@@ -34,7 +33,7 @@ NEXT_HEADING_RE = re.compile(r"^## ", re.MULTILINE)
 RETRO_SKILL = "skill: retro/done-ticket"
 RETRO_STATUS = "status: processed"
 RETRO_NO_NEW = "result: no-new-durable-knowledge"
-DELETE_SKILL = "bootstrap/delete-task"
+DELETE_SURFACE = "coga run delete-task"
 
 
 @dataclass(frozen=True)
@@ -146,30 +145,6 @@ def find_candidates(coga_os: Path) -> list[Candidate]:
     return candidates
 
 
-def delete_skill_path(coga_os: Path) -> Path:
-    """Resolve the delete-task skill: project-local override before bundled.
-
-    A repo may override the skill under `coga/skills/`; otherwise it is read
-    from the installed package's bootstrap skill resources. Mirrors Coga's
-    standard local-then-package resolution. When neither exists the bundled
-    path is returned so the caller's `is_file()` gate reports missing.
-    """
-    local = coga_os / "skills" / "bootstrap" / "delete-task" / "SKILL.md"
-    if local.is_file():
-        return local
-    return Path(
-        files("coga.resources").joinpath(
-            "templates",
-            "coga",
-            "bootstrap",
-            "skills",
-            "bootstrap",
-            "delete-task",
-            "SKILL.md",
-        )
-    )
-
-
 def open_pr_state(repo: Path) -> OpenPrState:
     gh = shutil.which("gh")
     if gh is None:
@@ -226,7 +201,6 @@ def render_report(
     generated_at: str,
     task_slug: str | None,
     candidates: list[Candidate],
-    delete_skill: Path,
     pr_state: OpenPrState | None,
 ) -> str:
     lines = [
@@ -247,17 +221,6 @@ def render_report(
 
     lines.append(f"Candidates: {len(candidates)} processed done task(s).")
     lines.append("")
-
-    if not delete_skill.is_file():
-        lines.append("Result: human-needed.")
-        lines.append(
-            f"Required delete skill is missing: `{delete_skill}`. "
-            f"Install `{DELETE_SKILL}` before cleanup can delete through the public surface."
-        )
-        lines.append("")
-        for candidate in candidates:
-            lines.append(f"- `{candidate.slug}`: processed marker present; deletion skipped.")
-        return "\n".join(lines) + "\n"
 
     if pr_state is None or pr_state.paths is None:
         reason = pr_state.reason if pr_state else "open PR state was not checked"
@@ -287,15 +250,15 @@ def render_report(
 
     lines.append("Result: human-needed.")
     lines.append(
-        f"`{DELETE_SKILL}` is present, but cleanup PR dispatch should follow the "
-        "sibling delete-task skill's final launch contract. Do not delete through "
-        "private filesystem helpers."
+        "Cleanup PR dispatch is pending. For each eligible candidate listed below, run "
+        f"`{DELETE_SURFACE}` in a reviewable cleanup PR worktree. Do not delete "
+        "through private filesystem helpers."
     )
     lines.append("")
     for candidate in eligible:
         lines.append(
             f"- `{candidate.slug}`: eligible after marker and open-PR gates; dispatch via "
-            f"`{DELETE_SKILL}` in a reviewable cleanup PR worktree."
+            f"`{DELETE_SURFACE}` in a reviewable cleanup PR worktree."
         )
     for candidate in in_flight:
         lines.append(f"- `{candidate.slug}`: skipped because an open PR touches it.")
@@ -312,15 +275,13 @@ def run_cleanup_orphan_markers_recipe(cfg: Config, argv: list[str]) -> int:
     try:
         coga_os = coga_os_root()
         candidates = find_candidates(coga_os)
-        delete_skill = delete_skill_path(coga_os)
         pr_state = None
-        if candidates and delete_skill.is_file():
+        if candidates:
             pr_state = open_pr_state(repo_root(coga_os))
         report = render_report(
             generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             task_slug=script_task_slug(),
             candidates=candidates,
-            delete_skill=delete_skill,
             pr_state=pr_state,
         )
         # Scoped to the root this run actually scanned, so an inherited
