@@ -298,6 +298,21 @@ def test_a_sweep_migrates_draft_and_paused_tickets_including_parked_ones(bx):
     assert len(_migration_commits(bx)) == 1
 
 
+def test_an_unrelated_malformed_status_leaves_other_tickets_migratable(bx):
+    from coga.recurring_state import write_serviced_period
+
+    write_serviced_period(load_config(bx.coga_os), "weekly", _current_period())
+    malformed = _ticket(bx, "malformed", "[draft]") / "ticket.md"
+    before = malformed.read_bytes()
+    draft = _ticket(bx, "drafted", "draft") / "ticket.md"
+    _commit(bx, "legacy and malformed status")
+
+    cfg = load_config(bx.coga_os)
+    assert format_bridge.admit(cfg, sweep=True) is None
+    assert malformed.read_bytes() == before
+    assert "status: active" in draft.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("args", [(), ("--force",)])
 def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx, args):
     old = "2025-01-01 00:00"

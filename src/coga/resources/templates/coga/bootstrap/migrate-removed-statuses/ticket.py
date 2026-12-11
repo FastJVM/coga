@@ -29,11 +29,11 @@ import os
 import sys
 from pathlib import Path
 
-from coga.atomicio import atomic_write_text
+from coga.atomicio import atomic_write_bytes
 from coga.blackboard import append_blocker_text
 from coga.config import Config, ConfigError, load_config
 from coga.logfile import append_log
-from coga.migration_files import record_changes
+from coga.migration_files import checked_path, record_changes
 from coga.paths import tasks_dir, ticket_log_path
 from coga.task_env import SCRIPT_READ_ONLY_ENV, invocation_path
 from coga.taskfile import TaskFileError, split_body, with_blackboard
@@ -55,30 +55,42 @@ def ticket_paths(cfg: Config) -> list[Path]:
         if Path(current) != root and "ticket.md" in names:
             found.append(Path(current) / "ticket.md")
             dirs.clear()
-        dirs.sort()
+        if "_template" in dirs:
+            dirs.remove("_template")
     return sorted(found)
 
 
-def migrate_text(text: str, default_agent: str | None) -> tuple[str, str] | None:
-    """Return `(new_text, old_status)`, or None when the status is current.
-
-    Raises `TicketError` / `TaskFileError` when the ticket cannot be migrated.
-    """
+def migrate_ticket(cfg: Config, ref: str, path: Path) -> str | None:
+    """Convert the current bytes and record the event, or leave the ticket retryable."""
+    checked_path(cfg.repo_root, path)
+    before = path.read_bytes()
+    text = before.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     ticket = Ticket.parse(text)
-    old = ticket.frontmatter.get("status")
-    if old not in NEW_STATUS:
+    old = ticket.status
+    if not isinstance(old, str) or old not in NEW_STATUS:
         return None
     ticket.frontmatter["status"] = NEW_STATUS[old]
     if ticket.step is not None and ticket.frontmatter.get("agent") is None:
+        default_agent = cfg.default_agent()
         if default_agent is None:
             raise TicketError("has a step but no agent, and no agent type is configured")
-        ticket.frontmatter["agent"] = default_agent
+        ticket.frontmatter["agent"] = default_agent.name
     if old == "paused":
         region = split_body(ticket.body)[1] or ""
         ticket.body = with_blackboard(
             ticket.body, append_blocker_text(region, "system", PAUSED_REASON)[0]
         )
-    return ticket.render(), old
+    updated = ticket.render().encode("utf-8")
+    atomic_write_bytes(path, updated)
+    try:
+        append_log(cfg, ref, "system",
+                   f"migrated ({old} → {NEW_STATUS[old]}): the {old} status was removed")
+    except OSError as exc:
+        if path.read_bytes() != updated:
+            raise OSError(f"{exc}; ticket changed before it could be restored: {path}") from exc
+        atomic_write_bytes(path, before)
+        raise
+    return NEW_STATUS[old]
 
 
 def _ref(cfg: Config, path: Path) -> str:
@@ -113,47 +125,30 @@ def main(argv: list[str] | None = None) -> int:
         if not candidates:
             print(f"{args.path} is not a task ticket in this repo.", file=sys.stderr)
             return 2
-    default = cfg.default_agent()
-    default_agent = default.name if default is not None else None
-
     failed = False
     found = 0
     for path in candidates:
         ref = _ref(cfg, path)
         try:
-            text = path.read_text(encoding="utf-8")
-            if Ticket.parse(text).status not in NEW_STATUS:
-                continue
+            old = Ticket.read(path).status
         except (OSError, UnicodeError, TicketError):
             continue  # `coga validate` reports an unreadable ticket
-        try:
-            result = migrate_text(text, default_agent)
-        except (TicketError, TaskFileError) as exc:
-            print(f"{ref}: {exc}", file=sys.stderr)
-            failed = True
+        if not isinstance(old, str) or old not in NEW_STATUS:
             continue
-        assert result is not None
         found += 1
-        old = result[1]
         if not args.apply:
             print(f"{ref}: {old} → {NEW_STATUS[old]}")
             continue
-        with record_changes(cfg, lambda: (path, ticket_log_path(path.parent))) as working:
-            target = working.repo_root / path.relative_to(cfg.repo_root)
-            try:
-                result = migrate_text(target.read_text(encoding="utf-8"), default_agent)
-                if result is None:
-                    continue
-                atomic_write_text(target, result[0])
-            except (OSError, UnicodeError, TicketError, TaskFileError) as exc:
-                print(f"{ref}: {exc}", file=sys.stderr)
-                failed = True
-                continue
-            append_log(
-                working, ref, "system",
-                f"migrated ({old} → {NEW_STATUS[old]}): the {old} status was removed",
-            )
-        print(f"{ref}: {NEW_STATUS[old]}")
+        try:
+            with record_changes(cfg, lambda: (path, ticket_log_path(path.parent))) as working:
+                target = working.repo_root / path.relative_to(cfg.repo_root)
+                status = migrate_ticket(working, ref, target)
+        except (OSError, UnicodeError, TicketError, TaskFileError) as exc:
+            print(f"{ref}: {exc}", file=sys.stderr)
+            failed = True
+            continue
+        if status is not None:
+            print(f"{ref}: {status}")
     if not found:
         print("No `draft` or `paused` tickets.")
     elif not args.apply:

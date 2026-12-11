@@ -122,7 +122,7 @@ def detect(cfg: Config, legacy: LegacyLedger) -> Detection:
             found.stale.append((ref.id_slug, reason))
         if status == "in_progress":
             found.in_progress.append(ref)
-        elif status in REMOVED_STATUS_MIGRATIONS:
+        elif isinstance(status, str) and status in REMOVED_STATUS_MIGRATIONS:
             found.removed.append(ref)
         elif status == "done" and ref.directory == "recurring":
             found.done_runs.append(ref)

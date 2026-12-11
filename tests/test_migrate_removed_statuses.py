@@ -153,6 +153,49 @@ def test_apply_backfills_the_default_agent_on_a_stepped_ticket(repo: Path) -> No
     assert not any(i.kind == "missing-main-agent" for i in issues), issues
 
 
+def test_migration_skips_reserved_templates_at_every_depth(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    draft = _legacy_task(repo, "Real", "draft")
+    templates = [repo / "tasks" / parent / "_template" for parent in ("", "_v2")]
+    before = draft.read_bytes()
+    for directory in templates:
+        directory.mkdir(parents=True)
+        (directory / "ticket.md").write_bytes(before)
+
+    for args in ([], ["--apply"]):
+        assert migrate.main(args) == 0
+        assert "_template" not in capsys.readouterr().out
+    assert Ticket.read(draft).status == "active"
+    for directory in templates:
+        assert (directory / "ticket.md").read_bytes() == before
+        assert not (directory / "events.log").exists()
+
+
+def test_a_failed_audit_append_restores_the_ticket_for_retry(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paused = _legacy_task(repo, "Paused", "paused")
+    before = paused.read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8")
+    paused.write_bytes(before)
+    log = paused.with_name("events.log")
+    log_before = log.read_bytes()
+
+    def fail(*args: object) -> None:
+        raise OSError("cannot append migration event")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(migrate, "append_log", fail)
+        assert migrate.main(["--apply"]) == 1
+    assert "paused: cannot append migration event" in capsys.readouterr().err
+    assert paused.read_bytes() == before
+    assert log.read_bytes() == log_before
+
+    assert migrate.main(["--apply"]) == 0
+    assert Ticket.read(paused).status == "blocked"
+    assert log.read_bytes().count(b"migrated (") == 1
+
+
 def test_a_paused_ticket_without_a_blackboard_fails_loud_and_others_migrate(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -163,6 +206,10 @@ def test_a_paused_ticket_without_a_blackboard_fails_loud_and_others_migrate(
     )
     before = broken.read_bytes()
     other = _legacy_task(repo, "Other", "draft")
+
+    assert migrate.main([]) == 0
+    assert "broken: paused → blocked" in capsys.readouterr().out
+    assert broken.read_bytes() == before
 
     assert migrate.main(["--apply"]) == 1
 
