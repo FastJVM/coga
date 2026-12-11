@@ -76,8 +76,8 @@ PyPI, so it catches packaging problems before the PyPI upload.
    platform list, Python 3.11 floor evidence and receipt
    fields are owned by [verification tiers](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/testing/SKILL.md#verification-tiers-and-receipts):
    - the full suite at that SHA on Linux, Windows
-     through the [Windows AWS harness](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md#long-native-runs),
-     and macOS through the [macOS AWS harness](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md#full-suite-at-a-commit)
+     through the [Windows AWS harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/windows-aws/SKILL.md#long-native-runs),
+     and macOS through the [macOS AWS harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/macos-aws/SKILL.md#full-suite-at-a-commit)
      with at least one run on a real Python 3.11;
    - build both distributions and `twine check dist/*`;
    - install the built wheel into a fresh Python 3.11 venv (the
@@ -117,7 +117,7 @@ version such as `0.2.0.dev1`. A bad release can be yanked, not deleted.
 
 ## Clean first-install gate
 
-After publishing, use the [clean-install harness release continuation](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md#verify-a-published-release)
+After publishing, use the [clean-install harness release continuation](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/SKILL.md#verify-a-published-release)
 with the exact published version. It combines a fresh install with an attended,
 authenticated agent launch and verifies that the task finished with durable
 state and a clean repository. Keep the resulting receipts with the release

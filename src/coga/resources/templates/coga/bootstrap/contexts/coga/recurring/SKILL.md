@@ -181,6 +181,3 @@ contains an invalid value.
   (scan selection, routing and `--all`).
 
 Attaching `coga/recurring` composes only this overview; attach the child you need.
-
-Procedures live in skills, e.g. `coga/recurring/verify` (fire a template in a
-disposable clone before it merges).

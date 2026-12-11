@@ -1184,9 +1184,9 @@ def test_delete_unknown_task_exits_nonzero(repo: Path) -> None:
 
 
 def test_delete_task_recipe_removes_the_task(repo: Path) -> None:
-    # The same removal is reachable as a registered recipe — the spelling the
-    # `bootstrap/delete-task` skill contract names, and the one a session uses
-    # when it owns the sync itself.
+    # The same removal is reachable as a registered recipe — the spelling Dream's
+    # cleanup worker names, and the one a session uses when it owns the sync
+    # itself.
     slug, ticket_path = _make_task(repo)
     task_path = ticket_path.parent
 

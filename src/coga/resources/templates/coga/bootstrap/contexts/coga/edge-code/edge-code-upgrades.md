@@ -582,9 +582,9 @@ task's blackboard.
 Read `bootstrap/dream/tasks/cleanup-orphan-markers`, then run
 `python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")')"`.
 The worker detects cleanup candidates and gates deletion through
-`bootstrap/delete-task` (`coga run delete-task`). That delete surface ships,
-but until its cleanup PR-dispatch wiring is finished the worker reports
-`human-needed` and deletes nothing.
+`coga run delete-task` (`coga/tickets/discovery`, "Deleting a task"). Until
+its cleanup PR-dispatch wiring is finished the worker reports `human-needed`
+and deletes nothing.
 ```
 
    The new passages resolve the worker local-first, so a forked worker moves

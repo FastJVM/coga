@@ -70,13 +70,13 @@ The local-only Coga-dev topics and maintainer skills cover implementation:
 - [Codebase](contexts/coga-dev/codebase/SKILL.md) source map and
   [gotchas](contexts/coga-dev/codebase/gotchas/SKILL.md).
 - [Testing](contexts/coga-dev/testing/SKILL.md) and the clean-install skills
-  ([Linux](../src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md),
-  [macOS on AWS](../src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/macos-aws/SKILL.md),
-  [Windows on AWS](../src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md),
+  ([Linux](../coga/skills/coga/testing/clean-install/SKILL.md),
+  [macOS on AWS](../coga/skills/coga/testing/clean-install/macos-aws/SKILL.md),
+  [Windows on AWS](../coga/skills/coga/testing/clean-install/windows-aws/SKILL.md),
   [attended human walk](../coga/skills/coga/testing/clean-install/human-walk/SKILL.md)
   on a [fresh VM](../coga/skills/coga/testing/fresh-vm/SKILL.md)),
   [packaging](contexts/coga-dev/packaging/SKILL.md),
-  [release skill](../src/coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md).
+  [release skill](../coga/skills/coga/releasing/SKILL.md).
 - This repo's posture (dated, local to this repo):
   [current direction](contexts/coga-dev/current-direction/SKILL.md),
   [project stage](contexts/coga-dev/project-stage/SKILL.md).
