@@ -41,7 +41,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -488,6 +488,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1352
 reviewed: dff497b3accb162a29d0ec27f8714d2852116447
 branch: coga/skills-03-fold-skills-into-contexts-so-coga-comp
 base: main
