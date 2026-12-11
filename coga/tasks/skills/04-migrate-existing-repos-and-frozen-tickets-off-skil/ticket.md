@@ -46,41 +46,63 @@ agent: claude
 
 ## Description
 
-Move existing Coga repos (this one included) from skills to docs without
-breaking live tickets.
+Ship a packaged, repeatable migration so any Coga repo can move from the
+skills kernel to the contexts-only kernel (skills/03) with one command,
+without an attended session.
 
-### What must migrate
+### Why the scope changed (owner decision, 2026-12-11)
 
-- **Ticket frontmatter**: ticket-level `skills:` lists → `contexts:`.
-- **Frozen workflow snapshots**: live tickets carry `skills:` per step and
-  `enter:`/`exit:`/`run:` refs like `git/ticket-enter`. They must keep
-  launching, bumping, and validating.
-- **Repo-local `coga/skills/`**: hand-written skills (e.g.
-  `coga/usage-report/post`, `coga/testing/clean-install/human-walk`,
-  `coga/testing/fresh-vm`) move under the contexts
-  root; third-party installs are left to the repo (or removed by 02 here).
-- **Local workflow definitions** under `coga/workflows/` that name step
-  skills or skill-backed scripts.
-- **Agent links**: `.claude/skills/coga` and `.codex/skills/coga` symlinks
-  and the gitignored `coga/.agent-skills/` view, removed.
-- Local overrides of bundled skills (`local-override`) get reported, with
-  where their content should go.
+skills/03 merged (#1352) before this migration existed, so it broke every
+repo still on `skills:`. On 2026-12-11 an attended session migrated all
+local repos and checkouts by hand (admin, case-report, demo-hackathon,
+fastCI, magicator, multiply, patents, solarmonero, tablet, thinkpick, and
+the claude/ and codex/ checkouts). What remains is the reusable tool, for
+repos outside that set and for anyone upgrading later.
+
+### What the job must do
+
+The hand migration did these steps; the job must reproduce them:
+
+- **Ticket frontmatter and frozen workflows** (live and recurring tickets):
+  `skills:` becomes `contexts:` with the mapping
+  `code/{implement,peer-review,design,review-design,self-qa,address-pr-comments}`
+  → `coga/steps/code/*`, `direct/body` → `coga/steps/direct/body`,
+  `bootstrap/ticket` → `coga/tickets/authoring/interview`. Drop
+  `code/open-pr`, `coga/blockers/remind`, `coga/skill-management`. Drop empty
+  `skills: []`.
+- **Repo-authored skills** under `coga/skills/<ref>/` move to the contexts
+  root at the same ref. Third-party and Google bundles, `_template` (including
+  ignored starters, which still trip "Unsupported directory"), and stale copies
+  of packaged skills are removed. A customized copy of a packaged skill becomes
+  a local override under the new ref and is reported.
+- **Skill-backed step scripts** move to `coga/workflows/_scripts/<ref>/`
+  (`SKILL.md` → `README.md`; `script_skill_library` → `script_library`).
+- **Local workflows** that name step skills are rewritten; when a frozen
+  ticket still names a retired step section (for example `## open-pr`), keep it
+  in the local workflow.
+- **Agent links**: `.claude/skills/coga`, `.codex/skills/coga` and
+  `coga/.agent-skills/` are removed.
+- **AGENTS.md** prose that points at `coga/skills/` is reported for a human
+  edit, not rewritten.
 
 ### Design questions
 
-- Migration tool vs read-compat: follow the `coga_edge.migrate_step_scripts`
-  precedent (explicit `python -m coga_edge.<module>`), plus `coga validate`
-  diagnostics that name it. How long read-compat lasts, and its removal.
-- Ref collisions when a skill ref equals an existing context ref.
+- Packaging: a `bootstrap/migrate-*` one-time job beside its owner (see
+  simplify/12 for once-per-repo runs), not core code.
 - Idempotence, dry-run, and a report of every file changed.
+- Ref collisions when a skill ref equals an existing context ref.
+- Whether `coga validate` should name the job when it finds `coga/skills/` or
+  `skills:` keys.
+- Overlap with `migrate-in-flight-branch-tickets-after-step-script`.
 
 ### Done when
 
-- Running the migration on this repo leaves `coga validate` clean, every
-  active ticket launchable, and no `skills:` left in live tickets or local
-  workflows.
-- Tests cover a fixture repo with ticket skills, frozen step skills,
-  old script refs, local skills, overrides, and agent links.
+- Running the job on a fixture repo with ticket skills, frozen step skills,
+  local skills, a customized packaged skill, skill-backed scripts, an ignored
+  `_template` and agent links leaves `coga validate` clean and every active
+  ticket launchable.
+- A second run changes nothing.
+- The error for `coga/skills/` and for `skills:` keys names the job.
 
 ### Series (owner decisions, 2026-12-03)
 
@@ -98,8 +120,8 @@ current one.
 2. `skills/02-delete-dead-and-google-bundled-skills-and-move-cog`
 3. `skills/03-fold-skills-into-contexts-so-coga-composes-only-do`
 4. `skills/04-migrate-existing-repos-and-frozen-tickets-off-skil`
-   (lands with or right after 03; 03 must not break a repo before 04's
-   migration exists).
+   (03 merged first; repos were migrated by hand on 2026-12-11, and 04
+   now ships the repeatable job).
 
 ## Context
 
