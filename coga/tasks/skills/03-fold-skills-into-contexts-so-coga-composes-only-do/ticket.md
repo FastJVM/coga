@@ -44,7 +44,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -531,3 +531,75 @@ remote: origin
 5. **Shim scope for agent links.** Spec keeps the `.gitignore` entries and
    uninstall's link removal until 04. Fine, or should 03 drop the gitignore
    lines now?
+
+## Evaluator review
+
+**Disposition. Revise before implementation.** Step contexts fit the existing
+composer, and the move table covers the files on the 02 branch. The gaps are
+in what an existing checkout reads and runs between 03 and 04.
+
+### Must fix before implementation
+
+1. **Keep tickets with the retired context readable.** This ticket itself
+   attaches `coga/skill-management`. So do the completed skills/01 and
+   v1/microkernel/14 tickets. `compose.resolve_prompt_layers` resolves ticket
+   contexts before it calls the skill shim, and `validate._check_refs` checks
+   these references even on completed tickets. Deleting the topic breaks the
+   required self-report and adds validation errors. Choose a transition for
+   existing context refs, including those in adopting repos, and test an
+   unchanged ticket against the 03 package.
+2. **Preserve the repo's procedure overrides.** The proposed map sends
+   `code/implement` straight to a new context even if the repo owns
+   `skills/code/implement/SKILL.md`. Today `paths.resolve_skill_path` and
+   `local_definition_entry` select that file and refuse an incomplete local
+   override. Specify precedence when old and new owners coexist. Cover both
+   a frozen step and a newly frozen packaged workflow, since the latter has
+   only the new ref and would never enter the proposed shim. Assert which
+   file supplies the instructions and what happens to a broken override.
+3. **Exercise an actual script fork across the upgrade.** The shipped
+   `bootstrap/skills/git/ticket-enter/run.py` imports
+   `coga.paths.script_skill_library`. An untouched local copy will fail to
+   import after the proposed rename. A local `skills/git/_lib/` also has no
+   `run.py`, so the proposed fallback silently ignores its Git policy.
+   Preserve the old import and whole-directory lookup through 04, or agree
+   how those forks are upgraded before 03 runs. Test a pre-03 script with
+   its own library. The two existing override tests in
+   `tests/test_edge_distribution.py` pass on the review baseline.
+4. **Specify the destination for previously attachable bundled refs.**
+   Five active, non-parked tickets here have a frozen `skills: [code/open-pr]`
+   step, including `warn-when-coga-delete-or-coga-retire-leaves-a-live`.
+   The proposed map omits it. `compose._step_layers` takes the explicit
+   ref before inline fallback, so adding text to `## open-pr` alone cannot
+   fix it. A ticket-wide `coga/blockers/remind` attachment also has no
+   corresponding step heading of its own. Give each supported post-02 ref
+   a readable destination for either attachment position. Test the actual
+   procedure text for these two cases. Specify how create, recurring checks
+   and validate continue to refuse genuinely missing refs while issuing
+   migration warnings for valid ones.
+5. **Cover an in-flight Dream period and its worker overrides.**
+   `recurring._create_at_slug` copies `template.body` verbatim. An existing
+   period still contains the old phase 1 and 5 lookup commands after its
+   template changes. Conversely, the new body would bypass an existing
+   `skills/bootstrap/dream/tasks/validate-drift/run.py` override. Specify
+   how both select their worker through 04. For the new definition lookup,
+   reuse `resolve_template_source` at the edge, or migrate a second real
+   caller onto shared code in this PR. `recurring/autofix/ticket.py` already
+   handles an absent definition in `draft_command`. Dream alone does not
+   meet the shared-core rule in `coga-dev/microkernel`.
+6. **Make the exit criteria executable.** `launch._LaunchInvocation._classify_target`
+   refuses prompt reports for script targets, including workflow `run:`
+   steps selected by `launch_script.script_entry_point`. Require a report
+   for agent targets and the existing refusal for script targets. Replace
+   the literal “only the shim module may still name skills” check with a
+   boundary that allows the legacy keys and shim calls the spec explicitly
+   requires in workflow freezing, ticket parsing and validation.
+
+### Optional recommendations
+
+- Include `pyproject.toml` in the move checklist. Its Hatch wheel
+  `force-include` explicitly names the deleted `skills/_template` source.
+  Inspect the built wheel for Dream's new supporting Markdown as well as
+  the workflow scripts.
+- Define whether a historical `skills: []` counts as a migration warning.
+  `Workflow.freeze()` wrote it for every step without skills. Specify the
+  expected warning count for one such step alongside a non-empty one.
