@@ -1,6 +1,6 @@
 ---
 title: Fold skills into contexts so Coga composes only docs
-status: active
+status: done
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -41,7 +41,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
