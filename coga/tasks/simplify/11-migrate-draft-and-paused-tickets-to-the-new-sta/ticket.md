@@ -1,6 +1,6 @@
 ---
 title: 11 Migrate draft and paused tickets to the new status set
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-08 21:47
 workflow:
@@ -25,7 +25,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
