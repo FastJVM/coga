@@ -1385,9 +1385,9 @@ def _seed_local_coga_os(root: Path) -> Path:
     (coga_os / "skills" / "bootstrap" / "create" / "SKILL.md").write_text("OLD bootstrap/create skill\n", encoding="utf-8", newline="\n")
     # Optional Coga-owned skill content now lives in skills/ and should be
     # preserved for the managed-skill reconciler, not pruned as obsolete.
-    (coga_os / "skills" / "coga" / "calendar-reminder").mkdir(parents=True)
-    (coga_os / "skills" / "coga" / "calendar-reminder" / "SKILL.md").write_text(
-        "OLD coga/calendar-reminder skill\n",
+    (coga_os / "skills" / "coga" / "local-note").mkdir(parents=True)
+    (coga_os / "skills" / "coga" / "local-note" / "SKILL.md").write_text(
+        "OLD coga/local-note skill\n",
         encoding="utf-8", newline="\n",
     )
     (coga_os / "skills" / "retro" / "done-ticket").mkdir(parents=True)

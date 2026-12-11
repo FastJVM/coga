@@ -5,7 +5,7 @@ description: Provision, use, and tear down an AWS Mac for Coga clean-install ver
 
 # macOS clean-install harness on AWS
 
-The macOS counterpart of the [Linux clean-install harness](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md). It
+The macOS counterpart of the [Linux clean-install harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/SKILL.md). It
 runs the same walk script, `scripts/clean-install/container.sh`, as a fresh
 macOS user on an EC2 Mac (`mac2.metal`, Apple silicon), and checks the
 documented [install](https://github.com/FastJVM/coga/blob/main/README.md#get-started), [init](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md)
@@ -207,8 +207,8 @@ window, either user works: `ec2-user`, or a walk user with its
 
 **Unverified (follow-up: `v1/11-verify-the-macos-full-suite-procedure-on-the-ec`).**
 This procedure is modeled on the Windows harness's
-[fix loop](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md#fix-loop-checkout-and-remote-commands)
-and [long native runs](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/windows-aws/SKILL.md#long-native-runs)
+[fix loop](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/windows-aws/SKILL.md#fix-loop-checkout-and-remote-commands)
+and [long native runs](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/windows-aws/SKILL.md#long-native-runs)
 but has not yet run on the EC2 Mac host. It produces the macOS receipt that
 the [verification tiers](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/testing/SKILL.md#verification-tiers-and-receipts)
 require before release. `aws-mac.sh` has no `checkout` command, so
