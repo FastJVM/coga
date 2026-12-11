@@ -1,10 +1,10 @@
 ---
 title: Add the coga merge PR helper
-status: draft
+status: active
 owner: nicktoper
 workflow: code/design-then-implement
 contexts:
-  - coga-dev/principles
+- coga-dev/principles
 ---
 
 ## Description

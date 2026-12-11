@@ -1,6 +1,6 @@
 ---
 title: Prevent duplicate recurring sweeps across checkouts of the same repo
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

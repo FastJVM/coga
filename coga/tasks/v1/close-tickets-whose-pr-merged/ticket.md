@@ -1,12 +1,12 @@
 ---
 title: Close tickets whose PR merged
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/microkernel/objectives
-  - coga/git
-  - coga/lifecycle
-  - coga/recurring
+- coga-dev/microkernel/objectives
+- coga/git
+- coga/lifecycle
+- coga/recurring
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -42,6 +42,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description

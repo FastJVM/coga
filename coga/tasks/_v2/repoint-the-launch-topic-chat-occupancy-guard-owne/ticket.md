@@ -1,6 +1,6 @@
 ---
 title: Repoint the launch topic chat occupancy guard owner to checkouts chat
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

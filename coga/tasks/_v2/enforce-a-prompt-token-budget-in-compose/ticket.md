@@ -1,6 +1,6 @@
 ---
 title: Enforce a prompt token budget in compose
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

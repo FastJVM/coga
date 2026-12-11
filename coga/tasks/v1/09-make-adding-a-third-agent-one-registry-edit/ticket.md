@@ -1,6 +1,6 @@
 ---
 title: Make adding a third agent one registry edit
-status: draft
+status: active
 owner: zach
 workflow:
   name: code/design-then-implement
@@ -37,6 +37,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description

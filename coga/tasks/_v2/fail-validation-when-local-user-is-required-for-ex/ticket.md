@@ -1,6 +1,6 @@
 ---
 title: Fail validation when local user is required for execution
-status: draft
+status: active
 owner: zach
 agent: claude
 workflow:

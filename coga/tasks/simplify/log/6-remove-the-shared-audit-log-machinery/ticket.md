@@ -1,6 +1,6 @@
 ---
 title: 6 Remove the shared audit-log machinery
-status: draft
+status: active
 owner: nicktoper
 contexts:
 - coga-dev/principles

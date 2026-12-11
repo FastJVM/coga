@@ -1,6 +1,6 @@
 ---
 title: Register a real domain for Relay
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

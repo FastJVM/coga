@@ -1,6 +1,6 @@
 ---
 title: remote stale command line toosl
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

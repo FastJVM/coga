@@ -1,6 +1,6 @@
 ---
 title: Triage open tickets whose premise Dream found satisfied or stale
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: brief-for-human
@@ -15,6 +15,7 @@ workflow:
     skills: []
     assignee: agent
 step: 1 (brief-and-hand-off)
+agent: claude
 ---
 
 ## Description

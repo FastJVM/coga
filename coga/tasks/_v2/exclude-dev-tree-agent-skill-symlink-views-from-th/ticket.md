@@ -1,6 +1,6 @@
 ---
 title: Exclude dev-tree agent-skill symlink views from the wheel build
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

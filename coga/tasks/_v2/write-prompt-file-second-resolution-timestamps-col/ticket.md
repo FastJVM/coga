@@ -1,6 +1,6 @@
 ---
 title: write_prompt_file second-resolution timestamps collide on same-second launches
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

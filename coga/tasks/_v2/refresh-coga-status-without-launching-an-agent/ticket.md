@@ -1,6 +1,6 @@
 ---
 title: Refresh Coga status without launching an agent
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

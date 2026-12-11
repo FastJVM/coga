@@ -1,6 +1,7 @@
 ---
-title: A recurring template whose first step routes to the owner validates clean and fails every firing
-status: draft
+title: A recurring template whose first step routes to the owner validates clean and
+  fails every firing
+status: active
 owner: nicktoper
 workflow: null
 ---

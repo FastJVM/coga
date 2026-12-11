@@ -1,6 +1,6 @@
 ---
 title: open pr becomes detereminstici + mechanic (no check
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

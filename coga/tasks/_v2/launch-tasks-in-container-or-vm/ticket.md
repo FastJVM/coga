@@ -1,6 +1,6 @@
 ---
 title: Launch tasks in a container or VM instead of locally
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

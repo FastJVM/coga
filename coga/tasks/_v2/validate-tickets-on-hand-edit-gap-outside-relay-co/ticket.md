@@ -1,6 +1,6 @@
 ---
 title: Validate tickets on hand-edit (gap outside relay commands)
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 contexts:

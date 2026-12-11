@@ -1,6 +1,6 @@
 ---
 title: coga chat without context and isolation for pure judgement a,nd eval
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

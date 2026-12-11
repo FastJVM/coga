@@ -1,6 +1,6 @@
 ---
 title: simplify command lines
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

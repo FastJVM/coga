@@ -1,6 +1,6 @@
 ---
 title: Decide whether `op` should be enforceable at init (vs launch-only)
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

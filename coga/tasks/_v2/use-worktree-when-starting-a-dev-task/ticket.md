@@ -1,6 +1,6 @@
 ---
 title: use worktree when starting a dev task
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 contexts:

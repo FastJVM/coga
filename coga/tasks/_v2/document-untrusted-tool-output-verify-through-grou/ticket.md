@@ -1,6 +1,6 @@
 ---
 title: Document untrusted-tool-output verify-through-ground-truth agent discipline
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

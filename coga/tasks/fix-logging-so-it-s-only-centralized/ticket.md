@@ -1,6 +1,6 @@
 ---
 title: fix logging so it's only centralized
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

@@ -1,6 +1,6 @@
 ---
 title: docs and contt block should be merged
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

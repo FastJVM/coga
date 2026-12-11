@@ -1,6 +1,6 @@
 ---
 title: Sync support files and bare-ticket authoring edits across checkouts
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

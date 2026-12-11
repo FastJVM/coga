@@ -1,6 +1,6 @@
 ---
 title: Detect the macOS git stub before init's git preconditions
-status: draft
+status: active
 owner: zach
 workflow: null
 ---

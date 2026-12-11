@@ -1,6 +1,6 @@
 ---
 title: clean-uncommitted-work
-status: draft
+status: active
 owner: zach
 agent: claude
 workflow: null

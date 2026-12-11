@@ -1,6 +1,6 @@
 ---
 title: 44-Make Zach's Mac the macOS test machine and retire the EC2 Mac harness
-status: draft
+status: active
 owner: zach
 workflow:
   name: code/with-review
@@ -26,6 +26,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (implement)
+agent: claude
 ---
 
 ## Description

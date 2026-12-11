@@ -1,6 +1,6 @@
 ---
 title: Rename workflow primitive to playbook
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 contexts:

@@ -1,6 +1,6 @@
 ---
 title: Dream runs a full documentation consistency audit once a month
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -33,6 +33,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description

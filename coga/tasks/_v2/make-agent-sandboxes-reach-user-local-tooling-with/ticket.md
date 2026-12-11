@@ -1,6 +1,6 @@
 ---
 title: Make agent sandboxes reach user-local tooling without per-path config
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

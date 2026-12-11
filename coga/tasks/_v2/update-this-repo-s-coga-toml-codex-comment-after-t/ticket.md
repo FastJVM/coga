@@ -1,6 +1,6 @@
 ---
 title: Update this repo's coga.toml codex comment after the agents topic removal
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

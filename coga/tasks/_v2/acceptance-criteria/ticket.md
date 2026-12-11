@@ -1,6 +1,6 @@
 ---
 title: acceptance-criteria
-status: paused
+status: blocked
 owner: zach
 agent: claude
 workflow:
@@ -54,3 +54,9 @@ them by hand if the record should match.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-10 16:05] [system] id=20261210T160538 migrated from paused

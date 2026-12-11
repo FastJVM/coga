@@ -1,6 +1,6 @@
 ---
 title: why AI asks me to bump instead of doing it?
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

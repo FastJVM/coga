@@ -1,6 +1,6 @@
 ---
 title: Let notification webhooks resolve 1Password references
-status: draft
+status: active
 owner: zach
 agent: claude
 workflow:

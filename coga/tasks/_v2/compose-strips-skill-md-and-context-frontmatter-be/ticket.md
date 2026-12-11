@@ -1,6 +1,6 @@
 ---
 title: Compose strips SKILL.md and context frontmatter before injection
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

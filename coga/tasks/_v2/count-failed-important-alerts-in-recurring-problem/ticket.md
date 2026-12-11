@@ -1,6 +1,6 @@
 ---
 title: Count failed important alerts in recurring problems
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

@@ -1,6 +1,6 @@
 ---
 title: in init add a telemetry true message
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

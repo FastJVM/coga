@@ -1,6 +1,6 @@
 ---
 title: Name cross-repo retire follow-ups with the repo that owns them
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

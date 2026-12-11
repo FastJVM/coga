@@ -1,2 +1,4 @@
 2026-12-08 21:47 v1 [simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta] [human:nicktoper] created (status=draft)
 2026-12-09 11:02 v1 [simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta] [human:nicktoper] activated (draft → active)
+2026-12-10 15:54 v1 [simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-10 16:06 v1 [simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta] [agent:claude] advanced to step 2 (peer-review) → codex — New bootstrap/migrate-removed-statuses, wired into the format bridge; 110 tickets in this repo migrated

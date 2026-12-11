@@ -1,6 +1,6 @@
 ---
 title: 10 Run recurring work in a temporary worktree
-status: draft
+status: active
 owner: nicktoper
 created: 2026-12-07 11:55
 workflow:
@@ -27,6 +27,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (implement)
+agent: claude
 ---
 
 ## Description

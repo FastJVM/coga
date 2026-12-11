@@ -1,6 +1,6 @@
 ---
 title: 'project manager: split spec in tickets + block'
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

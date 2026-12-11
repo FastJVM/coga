@@ -1,6 +1,6 @@
 ---
 title: coga recurring ack — CLI to record a reminder's ack
-status: draft
+status: active
 owner: zach
 agent: claude
 workflow: null

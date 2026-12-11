@@ -1,6 +1,6 @@
 ---
 title: autotrigger ticket type
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

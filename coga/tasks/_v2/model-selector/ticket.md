@@ -1,6 +1,6 @@
 ---
 title: model selector
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

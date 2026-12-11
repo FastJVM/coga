@@ -1,6 +1,6 @@
 ---
 title: 12-Run packaged one-time jobs once per repo after an upgrade
-status: draft
+status: active
 owner: nicktoper
 created: 2026-12-09 20:49
 workflow: code/design-then-implement

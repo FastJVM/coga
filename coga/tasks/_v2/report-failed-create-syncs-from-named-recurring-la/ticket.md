@@ -1,6 +1,6 @@
 ---
 title: Report failed create syncs from named recurring launches
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---
