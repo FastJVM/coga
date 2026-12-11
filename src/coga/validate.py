@@ -115,7 +115,7 @@ from coga.workflow import (
     VALID_ASSIGNEE_ROLES,
     Workflow,
     WorkflowError,
-    WorkflowNotFoundError,
+    step_attachment_error,
 )
 
 # Canonical ticket frontmatter schema. Identity is the task's path, routing is
@@ -1043,17 +1043,11 @@ def _check_step_shape(
             severity="error",
         ))
         return out
-    for key in ("skill", "skills"):
-        if key in step:
-            out.append(Issue(
-                kind="bad-shape",
-                task=task_label,
-                message=(
-                    f"workflow step #{idx} has unknown key `{key}:`; attach the "
-                    "step's procedure with `contexts: [<ref>]`"
-                ),
-                severity="error",
-            ))
+    if error := step_attachment_error(step):
+        out.append(Issue(
+            kind="bad-shape", task=task_label,
+            message=f"workflow step #{idx} {error}", severity="error",
+        ))
     if not isinstance(step.get("name"), str) or not step["name"].strip():
         out.append(Issue(
             kind="bad-shape",
@@ -1261,14 +1255,17 @@ def stale_workflow_reason(
     )
 
 
-def _check_workflow_runs(cfg: Config, task_label: str, workflow: Workflow) -> list[Issue]:
+def _check_workflow_step_refs(cfg: Config, task_label: str, workflow: Workflow) -> list[Issue]:
+    issues: list[Issue] = []
     steps = workflow.freeze()["steps"]
-    return [
-        issue
-        for index, step in enumerate(steps, start=1)
-        if "run" in step
-        for issue in _check_step_run(cfg, task_label, steps, index, step["run"])
-    ]
+    for index, step in enumerate(steps, start=1):
+        if "run" in step:
+            issues.extend(_check_step_run(cfg, task_label, steps, index, step["run"]))
+        issues.extend(_context_ref_issues(
+            cfg, task_label, step.get("contexts", []),
+            where=f"workflow {workflow.name!r} step {step['name']!r} ",
+        ))
+    return issues
 
 
 def _context_ref_issues(
@@ -1321,7 +1318,7 @@ def _check_refs(cfg: Config, task_label: str, ticket: Ticket) -> list[Issue]:
     elif isinstance(wf, str):
         try:
             workflow = load_workflow(cfg, wf)
-        except WorkflowNotFoundError as exc:
+        except WorkflowError as exc:
             out.append(Issue(
                 kind="broken-workflow",
                 task=task_label,
@@ -1329,10 +1326,7 @@ def _check_refs(cfg: Config, task_label: str, ticket: Ticket) -> list[Issue]:
                 severity="error",
             ))
             return out
-        except WorkflowError:
-            pass
-        else:
-            out.extend(_check_workflow_runs(cfg, task_label, workflow))
+        out.extend(_check_workflow_step_refs(cfg, task_label, workflow))
         out.append(Issue(
             kind="unfrozen-workflow",
             task=task_label,
@@ -1672,7 +1666,7 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
             continue
         try:
             workflow = load_workflow(cfg, workflow_name)
-        except WorkflowNotFoundError as exc:
+        except WorkflowError as exc:
             out.append(Issue(
                 kind="broken-workflow",
                 task=f"recurring/{path.name}",
@@ -1680,9 +1674,7 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                 severity="error",
             ))
             continue
-        except WorkflowError:
-            continue
-        out.extend(_check_workflow_runs(cfg, f"recurring/{path.name}", workflow))
+        out.extend(_check_workflow_step_refs(cfg, f"recurring/{path.name}", workflow))
         step_script_violation = branch_step_script_violation(workflow, workflow_name)
         if step_script_violation is not None:
             out.append(Issue(
@@ -1707,14 +1699,6 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                     ),
                     severity="error",
                 ))
-        for step in workflow.steps:
-            out.extend(_context_ref_issues(
-                cfg, f"recurring/{path.name}", list(step.contexts),
-                where=(
-                    f"recurring template {path.name!r} workflow "
-                    f"{workflow_name!r} step {step.name!r} "
-                ),
-            ))
     return out
 
 

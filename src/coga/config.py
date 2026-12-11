@@ -410,6 +410,13 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         launch_work_dir,
     ) = _parse_launch(shared.get("launch"), local.get("launch"))
     contexts_dir = _parse_layout(shared.get("layout"), root)
+    skills_dir = root / "skills"
+    if os.path.lexists(skills_dir) and contexts_dir != skills_dir.absolute():
+        raise ConfigError(
+            f"Unsupported directory {skills_dir}. Move its procedures to "
+            f"{contexts_dir or root / 'contexts'} and its script overrides to "
+            f"{root / 'workflows' / '_scripts'}, then remove {skills_dir}."
+        )
     upstream_checkouts = _parse_upstream(local.get("upstream"))
     autofix_contexts = _parse_autofix(shared.get("autofix"))
     authoring_agent = _parse_authoring(local.get("authoring"))

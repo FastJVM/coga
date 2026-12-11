@@ -30,7 +30,7 @@ from coga.paths import (
 from coga.taskfile import markdown_lines, section_text, split_body, without_html_comments
 from coga.tasks import BootstrapRef, TargetRef
 from coga.ticket import Ticket
-from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
+from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError, step_attachment_error
 
 
 class ComposeError(RuntimeError):
@@ -199,6 +199,13 @@ def _layer_selection(
     include_blocker_preamble: bool,
     launch_context: LaunchContext,
 ) -> tuple[object, ...]:
+    if "skills" in ticket.frontmatter:
+        raise ComposeError(
+            f"Ticket {task_ref.id_slug!r} has `skills:`; attach its procedures with `contexts:`."
+        )
+    current = ticket.current_step()
+    if current and (error := step_attachment_error(current)):
+        raise ComposeError(f"Ticket {task_ref.id_slug!r} step {current.get('name', '?')!r} {error}")
     workflow = ticket.workflow
     workflow_name = workflow.get("name") if isinstance(workflow, dict) else None
     return (
@@ -207,7 +214,7 @@ def _layer_selection(
         launch_context,
         include_blocker_preamble,
         tuple(ticket.contexts),
-        repr(ticket.current_step()),
+        repr(current),
         workflow_name,
     )
 
@@ -265,6 +272,11 @@ def resolve_prompt_layers(
     point and hands the result to the one composition the spawn uses, so a
     launch reads each layer file once and assembles the prompt once.
     """
+    selection = _layer_selection(
+        task_ref, ticket,
+        include_blocker_preamble=include_blocker_preamble,
+        launch_context=launch_context,
+    )
     _, blackboard_text = _prompt_blackboard(task_ref, ticket)
 
     # 1. Base prompt — neutral on conduct. It cross-references the selected
@@ -349,12 +361,7 @@ def resolve_prompt_layers(
     step = _step_layers(cfg, ticket, slug=task_ref.id_slug)
 
     return ResolvedPromptLayers(
-        selection=_layer_selection(
-            task_ref,
-            ticket,
-            include_blocker_preamble=include_blocker_preamble,
-            launch_context=launch_context,
-        ),
+        selection=selection,
         base=base,
         ticket_loop=ticket_loop,
         session_conduct=session_conduct,

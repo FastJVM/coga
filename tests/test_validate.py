@@ -1139,6 +1139,32 @@ def test_unfrozen_workflow_string_does_not_crash(repo: Path) -> None:
     assert "unfrozen-workflow" in kinds
 
 
+@pytest.mark.parametrize(
+    ("attachment", "kind"),
+    [("contexts", "broken-context"), ("skills", "broken-workflow")],
+)
+def test_validate_checks_unfrozen_step_attachments(repo: Path, attachment: str, kind: str) -> None:
+    cfg = load_config(repo)
+    created = create_task(cfg=cfg, title="Check", workflow_name=None, contexts=[], owner="marc")
+    path = created["path"] / "ticket.md"
+    ticket = Ticket.read(path)
+    ticket.frontmatter["workflow"] = "custom"
+    ticket.write(path)
+    _write(repo / "workflows/custom.md", f"""
+        ---
+        name: custom
+        steps:
+          - name: review
+            {attachment}: [missing/procedure]
+        ---
+    """)
+    issues = validate_task(cfg, "check").issues
+    problem, = [issue for issue in issues if issue.kind == kind]
+    assert problem.severity == "error"
+    assert "review" in problem.message
+    assert ("missing/procedure" if attachment == "contexts" else "skills:") in problem.message
+
+
 def test_unfrozen_workflow_group_name_is_a_broken_workflow(repo: Path) -> None:
     """A string `workflow:` naming a workflow directory fails validation with
     the group's members, instead of passing until activation refuses it."""

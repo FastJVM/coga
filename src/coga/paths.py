@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import stat
 
-from coga.config import Config, find_checkout_root, require_context_artifact
+from coga.config import Config, find_checkout_root, load_config, require_context_artifact
 from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
 
 
@@ -173,6 +173,10 @@ def resolve_script_library(coga_os: Path | None, ref: str) -> Path:
         raise ValueError(f"Invalid script ref {ref!r}")
     chosen = packaged_template_path("bootstrap", "workflows", SCRIPTS_DIR, *parts)
     if coga_os is not None:
+        # Standalone script callers can reach this resolver without loading
+        # config. Apply the same layout check before choosing packaged code.
+        if os.path.lexists(coga_os / "skills"):
+            load_config(coga_os, require_user=False)
         local = coga_os / "workflows" / SCRIPTS_DIR / Path(*parts)
         if local.exists() or local.is_symlink():
             chosen = local

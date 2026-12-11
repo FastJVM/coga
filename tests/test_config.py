@@ -1769,6 +1769,14 @@ def test_layout_contexts_unset_keeps_default_location(repo: Path) -> None:
     assert cfg.contexts_root == repo / "contexts"
 
 
+def test_explicit_contexts_root_can_be_named_skills(layout_repo: Path) -> None:
+    directory = layout_repo / "skills"
+    directory.mkdir()
+    (directory / ".gitkeep").touch()
+    _set_layout_contexts(layout_repo, "skills")
+    assert load_config(layout_repo).contexts_root == directory
+
+
 def test_layout_contexts_resolves_against_checkout_root(layout_repo: Path) -> None:
     (layout_repo / "docs" / "contexts").mkdir(parents=True)
     (layout_repo / "docs" / "contexts" / ".gitkeep").write_text("", encoding="utf-8", newline="\n")
