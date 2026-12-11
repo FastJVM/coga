@@ -1,6 +1,6 @@
 ---
 title: Delete dead and Google bundled skills and move Coga-dev skills into this repo
-status: active
+status: done
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -28,7 +28,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
