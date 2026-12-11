@@ -1,6 +1,6 @@
-"""Packaged ticket and skill code: placement guards, wheel upgrades, migration.
+"""Packaged ticket and workflow-script code: placement guards, wheel upgrades, migration.
 
-Code lives beside the ticket or skill that runs it, under
+Code lives beside the ticket, recurring job or workflow step that runs it, under
 `src/coga/resources/templates/coga/`, or in the microkernel. These tests guard
 that boundary, exercise installed wheels, and execute the operator commands in
 `coga/edge-code/edge-code-upgrades.md` against legacy copies.
@@ -24,33 +24,33 @@ from conftest import retired_log_text, windows_skip
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "src/coga/resources/templates/coga"
 GIT_LIB_MODULES = {"ticket_git", "git_workflow", "recurring_publication"}
-# Packaged code this change moved out of `coga_edge`, plus every Git consumer
-# of the shared Git skill library.
+# Packaged code that replaced `coga_edge`, plus every Git consumer of the
+# shared Git script library.
 MOVED = (
     "bootstrap/ticket/ticket.py",
-    "bootstrap/skills/git/session-exit/session_publish.py",
+    "bootstrap/workflows/_scripts/git/session-exit/session_publish.py",
     "bootstrap/megalaunch/ticket.py",
     "bootstrap/slack/ticket.py",
     "recurring/trim-log/ticket.py",
     "recurring/blocker-reminders/ticket.py",
     "recurring/blackboard-size/ticket.py",
-    "bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py",
-    "bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
+    "recurring/dream/validate-drift/run.py",
+    "recurring/dream/cleanup-orphan-markers/run.py",
     "bootstrap/migrate-in-progress/ticket.py",
     "bootstrap/migrate-recurring-state/ticket.py",
 )
 GIT_LIB_CONSUMERS = (
-    "bootstrap/skills/git/ticket-enter/run.py",
-    "bootstrap/skills/git/ticket-exit/run.py",
-    "bootstrap/skills/git/recurring-enter/run.py",
-    "bootstrap/skills/git/recurring-exit/run.py",
-    "bootstrap/skills/git/recurring-publish/run.py",
-    "bootstrap/skills/git/push-and-open-pr/run.py",
-    "bootstrap/skills/git/open-branch/run.py",
-    "bootstrap/skills/code/merge-pr/run.py",
+    "bootstrap/workflows/_scripts/git/ticket-enter/run.py",
+    "bootstrap/workflows/_scripts/git/ticket-exit/run.py",
+    "bootstrap/workflows/_scripts/git/recurring-enter/run.py",
+    "bootstrap/workflows/_scripts/git/recurring-exit/run.py",
+    "bootstrap/workflows/_scripts/git/recurring-publish/run.py",
+    "bootstrap/workflows/_scripts/git/push-and-open-pr/run.py",
+    "bootstrap/workflows/_scripts/git/open-branch/run.py",
+    "bootstrap/workflows/_scripts/code/merge-pr/run.py",
     "bootstrap/migrate-step-scripts/ticket.py",
 )
-GIT_LIB = tuple(f"bootstrap/skills/git/_lib/{name}.py" for name in sorted(GIT_LIB_MODULES))
+GIT_LIB = tuple(f"bootstrap/workflows/_scripts/git/_lib/{name}.py" for name in sorted(GIT_LIB_MODULES))
 # Import names of the runtime dependencies in `pyproject.toml`.
 RUNTIME_IMPORTS = {"typer", "rich", "yaml", "tomli_w", "tomlkit", "croniter", "requests"}
 
@@ -88,7 +88,7 @@ def test_packaged_code_imports_only_stdlib_runtime_and_core(rel):
     assert "coga_edge" not in text, rel
     if rel in GIT_LIB_CONSUMERS and imports & GIT_LIB_MODULES:
         # The library is loaded only through the local-first resolver.
-        assert 'sys.path.insert(0, str(script_skill_library("git/_lib")))' in text, rel
+        assert 'sys.path.insert(0, str(script_library("git/_lib")))' in text, rel
 
 
 def test_kernel_never_imports_or_path_loads_packaged_code():
@@ -120,55 +120,90 @@ assert not bad, bad
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_git_lib_is_not_a_skill_ref(tmp_path):
-    from coga.agent_skills import refresh_agent_skill_view
+def test_git_lib_is_a_library_not_a_step_script():
+    from coga.paths import resolve_script_library
 
-    lib = TEMPLATES / "bootstrap/skills/git/_lib"
+    lib = resolve_script_library(None, "git/_lib")
+    assert lib == TEMPLATES / "bootstrap/workflows/_scripts/git/_lib"
     assert {p.name for p in lib.glob("*.py")} == {f"{n}.py" for n in GIT_LIB_MODULES}
-    assert not (lib / "SKILL.md").exists()
-    coga_os = tmp_path / "coga"
-    coga_os.mkdir()
-    view = refresh_agent_skill_view(coga_os).view_dir
-    assert (view / "git" / "ticket-enter").exists()
-    assert not (view / "git" / "_lib").exists()
+    assert not (lib / "run.py").exists() and not (lib / "README.md").exists()
 
 
-def test_resolve_skill_library_is_local_first_as_a_whole_directory(tmp_path, monkeypatch):
-    from coga.paths import packaged_template_path, resolve_skill_library, script_skill_library
+def test_resolve_script_library_is_local_first_as_a_whole_directory(tmp_path, monkeypatch):
+    from coga.paths import packaged_template_path, resolve_script_library, script_library
 
-    packaged = packaged_template_path("bootstrap", "skills", "git", "_lib")
-    assert resolve_skill_library(None, "git/_lib") == packaged
-    assert resolve_skill_library(tmp_path, "git/_lib") == packaged
-    local = tmp_path / "skills/git/_lib"
+    packaged = packaged_template_path("bootstrap", "workflows", "_scripts", "git", "_lib")
+    assert resolve_script_library(None, "git/_lib") == packaged
+    assert resolve_script_library(tmp_path, "git/_lib") == packaged
+    local = tmp_path / "workflows/_scripts/git/_lib"
     local.mkdir(parents=True)
-    assert resolve_skill_library(tmp_path, "git/_lib") == local
+    assert resolve_script_library(tmp_path, "git/_lib") == local
+    # A local script directory replaces the packaged one as a whole.
+    fork = tmp_path / "workflows/_scripts/git/ticket-exit"
+    fork.mkdir()
+    assert resolve_script_library(tmp_path, "git/ticket-exit") == fork
     local.rmdir()
     local.symlink_to(tmp_path / "missing", target_is_directory=True)
     with pytest.raises(FileNotFoundError):
-        resolve_skill_library(tmp_path, "git/_lib")
+        resolve_script_library(tmp_path, "git/_lib")
     with pytest.raises(FileNotFoundError):
-        resolve_skill_library(None, "git/no-such-skill")
-    with pytest.raises(ValueError):
-        resolve_skill_library(tmp_path, "../escape")
+        resolve_script_library(None, "git/no-such-script")
+    for ref in ("../escape", "git//_lib", "git\\_lib"):
+        with pytest.raises(ValueError):
+            resolve_script_library(tmp_path, ref)
     monkeypatch.setenv("COGA_COGA_OS_ROOT", str(tmp_path))
     local.unlink()
     local.mkdir()
-    assert script_skill_library("git/_lib") == local
+    assert script_library("git/_lib") == local
+
+
+def _script_env(coga_os):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_")}
+    env.update(PYTHONPATH=str(ROOT / "src"), COGA_COGA_OS_ROOT=str(coga_os))
+    return env
+
+
+def _sentinel_git_lib(lib):
+    lib.mkdir(parents=True)
+    for name in GIT_LIB_MODULES:
+        (lib / f"{name}.py").write_text("raise SystemExit('local git lib loaded')\n", encoding="utf-8")
 
 
 def test_local_git_lib_replaces_the_packaged_lib_for_packaged_scripts(tmp_path):
     coga_os = tmp_path / "coga"
-    lib = coga_os / "skills/git/_lib"
-    lib.mkdir(parents=True)
+    _sentinel_git_lib(coga_os / "workflows/_scripts/git/_lib")
     (coga_os / "coga.toml").write_text("version = 1\n", encoding="utf-8")
-    for name in GIT_LIB_MODULES:
-        (lib / f"{name}.py").write_text("raise SystemExit('local git lib loaded')\n", encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("COGA_")}
-    env.update(PYTHONPATH=str(ROOT / "src"), COGA_COGA_OS_ROOT=str(coga_os))
+    env = _script_env(coga_os)
     for rel in GIT_LIB_CONSUMERS:
         result = subprocess.run([sys.executable, str(TEMPLATES / rel)], cwd=tmp_path,
                                 env=env, capture_output=True, text=True, timeout=30)
         assert "local git lib loaded" in result.stderr, (rel, result.stderr)
+
+
+@pytest.mark.parametrize("own_lib", [False, True])
+def test_local_git_script_fork_loads_the_effective_git_lib(tmp_path, own_lib):
+    """A forked step script loads a local `git/_lib` when one exists, else the packaged one."""
+    coga_os = tmp_path / "coga"
+    coga_os.mkdir()
+    (coga_os / "coga.toml").write_text("version = 1\n", encoding="utf-8")
+    fork = coga_os / "workflows/_scripts/git/ticket-exit"
+    shutil.copytree(TEMPLATES / "bootstrap/workflows/_scripts/git/ticket-exit", fork,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    run = fork / "run.py"
+    text = run.read_text(encoding="utf-8")
+    marked = text.replace(
+        "from __future__ import annotations\n",
+        "from __future__ import annotations\nprint('local fork ran', flush=True)\n", 1,
+    )
+    assert marked != text
+    run.write_text(marked, encoding="utf-8", newline="\n")
+    if own_lib:
+        _sentinel_git_lib(coga_os / "workflows/_scripts/git/_lib")
+    result = subprocess.run([sys.executable, str(run)], cwd=tmp_path, env=_script_env(coga_os),
+                            capture_output=True, text=True, timeout=30)
+    assert "local fork ran" in result.stdout, result.stderr
+    assert ("local git lib loaded" in result.stderr) is own_lib, result.stderr
+    assert "ModuleNotFoundError" not in result.stderr and "ImportError" not in result.stderr
 
 
 # Build two actual artifacts once. The report wording changes while metadata
@@ -382,12 +417,12 @@ def _legacy_copies(root, installed):
     (ticket_dir / "ticket.md").write_text(text.replace("---\n", "---\nagent: codex\n", 1), encoding="utf-8", newline="\n")
     shutil.copyfile(FIXTURES / "ticket-edge.py", ticket_dir / "ticket.py")
     copies["authoring"] = (ticket_dir / "ticket.py", "bootstrap/ticket/ticket.py", FIXTURES / "ticket-edge.py")
-    # A copied Git hook.
-    hook = coga_os / "skills/git/ticket-exit"
-    shutil.copytree(_packaged(installed, "bootstrap", "skills", "git", "ticket-exit"), hook,
+    # A copied Git step script.
+    hook = coga_os / "workflows/_scripts/git/ticket-exit"
+    shutil.copytree(_packaged(installed, "bootstrap", "workflows", "_scripts", "git", "ticket-exit"), hook,
                     ignore=shutil.ignore_patterns("__pycache__"), copy_function=shutil.copyfile)
     shutil.copyfile(FIXTURES / "ticket-exit-edge.py", hook / "run.py")
-    copies["hook"] = (hook / "run.py", "bootstrap/skills/git/ticket-exit/run.py", FIXTURES / "ticket-exit-edge.py")
+    copies["hook"] = (hook / "run.py", "bootstrap/workflows/_scripts/git/ticket-exit/run.py", FIXTURES / "ticket-exit-edge.py")
     # An edited slack override must be refused and listed for porting.
     slack = coga_os / "bootstrap/slack"
     slack.mkdir(parents=True)
@@ -453,8 +488,8 @@ def test_documented_dissolve_replaces_stock_shims_and_refuses_edited_copies(tmp_
 
 
 @pytest.mark.parametrize("fixture,old_names", [
-    ("dream-edge.md", ("dream-phase-1-new", "dream-phase-5-new")),
-    ("dream-old.md", ("dream-phase-1-old", "dream-phase-5-old")),
+    ("dream-edge.md", ("dream-dispatch-new", "dream-phase-1-new", "dream-phase-5-new")),
+    ("dream-old.md", ("dream-dispatch-old", "dream-phase-1-old", "dream-phase-5-old")),
 ])
 @windows_skip("POSIX shell migration runbook; native installed-wheel behavior is tested separately")
 def test_documented_dissolve_reconciles_dream_and_runs_installed_or_forked_workers(
@@ -467,39 +502,70 @@ def test_documented_dissolve_reconciles_dream_and_runs_installed_or_forked_worke
     period.parent.mkdir(parents=True)
     shutil.copyfile(FIXTURES / fixture, period)
     raw = period.read_bytes()
-    for old, new in zip(old_names, ("dissolve-dream-phase-1", "dissolve-dream-phase-5")):
+    new_names = ("dissolve-dream-dispatch", "dissolve-dream-phase-1", "dissolve-dream-phase-5")
+    for old, new in zip(old_names, new_names):
         _reconcile(root, env, tmp_path, period, _passage(old), _passage(new))
     # A second application refuses: the old passage is gone.
-    _reconcile(root, env, tmp_path, period, _passage(old_names[0]), _passage("dissolve-dream-phase-1"), success=False)
+    _reconcile(root, env, tmp_path, period, _passage(old_names[1]), _passage(new_names[1]), success=False)
     text = period.read_text(encoding="utf-8")
     assert "coga_edge" not in text and "coga run validate-drift" not in text
+    assert "Known Skill Contract" not in text
     assert "Unrelated instructions must survive." in text
     fence = b"<!-- coga:blackboard -->"
     assert period.read_bytes().split(fence, 1)[1] == raw.split(fence, 1)[1]
     assert period.read_bytes().split(b"\n---\n", 1)[0] == raw.split(b"\n---\n", 1)[0]
 
+    # The reconciled body names the installed Dream body's phase commands and
+    # its definition-directory command.
+    shipped = _packaged(installed, "recurring", "dream", "ticket.md").read_text(encoding="utf-8")
+    for name in new_names[1:]:
+        assert _passage(name) in shipped, name
+    resolver = next(l for l in text.splitlines() if "resolve_template_source" in l).strip("`.")
+    assert resolver in shipped.splitlines()
+    python = shlex.quote(sys.executable)
+
     def resolved(worker):
-        line = next(l for l in text.splitlines() if f'tasks/{worker}") / "run.py")' in l)
-        command = line.strip("`.").replace("python", shlex.quote(sys.executable), 2)
+        found = subprocess.run(["bash", "-c", resolver.replace("python", python, 1)], cwd=root,
+                               env=env, capture_output=True, text=True, timeout=30)
+        assert found.returncode == 0, found.stderr
+        dream_dir = found.stdout.strip()
+        line = next(l for l in text.splitlines() if l.startswith(f'`python "<dream-dir>/{worker}/run.py"`'))
+        command = line.strip("`.").replace("python", python, 1).replace("<dream-dir>", dream_dir)
         env["COGA_COGA_OS_ROOT"] = str(coga_os)
         run = subprocess.run(["bash", "-c", command], cwd=root, env=env,
                              capture_output=True, text=True, timeout=30)
         assert run.returncode == 0, run.stderr
         assert f"## Dream Skill: {worker}" in run.stdout
-        inner = command.split('"$(', 1)[1].rsplit(')"', 1)[0]
-        result = subprocess.run(["bash", "-c", inner], cwd=root, env=env, capture_output=True, text=True)
-        assert result.returncode == 0, result.stderr
-        return Path(result.stdout.strip())
+        return Path(dream_dir) / worker / "run.py"
 
     for worker in ("validate-drift", "cleanup-orphan-markers"):
-        assert resolved(worker) == _packaged(installed, "bootstrap", "skills", "bootstrap", "dream", "tasks", worker, "run.py")
-    # A fork moves into a local skill override, which the same command selects.
-    env["WORKER"] = "validate-drift"
+        assert resolved(worker) == _packaged(installed, "recurring", "dream", worker, "run.py")
+    # A worker fork lives in a full local Dream definition, which the same
+    # commands select; a state-only carrier's blackboard moves into it.
+    local = coga_os / "recurring/dream"
+    carrier = local / "ticket.md"
+    saved = None
+    if fixture == "dream-edge.md":
+        from coga.recurring_state import render_carrier
+
+        saved = b"\n\nKeep Dream's cursor.\n"
+        local.mkdir(parents=True)
+        carrier.write_bytes(render_carrier(saved.decode()).encode())
+        assert resolved("validate-drift") == _packaged(installed, "recurring", "dream", "validate-drift", "run.py")
     _operator_command("dissolve-dream-fork-copy", root, env)
-    local = coga_os / "skills/bootstrap/dream/tasks/validate-drift"
-    assert (local / "SKILL.md").is_file() and (local / "run.py").is_file()
-    assert resolved("validate-drift") == local / "run.py"
+    for worker in ("validate-drift", "cleanup-orphan-markers"):
+        assert (local / worker / "run.py").read_bytes() == _packaged(
+            installed, "recurring", "dream", worker, "run.py").read_bytes()
+    assert not list(local.rglob("__pycache__"))
+    definition = carrier.read_bytes()
+    assert definition.split(fence, 1)[0] == _packaged(
+        installed, "recurring", "dream", "ticket.md").read_bytes().split(fence, 1)[0]
+    if saved is not None:
+        assert definition.split(fence, 1)[1] == saved
+    for worker in ("validate-drift", "cleanup-orphan-markers"):
+        assert resolved(worker) == local / worker / "run.py"
     _operator_command("dissolve-dream-fork-copy", root, env, success=False)
+    assert carrier.read_bytes() == definition
     assert not (guard / "called").exists()
 
 

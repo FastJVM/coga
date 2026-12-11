@@ -27,17 +27,16 @@ heads awaiting that decision are recorded under “Open command placements” be
    but do not by themselves prove a core home.
 
 Everything else stays at the edge. Code has two homes: beside its owner, or
-the kernel. A single-consumer helper lives beside the ticket or skill that
-uses it — a command ticket's or recurring job's `ticket.py`, or a skill
-directory's `run.py` and helpers — and imports only appropriate shared core
+the kernel. A single-consumer helper lives beside the ticket or workflow script
+that uses it — a command ticket's or recurring job's `ticket.py`, or a
+workflow script's `run.py` and helpers under `workflows/_scripts/<ref>/` — and imports only appropriate shared core
 infra. Shipping it in the wheel under `src/coga/resources/` does not confer
 kernel status. No production `src/coga/` module outside `resources/` imports
 or path-loads a `.py` under `resources/templates/`; core may return such a
 path so a caller can subprocess it. Packaged instructions name the file they
-run (Dream's Phase 1/5 `run.py` workers, found with
-`coga.paths.script_skill_library`).
+run (Dream's Phase 1/5 `run.py` workers beside the Dream job).
 Distribution, forks and upgrades are owned by
-[coga/edge-code](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md). Skills are invocation contracts and
+[coga/edge-code](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md). Contexts are invocation contracts and
 never executable launch plugins.
 
 - **Count callers of one symbol.** Dream’s validation and cleanup workers call
@@ -86,8 +85,7 @@ The fixed `recurring list` adapter is a settled co-versioned exception: its
 forwarding agrees with launch's private read-only boundary while retaining the
 two-word spelling without nested aliases or another executor. Its ticket owns
 all catalog presentation. Launch's prompt-report diagnostic also stays: it
-reports launch-selected composition/provenance, refuses script targets and
-refreshes the ignored skill view. The write-free compose API remains separate.
+reports launch-selected composition/provenance and refuses script targets. The write-free compose API remains separate.
 These decisions do not claim that diagnostic rendering has two consumers.
 
 Running `show`, `status`, `usage` and `recurring list` as script tickets adds
@@ -163,8 +161,7 @@ admission path through the stable CLI, and an edge command would have to
 manage the kernel's recovery record and reproduce the hook environment.
 The workflow's exit script owns publication.
 
-`agent_skills.refresh_agent_skill_view`
-is shared by init and ordinary launch. No installed/source skew diagnostic
+No installed/source skew diagnostic
 exists in launch or validate; documentation must not promise one. No readiness
 check moves into agent instructions as part of this classification.
 
@@ -176,7 +173,7 @@ engaging these reasons:
 
 - **Agent work is deduced from completion, not declared.** Whether the agent
   half runs depends only on whether the script completed its own step, never
-  on a static signal such as "the step declares skills". A forgotten
+  on a static signal such as "the step declares contexts". A forgotten
   completion fails toward running the agent (visible, costs tokens, skips
   nothing), never toward silently skipping it. For the same reason launch
   never advances a step on the script's behalf.
@@ -224,18 +221,18 @@ repo chooses from.
 - **No inversion.** Moving logic out of the kernel moves the substance
   unchanged: deterministic Python stays Python (a recipe or `ticket.py`),
   never agent judgment.
-- **Git workflow scripts.** Branch creation and PR operations live beside
-  their packaged workflow skills and read the ticket's Git record. Step
-  scripts follow the same rule: a frozen `enter:` / `exit:` names a skill,
+- **Git workflow scripts.** Branch creation and PR operations live in
+  packaged workflow scripts and read the ticket's Git record. A frozen
+  `enter:` / `exit:` names a script ref resolved under `workflows/_scripts/`,
   and `coga.step_scripts` only runs its `run.py` through
   `launch_script.run_launch_hook`. Every Git command lives in
   `git/ticket-enter/run.py` and `git/ticket-exit/run.py`, with shared helpers
   in `git/_lib/ticket_git.py` and branch naming in `git/_lib/git_workflow.py`.
-  `git/_lib` has no `SKILL.md`, so it is not a skill ref; each Git script puts
-  `script_skill_library("git/_lib")` on `sys.path`. A different Git policy is
-  a different pair of skills, not kernel Git logic.
-- **Skill provenance at use is unbuilt.** Compose does not verify loaded
-  skills against a provenance digest; that launch-time trust hook would be
+  `git/_lib` has no `run.py`, so it is not a step script; each Git script puts
+  `script_library("git/_lib")` on `sys.path`. A different Git policy is
+  a different pair of scripts, not kernel Git logic.
+- **Context provenance at use is unbuilt.** Compose does not verify loaded
+  contexts against a provenance digest; that launch-time trust hook would be
   kernel when built.
 - **Keep the bad-alias escape hatch.** `aliases.validate_aliases` failing
   makes `cli.main` exit 2 before ordinary commands. `uninstall` dispatches
@@ -247,10 +244,10 @@ repo chooses from.
 
 The migrated tickets, Dream workers and Git library use the standard library,
 Coga's declared runtime dependencies and `coga.*`. Other packaged definitions
-can own sibling helpers or optional skill requirements. For Git workflow code, the Git step scripts, `code/merge-pr` and
+can own sibling helpers. For Git workflow code, the Git step scripts, `code/merge-pr` and
 `bootstrap/migrate-step-scripts` import `git/_lib` modules after putting
-`coga.paths.script_skill_library("git/_lib")` on `sys.path`, so a local
-`coga/skills/git/_lib/` replaces the packaged library for all of them. Core
+`coga.paths.script_library("git/_lib")` on `sys.path`, so a local
+`coga/workflows/_scripts/git/_lib/` replaces the packaged library for all of them. Core
 never imports packaged code. Preserve these constraints when refactoring it.
 
 Running blocker-reminders' `ticket.py` directly is the scheduled entry; it

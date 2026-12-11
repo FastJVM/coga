@@ -1,6 +1,6 @@
 ---
 name: coga/changing-coga
-description: Find the files behind a Coga command, workflow or skill, change them with a PR to Coga, and add a new command (alias + command ticket).
+description: Find the files behind a Coga command, workflow or context, change them with a PR to Coga, and add a new command (alias + command ticket).
 ---
 
 # Changing Coga
@@ -26,30 +26,32 @@ Follow the expansion:
   [bootstrap/ticket](../../../ticket/ticket.md), and `coga recurring list`
   runs [bootstrap/recurring-list](../../../recurring-list/ticket.md).
 
-From a ticket, follow its `workflow`, `skills` and `contexts`, and a sibling
-`ticket.py` if there is one. From a workflow, follow each step's `skills` and
-its step scripts: `enter`, `exit` and `run:` name skills that carry a `run.py`.
+From a ticket, follow its `workflow` and `contexts`, and a sibling
+`ticket.py` if there is one. From a workflow, follow each step's `contexts`
+and its step scripts: `enter`, `exit` and `run:` name a directory under
+[`workflows/_scripts/`](../../../workflows/_scripts/) that carries a `run.py`.
 A `ticket.py` or `run.py` holds its own implementation. `from coga.X import`
 means core code in `src/coga/X.py`. The Git scripts also import helpers from
-[`skills/git/_lib/`](../../../skills/git/_lib/).
+[`workflows/_scripts/git/_lib/`](../../../workflows/_scripts/git/_lib/).
 
 ## Where are they in Coga's source?
 
 - Definitions:
   [`src/coga/resources/templates/coga/bootstrap/`](../../../)
-  holds [`workflows/`](../../../workflows/), [`skills/`](../../../skills/),
-  [`contexts/`](../../) and one directory per command ticket;
+  holds [`workflows/`](../../../workflows/) with their step scripts under
+  `workflows/_scripts/`, [`contexts/`](../../) and one directory per command
+  ticket;
   [`.../coga/recurring/`](../../../../recurring/) holds recurring jobs.
-- Scripts: beside the ticket or skill that owns them, in the same
-  directories ([coga/edge-code](../edge-code/SKILL.md)).
+- Scripts: beside the ticket, recurring job or workflow that owns them
+  ([coga/edge-code](../edge-code/SKILL.md)).
 - Core:
   [`src/coga/`](https://github.com/FastJVM/coga/blob/main/src/coga/).
 
 ## How do I change it?
 
 First check whether something already ships that does what you want: list
-[`workflows/`](../../../workflows/) and [`skills/`](../../../skills/), and
-read the command tickets. Otherwise edit the file in Coga's source and send a
+[`workflows/`](../../../workflows/) and [`contexts/`](../../), and read the
+command tickets. Otherwise edit the file in Coga's source and send a
 PR to Coga; see
 [CONTRIBUTING.md](https://github.com/FastJVM/coga/blob/main/CONTRIBUTING.md).
 
@@ -58,9 +60,9 @@ A file at the same path in your own repo overrides the packaged one
 
 ## Example: peer review with one agent
 
-[`code/with-review`](../../../workflows/code/with-review.md) runs
-[`code/peer-review`](../../../skills/code/peer-review/SKILL.md) in its
-`peer-review` step as `assignee: other-agent`.
+[`code/with-review`](../../../workflows/code/with-review.md) runs the
+[`coga/steps/code/peer-review`](../steps/code/peer-review/SKILL.md) context in
+its `peer-review` step as `assignee: other-agent`.
 [`code/with-self-review`](../../../workflows/code/with-self-review.md)
 already uses one agent: its `self-qa` step is `assignee: agent`. Select it
 instead of `code/with-review`.

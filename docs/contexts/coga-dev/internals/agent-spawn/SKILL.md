@@ -278,7 +278,7 @@ observation never establishes who did. Observation limits:
 ## Missing files versus missing CLI
 
 Compose, prompt-file write, and audit happen before exec, so a
-`FileNotFoundError` from this call usually means a vanished skill, context,
+`FileNotFoundError` from this call usually means a vanished context, workflow script,
 or prompt destination. Callers catch `repl_supervisor.AgentCliNotFound` and
 report it through `agent_cli_missing_message`, which names the `[agents.*]`
 table that declared the agent and sends the reader to `coga.toml`; every

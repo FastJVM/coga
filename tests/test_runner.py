@@ -92,7 +92,7 @@ def test_run_command_rejects_unknown_recipe_with_known_names(monkeypatch) -> Non
     "name", ["blocker-reminders", "validate-drift", "cleanup-orphan-markers"]
 )
 def test_edge_jobs_left_the_registry_without_a_stub(monkeypatch, name: str) -> None:
-    # Their jobs run beside their ticket or skill; the old spelling takes the ordinary
+    # Their jobs run beside their ticket or job; the old spelling takes the ordinary
     # unknown-recipe exit rather than forwarding.
     monkeypatch.setattr(run_command, "load_config", lambda: cast(Config, object()))
 

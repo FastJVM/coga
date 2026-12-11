@@ -11,8 +11,7 @@ can initialize a directory with or without a Git repository. Review and
 commit the shared files when ready if you use Git.
 
 In an existing Coga workspace without a configured machine-local user,
-the same invocation writes the local identity and repairs agent skill
-links. It preserves the shared configuration. If the project directory
+the same invocation writes the local identity. It preserves the shared configuration. If the project directory
 is empty, the scaffold supplies the first-run `coga build` ticket.
 
 Init configures the managed ignore blocks in the host `.gitignore` and
@@ -29,8 +28,7 @@ Commands that act as the operator require this setting. Read-only surfaces
 such as `coga status`, `coga show`, and `coga validate` work before you set it.
 
 On an already-initialized repo (a clone carries no `coga.local.toml`), init
-writes only the machine-local half: it wires the agent skill links first,
-then sets `user`, editing an existing local file in place so other keys and
+writes only the machine-local half: it sets `user`, editing an existing local file in place so other keys and
 comments survive. It stages and commits nothing and never scans or rewrites
 the committed `coga.toml`. Once `user` is set, re-running init is refused
 with the upgrade, repair or `coga uninstall` menu.

@@ -118,11 +118,11 @@ before retrying. Frozen periods, copied scripts, worklists and the shared log st
 
 ## 5. Other reusable definitions
 
-Apply the same provenance review to local contexts, skills, workflows and
+Apply the same provenance review to local contexts, workflows, workflow scripts and
 bootstrap tickets. Remove only verified stock copies and
 their reviewed siblings. Resolve logical refs from the package; keep ambiguous
 or customized directories as complete local overrides until their owner decides.
-Retain repo-only topics and skills, real configuration/context, physical ignore
+Retain repo-only topics, real configuration/context, physical ignore
 and attribute scaffolds, and ignored authoring starters. Starter materializations
 must remain untracked. Repair live navigation to the owning package file;
 never add forwarding files or symlinks. Frozen period history stays intact.

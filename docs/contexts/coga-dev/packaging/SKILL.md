@@ -7,13 +7,11 @@ description: Authoring Coga's packaged resources, enforcing user versus local-on
 
 ## Where bundled resources live
 
-Bundled skills, contexts, reusable workflows, and command tickets are authored
-under `src/coga/resources/templates/coga/bootstrap/`. Runtime resolvers
-(`paths.resolve_context_path`, `resolve_skill_path`, `resolve_workflow_path`,
-`tasks.resolve_bootstrap`) check the repo first and then read the package; no
-`coga/bootstrap/` mirror is materialized. Optional domain skills are not
-packaged; operators supply their own copies
-([coga/skill-management](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/skill-management/SKILL.md)).
+Bundled contexts, reusable workflows with their scripts, and command tickets
+are authored under `src/coga/resources/templates/coga/bootstrap/`. Runtime
+resolvers (`paths.resolve_context_path`, `resolve_workflow_path`,
+`resolve_script_library`, `tasks.resolve_bootstrap`) check the repo first and
+then read the package; no `coga/bootstrap/` mirror is materialized.
 
 **Local-first also applies to this repo.** A live `coga/<kind>/<name>`
 shadows the packaged copy; where none exists, the packaged file is what this
@@ -26,7 +24,7 @@ Command and recurring directories that run code (for example `show`,
 `status`, `megalaunch`, `slack`, `ticket`, `trim-log`, `blocker-reminders`)
 ship both `ticket.md` and their full `ticket.py` implementations; there is no
 separate edge package. The Git step scripts' shared helpers ship in
-`bootstrap/skills/git/_lib/`, a directory with no `SKILL.md`. The required-resource manifest pins these owners; wheel
+`bootstrap/workflows/_scripts/git/_lib/`, a directory with no `run.py`. The required-resource manifest pins these owners; wheel
 verification exercises local overrides without a live repository mirror.
 
 ## Distribution states for a context
@@ -43,17 +41,18 @@ verification exercises local overrides without a live repository mirror.
   (a repo's `product/` topics, or this repo's `coga-dev/` set).
 
 Resolution is local, then `bootstrap/contexts/`, then `None`, which `compose`
-turns into a `ComposeError`. Skills and workflows have the same split:
-fallback only from `bootstrap/{skills,workflows}/`. Every reusable workflow
-and skill, including `direct/body`, `build/onboarding` and the recurring
-workflows, is now a bootstrap battery; `templates/coga/{skills,workflows}/`
-hold only the ignored `_template` starters. A present but unusable local
+turns into a `ComposeError`. Workflows and their step scripts have the same
+split: fallback only from `bootstrap/workflows/` (scripts under
+`bootstrap/workflows/_scripts/`). Every reusable workflow, including
+`direct/body`, `build/onboarding` and the recurring workflows, is a bootstrap
+battery; `templates/coga/workflows/` holds only the ignored `_template.md`
+starter. A present but unusable local
 override (`paths.local_definition_entry`) raises `LocalOverrideError` rather
 than selecting the packaged copy.
 
 **Bundled launchers may only name fallback contexts.** A bundled
-`bootstrap/<verb>/ticket.md`, or a bundled skill that tells the agent to apply
-a context, must name contexts that resolve from `bootstrap/contexts/`, because
+`bootstrap/<verb>/ticket.md`, or a bundled context that tells the agent to apply
+another context, must name contexts that resolve from `bootstrap/contexts/`, because
 an init-seeded copy may be pruned or predate the repo.
 `tests/test_packaging.py::test_bundled_bootstrap_tickets_attach_only_bootstrap_contexts`
 enforces this.
@@ -69,7 +68,7 @@ absolute GitHub link.
 
 Every shipped definition has one committed owner under `src/coga/resources/`.
 This repo has completed its cutover: user topics live only in package
-`bootstrap/contexts/`, reusable skills/workflows in `bootstrap/{skills,workflows}/`,
+`bootstrap/contexts/`, reusable workflows and their scripts in `bootstrap/workflows/`,
 and recurring definitions with their scripts/runbooks in `recurring/<name>/`.
 Indexes link directly to those owners. The configured `docs/contexts/` root
 holds local Coga-dev knowledge. There are no forwarding files or symlink mirrors.
@@ -104,10 +103,10 @@ holds local Coga-dev knowledge. There are no forwarding files or symlink mirrors
   and stay local.
 - Authoring starters may exist only as ignored, untracked materializations.
   Machine-local `.coga/` files, `.venv/`,
-  generated agent views, bytecode caches and local config are machine-local
+  bytecode caches and local config are machine-local
   artifacts outside the definition inventory.
 - Navigation reads actual package-relative links and inbound links from local
-  development topics, repo-authored skills/workflows/jobs, indexes and release
+  development topics, repo-authored workflows/jobs, indexes and release
   notes. Frozen task histories and archives are excluded; archives are never
   read by the check.
 
@@ -129,15 +128,11 @@ The Coga repo keeps only root `AGENTS.md`; Claude Code reads it when no
 
 `[tool.hatch.build.targets.wheel]` in `pyproject.toml` walks
 `packages = ["src/coga"]` and force-includes pure-data trees. Hatchling's walk
-silently drops no-`.py` skill directories, so `bootstrap/` (including
-`skills/git/_lib/`) and
-`skills/_template` are excluded from the walk and force-included as their
-single shipper. A walk and a force-include of the same file abort the build
+silently drops no-`.py` context directories, so `bootstrap/` is excluded
+from the walk and force-included as its single shipper. A walk and a force-include of the same file abort the build
 ("A second file is being added to the wheel archive at the same path").
 
-This fails only on a pristine tree: in a dev tree, gitignored agent symlink
-views under the templates tree dedup the collision away. The wheel tests
-therefore build from a pristine copy of the tracked files
+A dev tree can hide such a collision, so the wheel tests build from a pristine copy of the tracked files
 (`test_packaging._pristine_source`), assert no archive path ships twice, and
 smoke-test the installed, read-only artifact outside the source tree.
 Build artifacts (`.coga/`, `.venv/`, `__pycache__/`) are excluded so a dirty

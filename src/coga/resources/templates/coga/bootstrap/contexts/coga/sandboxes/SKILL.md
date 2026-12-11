@@ -15,7 +15,7 @@ description: "Operating agent sessions in restricted sandboxes: nested reviewers
   command ([upstream report](https://github.com/openai/codex/issues/53799)).
   Retrying with escalation, `--no-daemon`, or another temporary directory did
   not resolve the observed failure. Do not treat it as evidence that the host
-  socket needs a permission change. The review workflow and self-QA skill
+  socket needs a permission change. The review workflow and self-QA step context
   specify direct review in the current session. If the human explicitly
   requires the CLI reviewer, hand off for `codex review --base main` to run
   from their host shell, then inspect its returned result; restarting the

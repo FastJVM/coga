@@ -88,7 +88,6 @@ _TEMPLATES_COGA_OS = (
 )
 
 SHIPPED_DREAM_DIR = _TEMPLATES_COGA_OS / "recurring" / "dream"
-SHIPPED_DIRECT_BODY_SKILL_DIR = _TEMPLATES_COGA_OS / "bootstrap" / "skills" / "direct" / "body"
 SHIPPED_DIRECT_BODY_WORKFLOW = _TEMPLATES_COGA_OS / "bootstrap" / "workflows" / "direct" / "body.md"
 FLOW_WEBHOOK = "https://hooks.slack.com/services/flow"
 IMPORTANT_WEBHOOK = "https://hooks.slack.com/services/important"
@@ -254,7 +253,7 @@ def _freeze_recurring_now(monkeypatch, when: datetime) -> None:
 
 
 def _seed_direct_body_workflow(company: Path) -> None:
-    """Seed the `direct/body` workflow + skill the creator freezes onto
+    """Seed the `direct/body` workflow the creator freezes onto
     workflow-less recurring templates (e.g. Dream).
 
     Recurring tasks create straight to `active` and launch at once, so they
@@ -263,28 +262,25 @@ def _seed_direct_body_workflow(company: Path) -> None:
     repos must copy it from the shipped templates or `create_task` fails to
     load the workflow.
     """
-    skill_dst = company / "skills" / "direct" / "body"
-    skill_dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(SHIPPED_DIRECT_BODY_SKILL_DIR, skill_dst, dirs_exist_ok=True)
     wf_dst = company / "workflows" / "direct" / "body.md"
     wf_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(SHIPPED_DIRECT_BODY_WORKFLOW, wf_dst)
 
 
 _AGENT_WORKFLOW = "agent-run/run"
-_AGENT_SKILL = "agent-run/run"
+_AGENT_CONTEXT = "agent-run/run"
 
 
 def _seed_agent_workflow(company: Path) -> None:
-    """Seed a real one-step agent workflow and skill for recurring tests."""
-    skill_dir = company / "skills" / _AGENT_SKILL
-    skill_dir.mkdir(parents=True, exist_ok=True)
+    """Seed a real one-step agent workflow and step context for recurring tests."""
+    context_dir = company / "contexts" / _AGENT_CONTEXT
+    context_dir.mkdir(parents=True, exist_ok=True)
     _write(
-        skill_dir / "SKILL.md",
+        context_dir / "SKILL.md",
         f"""
         ---
-        name: {_AGENT_SKILL}
-        description: stub agent skill
+        name: {_AGENT_CONTEXT}
+        description: stub agent step context
         ---
 
         # Agent run
@@ -298,14 +294,14 @@ def _seed_agent_workflow(company: Path) -> None:
         description: One-step agent workflow for tests.
         steps:
           - name: run
-            skills:
-              - {_AGENT_SKILL}
+            contexts:
+              - {_AGENT_CONTEXT}
             assignee: agent
         ---
 
         ## run
 
-        Agent step. Uses `{_AGENT_SKILL}`.
+        Agent step. Uses `{_AGENT_CONTEXT}`.
         """,
     )
 
@@ -2644,48 +2640,6 @@ def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     assert "skipped (open run (blocked))" in lines[-1]
 
 
-def test_scan_due_explains_removed_megalaunch_skill(repo: Path) -> None:
-    _write(
-        repo / "workflows" / "megalaunch.md",
-        """
-        ---
-        name: megalaunch
-        description: Legacy recurring megalaunch workflow.
-        steps:
-          - name: run
-            skills:
-              - coga/megalaunch/run
-            assignee: agent
-        ---
-        """,
-    )
-    _write_recurring(
-        repo,
-        "megalaunch",
-        """
-        ---
-        schedule: "0 9 * * *"
-        title: "Megalaunch"
-        workflow: megalaunch
-        owner: marc
-        ---
-
-        ## Description
-
-        Legacy recurring megalaunch.
-        """,
-    )
-
-    scan = scan_due(
-        load_config(repo), now=datetime(2026, 4, 22, 10, 0, 0)
-    )
-
-    error = next(message for name, message in scan.errors if name == "megalaunch")
-    assert "megalaunch is now on-demand only" in error
-    assert "`coga/recurring/megalaunch/`" in error
-    assert "`coga/workflows/megalaunch/`" in error
-
-
 def test_scan_due_skips_malformed_schedule(repo: Path, capsys) -> None:
     _write_recurring(
         repo,
@@ -4421,7 +4375,7 @@ def test_promote_moves_task_into_a_valid_recurring_template(
     # than making every future period re-pick the configured default.
     assert template.frontmatter["agent"] == "claude"
     # Per-run state never reaches a template; the creator re-derives it.
-    for dropped in ("status", "step", "created", "skills", "assignee", "human", "watchers"):
+    for dropped in ("status", "step", "created", "assignee", "human", "watchers"):
         assert dropped not in template.frontmatter
     # An empty/`null` passthrough is omitted rather than written as `null`.
     assert "workflow" not in template.frontmatter
@@ -4447,14 +4401,12 @@ def test_promote_reports_the_move_and_what_it_dropped(
         title: Weekly audit
         status: active
         owner: marc
-        skills:
-        - infra/tests
         workflow:
           name: code/with-review
           steps:
           - name: implement
-            skills:
-            - code/implement
+            contexts:
+            - coga/steps/code/implement
             assignee: agent
         step: 1 (implement)
         ---
@@ -4473,7 +4425,6 @@ def test_promote_reports_the_move_and_what_it_dropped(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Promoted weekly-audit → recurring/weekly-audit" in (result.stdout + result.stderr)
-    assert "infra/tests" in (result.stdout + result.stderr)
     assert "blackboard" in (result.stdout + result.stderr)
     template = Template.load(repo / "recurring" / "weekly-audit")
     # A frozen workflow snapshot collapses back to the name the creator freezes
@@ -4586,7 +4537,6 @@ def test_promote_refuses_a_missing_collapsed_workflow_before_deleting_source(
           name: removed/weekly
           steps:
           - name: run
-            skills: []
             assignee: agent
         ---
 

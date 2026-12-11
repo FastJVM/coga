@@ -246,11 +246,6 @@ def test_script_only_launch_is_headless_and_receives_task_contract(
         "spawn_agent_session",
         _fail("agent spawned"),
     )
-    monkeypatch.setattr(
-        launch_module,
-        "_refresh_agent_skills_for_launch",
-        _fail("agent skills refreshed"),
-    )
     monkeypatch.setattr(launch_module.shutil, "which", _fail("agent CLI resolved"))
     monkeypatch.setattr(Config, "agent_type", _fail("agent type resolved"))
 
@@ -577,11 +572,6 @@ def test_nonzero_script_exit_survives_unreadable_ticket_result(
         "coga.launch_script.post",
         lambda cfg, message, **kwargs: notifications.append(message),
     )
-    monkeypatch.setattr(
-        launch_module,
-        "_refresh_agent_skills_for_launch",
-        _fail("agent skills refreshed after failed script"),
-    )
 
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
@@ -683,11 +673,6 @@ def test_human_assist_override_expires_at_agent_owned_step(
         lambda: True,
     )
     monkeypatch.setattr(
-        launch_module,
-        "_refresh_agent_skills_for_launch",
-        lambda coga_os: None,
-    )
-    monkeypatch.setattr(
         launch_module.shutil,
         "which",
         lambda cli: f"/usr/bin/{cli}",
@@ -745,11 +730,6 @@ def test_agent_handoff_uses_configuration_reloaded_after_script(
         lambda: True,
     )
     monkeypatch.setattr(
-        launch_module,
-        "_refresh_agent_skills_for_launch",
-        lambda coga_os: None,
-    )
-    monkeypatch.setattr(
         launch_module.shutil,
         "which",
         lambda cli: f"/usr/bin/{cli}",
@@ -791,11 +771,6 @@ def test_chained_agent_env_uses_fresh_ticket_secrets(
         launch_module,
         "interactive_stdio_has_tty",
         lambda: True,
-    )
-    monkeypatch.setattr(
-        launch_module,
-        "_refresh_agent_skills_for_launch",
-        lambda coga_os: None,
     )
     monkeypatch.setattr(
         launch_module.shutil,
@@ -850,11 +825,6 @@ def test_zero_exit_hands_blackboard_to_agent_on_the_same_step(
         launch_module.shutil,
         "which",
         lambda cli: f"/usr/bin/{cli}",
-    )
-    monkeypatch.setattr(
-        launch_module,
-        "_refresh_agent_skills_for_launch",
-        lambda coga_os: None,
     )
 
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
@@ -952,11 +922,6 @@ def test_script_chain_stops_when_next_step_hands_off_to_human(
     )
     if blocked_resume:
         monkeypatch.setattr(
-            launch_module,
-            "_refresh_agent_skills_for_launch",
-            lambda coga_os: None,
-        )
-        monkeypatch.setattr(
             launch_module.shutil,
             "which",
             lambda cli: f"/usr/bin/{cli}",
@@ -966,11 +931,6 @@ def test_script_chain_stops_when_next_step_hands_off_to_human(
             launch_module,
             "compose_prompt",
             _fail("prompt composed"),
-        )
-        monkeypatch.setattr(
-            launch_module,
-            "_refresh_agent_skills_for_launch",
-            _fail("agent skills refreshed"),
         )
         monkeypatch.setattr(
             launch_module.shutil,
@@ -1405,7 +1365,7 @@ def test_read_only_refusals_never_publish_or_prepare_agents(
     if failure == "malformed-config":
         _write(read_only_repo / "coga.toml", "malformed = [\n")
     before = {p: p.read_bytes() for p in read_only_repo.rglob("*") if p.is_file()}
-    for name in ("spawn_agent_session", "_refresh_agent_skills_for_launch"):
+    for name in ("spawn_agent_session",):
         monkeypatch.setattr(launch_module, name, _fail(name))
     monkeypatch.setattr("coga.launch_script.subprocess.run", _fail("script spawn"))
     monkeypatch.setattr("coga.cli._register_alias_placeholder", lambda *_: None)
@@ -1456,7 +1416,7 @@ def test_read_only_python_api_reuses_script_executor_without_launch_effects(
     def script_spawn(argv, **kwargs):
         calls.append((argv, kwargs))
         return SimpleNamespace(returncode=9)
-    for name in ("spawn_agent_session", "_refresh_agent_skills_for_launch"):
+    for name in ("spawn_agent_session",):
         monkeypatch.setattr(launch_module, name, _fail(name))
     monkeypatch.setattr("coga.launch_script.subprocess.run", script_spawn)
     result = launch_module.launch("bootstrap/inspect", args=["two words", ""], read_only=True)
@@ -1554,7 +1514,6 @@ def test_packaged_reports_preserve_dirty_git_checkout(
         assert snapshot() == before
         assert git_command("status", "--porcelain=v1") == status
         assert git_command("show-ref", "--head") == refs
-    assert not (root / ".agent-skills").exists()
 
 
 @pytest.mark.parametrize("argv", [
@@ -1565,7 +1524,7 @@ def test_report_dispatch_uses_read_executor_without_writer_effects(
 ) -> None:
     from coga.cli import main
     from types import SimpleNamespace
-    for name in ("spawn_agent_session", "_refresh_agent_skills_for_launch"):
+    for name in ("spawn_agent_session",):
         monkeypatch.setattr(launch_module, name, _fail(name))
     calls = []
     def script_spawn(command, **kwargs):
@@ -1793,10 +1752,9 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
         Inspect the result.
         """,
     )
-    skill = script_repo / "skills" / "fixture" / "compute"
-    _write(skill / "SKILL.md", "# Compute\n")
+    script = script_repo / "workflows" / "_scripts" / "fixture" / "compute"
     _write(
-        skill / "run.py",
+        script / "run.py",
         """
         import os
         import subprocess
@@ -1891,10 +1849,9 @@ def test_cli_lifecycle_in_a_directory_without_git(tmp_path, monkeypatch):
         Finish the result.
         """,
     )
-    skill = root / "skills" / "fixture" / "compute"
-    _write(skill / "SKILL.md", "# Compute\n")
+    script = root / "workflows" / "_scripts" / "fixture" / "compute"
     _write(
-        skill / "run.py",
+        script / "run.py",
         """
         import os
         import subprocess
@@ -1964,7 +1921,6 @@ def _patch_agent_spawn(monkeypatch: pytest.MonkeyPatch, fake_repl) -> None:  # t
     monkeypatch.setattr(launch_module, "run_with_done_marker", fake_repl)
     monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
     monkeypatch.setattr(launch_module.shutil, "which", lambda cli: f"/usr/bin/{cli}")
-    monkeypatch.setattr(launch_module, "_refresh_agent_skills_for_launch", lambda coga_os: None)
 
 
 @pytest.mark.parametrize("custom", [False, True])
@@ -2080,7 +2036,6 @@ def test_prompt_report_creates_no_run_state(script_repo: Path, monkeypatch: pyte
         owner="marc", agent="claude", status="active",
         description="Do the work.",
     )
-    monkeypatch.setattr(launch_module, "_refresh_agent_skills_for_launch", lambda coga_os: None)
     result = CliRunner().invoke(app, ["launch", "--prompt-report", created["slug"]])
     assert result.exit_code == 0, result.output
     assert not (script_repo / ".coga").exists()

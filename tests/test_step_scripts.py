@@ -66,10 +66,10 @@ def ss(git_repo, monkeypatch, tmp_path):
         stream.write("\n[notification.slack]\nenabled = false\n")
     (repo.coga_os / "workflows" / "ss.md").write_text(WORKFLOW, encoding="utf-8")
     for kind in ("enter", "exit"):
-        skill = repo.coga_os / "skills" / "test" / kind
-        skill.mkdir(parents=True)
-        (skill / "run.py").write_text(_RECORDER.replace("{kind}", kind), encoding="utf-8")
-    advance = repo.coga_os / "skills" / "test" / "advance"
+        script = repo.coga_os / "workflows" / "_scripts" / "test" / kind
+        script.mkdir(parents=True)
+        (script / "run.py").write_text(_RECORDER.replace("{kind}", kind), encoding="utf-8")
+    advance = repo.coga_os / "workflows" / "_scripts" / "test" / "advance"
     advance.mkdir(parents=True)
     (advance / "run.py").write_text(_ADVANCE, encoding="utf-8")
     cfg = load_config(repo.coga_os)
@@ -333,7 +333,7 @@ def test_exit_scrubs_credentials_inherited_from_an_existing_launch(ss, monkeypat
     ticket.frontmatter["secrets"] = [{"CURRENT_BINDING": "env:CURRENT_SOURCE"}]
     ticket.write(ref.ticket_path)
     _set_in_progress(ref, "2 (implement)")
-    exit_script = repo.coga_os / "skills" / "test" / "exit" / "run.py"
+    exit_script = repo.coga_os / "workflows" / "_scripts" / "test" / "exit" / "run.py"
     exit_script.write_text(
         "import os\n"
         "from pathlib import Path\n"
@@ -394,7 +394,7 @@ def test_failed_enter_refuses_the_step(ss, monkeypatch):
 
 def test_launch_enters_once_for_a_step_with_script_and_agent_phases(ss, monkeypatch):
     repo, ref, log = ss
-    advance = repo.coga_os / "skills" / "test" / "advance" / "run.py"
+    advance = repo.coga_os / "workflows" / "_scripts" / "test" / "advance" / "run.py"
     advance.write_text("pass\n", encoding="utf-8")
 
     def fake_run(cmd, env, **kwargs):
@@ -482,7 +482,7 @@ def test_first_agent_step_preflights_branch_only_context_after_enter(ss, monkeyp
     ticket.frontmatter["step"] = "2 (implement)"
     ticket.frontmatter["contexts"] = ["branch-only"]
     ticket.write(ref.ticket_path)
-    enter = repo.coga_os / "skills" / "test" / "enter" / "run.py"
+    enter = repo.coga_os / "workflows" / "_scripts" / "test" / "enter" / "run.py"
     enter.write_text(
         "import subprocess\n"
         "subprocess.run(['git', 'switch', 'ticket-branch'], check=True)\n"

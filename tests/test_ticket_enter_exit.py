@@ -22,7 +22,7 @@ from coga.taskfile import read_blackboard
 from coga.tasks import read_ticket, resolve_task
 from coga.ticket import Ticket
 
-_SKILLS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/skills"
+_SCRIPTS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/workflows/_scripts"
 
 WORKFLOW = """---
 name: te
@@ -523,7 +523,7 @@ def test_rebase_keeps_the_live_ticket(te, monkeypatch):
     env["TMPDIR"] = str(repo.root.parent / "rebase-tmp")
     Path(env["TMPDIR"]).mkdir()
     completed = subprocess.run(
-        [sys.executable, str(_SKILLS / "git/ticket-enter/run.py"), "rebase"],
+        [sys.executable, str(_SCRIPTS / "git/ticket-enter/run.py"), "rebase"],
         cwd=repo.root, env=env, capture_output=True, text=True,
     )
     assert completed.returncode == 0, completed.stderr
@@ -537,7 +537,7 @@ def _rebase_script(repo, ref, *args: str):
 
     env = apply_task_env(os.environ.copy(), load_config(repo.coga_os), ref)
     return subprocess.run(
-        [sys.executable, str(_SKILLS / "git/ticket-enter/run.py"), *args],
+        [sys.executable, str(_SCRIPTS / "git/ticket-enter/run.py"), *args],
         cwd=repo.root, env=env, capture_output=True, text=True, check=False,
     )
 
@@ -693,7 +693,7 @@ def test_rebase_carries_a_tracked_attachment_replaced_by_a_directory(te):
 def test_shipped_branch_workflows_declare_enter_and_exit():
     from coga.workflow import Workflow
 
-    root = _SKILLS.parent / "workflows"
+    root = _SCRIPTS.parent
     for name in ("code/with-review", "code/with-self-review", "code/design-then-implement",
                  "code/agent-merge", "docs/with-review"):
         wf = Workflow.load(root / f"{name}.md")

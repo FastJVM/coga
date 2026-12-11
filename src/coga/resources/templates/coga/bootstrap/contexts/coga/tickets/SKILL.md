@@ -33,7 +33,7 @@ ticket carries it.
   configured default agent, so a stepless stub may omit it; default resolution
   is explained beside `default_agent` in the shipped `coga.toml`
   ([coga/configuration](../configuration/SKILL.md)).
-- `contexts`, `skills`, `secrets`: absence is empty and an empty list is not
+- `contexts`, `secrets`: absence is empty and an empty list is not
   written. A malformed falsy value (`contexts:` null, `""`, `0`) stays on disk
   so validation names it.
 - Removed keys are errors (validate kind `removed-ticket-field`). Every writer
@@ -55,7 +55,7 @@ ticket carries it.
 
 **Who writes what.** Agents may edit `contexts` and the body sections, plus
 the blackboard; every other frontmatter field belongs to CLI commands and
-humans (base prompt). A specialized authoring skill may grant an explicit
+humans (base prompt). A specialized authoring context may grant an explicit
 exception. A ticket directory's `events.log` is a reserved attachment
 holding the ticket's event log ([coga/git](../git/SKILL.md#logs)); only CLI
 commands write it, and agents never edit it. `coga/log.md` is likewise

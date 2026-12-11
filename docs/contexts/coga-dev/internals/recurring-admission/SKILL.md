@@ -17,8 +17,8 @@ through `_launch_period` (snapshot and restore of `## Recurring`,
 `_block_if_unfinished`, one outcome line via `_log_outcome`), then publishes
 in `finally` through `_publish_recurring_state`, which runs
 `git/recurring-exit`'s `run.py publish-state` as a subprocess: core may not
-import packaged skill code. A rejected runner push leaves an ordinary local recovery
-ticket with the retry arguments. Its frozen exit skill retries publication through
+import packaged workflow script code. A rejected runner push leaves an ordinary local recovery
+ticket with the retry arguments. Its frozen exit script retries publication through
 `coga sync`, including when the run no longer exists. Template and launch dispatch both recognize step
 scripts. Stateless delegates start through the same local launch service.
 

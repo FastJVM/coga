@@ -46,7 +46,6 @@ CANONICAL_TICKET_KEYS: frozenset[str] = frozenset({
     "workflow",
     "step",
     "contexts",
-    "skills",
     "delegate",
     "secrets",
 })
@@ -70,6 +69,7 @@ REJECTED_TICKET_KEYS: frozenset[str] = frozenset({
     "human",
     "assignee",
     "watchers",
+    "skills",
 })
 
 EXTENSION_MARKER = "# --- extensions ---"
@@ -197,14 +197,6 @@ class Ticket:
         return list(value)
 
     @property
-    def skills(self) -> list[str]:
-        """Ticket-level skill refs (plural). Used by bootstrap tickets that
-        aren't workflow-bound and by normal tickets that want extra process
-        instructions on top of the current workflow step."""
-        value = self.frontmatter.get("skills") or []
-        return list(value)
-
-    @property
     def delegate(self) -> str | None:
         """Frozen recurring bootstrap target, absent on ordinary tasks."""
         value = self.frontmatter.get("delegate")
@@ -269,13 +261,13 @@ class Ticket:
 def _omit_empty_optional(key: str, value: Any) -> bool:
     """Whether an optional declaration is empty and should not be rendered.
 
-    Absence *is* empty for `contexts` / `skills` / `secrets`, so a rendered
+    Absence *is* empty for `contexts` / `secrets`, so a rendered
     ticket stops carrying rows that say nothing. Only genuinely empty values
-    disappear: an explicit null `contexts:`/`skills:` and any malformed falsy
+    disappear: an explicit null `contexts:` and any malformed falsy
     value (`""`, `0`, `False`, `{}`) stays on disk so `coga validate` can name
     it rather than silently erasing a typo as though it were an empty list.
     """
-    if key in ("contexts", "skills"):
+    if key == "contexts":
         return isinstance(value, list) and not value
     if key == "secrets":
         return value is None or (isinstance(value, list) and not value)

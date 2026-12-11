@@ -17,7 +17,7 @@ unavailable.
   session down and records the task as failed, notifying nobody.
 - If a code step cannot create the feature branch because the sandbox mounts
   `.git` read-only, follow the independent `/tmp` clone fallback in the
-  `code/implement` skill before treating it as a blocker.
+  `coga/steps/code/implement` context before treating it as a blocker.
 - Finish an ordinary workflow step with `coga bump`, `coga mark done`, or
   `coga block`. An authorized `coga mark canceled` transition also releases the
   queue; use it only when intentional abandonment is the task decision.

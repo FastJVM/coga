@@ -1,9 +1,9 @@
 ---
 name: coga/edge-code
-description: Packaged ticket and skill code, where it lives, how to fork it, and what a wheel upgrade changes.
+description: Packaged ticket and workflow-script code, where it lives, how to fork it, and what a wheel upgrade changes.
 ---
 
-# Packaged ticket and skill code
+# Packaged ticket and workflow-script code
 
 ## Where packaged code lives
 
@@ -11,16 +11,18 @@ Coga's edge code ships in the `coga` wheel beside the definition that owns it:
 
 - a command ticket's or recurring job's `ticket.py` (for example
   `bootstrap/megalaunch/ticket.py`, `recurring/trim-log/ticket.py`);
-- a skill directory's `run.py` and helpers (for example Dream's
-  `bootstrap/dream/tasks/validate-drift/run.py` worker).
+- a workflow step script's `run.py` and helpers under
+  `bootstrap/workflows/_scripts/<ref>/` (for example
+  `bootstrap/workflows/_scripts/git/ticket-enter/run.py`);
+- a recurring job's helper scripts beside its definition (for example Dream's
+  `recurring/dream/validate-drift/run.py` worker).
 
-The Git step scripts share one library, the `git/_lib` directory under the
-packaged skills. It has no `SKILL.md`, so it is not a skill: it is not
-composed, validated as a skill or listed in `.agent-skills`. Each Git script
-finds it with `coga.paths.script_skill_library("git/_lib")`.
+The Git step scripts share one library, `bootstrap/workflows/_scripts/git/_lib/`.
+It is not a step script and is never composed. Each Git script finds it with
+`coga.paths.script_library("git/_lib")`.
 
 Code that is not beside an owner lives in Coga's core. Core never imports
-packaged ticket or skill code; it only runs those files as subprocesses.
+packaged ticket or script code; it only runs those files as subprocesses.
 
 Ordinary Python attachments run only when instructions invoke them
 explicitly. Only the reserved `ticket.py` runs automatically and is copied
@@ -29,9 +31,9 @@ discovery or copying.
 
 ## Local-first resolution
 
-A command ticket, recurring definition or skill directory resolves
+A command ticket, recurring definition or workflow script directory resolves
 local-first. A local directory replaces the packaged one **as a whole**,
-never file by file: a local `coga/skills/git/_lib/` replaces the packaged
+never file by file: a local `coga/workflows/_scripts/git/_lib/` replaces the packaged
 library for every Git script, and a local `coga/bootstrap/<name>/` replaces
 the whole packaged command ticket.
 
@@ -44,7 +46,7 @@ root:
 | --- | --- | --- |
 | Command ticket | `bootstrap/<name>/` | `coga/bootstrap/<name>/` |
 | Recurring definition | `recurring/<name>/` | `coga/recurring/<name>/` |
-| Skill directory, including `git/_lib` | `bootstrap/skills/<ref>/` | `coga/skills/<ref>/` |
+| Workflow script directory, including `git/_lib` | `bootstrap/workflows/_scripts/<ref>/` | `coga/workflows/_scripts/<ref>/` |
 
 Copy every file, then edit the copy. Locate the packaged directory with the
 interpreter that runs `coga`, without running the code:
@@ -54,7 +56,7 @@ from pathlib import Path
 from shutil import copytree, ignore_patterns
 from coga.paths import packaged_template_path
 
-src = packaged_template_path("bootstrap", "megalaunch")  # or "recurring", "<name>"; or "bootstrap", "skills", "git", "_lib"
+src = packaged_template_path("bootstrap", "megalaunch")  # or "recurring", "<name>"; or "bootstrap", "workflows", "_scripts", "git", "_lib"
 copytree(src, Path("coga/bootstrap/megalaunch"), ignore=ignore_patterns("__pycache__"))
 ```
 
@@ -63,14 +65,14 @@ Coga OS. A recurring fork is a full local definition: `ticket.md`, its
 siblings and any `ticket.py`. A lone `ticket.py` beside a state-only carrier is
 an incomplete fork; it is reported and refused, not inherited.
 
-Keep a fork compatible with the core it imports. A skill with optional
-dependencies keeps its installation instructions beside the skill.
+Keep a fork compatible with the core it imports. A script with optional
+dependencies keeps its installation instructions in the `README.md` beside it.
 
 ## Upgrades
 
 A local copy freezes its implementation. Wheel upgrades never overwrite,
 merge or bypass it, and it stops receiving upstream fixes. Remove a reviewed
-command or skill override to resume using the packaged directory. For a
+command, recurring or script override to resume using the packaged directory. For a
 recurring job, retain its selection and convert its current blackboard to a
 state carrier so the serviced period and other saved state survive. Follow
 the [recurring definition migration](../recurring/templates/package-definitions-migration.md#4-convert-reviewed-parents).

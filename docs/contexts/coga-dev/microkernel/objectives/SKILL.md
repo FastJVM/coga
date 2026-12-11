@@ -7,7 +7,7 @@ description: The goals of Coga's ticket-centred microkernel — editable behavio
 
 Owner clarification, 2026-11-12. Coga should be organized around a small
 kernel that executes tickets. Tickets carry scripts or agent prompts, together
-with the workflows and skills they use. Put as much behavior as possible in
+with the workflows and contexts they use. Put as much behavior as possible in
 that common model so users can reshape Coga and more contributors can read it.
 
 This topic owns the architectural objectives. The
@@ -25,7 +25,7 @@ the user changes the procedure, workflow, or instructions.
 
 One command should make the effective source and the path to customization
 discoverable. Follow the whole path from the command or alias to its ticket,
-workflow, skills, and implementation as needed. The user should be able to
+workflow, contexts, and implementation as needed. The user should be able to
 tell which file Coga actually uses and where their change belongs.
 
 Wheel distribution is part of this objective. A definition available only
@@ -75,7 +75,7 @@ command-specific branches as the architecture changes. Reuse shared primitives
 when there are real callers to simplify. A new abstraction earns its place by
 replacing existing complexity.
 
-Count the whole system: kernel and ticket or skill scripts.
+Count the whole system: kernel, ticket scripts and workflow scripts.
 Moving code into another directory can improve ownership, but does not by
 itself reduce the amount or complexity of code maintained. There is no
 arbitrary line-count quota; preserve useful behavior, deterministic execution,
@@ -101,7 +101,7 @@ able to change, and the concrete simplifications it proposes. Work that
 advances none of these objectives waits.
 
 For implementation, report before/after evidence at named revisions: production
-code across core, edge, and ticket or skill scripts in scope, and the
+code across core, edge, ticket scripts and workflow scripts in scope, and the
 entrypoints, dependency paths, or duplicate implementations removed. State
 the counting method; report tests, documentation, and packaged copies
 separately. Distinguish relocation from deletion or deduplication.

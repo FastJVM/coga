@@ -35,10 +35,7 @@ class RetainedPromotionError(RecurringError):
 # A task's per-run fields, which a template must not carry. `status`/`step` are
 # run state the scanner and workflow own. Each new run gets its own creation
 # time. A template's main-agent choice is a preference, so every period task
-# inherits it (see `_TEMPLATE_PASSTHROUGH`). `skills:` is dropped too, but
-# reported separately: it is deliberately never copied into a period task (see
-# the `coga/recurring/templates` context), so leaving it on the template would look
-# load-bearing while doing nothing.
+# inherits it (see `_TEMPLATE_PASSTHROUGH`).
 _TASK_ONLY_FIELDS = (
     "status",
     "step",
@@ -67,7 +64,6 @@ class PromoteOutcome:
     path: Path  # the new `coga/recurring/<name>/` directory
     source_slug: str
     source_path: Path
-    dropped_skills: list[str]
     dropped_blackboard: bool
     attachments: list[Path]
     source_files: list[Path]
@@ -137,7 +133,7 @@ def promote_task(
             "Pass `--name` to pick another template name."
         )
 
-    frontmatter, dropped_skills = _template_frontmatter(ticket, schedule)
+    frontmatter = _template_frontmatter(ticket, schedule)
     _validate_promoted_workflow(cfg, frontmatter)
     above, blackboard = split_body(ticket.body, blackboard_required=False)
 
@@ -216,7 +212,6 @@ def promote_task(
         path=dest,
         source_slug=ref.id_slug,
         source_path=ref.path,
-        dropped_skills=dropped_skills,
         dropped_blackboard=bool((blackboard or "").strip()),
         attachments=attachments,
         source_files=source_files,
@@ -232,11 +227,11 @@ def _skip_ticket_logs(directory: str, names: list[str]) -> list[str]:
 
 def _template_frontmatter(
     ticket: Ticket, schedule: str
-) -> tuple[dict[str, Any], list[str]]:
+) -> dict[str, Any]:
     """Transform task frontmatter into template frontmatter.
 
     Returns the new mapping (schedule first, then the documented passthrough
-    fields, then any repo extension fields) and the dropped `skills:` refs.
+    fields, then any repo extension fields).
     """
     fm: dict[str, Any] = {"schedule": schedule}
     for key in _TEMPLATE_PASSTHROUGH:
@@ -257,13 +252,12 @@ def _template_frontmatter(
             continue
         fm[key] = value
 
-    dropped_skills = [str(s) for s in (ticket.frontmatter.get("skills") or [])]
-    handled = set(_TEMPLATE_PASSTHROUGH) | set(_TASK_ONLY_FIELDS) | {"skills"}
+    handled = set(_TEMPLATE_PASSTHROUGH) | set(_TASK_ONLY_FIELDS)
     for key, value in ticket.frontmatter.items():
         if key in handled or key in fm:
             continue
         fm[key] = value
-    return fm, dropped_skills
+    return fm
 
 
 def _render_template_text(frontmatter: dict[str, Any], body: str) -> str:

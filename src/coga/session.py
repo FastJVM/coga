@@ -150,7 +150,7 @@ def run_session_exit(cfg: Config) -> int:
     """Run the `[session] exit` script now; return its exit code.
 
     0 when `[session] exit` is empty. A failure before the script starts
-    (tmp scope, resolving or copying the skill) is reported on stderr and
+    (tmp scope, resolving or copying the script) is reported on stderr and
     returns 1, so it never hides the command's own result.
     """
     ref = cfg.session_exit

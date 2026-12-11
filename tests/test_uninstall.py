@@ -32,13 +32,6 @@ def _seed_footprint(
     coga_os = target / "coga"
     coga_os.mkdir(parents=True)
     (coga_os / "coga.toml").write_text("version = 1\n", encoding="utf-8", newline="\n")
-    (coga_os / ".agent-skills").mkdir()
-
-    # Agent skill discovery symlinks.
-    for agent in (".claude", ".codex"):
-        skills = target / agent / "skills"
-        skills.mkdir(parents=True)
-        (skills / "coga").symlink_to(coga_os / ".agent-skills")
 
     # Root orientation guides (shipped content, unmodified).
     (target / "CLAUDE.md").write_text(AGENT_GUIDE_TEMPLATE, encoding="utf-8", newline="\n")
@@ -67,15 +60,14 @@ def test_uninstall_removes_full_footprint(
     assert result.exit_code == 0, result.output
 
     assert not (target / "coga").exists()
-    assert not (target / ".claude").exists()  # pruned once empty
-    assert not (target / ".codex").exists()
     assert not (target / "CLAUDE.md").exists()
     assert not (target / "AGENTS.md").exists()
     assert (Path(tmp_path / "home" / ".local" / "bin" / "coga")).exists() is False
     # User .gitignore line survives; managed block is gone.
     gi = (target / ".gitignore").read_text(encoding="utf-8")
     assert "node_modules/" in gi
-    assert ".claude/skills/coga" not in gi
+    assert "coga-managed" not in gi
+    assert ".coga/" not in gi
 
 
 def test_uninstall_removes_relocated_contexts_directory(
@@ -637,7 +629,6 @@ def test_uninstall_confirmation_defaults_to_no(
     assert "[y/N]" in result.stdout
     assert "Aborted" in result.stdout
     assert {p.relative_to(target): p.read_bytes() for p in target.rglob("*") if p.is_file()} == before
-    assert (target / ".claude" / "skills" / "coga").is_symlink()
 
 
 @pytest.mark.parametrize("failure", ["raises", "remains"])
@@ -702,17 +693,17 @@ def test_uninstall_refuses_root_layout_without_removal(
     assert config_path.read_text(encoding="utf-8") == "version = 1\n"
 
 
-def test_uninstall_prunes_only_empty_agent_directories(
+def test_uninstall_leaves_agent_directories_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Agent CLI dirs are operator state outside Coga's footprint."""
     target = _seed_footprint(tmp_path, monkeypatch)
     keep = target / ".claude" / "skills" / "other.md"
+    keep.parent.mkdir(parents=True)
     keep.write_text("another skill", encoding="utf-8")
     result = CliRunner().invoke(app, ["uninstall", "--yes"])
     assert result.exit_code == 0, result.output
     assert keep.read_text(encoding="utf-8") == "another skill"
-    assert not (keep.parent / "coga").is_symlink()
-    assert not (target / ".codex").exists()
 
 
 @pytest.mark.parametrize("kind", ["pipx", "other"])

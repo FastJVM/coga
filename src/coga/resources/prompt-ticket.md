@@ -21,7 +21,7 @@ finishes.
    recurring cross-run state. This light pass needs no
    separate review; if unsure, keep the note. `coga/blackboard` ("Stale-note
    cleanup") owns this policy.
-2. **Do the current step.** Follow the ticket, contexts, and step skill. Record
+2. **Do the current step.** Follow the ticket, its contexts, and the current step. Record
    useful findings and decisions, with reasons, on the blackboard as you go.
    Keep it concise enough to compose into the next launch.
 3. **Reconcile before handing off branch work** as described in `coga/git`.
@@ -58,7 +58,7 @@ human answer or unavailable capability prevents progress. It records the ask,
 sets `status: blocked`, notifies the owner, and ends a launched session. Stop
 after blocking. The `Session conduct` layer in this prompt is what decides
 whether input is available and how to escalate; read every other instruction
-to block or to ask, workflow step skills included, through it.
+to block or to ask, workflow step contexts included, through it.
 
 Make the reason actionable. Prefer "Retry policy needs a maximum backoff for
 429s" to "Unclear what to do."

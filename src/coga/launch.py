@@ -41,7 +41,6 @@ from typer import Exit as NotificationExit
 
 from coga import usage as usage_tracking
 from coga.aliases import ONBOARDING_TASK
-from coga.agent_skills import refresh_agent_skill_view
 from coga.bump import (
     Operator,
     OperatorResolutionError,
@@ -583,7 +582,6 @@ class _LaunchInvocation:
                     self.cfg.agent_type(self.agent_override)
                 except ConfigError as exc:
                     _bail(str(exc))
-            _refresh_agent_skills_for_launch(self.cfg.repo_root)
             self.ticket = self._read(self.ref)
             try:
                 composition = compose_prompt_report(
@@ -855,7 +853,6 @@ class _LaunchInvocation:
             _bail(agent_cli_missing_message(agent.name, agent.cli))
         if self._enter_agent_step():
             ticket_changed = self._prepare_agent_ticket()
-        _refresh_agent_skills_for_launch(self.cfg.repo_root)
 
         if self.human_assist:
             _report(
@@ -1186,10 +1183,7 @@ class _LaunchInvocation:
                 break
 
             # Bootstrap tickets are stateless single-shot launches — they have no
-            # workflow to chain across, so stop after the one run. A normal
-            # workflow ticket that happens to declare ticket-level `skills:`
-            # MUST still chain; gating on `ticket.skills` here (a rename
-            # artifact of the old singular skill-shim field) silently broke that.
+            # workflow to chain across, so stop after the one run.
             if self.is_bootstrap:
                 _report(
                     f"Launch: {self.ref.id_slug} is a bootstrap ticket — not chaining"
@@ -1804,7 +1798,7 @@ def missing_launch_file_message(exc: FileNotFoundError) -> str:
     return (
         f"Launch failed before the agent started: {missing} ({detail}). "
         "This is a file the launch had to read or write — a prompt layer "
-        "(skill, context, ticket) or the prompt destination — not the agent "
+        "(resource, context, ticket) or the prompt destination — not the agent "
         "CLI."
     )
 
@@ -2232,7 +2226,7 @@ def _harness_stop_reason(
     # rotations, relaunching the next step's agent as a fresh process. It only
     # returns control to the caller when the next step hands off to the OWNER.
     # The discriminator is the step's role, NOT "did the nickname change" — a
-    # skill-less agent step is still the agent's turn and chains.
+    # context-less agent step is still the agent's turn and chains.
     if (
         chain_agent_override is not None
         and _explicit_step_role(current) == "agent"
@@ -2358,30 +2352,6 @@ def _refuse_tty_launch(
         "unattended work in the exact sibling `ticket.py`.",
         exit_code=exit_code,
     )
-
-
-def _refresh_agent_skills_for_launch(coga_os: Path) -> None:
-    from coga.paths import LocalOverrideError
-
-    try:
-        result = refresh_agent_skill_view(coga_os)
-    except LocalOverrideError as exc:
-        raise LaunchBail(2, str(exc)) from exc
-    except OSError as exc:
-        _report(
-            f"Warning: could not refresh agent skill view: {exc}",
-            fg='yellow',
-            err=True,
-        )
-        return
-    if result.skipped:
-        skipped = ", ".join(result.skipped[:5])
-        suffix = "…" if len(result.skipped) > 5 else ""
-        _report(
-            f"Warning: skipped {len(result.skipped)} agent skill link(s): {skipped}{suffix}",
-            fg='yellow',
-            err=True,
-        )
 
 
 class LaunchBail(RuntimeError):

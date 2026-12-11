@@ -1,17 +1,16 @@
 ---
 name: _template
-description: Starter context. Copy this directory to contexts/<namespace>/<your-context>/ and replace this content. Contexts are domain knowledge — what's true about the world — and attach to tickets via the `contexts:` frontmatter list.
+description: Starter context. Copy this directory to contexts/<namespace>/<your-context>/ and replace this content. A context is knowledge — facts about the domain or a procedure — that tickets and workflow steps attach through their `contexts:` lists.
 ---
 
 # Replace with your context title
 
-This file follows the `SKILL.md` standard — the same format Claude Code
-and OpenAI Codex use. Contexts and skills share the format on purpose:
-zero proprietary extensions, and tools like Anthropic's `skill-creator`
-can author and edit these files directly.
+This file follows the `SKILL.md` format: `name` and `description`
+frontmatter over a Markdown body, with no proprietary extensions.
 
-Contexts are domain knowledge. No process, no scripts. Tickets attach to
-contexts via the `contexts:` field; `coga launch` inlines this file
+A context holds knowledge: facts about the domain, or a procedure a
+workflow step names. No scripts. Tickets and workflow steps attach
+contexts through their `contexts:` lists; `coga launch` inlines this file
 into the prompt at launch time. That makes a context *eager* knowledge,
 paid for on every launch that attaches it. A link to another context or
 page is navigation only — it never loads that page — so a task that needs

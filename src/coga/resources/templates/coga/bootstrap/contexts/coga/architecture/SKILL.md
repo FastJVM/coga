@@ -25,13 +25,14 @@ checkout in the launch directory. Follow the checkout policy for Git work.
 - **Logs**: CLI-written, never composed: each ticket's `events.log`, retired
   logs under `coga/log/`, and the shared `coga/log.md`
   ([layout](../git/SKILL.md#logs)); the [retention job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) expires eligible old events in `coga/log.md`.
-- **Contexts**: facts and contracts ("what is true"), attached per ticket.
-- **Skills**: process ("how to do it"), attached to workflow steps or tickets.
-- **Workflows**: ordered steps with roles and gates, frozen into tickets.
+- **Contexts**: facts, contracts and procedures, attached per ticket or per
+  workflow step.
+- **Workflows**: ordered steps with roles and gates, frozen into tickets;
+  their step scripts live under `workflows/_scripts/`.
 - **Recurring templates** and stateless **bootstrap targets**.
 - **Config**: shared `coga.toml`, machine-local `coga.local.toml`.
 
-Contexts and skills are `SKILL.md` files. They, workflows and bootstrap
+Contexts are `SKILL.md` files. They, workflows, step scripts and bootstrap
 targets resolve local-first, then from the package's bundled batteries.
 Links never load content; only attached refs compose.
 
@@ -77,7 +78,6 @@ A missing login fails with a setup hint. Coga sends no telemetry. A ticket's `se
   [important](../important/SKILL.md),
   [usage](../usage/SKILL.md).
 - **Extend and ship code**: [extension-model](../extension-model/SKILL.md),
-  [skill-management](../skill-management/SKILL.md),
   [edge-code](../edge-code/SKILL.md), [sandboxes](../sandboxes/SKILL.md),
   [pr-publication](../pr-publication/SKILL.md).
 

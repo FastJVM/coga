@@ -25,8 +25,29 @@ ticket, or a recorded marker — never only in this task's blackboard, which a
 later Dream run retires along with the task.
 
 Dream is not REM. Repo/user-specific recurring maintenance belongs in a
-separate REM task under `coga/recurring/`, with its own cadence, skill
+separate REM task under `coga/recurring/`, with its own cadence, phase
 order, and output conventions.
+
+### Definition directory
+
+Dream's phases read supporting files that sit beside this template in its
+effective definition directory: `validate-drift/` and
+`cleanup-orphan-markers/` (each a `run.py` worker with a `README.md`
+contract), `scan/scan-protocol.md`, `scan/knowledge-scan.md`,
+`scan/contract-audit.md`, and `retro-done-ticket.md`. Recurring creation
+copies none of them beside this task, so never look for them here. Before
+Phase 1, from the checkout root and with the Python interpreter that runs
+`coga`, print the directory once:
+
+```
+python -c 'from coga.config import load_config; from coga.recurring import resolve_template_source; s = resolve_template_source(load_config(require_user=False), "dream"); d = None if s.error else s.definition_dir; print(d) if d else exit(s.error or "dream has no definition directory")'
+```
+
+It prints the packaged definition, or a full local `coga/recurring/dream/`
+override when one exists; a state-only local carrier holds no definition and
+does not count. Keep the printed absolute path as `<dream-dir>` for every
+phase below. A non-zero exit fails the run before Phase 1: record its error
+and escalate as the preflight does.
 
 ### Console Progress
 
@@ -53,12 +74,12 @@ ones), so nothing is missed, and their findings steer the Retro pass.
 2. **knowledge scan** — sharded corpus read; classifies every finding.
 3. **contract audit** — sharded check of the contract surface against code
    reality.
-4. **retro/done-ticket** — extracts durable knowledge from every eligible done
+4. **Retro** — extracts durable knowledge from every eligible done
    ticket in one pass.
 5. **cleanup-orphan-markers** — delete-only orphan cleanup (edge worker).
 6. **disposition + run summary** — routes every finding to a durable home.
 
-This body is the dispatch contract. Do not auto-discover skills, scan a plugin
+This body is the dispatch contract. Do not auto-discover procedures, scan a plugin
 folder, or invent another maintenance phase during the run. Adding or removing
 a Dream phase is a normal change to this template. A phase failing does not
 permit a replacement: record the result and continue only with later phases
@@ -66,16 +87,15 @@ whose inputs do not depend on the blocked one. If a repo wants a different
 maintenance loop, make another task with its own body and ordered phase list.
 
 Destructive actions must be deterministic, narrow, and explicitly named
-in the invoked skill's `May change`; otherwise propose the change for
+in the phase contract's `May change`; otherwise propose the change for
 review. Missing or failed phases grant no substitute action.
 
 The two deterministic phases (1 and 5) run Python workers directly from
-this Dream task. Before each run, read the matching skill's
-`## Known Skill Contract`, keep reads and writes inside its declared scope,
-then invoke the exact command below with the Python interpreter that runs
-`coga`. The command runs the skill's `run.py` from the effective skill
-directory: a local `coga/skills/bootstrap/dream/tasks/<name>/` override when
-one exists, else the packaged skill. The worker inherits this task's
+this Dream task. Before each run, read the worker's
+`<dream-dir>/<name>/README.md` `## Worker Contract`, keep reads and writes
+inside its declared scope, then invoke the exact command below with the
+Python interpreter that runs `coga`. The command runs
+`<dream-dir>/<name>/run.py`. The worker inherits this task's
 `COGA_TASK_*` context, writes its `## Dream Skill: <name>` section directly to
 this task's blackboard, and never advances this task. A worker that is missing
 or cannot run is a failed phase, not permission to substitute another command.
@@ -112,13 +132,13 @@ agent with ordinary machine access passes all three checks unchanged.
 
 ### Phase 1 — validate-drift
 
-Read `bootstrap/dream/tasks/validate-drift`, then run
-`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/validate-drift") / "run.py")')"`.
+Read `<dream-dir>/validate-drift/README.md`, then run
+`python "<dream-dir>/validate-drift/run.py"`.
 The worker runs the same deterministic surface as `coga validate --json`,
 classifies every issue, and appends `## Dream Skill: validate-drift` to this
 task's blackboard.
 
-The skill's default safe-repair pass runs `coga validate --json --fix`
+The worker's default safe-repair pass runs `coga validate --json --fix`
 repo-wide. It appends a missing blackboard fence and rendered region to an
 existing ticket, either a standalone Markdown file or a directory's
 `ticket.md`. The repair preserves the ticket's frontmatter and body. It also
@@ -158,10 +178,10 @@ nothing is indistinguishable from a clean repo. Run each scan like this:
    `mktemp -d` without `$TMPDIR`: storage outside the launch scope can be
    reaped underneath a long run, which silently empties a live scan. Never
    write it inside the checkout. Create one directory per phase, named for the
-   phase's scan skill (`knowledge-scan`, `contract-audit`):
+   phase's scan file (`knowledge-scan`, `contract-audit`):
    `mkdir -p "$TMPDIR/dream-scans/<phase>"`. Keep its absolute path.
    Both scans and the shard subagents follow
-   `bootstrap/dream/scan/scan-protocol`, which defines the directory's
+   `<dream-dir>/scan/scan-protocol.md`, which defines the directory's
    `manifest.md`, `index.md`, `findings.md`, and `progress.md`. Immediately
    create all four as empty regular files before indexing or launching any
    shard. `findings.md` must exist even when every shard reports zero findings;
@@ -169,23 +189,24 @@ nothing is indistinguishable from a clean repo. Run each scan like this:
 2. **Index and shard.** Size the phase's corpus portably with
    `find <paths> -type f -name '*.md' -exec wc -c {} \;` — do not use GNU-only
    `find -printf`. Enrich those sizes with the compact routing metadata the
-   phase skill names and write the full index to `index.md`, with
+   phase's scan file names and write the full index to `index.md`, with
    `repo-identity: client | coga-source` as its first line. In a client repo,
    subtract the Rule A owned-path list from the corpus **as you write the
    index** — this is the only place the exclusion happens, so no shard needs a
    filter — and write `excluded-coga-owned: <N>` as the second line so the
    decision is auditable. In the Coga source repo apply no exclusion: the index
    gains the identity line and its corpus paths are unchanged. Then build the
-   phase skill's ownership + evidence assignments at no more than 150 KB across
+   phase's ownership + evidence assignments at no more than 150 KB across
    at most 40 distinct files, keeping a task directory's Markdown together. A
    file is never split across two owning shards; the one departure from
    whole-file ownership is the protocol's **ranged ownership** for a file over
    the 60 KB whole-read limit, which stays with a single owner and is priced at
    its declared allowance rather than its full length. Append one attempt-1
    shard row per assignment to `manifest.md`.
-3. **Run the shards.** Delegate each shard to a subagent using the phase's scan
-   skill, passing the scan directory's absolute path, the shard id, and that
-   shard's exact paths. Shards append to the shared `findings.md` and
+3. **Run the shards.** Delegate each shard to a subagent, passing the
+   absolute paths of the phase's scan file and `scan-protocol.md` under
+   `<dream-dir>/scan/`, the scan directory's absolute path, the shard id, and
+   that shard's exact paths. Shards append to the shared `findings.md` and
    `progress.md`; they do not report findings back through their final message.
    Start every shard subagent with a **fresh context**: the delegation message
    is self-contained and the subagent inherits none of this conversation
@@ -223,7 +244,7 @@ nothing is indistinguishable from a clean repo. Run each scan like this:
    task's `## Findings`, de-duplicating across shards — two shards may describe
    one underlying issue from different evidence; re-read a named file when you
    are unsure whether two findings are the same. Group the `extract` findings by
-   the context/skill area they touch.
+   the context area they touch.
 
 Merge a phase's findings into the blackboard before the launch ends; Coga
 removes the scan directory with the launch scratch. Report each scan's result as
@@ -234,8 +255,8 @@ the coverage check; it never discards findings that shard already appended.
 
 ### Phase 2 — knowledge scan
 
-Shard this phase to subagents using the `bootstrap/dream/scan/knowledge-scan`
-skill, following the scan mechanics above. This decide-half scan happens before
+Shard this phase to subagents that follow
+`<dream-dir>/scan/knowledge-scan.md`, using the scan mechanics above. This decide-half scan happens before
 Phase 4 so done-ticket evidence is still available.
 
 Merge the shards' findings into this task's blackboard under `## Findings`;
@@ -245,15 +266,15 @@ finding's `source:` line, each `gap` finding's `owner:` line, and every
 
 ### Phase 3 — contract audit
 
-Shard this phase to subagents using the `bootstrap/dream/scan/contract-audit`
-skill, following the scan mechanics above. This decide-half audit complements
+Shard this phase to subagents that follow
+`<dream-dir>/scan/contract-audit.md`, using the scan mechanics above. This decide-half audit complements
 Phase 1's deterministic repo-hygiene check.
 
 Merge the shards' findings into this task's blackboard under `## Findings`,
 alongside the Phase 2 findings; Phase 6 reads that section when routing
 proposal PRs.
 
-### Phase 4 — retro/done-ticket
+### Phase 4 — Retro
 
 Extract durable knowledge from done tickets, then delete every eligible one.
 This pass processes **every eligible done ticket in a single run** — there is
@@ -283,7 +304,7 @@ A done ticket is eligible when it passes the source checks below and:
   which the recurring sweep reports, not Retro input.
 
 A done ticket with a live checkout is retirement debt, not Retro input. Do
-not delegate it to `retro/done-ticket` and do not invoke `coga retire` from
+not delegate it to Retro and do not invoke `coga retire` from
 Dream. Leave the ticket and its `## Dev` evidence on disk so the human can
 manage the checkout with Git and delete the ticket with `coga retire <slug>`.
 Phase 4 also leaves canceled tickets for retirement. For a canceled ticket,
@@ -299,8 +320,8 @@ settle the ticket — its deletion PR has not merged, so it stays eligible. Do
 not infer completion from branch names, stale comments, or old Dream notes —
 only the on-disk directory and open-PR state count.
 
-The `retro/done-ticket` skill owns extraction and the disposition of sources
-present on the base. Unresolved adjacent bugs or unshipped scope are durable knowledge
+`<dream-dir>/retro-done-ticket.md` owns extraction and the disposition of
+sources present on the base. Unresolved adjacent bugs or unshipped scope are durable knowledge
 unless the owning corpus already preserves them.
 
 Fetch the configured remote base before selecting sources or creating the
@@ -318,7 +339,7 @@ Before delegation, create a unique writable temporary run directory outside
 every checkout. Copy the live Retro inputs into its read-only `evidence/`
 snapshot: every eligible resolved task artifact (the bare task
 Markdown file or the complete task directory, including sibling attachments),
-the repo-global `coga/log.md`, local contexts and skills, and this Dream task's
+the repo-global `coga/log.md`, local contexts and workflows, and this Dream task's
 current `## Findings`. Use ordinary copies, not symlinks back to Dream's
 mutable checkout. Create a writable `progress.md` alongside `evidence/`, not
 inside it. Pass the snapshot path and Dream's absolute repo root to the
@@ -328,17 +349,17 @@ worktree starts from a commit.
 Pass `## Findings` to Retro as it stands, `owner: coga` lines included, and
 tell the subagent in the delegation prompt: a finding marked `owner: coga` is
 knowledge whose source of truth is the Coga package, not this repo, and Retro
-must not write that fact into a local context or skill — Phase 6 routes it
+must not write that fact into a local context — Phase 6 routes it
 upstream. Everything else the same ticket holds is extracted as usual, so a
 ticket that teaches one local fact and one Coga-owned fact contributes the
 local one and still gets deleted like any processed done ticket. The
-`retro/done-ticket` skill carries the matching rule; the prompt line is what
+Retro file carries the matching rule; the prompt line is what
 makes it fire. In the Coga source repo no finding carries the mark and the
 handoff is unchanged.
 
 Delegate the entire Retro pass to one subagent in a dedicated **isolated git
-checkout**, running `retro/done-ticket <slug> [<slug> ...]` there and passing
-every eligible slug. Start it with a fresh context and a self-contained
+checkout**: the subagent reads `<dream-dir>/retro-done-ticket.md` and runs
+Retro there over `<slug> [<slug> ...]`, every eligible slug. Start it with a fresh context and a self-contained
 delegation message, as for the scan shards (codex: `fork_turns: "none"`).
 Base the checkout's unique temporary branch on the tip fetched for source
 selection. Use native
@@ -356,24 +377,24 @@ independent `git clone --no-hardlinks` under `/tmp`, repointed to the configured
 real remote, instead. Do not run Retro in Dream's checkout or fall back to an
 unisolated subagent. Before any Coga command, ordinary-copy the caller's
 gitignored `coga.local.toml` to the same repo-relative path in the isolated
-checkout; never symlink, snapshot, stage, or commit it. The skill verifies the
+checkout; never symlink, snapshot, stage, or commit it. Retro verifies the
 checkout boundary before reading evidence, loads the snapshot/corpus once,
 carries one running delta, and partitions coherent PR batches within the hard
-limits (≤5 source tickets, ≤3 knowledge files, ≤1 new context/skill file, one
+limits (≤5 source tickets, ≤3 knowledge files, ≤1 new context file, one
 theme). It first appends a `start` line to the writable `progress.md`, before
 any remote mutation, then records each classified ticket, opened PR and landed
 direct delete, and finally `complete`. Read that file
 when the subagent returns or terminates, before removing any paths. A missing
 required `pr` or `deleted` receipt means the outcome is unknown:
 the remote mutation may have succeeded before
-the worker stopped. Follow the skill's reconciliation checks against the fresh
+the worker stopped. Follow the Retro file's reconciliation checks against the fresh
 remote base branch and branch/PR state before retrying. Without `complete`,
 report the phase as `partial` with the file's contents and preserve the run
 directory and isolated checkout for recovery; a final message alone does not
 establish completion.
 
 Retro hands PR FYIs back as `pr` receipts in `progress.md` and never runs
-`coga slack` in the isolated checkout (skill step 12). After it returns, Dream
+`coga slack` in the isolated checkout (Retro step 12). After it returns, Dream
 posts each FYI from its own checkout with
 `coga slack --task <this-dream-task>`, which appends the audit line locally.
 
@@ -386,7 +407,7 @@ files for durable references to each source task on the base, such as a README
 or doc link on `blob/<base>`. Before a deletion lands, it repoints each one
 to a commit permalink in a PR. A no-durable-knowledge ticket with such a
 reference therefore leaves in the run's reference-pin PR, not by direct
-delete. The skill's **Inbound references** section owns the rule. The
+delete. The Retro file's **Inbound references** section owns the rule. The
 eligibility gates above do not cover it.
 
 After the subagent returns, fetch the remote base branch and verify:
@@ -395,7 +416,7 @@ After the subagent returns, fetch the remote base branch and verify:
   has merged into the fetched base;
 - every direct delete is present on the remote base branch;
 - the isolated checkout holds nothing unlanded, by the check the
-  `retro/done-ticket` skill's **Isolation boundary** defines;
+  Retro file's **Isolation boundary** defines;
 After these checks pass, remove the copied `coga.local.toml` and explicitly
 remove the linked worktree and its temporary branch, or delete the exact independent-clone
 directory. After recording the verified outcome on Dream's blackboard, delete
@@ -428,8 +449,8 @@ by Phase 4 in the run and never carries a `## Retro` marker, so it can never be 
 candidate here; the gate still excludes any `result: no-new-durable-knowledge`
 marker left behind by an older run.
 
-Read `bootstrap/dream/tasks/cleanup-orphan-markers`, then run
-`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")')"`.
+Read `<dream-dir>/cleanup-orphan-markers/README.md`, then run
+`python "<dream-dir>/cleanup-orphan-markers/run.py"`.
 The worker detects cleanup candidates and gates deletion through
 `coga run delete-task` (`coga/tickets/discovery`, "Deleting a task"). Until
 its cleanup PR-dispatch wiring is finished the worker reports `human-needed`
@@ -616,7 +637,7 @@ Route each remaining Phase 2 and Phase 3 finding by class:
     on disk so the human-typed `coga retire <slug>` stays valid. `coga retire`
     deletes a done ticket without Retro, so this finding is the only route
     for what it saw. Apply the proposal-ownership rule above before opening
-    anything. Open a proposal PR that edits the target context or skill with
+    anything. Open a proposal PR that edits the target context with
     the durable fact when no existing proposal or overlap ticket owns it,
     citing the source ticket by slug. The PR is `pr-required` like `stale`,
     and Dream leaves the ticket on disk. Also list the ticket under the run
@@ -631,9 +652,9 @@ Route each remaining Phase 2 and Phase 3 finding by class:
     review. This is a standing condition
     while the retirement backlog exists; the same findings recur until the
     tickets are retired, and reporting them again each run is correct.
-- `stale` — open a proposal PR that edits the named context or skill to match
-  reality. The PR is `pr-required`: a human reviews and merges it; Dream never
-  auto-merges and never edits a context or skill directly on `main`. Apply the
+- `stale` — open a proposal PR that edits the named context or workflow to
+  match reality. The PR is `pr-required`: a human reviews and merges it; Dream
+  never auto-merges and never edits a context or workflow directly on `main`. Apply the
   proposal-ownership rule to existing PRs, including those opened by Phase 4.
 - `drift` — open a proposal PR that fixes the named contract: correct the doc
   to match code, repoint or remove a dead reference, or resync a diverged
@@ -658,7 +679,7 @@ Route each remaining Phase 2 and Phase 3 finding by class:
   and report "already ticketed as `<slug>`". Otherwise create a tracked
   ticket with `coga create "<title>" --workflow code/with-review`
   under the filing rules above. A gap needs human design judgment about
-  whether and how to add the context, skill, or workflow; a ticket is
+  whether and how to add the context or workflow; a ticket is
   where that judgment happens, and unlike a blackboard note it survives this
   task's retirement.
 

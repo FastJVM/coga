@@ -8,11 +8,12 @@ import pytest
 from coga.paths import (
     load_workflow,
     LocalOverrideError,
+    SCRIPTS_DIR,
     bootstrap_context_path,
-    bootstrap_skill_path,
     bootstrap_workflow_path,
+    packaged_template_path,
     resolve_context_path,
-    resolve_skill_path,
+    resolve_script_library,
     resolve_workflow_path,
     workflow_path,
 )
@@ -32,28 +33,6 @@ def _cfg(repo_root, contexts_root=None):
     )
 
 
-@pytest.mark.parametrize("shape", ["nested-attachment", "dangling-owner", "unreadable-owner"])
-def test_incomplete_skill_directory_never_selects_stock(tmp_path, monkeypatch, shape):
-    owner = tmp_path / "skills/code/implement"
-    owner.parent.mkdir(parents=True)
-    if shape == "dangling-owner":
-        owner.symlink_to(tmp_path / "missing", target_is_directory=True)
-    else:
-        owner.mkdir()
-        if shape == "nested-attachment":
-            (owner / "scripts").mkdir()
-            (owner / "scripts/helper.py").write_text("# attachment\n", encoding="utf-8")
-        else:
-            original = Path.iterdir
-            def denied(path):
-                if path == owner:
-                    raise PermissionError("unreadable override")
-                return original(path)
-            monkeypatch.setattr(Path, "iterdir", denied)
-    with pytest.raises(LocalOverrideError, match="local skill override"):
-        resolve_skill_path(_cfg(tmp_path), "code/implement")
-
-
 def test_resolve_context_path_falls_back_to_configured_contexts_dir(tmp_path):
     """A relocated contexts directory resolves ahead of the packaged batteries."""
     cfg = _cfg(tmp_path, contexts_root=tmp_path / "docs" / "contexts")
@@ -68,21 +47,35 @@ def test_resolve_context_path_falls_back_to_configured_contexts_dir(tmp_path):
     assert resolve_context_path(cfg, "coga/git") == local
 
 
-def test_resolve_skill_path_falls_back_to_bootstrap(tmp_path):
-    cfg = SimpleNamespace(repo_root=tmp_path)
-
-    assert resolve_skill_path(cfg, "bootstrap/ticket") == bootstrap_skill_path(
-        cfg, "bootstrap/ticket"
+def test_script_library_falls_back_to_packaged(tmp_path):
+    assert resolve_script_library(tmp_path, "git/ticket-enter") == packaged_template_path(
+        "bootstrap", "workflows", SCRIPTS_DIR, "git", "ticket-enter"
     )
+    assert resolve_script_library(None, "git/_lib").is_dir()
 
 
-def test_resolve_skill_path_prefers_local_over_bootstrap(tmp_path):
-    cfg = SimpleNamespace(repo_root=tmp_path)
-    local = tmp_path / "skills" / "tools" / "example" / "SKILL.md"
-    local.parent.mkdir(parents=True)
-    local.write_text("local\n", encoding="utf-8", newline="\n")
+def test_script_library_prefers_whole_local_directory(tmp_path):
+    local = tmp_path / "workflows" / SCRIPTS_DIR / "git" / "_lib"
+    local.mkdir(parents=True)
+    assert resolve_script_library(tmp_path, "git/_lib") == local
 
-    assert resolve_skill_path(cfg, "tools/example") == local
+
+def test_script_library_refuses_missing_and_invalid_refs(tmp_path):
+    with pytest.raises(FileNotFoundError, match="script directory"):
+        resolve_script_library(tmp_path, "no/such-script")
+    for ref in ("../escape", "a//b", "c:\\x"):
+        with pytest.raises(ValueError, match="Invalid script ref"):
+            resolve_script_library(tmp_path, ref)
+
+
+def test_scripts_tree_never_lists_as_workflows(tmp_path):
+    from coga.paths import _known_workflow_names
+
+    local = tmp_path / "workflows" / SCRIPTS_DIR / "mine"
+    local.mkdir(parents=True)
+    (local / "run.md").write_text("---\nname: x\nsteps: []\n---\n", encoding="utf-8")
+    names = _known_workflow_names(_cfg(tmp_path))
+    assert names and not any(SCRIPTS_DIR in name for name in names)
 
 
 def test_resolve_context_path_prefers_local_over_bootstrap(tmp_path):
@@ -222,11 +215,3 @@ def test_unsearchable_workflow_path_reports_workflow_error(
     assert isinstance(caught.value.__cause__, PermissionError)
 
 
-def test_skill_symlink_remains_supported(tmp_path):
-    cfg = _cfg(tmp_path)
-    target = tmp_path / "local-skill.md"
-    target.write_text("skill body\n", encoding="utf-8", newline="\n")
-    local = tmp_path / "skills" / "tools" / "example" / "SKILL.md"
-    local.parent.mkdir(parents=True)
-    local.symlink_to(target)
-    assert resolve_skill_path(cfg, "tools/example") == local

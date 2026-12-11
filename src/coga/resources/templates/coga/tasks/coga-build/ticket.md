@@ -7,10 +7,8 @@ workflow:
   name: build/onboarding
   steps:
   - name: gather-and-spec
-    skills: []
     assignee: agent
   - name: generate-batch
-    skills: []
     assignee: agent
 step: 1 (gather-and-spec)
 ---

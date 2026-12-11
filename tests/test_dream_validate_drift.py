@@ -11,27 +11,13 @@ import pytest
 
 from packaged import validate_drift
 
-VALIDATE_DRIFT = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "coga"
-    / "resources"
-    / "templates"
-    / "coga"
-    / "bootstrap"
-    / "skills"
-    / "bootstrap"
-    / "dream"
-    / "tasks"
-    / "validate-drift"
-)
 VALIDATE_SOURCE = (
     Path(__file__).resolve().parents[1] / "src" / "coga" / "validate.py"
 )
 
 from packaged_code import packaged_path
 
-VALIDATE_DRIFT_RUN = packaged_path("bootstrap", "skills", "bootstrap", "dream", "tasks", "validate-drift", "run.py")
+VALIDATE_DRIFT_RUN = packaged_path("recurring", "dream", "validate-drift", "run.py")
 
 
 def _source_pythonpath() -> str:
@@ -217,7 +203,7 @@ def test_packaged_script_mode_failure_needs_package_remediation() -> None:
     classified = classify_issue(
         ValidationIssue(
             kind="non-executable-script",
-            task="bootstrap/skills/git/push-and-open-pr/run.py",
+            task="bootstrap/workflows/_scripts/git/push-and-open-pr/run.py",
             message="installed package script is not executable",
             severity="error",
         )
@@ -226,6 +212,20 @@ def test_packaged_script_mode_failure_needs_package_remediation() -> None:
     assert classified.action == ACTION_HUMAN_NEEDED
     assert "upgrade" in classified.remediation.lower()
     assert "upstream Coga" in classified.remediation
+
+
+def test_local_script_mode_failure_is_a_pr_proposal() -> None:
+    classified = classify_issue(
+        ValidationIssue(
+            kind="non-executable-script",
+            task="workflows/_scripts/deploy/run.py",
+            message="local step script is not executable",
+            severity="error",
+        )
+    )
+
+    assert classified.action == ACTION_PR_PROPOSAL
+    assert "chmod +x" in classified.remediation
 
 
 def test_classifies_large_blackboard_as_owner_state_edit() -> None:
@@ -298,7 +298,6 @@ def test_classifies_recurring_state_stuck_as_human_needed() -> None:
     "kind",
     [
         "bad-recurring-template",
-        "broken-recurring-template-skill",
         "broken-workflow",
         "conflicting-delegate-script",
         "duplicate-slug",

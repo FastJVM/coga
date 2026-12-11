@@ -1,4 +1,4 @@
-# Upgrading packaged ticket and skill code
+# Upgrading packaged ticket and workflow-script code
 
 This is the operator procedure owned by [coga/edge-code](SKILL.md), not an
 installer, launch hook or recurring updater.
@@ -468,8 +468,8 @@ implementation of this procedure.
 ## Dissolving `coga_edge`
 
 The release that removed the `coga_edge` package moved each module into the
-ticket or skill that runs it ([release notes](https://github.com/FastJVM/coga/blob/main/docs/release-notes/dissolve-coga-edge.md)).
-Every packaged `ticket.py` and skill `run.py` is now the full implementation.
+ticket or workflow script that runs it ([release notes](https://github.com/FastJVM/coga/blob/main/docs/release-notes/dissolve-coga-edge.md)).
+Every packaged `ticket.py` and workflow script `run.py` is the full implementation.
 A local copy that still imports `coga_edge` fails with `ModuleNotFoundError`
 and leaves its ticket or period unfinished; it never runs other code. A
 package-backed recurring job (a state-only carrier, or no local directory)
@@ -477,14 +477,14 @@ needs no change: its next period copies the new packaged `ticket.py`.
 
 1. Inventory every local copy that names the package, in recurring
    definitions, outstanding and parked periods, command-ticket overrides and
-   skill overrides. Use the configured roots if the layout differs:
+   workflow script overrides. Use the configured roots if the layout differs:
 
 <!-- migration:dissolve-inventory -->
 ```sh
 (
   cd coga || exit 2
   rg --files-with-matches --hidden --no-ignore --sort path \
-    -g 'recurring/**' -g 'tasks/**' -g 'bootstrap/**' -g 'skills/**' \
+    -g 'recurring/**' -g 'tasks/**' -g 'bootstrap/**' -g 'workflows/_scripts/**' \
     -e 'coga_edge|coga\.blocker_reminders|run_recipe\(.*blocker-reminders' \
     -e 'coga run (validate-drift|cleanup-orphan-markers|blocker-reminders)' .
 )
@@ -497,7 +497,7 @@ needs no change: its next period copies the new packaged `ticket.py`.
    | --- | --- |
    | `coga/recurring/<name>/ticket.py`, `coga/tasks/recurring/<name>/ticket.py` | `recurring/<name>/ticket.py` |
    | `coga/bootstrap/<name>/ticket.py` | `bootstrap/<name>/ticket.py` |
-   | `coga/skills/<ref>/run.py` | `bootstrap/skills/<ref>/run.py` |
+   | `coga/workflows/_scripts/<ref>/run.py` | `bootstrap/workflows/_scripts/<ref>/run.py` |
 
    Set `OLD_SOURCE` to the same file from each shim generation you shipped:
    the retained old wheel's `coga/resources/templates/coga/<REL>`, plus, for
@@ -516,24 +516,24 @@ needs no change: its next period copies the new packaged `ticket.py`.
    command ticket's `ticket.md` alone: a `bootstrap/ticket` override keeps its
    `agent:`, and only its script changes. For a local `git/session-exit`
    override, also copy the new `session_publish.py` beside `run.py` from
-   the same packaged skill directory. Review any existing local helper
-   before replacing it. A local skill directory supplies all its files.
+   the same packaged script directory. Review any existing local helper
+   before replacing it. A local script directory supplies all its files.
 
 3. A refused candidate was edited. Port it by hand: start from the new
    packaged file and reapply the local change. A script that imported a Git
    helper (`ticket_git`, `git_workflow`, `recurring_publication`) loads it from
-   the `git/_lib` skill library instead:
+   the `git/_lib` script library instead:
 
    ```python
-   from coga.paths import script_skill_library
+   from coga.paths import script_library
 
-   sys.path.insert(0, str(script_skill_library("git/_lib")))
+   sys.path.insert(0, str(script_library("git/_lib")))
    from ticket_git import ...  # noqa: E402
    ```
 
    A `ticket.py` beside a state-only carrier is an incomplete fork; remove it
-   rather than replacing it. Every local full script now freezes its
-   implementation: it no longer follows wheel updates until its owner
+   rather than replacing it. Every local full script freezes its
+   implementation: it does not follow wheel updates until its owner
    reconciles it again.
 
 4. Retire phone-home while sweeps are quiesced. Inventory active and parked
@@ -556,12 +556,17 @@ needs no change: its next period copies the new packaged `ticket.py`.
 <!-- migration:dissolve-dream-dispatch -->
 ```text
 The two deterministic phases (1 and 5) run Python workers directly from
-this Dream task. Before each run, read the matching skill's
-`## Known Skill Contract`, keep reads and writes inside its declared scope,
-then invoke the exact command below with the Python interpreter that runs
-`coga`. The command runs the skill's `run.py` from the effective skill
-directory: a local `coga/skills/bootstrap/dream/tasks/<name>/` override when
-one exists, else the packaged skill. The worker inherits this task's
+this Dream task. Before Phase 1, from the checkout root and with the Python
+interpreter that runs `coga`, print Dream's effective definition directory
+once and keep the printed absolute path as `<dream-dir>`:
+`python -c 'from coga.config import load_config; from coga.recurring import resolve_template_source; s = resolve_template_source(load_config(require_user=False), "dream"); d = None if s.error else s.definition_dir; print(d) if d else exit(s.error or "dream has no definition directory")'`.
+It prints the packaged definition, or a full local `coga/recurring/dream/`
+override when one exists; a state-only local carrier holds no definition and
+does not count. A non-zero exit fails the run before Phase 1. Before each
+run, read the worker's `<dream-dir>/<name>/README.md` `## Worker Contract`,
+keep reads and writes inside its declared scope, then invoke the exact
+command below with the Python interpreter that runs `coga`. The command runs
+`<dream-dir>/<name>/run.py`. The worker inherits this task's
 `COGA_TASK_*` context, writes its `## Dream Skill: <name>` section directly to
 this task's blackboard, and never advances this task. A worker that is missing
 or cannot run is a failed phase, not permission to substitute another command.
@@ -570,8 +575,8 @@ Do not create child worker tasks.
 
 <!-- migration:dissolve-dream-phase-1 -->
 ```text
-Read `bootstrap/dream/tasks/validate-drift`, then run
-`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/validate-drift") / "run.py")')"`.
+Read `<dream-dir>/validate-drift/README.md`, then run
+`python "<dream-dir>/validate-drift/run.py"`.
 The worker runs the same deterministic surface as `coga validate --json`,
 classifies every issue, and appends `## Dream Skill: validate-drift` to this
 task's blackboard.
@@ -579,33 +584,57 @@ task's blackboard.
 
 <!-- migration:dissolve-dream-phase-5 -->
 ```text
-Read `bootstrap/dream/tasks/cleanup-orphan-markers`, then run
-`python "$(python -c 'from coga.paths import script_skill_library as s; print(s("bootstrap/dream/tasks/cleanup-orphan-markers") / "run.py")')"`.
+Read `<dream-dir>/cleanup-orphan-markers/README.md`, then run
+`python "<dream-dir>/cleanup-orphan-markers/run.py"`.
 The worker detects cleanup candidates and gates deletion through
 `coga run delete-task` (`coga/tickets/discovery`, "Deleting a task"). Until
 its cleanup PR-dispatch wiring is finished the worker reports `human-needed`
 and deletes nothing.
 ```
 
-   The new passages resolve the worker local-first, so a forked worker moves
-   into a local skill override instead of sitting beside the Dream ticket.
-   Copy the packaged worker skill (with `WORKER` set to `validate-drift` or
-   `cleanup-orphan-markers`), then replace its `run.py` with the reviewed fork
-   copy. The copy refuses an existing directory:
+   The phase passages match the shipped Dream body; the dispatch passage
+   carries the shipped body's definition-directory command. Dream's workers
+   live in its definition directory, so a reviewed worker fork belongs to a
+   full local Dream definition `coga/recurring/dream/` (adjust the path to the
+   configured recurring root). The command below materializes one from the
+   installed package: absent or state-only, it copies the whole packaged
+   definition and keeps a state-only carrier's blackboard; for an existing
+   full local definition, it keeps that `ticket.md` and adds the packaged
+   supporting files. It refuses to overwrite any other existing file. Then
+   replace `<worker>/run.py` with the reviewed fork copy. Its periods resolve
+   `<dream-dir>` to the local definition, and the local definition stops
+   following packaged Dream updates until its owner removes it:
 
 <!-- migration:dissolve-dream-fork-copy -->
 ```sh
 "$COGA_PY" - <<'PY'
-import os
 import shutil
 from pathlib import Path
 from coga.paths import packaged_template_path
-worker = os.environ["WORKER"]
-source = packaged_template_path("bootstrap", "skills", "bootstrap", "dream", "tasks", worker)
-target = Path("coga/skills/bootstrap/dream/tasks") / worker
-assert not target.exists(), f"review existing {target}"
-shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"), copy_function=shutil.copyfile)
-print(target)
+from coga.recurring_state import ABSENT, CARRIER, DEFINITION, STATE_ONLY, inspect_parent_dir
+from coga.taskfile import BLACKBOARD_FENCE
+source = packaged_template_path("recurring", "dream")
+target = Path("coga/recurring/dream")
+parent = inspect_parent_dir(target)
+assert parent.kind in {ABSENT, CARRIER, DEFINITION, STATE_ONLY}, f"review {target}: {parent.problem}"
+fence = BLACKBOARD_FENCE.encode()
+files = sorted(p for p in source.rglob("*") if p.is_file() and "__pycache__" not in p.relative_to(source).parts)
+ticket = source / "ticket.md"
+for path in files:
+    if path != ticket or parent.kind != DEFINITION:
+        dest = target / path.relative_to(source)
+        assert not dest.exists() or (path == ticket and parent.kind == CARRIER), f"review existing {dest}"
+for path in files:
+    dest = target / path.relative_to(source)
+    if path == ticket and parent.kind == DEFINITION:
+        continue
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if path == ticket and parent.kind == CARRIER:
+        saved = dest.read_bytes().split(fence, 1)[1]
+        dest.write_bytes(path.read_bytes().split(fence, 1)[0] + fence + saved)
+    else:
+        shutil.copyfile(path, dest)
+    print(dest)
 PY
 ```
 

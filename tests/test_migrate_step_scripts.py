@@ -373,7 +373,7 @@ def test_help_works_outside_any_repo(tmp_path):
 
 
 def test_help_and_read_only_refusal_precede_local_git_library_loading(repo):
-    (repo.coga_os / "skills/git/_lib").mkdir(parents=True)
+    (repo.coga_os / "workflows/_scripts/git/_lib").mkdir(parents=True)
     help_result = _launch(repo.root, "--help")
     assert help_result.returncode == 0, help_result.stderr
     assert NAME in help_result.stdout

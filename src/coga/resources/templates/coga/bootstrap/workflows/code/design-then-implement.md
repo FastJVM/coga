@@ -6,31 +6,31 @@ exit: git/ticket-exit
 steps:
   - name: design
     assignee: agent
-    skills:
-      - code/design
+    contexts:
+      - coga/steps/code/design
   - name: evaluate-design
     assignee: other-agent
-    skills:
-      - code/review-design
+    contexts:
+      - coga/steps/code/review-design
   - name: review-design
     assignee: owner
   - name: implement
     assignee: agent
     requires: branch
-    skills:
-      - code/implement
+    contexts:
+      - coga/steps/code/implement
   - name: peer-review
     assignee: other-agent
-    skills:
-      - code/peer-review
+    contexts:
+      - coga/steps/code/peer-review
   - name: push-and-open-pr
     run: git/push-and-open-pr
     assignee: agent
     requires: pr
   - name: review
     assignee: owner
-    skills:
-      - code/address-pr-comments
+    contexts:
+      - coga/steps/code/address-pr-comments
 ---
 
 ## review-design
@@ -69,13 +69,10 @@ The owner can launch an assist to handle requested changes.
 
 ## open-pr
 
-On a frozen ticket with this earlier step name, follow the `code/open-pr`
-skill to run the current PR script.
-
-## implement
-
-On a frozen snapshot without a step skill, follow `code/implement`.
-
-## peer-review
-
-On a frozen snapshot without a step skill, follow `code/peer-review`.
+On a frozen ticket with this earlier step name, read `branch:`, `base:` and
+`remote:` under `## Dev`; the workflow's `enter` script records them and
+switches to the branch. If one is missing or Git refuses, stop. Commit the
+code without `coga/tasks/**`, `coga/log/**` or `coga/log.md`. Then run the
+local-first `git/push-and-open-pr` step script with the current ticket
+environment. It opens or reuses the PR, records the URL and bumps the current
+step; the bump's `exit` script publishes the ticket to the base.

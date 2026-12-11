@@ -14,6 +14,13 @@ workflow:
 
 Unrelated instructions must survive.
 
+The two deterministic phases (1 and 5) run registered recipes directly from
+this Dream task. Before each run, read the matching skill's
+`## Known Skill Contract`, keep reads and writes inside its declared scope,
+then invoke the exact `coga run` command below. The recipe inherits this
+task's `COGA_TASK_*` context and writes its `## Dream Skill: <name>` section
+directly to this task's blackboard. Do not create child worker tasks.
+
 ### Phase 1 — validate-drift
 
 Read `bootstrap/dream/tasks/validate-drift`, then run

@@ -32,7 +32,7 @@ The general test tiers are in [testing](../SKILL.md).
 - **Isolate.** Fixture = `git archive <pin>` under `/tmp` with a local bare
   origin and the trial's own task files stripped. Force-add the pin's exact
   tracked set and assert equality: `git add -A` drops tracked-but-ignored files
-  such as `src/coga/resources/templates/coga/skills/_template/SKILL.md`, and
+  such as `src/coga/resources/templates/coga/contexts/_template/SKILL.md`, and
   packaging tests then fail on the fixture's unchanged `main`. Use a
   non-editable venv at the pin and hash its site-packages before and after each
   run. Put `user` in the fixture's `coga.local.toml` (shared config rejects

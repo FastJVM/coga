@@ -501,11 +501,9 @@ def test_failed_catch_up_is_finished_by_the_next_session_without_a_commit(sx, tm
 
 def _recording_hook(sx, tmp_path) -> Path:
     record = tmp_path / "hook-record.txt"
-    skill = sx.coga_os / "skills" / "rec" / "hook"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: rec/hook\ndescription: record\n---\n",
-                                    encoding="utf-8")
-    (skill / "run.py").write_text(
+    script = sx.coga_os / "workflows" / "_scripts" / "rec" / "hook"
+    script.mkdir(parents=True)
+    (script / "run.py").write_text(
         "import os\n"
         f"with open({str(record)!r}, 'a') as f:\n"
         "    keys = sorted(k for k in os.environ if k.startswith('COGA_TASK') or k == 'SECRET_X')\n"
@@ -622,7 +620,7 @@ def test_megalaunch_notes_a_failed_publish_and_keeps_going(sx, monkeypatch):
 
 
 def test_session_exit_preparation_failure_is_reported(sx, capsys):
-    cfg = replace(load_config(sx.coga_os), session_exit="no/such-skill")
+    cfg = replace(load_config(sx.coga_os), session_exit="no/such-script")
     assert session.run_session_exit(cfg) == 1
     assert "session-exit:" in capsys.readouterr().err
 

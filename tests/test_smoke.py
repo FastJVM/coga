@@ -39,11 +39,9 @@ SEEDED_REPO = Path(__file__).parent / "fixtures" / "seeded-repo"
 def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Copy the seeded fixture repo into tmp_path so the test doesn't mutate the source.
 
-    `.claude/` and `.codex/` are gitignored, agent-skill materializations that
-    coga regenerates on demand — not part of the seeded fixture. They contain
-    `skills/coga` symlinks into `.agent-skills`, which may be stale/dangling on
-    a developer's machine after running coga against the fixture. Excluding them
-    keeps the copy reproducible (and avoids `shutil` choking on a dead symlink).
+    `.claude/` and `.codex/` are gitignored agent-tool state, not part of the
+    seeded fixture. Excluding them keeps the copy reproducible (and avoids
+    `shutil` choking on a dangling symlink a local tool may have left).
     """
     dest = tmp_path / "example"
     shutil.copytree(
@@ -116,7 +114,7 @@ def test_lifecycle(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     prompt = compose_prompt(cfg, task_ref, ticket)
     assert "email-tool repo handles deliverability" in prompt  # repo context.md
     assert "Stripe webhooks retry" in prompt         # ticket context
-    assert "Tests live next to the code" in prompt   # step skill
+    assert "Tests live next to the code" in prompt   # step context
     assert "Current step: implement" in prompt
     assert "Session conduct — attended" in prompt
     assert "Blackboard" in prompt

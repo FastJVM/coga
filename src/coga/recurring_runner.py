@@ -59,7 +59,7 @@ from coga.workspace_discovery import discover_coga_repos
 
 
 RECURRING_STATE_PUBLISHER = "git/recurring-exit"
-"""Skill whose `run.py publish-state` publishes the runner's template state."""
+"""Script whose `run.py publish-state` publishes the runner's template state."""
 
 _RECURRING_IDLE_TIMEOUT_SECONDS = 900.0
 

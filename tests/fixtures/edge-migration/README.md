@@ -3,11 +3,11 @@
 These files are archived test baselines, not shipped implementations or
 fallbacks.
 
-`dream-old.md` contains the actual Phase 1/5 command paragraphs from the
-pre-`coga_edge` Dream template, which named the removed `coga run
+`dream-old.md` contains the actual dispatch and Phase 1/5 command paragraphs
+from the pre-`coga_edge` Dream template, which named the removed `coga run
 validate-drift` and `coga run cleanup-orphan-markers` recipes.
-`dream-edge.md` is the same resumable period with the `python -m coga_edge.*`
-passages the next release shipped. The tests reconcile both with the passages
+`dream-edge.md` is the same resumable period with the dispatch and
+`python -m coga_edge.*` passages the next release shipped. The tests reconcile both with the passages
 in `coga/edge-code/edge-code-upgrades.md` ("Dissolving `coga_edge`").
 
 `blocker-reminders-old-{705,827}.py` are the two stock shims shipped at

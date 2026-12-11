@@ -9,7 +9,7 @@ it. It is what lets `code/open-pr` be an ordinary agent step again: a rogue
 agent that skips `coga open-pr` and bumps is rejected because there is no `pr:`.
 
 The registry is deliberately tiny and generic — `bump` never hardcodes a
-`code/*` skill name — so any future step can gate on a recorded artifact by
+`code/*` step name — so any future step can gate on a recorded artifact by
 declaring `requires: <token>` for a token registered here.
 """
 

@@ -49,9 +49,9 @@ REMOVED_GIT_FIELD_HINT = (
     "in-flight tickets)"
 )
 
-# Step scripts a workflow may declare at top level: `enter: <skill-ref>` runs
-# that skill's `run.py` when a step starts (the first step of a launch and each
-# step the supervisor chains); `exit: <skill-ref>` runs it on every step change
+# Step scripts a workflow may declare at top level: `enter: <script-ref>` runs
+# that script's `run.py` when a step starts (the first step of a launch and each
+# step the supervisor chains); `exit: <script-ref>` runs it on every step change
 # (`coga bump`, `coga mark done|canceled`, `coga block`). The kernel stays
 # Git-free: it only runs the named scripts. Either may be omitted.
 STEP_SCRIPT_KEYS: tuple[str, ...] = ("enter", "exit")
@@ -59,7 +59,7 @@ STEP_SCRIPT_KEYS: tuple[str, ...] = ("enter", "exit")
 @dataclass(frozen=True)
 class WorkflowStep:
     name: str
-    skills: tuple[str, ...] = ()
+    contexts: tuple[str, ...] = ()
     assignee: str | None = None  # role token; see VALID_ASSIGNEE_ROLES
     # Completion gate token (see coga.step_gate). When set, `coga bump` refuses
     # to advance off this step until the named artifact is recorded on the
@@ -74,9 +74,9 @@ class Workflow:
     description: str
     steps: list[WorkflowStep] = field(default_factory=list)
     body: str = ""
-    enter: str | None = None  # step-start script skill ref; see STEP_SCRIPT_KEYS
-    exit: str | None = None  # step-change script skill ref
-    # step name -> markdown section body (used when step has no skills ref)
+    enter: str | None = None  # step-start script ref; see STEP_SCRIPT_KEYS
+    exit: str | None = None  # step-change script ref
+    # step name -> markdown section body (used when step has no contexts)
     inline_instructions: dict[str, str] = field(default_factory=dict)
     # other `## <heading>` sections; a ticket frozen before a step rename
     # finds its old step's instructions here
@@ -161,7 +161,9 @@ class Workflow:
             out["exit"] = self.exit
         out["steps"] = []
         for step in self.steps:
-            entry: dict[str, Any] = {"name": step.name, "skills": list(step.skills)}
+            entry: dict[str, Any] = {"name": step.name}
+            if step.contexts:
+                entry["contexts"] = list(step.contexts)
             if step.assignee:
                 entry["assignee"] = step.assignee
             if step.requires:
@@ -173,7 +175,7 @@ class Workflow:
 
 
 def step_script(workflow: Any, cfg: Any, key: str) -> str | None:
-    """The `enter` or `exit` step-script skill ref a ticket's workflow names.
+    """The `enter` or `exit` step-script ref a ticket's workflow names.
 
     A frozen mapping carries its own refs; an unprepared string reference loads
     the definition it would freeze. A missing workflow names none. A malformed
@@ -197,7 +199,7 @@ def _parse_step_script_ref(raw: Any, where: str) -> str | None:
     if raw is None:
         return None
     if not isinstance(raw, str) or not raw.strip() or raw != raw.strip():
-        raise WorkflowError(f"{where} must be a skill ref, got {raw!r}")
+        raise WorkflowError(f"{where} must be a script ref, got {raw!r}")
     return raw
 
 
@@ -209,20 +211,22 @@ def _parse_step(raw: Any, source: Path) -> WorkflowStep:
     name = raw["name"]
     if not isinstance(name, str) or not name.strip():
         raise WorkflowError(f"{source}: step `name` must be a non-empty string")
-    if "skill" in raw:
-        raise WorkflowError(
-            f"{source}: step {name!r} uses legacy singular `skill:` — "
-            f"rewrite as `skills: [<ref>]` (a list)."
-        )
-    skills_raw = raw.get("skills", [])
-    if not isinstance(skills_raw, list):
-        raise WorkflowError(
-            f"{source}: step {name!r} `skills:` must be a list, got {skills_raw!r}"
-        )
-    for s in skills_raw:
-        if not isinstance(s, str) or not s:
+    for key in ("skill", "skills"):
+        if key in raw:
             raise WorkflowError(
-                f"{source}: step {name!r} `skills` entry must be a non-empty string, got {s!r}"
+                f"{source}: step {name!r} has unknown key `{key}:`; attach the "
+                "step's procedure with `contexts: [<ref>]`"
+            )
+    contexts_raw = raw.get("contexts", [])
+    if not isinstance(contexts_raw, list):
+        raise WorkflowError(
+            f"{source}: step {name!r} `contexts:` must be a list, got {contexts_raw!r}"
+        )
+    for ref in contexts_raw:
+        if not isinstance(ref, str) or not ref:
+            raise WorkflowError(
+                f"{source}: step {name!r} `contexts` entry must be a non-empty "
+                f"string, got {ref!r}"
             )
     assignee = raw.get("assignee")
     if assignee is not None and (
@@ -249,10 +253,10 @@ def _parse_step(raw: Any, source: Path) -> WorkflowStep:
             )
     run = raw.get("run")
     if run is not None and (not isinstance(run, str) or not run.strip()):
-        raise WorkflowError(f"{source}: step {name!r} run must be a skill ref")
+        raise WorkflowError(f"{source}: step {name!r} run must be a script ref")
     return WorkflowStep(
         name=name,
-        skills=tuple(skills_raw),
+        contexts=tuple(contexts_raw),
         assignee=assignee,
         requires=requires,
         run=run,

@@ -3,7 +3,6 @@ name: trim-log/run
 description: One-step deterministic audit retention maintenance.
 steps:
   - name: trim
-    skills: []
     assignee: agent
 ---
 

@@ -17,16 +17,13 @@ from coga.blackboard import (
     without_open_blockers,
     without_stock_placeholder,
 )
-from coga.config import Config, ConfigError
+from coga.config import Config, ConfigError, find_checkout_root
 from coga.paths import (
     PackagedResourceMissing,
     context_resolution_paths,
-    missing_skill_message,
     read_packaged_resource,
     repo_context_path,
     resolve_context_path,
-    LocalOverrideError,
-    resolve_skill_path,
     resolve_workflow_path,
     workflow_path,
 )
@@ -37,9 +34,9 @@ from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
 
 
 class ComposeError(RuntimeError):
-    """A referenced context or skill could not be resolved at compose time.
+    """A referenced context or resource could not be resolved at compose time.
 
-    Raised rather than silently dropping the layer: a missing context/skill
+    Raised rather than silently dropping the layer: a missing context
     means the launched agent would run without knowledge the human expected
     it to have, producing confidently wrong output. `coga launch` catches
     this and refuses to start the task. `coga validate` catches the same
@@ -94,11 +91,19 @@ class PromptLayer:
     ref: str | None = None
     path: str | None = None
     raw: bool = False
+    source: str | None = None
+    """Display path of the layer's file, rendered as its first line.
+
+    Set for document layers (`context.md` and contexts) so the agent can
+    resolve the document's relative links from it.
+    """
 
     @property
     def rendered(self) -> str:
         if self.raw:
             return self.text
+        if self.source is not None:
+            return _section(self.title, f"Source: {self.source}\n\n{self.text.strip()}")
         return _section(self.title, self.text)
 
     @property
@@ -172,7 +177,7 @@ class ResolvedPromptLayers:
 
     `resolve_prompt_layers` produces it; `compose_prompt_report` renders the
     ticket-derived and runtime layers around it. `selection` records every
-    input that chose these files, so a ticket whose contexts, skills, step, or
+    input that chose these files, so a ticket whose contexts, step, or
     workflow differ is never rendered against them: composition re-resolves
     instead. The text is what was read at resolve time.
     """
@@ -183,7 +188,7 @@ class ResolvedPromptLayers:
     session_conduct: PromptLayer
     repo_context: PromptLayer | None
     ticket_contexts: tuple[PromptLayer, ...]
-    skills: tuple[PromptLayer, ...]
+    step: tuple[PromptLayer, ...]
     blocker_template: str | None
 
 
@@ -202,7 +207,6 @@ def _layer_selection(
         launch_context,
         include_blocker_preamble,
         tuple(ticket.contexts),
-        tuple(ticket.skills),
         repr(ticket.current_step()),
         workflow_name,
     )
@@ -254,7 +258,7 @@ def resolve_prompt_layers(
 ) -> ResolvedPromptLayers:
     """Resolve and read every file-backed layer this ticket selects.
 
-    This is where a missing context, skill, or resource raises `ComposeError`
+    This is where a missing context or resource raises `ComposeError`
     and a layer file that vanished between resolve and read raises
     `FileNotFoundError`; the ticket's own shape (a missing blackboard fence)
     is checked here too. `coga launch` calls it as its pre-write refusal
@@ -326,35 +330,23 @@ def resolve_prompt_layers(
             _prompt_text(pctx.read_text(encoding="utf-8"), drop_title=True),
             ref="context.md",
             path=str(pctx),
+            source=_display_path(cfg, pctx),
         )
 
     # 4. ticket-attached contexts
-    ticket_contexts: list[PromptLayer] = []
-    for ref in ticket.contexts:
-        try:
-            cp = resolve_context_path(cfg, ref)
-        except ConfigError as exc:
-            raise ComposeError(f"Task {task_ref.id_slug!r}: {exc}") from exc
-        if cp is None:
-            checked = _checked_context_paths(cfg, ref)
-            raise ComposeError(
-                f"Task {task_ref.id_slug!r} references context {ref!r}, but no "
-                f"context file exists for it. Checked: {checked}. Create one of "
-                f"those files or remove {ref!r} from the ticket's `contexts:` list."
-            )
-        ticket_contexts.append(PromptLayer(
-            "ticket_context",
-            f"Context — {ref}",
-            _prompt_text(cp.read_text(encoding="utf-8"), drop_title=True),
-            ref=ref,
-            path=str(cp),
-        ))
+    ticket_contexts = [
+        _context_layer(
+            cfg, ref,
+            layer="ticket_context",
+            title=f"Context — {ref}",
+            slug=task_ref.id_slug,
+            owner="the ticket's `contexts:` list",
+        )
+        for ref in ticket.contexts
+    ]
 
-    # 5. ticket-level skills + current workflow step
-    skills: list[PromptLayer] = []
-    for skill_ref in ticket.skills:
-        skills.extend(_skill_layers(cfg, skill_ref, slug=task_ref.id_slug))
-    skills.extend(_step_layers(cfg, ticket, slug=task_ref.id_slug))
+    # 5. current workflow step
+    step = _step_layers(cfg, ticket, slug=task_ref.id_slug)
 
     return ResolvedPromptLayers(
         selection=_layer_selection(
@@ -368,7 +360,7 @@ def resolve_prompt_layers(
         session_conduct=session_conduct,
         repo_context=repo_context,
         ticket_contexts=tuple(ticket_contexts),
-        skills=tuple(skills),
+        step=tuple(step),
         blocker_template=blocker_template,
     )
 
@@ -456,11 +448,11 @@ def compose_prompt_report(
             ref="prompt-blocker-resolution.md",
         ))
 
-    # 3. repo context.md, 4. ticket-attached contexts, 5. skills + step.
+    # 3. repo context.md, 4. ticket-attached contexts, 5. current step.
     if resolved.repo_context is not None:
         layers.append(resolved.repo_context)
     layers.extend(resolved.ticket_contexts)
-    layers.extend(resolved.skills)
+    layers.extend(resolved.step)
 
     # 6. The ticket itself, last and contiguous, in the order it sits on disk:
     # `## Description`, then `## Context`, then the blackboard region below the
@@ -528,7 +520,7 @@ def write_prompt_file(prompt: str, task_ref: TargetRef, dest_dir: Path | None = 
 def _resource(name: str) -> str:
     """Read a packaged fixed prompt layer, as a ComposeError when it can't be read.
 
-    Same shape as a missing context or skill: the layer the human expected is
+    Same shape as a missing context: the layer the human expected is
     absent, so refuse rather than compose a prompt without it. Sharing
     `ComposeError` also keeps it inside the per-task `except` that `coga
     launch` and the megalaunch sweep already have, so one unreadable resource
@@ -641,17 +633,41 @@ def _extract_section(body: str, heading: str) -> str:
     return section_text(body, heading)
 
 
-def _skill_layers(cfg: Config, skill_ref: str, *, slug: str) -> list[PromptLayer]:
-    sp = _resolve_skill(cfg, skill_ref)
-    if sp is None:
-        raise ComposeError(_missing_skill_message(cfg, skill_ref, slug))
-    return [PromptLayer(
-        "top_level_skill",
-        f"Skill: {skill_ref}",
-        _prompt_text(sp.read_text(encoding="utf-8"), drop_title=True),
-        ref=skill_ref,
-        path=str(sp),
-    )]
+def _context_layer(
+    cfg: Config, ref: str, *, layer: str, title: str, slug: str, owner: str,
+) -> PromptLayer:
+    """Resolve and read one attached context as a prompt layer."""
+    try:
+        cp = resolve_context_path(cfg, ref)
+    except ConfigError as exc:
+        raise ComposeError(f"Task {slug!r}: {exc}") from exc
+    if cp is None:
+        checked = _checked_context_paths(cfg, ref)
+        raise ComposeError(
+            f"Task {slug!r} references context {ref!r}, but no context file "
+            f"exists for it. Checked: {checked}. Create one of those files or "
+            f"remove {ref!r} from {owner}."
+        )
+    return PromptLayer(
+        layer,
+        title,
+        _prompt_text(cp.read_text(encoding="utf-8"), drop_title=True),
+        ref=ref,
+        path=str(cp),
+        source=_display_path(cfg, cp),
+    )
+
+
+def _display_path(cfg: Config, path: Path) -> str:
+    """A layer file's path relative to the checkout root, else absolute."""
+    resolved = path.resolve(strict=False)
+    checkout = find_checkout_root(cfg.repo_root)
+    if checkout is not None:
+        try:
+            return resolved.relative_to(checkout.resolve(strict=False)).as_posix()
+        except ValueError:
+            pass
+    return str(resolved)
 
 
 def _step_layers(cfg: Config, ticket: Ticket, *, slug: str) -> list[PromptLayer]:
@@ -660,22 +676,19 @@ def _step_layers(cfg: Config, ticket: Ticket, *, slug: str) -> list[PromptLayer]
         return []
 
     name = current["name"]
-    skill_refs = list(current.get("skills") or [])
+    context_refs = list(current.get("contexts") or [])
 
-    if skill_refs:
-        out: list[PromptLayer] = []
-        for skill_ref in skill_refs:
-            sp = _resolve_skill(cfg, skill_ref)
-            if sp is None:
-                raise ComposeError(_missing_skill_message(cfg, skill_ref, slug))
-            out.append(PromptLayer(
-                "workflow_skill",
-                f"Current step: {name} (skill: {skill_ref})",
-                _prompt_text(sp.read_text(encoding="utf-8"), drop_title=True),
-                ref=skill_ref,
-                path=str(sp),
-            ))
-        return out
+    if context_refs:
+        return [
+            _context_layer(
+                cfg, ref,
+                layer="step_context",
+                title=f"Current step: {name} — {ref}",
+                slug=slug,
+                owner=f"the workflow step {name!r} `contexts:` list",
+            )
+            for ref in context_refs
+        ]
 
     # Inline: load workflow, pull the matching heading
     wf_name = (ticket.workflow or {}).get("name")
@@ -717,24 +730,6 @@ def _step_layers(cfg: Config, ticket: Ticket, *, slug: str) -> list[PromptLayer]
 
 def _checked_context_paths(cfg: Config, ref: str) -> str:
     return ", ".join(str(path) for path in context_resolution_paths(cfg, ref))
-
-
-def _resolve_skill(cfg: Config, skill_ref: str) -> Path | None:
-    """Resolve a skill, reporting an invalid local override as unresolved."""
-    try:
-        return resolve_skill_path(cfg, skill_ref)
-    except LocalOverrideError:
-        return None
-
-
-def _missing_skill_message(cfg: Config, skill_ref: str, slug: str) -> str:
-    message = missing_skill_message(cfg, skill_ref, source=f"Task {slug!r}")
-    if skill_ref == "coga/megalaunch/run":
-        return message
-    return (
-        f"{message} Create one of those files or remove {skill_ref!r} from "
-        "the workflow step / ticket `skills:` list."
-    )
 
 
 __all__ = [

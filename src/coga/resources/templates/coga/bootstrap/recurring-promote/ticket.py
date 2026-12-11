@@ -65,14 +65,6 @@ def promote(
         f"Promoted {outcome.source_slug} → recurring/{outcome.name} "
         f"({outcome.path}) on schedule {schedule!r}."
     )
-    if outcome.dropped_skills:
-        typer.secho(
-            "Dropped ticket-level skills "
-            f"{', '.join(outcome.dropped_skills)}: `skills:` is never copied "
-            "into a period task. Put them on the template workflow's steps.",
-            fg=typer.colors.YELLOW,
-            err=True,
-        )
     if outcome.dropped_blackboard:
         typer.secho(
             "Dropped the task's blackboard: a template blackboard holds "

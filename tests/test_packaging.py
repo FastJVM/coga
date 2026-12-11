@@ -32,12 +32,12 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/trim-log/ticket.py",
     "coga/resources/templates/coga/recurring/trim-log/operations.md",
     "coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md",
-    "coga/resources/templates/coga/bootstrap/skills/git/session-exit/session_publish.py",
-    "coga/resources/templates/coga/bootstrap/skills/git/_lib/ticket_git.py",
-    "coga/resources/templates/coga/bootstrap/skills/git/_lib/git_workflow.py",
-    "coga/resources/templates/coga/bootstrap/skills/git/_lib/recurring_publication.py",
-    "coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py",
-    "coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
+    "coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py",
+    "coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py",
+    "coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/git_workflow.py",
+    "coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/recurring_publication.py",
+    "coga/resources/templates/coga/recurring/dream/validate-drift/run.py",
+    "coga/resources/templates/coga/recurring/dream/cleanup-orphan-markers/run.py",
     "coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py",
     "coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py",
     "coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py",
@@ -69,12 +69,8 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/unblock/ticket.py",
     "coga/resources/templates/coga/bootstrap/ticket/ticket.md",
     "coga/resources/templates/coga/bootstrap/ticket/ticket.py",
-    "coga/resources/templates/coga/bootstrap/skills/bootstrap/"
-    "ticket/SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/scan/"
-    "scan-protocol/SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/coga/"
-    "blockers/remind/SKILL.md",
+    "coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/interview/SKILL.md",
+    "coga/resources/templates/coga/recurring/dream/scan/scan-protocol.md",
     "coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md",
     "coga/resources/templates/coga/bootstrap/contexts/coga/important/SKILL.md",
     "coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md",
@@ -91,30 +87,20 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     # Dream workflow without hand-copying.
     "coga/resources/templates/coga/bootstrap/workflows/brief-for-human.md",
     "coga/resources/templates/coga/bootstrap/workflows/draft-for-human.md",
-    "coga/resources/templates/coga/bootstrap/workflows/code/"
-    "with-review.md",
-    "coga/resources/templates/coga/bootstrap/workflows/code/"
-    "design-then-implement.md",
-    "coga/resources/templates/coga/bootstrap/workflows/code/"
-    "with-self-review.md",
-    "coga/resources/templates/coga/bootstrap/workflows/code/"
-    "agent-merge.md",
-    "coga/resources/templates/coga/bootstrap/workflows/docs/"
-    "with-review.md",
-    # …and the code/* skills those workflows reference.
-    "coga/resources/templates/coga/bootstrap/skills/code/design/SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/code/review-design/"
-    "SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/code/address-pr-comments/"
-    "SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/code/implement/"
-    "SKILL.md",
+    "coga/resources/templates/coga/bootstrap/workflows/code/with-review.md",
+    "coga/resources/templates/coga/bootstrap/workflows/code/design-then-implement.md",
+    "coga/resources/templates/coga/bootstrap/workflows/code/with-self-review.md",
+    "coga/resources/templates/coga/bootstrap/workflows/code/agent-merge.md",
+    "coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md",
+    # …and the step contexts those workflows reference.
+    "coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/design/SKILL.md",
+    "coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/review-design/SKILL.md",
+    "coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/address-pr-comments/SKILL.md",
+    "coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/implement/SKILL.md",
     "coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/seed_local_config.py",
-    "coga/resources/templates/coga/bootstrap/skills/code/merge-pr/SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/code/open-pr/SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/code/peer-review/SKILL.md",
-    "coga/resources/templates/coga/bootstrap/skills/code/self-qa/SKILL.md",
-    "coga/resources/templates/coga/skills/_template/SKILL.md",
+    "coga/resources/templates/coga/bootstrap/workflows/_scripts/code/merge-pr/README.md",
+    "coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/peer-review/SKILL.md",
+    "coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/self-qa/SKILL.md",
     "coga/resources/templates/coga/contexts/.gitignore",
     "coga/resources/templates/coga/bootstrap/workflows/build/onboarding.md",
     "coga/resources/templates/coga/workflows/_template.md",
@@ -124,7 +110,7 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/dream/ticket.md",
     "coga/resources/templates/coga/recurring/blocker-reminders/ticket.py",
     "coga/resources/templates/coga/tasks/coga-build/ticket.md",
-    "coga/resources/templates/coga/bootstrap/skills/direct/body/SKILL.md",
+    "coga/resources/templates/coga/bootstrap/contexts/coga/steps/direct/body/SKILL.md",
 )
 
 
@@ -134,9 +120,9 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGED_ROOT = Path("src/coga/resources/templates/coga")
 LIVE_ROOT = Path("coga")
-BUNDLED_AREAS = frozenset({"contexts", "skills", "workflows"})
+BUNDLED_AREAS = frozenset({"contexts", "workflows"})
 GENERATED_TEMPLATE_DIRS = frozenset(
-    {".coga", ".venv", ".agent-skills", ".claude", ".codex", "__pycache__"}
+    {".coga", ".venv", ".claude", ".codex", "__pycache__"}
 )
 REQUIRED_RESOURCES_FILE = Path("tests/required_package_resources.txt")
 
@@ -336,9 +322,9 @@ def test_live_counterpart_exceptions_stay_real_and_explained() -> None:
 
 def test_inventory_rejects_an_accidental_twin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
-    packaged = tmp_path / PACKAGED_ROOT / "bootstrap/skills/new/thing/SKILL.md"
+    packaged = tmp_path / PACKAGED_ROOT / "bootstrap/workflows/new/thing.md"
     # Both possible live roots must be checked, not just the first match.
-    lives = ["coga/skills/new/thing/SKILL.md", "coga/bootstrap/skills/new/thing/SKILL.md"]
+    lives = ["coga/workflows/new/thing.md", "coga/bootstrap/workflows/new/thing.md"]
     for path in [packaged, *(tmp_path / name for name in lives)]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("same\n", encoding="utf-8")
@@ -416,7 +402,7 @@ def test_inventory_rejects_a_deleted_package_owner(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
     path = tmp_path / REQUIRED_RESOURCES_FILE
     path.parent.mkdir(parents=True)
-    path.write_text(f"{PACKAGED_ROOT.as_posix()}/bootstrap/skills/gone/SKILL.md\n", encoding="utf-8")
+    path.write_text(f"{PACKAGED_ROOT.as_posix()}/bootstrap/contexts/gone/SKILL.md\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="required package resource missing"):
         test_required_package_resources_exist()
 
@@ -431,12 +417,12 @@ def test_ownership_rejects_a_stale_exception(tmp_path: Path, monkeypatch: pytest
 
 def test_authoring_starters_must_be_ignored_and_untracked(git_repo, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", git_repo.root)
-    live = "coga/skills/_template/SKILL.md"
-    for name in (live, f"{PACKAGED_ROOT}/skills/_template/SKILL.md"):
+    live = "coga/workflows/_template.md"
+    for name in (live, f"{PACKAGED_ROOT}/workflows/_template.md"):
         path = git_repo.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("starter\n", encoding="utf-8")
-    (git_repo.root / ".gitignore").write_text("coga/skills/_template/\n", encoding="utf-8")
+    (git_repo.root / ".gitignore").write_text("coga/workflows/_template.md\n", encoding="utf-8")
     assert _discover_live_packaged_twins() == ()
     git_repo.git("add", "-f", "--", live)
     assert "unapproved live counterpart" in _ownership_problems()[0]
@@ -452,8 +438,8 @@ def test_twin_discovery_ignores_generated_installation_artifacts(
             "src/coga/resources/templates/coga/contexts/.gitignore",
         ),
         (
-            "coga/skills/new-skill/attachment.py",
-            "src/coga/resources/templates/coga/bootstrap/skills/new-skill/attachment.py",
+            "coga/workflows/_scripts/new-script/helper.py",
+            "src/coga/resources/templates/coga/bootstrap/workflows/_scripts/new-script/helper.py",
         ),
     )
     for pair in expected:
@@ -469,7 +455,6 @@ def test_twin_discovery_ignores_generated_installation_artifacts(
             ".coga/.venv/bin/activate",
             ".coga/bin/coga",
             ".venv/bin/activate",
-            ".agent-skills/generated/SKILL.md",
             ".claude/settings.json",
             ".codex/config.toml",
             "__pycache__/ticket.cpython-312.pyc",
@@ -504,6 +489,7 @@ REQUIRED_BOOTSTRAP_CONTEXT_REFS = frozenset(
         "coga/cli",
         "coga/configuration",
         "coga/context-layout",
+        "coga/context-layout/ownership",
         "coga/edge-code",
         "coga/extension-model",
         "coga/first-task",
@@ -529,10 +515,17 @@ REQUIRED_BOOTSTRAP_CONTEXT_REFS = frozenset(
         "coga/sandboxes",
         "coga/script-tickets",
         "coga/secrets",
-        "coga/skill-management",
         "coga/git",
         "coga/tickets",
         "coga/tickets/authoring",
+        "coga/tickets/authoring/interview",
+        "coga/steps/code/address-pr-comments",
+        "coga/steps/code/design",
+        "coga/steps/code/implement",
+        "coga/steps/code/peer-review",
+        "coga/steps/code/review-design",
+        "coga/steps/code/self-qa",
+        "coga/steps/direct/body",
         "coga/tickets/discovery",
         "coga/uninstall",
         "coga/usage",
@@ -560,9 +553,9 @@ def _canonical_context_refs() -> frozenset[str]:
     """Every topic under the canonical root: each directory with a SKILL.md."""
     root = REPO_ROOT / _canonical_contexts_root()
     return frozenset(
-        skill.parent.relative_to(root).as_posix()
-        for skill in root.rglob("SKILL.md")
-        if "_template" not in skill.relative_to(root).parts
+        topic.parent.relative_to(root).as_posix()
+        for topic in root.rglob("SKILL.md")
+        if "_template" not in topic.relative_to(root).parts
     )
 
 
@@ -777,7 +770,6 @@ REPO_BLOB_URL = "https://github.com/FastJVM/coga/blob/main/"
 def _context_navigation_sources() -> tuple[Path, ...]:
     """Live guidance and shipped prose, without archives or generated views."""
     from coga.recurring_state import is_carrier_file
-    from coga.skill import Skill
 
     contexts = REPO_ROOT / _canonical_contexts_root()
     sources = set(contexts.rglob("*.md"))
@@ -787,13 +779,8 @@ def _context_navigation_sources() -> tuple[Path, ...]:
         if relative.suffix == ".md"
     )
     sources.update((REPO_ROOT / "src/coga/resources").glob("*.md"))
-    for area in ("skills", "workflows", "bootstrap", "recurring"):
+    for area in ("workflows", "bootstrap", "recurring"):
         for directory, dirs, names in os.walk(REPO_ROOT / LIVE_ROOT / area):
-            if area == "skills" and "SKILL.md" in names:
-                metadata = Skill.load(Path(directory) / "SKILL.md").frontmatter.get("metadata")
-                if isinstance(metadata, dict) and metadata.get("github-repo"):
-                    dirs[:] = []
-                    continue  # Upstream documentation has its own link targets.
             dirs[:] = [name for name in dirs if name not in GENERATED_TEMPLATE_DIRS]
             sources.update(
                 Path(directory) / name for name in names
@@ -910,8 +897,7 @@ def test_executable_context_instructions_honor_layout_override() -> None:
     knowledge_scan = (
         repo_root
         / (
-            "src/coga/resources/templates/coga/bootstrap/skills/bootstrap/"
-            "dream/scan/knowledge-scan/SKILL.md"
+            "src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md"
         )
     ).read_text(encoding="utf-8")
     onboarding = (repo_root / PACKAGED_ROOT / "bootstrap/workflows/build/onboarding.md").read_text(encoding="utf-8")
@@ -1060,18 +1046,18 @@ def test_packaged_workflow_scripts_have_their_canonical_paths() -> None:
     }
 
     assert packaged == {
-        "bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
-        "bootstrap/skills/bootstrap/dream/tasks/validate-drift/run.py",
-        "bootstrap/skills/code/merge-pr/run.py",
-        "bootstrap/skills/git/migration-publish/run.py",
-        "bootstrap/skills/git/open-branch/run.py",
-        "bootstrap/skills/git/push-and-open-pr/run.py",
-        "bootstrap/skills/git/recurring-enter/run.py",
-        "bootstrap/skills/git/recurring-exit/run.py",
-        "bootstrap/skills/git/recurring-publish/run.py",
-        "bootstrap/skills/git/session-exit/run.py",
-        "bootstrap/skills/git/ticket-enter/run.py",
-        "bootstrap/skills/git/ticket-exit/run.py",
+        "recurring/dream/cleanup-orphan-markers/run.py",
+        "recurring/dream/validate-drift/run.py",
+        "bootstrap/workflows/_scripts/code/merge-pr/run.py",
+        "bootstrap/workflows/_scripts/git/migration-publish/run.py",
+        "bootstrap/workflows/_scripts/git/open-branch/run.py",
+        "bootstrap/workflows/_scripts/git/push-and-open-pr/run.py",
+        "bootstrap/workflows/_scripts/git/recurring-enter/run.py",
+        "bootstrap/workflows/_scripts/git/recurring-exit/run.py",
+        "bootstrap/workflows/_scripts/git/recurring-publish/run.py",
+        "bootstrap/workflows/_scripts/git/session-exit/run.py",
+        "bootstrap/workflows/_scripts/git/ticket-enter/run.py",
+        "bootstrap/workflows/_scripts/git/ticket-exit/run.py",
     }
     assert live == set()
 
@@ -1145,7 +1131,7 @@ def test_address_pr_comments_recurring_wrapper_delegates_to_command_ticket() -> 
     assert "gh pr list --state open --limit 10000" in command.body
     assert "usage: coga address-pr-comments [PR]" in command.body
     # The unattended sweep shares the PR mechanics and owns its escalation.
-    assert "coga/skills/code/address-pr-comments/SKILL.md" in command.body
+    assert "coga/steps/code/address-pr-comments" in command.body
     assert "sweep-specific worktree and escalation rules apply here" in command.body
     assert "There is no attending human" in command.body
     # Re-run guard is the fixed marker, never the reply's author.
@@ -1241,7 +1227,7 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
             name.startswith(prefix) and _local_only_context(name.removeprefix(prefix))
             for name in names
         )
-    # Reusable workflows/skills ship only under bootstrap/, never at the old
+    # Reusable workflows ship only under bootstrap/, never at the old
     # seed paths as a second copy.
     assert not any(
         name.startswith("coga/resources/templates/coga/workflows/")
@@ -1250,7 +1236,7 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
     )
     assert not any(
         name.startswith("coga/resources/templates/coga/skills/")
-        and "/_template/" not in name
+        or "/bootstrap/skills/" in name
         for name in names
     )
 
@@ -1371,7 +1357,7 @@ from coga.cli import app
 from coga.config import load_config
 from coga.recurring import create_named, iter_template_sources, resolve_template_source
 from coga.taskfile import read_blackboard
-from coga.paths import resolve_skill_path, resolve_workflow_path, resolve_context_path
+from coga.paths import resolve_script_library, resolve_workflow_path, resolve_context_path
 from coga.tasks import resolve_bootstrap
 import subprocess, sys
 assert "installed" in coga.__file__, coga.__file__
@@ -1383,11 +1369,12 @@ def forbidden(*args, **kwargs):
 with patch("coga.commands.init._offer_optional_tools"):
     result=CliRunner().invoke(app,["init",".","--user","tester"])
 assert result.exit_code == 0, result.output
-for gone in ("recurring/trim-log", "recurring/dream", "workflows/direct", "skills/direct"):
+for gone in ("recurring/trim-log", "recurring/dream", "workflows/direct", "workflows/_scripts"):
     assert not Path("coga", gone).exists(), gone
 cfg=load_config(Path("coga"))
 # Every resource type resolves from the installed package.
-assert "installed" in str(resolve_skill_path(cfg, "direct/body"))
+assert "installed" in str(resolve_context_path(cfg, "coga/steps/direct/body"))
+assert "installed" in str(resolve_script_library(cfg.repo_root, "git/ticket-enter"))
 assert "installed" in str(resolve_workflow_path(cfg, "direct/body"))
 assert "installed" in str(resolve_workflow_path(cfg, "trim-log/run"))
 assert "installed" in str(resolve_context_path(cfg, "coga/recurring/templates"))

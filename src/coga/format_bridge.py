@@ -143,7 +143,9 @@ def _commands(lines: list[str]) -> str:
 
 
 def _git_script() -> Path:
-    return packaged_template_path("bootstrap", "skills", "git", "migration-publish", "run.py")
+    return packaged_template_path(
+        "bootstrap", "workflows", "_scripts", "git", "migration-publish", "run.py",
+    )
 
 
 def _publish(cfg: Config, state: dict) -> tuple[int, bool]:

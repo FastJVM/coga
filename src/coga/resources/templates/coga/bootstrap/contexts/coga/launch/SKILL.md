@@ -35,7 +35,7 @@ there is no agent fallback. Arguments remain separate ordered argv elements;
 the child inherits stdin/stdout/stderr and runs from the host repository root.
 Stdout belongs to the script; Coga errors and alias framing use stderr.
 
-Coga performs no audit, notification, usage capture, skill-view refresh,
+Coga performs no audit, notification, usage capture,
 checkout preparation/return, fetch, refresh, push probe, publication or CLI
 exit sweep, on success or refusal. Declared secrets still resolve before
 spawn, with the ordinary scoping/redaction and fresh script environment
@@ -109,7 +109,7 @@ Agent sessions also stop on process failure or a liveness limit.
 A workflow's `enter` step script runs before each step of the chain, and its
 `exit` script runs inside the lifecycle command that changes the step
 ([coga/workflows](../workflows/SKILL.md#step-scripts)). Launch copies the
-script's skill into the launch `$TMPDIR` and runs it with the ticket and tmp
+script's directory into the launch `$TMPDIR` and runs it with the ticket and tmp
 environment and no secrets. A failed `enter` refuses the step before its
 executor starts; after `enter` launch re-reads config and the ticket from
 the checkout the script left. A recorded `exit` failure also stops a new
@@ -138,7 +138,7 @@ directory error if it cannot list the area.
 
 `TMPDIR`, `TMP`, and `TEMP` point at the token directory. Nested launches
 create sibling tokens. `COGA_SYSTEM_TMPDIR` preserves the system temp for
-Coga's own per-user locks, prompt files, sentinels, and skill scratch.
+Coga's own per-user locks, prompt files, sentinels, and script scratch.
 An attended or delegated launch holds one scope through its step chain,
 including the script phase and step-start hooks. Megalaunch opens a scope
 per child chain, and guided
@@ -169,8 +169,8 @@ limit of about 108 bytes.
 
 - `--prompt-report` prints each composed layer, exact refs, bytes, and
   `characters / 4` token estimates without spawning. It refuses a `ticket.py`
-  target and never executes ticket code. It refreshes the agent-skill view
-  and selects the read-only prompt path.
+  target and never executes ticket code. It selects the read-only prompt
+  path.
 - `--idle-timeout` / `--max-session` (off by default) tear down a stalled or
   runaway REPL; the launch then exits 124 and does not chain.
 - On native Windows the agent owns the console, so idleness cannot be
