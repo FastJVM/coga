@@ -26,7 +26,7 @@ workflow:
     skills:
     - code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -144,13 +144,14 @@ ordinary ticket.
 branch: coga/simplify-11-migrate-draft-and-paused-tickets-to-
 base: main
 remote: origin
+reviewed: 87379b85a7d7886ea15e3c9f0951373d689d69dd
 
 ## Implement handoff (2026-12-10)
 
 Owner decisions (attended implement session, 2026-12-10):
 - Shape: new packaged command ticket `bootstrap/migrate-removed-statuses`,
   modeled on `migrate-in-progress` (report by default, `--apply`, `--path`).
-- Include parked `_`-prefixed trees (90 of the 110 affected tickets here).
+- Include parked `_`-prefixed trees (84 of the 110 affected tickets here).
 - Hook it into the simplify/13 format bridge. The bridge detects
   `draft`/`paused` only on discovered tickets (no extra walk). The worker
   it runs also rewrites parked trees.
@@ -164,77 +165,106 @@ Done:
 - Tickets are rewritten via `Ticket.render`, like every CLI write. A few
   tickets got YAML re-rendering (list indent, long title wrap) and no value
   changes.
-- The repo migration was applied: 110 tickets, including untracked
-  `coga/tasks/overnight/`. `coga validate` went from 26 `invalid-status`
-  errors to 0, with no `missing-main-agent`. The ticket-state changes are
-  left uncommitted for the exit script to publish on the base.
-- simplify/9's body now lists the new migration for deletion.
-- `run.py rebase` refused on the dirty tree after shelving the live ticket,
-  so I restored it with `run.py restore`. No rebase was needed: HEAD already
-  contains `origin/main` (160d0da13).
+- The implementer applied the migration locally and added the new worker to
+  simplify/9's deletion scope. The implementer's Linux suite passed with
+  3147 passed and 27 skipped on 92c33b2b6.
+
+## Peer review
+
+Codex independently reviewed Claude's implementation and reproduced four
+issues on 92c33b2b6. The owner approved corrections during this session.
+Reserved templates were included, report mode could omit affected tickets
+when apply would fail, a list-valued status could interrupt bridge admission,
+and a failed manual audit append left a converted ticket without its event.
+Codex wrote and reviewed the fixes in 76b5bf928. The focused regressions pass.
+
+Base commit e007ef446f2947d70dc237f7cac231ec40095e46 is on origin/main.
+Verified all 110 ticket/event pairs in the committed tree: 102 drafts became
+active, eight paused tickets became blocked with the system blocker, and the
+108 previously tracked tickets retained their steps. The two newly tracked
+overnight tickets have creation and migration events. The 84 parked tickets
+are included. The only additional body change was simplify/9's cleanup note.
+
+The review head incorporates the published branch and the migrated base.
+The ticket-enter rebase produced the same file tree as the merge. The merge
+was retained to allow an ordinary fast-forward push of the published branch.
+A read-only launch reports zero remaining tickets, and repo validation reports
+zero errors and 70 warnings. The full Linux receipt is recorded below.
 
 ## PR
 
 ```yaml
 title: Migrate draft and paused tickets to the current status set
 author: claude
-author_evidence: >-
-  Attended implement session run by Claude Opus 5.5 (claude-opus-5-5).
-head: 92c33b2b692b4cf1a9ebc86ee86a195aebd55031
-base: 160d0da13e0dda6fd161ee8c3f493f1d459cc0d0
+author_evidence: "Claude Opus 5.5 implemented the migration. Codex authored four owner-approved corrections\
+  \ during peer review."
+head: 87379b85a7d7886ea15e3c9f0951373d689d69dd
+base: e007ef446f2947d70dc237f7cac231ec40095e46
 depth: deep
-rationale: >-
-  Adds a ticket-rewriting migration and extends the format bridge, which
-  auto-applies and publishes to the base in active repos. No independent
-  review yet; peer-review follows.
-implementation: >-
-  New packaged command ticket bootstrap/migrate-removed-statuses. Lists
-  draft/paused tickets (parked trees included); --apply rewrites draft to
-  active and paused to blocked with a "migrated from paused" blocker, keeps
-  step, backfills the default agent on stepped tickets without one, and logs
-  one system event per ticket. The format bridge detects draft/paused on
-  discovered tickets and runs the worker with the other migrations.
-deviations: >-
-  Rewrites use Ticket.render (canonical YAML) rather than the line-surgical
-  rewrite of migrate-in-progress, because the paused case edits the blackboard
-  and the agent backfill adds a key. CRLF and nonstandard YAML formatting are
-  normalized as by any CLI write.
-limitations: >-
-  Bridge detection ignores parked trees, so a repo whose only draft/paused
-  tickets are parked is not auto-migrated until one is unparked or the
-  command is run by hand. Windows and macOS not run (per-change Linux tier).
+rationale: "Deep review is warranted because an active repository can apply and publish the ticket rewrites\
+  \ during a recurring sweep."
+implementation: "The packaged migration reports affected live and parked tickets. Apply converts draft\
+  \ to active and paused to blocked, adds the pause reason, preserves steps, backfills a missing main\
+  \ agent on stepped tickets, and records one migration event. The bridge includes these changes in its\
+  \ base commit."
+deviations: "Ticket.render normalizes YAML formatting and line endings during apply. On manual audit append\
+  \ failure the worker restores the original ticket bytes if the ticket still matches its write."
+limitations: "Bridge detection visits discovered tickets. If only parked tickets need migration, run the\
+  \ command explicitly. Native Windows and macOS verification is deferred to release."
 files:
-  src/coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.py: The migration worker.
-  src/coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.md: Command ticket documentation.
-  src/coga/format_bridge.py: Detect draft/paused tickets and run the new worker.
-  src/coga/validate.py: Point the invalid-status hint at the new command.
-  src/coga/lifecycle.py: Comment names the new migration owner.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Document the migration.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Bridge now runs three local migrations.
-  docs/contexts/coga-dev/codebase/SKILL.md: Source map names the new command ticket.
-  docs/release-notes/removed-statuses.md: Operator release note.
-  tests/test_migrate_removed_statuses.py: Worker tests (report, apply, agent backfill, parked, --path, launch).
-  tests/test_format_bridge.py: Sweep migrates draft, paused and parked tickets in one commit.
-  tests/test_validate.py: Hint assertion names the new command.
-  tests/test_migrate_step_scripts.py: Parser-only dispatch covers the new worker.
-  tests/packaged_code.py: Register the packaged module for import.
-  tests/required_package_resources.txt: Require the new package resources.
-  tests/test_packaging.py: Allow the new packaged script.
-  tests/test_edge_distribution.py: List the new edge script.
+  src/coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.py: "The migration worker."
+  src/coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.md: "Command ticket documentation."
+  src/coga/format_bridge.py: "Detect draft/paused tickets and run the new worker."
+  src/coga/validate.py: "Point the invalid-status hint at the new command."
+  src/coga/lifecycle.py: "Comment names the new migration owner."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Document the migration."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Bridge now runs three local\
+    \ migrations."
+  docs/contexts/coga-dev/codebase/SKILL.md: "Source map names the new command ticket."
+  docs/release-notes/removed-statuses.md: "Operator release note."
+  tests/test_migrate_removed_statuses.py: "Worker tests (report, apply, agent backfill, parked, --path,\
+    \ launch)."
+  tests/test_format_bridge.py: "Sweep migrates draft, paused and parked tickets in one commit."
+  tests/test_validate.py: "Hint assertion names the new command."
+  tests/test_migrate_step_scripts.py: "Parser-only dispatch covers the new worker."
+  tests/packaged_code.py: "Register the packaged module for import."
+  tests/required_package_resources.txt: "Require the new package resources."
+  tests/test_packaging.py: "Allow the new packaged script."
+  tests/test_edge_distribution.py: "List the new edge script."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; independent peer-review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 87379b85a7d7886ea15e3c9f0951373d689d69dd
+  base: e007ef446f2947d70dc237f7cac231ec40095e46
+  detail: "Codex reviewed the full base-to-head diff, exercised manual and automatic entry points, reproduced\
+    \ four findings, and verified their fixes on this head. The original implementation was a separate\
+    \ Claude session. Codex authored and self-reviewed the corrections. All four findings are resolved."
 checks:
-  - command: .venv/bin/python -m pytest -q
-    status: passed
-    head: 92c33b2b692b4cf1a9ebc86ee86a195aebd55031
-    base: 160d0da13e0dda6fd161ee8c3f493f1d459cc0d0
-    detail: 3147 passed, 27 skipped (run on the identical uncommitted tree just before commit).
-  - command: .venv/bin/coga validate --json
-    status: passed
-    head: 92c33b2b692b4cf1a9ebc86ee86a195aebd55031
-    base: 160d0da13e0dda6fd161ee8c3f493f1d459cc0d0
-    detail: After applying the migration, no errors; invalid-status 26 -> 0, warnings unchanged.
+- command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+  status: passed
+  head: 87379b85a7d7886ea15e3c9f0951373d689d69dd
+  base: e007ef446f2947d70dc237f7cac231ec40095e46
+  detail: "Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 3150 passed, 27 skipped in 288.14s (0:04:48)."
+- command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_migrate_removed_statuses.py tests/test_format_bridge.py
+    -k 'unrelated_malformed or migrate_removed'
+  status: passed
+  head: 87379b85a7d7886ea15e3c9f0951373d689d69dd
+  base: e007ef446f2947d70dc237f7cac231ec40095e46
+  detail: "9 passed, 41 deselected in 1.54s on Linux, Python 3.12.12."
+- command: PYTHONPATH=$PWD/src .venv/bin/coga validate --json
+  status: passed
+  head: 87379b85a7d7886ea15e3c9f0951373d689d69dd
+  base: e007ef446f2947d70dc237f7cac231ec40095e46
+  detail: "Repository validation completed with 0 errors and 70 warnings."
+- command: PYTHONPATH=$PWD/src .venv/bin/coga launch --read-only bootstrap/migrate-removed-statuses
+  status: passed
+  head: 87379b85a7d7886ea15e3c9f0951373d689d69dd
+  base: e007ef446f2947d70dc237f7cac231ec40095e46
+  detail: "Report mode found no draft or paused tickets after the repository migration."
+- command: git diff --check origin/main...HEAD
+  status: passed
+  head: 87379b85a7d7886ea15e3c9f0951373d689d69dd
+  base: e007ef446f2947d70dc237f7cac231ec40095e46
+  detail: "No whitespace errors. Verified the 17-file diff against the migrated base."
 ```
