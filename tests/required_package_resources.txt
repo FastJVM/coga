@@ -175,5 +175,7 @@ src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.md
 src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py
 src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.md
 src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py
+src/coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.md
+src/coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.py
 src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.md
 src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py

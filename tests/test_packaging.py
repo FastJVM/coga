@@ -40,6 +40,7 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/skills/bootstrap/dream/tasks/cleanup-orphan-markers/run.py",
     "coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py",
     "coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py",
+    "coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.py",
     "coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py",
     "coga/resources/templates/coga/bootstrap/skills/coga/releasing/SKILL.md",
     "coga/resources/templates/coga/bootstrap/skills/coga/testing/clean-install/SKILL.md",

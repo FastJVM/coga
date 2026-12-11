@@ -54,16 +54,20 @@ whole session. Status therefore never says whether a session is live;
 Tickets that still say `status: draft` or `status: paused` fail
 `coga validate` with `invalid-status`; the message names the fix (`draft`
 becomes `active`; `paused` becomes `blocked` with its reason recorded through
-`coga block`). Tickets written before `in_progress` was removed fail the same
-way. Run `coga launch bootstrap/migrate-in-progress` in the
-checkout that holds ticket state to list them. With affected sessions
-stopped, rerun with `-- --apply` to rewrite each to `active` and keep its
-step; `-- --path <ticket>` limits it to one ticket. The command ticket is
-temporary.
+`coga block`). Run `coga launch bootstrap/migrate-removed-statuses` in the
+checkout that holds ticket state to list them, parked `_`-prefixed trees
+included. Rerun with `-- --apply` to rewrite them: `draft` becomes `active`,
+and `paused` becomes `blocked` with a `## Blockers` entry "migrated from
+paused". Each keeps its step, and a stepped ticket with no `agent:` gets the
+configured default agent. Tickets written before `in_progress` was removed
+fail the same way. `coga launch bootstrap/migrate-in-progress` lists them,
+and `-- --apply` rewrites each to `active` and keeps its step. Stop affected
+sessions before applying either. `-- --path <ticket>` limits a run to one
+ticket. Both command tickets are temporary.
 Review and commit the ticket and audit log changes.
 
 Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
-runs the `in_progress` rewrite for you. An active repo's sweep applies it, and an attended
+runs these status rewrites for you. An active repo's sweep applies it, and an attended
 launch asks first. Each rewritten ticket gains one `system` event in its own
 `events.log`. The legacy `coga/log.md` stays as it is.
 

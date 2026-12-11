@@ -2265,7 +2265,7 @@ def test_removed_statuses_are_invalid_with_migration_hint(
     issue = next(i for i in run(cfg).issues if i.kind == "invalid-status")
     assert issue.severity == "error"
     assert f"`{status}` was removed" in issue.message
-    assert "simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta" in issue.message
+    assert "bootstrap/migrate-removed-statuses -- --apply" in issue.message
 
 
 def test_validate_requires_a_main_agent_once_a_step_is_seeded(repo: Path) -> None:
