@@ -10,25 +10,23 @@ workflow:
   exit: git/ticket-exit
   steps:
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
     requires: branch
     checkout: create-or-reuse
   - name: peer-review
-    skills:
-    - code/peer-review
+    contexts:
+    - coga/steps/code/peer-review
     assignee: other-agent
     checkout: reuse-required
   - name: open-pr
-    skills:
-    - code/open-pr
     assignee: agent
     requires: pr
     checkout: control
   - name: review
-    skills:
-    - code/address-pr-comments
+    contexts:
+    - coga/steps/code/address-pr-comments
     assignee: owner
     checkout: reuse-required
 agent: claude

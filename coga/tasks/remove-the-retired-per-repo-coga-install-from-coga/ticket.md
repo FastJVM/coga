@@ -9,33 +9,31 @@ workflow:
   exit: git/ticket-exit
   steps:
   - name: design
-    skills:
-    - code/design
+    contexts:
+    - coga/steps/code/design
     assignee: agent
   - name: evaluate-design
-    skills:
-    - code/review-design
+    contexts:
+    - coga/steps/code/review-design
     assignee: other-agent
   - name: review-design
-    skills: []
     assignee: owner
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
     requires: branch
   - name: peer-review
-    skills:
-    - code/peer-review
+    contexts:
+    - coga/steps/code/peer-review
     assignee: other-agent
   - name: push-and-open-pr
-    skills: []
     assignee: agent
     requires: pr
     run: git/push-and-open-pr
   - name: review
-    skills:
-    - code/address-pr-comments
+    contexts:
+    - coga/steps/code/address-pr-comments
     assignee: owner
 step: 1 (design)
 agent: claude

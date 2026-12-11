@@ -6,7 +6,6 @@ workflow:
   name: human/run
   steps:
   - name: execute
-    skills: []
     assignee: owner
 step: 1 (execute)
 agent: claude

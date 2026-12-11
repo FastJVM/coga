@@ -12,19 +12,16 @@ workflow:
   name: code/with-self-review
   steps:
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
   - name: self-qa
-    skills:
-    - code/self-qa
+    contexts:
+    - coga/steps/code/self-qa
     assignee: agent
   - name: pr
-    skills:
-    - code/open-pr
     assignee: agent
   - name: review
-    skills: []
     assignee: owner
 ---
 

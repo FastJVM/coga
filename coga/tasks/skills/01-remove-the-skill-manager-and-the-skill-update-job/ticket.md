@@ -5,7 +5,6 @@ owner: nicktoper
 contexts:
 - coga-dev/principles
 - coga-dev/microkernel
-- coga/skill-management
 - coga/cli
 - coga/recurring
 workflow:
@@ -14,22 +13,21 @@ workflow:
   exit: git/ticket-exit
   steps:
   - name: implement
-    skills:
-    - code/implement
+    contexts:
+    - coga/steps/code/implement
     assignee: agent
     requires: branch
   - name: peer-review
-    skills:
-    - code/peer-review
+    contexts:
+    - coga/steps/code/peer-review
     assignee: other-agent
   - name: push-and-open-pr
-    skills: []
     assignee: agent
     requires: pr
     run: git/push-and-open-pr
   - name: review
-    skills:
-    - code/address-pr-comments
+    contexts:
+    - coga/steps/code/address-pr-comments
     assignee: owner
 agent: claude
 ---
