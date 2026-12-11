@@ -1,6 +1,6 @@
 ---
 title: Recruit first users
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

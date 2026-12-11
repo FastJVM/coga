@@ -1,7 +1,7 @@
 ---
 title: Add a first-class relay config directory for machine-local config and secret
   files
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

@@ -1,6 +1,6 @@
 ---
 title: Implement accepted ticket-interview improvements
-status: paused
+status: blocked
 owner: nicktoper
 agent: claude
 workflow:
@@ -124,3 +124,9 @@ Description/greeting wording to the successor.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-10 16:05] [system] id=20261210T160538 migrated from paused

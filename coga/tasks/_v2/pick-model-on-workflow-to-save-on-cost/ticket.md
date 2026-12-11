@@ -1,6 +1,6 @@
 ---
 title: pick model on workflow to save on cost
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

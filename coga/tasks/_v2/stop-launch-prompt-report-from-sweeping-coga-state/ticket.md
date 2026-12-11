@@ -1,6 +1,6 @@
 ---
 title: Stop launch --prompt-report from sweeping Coga state
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

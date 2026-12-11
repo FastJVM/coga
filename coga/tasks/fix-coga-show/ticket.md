@@ -1,6 +1,6 @@
 ---
 title: fix coga show
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

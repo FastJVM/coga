@@ -1,6 +1,6 @@
 ---
 title: invert command line to have actions passed last (or add an option
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

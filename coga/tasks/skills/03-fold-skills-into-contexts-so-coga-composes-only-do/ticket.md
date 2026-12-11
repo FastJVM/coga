@@ -1,15 +1,15 @@
 ---
 title: Fold skills into contexts so Coga composes only docs
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga-dev/microkernel
-  - coga/knowledge
-  - coga/prompt-composition
-  - coga/workflows
-  - coga/context-layout
-  - coga/skill-management
+- coga-dev/principles
+- coga-dev/microkernel
+- coga/knowledge
+- coga/prompt-composition
+- coga/workflows
+- coga/context-layout
+- coga/skill-management
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -45,6 +45,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description

@@ -1,6 +1,6 @@
 ---
 title: Log timestamps need seconds and timezone for unambiguous ordering
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

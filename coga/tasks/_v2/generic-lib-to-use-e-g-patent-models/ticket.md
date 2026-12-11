@@ -1,6 +1,6 @@
 ---
 title: generic lib to use e.g. patent models
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

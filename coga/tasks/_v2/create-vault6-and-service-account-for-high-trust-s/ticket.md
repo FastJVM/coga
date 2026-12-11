@@ -1,6 +1,6 @@
 ---
 title: Create vault6 and service account for high-trust secrets
-status: draft
+status: active
 owner: zach
 agent: claude
 workflow: null

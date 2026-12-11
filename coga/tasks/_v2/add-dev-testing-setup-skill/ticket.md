@@ -1,6 +1,6 @@
 ---
 title: Add dev testing setup skill
-status: paused
+status: blocked
 owner: nicktoper
 agent: claude
 contexts:
@@ -136,3 +136,9 @@ the `add-dev-test-run-skill` draft into it.
   restore). Its prior-art pointers are preserved in this ticket's Context.
 - Dropped `relay/current-direction` from contexts — broad; nothing from it
   is needed for this scope.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-10 16:05] [system] id=20261210T160538 migrated from paused

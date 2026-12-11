@@ -1,6 +1,6 @@
 ---
 title: Absorb Compound Engineering leaf skills as a Coga method library
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

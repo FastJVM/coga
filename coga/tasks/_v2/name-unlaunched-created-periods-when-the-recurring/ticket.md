@@ -1,6 +1,6 @@
 ---
 title: Name unlaunched created periods when the recurring sweep stops early
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

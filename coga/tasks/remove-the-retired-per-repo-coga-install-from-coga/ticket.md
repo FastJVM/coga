@@ -1,7 +1,7 @@
 ---
 title: Remove the retired per-repo Coga install from .coga and account for everything
   Coga writes
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -38,6 +38,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description

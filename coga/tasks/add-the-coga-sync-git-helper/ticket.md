@@ -1,6 +1,6 @@
 ---
 title: Add the coga sync Git helper
-status: draft
+status: active
 owner: nicktoper
 workflow: code/with-review
 ---

@@ -1,6 +1,6 @@
 ---
 title: make coga init initizalizess also already filled repo
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

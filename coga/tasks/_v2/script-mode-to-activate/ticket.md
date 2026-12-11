@@ -1,6 +1,6 @@
 ---
 title: script mode to activate
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

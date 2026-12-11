@@ -1,6 +1,6 @@
 ---
 title: Make coga status an interactive control center
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

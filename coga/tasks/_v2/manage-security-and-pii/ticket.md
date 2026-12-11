@@ -1,6 +1,6 @@
 ---
 title: manage security and PII
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

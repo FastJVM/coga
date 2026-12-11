@@ -1,6 +1,6 @@
 ---
 title: Validate SKILL.md frontmatter conformance not just ref existence
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

@@ -1,6 +1,6 @@
 ---
 title: Split launch preparation out of the git-refresh internals topic
-status: draft
+status: active
 owner: nicktoper
 workflow: null
 ---

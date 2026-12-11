@@ -1,6 +1,6 @@
 ---
 title: autoroute agent based on remaining usage
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

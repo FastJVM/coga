@@ -1,6 +1,6 @@
 ---
 title: Capture report-series Google Drive folder IDs in a context
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

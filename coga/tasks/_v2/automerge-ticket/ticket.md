@@ -1,6 +1,6 @@
 ---
 title: automerge ticket
-status: paused
+status: blocked
 owner: nicktoper
 agent: claude
 contexts:
@@ -253,3 +253,9 @@ above were written:
 
 The recorded human decisions (name, hard-stop gate, loud post) were kept; only the
 gate's *check* was reopened, because the remote check it assumed does not exist.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-10 16:05] [system] id=20261210T160538 migrated from paused

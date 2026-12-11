@@ -1,6 +1,6 @@
 ---
 title: 'Minimal CI: run pytest on PRs and tags'
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow:

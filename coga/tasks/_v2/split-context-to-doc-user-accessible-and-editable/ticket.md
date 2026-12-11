@@ -1,6 +1,6 @@
 ---
 title: 'split context to doc: user accessible and editable'
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 contexts:

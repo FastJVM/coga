@@ -1,6 +1,6 @@
 ---
 title: Create vault and service account for mid-trust secrets
-status: draft
+status: active
 owner: zach
 agent: claude
 workflow: null

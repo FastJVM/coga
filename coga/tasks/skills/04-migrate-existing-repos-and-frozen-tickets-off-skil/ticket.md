@@ -1,13 +1,13 @@
 ---
 title: Migrate existing repos and frozen tickets off skills
-status: draft
+status: active
 owner: nicktoper
 contexts:
-  - coga-dev/principles
-  - coga/workflows
-  - coga/edge-code
-  - coga/context-layout
-  - coga/tickets
+- coga-dev/principles
+- coga/workflows
+- coga/edge-code
+- coga/context-layout
+- coga/tickets
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter
@@ -43,6 +43,7 @@ workflow:
     - code/address-pr-comments
     assignee: owner
 step: 1 (design)
+agent: claude
 ---
 
 ## Description

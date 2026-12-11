@@ -1,6 +1,6 @@
 ---
 title: update all doesn't copy workflow correctly to attached repo
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

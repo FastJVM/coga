@@ -1,6 +1,6 @@
 ---
 title: 'Demo hackability: ask Claude to add a command live'
-status: draft
+status: active
 owner: nicktoper
 workflow:
   name: draft-for-human
@@ -16,9 +16,10 @@ workflow:
     assignee: agent
 step: 1 (agent-produces)
 contexts:
-  - coga/extension-model
-  - coga/script-tickets
-  - coga/configuration
+- coga/extension-model
+- coga/script-tickets
+- coga/configuration
+agent: claude
 ---
 
 ## Description

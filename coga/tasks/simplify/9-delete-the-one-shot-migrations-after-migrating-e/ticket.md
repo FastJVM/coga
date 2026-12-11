@@ -1,6 +1,6 @@
 ---
 title: 9-Delete the one-shot migrations after migrating every repo
-status: draft
+status: active
 owner: nicktoper
 workflow: code/with-review
 ---
@@ -16,6 +16,13 @@ before 2027-03-09, or before simplify/13 is done.** After that date it
 deletes the three tickets and the simplify/13 bridge. That includes their
 tests and every piece of code or documentation that exists only to detect
 unmigrated state and point at them.
+
+simplify/11 (2026-12-10) added a fourth one-shot migration,
+`bootstrap/migrate-removed-statuses` (`draft` → `active`, `paused` →
+`blocked`), and wired it into the simplify/13 bridge. Delete it with the
+other three: its ticket directory, `tests/test_migrate_removed_statuses.py`,
+its bridge detection and the `draft`/`paused` command hint on
+`invalid-status`. Add it to the `rg` pattern below.
 
 Done means: the three ticket directories and their tests are gone. `coga
 validate` no longer emits `stale-workflow`, the `in_progress` hint on
@@ -65,9 +72,9 @@ recurring sweep, its tests, and its doc and release-note text. Re-read
 simplify/13's final PR for the exact list.
 
 Packaged tickets and tests:
-- `src/coga/resources/templates/coga/bootstrap/{migrate-step-scripts,migrate-in-progress,migrate-recurring-state}/`
+- `src/coga/resources/templates/coga/bootstrap/{migrate-step-scripts,migrate-in-progress,migrate-removed-statuses,migrate-recurring-state}/`
 - `tests/test_migrate_step_scripts.py`, `tests/test_migrate_in_progress.py`,
-  `tests/test_migrate_recurring_state.py`
+  `tests/test_migrate_removed_statuses.py`, `tests/test_migrate_recurring_state.py`
 - Tests that exercise the removed guards: the stale-workflow tests in
   `tests/test_validate.py`, the legacy-ledger tests in
   `tests/test_recurring.py`, and the ledger refusal test in

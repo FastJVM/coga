@@ -1,6 +1,6 @@
 ---
 title: in general relay files should be easier to access
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

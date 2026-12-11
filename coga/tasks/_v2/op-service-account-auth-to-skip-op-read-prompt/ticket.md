@@ -1,6 +1,6 @@
 ---
 title: Support 1Password service-account token to skip the per-`op read` prompt
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

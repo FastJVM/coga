@@ -1,6 +1,6 @@
 ---
 title: Resolve blockers that need follow-up work
-status: draft
+status: active
 owner: nicktoper
 created: 2026-12-09 17:06
 workflow: null

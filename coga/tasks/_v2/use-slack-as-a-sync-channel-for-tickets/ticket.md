@@ -1,6 +1,6 @@
 ---
 title: Use Slack as a sync channel for tickets
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

@@ -1,6 +1,6 @@
 ---
 title: Onboarding v2 — first-run experience after removing coga build
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

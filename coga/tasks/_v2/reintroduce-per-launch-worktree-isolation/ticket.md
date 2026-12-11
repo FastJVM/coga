@@ -1,6 +1,6 @@
 ---
 title: Reintroduce per-launch worktree isolation
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 workflow: null

@@ -1,6 +1,6 @@
 ---
 title: Autofix dedupe ignores closed autofix tickets
-status: draft
+status: active
 owner: nicktoper
 contexts:
 - coga/recurring

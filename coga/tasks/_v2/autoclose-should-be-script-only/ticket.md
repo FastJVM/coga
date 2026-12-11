@@ -1,6 +1,6 @@
 ---
 title: autoclose should be script only
-status: draft
+status: active
 owner: nicktoper
 workflow: code/with-review
 ---

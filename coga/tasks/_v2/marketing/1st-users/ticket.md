@@ -1,6 +1,6 @@
 ---
 title: Audit and record the first-user ICP
-status: draft
+status: active
 owner: nicktoper
 workflow: draft-for-human
 ---

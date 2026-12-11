@@ -1,6 +1,6 @@
 ---
 title: Publish the recurring template when promoting a task
-status: draft
+status: active
 owner: nicktoper
 created: 2026-12-08 15:10
 workflow: null

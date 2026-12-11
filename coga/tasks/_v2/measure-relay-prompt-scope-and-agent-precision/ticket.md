@@ -1,6 +1,6 @@
 ---
 title: Measure Relay prompt scope (precision comparison scoped, not measured)
-status: draft
+status: active
 owner: nicktoper
 agent: codex
 contexts:

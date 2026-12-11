@@ -1,6 +1,6 @@
 ---
 title: Add relay skill search with candidate eval
-status: draft
+status: active
 owner: nicktoper
 agent: claude
 contexts:
