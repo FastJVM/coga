@@ -1,1 +1,3 @@
 2026-12-10 16:05 v1 [skills/04-migrate-existing-repos-and-frozen-tickets-off-skil] [system] migrated (draft → active): the draft status was removed
+2026-12-11 15:31 v1 [skills/04-migrate-existing-repos-and-frozen-tickets-off-skil] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-11 15:47 v1 [skills/04-migrate-existing-repos-and-frozen-tickets-off-skil] [agent:claude] advanced to step 2 (evaluate-design) → codex
