@@ -27,20 +27,16 @@ STALE_WORKFLOW = """workflow:
   name: code
   steps:
   - name: open-branch
-    skills: []
     assignee: agent
   - name: implement
-    skills: []
     assignee: agent
 """
 CURRENT_WORKFLOW = """workflow:
   name: code
   steps:
   - name: implement
-    skills: []
     assignee: agent
   - name: review
-    skills: []
     assignee: agent
 """
 

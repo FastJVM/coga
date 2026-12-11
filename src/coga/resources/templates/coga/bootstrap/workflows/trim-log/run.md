@@ -5,7 +5,6 @@ enter: git/recurring-enter
 exit: git/recurring-exit
 steps:
   - name: trim
-    skills: []
     assignee: agent
 ---
 

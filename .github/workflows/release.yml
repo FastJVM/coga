@@ -5,7 +5,7 @@ name: Release
 #   - manual run (workflow_dispatch)  -> publish to TestPyPI (dry run) or PyPI
 # Build and publish run in ONE job (no artifact handoff) so a release never
 # depends on Actions artifact storage. One-time setup:
-# coga/skills/coga/releasing/SKILL.md.
+# docs/contexts/coga-dev/releasing/SKILL.md.
 
 on:
   release:

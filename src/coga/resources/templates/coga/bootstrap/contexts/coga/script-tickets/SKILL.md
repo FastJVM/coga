@@ -7,7 +7,7 @@ description: The deterministic `ticket.py` launch phase — its exact classifier
 
 A ticket owns deterministic work by carrying one file named exactly
 `ticket.py` beside `ticket.md`. There is no execution-mode field, no plugin
-scan, no import of ticket code, and no frontmatter switch; workflow skills
+scan, no import of ticket code, and no frontmatter switch; step contexts
 stay prompt contracts. Registered `coga run` recipes remain the
 repository-independent command surface (`coga/extension-model`); a script may
 call them through `runner.run_recipe`, or run edge code through
@@ -15,12 +15,14 @@ call them through `runner.run_recipe`, or run edge code through
 
 A packaged `ticket.py` is the job's full implementation; a local copy is a
 fork. Distribution, forks and upgrades are in
-[coga/edge-code](../edge-code/SKILL.md). Classification below is unchanged.
+[coga/edge-code](../edge-code/SKILL.md).
 
 ## Classifier
 
-The current workflow step's `run: <skill-ref>` names a directory containing
-`run.py`. It resolves local-first, then to a packaged skill. A selected
+The current workflow step's `run: <script-ref>` names a directory containing
+`run.py`. It resolves to `<coga root>/workflows/_scripts/<ref>/` first, then
+to the packaged `bootstrap/workflows/_scripts/<ref>/`
+([step scripts](../workflows/SKILL.md#step-scripts)). A selected
 directory with a missing or unreadable script is an error. A script step
 requires an agent-held role. A step without `run:` uses its task's
 `ticket.py` when the task has a companion directory. Stateless bootstrap
@@ -45,7 +47,7 @@ rediscovering it from the working directory. A script and its siblings import
 only the standard library, the dependencies declared in Coga's
 `[project.dependencies]`, public `coga` modules, and bare-name siblings
 (packaged Git scripts also import the `git/_lib` helpers through
-`coga.paths.script_skill_library`; see [coga/edge-code](../edge-code/SKILL.md)); a
+`coga.paths.script_library`; see [coga/edge-code](../edge-code/SKILL.md)); a
 package that is merely installed transitively (such as `click` under `typer`)
 is not guaranteed in the launched interpreter. The launcher checks secrets before executing code
 and records the local outcome. A nonzero exit ends the phase and reports

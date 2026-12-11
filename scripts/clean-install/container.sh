@@ -42,7 +42,7 @@ try:
     if any(path.exists() for path in candidates) or (evidence / "release-passed.txt").exists():
         raise RuntimeError("Release check already attempted; use a fresh install run")
     bundled = files("coga.resources").joinpath("templates/coga/bootstrap")
-    for resource in ("workflows/code/with-review.md", "skills/code/implement/SKILL.md"):
+    for resource in ("workflows/code/with-review.md", "contexts/coga/steps/code/implement/SKILL.md"):
         if not bundled.joinpath(resource).is_file():
             raise RuntimeError(f"Installed artifact is missing {resource}")
     for legacy in ("coga/.git", "coga/.coga/.venv", "coga/.coga/bin"):

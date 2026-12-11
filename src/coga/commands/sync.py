@@ -50,17 +50,17 @@ def sync(
         cfg = load_config()
         ref = resolve_task(cfg, task)
         workflow = read_ticket(ref).workflow
-        skill = step_script_ref(cfg, workflow, "exit")
+        script = step_script_ref(cfg, workflow, "exit")
     except (ConfigError, TaskNotFoundError, TicketError, StepScriptError) as exc:
         _bail(str(exc))
-    if skill is None:
+    if script is None:
         name = workflow.get("name") if isinstance(workflow, dict) else workflow
         what = f"workflow {name!r}" if name else "its workflow"
         _bail(
             f"{ref.id_slug}: {what} declares no `exit` step script; "
             "there is nothing to sync."
         )
-    typer.echo(f"{ref.id_slug}: running exit script {skill!r}")
+    typer.echo(f"{ref.id_slug}: running exit script {script!r}")
     code = run_exit_script(cfg, ref, workflow, after_transition=False)
     if code:
         sys.stdout.flush()

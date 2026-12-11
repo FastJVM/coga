@@ -1,7 +1,5 @@
 ---
 title: Create a new ticket
-skills:
-  - bootstrap/ticket
 agent: claude
 ---
 
@@ -16,8 +14,8 @@ Use `coga create "<title>"` to write a raw ticket directly.
 
 ## Context
 
-The interview instructions live in the `bootstrap/ticket` skill, which
-resolves local-first. This command is stateless and can run concurrently.
+The interview instructions live in the `coga/tickets/authoring/interview`
+context, which resolves local-first; the authoring session attaches it. This command is stateless and can run concurrently.
 
 This file's `agent:` supplies the repository default interviewer. To change
 it, copy this directory with `ticket.py` to the local Coga root and edit the

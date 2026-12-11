@@ -27,17 +27,17 @@ flowchart TD
     Q["Question or outcome"] --> T["Ticket"]
     T --> W["Agent session + workflow"]
     W --> B["Blackboard: findings and decisions"]
-    B --> K["Durable contexts and skills"]
+    B --> K["Durable contexts"]
     B --> P["Revised plan or follow-up tickets"]
     K -. "Selected for later tickets" .-> T
     P --> T
 ```
 
-Tickets and their blackboards capture the work in progress. Contexts and skills keep reusable knowledge beyond an individual ticket; that knowledge can guide later sessions, while discoveries can change which work comes next.
+Tickets and their blackboards capture the work in progress. Contexts keep reusable knowledge beyond an individual ticket; that knowledge can guide later sessions, while discoveries can change which work comes next.
 
 1. **Start with a question or outcome.** `coga build` can propose an initial plan; `coga ticket` helps discuss and refine one task. Both leave editable tickets, not a fixed spec.
 2. **Work and record what changes.** `coga launch` gives the agent the ticket, selected contexts, and current workflow step. Findings, decisions, and open questions can go into the ticket's blackboard.
-3. **Keep what outlives the ticket.** Move shared constraints and decisions into project contexts, and reusable procedures into skills. Work tickets can be retired without discarding the useful knowledge they produced.
+3. **Keep what outlives the ticket.** Move shared constraints, decisions, and reusable procedures into project contexts. Work tickets can be retired without discarding the useful knowledge they produced.
 4. **Replan from the findings.** Revise, split, defer, or create tickets, then launch the next session with the updated context. Use human review gates or delegate unattended work where appropriate.
 
 This keeps the plan *evolvable*, not automatically correct. Humans can inspect, challenge, and correct both the work and what gets carried forward.
@@ -80,8 +80,8 @@ Keep using Claude Code or Codex to plan, investigate, implement, and review.
 Coga makes the work around those agent sessions explicit and editable:
 
 - **Shape the plan.** Review agent-proposed approaches and success criteria; split, defer, or cancel tasks when evidence changes the direction.
-- **Carry decisions across sessions.** Use a ticket's blackboard for working findings, contexts for shared constraints, and skills for reusable procedures. Humans and agents can inspect and correct those Git-backed files.
-- **Choose what the agent sees.** Attach relevant contexts and skills to the task rather than loading every note into every prompt.
+- **Carry decisions across sessions.** Use a ticket's blackboard for working findings, and contexts for shared constraints and reusable procedures. Humans and agents can inspect and correct those Git-backed files.
+- **Choose what the agent sees.** Attach relevant contexts to the task rather than loading every note into every prompt.
 - **Decide when to delegate.** Work interactively, route steps to another agent for peer review, add human gates, or queue stable work unattended. Blockers and explicit human gates interrupt unattended work.
 
 The [research behind these choices](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/principles/reading-list.md#context-skills-and-plan-review) covers context rot, selective guidance, and reviewing plans before implementation.
@@ -212,8 +212,7 @@ explains what it removes and how to remove the global package too.
 Everything Coga manages is visible under `coga/`:
 
 - **Tickets** (`coga/tasks/`) — specific outcomes, attached context, workflow, and working notes. [How tickets work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md).
-- **Contexts** — durable facts, constraints, and decisions you choose to attach to tasks. [How knowledge works](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md).
-- **Skills** (`coga/skills/` or bundled) — reusable procedures selected for tickets and workflow steps. To use an external procedure, place its directory under `coga/skills/` and attach its ref. Its owner handles updates. [How knowledge works](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md).
+- **Contexts** (`coga/contexts/` or bundled) — durable facts, constraints, decisions, and reusable procedures you attach to tickets and workflow steps. [How knowledge works](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md).
 - **Workflows** — scripts, agent steps, and human review gates. [How workflows work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
 - **History** (each ticket's `events.log`, retired logs under `coga/log/`, and `coga/log.md`) — task transitions kept separately from the prompt sent to an agent. [How logs work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#logs).
 

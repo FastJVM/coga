@@ -15,7 +15,6 @@ import pytest
 from conftest import shared_log_text, ticket_log_text
 from typer.testing import CliRunner
 
-import coga.agent_skills as agent_skills
 import coga.logfile as logfile
 from coga.cli import app
 from coga.commands import init as init_cmd
@@ -45,19 +44,6 @@ _PACKAGED_LOG = (
 )
 
 
-def _fake_package_skill_root(
-    monkeypatch: pytest.MonkeyPatch, root: Path, missing: Path
-) -> None:
-    def fake_packaged_template_path(*parts: str) -> Path:
-        if parts == ("bootstrap", "skills"):
-            return root
-        return missing
-
-    monkeypatch.setattr(
-        agent_skills, "packaged_template_path", fake_packaged_template_path
-    )
-
-
 EXPECTED_FILES = {
     # Fresh init copies only the reviewed scaffolds plus the one-time recurring
     # selection; reusable definitions resolve from the installed package.
@@ -66,7 +52,6 @@ EXPECTED_FILES = {
     "coga/context.md",
     "coga/contexts/.gitignore",
     "coga/contexts/_template/SKILL.md",
-    "coga/skills/_template/SKILL.md",
     "coga/workflows/_template.md",
     "coga/tasks/coga-build/ticket.md",
     "coga/recurring/jobs.toml",
@@ -105,7 +90,7 @@ def _seed_fake_templates(templates: Path) -> None:
     """Mimic the packaged coga template tree (`templates/coga` resources)."""
     templates.mkdir(parents=True)
     (templates / ".gitignore").write_text(
-        "coga.local.toml\n.coga/\n.agent-skills/\n"
+        "coga.local.toml\n.coga/\n"
         "**/_template/\n**/_template.md\n",
         encoding="utf-8", newline="\n",
     )
@@ -116,36 +101,14 @@ def _seed_fake_templates(templates: Path) -> None:
         "**/_template/\n**/_template.md\n",
         encoding="utf-8", newline="\n",
     )
-    # Packaged skills + canonical coga/* contexts live under bootstrap/ in the
-    # package resource tree, not in initialized repos.
-    (templates / "bootstrap" / "skills" / "bootstrap" / "ticket").mkdir(parents=True)
-    (templates / "bootstrap" / "skills" / "bootstrap" / "ticket" / "SKILL.md").write_text(
-        "bootstrap/ticket skill\n",
-        encoding="utf-8", newline="\n",
-    )
+    # Canonical coga/* contexts live under bootstrap/ in the package resource
+    # tree, not in initialized repos.
     for name in ("orient", "ticket"):
         (templates / "bootstrap" / name).mkdir(parents=True)
         (templates / "bootstrap" / name / "ticket.md").write_text(
             f"{name} bootstrap ticket\n",
             encoding="utf-8", newline="\n",
         )
-    (templates / "bootstrap" / "skills" / "retro" / "done-ticket").mkdir(parents=True)
-    (templates / "bootstrap" / "skills" / "retro" / "done-ticket" / "SKILL.md").write_text(
-        "retro/done-ticket skill\n",
-        encoding="utf-8", newline="\n",
-    )
-    (templates / "bootstrap" / "skills" / "coga" / "autoclose" / "sweep").mkdir(
-        parents=True
-    )
-    (
-        templates
-        / "bootstrap"
-        / "skills"
-        / "coga"
-        / "autoclose"
-        / "sweep"
-        / "SKILL.md"
-    ).write_text("---\nname: coga/autoclose/sweep\n---\nsweep\n", encoding="utf-8", newline="\n")
     for ctx in ("architecture", "cli"):
         (templates / "bootstrap" / "contexts" / "coga" / ctx).mkdir(parents=True)
         (templates / "bootstrap" / "contexts" / "coga" / ctx / "SKILL.md").write_text(
@@ -164,7 +127,6 @@ def _seed_fake_templates(templates: Path) -> None:
     )
     for kind, fname in [
         ("contexts", "_template/SKILL.md"),
-        ("skills", "_template/SKILL.md"),
         ("workflows", "_template.md"),
         ("recurring", "_template/ticket.md"),
     ]:
@@ -180,11 +142,6 @@ def _seed_fake_templates(templates: Path) -> None:
     )
     (templates / "recurring" / "dream").mkdir(parents=True, exist_ok=True)
     (templates / "recurring" / "dream" / "ticket.md").write_text("dream template\n", encoding="utf-8", newline="\n")
-    (templates / "skills" / "direct" / "body").mkdir(parents=True, exist_ok=True)
-    (templates / "skills" / "direct" / "body" / "SKILL.md").write_text(
-        "direct body skill\n",
-        encoding="utf-8", newline="\n",
-    )
     (templates / "workflows" / "direct").mkdir(parents=True, exist_ok=True)
     (templates / "workflows" / "direct" / "body.md").write_text(
         "direct body workflow\n",
@@ -276,15 +233,11 @@ def test_init_into_empty_dir(tmp_path: Path, fake_vendor) -> None:
     for rel in UNEXPECTED_DEFINITIONS:
         assert not (target / rel).exists(), f"init materialized {rel}"
     assert not (target / "coga" / "bootstrap").exists()
-    assert not (target / "coga" / "skills" / "retro").exists()
-    assert not (target / "coga" / "skills" / "coga").exists()
     assert not (target / "coga" / "contexts" / "coga").exists()
-    assert (
-        target / "coga" / ".agent-skills" / "retro" / "done-ticket"
-    ).is_symlink()
-    assert (
-        target / "coga" / ".agent-skills" / "git" / "open-branch"
-    ).is_symlink()
+    assert not (target / "coga" / "skills").exists()
+    assert not (target / "coga" / ".agent-skills").exists()
+    assert not (target / ".claude").exists()
+    assert not (target / ".codex").exists()
 
     assert "version = 1" in (target / "coga" / "coga.toml").read_text(encoding="utf-8")
 
@@ -367,8 +320,6 @@ def test_init_relocates_contexts_before_empty_repo_onboarding_log(
     assert "[coga-build] [coga:init] created" in (
         checkout / "coga" / "tasks" / "coga-build" / "events.log"
     ).read_text(encoding="utf-8")
-
-
 
 
 @pytest.mark.parametrize(
@@ -501,7 +452,7 @@ def test_fresh_init_installs_nothing(
     from the real packaged templates and makes no install call of any kind:
     no `gh skill install`, no Google agent skills, no pip/uv. It emits nothing
     about optional or skipped installs either, so the first minute is quiet.
-    Bundled batteries still resolve and the agent skill view is still wired."""
+    Bundled batteries still resolve from the package."""
     _path_without_gh(tmp_path, monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
@@ -526,9 +477,7 @@ def test_fresh_init_installs_nothing(
 
     assert _installer_calls(calls) == []
     assert not any(Path(argv[0]).name == "git" for argv in calls)
-    skills = target / "coga" / "skills"
-    assert sorted(p.name for p in skills.iterdir()) == ["_template"]
-    assert not list(skills.glob("google-agents-cli-*"))
+    assert not (target / "coga" / "skills").exists()
     out = result.output.casefold()
     for noise in ("managed skill", "optional skill", "gh auth login", "rate limit"):
         assert noise not in out, result.output
@@ -537,10 +486,10 @@ def test_fresh_init_installs_nothing(
         line for line in out.splitlines() if "skip" in line and "skill" in line
     ], result.output
     assert "Initialized coga repo" in result.output
-    # Bundled resolution and agent wiring are untouched by the quiet start.
-    assert (target / "coga" / ".agent-skills" / "retro" / "done-ticket").is_symlink()
-    assert (target / ".claude" / "skills" / "coga").is_symlink()
-    assert (target / ".codex" / "skills" / "coga").is_symlink()
+    # Init writes nothing into agent CLI skill dirs.
+    assert not (target / "coga" / ".agent-skills").exists()
+    assert not (target / ".claude").exists()
+    assert not (target / ".codex").exists()
     # Recurring jobs are selected, not copied: Dream resolves from the package.
     from coga.config import load_config
     from coga.recurring import resolve_template_source
@@ -616,7 +565,7 @@ def test_init_into_non_empty_dir_is_fine(tmp_path: Path, fake_vendor) -> None:
 def _make_initialized_clone(target: Path) -> Path:
     """Shape a fresh clone of a Coga repo: the committed `coga/coga.toml` is
     there, but nothing the coga-managed `.gitignore` blocks came with it — no
-    `coga.local.toml`, no agent skill symlinks, no `.agent-skills/` view."""
+    `coga.local.toml`."""
     _make_git_repo(target)
     (target / "coga").mkdir()
     (target / "coga" / "coga.toml").write_text("version = 1\n", encoding="utf-8", newline="\n")
@@ -649,9 +598,8 @@ def test_init_refuses_existing_coga_os(tmp_path: Path, fake_vendor) -> None:
 def test_init_sets_up_clone_of_initialized_repo(tmp_path: Path, fake_vendor) -> None:
     """The clone shape — `coga.toml` present, `coga.local.toml` absent — is
     not a re-init. `coga init --user NAME` writes the gitignored machine-local
-    half (`coga.local.toml`, agent skill symlinks, the `.agent-skills/` view),
-    exits 0, and commits nothing: nothing under the committed tree changes and
-    the fresh-init steps (template copy, git commit) never run."""
+    half (`coga.local.toml`), exits 0, and commits nothing: nothing under the
+    committed tree changes and the fresh-init steps (template copy, git commit) never run."""
     target = _make_initialized_clone(tmp_path / "clone")
 
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
@@ -663,9 +611,9 @@ def test_init_sets_up_clone_of_initialized_repo(tmp_path: Path, fake_vendor) -> 
     local_toml = target / "coga" / "coga.local.toml"
     assert local_toml.is_file()
     assert 'user = "tester"' in local_toml.read_text(encoding="utf-8")
-    assert (target / ".claude" / "skills" / "coga").is_symlink()
-    assert (target / ".codex" / "skills" / "coga").is_symlink()
-    assert (target / "coga" / ".agent-skills").is_dir()
+    assert not (target / ".claude").exists()
+    assert not (target / ".codex").exists()
+    assert not (target / "coga" / ".agent-skills").exists()
     # The committed tree is untouched: no template copy, no agent guides, no
     # commit.
     assert (target / "coga" / "coga.toml").read_text(encoding="utf-8") == "version = 1\n"
@@ -675,25 +623,20 @@ def test_init_sets_up_clone_of_initialized_repo(tmp_path: Path, fake_vendor) -> 
     assert "Initialized coga repo" not in result.output
 
 
-
-
 def test_init_clone_setup_is_idempotent(tmp_path: Path, fake_vendor) -> None:
     """Re-running the clone setup with the same name after it succeeded is a
     clean no-op: the machine-local half exists, so init takes the ordinary
-    already-initialized refusal without rewriting or relinking anything."""
+    already-initialized refusal without rewriting anything."""
     target = _make_initialized_clone(tmp_path / "clone")
     first = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
     assert first.exit_code == 0, first.output
     local_toml = target / "coga" / "coga.local.toml"
     before = local_toml.read_text(encoding="utf-8")
-    link = target / ".claude" / "skills" / "coga"
-    link_before = os.readlink(link)
 
     second = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
     assert second.exit_code == 2
     assert "repo is already initialized" in second.output
     assert local_toml.read_text(encoding="utf-8") == before
-    assert os.readlink(link) == link_before
 
 
 def test_init_on_clone_without_user_names_the_flag(
@@ -818,68 +761,6 @@ def test_init_clone_preserves_toml_structure(
     assert load_config(target / "coga").current_user == "tester"
 
 
-@pytest.mark.parametrize("existing_local", [None, '# keep me\n[git]\nenabled = false\n'])
-@pytest.mark.parametrize("error", [OSError("skill view is not writable"), KeyboardInterrupt()])
-def test_init_clone_retries_after_skill_view_failure(
-    tmp_path: Path,
-    fake_vendor,
-    monkeypatch: pytest.MonkeyPatch,
-    existing_local: str | None,
-    error: BaseException,
-) -> None:
-    """A failed or interrupted setup must not trip the saved-user guard."""
-    target = _make_initialized_clone(tmp_path / "clone")
-    local_toml = target / "coga" / "coga.local.toml"
-    if existing_local is not None:
-        local_toml.write_text(existing_local, encoding="utf-8", newline="\n")
-
-    def fail_refresh(_root: Path) -> None:
-        raise error
-
-    with monkeypatch.context() as patch:
-        patch.setattr(init_cmd, "refresh_agent_skill_view", fail_refresh)
-        failed = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
-    assert failed.exit_code != 0
-    if existing_local is None:
-        assert not local_toml.exists()
-    else:
-        assert local_toml.read_text(encoding="utf-8") == existing_local
-
-    retry = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
-    assert retry.exit_code == 0, retry.output
-    assert load_config(target / "coga").current_user == "tester"
-    for agent in (".claude", ".codex"):
-        assert (target / agent / "skills" / "coga").is_symlink()
-
-
-def test_init_clone_retries_after_blocked_agent_link(
-    tmp_path: Path, fake_vendor
-) -> None:
-    """A partial wiring success is retryable and keeps existing correct links."""
-    target = _make_initialized_clone(tmp_path / "clone")
-    blocker = target / ".codex" / "skills" / "coga"
-    blocker.parent.mkdir(parents=True)
-    blocker.write_text("operator-owned file\n", encoding="utf-8", newline="\n")
-
-    first = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
-    assert first.exit_code == 2, first.output
-    assert str(blocker) in first.output
-    assert "re-run `coga init --user NAME`" in first.output
-    assert not (target / "coga" / "coga.local.toml").exists()
-    assert blocker.read_text(encoding="utf-8") == "operator-owned file\n"
-    claude_link = target / ".claude" / "skills" / "coga"
-    assert claude_link.is_symlink()
-    original_link = claude_link.lstat()
-
-    blocker.unlink()
-    retry = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
-    assert retry.exit_code == 0, retry.output
-    assert blocker.is_symlink()
-    assert claude_link.lstat().st_ino == original_link.st_ino
-    assert claude_link.lstat().st_mtime_ns == original_link.st_mtime_ns
-    assert load_config(target / "coga").current_user == "tester"
-
-
 def test_init_real_clone_preserves_head_index_and_working_tree(
     tmp_path: Path, fake_vendor: Path
 ) -> None:
@@ -923,8 +804,6 @@ def test_init_real_clone_preserves_head_index_and_working_tree(
     assert result.exit_code == 0, result.output
     assert [git(*probe) for probe in probes] == before
     assert load_config(target / "coga").current_user == "tester"
-    for agent in (".claude", ".codex"):
-        assert (target / agent / "skills" / "coga").is_symlink()
 
 
 def test_init_does_not_misidentify_unrelated_coga_path(
@@ -943,8 +822,6 @@ def test_init_does_not_misidentify_unrelated_coga_path(
     assert "move or rename the existing path" in result.output
     assert "repo is already initialized" not in result.output
     assert "coga uninstall" not in result.output
-
-
 
 
 # --- init build ticket ----------------------------------------------------------
@@ -1354,71 +1231,6 @@ def test_stamp_user_quotes_yaml_sensitive_names(tmp_path: Path, name: str) -> No
     assert Ticket.read(ticket_path).owner == name
 
 
-# --- vendored-CLI location, pin, and host gitignore --------------------------
-
-
-def _seed_local_coga_os(root: Path) -> Path:
-    """Stand in for a previously-init'd repo."""
-    coga_os = root / "coga"
-    (coga_os / "skills" / "_template").mkdir(parents=True)
-    (coga_os / "tasks" / "_template").mkdir(parents=True)
-    (coga_os / "skills" / "_template" / "SKILL.md").write_text("OLD skill template\n", encoding="utf-8", newline="\n")
-    (coga_os / "tasks" / "_template" / "ticket.md").write_text("OLD ticket template\n", encoding="utf-8", newline="\n")
-    (coga_os / "skills" / "myteam" / "real-skill").mkdir(parents=True)
-    (coga_os / "skills" / "myteam" / "real-skill" / "SKILL.md").write_text("user content\n", encoding="utf-8", newline="\n")
-    (coga_os / "bootstrap" / "create").mkdir(parents=True)
-    (coga_os / "bootstrap" / "create" / "ticket.md").write_text("OLD bootstrap ticket\n", encoding="utf-8", newline="\n")
-    (coga_os / "bootstrap" / "stale").mkdir(parents=True)
-    (coga_os / "bootstrap" / "stale" / "ticket.md").write_text("STALE ticket from a prior upstream\n", encoding="utf-8", newline="\n")
-    (coga_os / "coga.toml").write_text("version = 1\n", encoding="utf-8", newline="\n")
-    (coga_os / "rules.md").write_text("obsolete global rules\n", encoding="utf-8", newline="\n")
-    (coga_os / "scripts").mkdir()
-    (coga_os / "scripts" / "cron.sh").write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
-
-    # Stale top-level file an earlier upstream shipped (counter / numeric IDs).
-    (coga_os / "counter").write_text("7\n", encoding="utf-8", newline="\n")
-    # Stale top-level dir an earlier upstream shipped (meta/ → bootstrap/ rename).
-    (coga_os / "meta").mkdir()
-    (coga_os / "meta" / "ticket.md").write_text("OLD meta/ ticket\n", encoding="utf-8", newline="\n")
-    # Stale nested dir from a bootstrap skill rename (create → ticket in 350c4ed).
-    (coga_os / "skills" / "bootstrap" / "create").mkdir(parents=True)
-    (coga_os / "skills" / "bootstrap" / "create" / "SKILL.md").write_text("OLD bootstrap/create skill\n", encoding="utf-8", newline="\n")
-    # Optional Coga-owned skill content now lives in skills/ and should be
-    # preserved for the managed-skill reconciler, not pruned as obsolete.
-    (coga_os / "skills" / "coga" / "local-note").mkdir(parents=True)
-    (coga_os / "skills" / "coga" / "local-note" / "SKILL.md").write_text(
-        "OLD coga/local-note skill\n",
-        encoding="utf-8", newline="\n",
-    )
-    (coga_os / "skills" / "retro" / "done-ticket").mkdir(parents=True)
-    (coga_os / "skills" / "retro" / "done-ticket" / "SKILL.md").write_text(
-        "OLD retro/done-ticket skill\n",
-        encoding="utf-8", newline="\n",
-    )
-    (coga_os / ".agent-skills").mkdir()
-    (coga_os / ".agent-skills" / "_template").symlink_to("../skills/_template")
-    (coga_os / "contexts" / "coga" / "sync").mkdir(parents=True)
-    (coga_os / "contexts" / "coga" / "sync" / "SKILL.md").write_text(
-        "OLD coga/sync context\n",
-        encoding="utf-8", newline="\n",
-    )
-    (coga_os / "contexts" / "coga" / "code").mkdir(parents=True)
-    (coga_os / "contexts" / "coga" / "code" / "SKILL.md").write_text(
-        "OLD coga/code context\n",
-        encoding="utf-8", newline="\n",
-    )
-    # Stale `_*` create upstream no longer ships (rename or removal).
-    (coga_os / "recurring").mkdir(exist_ok=True)
-    (coga_os / "recurring" / "_template_old.md").write_text("STALE recurring template\n", encoding="utf-8", newline="\n")
-
-    vendored = coga_os / ".coga" / "src" / "coga"
-    vendored.mkdir(parents=True)
-    (vendored / "cli.py").write_text("# OLD vendored cli\n", encoding="utf-8", newline="\n")
-    return coga_os
-
-
-
-
 # --- git identity check --------------------------------------------------------
 #
 # `coga init` fails loud up front when git has no committer identity — the
@@ -1450,10 +1262,6 @@ def _force_missing_git_identity(
         "EMAIL",
     ):
         monkeypatch.delenv(var, raising=False)
-
-
-
-
 
 
 # --- nested init (coga/ in a subdir of a host repo) ---------------------------
@@ -1491,10 +1299,10 @@ def test_init_into_subdir_of_git_repo(
     ).stdout.splitlines()
     assert "tools/ops/coga/coga.toml" not in tracked
     # The coga-managed ignore block lands at the nested target — git scopes a
-    # nested .gitignore to its own dir, where the symlinks and .coga/ live.
+    # nested .gitignore to its own dir, where .coga/ lives.
     host_gi = (target / ".gitignore").read_text(encoding="utf-8")
     assert update_cmd.HOST_GITIGNORE_BEGIN in host_gi
-    assert ".claude/skills/coga" in host_gi
+    assert ".coga/" in host_gi
     # A nested init sits in an established host project: onboarding is never
     # seeded, even though the subdir itself started empty.
     assert not (target / "coga" / "tasks" / "coga-build/ticket.md").exists()
@@ -1539,8 +1347,6 @@ def test_init_refuses_sibling_subdir_of_root_level_coga(
     assert "inside an existing coga repo" in result.output
     assert str(coga_os / "coga.toml") in result.output
     assert not (target / "coga").exists()
-
-
 
 
 def test_init_into_subdir_leaves_unrelated_staged_files_alone(
@@ -1600,170 +1406,6 @@ def test_is_git_repo_fast_path_on_git_marker(tmp_path: Path) -> None:
     assert update_cmd.is_git_repo(target) is True
 
 
-# --- skill discovery wiring ---------------------------------------------------
-
-
-def test_init_links_skills_into_agent_dirs(
-    tmp_path: Path, fake_vendor, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = _make_git_repo(tmp_path / "company")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
-
-    result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
-    assert result.exit_code == 0, result.output
-
-    skills_src = (target / "coga" / ".agent-skills").resolve()
-    for dirname in (".claude", ".codex"):
-        link = target / dirname / "skills" / "coga"
-        assert link.is_symlink(), f"missing symlink for {dirname}"
-        assert link.resolve() == skills_src
-    assert (target / "coga" / ".agent-skills" / "retro" / "done-ticket").is_symlink()
-    assert "Wired skill discovery for Claude Code, Codex" in result.output
-
-
-def test_init_skips_skill_link_when_agent_marker_is_a_file(
-    tmp_path: Path, fake_vendor, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = _make_git_repo(tmp_path / "company")
-    sentinel = target / ".codex"
-    sentinel.write_text("", encoding="utf-8", newline="\n")  # mimic the empty-file Codex marker
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
-
-    result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
-    assert result.exit_code == 0, result.output
-
-    # Sentinel left alone.
-    assert sentinel.is_file()
-    assert not (target / ".codex" / "skills").exists()
-    # Claude Code still wired.
-    assert (target / ".claude" / "skills" / "coga").is_symlink()
-    assert "Skipped Codex skill wiring" in result.output
-
-
-def test_init_link_skills_is_idempotent(tmp_path: Path) -> None:
-    target = tmp_path / "company"
-    coga_os = target / "coga"
-    (coga_os / "skills").mkdir(parents=True)
-
-    wired1, blocked1 = init_cmd._link_skills_for_agents(target, coga_os)
-    wired2, blocked2 = init_cmd._link_skills_for_agents(target, coga_os)
-    assert wired1 == wired2 == ["Claude Code", "Codex"]
-    assert blocked1 == blocked2 == []
-    assert (target / ".claude" / "skills" / "coga").is_symlink()
-
-
-# --- generated agent skill view ---------------------------------------------
-
-
-def test_agent_skill_view_includes_bootstrap_and_local_skills(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = tmp_path / "company"
-    coga_os = target / "coga"
-    bundled_root = tmp_path / "package-skills"
-    bundled = bundled_root / "retro" / "done-ticket"
-    bundled.mkdir(parents=True)
-    (bundled / "SKILL.md").write_text("bundled retro\n", encoding="utf-8", newline="\n")
-    _fake_package_skill_root(monkeypatch, bundled_root, tmp_path / "missing")
-    (coga_os / "skills" / "team" / "local").mkdir(parents=True)
-    (coga_os / "skills" / "team" / "local" / "SKILL.md").write_text("local\n", encoding="utf-8", newline="\n")
-
-    wired, blocked = init_cmd._link_skills_for_agents(target, coga_os)
-
-    assert wired == ["Claude Code", "Codex"]
-    assert blocked == []
-    assert (coga_os / ".agent-skills" / "retro" / "done-ticket").is_symlink()
-    assert (coga_os / ".agent-skills" / "team" / "local").is_symlink()
-    assert Path(os.readlink(target / ".codex" / "skills" / "coga")) == (
-        Path("../../coga/.agent-skills")
-    )
-
-
-def test_agent_skill_view_prefers_local_skill_over_bootstrap(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = tmp_path / "company"
-    coga_os = target / "coga"
-    bundled_root = tmp_path / "package-skills"
-    bundled = bundled_root / "tools" / "example"
-    local = coga_os / "skills" / "tools" / "example"
-    bundled.mkdir(parents=True)
-    local.mkdir(parents=True)
-    (bundled / "SKILL.md").write_text("bundled\n", encoding="utf-8", newline="\n")
-    (local / "SKILL.md").write_text("local\n", encoding="utf-8", newline="\n")
-    _fake_package_skill_root(monkeypatch, bundled_root, tmp_path / "missing")
-
-    init_cmd._link_skills_for_agents(target, coga_os)
-
-    link = coga_os / ".agent-skills" / "tools" / "example"
-    assert link.is_symlink()
-    assert link.resolve() == local.resolve()
-
-
-def test_agent_skill_view_refuses_incomplete_local_override(tmp_path: Path) -> None:
-    from coga.paths import LocalOverrideError
-
-    coga_os = tmp_path / "coga"
-    local = coga_os / "skills/code/implement"
-    local.mkdir(parents=True)
-    (local / "helper.py").write_text("# custom attachment\n", encoding="utf-8")
-    with pytest.raises(LocalOverrideError, match="no SKILL.md"):
-        agent_skills.refresh_agent_skill_view(coga_os)
-    assert not (coga_os / ".agent-skills/code/implement").exists()
-
-
-def test_agent_skill_view_links_bundled_skills_on_another_drive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    coga_os = tmp_path / "company" / "coga"
-    bundled_root = tmp_path / "package-skills"
-    bundled = bundled_root / "tools" / "bundled"
-    local = coga_os / "skills" / "team" / "local"
-    for skill, content in ((bundled, "bundled\n"), (local, "local\n")):
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text(content, encoding="utf-8", newline="\n")
-    _fake_package_skill_root(monkeypatch, bundled_root, tmp_path / "missing")
-    original_relpath = os.path.relpath
-
-    def cross_drive_relpath(
-        path: str | os.PathLike[str], start: str | os.PathLike[str] = os.curdir
-    ) -> str:
-        if Path(path).is_relative_to(bundled_root):
-            raise ValueError("path is on mount 'D:', start on mount 'C:'")
-        return original_relpath(path, start)
-
-    monkeypatch.setattr(agent_skills.os.path, "relpath", cross_drive_relpath)
-
-    for _ in range(2):
-        result = agent_skills.refresh_agent_skill_view(coga_os)
-        assert result.linked == ["team/local", "tools/bundled"]
-        assert result.skipped == []
-        bundled_link = result.view_dir / "tools" / "bundled"
-        local_link = result.view_dir / "team" / "local"
-        assert bundled_link.is_symlink()
-        assert Path(os.readlink(bundled_link)).is_absolute()
-        assert (bundled_link / "SKILL.md").read_text(encoding="utf-8") == "bundled\n"
-        assert local_link.is_symlink()
-        assert not Path(os.readlink(local_link)).is_absolute()
-        assert (local_link / "SKILL.md").read_text(encoding="utf-8") == "local\n"
-
-
-def test_link_skills_for_agents_replaces_old_raw_skills_link(tmp_path: Path) -> None:
-    target = tmp_path / "company"
-    coga_os = target / "coga"
-    (coga_os / "skills" / "team" / "local").mkdir(parents=True)
-    (coga_os / "skills" / "team" / "local" / "SKILL.md").write_text("local\n", encoding="utf-8", newline="\n")
-    old = target / ".claude" / "skills" / "coga"
-    old.parent.mkdir(parents=True)
-    old.symlink_to("../../coga/skills")
-
-    init_cmd._link_skills_for_agents(target, coga_os)
-
-    assert Path(os.readlink(old)) == Path("../../coga/.agent-skills")
-
-
 # --- agent-guide files (CLAUDE.md / AGENTS.md) -------------------------------
 
 
@@ -1821,10 +1463,6 @@ def _make_real_git_repo(target: Path, branch: str) -> Path:
     return target
 
 
-
-
-
-
 def test_version_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`coga --version` prints the package version and (when present) the pin."""
     # chdir somewhere with no coga/ so `find_repo_root` returns nothing.
@@ -1862,8 +1500,7 @@ def test_init_writes_host_gitignore_block_in_git_repo(
     host_gi = (target / ".gitignore").read_text(encoding="utf-8")
     assert update_cmd.HOST_GITIGNORE_BEGIN in host_gi
     assert update_cmd.HOST_GITIGNORE_END in host_gi
-    assert ".claude/skills/coga" in host_gi
-    assert ".codex/skills/coga" in host_gi
+    assert ".coga/" in host_gi
 
     # The generated block is ready to commit.
     tracked = subprocess.run(
@@ -1930,7 +1567,7 @@ def test_init_appends_to_existing_host_gitignore(
     assert "node_modules/" in host_gi
     assert "dist/" in host_gi
     assert update_cmd.HOST_GITIGNORE_BEGIN in host_gi
-    assert ".claude/skills/coga" in host_gi
+    assert ".coga/" in host_gi
 
 
 def test_ensure_host_gitignore_is_idempotent(tmp_path: Path) -> None:
@@ -1959,7 +1596,7 @@ def test_ensure_host_gitignore_replaces_malformed_block(tmp_path: Path) -> None:
     text = (target / ".gitignore").read_text(encoding="utf-8")
     assert "stale-content" not in text
     assert "node_modules/" in text
-    assert ".claude/skills/coga" in text
+    assert ".coga/" in text
     assert update_cmd.HOST_GITIGNORE_END in text
 
 
@@ -1967,7 +1604,7 @@ def test_refresh_coga_gitignore_is_idempotent(tmp_path: Path) -> None:
     """Running the refresh twice on the same input is a no-op."""
     src_root = tmp_path / "upstream"
     src_root.mkdir()
-    (src_root / ".gitignore").write_text(".agent-skills/\n.coga/\n", encoding="utf-8", newline="\n")
+    (src_root / ".gitignore").write_text(".coga/\n", encoding="utf-8", newline="\n")
     dst_root = tmp_path / "coga"
     dst_root.mkdir()
 
@@ -1981,7 +1618,7 @@ def test_refresh_coga_gitignore_replaces_existing_block(tmp_path: Path) -> None:
     """An existing marker block is replaced wholesale; user content outside is kept."""
     src_root = tmp_path / "upstream"
     src_root.mkdir()
-    (src_root / ".gitignore").write_text(".agent-skills/\n.coga/\nnew-entry/\n", encoding="utf-8", newline="\n")
+    (src_root / ".gitignore").write_text(".coga/\nnew-entry/\n", encoding="utf-8", newline="\n")
     dst_root = tmp_path / "coga"
     dst_root.mkdir()
     # Existing file: stale marker block + user-area content.
@@ -2062,8 +1699,6 @@ def test_dep_check_ignores_missing_gh(
     _real_dep_check()  # must not raise
 
 
-
-
 def test_dep_check_warns_but_does_not_crash_on_optional_tools(
     monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
@@ -2081,8 +1716,6 @@ def test_dep_check_warns_but_does_not_crash_on_optional_tools(
     assert "a ticket declares an `op://vault/item/field` secret" in err
     assert "https://developer.1password.com" in err
     assert "claude" not in err  # agent CLIs belong to the next steps
-
-
 
 
 def _interactive(
@@ -2172,24 +1805,16 @@ def test_dep_check_never_offers_to_install_op(
     assert "init does not install it" in out.err  # the note takes its place
 
 
-
-
 def test_dep_check_git_installed_on_yes_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _interactive(monkeypatch, missing={"git"}, answers=[True])
     _real_dep_check()  # must not raise
     assert ["brew", "install", "git"] in calls
 
 
-
-
 def test_dep_check_never_prompts_without_a_tty(monkeypatch: pytest.MonkeyPatch) -> None:
     _interactive(monkeypatch, missing={"gh"}, answers=[])
     monkeypatch.setattr("coga.commands.init.sys.stdin.isatty", lambda: False)
     _real_dep_check()  # an exhausted `answers` iterator would raise
-
-
-
-
 
 
 def test_init_offers_optional_tools_once_preflight_passes(
@@ -2809,8 +2434,6 @@ def test_configure_agent_tables_leaves_the_file_whole_when_the_write_fails(
     assert init_cmd._configure_agent_tables(coga_toml, ["claude"]) is None
     assert coga_toml.read_text(encoding="utf-8") == original
     assert sorted(p.name for p in tmp_path.iterdir()) == ["coga.toml"]
-
-
 
 
 def test_init_ships_no_phone_home(tmp_path, fake_vendor):

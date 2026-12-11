@@ -50,8 +50,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """
         ---
         title: Create a new ticket
-        skills:
-          - bootstrap/ticket
         ---
 
         ## Description

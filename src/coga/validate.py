@@ -1,4 +1,4 @@
-"""Deterministic repo validation — the engine behind the dream/drift skill.
+"""Deterministic repo validation — the engine behind Dream's drift check.
 
 Exposed as `coga validate` (see `coga.commands.validate`); also runnable
 directly as a module:
@@ -21,14 +21,14 @@ Checks (whole-repo):
   recurring template, which copies its own into every period task.
 - ticket.md parses as YAML frontmatter + body.
 - Frontmatter has the canonical key set with the right shapes.
-- contexts / skills / workflow step skills resolve to real files.
-- Live frozen workflows load, and skill-less steps retain inline instructions.
+- Ticket and workflow step contexts resolve to real files.
+- Live frozen workflows load, and context-less steps retain inline instructions.
 - step is consistent with workflow shape and status.
 - Blackboard files are not large enough to bloat composed prompts.
 - Live tickets say something: an empty `## Description` is a title-only stub.
 - Assignees referenced in tickets exist in coga.toml.
 - No two tasks in one directory claim the same `<n>-` drain position.
-- Skill scripts that declare a `#!` shebang carry the executable bit.
+- Workflow step scripts that declare a `#!` shebang carry the executable bit.
 - Orphan launch scratch (removed by repo-wide `--fix`) and retired state areas.
 - (Opt-in) Slack webhook reachability via an empty-text probe.
 - (Opt-in) Git/GitHub auth readiness via `git`/`gh` preflight probes.
@@ -81,14 +81,11 @@ from coga.paths import (
     TICKET_LOG_NAME,
     ticket_log_path,
     context_resolution_paths,
-    missing_skill_message,
+    SCRIPTS_DIR,
+    packaged_template_path,
     recurring_dir,
     resolve_context_path,
-    resolve_skill_path,
-    skill_unresolved,
     load_workflow,
-    bundled_skills_root,
-    skills_root,
 )
 from coga.service_order import leading_number
 from coga.slack_response import (
@@ -129,8 +126,8 @@ REQUIRED_TASK_KEYS: tuple[str, ...] = (
     "owner",
     "workflow",
 )
-# Optional keys that may appear in addition to the required set. `contexts`,
-# `skills`, and `secrets` are declarations: absence means empty, so an empty
+# Optional keys that may appear in addition to the required set. `contexts`
+# and `secrets` are declarations: absence means empty, so an empty
 # list is simply not written. `agent` is the optional main-agent choice, which
 # a seeded `step:` makes mandatory (see `_check_main_agent`).
 OPTIONAL_TASK_KEYS: frozenset[str] = frozenset(
@@ -138,7 +135,6 @@ OPTIONAL_TASK_KEYS: frozenset[str] = frozenset(
         "step",
         "agent",
         "contexts",
-        "skills",
         "secrets",
         "delegate",
         "created",
@@ -719,7 +715,8 @@ def _check_frontmatter_schema(
                 "frontmatter carries metadata the simplified ticket format "
                 f"removed: {rejected}. Delete these keys. Identity is the "
                 "task's path, the human of record is `owner:`, and the current "
-                "operator is derived from the frozen workflow step's role."
+                "operator is derived from the frozen workflow step's role. "
+                "Procedures attach as `contexts:`."
             ),
             severity="error",
         ))
@@ -836,14 +833,6 @@ def _check_frontmatter_schema(
             kind="bad-shape",
             task=task_label,
             message=f"contexts must be a list of strings, got {fm['contexts']!r}",
-            severity="error",
-        ))
-
-    if "skills" in fm and not _is_string_list(fm["skills"]):
-        out.append(Issue(
-            kind="bad-shape",
-            task=task_label,
-            message=f"skills must be a list of strings, got {fm['skills']!r}",
             severity="error",
         ))
 
@@ -1054,16 +1043,17 @@ def _check_step_shape(
             severity="error",
         ))
         return out
-    if "skill" in step:
-        out.append(Issue(
-            kind="legacy-step-skill",
-            task=task_label,
-            message=(
-                f"workflow step #{idx} uses legacy singular `skill:` — "
-                "rewrite as `skills: [<ref>]` (list)"
-            ),
-            severity="error",
-        ))
+    for key in ("skill", "skills"):
+        if key in step:
+            out.append(Issue(
+                kind="bad-shape",
+                task=task_label,
+                message=(
+                    f"workflow step #{idx} has unknown key `{key}:`; attach the "
+                    "step's procedure with `contexts: [<ref>]`"
+                ),
+                severity="error",
+            ))
     if not isinstance(step.get("name"), str) or not step["name"].strip():
         out.append(Issue(
             kind="bad-shape",
@@ -1071,14 +1061,14 @@ def _check_step_shape(
             message=f"workflow step #{idx} missing non-empty `name`",
             severity="error",
         ))
-    skills = step.get("skills", [])
-    if not _is_string_list(skills):
+    step_contexts = step.get("contexts", [])
+    if not _is_string_list(step_contexts):
         out.append(Issue(
             kind="bad-shape",
             task=task_label,
             message=(
-                f"workflow step #{idx} `skills` must be a list of strings, "
-                f"got {skills!r}"
+                f"workflow step #{idx} `contexts` must be a list of strings, "
+                f"got {step_contexts!r}"
             ),
             severity="error",
         ))
@@ -1148,7 +1138,7 @@ def _check_step_run(
 
     try:
         if not isinstance(run, str) or not run.strip():
-            raise ConfigError("run must be a skill ref")
+            raise ConfigError("run must be a script ref")
         if effective_step_role(steps, index) == "owner":
             raise ConfigError("an owner step cannot declare run")
         resolve_step_script(cfg, run)
@@ -1177,7 +1167,7 @@ def _check_frozen_git_mode(cfg: Config, task_label: str, wf: dict) -> list[Issue
 
 
 def _check_frozen_step_scripts(cfg: Config, task_label: str, wf: dict) -> list[Issue]:
-    """Frozen `enter:` / `exit:` must name skills whose `run.py` resolves."""
+    """Frozen `enter:` / `exit:` must name scripts whose `run.py` resolves."""
     from coga.workflow import STEP_SCRIPT_KEYS
 
     out: list[Issue] = []
@@ -1189,7 +1179,7 @@ def _check_frozen_step_scripts(cfg: Config, task_label: str, wf: dict) -> list[I
             out.append(Issue(
                 kind="bad-shape",
                 task=task_label,
-                message=f"workflow.{key} {ref!r} must be a skill ref",
+                message=f"workflow.{key} {ref!r} must be a script ref",
                 severity="error",
             ))
             continue
@@ -1281,63 +1271,53 @@ def _check_workflow_runs(cfg: Config, task_label: str, workflow: Workflow) -> li
     ]
 
 
+def _context_ref_issues(
+    cfg: Config, task_label: str, refs: list, *, where: str,
+) -> list[Issue]:
+    """`broken-context` for each ref that resolves to no usable context."""
+    out: list[Issue] = []
+    for ref_name in refs:
+        if not isinstance(ref_name, str):
+            continue
+        try:
+            context = resolve_context_path(cfg, ref_name)
+        except ConfigError as exc:
+            out.append(Issue(
+                kind="broken-context", task=task_label,
+                message=str(exc), severity="error",
+            ))
+            continue
+        if context is None:
+            out.append(Issue(
+                kind="broken-context",
+                task=task_label,
+                message=(
+                    f"{where}context {ref_name!r} does not exist "
+                    f"(checked: {_format_paths(context_resolution_paths(cfg, ref_name))})"
+                ),
+                severity="error",
+            ))
+    return out
+
+
 def _check_refs(cfg: Config, task_label: str, ticket: Ticket) -> list[Issue]:
     out: list[Issue] = []
 
     if _is_string_list(ticket.frontmatter.get("contexts", [])):
-        for ref_name in ticket.contexts:
-            try:
-                context = resolve_context_path(cfg, ref_name)
-            except ConfigError as exc:
-                out.append(Issue(
-                    kind="broken-context", task=task_label,
-                    message=str(exc), severity="error",
-                ))
-                continue
-            if context is None:
-                out.append(Issue(
-                    kind="broken-context",
-                    task=task_label,
-                    message=(
-                        f"context {ref_name!r} does not exist "
-                        f"(checked: {_format_paths(context_resolution_paths(cfg, ref_name))})"
-                    ),
-                    severity="error",
-                ))
-
-    if _is_string_list(ticket.frontmatter.get("skills", [])):
-        for ref_name in ticket.skills:
-            if skill_unresolved(cfg, ref_name):
-                out.append(Issue(
-                    kind="broken-skill",
-                    task=task_label,
-                    message=(
-                        missing_skill_message(cfg, ref_name, source="ticket")
-                    ),
-                    severity="error",
-                ))
+        out.extend(_context_ref_issues(cfg, task_label, ticket.contexts, where=""))
 
     wf = ticket.workflow
     if isinstance(wf, dict):
         for step in wf.get("steps", []) or []:
             if not isinstance(step, dict):
                 continue
-            for ref_name in step.get("skills", []) or []:
-                if not isinstance(ref_name, str):
-                    continue
-                if skill_unresolved(cfg, ref_name):
-                    out.append(Issue(
-                        kind="broken-skill",
-                        task=task_label,
-                        message=(
-                            missing_skill_message(
-                                cfg,
-                                ref_name,
-                                source=f"step {step.get('name', '?')!r}",
-                            )
-                        ),
-                        severity="error",
-                    ))
+            step_contexts = step.get("contexts", []) or []
+            if not _is_string_list(step_contexts):
+                continue
+            out.extend(_context_ref_issues(
+                cfg, task_label, step_contexts,
+                where=f"step {step.get('name', '?')!r} ",
+            ))
     elif isinstance(wf, str):
         try:
             workflow = load_workflow(cfg, wf)
@@ -1424,7 +1404,7 @@ def _check_retired_resources_dir(cfg: Config) -> list[Issue]:
         message=(
             f"{root} is no longer read: prompt layers and ticket templates "
             "always come from the installed Coga package. Move wording you "
-            "still need into `context.md`, a context, or a skill, then "
+            "still need into `context.md` or a context, then "
             "delete the directory"
         ),
         severity="error",
@@ -1479,7 +1459,7 @@ def _check_recurring_aliases(cfg: Config) -> list[Issue]:
 
 
 def _check_recurring_templates(cfg: Config) -> list[Issue]:
-    """Check schedules, template frontmatter, and workflow-step skills."""
+    """Check schedules, template frontmatter, and workflow-step contexts."""
     # Imported here, not at module scope: `coga.recurring` imports this module
     # for `TaskValidationError`, so a top-level import would be circular.
     from coga.recurring import (
@@ -1641,7 +1621,7 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
         # schedule already failed above raises there for that same reason, so
         # only report the load failure when the schedule was fine — otherwise
         # one bad cron yields two issues for the same defect. The workflow-step
-        # skill checks below still run either way.
+        # context checks below still run either way.
         template = None
         try:
             template = Template.load(path)
@@ -1728,26 +1708,17 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
                     severity="error",
                 ))
         for step in workflow.steps:
-            for ref_name in step.skills:
-                if skill_unresolved(cfg, ref_name):
-                    out.append(Issue(
-                        kind="broken-recurring-template-skill",
-                        task=f"recurring/{path.name}",
-                        message=missing_skill_message(
-                            cfg,
-                            ref_name,
-                            source=(
-                                f"recurring template {path.name!r} workflow "
-                                f"{workflow_name!r} step {step.name!r}"
-                            ),
-                        ),
-                        severity="error",
-                    ))
-                    continue
+            out.extend(_context_ref_issues(
+                cfg, f"recurring/{path.name}", list(step.contexts),
+                where=(
+                    f"recurring template {path.name!r} workflow "
+                    f"{workflow_name!r} step {step.name!r} "
+                ),
+            ))
     return out
 
 
-# Directory names that never hold a skill's own scripts: VCS metadata, tool
+# Directory names that never hold a step script's own files: VCS metadata, tool
 # state, bytecode caches, vendored dependencies.
 _SKIPPED_SCRIPT_DIRS: frozenset[str] = frozenset(
     {".git", "__pycache__", "node_modules", ".venv"}
@@ -1755,15 +1726,15 @@ _SKIPPED_SCRIPT_DIRS: frozenset[str] = frozenset(
 
 
 def _check_shebang_executables(cfg: Config) -> list[Issue]:
-    """A skill script that declares a `#!` shebang must be executable.
+    """A step script that declares a `#!` shebang must be executable.
 
-    A SKILL.md that says to run `scripts/foo.sh` fails permission-denied on
+    A procedure that says to run `scripts/foo.sh` fails permission-denied on
     every fresh clone when the file was committed `100644` — and only an agent
     following the instruction finds out. The shebang is the author's own
     declaration that the file is run directly, so keying off it needs no
     allowlist: import-only modules carry none and stay `100644` legitimately.
 
-    Scope is the repo's installed skills plus the packaged bootstrap skills.
+    Scope is the repo's local workflow scripts plus the packaged ones.
     Use POSIX working-tree modes unless local Git config sets `core.fileMode=false`.
     That setting and non-POSIX platforms (Windows) use the local git index
     instead; skip a root when neither source is trustworthy. POSIX directories
@@ -1771,8 +1742,11 @@ def _check_shebang_executables(cfg: Config) -> list[Issue]:
     """
     out: list[Issue] = []
     roots = (
-        ("skills", skills_root(cfg)),
-        ("bootstrap/skills", bundled_skills_root(cfg)),
+        (f"workflows/{SCRIPTS_DIR}", cfg.repo_root / "workflows" / SCRIPTS_DIR),
+        (
+            f"bootstrap/workflows/{SCRIPTS_DIR}",
+            packaged_template_path("bootstrap", "workflows", SCRIPTS_DIR),
+        ),
     )
     for label, root in roots:
         if not root.is_dir():
@@ -1792,7 +1766,7 @@ def _check_shebang_executables(cfg: Config) -> list[Issue]:
                 remediation = (
                     "upgrade or reinstall Coga with its owning installer, or "
                     "fix the executable mode in the upstream Coga package"
-                    if label == "bootstrap/skills"
+                    if label.startswith("bootstrap/")
                     else "`chmod +x` it and commit mode 100755; when Git ignores "
                     "filesystem modes, stage it with `git add --chmod=+x`"
                 )
@@ -1873,7 +1847,7 @@ def _check_workflow_shape(
                 for frozen_step in wf.get("steps", []) or []:
                     if not isinstance(frozen_step, dict):
                         continue
-                    if frozen_step.get("skills") or frozen_step.get("run"):
+                    if frozen_step.get("contexts") or frozen_step.get("run"):
                         continue
                     step_name = frozen_step.get("name")
                     if not isinstance(step_name, str):
@@ -1885,7 +1859,7 @@ def _check_workflow_shape(
                         task=task_label,
                         message=(
                             f"frozen workflow {workflow_name!r} step "
-                            f"{step_name!r} has no skills and no non-empty "
+                            f"{step_name!r} has no contexts and no non-empty "
                             "inline instructions in the current workflow "
                             "definition"
                         ),

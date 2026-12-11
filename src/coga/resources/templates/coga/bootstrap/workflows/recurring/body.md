@@ -5,8 +5,8 @@ enter: git/recurring-enter
 exit: git/recurring-exit
 steps:
   - name: execute
-    skills:
-      - direct/body
+    contexts:
+      - coga/steps/direct/body
     assignee: agent
 ---
 

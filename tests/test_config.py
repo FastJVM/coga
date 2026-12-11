@@ -1950,9 +1950,9 @@ def test_layout_contexts_empty_value_rejected(layout_repo: Path) -> None:
 
 def test_layout_unknown_key_rejected(layout_repo: Path) -> None:
     """`[layout]` is a fixed-schema table: a stray key fails load, so a repo
-    never silently keeps its skills where it thought it had moved them."""
+    never silently keeps a tree where it thought it had moved it."""
     with (layout_repo / "coga.toml").open("a") as f:
-        f.write('[layout]\nskills = "docs/skills"\n')
+        f.write('[layout]\nworkflows = "docs/workflows"\n')
     with pytest.raises(ConfigError, match=r"\[layout\] in coga.toml has unknown"):
         load_config(layout_repo)
 

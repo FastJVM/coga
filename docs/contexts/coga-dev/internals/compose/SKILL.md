@@ -28,13 +28,13 @@ checkout-notice layer.
 
 `compose.resolve_prompt_layers` is the file-backed half of a composition. It
 checks the ticket's fence and reads the base, ticket-loop, conduct, repo
-context, ticket contexts, skills, and step layers, plus the blocker template
+context, ticket contexts, and step layers, plus the blocker template
 when open asks exist. Every `ComposeError` and vanished-file
 `FileNotFoundError` a composition can raise from those layers is raised here.
 `compose_prompt_report(..., resolved=)` renders the header, blocker
 preamble, and ticket regions from the ticket it is given, around the
 resolved layers. It reuses them only when their
-`ResolvedPromptLayers.selection` (contexts, skills, current step, workflow,
+`ResolvedPromptLayers.selection` (contexts, current step, workflow,
 conduct, blocker flag) matches that ticket; otherwise it resolves again.
 `coga launch` resolves at its entry preflight, before any lifecycle write, and
 hands the result to the first step's single `compose_prompt` call in
@@ -64,9 +64,13 @@ raises `PackagedResourceMissing`, which compose reports as a `ComposeError`.
 `<coga root>/resources` entry, including a broken symlink, so a repo that
 relied on the old override learns it stopped applying.
 
-Contexts and skills resolve through `paths.resolve_context_path` and
-`resolve_skill_path`. A missing context, skill, or packaged resource raises
-`ComposeError` naming the paths checked. A deleted workflow definition
+Ticket contexts and step contexts resolve through
+`paths.resolve_context_path` (`_context_layer`). A missing context or
+packaged resource raises `ComposeError` naming the paths checked and the
+owner (ticket `contexts:` or the step's `contexts:` list). A context layer
+and the `context.md` layer set `PromptLayer.source`; `rendered` puts
+`Source: <path>` as their first line (`_display_path`: relative to the
+checkout root when inside it, else absolute), so `byte_count` includes it. A deleted workflow definition
 composes a placeholder and is caught by validation instead; an existing
 inline workflow definition with invalid YAML, an invalid schema, or a read
 failure raises `ComposeError` with its path and cause. Only genuine absence
@@ -108,14 +112,13 @@ following blank line; an unterminated opener stays); with `drop_title`, drop
 the first non-blank line when it is the body's single shallowest ATX heading;
 demote every remaining ATX heading so the shallowest is level 3, never
 promoting, clamped at 6. `drop_title` is true for fixed resources,
-`context.md`, contexts and skills, and false for inline workflow sections,
+`context.md` and contexts, and false for inline workflow sections,
 the ticket regions and the blackboard, whose first heading is content. The
 conduct layer's title is `_leading_heading` of its resource.
 
 Guided `coga ticket` authoring composes the projection from
-`_authoring_ticket` in `bootstrap/ticket/ticket.py`: `skills:` becomes only
-`bootstrap/ticket`, `step:` is
-removed, and `include_blocker_preamble=False`.
+`_authoring_ticket` in `bootstrap/ticket/ticket.py`: `contexts:` gains
+`coga/tickets/authoring/interview` (once, last), `step:` is removed, and `include_blocker_preamble=False`.
 
 Known limits, left out of scope by the 2026-11-15 defect fix and not tracked
 by any ticket: the CLI-maintained `## Blocker reminders` blackboard section

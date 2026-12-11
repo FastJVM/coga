@@ -2464,8 +2464,7 @@ def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeyp
         Review the result.
         """,
     )
-    _write(repo / "skills" / "fixture" / "compute" / "SKILL.md", "# Compute\n")
-    _write(repo / "skills" / "fixture" / "compute" / "run.py", "raise SystemExit(7)\n")
+    _write(repo / "workflows" / "_scripts" / "fixture" / "compute" / "run.py", "raise SystemExit(7)\n")
     cfg = load_config(repo)
     created = create_task(
         cfg=cfg, title="Failed computation", workflow_name="compute",

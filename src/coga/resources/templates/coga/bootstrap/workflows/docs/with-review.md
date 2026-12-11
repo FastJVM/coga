@@ -15,8 +15,8 @@ steps:
     requires: pr
   - name: review
     assignee: owner
-    skills:
-      - code/address-pr-comments
+    contexts:
+      - coga/steps/code/address-pr-comments
 ---
 
 ## open-branch
@@ -59,5 +59,10 @@ the implementation session.
 
 ## open-pr
 
-On a frozen ticket with this earlier step name, follow the `code/open-pr`
-skill to run the current PR script.
+On a frozen ticket with this earlier step name, read `branch:`, `base:` and
+`remote:` under `## Dev`; the workflow's `enter` script records them and
+switches to the branch. If one is missing or Git refuses, stop. Commit the
+code without `coga/tasks/**`, `coga/log/**` or `coga/log.md`. Then run the
+local-first `git/push-and-open-pr` step script with the current ticket
+environment. It opens or reuses the PR, records the URL and bumps the current
+step; the bump's `exit` script publishes the ticket to the base.

@@ -30,6 +30,6 @@ point. Reconcile conflicts, unpublished branch work or a different recorded
 base before applying; the report lists them and exits 1. Configuration and
 argument errors exit 2.
 
-The script imports the Git helpers from the effective `git/_lib` skill
-library. Copy this directory to `coga/bootstrap/migrate-step-scripts/` only to
+The script imports the Git helpers from the effective `git/_lib` workflow
+script library. Copy this directory to `coga/bootstrap/migrate-step-scripts/` only to
 customize it; a local copy freezes the implementation across upgrades.

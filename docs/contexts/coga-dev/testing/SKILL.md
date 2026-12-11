@@ -28,7 +28,7 @@ or `uv pip install -e ".[test]"` installs all test tools, including pip. Run
 **A repo-wide `coga validate` refuses a shebang script that is not
 executable** (`non-executable-script`); the user-facing rule, remedy, and
 mode sources live in [coga/first-task](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md#0-check-readiness).
-When adding a script under `src/coga/resources/templates/coga/bootstrap/skills/`,
+When adding a script under `src/coga/resources/templates/coga/bootstrap/`,
 commit it `100755` if it starts with `#!`; import-only modules carry no
 shebang and stay `100644`. A packaged-tree finding in an adopting repo is
 fixed here, upstream; Dream routes it as human-needed rather than a local PR.
@@ -36,21 +36,21 @@ The walk skips symlinks and prunes `.git`, `__pycache__`, `node_modules`, and
 `.venv` (`validate._check_shebang_executables`).
 
 For artifact-level reproduction, use the
-[Linux clean-install harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/SKILL.md). It covers current PyPI
+[Linux clean-install harness](clean-install/SKILL.md). It covers current PyPI
 and a wheel from `main` in a fresh Python 3.11 container, with an attended
 continuation for agent login, the first-run `coga build`, and the first
 ticket. The
-[macOS harness on AWS](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/macos-aws/SKILL.md) runs the same walk on
+[macOS harness on AWS](clean-install/macos-aws/SKILL.md) runs the same walk on
 an EC2 Mac dedicated host, and the
-[Windows harness on AWS](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/windows-aws/SKILL.md) on EC2 Windows
+[Windows harness on AWS](clean-install/windows-aws/SKILL.md) on EC2 Windows
 Server. The
-[attended human walk](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/human-walk/SKILL.md)
+[attended human walk](clean-install/human-walk/SKILL.md)
 is their hand-run counterpart: a first-time user installs on a fresh
 `cogatest` VM while an agent records findings.
 
 ## Which code you are actually testing
 
-- **Package-owned definitions.** Tests and harnesses read shipped skills,
+- **Package-owned definitions.** Tests and harnesses read shipped contexts,
   workflows and recurring definitions from the package tree
   (`src/coga/resources/templates/coga/...`). The inverse inventory in
   `test_packaging` rejects unapproved live copies, including identical ones;
@@ -226,7 +226,7 @@ Rule these out before blaming the change under test.
 - **A Windows checkout and temp directory on different drives** break
   `os.path.relpath`, which raises `ValueError` across drives. A path computed
   between package resources and a fixture repo must fall back to an absolute
-  target, as `agent_skills` does for skill links. The retired hosted Windows
+  target. The retired hosted Windows
   runner (package on `D:`, temporary repos on `C:`) failed 228 tests this
   way; the Windows AWS harness's default layout keeps both on `C:`, so it
   does not exercise this split.
@@ -253,7 +253,7 @@ Rule these out before blaming the change under test.
 **Coga has no hosted test CI** (owner decision, 2026-11-05). Agents and the
 release operator run every check on real machines. The only workflow is the
 publish-only `.github/workflows/release.yml`
-([coga/releasing](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/releasing/SKILL.md)).
+([coga-dev/releasing](../releasing/SKILL.md)).
 It builds, runs `twine check` (metadata only), and uploads. It runs no tests.
 
 History, so nobody re-adds CI without the reasons: a 2026-09-24 no-CI policy
@@ -284,11 +284,11 @@ before tagging.
    evidence.
 2. **Every release, before tagging.** Run the full suite at the exact commit
    to be tagged on Linux, natively on Windows through the
-   [Windows AWS harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/windows-aws/SKILL.md#long-native-runs),
+   [Windows AWS harness](clean-install/windows-aws/SKILL.md#long-native-runs),
    and natively on macOS through the
-   [macOS AWS harness](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/testing/clean-install/macos-aws/SKILL.md#full-suite-at-a-commit),
+   [macOS AWS harness](clean-install/macos-aws/SKILL.md#full-suite-at-a-commit),
    plus the build, `twine check` and clean-install checks. Record the receipts
-   with the release ticket. [coga/releasing](https://github.com/FastJVM/coga/blob/main/coga/skills/coga/releasing/SKILL.md)
+   with the release ticket. [coga-dev/releasing](../releasing/SKILL.md)
    owns the release procedure. A failure or missing receipt on any platform
    means no tag. A changed release commit needs new receipts; earlier PR
    receipts do not substitute for verification of that commit.

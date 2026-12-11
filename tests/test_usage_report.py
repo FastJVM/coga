@@ -37,7 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SEEDED_REPO = REPO_ROOT / "tests" / "fixtures" / "seeded-repo"
 TEMPLATE = REPO_ROOT / "coga" / "recurring" / "usage-report"
 WORKFLOW = REPO_ROOT / "coga" / "workflows" / "usage-report" / "post.md"
-SKILL = REPO_ROOT / "coga" / "skills" / "coga" / "usage-report" / "post" / "SKILL.md"
+STEP_CONTEXT = REPO_ROOT / "docs" / "contexts" / "coga-dev" / "usage-report" / "post" / "SKILL.md"
 
 
 def _load_report() -> ModuleType:
@@ -371,8 +371,11 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = dest / "coga"
     shutil.copytree(TEMPLATE, root / "recurring" / "usage-report")
     shutil.copy(WORKFLOW, _mkdir(root / "workflows" / "usage-report") / "post.md")
-    # Period creation resolves the step's skill, so the live skill rides along.
-    shutil.copy(SKILL, _mkdir(root / "skills" / "coga" / "usage-report" / "post") / "SKILL.md")
+    # Period creation resolves the step's context, so the live topic rides along.
+    shutil.copy(
+        STEP_CONTEXT,
+        _mkdir(root / "contexts" / "coga-dev" / "usage-report" / "post") / "SKILL.md",
+    )
     monkeypatch.chdir(root)
     return root
 

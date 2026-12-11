@@ -158,7 +158,7 @@ class AgentCliNotFound(FileNotFoundError):
     """The agent CLI binary itself could not be executed.
 
     A launch raises `FileNotFoundError` for several unrelated reasons — a
-    context or skill file that vanished mid-compose, an unwritable prompt
+    context or resource file that vanished mid-compose, an unwritable prompt
     destination — and only *this* one means the configured `cli` could not be
     resolved. Callers that print a CLI-not-found remedy must catch this
     subclass, not bare `FileNotFoundError`, or they send the operator off to

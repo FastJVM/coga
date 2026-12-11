@@ -45,18 +45,9 @@ def packaged_template_root() -> Traversable:
     return root
 
 
-def packaged_bootstrap_skills_dir() -> Path:
-    """Return the bundled package skill root."""
-    return Path(
-        files(TEMPLATE_RESOURCE_PACKAGE).joinpath(
-            *TEMPLATE_RESOURCE_PATH, "bootstrap", "skills"
-        )
-    )
-
-
 # The reviewed scaffold allowlist: the only package paths `coga init` copies
 # into a fresh repo, each for a concrete reason (`coga/init`, "Fresh repo").
-# Reusable definitions (contexts, skills, workflows, bootstrap tickets,
+# Reusable definitions (contexts, workflows and their scripts, bootstrap tickets,
 # recurring jobs and their scripts/runbooks) are never on it: they resolve from
 # the installed package, so an upgrade changes them without copying.
 FRESH_SCAFFOLDS: tuple[str, ...] = (
@@ -67,7 +58,6 @@ FRESH_SCAFFOLDS: tuple[str, ...] = (
     ".gitignore",              # physical ignore rules (managed block)
     "contexts/.gitignore",     # keeps an empty (relocatable) contexts root tracked
     "contexts/_template",      # ignored authoring starter
-    "skills/_template",        # ignored authoring starter
     "workflows/_template.md",  # ignored authoring starter
     "tasks/coga-build",        # mutable onboarding task (pruned on filled repos)
 )
@@ -134,10 +124,7 @@ HOST_GITIGNORE_END = "# <<< coga-managed <<<"
 _HOST_GITIGNORE_BODY = (
     f"{HOST_GITIGNORE_BEGIN}\n"
     "# Managed by `coga init`. Don't edit between these markers —\n"
-    "# they will be overwritten. Symlinks below are created by `coga init` so\n"
-    "# agent CLIs (Claude Code, Codex) can discover Coga's generated skill view.\n"
-    ".claude/skills/coga\n"
-    ".codex/skills/coga\n"
+    "# they will be overwritten.\n"
     "# Keep local recurring state and backups from earlier versions out of Git.\n"
     ".coga/\n"
     f"{HOST_GITIGNORE_END}\n"

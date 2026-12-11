@@ -13,11 +13,8 @@ from coga.config import Config
 from coga.lifecycle import TERMINAL_STATUSES
 from coga.logfile import append_log
 from coga.paths import (
-    missing_skill_message,
     read_packaged_resource,
     resolve_context_path,
-    resolve_skill_path,
-    skill_unresolved,
     load_workflow,
     tasks_dir,
 )
@@ -145,7 +142,6 @@ def create_task(
     owner: str | None,
     status: str | None = "active",
     agent: str | None = None,
-    skills: list[str] | None = None,
     delegate: str | None = None,
     slug_override: str | None = None,
     directory: str | None = None,
@@ -203,27 +199,20 @@ def create_task(
     if missing_ctx:
         raise ValueError(f"Unknown contexts: {missing_ctx}")
 
-    skills = _dedupe(list(skills or []))
-    missing_skills_top = [s for s in skills if skill_unresolved(cfg, s)]
-    if missing_skills_top:
-        raise ValueError(f"Unknown skills: {missing_skills_top}")
-
     wf: Workflow | None = None
     if workflow_name:
         wf = load_workflow(cfg, workflow_name)
-        missing_step_skills: list[str] = []
-        for s in wf.steps:
-            for ref in s.skills:
-                if skill_unresolved(cfg, ref):
-                    missing_step_skills.append(ref)
-        if missing_step_skills:
-            details = "; ".join(
-                missing_skill_message(
-                    cfg, ref, source=f"Workflow {workflow_name!r}"
-                )
-                for ref in missing_step_skills
+        missing_step_contexts = [
+            ref
+            for step in wf.steps
+            for ref in step.contexts
+            if resolve_context_path(cfg, ref) is None
+        ]
+        if missing_step_contexts:
+            raise ValueError(
+                f"Workflow {workflow_name!r} names unknown step contexts: "
+                f"{missing_step_contexts}"
             )
-            raise ValueError(details)
 
     directory = _normalize_create_dir(cfg, directory)
     base_slug = slug_override or slugify(title)
@@ -275,7 +264,7 @@ def create_task(
     created_ref = _task_ref_for_created(qualified_slug, task_dir)
 
     # Canonical frontmatter order. Optional declarations are written only when
-    # they say something: an empty `contexts`/`skills`/`secrets` list is
+    # they say something: an empty `contexts`/`secrets` list is
     # indistinguishable from an absent one, so the minimal ticket is four lines
     # plus its workflow rather than a screen of empty scaffolding. `created`
     # is this materialization's own time, never copied from a template, and
@@ -290,8 +279,6 @@ def create_task(
         fm["agent"] = agent
     if contexts:
         fm["contexts"] = list(contexts)
-    if skills:
-        fm["skills"] = list(skills)
     if delegate is not None:
         fm["delegate"] = delegate
     fm["workflow"] = wf.freeze() if wf else None

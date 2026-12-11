@@ -16,19 +16,18 @@ coga/
                      (events.log is CLI-managed), at any sub-directory depth
   recurring/<name>/  local recurring definitions or package-backed state
   recurring/jobs.toml explicit recurring activation choices
-  skills/<ref>/      project-local skills and overrides
   contexts/<ref>/    project-local contexts (default contexts root)
   workflows/<ref>.md project-local workflows
-  .agent-skills/     generated local-plus-bundled skill view (gitignored)
+  workflows/_scripts/<ref>/  project-local step scripts (run.py + README.md)
 ```
 
 Every context is `<contexts-root>/<ref>/SKILL.md`, and the ref is the
 directory path. Owners of the other pieces: tickets and attachments in
 [coga/tickets](../tickets/SKILL.md) and
 [coga/script-tickets](../script-tickets/SKILL.md), recurring templates in
-[coga/recurring](../recurring/SKILL.md), skill resolution in
-[coga/skill-management](../skill-management/SKILL.md), and workflows in
-[coga/workflows](../workflows/SKILL.md). Prompt layers and
+[coga/recurring](../recurring/SKILL.md), workflows and step scripts in
+[coga/workflows](../workflows/SKILL.md), and which files a checkout owns
+versus Coga in [coga/context-layout/ownership](ownership/SKILL.md). Prompt layers and
 ticket templates are packaged source with no repo override
 ([coga/prompt-composition](../prompt-composition/SKILL.md)).
 
@@ -36,7 +35,7 @@ ticket templates are packaged source with no repo override
 
 A **user** topic is knowledge an agent or human in a repo adopting Coga needs
 to configure, launch, author, recover, or understand a shipped command's
-refusal. Anything a shipped command, prompt, skill, workflow, or recurring
+refusal. Anything a shipped command, prompt, workflow, or recurring
 template requires the reader to read is a user topic. User topics live under
 `coga/` and ship as bootstrap fallbacks, so the namespace states the
 audience: `coga/` ships with every install, `coga-dev/` never does.
@@ -44,8 +43,7 @@ audience: `coga/` ships with every install, `coga-dev/` never does.
 The **Coga-dev** set explains how Coga itself is built, tested, released, or
 steered. It lives under the `coga-dev/` namespace in Coga's own context
 library and is never packaged. An adopting repo cannot attach it from the
-package. Maintainer skills have their own distribution; this boundary
-classifies contexts, not skills.
+package.
 
 A user topic states the user-visible facts itself and never depends on a
 Coga-dev topic. Optional navigation to development detail uses an absolute
@@ -56,15 +54,15 @@ and docstrings serve developers and do not make a topic a user dependency.
 
 Resolution is per ref. Coga reads `<contexts-root>/<ref>/SKILL.md` and, only
 when that local file is genuinely absent, falls back to the installed
-package's copy of the ref. Every `coga/*` topic ships that way. Skills,
-workflows, bootstrap tickets and recurring jobs follow the same
+package's copy of the ref. Every `coga/*` topic ships that way. Workflows,
+step scripts, bootstrap tickets and recurring jobs follow the same
 local-then-package order (recurring jobs also need selection; see
 [coga/recurring/templates](../recurring/templates/SKILL.md#selection-and-state)).
 The package is the single committed owner of each shipped definition, and
 packaged copies are never materialized into a repo, so a local file at the
 same ref is an override and an upgrade changes the fallback without touching
-the repo. Resolution is by artifact, never by merging text: a local skill,
-context, bootstrap ticket or recurring job owns its directory and supporting
+the repo. Resolution is by artifact, never by merging text: a local
+context, step script, bootstrap ticket or recurring job owns its directory and supporting
 files, and a local workflow owns its file. An override that exists but is
 unusable (a directory or dangling link where the definition belongs, or
 supporting files with no definition) fails visibly instead of selecting the
@@ -84,7 +82,7 @@ In a Git checkout the file must also be tracked or untracked-but-unignored,
 so a fresh clone composes the same bytes. An uncommitted, unignored file is fine. Invalid
 artifacts raise actionable errors, surface as `broken-context` in
 `coga validate`, and stop composition before their bytes reach a prompt.
-This policy covers context refs only, not skills or ordinary attachments.
+This policy covers context refs only, not ordinary attachments.
 
 **Do not repair a missing bundled resource by copying it into
 `coga/bootstrap/`.** Fix package data or the resolver; a mirror hides the bug

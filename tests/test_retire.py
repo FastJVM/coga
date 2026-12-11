@@ -73,7 +73,7 @@ def repo(tmp_path: Path) -> Path:
         """,
     )
     # Retire creates its task with the `direct/body` workflow; the minimal
-    # test repo needs that shipped workflow + skill present (real repos get it
+    # test repo needs that shipped workflow present (real repos get it
     # from `coga init`) or `create_task` fails to load the workflow.
     seed_direct_body_workflow(coga_os)
     return coga_os

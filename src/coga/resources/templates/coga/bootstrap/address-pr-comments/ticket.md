@@ -25,11 +25,12 @@ results to any ticket blackboard, or run `coga bump`. Print the per-PR report,
 post its roll-up through `coga slack`, then end the session with
 `coga mark done bootstrap/address-pr-comments`.
 
-### Mechanics: reuse the skill, not its attended conduct
+### Mechanics: reuse the step context, not its attended conduct
 
-`coga/skills/code/address-pr-comments/SKILL.md` is the single owner of the
-per-PR mechanics. Apply these sections of it as written, substituting the
-worktree selected below for the skill's recorded checkout:
+The context `coga/steps/code/address-pr-comments`
+([procedure](../contexts/coga/steps/code/address-pr-comments/SKILL.md)) is the
+single owner of the per-PR mechanics. Apply these sections of it as written,
+substituting the worktree selected below for its recorded checkout:
 
 - **§2 Read every unresolved review thread** — the paginated `reviewThreads`
   GraphQL query and the rule that an outdated thread is still read.
@@ -54,9 +55,9 @@ sweep-specific worktree and escalation rules apply here.
   needs a human answer gets one reply saying so (step 5) and is reported as
   `needs-human`. `coga block` is not available either: this target is
   stateless and has no ticket to park.
-- Opposite to the skill, this command ticket **does** end with
+- Opposite to that context, this command ticket **does** end with
   `coga mark done bootstrap/address-pr-comments`, which completes a delegated
-  recurring period. The skill's "do not run `coga mark done`" rule is about an
+  recurring period. The context's "do not run `coga mark done`" rule is about an
   ordinary ticket on its `review` step, not this command ticket. `coga slack`
   stays a non-terminal FYI here too.
 
@@ -108,7 +109,7 @@ schedule, and a fix pushed onto a conflicting head would only be rebased again.
    - head repository other than this repository (a fork) → `skipped-fork`.
      Resolving a writable fork remote is not attempted.
 
-   Before reading comments or changing files, apply the skill's §1 destination proof
+   Before reading comments or changing files, apply the context's §1 destination proof
    to this PR. Require
    `git remote get-url --push --all <configured-remote>` to return exactly one
    non-empty URL, and require that URL to identify the PR head repository
@@ -120,7 +121,7 @@ schedule, and a fix pushed onto a conflicting head would only be rebased again.
    Do not fast-forward or otherwise align an existing checkout here; step 4
    owns worktree selection.
 2. **Inventory what needs addressing.** Three sources, all paginated:
-   - Inline threads: the skill's §2 `reviewThreads` query. Keep threads whose
+   - Inline threads: the context's §2 `reviewThreads` query. Keep threads whose
      `isResolved` is false.
    - Top-level PR comments:
      `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments`.
@@ -191,7 +192,7 @@ schedule, and a fix pushed onto a conflicting head would only be rebased again.
    fixes need no pytest run; verify their factual claims, links, and
    package ownership instead. Diff review and the conditional test are a
    mandatory gate; never push first and verify afterward.
-7. **Push with the observed lease.** Follow the skill's §3 exactly: refresh
+7. **Push with the observed lease.** Follow the context's §3 exactly: refresh
    the PR's `state`, base, head repository, `headRefName`, and `headRefOid`
    immediately before pushing and require it to remain open against `main`
    on the same branch and repository. Repeat the single-push-URL and repository
@@ -205,11 +206,11 @@ schedule, and a fix pushed onto a conflicting head would only be rebased again.
    the destination changed, the head moved, or the lease rejects, do not
    weaken or retry it: restore
    local state and report `push-failed` with the reason. When no item needed
-   a file change, there is nothing to push; run the skill's no-change proof
+   a file change, there is nothing to push; run the context's no-change proof
    instead, including the same destination checks and fetch from
    `<verified-push-url>`, so reply evidence describes the PR's current head.
 8. **Reply without resolving.** Only after the applicable post-push or
-   no-change proof succeeds. Threads: the skill's §4 mutation. Top-level
+   no-change proof succeeds. Threads: the context's §4 mutation. Top-level
    comments and review summaries:
    `gh api repos/<owner>/<repo>/issues/<n>/comments -f body=<reply>`. Every
    reply embeds the step 3 marker for the item it answers, says what changed

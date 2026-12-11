@@ -156,4 +156,4 @@ agent for itself. Its child steps may run a script or an agent.
 owns help, argv and parent interrupt handling; framing remains on stderr.
 Aliases that previously targeted the built-in `megalaunch` must instead target
 `launch bootstrap/megalaunch --` with their queue arguments appended.
-Full local forks and upgrade behavior: [packaged ticket and skill code](../edge-code/SKILL.md).
+Full local forks and upgrade behavior: [packaged edge code](../edge-code/SKILL.md).

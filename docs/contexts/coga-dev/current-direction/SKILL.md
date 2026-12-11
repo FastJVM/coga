@@ -32,8 +32,8 @@ is `coga status` and the ticket bodies; stage posture is
   `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`, since deleted
   ([last revision](https://github.com/FastJVM/coga/blob/2120cf207ba4b27557db10ed2370ec6ece4b8bdc/coga/tasks/v1/03-use-git-like-everyone-remove-coga-s-publication-ab.md)).
   **Amended 2026-11-25 (owner):** a workflow may declare `enter:` / `exit:`
-  step scripts. The kernel stays Git-agnostic: it runs the named skill's
-  `run.py` before each step starts and once after each step change (`coga
+  step scripts. The kernel stays Git-agnostic: it runs the named workflow
+  script's `run.py` before each step starts and once after each step change (`coga
   bump`, `coga mark done|canceled`, `coga block`), as it runs a step's
   `run:`. The packaged branch workflows declare `git/ticket-enter` /
   `git/ticket-exit`: code goes to the ticket branch, and only the current
@@ -150,9 +150,9 @@ is `coga status` and the ticket bodies; stage posture is
   have the other agent review the code; `code/with-self-review` is the
   single-agent fallback. Contract:
   [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
-- **Capability-gap detection stays judgment-based.** Unresolved skill refs are
-  already errors (`coga validate` `broken-skill`, composition hard-fails); a
-  skill that *should* exist is found at authoring (`bootstrap/ticket`) or by Dream/Retro, not by a lint.
+- **Capability-gap detection stays judgment-based.** Unresolved context refs are
+  already errors (`coga validate`, composition hard-fails); a
+  context that *should* exist is found at authoring (`bootstrap/ticket`) or by Dream/Retro, not by a lint.
 - **`coga create` makes a raw, Slack-silent `active` ticket; `coga ticket` runs the
   guided interview** on a new or existing ticket. Contract:
   [`coga/tickets/authoring`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md).
@@ -169,7 +169,7 @@ is `coga status` and the ticket bodies; stage posture is
 - **Init offers selected missing supporting CLIs (owner reversal,
   2026-09-30).** Users read a missing `gh` as a broken, unprofessional
   install and churn. Interactive `coga init` offers `git` and `gh`; it notes
-  `op` without installing it, installs no Python package or skill, and runs
+  `op` without installing it, installs no Python package, and runs
   nothing without a yes. Agent CLI installation offers and links were removed
   2026-11-05, and 2026-11-07 made missing agent CLI errors point to the
   configuration. Why no agent CLI install
@@ -207,7 +207,7 @@ is `coga status` and the ticket bodies; stage posture is
   leaving the macOS walk without a build passthrough. Retro W43 proposed
   them as known gaps, but only PR #1046 (macOS harness) merged; #1058 and
   #1059 closed unmerged. 0.4.1 has since published, with its attended gate
-  skipped by owner decision (`coga/releasing`). The remaining README checks
+  skipped by owner decision (`coga-dev/releasing`). The remaining README checks
   were assigned to a follow-up on 2026-10-26; retiring `marketing/readme-top`
   did not discharge them. First-task claims still need the authenticated
   install evidence, not just an install/init smoke.
@@ -234,9 +234,9 @@ is `coga status` and the ticket bodies; stage posture is
 - `coga update-workflow` to re-snapshot a workflow into in-flight tickets;
   edit frontmatter by hand.
 - A scheduler wrapper; operators run `coga recurring` themselves.
-- A ticket-split contract (owner decision 2026-09-25): no split skill,
+- A ticket-split contract (owner decision 2026-09-25): no split procedure,
   `## Split` roster, or `Split from` cross-link convention (#889 closed), and
-  no oversized-ticket instruction in the `code/*` step skills (#899, removed
+  no oversized-ticket instruction in the `coga/steps/code/*` step contexts (#899, removed
   in `2ffcd4f8b`). The rationale, sibling practice, and criterion for revisiting
   the decision belong to
   [coga/tickets/discovery](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md).

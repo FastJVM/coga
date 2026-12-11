@@ -5,7 +5,6 @@ enter: git/recurring-enter
 exit: git/recurring-exit
 steps:
   - name: report
-    skills: []
     assignee: agent
 ---
 

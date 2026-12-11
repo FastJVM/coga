@@ -44,7 +44,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
     monkeypatch.delenv("COGA_IMPORTANT_WEBHOOK_URL", raising=False)
     _write(company / "contexts" / "email" / "payment-flow" / "SKILL.md", "---\nname: x\n---\n")
-    _write(company / "skills" / "infra" / "tests" / "SKILL.md", "---\nname: x\n---\n")
+    _write(company / "contexts" / "infra" / "tests" / "SKILL.md", "---\nname: x\n---\n")
     _write(
         company / "workflows" / "code" / "with-review.md",
         """
@@ -68,7 +68,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return company
 
 
-def _write_skillless_release_workflow(
+def _write_contextless_release_workflow(
     repo: Path, *, instructions: str = "Ship the release."
 ) -> Path:
     workflow_path = repo / "workflows" / "custom" / "release.md"
@@ -250,9 +250,9 @@ def test_other_agent_check_preserves_bad_shape_for_malformed_agent(
     assert all(issue.kind != "unresolvable-step-assignee" for issue in issues)
 
 
-def test_broken_skill_ref(repo: Path) -> None:
+def test_broken_step_context_ref(repo: Path) -> None:
     cfg = load_config(repo)
-    # Directly write a ticket with a bogus skill reference in its frozen workflow.
+    # Directly write a ticket with a bogus context in its frozen workflow step.
     task_dir = repo / "tasks" / "001-x"
     task_dir.mkdir(parents=True)
     (task_dir / "ticket.md").write_text(dedent("""
@@ -264,7 +264,7 @@ def test_broken_skill_ref(repo: Path) -> None:
           name: x
           steps:
             - name: a
-              skills:
+              contexts:
                 - does/not/exist
               assignee: agent
         step: 1 (a)
@@ -272,53 +272,70 @@ def test_broken_skill_ref(repo: Path) -> None:
 
         ## Description
     """).lstrip(), encoding="utf-8", newline="\n")
-    (task_dir / "blackboard.md").write_text("# Blackboard\n", encoding="utf-8", newline="\n")
-    (task_dir / "log.md").write_text("", encoding="utf-8", newline="\n")
     report = run(cfg)
-    assert any(i.kind == "broken-skill" for i in report.issues)
+    issue = next(i for i in report.issues if i.kind == "broken-context")
+    assert "step 'a' context 'does/not/exist'" in issue.message
 
 
-def test_validate_reports_removed_skill_in_materialized_recurring_template(
-    repo: Path,
-) -> None:
+@pytest.mark.parametrize("key", ["skills", "skill"])
+def test_frozen_step_skills_key_is_a_shape_error(repo: Path, key: str) -> None:
     cfg = load_config(repo)
-    _write(repo / "workflows" / "megalaunch.md", """
+    task_dir = repo / "tasks" / "001-x"
+    task_dir.mkdir(parents=True)
+    (task_dir / "ticket.md").write_text(dedent(f"""
         ---
-        name: megalaunch
-        description: Legacy recurring megalaunch workflow.
-        steps:
-          - name: run
-            skills:
-              - coga/megalaunch/run
-            assignee: agent
-        ---
-    """)
-    _write(repo / "recurring" / "megalaunch" / "ticket.md", """
-        ---
-        schedule: "0 9 * * *"
-        title: Megalaunch
-        workflow: megalaunch
+        title: X
+        status: active
+        owner: marc
+        workflow:
+          name: x
+          steps:
+            - name: a
+              {key}:
+                - code/implement
+              assignee: agent
+        step: 1 (a)
         ---
 
         ## Description
 
-        Legacy recurring megalaunch.
-    """)
+        Do it.
 
+        <!-- coga:blackboard -->
+    """).lstrip(), encoding="utf-8", newline="\n")
     report = run(cfg)
-
-    issue = next(
-        issue for issue in report.issues
-        if issue.kind == "broken-recurring-template-skill"
+    assert any(
+        i.kind == "bad-shape" and f"unknown key `{key}:`" in i.message
+        for i in report.issues
     )
-    assert issue.task == "recurring/megalaunch"
-    assert "megalaunch is now on-demand only" in issue.message
-    assert "`coga/recurring/megalaunch/`" in issue.message
-    assert "`coga/workflows/megalaunch/`" in issue.message
-    assert report.ok_count == 0
 
 
-def test_validate_recurring_template_unknown_skill_lists_checked_paths(
+def test_ticket_level_skills_key_is_rejected(repo: Path) -> None:
+    cfg = load_config(repo)
+    task_dir = repo / "tasks" / "001-x"
+    task_dir.mkdir(parents=True)
+    (task_dir / "ticket.md").write_text(dedent("""
+        ---
+        title: X
+        status: active
+        owner: marc
+        skills:
+          - code/implement
+        workflow: code/with-review
+        ---
+
+        ## Description
+
+        Do it.
+
+        <!-- coga:blackboard -->
+    """).lstrip(), encoding="utf-8", newline="\n")
+    report = run(cfg)
+    issue = next(i for i in report.issues if i.kind == "removed-ticket-field")
+    assert "skills" in issue.message and "`contexts:`" in issue.message
+
+
+def test_validate_recurring_template_unknown_step_context_lists_checked_paths(
     repo: Path,
 ) -> None:
     cfg = load_config(repo)
@@ -328,7 +345,7 @@ def test_validate_recurring_template_unknown_skill_lists_checked_paths(
         description: Locally customized recurring workflow.
         steps:
           - name: run
-            skills:
+            contexts:
               - local/missing
             assignee: agent
         ---
@@ -349,11 +366,11 @@ def test_validate_recurring_template_unknown_skill_lists_checked_paths(
 
     issue = next(
         issue for issue in report.issues
-        if issue.kind == "broken-recurring-template-skill"
+        if issue.kind == "broken-context" and issue.task == "recurring/custom"
     )
-    assert "Checked:" in issue.message
-    assert str(repo / "skills" / "local" / "missing" / "SKILL.md") in issue.message
-    assert str(Path("bootstrap/skills/local/missing/SKILL.md")) in issue.message
+    assert "checked:" in issue.message
+    assert str(repo / "contexts" / "local" / "missing" / "SKILL.md") in issue.message
+    assert str(Path("bootstrap/contexts/local/missing/SKILL.md")) in issue.message
 
 
 def test_validate_reports_unknown_recurring_template_workflow(repo: Path) -> None:
@@ -919,14 +936,14 @@ def test_validate_checks_only_the_reserved_ticket_py_entry_point(repo: Path) -> 
 
 
 def _write_shebang_script(repo: Path, mode: int) -> Path:
-    script = repo / "skills" / "infra" / "tests" / "scripts" / "run.sh"
+    script = repo / "workflows" / "_scripts" / "infra" / "tests" / "run.sh"
     _write(script, "#!/usr/bin/env bash\necho ok\n")
     script.chmod(mode)
     return script
 
 
 @windows_skip("POSIX filesystem mode bits and permissions")
-def test_validate_reports_non_executable_shebang_skill_script(repo: Path) -> None:
+def test_validate_reports_non_executable_shebang_workflow_script(repo: Path) -> None:
     # The shebang is the author's declaration that the file is run directly,
     # so a `100644` copy fails permission-denied on every fresh clone. An
     # import-only module carries no shebang and stays `100644` legitimately.
@@ -938,7 +955,7 @@ def test_validate_reports_non_executable_shebang_skill_script(repo: Path) -> Non
 
     report = run(cfg)
     flagged = [i for i in report.issues if i.kind == "non-executable-script"]
-    assert [i.task for i in flagged] == ["skills/infra/tests/scripts/run.sh"]
+    assert [i.task for i in flagged] == ["workflows/_scripts/infra/tests/run.sh"]
     assert flagged[0].severity == "error"
     assert "chmod +x" in flagged[0].message
 
@@ -960,13 +977,13 @@ def test_validate_ignores_global_filemode_outside_git(
     script = _write_shebang_script(repo, 0o644)
 
     flagged = [i for i in run(cfg).issues if i.kind == "non-executable-script"]
-    assert [i.task for i in flagged] == ["skills/infra/tests/scripts/run.sh"]
+    assert [i.task for i in flagged] == ["workflows/_scripts/infra/tests/run.sh"]
 
     script.chmod(0o755)
     assert not [i for i in run(cfg).issues if i.kind == "non-executable-script"]
 
 
-def test_validate_prunes_skill_dependencies_before_scanning(
+def test_validate_prunes_script_dependencies_before_scanning(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg = load_config(repo)
@@ -1000,10 +1017,13 @@ def test_validate_checks_bundled_shebang_scripts(
     cfg = load_config(repo)
     bundled = repo / "bundled"
     script = _write_shebang_script(bundled, 0o644)
-    monkeypatch.setattr("coga.validate.bundled_skills_root", lambda cfg: bundled / "skills")
+    monkeypatch.setattr(
+        "coga.validate.packaged_template_path",
+        lambda *parts: bundled.joinpath(*parts[1:]),
+    )
 
     flagged = [i for i in run(cfg).issues if i.kind == "non-executable-script"]
-    assert [i.task for i in flagged] == ["bootstrap/skills/infra/tests/scripts/run.sh"]
+    assert [i.task for i in flagged] == ["bootstrap/workflows/_scripts/infra/tests/run.sh"]
     assert "upgrade or reinstall Coga" in flagged[0].message
     assert "git add" not in flagged[0].message
     script.chmod(0o755)
@@ -1153,7 +1173,7 @@ def test_validate_json_flags_deleted_frozen_workflow(
     capsys: pytest.CaptureFixture[str],
     status: str,
 ) -> None:
-    workflow_path = _write_skillless_release_workflow(repo)
+    workflow_path = _write_contextless_release_workflow(repo)
     cfg = load_config(repo)
     task = create_task(
         cfg=cfg,
@@ -1187,7 +1207,7 @@ def test_validate_json_flags_deleted_frozen_workflow(
 
 
 def test_validate_flags_malformed_current_frozen_workflow(repo: Path) -> None:
-    workflow_path = _write_skillless_release_workflow(repo)
+    workflow_path = _write_contextless_release_workflow(repo)
     cfg = load_config(repo)
     create_task(
         cfg=cfg,
@@ -1216,12 +1236,12 @@ def test_validate_flags_malformed_current_frozen_workflow(repo: Path) -> None:
     assert "steps" in issue.message
 
 
-def test_validate_json_flags_empty_instructions_for_skillless_frozen_step(
+def test_validate_json_flags_empty_instructions_for_contextless_frozen_step(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _write_skillless_release_workflow(repo)
+    _write_contextless_release_workflow(repo)
     cfg = load_config(repo)
     task = create_task(
         cfg=cfg,
@@ -1237,7 +1257,7 @@ def test_validate_json_flags_empty_instructions_for_skillless_frozen_step(
     assert _main(["--json"]) == 0
     capsys.readouterr()
 
-    _write_skillless_release_workflow(repo, instructions="")
+    _write_contextless_release_workflow(repo, instructions="")
 
     assert _main(["--json"]) == 1
     payload = json.loads(capsys.readouterr().out)
@@ -1250,7 +1270,7 @@ def test_validate_json_flags_empty_instructions_for_skillless_frozen_step(
     assert "release" in issue["message"]
 
 
-def test_skill_backed_frozen_step_does_not_require_inline_instructions(
+def test_context_backed_frozen_step_does_not_require_inline_instructions(
     repo: Path,
 ) -> None:
     _write(repo / "workflows" / "custom" / "release.md", """
@@ -1259,7 +1279,7 @@ def test_skill_backed_frozen_step_does_not_require_inline_instructions(
         description: Release workflow.
         steps:
           - name: release
-            skills:
+            contexts:
               - infra/tests
             assignee: agent
         ---
@@ -1287,7 +1307,7 @@ def test_non_live_ticket_does_not_require_frozen_workflow_to_resolve(
     repo: Path,
     status: str,
 ) -> None:
-    workflow_path = _write_skillless_release_workflow(repo)
+    workflow_path = _write_contextless_release_workflow(repo)
     cfg = load_config(repo)
     create_task(
         cfg=cfg,
@@ -2045,7 +2065,7 @@ def _fake_subprocess_factory(responses: dict[tuple[str, ...], object]):
     """
 
     def fake_run(args, **kwargs):  # type: ignore[no-untyped-def]
-        # The default skill sweep may query local mode policy. It must never
+        # The default script sweep may query local mode policy. It must never
         # run the network/auth probes that these tests expect to be skipped.
         if tuple(args[:2]) == ("git", "-C") and tuple(args[3:]) == (
             "config", "--local", "--bool", "--get", "core.fileMode"
@@ -2633,7 +2653,6 @@ def test_validation_entries_fix_only_selected_ticket_without_user_or_publication
     assert selected.read_text().startswith(content.rstrip("\n") + "\n\n<!-- coga:blackboard -->")
     assert unrelated.read_text() == content
     assert (root / "log.md").read_text() == "Unpublished audit\n"
-    assert not (root / ".agent-skills").exists()
 
 
 def test_validation_entries_do_not_mask_internal_value_errors(
@@ -2678,7 +2697,6 @@ def test_validate_checks_run_entry_and_inherited_role(repo, assignee, diagnostic
         Prepare the check.
         """,
     )
-    _write(repo / "skills" / "fixture" / "compute" / "SKILL.md", "# Compute\n")
     _write(
         repo / "tasks" / "check" / "ticket.md",
         """
@@ -2702,7 +2720,7 @@ def test_validate_checks_run_entry_and_inherited_role(repo, assignee, diagnostic
 
 @pytest.mark.parametrize("legacy_section", [True, False])
 def test_renamed_step_uses_its_legacy_section(repo: Path, legacy_section: bool) -> None:
-    workflow_path = _write_skillless_release_workflow(repo)
+    workflow_path = _write_contextless_release_workflow(repo)
     cfg = load_config(repo)
     create_task(
         cfg=cfg,

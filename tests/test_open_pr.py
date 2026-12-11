@@ -20,12 +20,12 @@ from coga.taskfile import read_blackboard, replace_blackboard
 from coga.tasks import read_ticket, resolve_task
 
 
-_SKILLS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/skills"
+_SCRIPTS = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga/bootstrap/workflows/_scripts"
 _PR_URL = "https://github.com/example/repo/pull/7"
 
 
 def _script(ref):
-    spec = importlib.util.spec_from_file_location("workflow_script", _SKILLS / ref / "run.py")
+    spec = importlib.util.spec_from_file_location("workflow_script", _SCRIPTS / ref / "run.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -381,7 +381,7 @@ def test_legacy_implement_dispatch_stays_on_its_step(git_ticket, monkeypatch):
     ticket.frontmatter["workflow"] = {
         "name": "code/with-review",
         "steps": [{
-            "name": "implement", "skills": ["code/implement"], "assignee": "agent",
+            "name": "implement", "contexts": ["coga/steps/code/implement"], "assignee": "agent",
             "checkout": "create-or-reuse", "requires": "branch",
         }],
     }
@@ -394,7 +394,7 @@ def test_legacy_implement_dispatch_stays_on_its_step(git_ticket, monkeypatch):
 
     def implement(cmd, env, **kwargs):
         subprocess.run(
-            [sys.executable, str(_SKILLS / "git/open-branch/run.py"), "--no-bump"],
+            [sys.executable, str(_SCRIPTS / "git/open-branch/run.py"), "--no-bump"],
             env=env, check=True,
         )
         return ReplOutcome(0, "natural")

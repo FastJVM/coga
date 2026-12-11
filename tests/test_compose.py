@@ -84,7 +84,7 @@ def repo(tmp_path: Path) -> Path:
         description: Standard.
         steps:
           - name: implement
-            skills:
+            contexts:
               - infra/testing-conventions
             assignee: agent
           - name: pr
@@ -96,7 +96,7 @@ def repo(tmp_path: Path) -> Path:
         """,
     )
     _write(
-        company / "skills" / "infra" / "testing-conventions" / "SKILL.md",
+        company / "contexts" / "infra" / "testing-conventions" / "SKILL.md",
         "---\nname: infra/testing-conventions\n---\n\nRun tests with pytest.\n",
     )
     _write(
@@ -133,9 +133,9 @@ def test_compose_includes_all_sections(repo: Path) -> None:
     assert "Email tool is YC-backed" in prompt
     # Ticket context
     assert "Stripe retries on 429" in prompt
-    # Step skill
+    # Step context, with its source line
     assert "Run tests with pytest" in prompt
-    assert "Current step: implement" in prompt
+    assert "Current step: implement — infra/testing-conventions" in prompt
     # Blackboard present
     assert "Blackboard" in prompt
 
@@ -263,7 +263,7 @@ def test_compose_selects_exactly_one_session_conduct_layer(
         assert clause in normalized, clause
     for clause in absent:
         assert clause not in normalized, clause
-    # The composed step skill is still there — conduct did not displace it.
+    # The composed step context is still there — conduct did not displace it.
     assert "Current step: peer-review" in normalized
 
 
@@ -426,7 +426,7 @@ def test_compose_ticket_loop_only_for_task_tickets(
         "docs/with-review",
     ],
 )
-def test_bundled_review_step_composes_address_pr_comments_skill(
+def test_bundled_review_step_composes_address_pr_comments_context(
     repo: Path,
     workflow_name: str,
 ) -> None:
@@ -450,14 +450,14 @@ def test_bundled_review_step_composes_address_pr_comments_skill(
     )
     review_step = steps[review_index - 1]
 
-    assert review_step["skills"] == ["code/address-pr-comments"]
+    assert review_step["contexts"] == ["coga/steps/code/address-pr-comments"]
 
     ticket.frontmatter["step"] = f"{review_index} (review)"
     hold_by_owner(ticket)
     ticket.write(ref.ticket_path)
     prompt = compose_prompt(cfg, ref, read_ticket(ref))
 
-    assert "Current step: review (skill: code/address-pr-comments)" in prompt
+    assert "Current step: review — coga/steps/code/address-pr-comments" in prompt
     assert "Leave the final bump and merge to the owner." in prompt
     assert "A pure prose edit does not require pytest" in prompt
 
@@ -480,9 +480,9 @@ def test_created_ticket_implement_prompt_includes_code_citation_guidance(
     ticket.frontmatter["step"] = "1 (implement)"
     prompt = compose_prompt(cfg, ref, ticket)
 
-    assert "Current step: implement (skill: code/implement)" in prompt
-    assert "Skill — bootstrap/ticket" not in prompt
-    assert "Skill — code/design" not in prompt
+    assert "Current step: implement — coga/steps/code/implement" in prompt
+    assert "coga/tickets/authoring/interview" not in prompt
+    assert "coga/steps/code/design" not in prompt
     assert "cite the module and symbol" in prompt
 
 
@@ -509,7 +509,7 @@ def test_design_workflow_routes_a_cold_peer_review_before_owner_approval(
         "review-design",
     ]
     assert steps[1]["assignee"] == "other-agent"
-    assert steps[1]["skills"] == ["code/review-design"]
+    assert steps[1]["contexts"] == ["coga/steps/code/review-design"]
     assert steps[2]["assignee"] == "owner"
 
     ticket.frontmatter["step"] = "2 (evaluate-design)"
@@ -517,7 +517,7 @@ def test_design_workflow_routes_a_cold_peer_review_before_owner_approval(
     ticket.write(ref.ticket_path)
     prompt = compose_prompt(cfg, ref, read_ticket(ref))
 
-    assert "Current step: evaluate-design (skill: code/review-design)" in prompt
+    assert "Current step: evaluate-design — coga/steps/code/review-design" in prompt
     assert "You are the independent evaluator" in prompt
     assert "## Evaluator review" in prompt
     assert "The next `review-design` step is the owner gate" in prompt
@@ -526,7 +526,7 @@ def test_design_workflow_routes_a_cold_peer_review_before_owner_approval(
 def test_design_prompts_remain_accurate_for_pre_evaluator_snapshots(
     repo: Path,
 ) -> None:
-    """Skills and inline step prose stay live after workflow steps freeze."""
+    """Step contexts and inline step prose stay live after workflow steps freeze."""
     cfg = load_config(repo)
     create_task(
         cfg=cfg,
@@ -594,10 +594,6 @@ def test_stock_step_prompt_escalates_per_launch_mode(
         _write(
             repo / "workflows" / "direct" / "body.md",
             resources.joinpath("bootstrap/workflows/direct/body.md").read_text(encoding="utf-8"),
-        )
-        _write(
-            repo / "skills" / "direct" / "body" / "SKILL.md",
-            resources.joinpath("bootstrap/skills/direct/body/SKILL.md").read_text(encoding="utf-8"),
         )
     cfg = load_config(repo)
     create_task(
@@ -703,7 +699,7 @@ def test_compose_prompt_report_tracks_layers_and_refs(repo: Path) -> None:
 
     layers = {(layer.layer, layer.ref): layer for layer in composition.layers}
     assert ("ticket_context", "email/payment-flow") in layers
-    assert ("workflow_skill", "infra/testing-conventions") in layers
+    assert ("step_context", "infra/testing-conventions") in layers
     assert ("blackboard", "ticket.md##blackboard") in layers
     assert layers[("ticket_context", "email/payment-flow")].approx_tokens > 0
 
@@ -969,7 +965,7 @@ def test_compose_inline_step_instructions(repo: Path) -> None:
     )
     ref = list_tasks(cfg)[0]
     ticket = read_ticket(ref)
-    # Advance to step 2 (pr) — has inline instructions, no skill
+    # Advance to step 2 (pr) — has inline instructions, no contexts
     ticket.frontmatter["step"] = "2 (pr)"
     ticket.write(ref.ticket_path)
     ticket = read_ticket(ref)
@@ -1033,10 +1029,10 @@ def test_workflow_unclosed_fence_keeps_real_step_boundary(inline_workflow, fence
     }
 
 
-def test_workflow_skill_backed_step_still_ignores_inline_prose(inline_workflow) -> None:
+def test_context_backed_step_still_ignores_inline_prose(inline_workflow) -> None:
     cfg, ref, ticket, path = inline_workflow
     path.write_text(
-        "---\nname: audit-inline\nsteps: [{name: implement, skills: [infra/testing-conventions]}]\n---\n"
+        "---\nname: audit-inline\nsteps: [{name: implement, contexts: [infra/testing-conventions]}]\n---\n"
         "## implement\nInline framing only.\n~~~markdown\n## Example\n~~~\nAfter example.\n",
         encoding="utf-8", newline="\n",
     )
@@ -1126,36 +1122,64 @@ def test_compose_raises_on_missing_context(repo: Path) -> None:
     assert str(Path("email/ghost/SKILL.md")) in msg
 
 
-def test_compose_raises_on_missing_ticket_level_skill(repo: Path) -> None:
+def test_context_layers_name_their_source_file(repo: Path) -> None:
+    """Contexts and `context.md` open with the file they came from."""
     cfg = load_config(repo)
-    _write_workflow_less_task(repo, title="Ghost skill")
+    create_task(
+        cfg=cfg,
+        title="Fix retry logic",
+        workflow_name="code/with-review",
+        contexts=["email/payment-flow", "coga/git"],
+        owner="marc",
+        agent="claude",
+        status="active",
+    )
     ref = list_tasks(cfg)[0]
-    ticket = read_ticket(ref)
-    ticket.frontmatter["skills"] = ["infra/ghost"]
+    composition = compose_prompt_report(cfg, ref, read_ticket(ref))
+    layers = {(layer.layer, layer.ref): layer for layer in composition.layers}
 
-    with pytest.raises(ComposeError) as exc:
-        compose_prompt(cfg, ref, ticket)
-    msg = str(exc.value)
-    assert "infra/ghost" in msg
-    assert ref.id_slug in msg
-    assert str(Path("infra/ghost/SKILL.md")) in msg
+    local = layers[("ticket_context", "email/payment-flow")]
+    packaged = layers[("ticket_context", "coga/git")]
+    step = layers[("step_context", "infra/testing-conventions")]
+    repo_context = layers[("repo_context", "context.md")]
+    for layer in (local, packaged, step, repo_context):
+        body = layer.rendered.split("\n\n", 2)[1]
+        assert body == f"Source: {layer.source}"
+        assert Path(layer.source).name in {"SKILL.md", "context.md"}
+        assert layer.byte_count == len(layer.rendered.encode())
+    # Outside a checkout every source is absolute; packaged ones always are.
+    assert Path(packaged.source).is_absolute()
+    assert Path(packaged.source) == Path(packaged.path).resolve()
+    assert local.source.endswith("contexts/email/payment-flow/SKILL.md")
+    # Fixed resources, the inline step section and ticket regions carry none.
+    for layer in composition.layers:
+        if layer.layer not in {"ticket_context", "step_context", "repo_context"}:
+            assert layer.source is None, layer.layer
 
 
-def test_compose_raises_on_missing_step_skill(repo: Path) -> None:
+def test_context_source_is_relative_inside_a_checkout(repo: Path) -> None:
+    (repo.parent / ".git").mkdir(exist_ok=True)
+    (repo.parent / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     cfg = load_config(repo)
-    _write_workflow_less_task(repo, title="Ghost step skill")
+    from coga.compose import _display_path
+
+    local = repo / "contexts" / "email" / "payment-flow" / "SKILL.md"
+    assert _display_path(cfg, local) == f"{repo.name}/contexts/email/payment-flow/SKILL.md"
+
+
+def test_compose_raises_on_missing_step_context(repo: Path) -> None:
+    cfg = load_config(repo)
+    _write_workflow_less_task(repo, title="Ghost step context")
     ref = list_tasks(cfg)[0]
-    # Hand-build a ticket whose frozen workflow step points at a missing skill.
+    # Hand-build a ticket whose frozen workflow step points at a missing context.
     ticket = Ticket(
         frontmatter={
-            "title": "Ghost step skill",
+            "title": "Ghost step context",
             "status": "active",
-            "mode": "agent",
             "contexts": [],
-            "skills": [],
             "workflow": {
                 "name": "code/with-review",
-                "steps": [{"name": "implement", "skills": ["infra/ghost"]}],
+                "steps": [{"name": "implement", "contexts": ["infra/ghost"]}],
             },
             "step": "1 (implement)",
         },
@@ -1164,7 +1188,10 @@ def test_compose_raises_on_missing_step_skill(repo: Path) -> None:
 
     with pytest.raises(ComposeError) as exc:
         compose_prompt(cfg, ref, ticket)
-    assert "infra/ghost" in str(exc.value)
+    msg = str(exc.value)
+    assert "infra/ghost" in msg
+    assert str(Path("infra/ghost/SKILL.md")) in msg
+    assert "`contexts:` list" in msg
 
 
 def test_write_prompt_file(repo: Path, tmp_path: Path) -> None:

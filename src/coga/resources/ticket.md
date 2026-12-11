@@ -21,17 +21,15 @@ keys are title, status, owner, and workflow. A minimal stub has workflow: null.
     owner: human-name                      # Accountable human; receives notifications and owner gates.
     created: 2026-12-05 22:41              # Set by `coga create`; CLI-owned.
     agent: codex                           # Optional configured main agent; launch supplies the default if absent.
-    contexts:                              # Optional facts to include in every launch; attach only what is needed.
+    contexts:                              # Optional knowledge to include in every launch; attach only what is needed.
       - service/retries
-    skills:                                # Optional ticket-wide procedures, in addition to workflow step skills.
-      - infra/testing-conventions
     workflow: code/with-review             # Bare reference or null; launch freezes it into the mapping below.
     secrets:                               # Optional environment names mapped to references, never credentials.
       - API_TOKEN: env:LOCAL_API_TOKEN
       - SERVICE_KEY: op://automation-vault/service/api-key
 
 The agent choice is not the current operator or the ticket interviewer.
-Omit empty contexts, skills, and secrets lists. Each secrets entry has exactly
+Omit empty contexts and secrets lists. Each secrets entry has exactly
 one unique name (no COGA_ prefix); env: reads the operator's environment and
 op:// reads a 1Password item at launch, exposing the value under the left-hand
 name. An unavailable reference prevents launch. Never put a literal secret here.
@@ -46,8 +44,8 @@ do not rewrite a live snapshot or advance it by editing YAML. Frozen example:
       exit: git/ticket-exit                #   and after each step change.
       steps:
         - name: implement                  # Ordered step name.
-          skills:                          # Optional procedures for this step; plural, never skill.
-            - code/implement
+          contexts:                        # Optional procedure contexts for this step; else its inline section.
+            - coga/steps/code/implement
           assignee: agent                  # Role: owner, agent, or other-agent (the configured peer).
           requires: branch                 # Optional completion gate: branch or pr.
     step: 1 (implement)                      # One-based position plus name; CLI removes this on completion.

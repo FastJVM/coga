@@ -11,7 +11,7 @@ role and ticket agent intact. Lifecycle audit lines name the assisting agent
 when an in-session command acts on that ticket.
 
 Launch a PR assist from the base. The workflow's `enter` script takes the
-assist to the ticket branch. The agent follows the review skill, pushes any
+assist to the ticket branch. The agent follows the review step context, pushes any
 requested changes to the PR and records ticket notes locally. The owner runs
 the final bump to publish the ticket and decides when to merge. See
 [Git](../git/SKILL.md).

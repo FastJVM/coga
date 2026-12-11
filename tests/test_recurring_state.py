@@ -15,7 +15,7 @@ from textwrap import dedent
 import pytest
 
 from coga.config import load_config
-from coga.paths import LocalOverrideError, packaged_template_path, resolve_skill_path
+from coga.paths import LocalOverrideError, packaged_template_path
 from coga.recurring import (
     RecurringError,
     create_named,
@@ -348,23 +348,12 @@ def test_unreadable_override_does_not_hide_healthy_jobs(repo, monkeypatch):
     assert sources["blackboard-size"].enabled
 
 
-def test_invalid_local_skill_and_bootstrap_overrides_never_select_stock(repo: Path) -> None:
+def test_invalid_local_bootstrap_override_never_selects_stock(repo: Path) -> None:
     cfg = load_config(repo)
-    (repo / "skills" / "direct" / "body" / "SKILL.md").mkdir(parents=True)
-    with pytest.raises(LocalOverrideError):
-        resolve_skill_path(cfg, "direct/body")
-    _write(repo / "skills" / "code" / "implement" / "seed_local_config.py", "")
-    with pytest.raises(LocalOverrideError, match="no SKILL.md"):
-        resolve_skill_path(cfg, "code/implement")
     (repo / "bootstrap" / "retire").mkdir(parents=True)
     (repo / "bootstrap" / "retire" / "ticket.md").symlink_to(repo / "missing.md")
     with pytest.raises(TaskNotFoundError, match="link to no regular file"):
         resolve_bootstrap(cfg, "bootstrap/retire")
-    # Namespace directories holding only nested refs are not overrides.
-    (repo / "skills" / "coga" / "extra").mkdir(parents=True)
-    assert resolve_skill_path(cfg, "coga/blockers/remind") == packaged_template_path(
-        "bootstrap", "skills", "coga", "blockers", "remind", "SKILL.md"
-    )
 
 
 @pytest.mark.parametrize("feature", [False, True])

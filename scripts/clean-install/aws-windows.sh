@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host-side driver for the Windows clean-install harness on an EC2 Windows
-# Server instance. See the coga/testing/clean-install/windows-aws skill.
+# Server instance. See the coga-dev/testing/clean-install/windows-aws topic.
 set -Eeuo pipefail
 umask 077
 
@@ -247,7 +247,7 @@ provision() {
     if [[ ${COGA_CLEAN_INSTALL_ALLOCATE:-} != yes ]]; then
         cat >&2 <<'EOF'
 Refusing to provision: an EC2 Windows instance bills per second until teardown.
-Follow the approval rule in the coga/testing/clean-install/windows-aws skill,
+Follow the approval rule in the coga-dev/testing/clean-install/windows-aws topic,
 then rerun with COGA_CLEAN_INSTALL_ALLOCATE=yes.
 EOF
         exit 2

@@ -5,8 +5,8 @@ description: Starter workflow. Copy this file to workflows/<namespace>/<your-wor
 # exit: git/ticket-exit    # Optional script after a step change.
 steps:
   - name: first-step
-    skills:
-      - namespace/some-skill
+    contexts:
+      - namespace/some-procedure
     assignee: agent
   - name: second-step
     assignee: agent
@@ -16,7 +16,7 @@ steps:
 
 ## second-step
 
-Inline instruction for steps without a `skills:` ref. Body heading must
+Inline instruction for steps without `contexts:`. Body heading must
 match the step name. One paragraph is plenty for inline instructions.
 
 ## last-step
@@ -45,6 +45,6 @@ and human rewinds all derive the same answer from this frozen snapshot.
 
 ## Step scripts
 
-The optional top-level `enter:` and `exit:` fields name skills with a
-`run.py`. The example pair opens the ticket branch and publishes its state
+The optional top-level `enter:` and `exit:` fields name workflow scripts:
+`workflows/_scripts/<ref>/run.py`, local first, then packaged. The example pair opens the ticket branch and publishes its state
 after each step change. See `coga/workflows` and `coga/git`.

@@ -28,9 +28,10 @@ on the next launch. There is no follow-up loading.
    filtered blackboard has open `## Blockers` asks; see below.
 5. **Repo context**: `<coga root>/context.md`, if present.
 6. **Ticket contexts**: each `contexts:` ref, in list order.
-7. **Skills**: each ticket-level `skills:` ref, then the current step's
-   skills, or, for a skill-less step, its inline section from the live
-   workflow definition ([coga/workflows](../workflows/SKILL.md)).
+7. **Step**: each of the current step's `contexts:` refs, in list order, as
+   a layer titled `Current step: <step> — <ref>`; or, for a step with no
+   `contexts:`, its inline section from the live workflow definition
+   ([coga/workflows](../workflows/SKILL.md)).
 8. **The ticket**, contiguous in on-disk order: `## Description`, then
    `## Context`, then the live blackboard.
 After the task layers, launch appends a `## Launch arguments` JSON block only
@@ -70,12 +71,18 @@ input, not conduct, and never change which resource is selected.
   Coga, not a repo customization: there is no repo override. `coga validate`
   reports a leftover `<coga root>/resources/` entry as an error
   (`retired-resource-overrides`) because it no longer changes anything; put
-  repo-specific wording in `context.md`, a context, or a skill.
-- Contexts and skills resolve local-first, then the package bootstrap copy.
+  repo-specific wording in `context.md` or a context.
+- Contexts, ticket and step alike, resolve local-first, then the package
+  bootstrap copy ([coga/context-layout](../context-layout/SKILL.md)).
+- Each document layer (`context.md`, every ticket context and step context)
+  begins with one line `Source: <path>`: the file's path relative to the
+  checkout root when it is inside the checkout, else absolute (a packaged
+  copy). It lets the agent resolve the document's relative links. Resources,
+  an inline workflow section and the ticket regions carry no `Source:` line.
 - Every layer except the generated header is
   **normalized** before it composes: a leading YAML frontmatter block of a
-  whole file (resource, `context.md`, context, skill) and whole-line HTML
-  comment blocks are dropped; a resource's, context's or skill's leading
+  whole file (resource, `context.md`, context) and whole-line HTML
+  comment blocks are dropped; a resource's or context's leading
   document title is dropped when it is the body's one shallowest heading,
   since the `##` layer heading names the layer; and the remaining ATX
   headings are demoted so the shallowest sits at `###`. Only one `#`
@@ -85,9 +92,9 @@ input, not conduct, and never change which resource is selected.
   The session-conduct layer takes its heading from the resource's leading
   heading, so it names the selected context (`## Session conduct —
   attended`), falling back to `Session conduct`.
-- Markdown links inside a context or skill are not followed; only attached
+- Markdown links inside a context are not followed; only attached
   refs compose ([coga/knowledge](../knowledge/SKILL.md)).
-- A missing context, skill, or packaged resource refuses the launch, naming
+- A missing context or packaged resource refuses the launch, naming
   the paths checked, before it writes the ticket or spawns. A deleted
   workflow definition composes a placeholder and is reported by
   `coga validate` instead; an existing but malformed or unreadable one
@@ -122,13 +129,14 @@ entries with one pointer line and keeps resolved entries with their
 `resolved:` lines. An unchecked entry followed by a `resolved:` line counts
 as resolved, as in the blocker parser.
 
-Guided `coga ticket` authoring composes an ephemeral projection: `skills:`
-becomes only `bootstrap/ticket`, `step:` is removed so no step layer
-composes, and the blocker preamble is off. Blocker text, open asks included,
+Guided `coga ticket` authoring composes an ephemeral projection: the
+context `coga/tickets/authoring/interview` is appended to `contexts:`,
+`step:` is removed so no step layer composes, and the blocker preamble is
+off. Blocker text, open asks included,
 still appears in the blackboard layer, so authoring a blocked ticket neither runs its step,
 resolves its asks, nor unblocks it. The stored ticket keeps its workflow
 position. Authoring composes through the same normalization, so the ticket
-guide comment is absent from its prompt; `bootstrap/ticket` directs the agent
+guide comment is absent from its prompt; the interview context directs the agent
 to read the guide in the ticket file, which it must read to edit anyway.
 
 ## What never composes
@@ -143,15 +151,13 @@ to read the guide in the ticket file, which it must read to edit anyway.
 
 `coga launch <ref> --prompt-report` prints one line per layer (layer id, ref,
 bytes, `approx_tokens` = ceil(chars/4)) and the total, all measured on the
-normalized text; the `session_conduct`
+normalized text, a document layer's `Source:` line included; the `session_conduct`
 line names the selected resource, the ticket's regions stay separate lines so
 an oversized blackboard is visible. It works on unlaunchable stubs. A prompt too large for
 one argv argument is delivered as a pointer to the prompt file;
 such a size usually means context bloat.
 
-The CLI diagnostic refreshes the ignored `.agent-skills/` view. For a
-write-free report, call `compose.compose_prompt_report` directly. The flag
-stays with launch because it reports the launch-selected composition and
+The flag stays with launch because it reports the launch-selected composition and
 provenance, rather than an independent ticket report.
 
 ## Assembler ruling
