@@ -897,7 +897,7 @@ def _removed_status_hint(status: object) -> str:
     if isinstance(status, str) and status in REMOVED_STATUS_MIGRATIONS:
         return (
             f"; `{status}` was removed — {REMOVED_STATUS_MIGRATIONS[status]} "
-            "(simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta "
+            "(`coga launch bootstrap/migrate-removed-statuses -- --apply` "
             "migrates existing tickets; see `coga/lifecycle`)"
         )
     return ""

@@ -40,6 +40,7 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/dream/cleanup-orphan-markers/run.py",
     "coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py",
     "coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py",
+    "coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.py",
     "coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py",
     # Keeps `coga.resources` a regular package in the built wheel, not a
     # namespace package — see `test_coga_resources_is_a_regular_package`.

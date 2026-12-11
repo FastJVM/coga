@@ -8,9 +8,10 @@ outermost task launch, a named recurring launch and a recurring sweep call
 - A live frozen workflow from before step scripts (`stale_workflow_reason`)
   refuses the whole invocation. Its migration can rewrite published branches,
   so the operator starts `coga launch bootstrap/migrate-step-scripts`.
-- Live `status: in_progress` tickets and recurring templates whose serviced
-  period is only in the legacy `coga/log.md` ledger are converted by the
-  packaged `migrate-in-progress` and `migrate-recurring-state` workers.
+- Live tickets with a removed status (`in_progress`, `draft`, `paused`) and
+  recurring templates whose serviced period is only in the legacy
+  `coga/log.md` ledger are converted by the packaged `migrate-in-progress`,
+  `migrate-removed-statuses` and `migrate-recurring-state` workers.
   A sweep applies them when the repo is active and skips an inactive repo
   without changing it. A launch asks first when attended and otherwise
   refuses with the commands. The result lands as one base commit through
@@ -36,6 +37,7 @@ from pathlib import Path
 import typer
 
 from coga.config import Config, ConfigError
+from coga.lifecycle import REMOVED_STATUS_MIGRATIONS
 from coga.migration_files import JOURNAL_ENV, checked_path, deletion_paths, restore_files
 from coga.paths import (
     bootstrap_path, load_workflow, packaged_template_path, recurring_dir,
@@ -54,6 +56,7 @@ from coga.workflow import WorkflowError
 REMOVE_AFTER = "2027-03-09"
 STEP_SCRIPTS_COMMAND = "coga launch bootstrap/migrate-step-scripts"
 STATUS_COMMAND = "coga launch bootstrap/migrate-in-progress -- --apply"
+REMOVED_COMMAND = "coga launch bootstrap/migrate-removed-statuses -- --apply"
 RECURRING_COMMAND = "coga launch bootstrap/migrate-recurring-state -- --apply"
 
 
@@ -63,16 +66,18 @@ class Detection:
 
     stale: list[tuple[str, str]] = field(default_factory=list)
     in_progress: list[TaskRef] = field(default_factory=list)
+    removed: list[TaskRef] = field(default_factory=list)
     unmigrated: list[str] = field(default_factory=list)
     done_runs: list[TaskRef] = field(default_factory=list)
 
     @property
     def convertible(self) -> bool:
-        return bool(self.in_progress or self.unmigrated)
+        return bool(self.in_progress or self.removed or self.unmigrated)
 
     def commands(self) -> list[str]:
         return (
             ([STATUS_COMMAND] if self.in_progress else [])
+            + ([REMOVED_COMMAND] if self.removed else [])
             + ([RECURRING_COMMAND] if self.unmigrated else [])
         )
 
@@ -81,6 +86,9 @@ class Detection:
         if self.in_progress:
             refs = ", ".join(ref.id_slug for ref in self.in_progress)
             lines.append(f"live tickets with the removed `in_progress` status: {refs}")
+        if self.removed:
+            refs = ", ".join(ref.id_slug for ref in self.removed)
+            lines.append(f"live tickets with the removed `draft` or `paused` status: {refs}")
         if self.unmigrated:
             names = ", ".join(f"recurring/{name}" for name in self.unmigrated)
             lines.append(f"recurring jobs whose serviced period is only in coga/log.md: {names}")
@@ -114,6 +122,8 @@ def detect(cfg: Config, legacy: LegacyLedger) -> Detection:
             found.stale.append((ref.id_slug, reason))
         if status == "in_progress":
             found.in_progress.append(ref)
+        elif isinstance(status, str) and status in REMOVED_STATUS_MIGRATIONS:
+            found.removed.append(ref)
         elif status == "done" and ref.directory == "recurring":
             found.done_runs.append(ref)
     if not found.stale:
@@ -123,7 +133,7 @@ def detect(cfg: Config, legacy: LegacyLedger) -> Detection:
 
 def _check_targets(cfg: Config, found: Detection) -> None:
     root = cfg.repo_root
-    for ref in found.in_progress:
+    for ref in (*found.in_progress, *found.removed):
         checked_path(root, ref.ticket_path)
         checked_path(root, ticket_log_path(ref.path))
     if found.unmigrated:
@@ -299,6 +309,7 @@ def _migrate(cfg: Config, found: Detection, journal: Path) -> int | None:
     state = json.loads(checked.stdout)
     workers = (
         (["migrate-in-progress"] if found.in_progress else [])
+        + (["migrate-removed-statuses"] if found.removed else [])
         + (["migrate-recurring-state"] if found.unmigrated else [])
     )
     state["journal"] = str(journal)

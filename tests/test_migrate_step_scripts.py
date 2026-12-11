@@ -384,7 +384,8 @@ def test_help_and_read_only_refusal_precede_local_git_library_loading(repo):
 
 
 @pytest.mark.parametrize("name", [
-    "migrate-step-scripts", "migrate-in-progress", "migrate-recurring-state",
+    "migrate-step-scripts", "migrate-in-progress", "migrate-removed-statuses",
+    "migrate-recurring-state",
 ])
 def test_parser_only_dispatch_refuses_execution_without_help(tmp_path, name):
     from coga.paths import packaged_template_path

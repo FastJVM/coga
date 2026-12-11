@@ -351,13 +351,16 @@ launches and the periods a sweep launches skip it.
   names the ref and `coga launch bootstrap/migrate-step-scripts`, and starts
   nothing. That migration can rewrite published branches, so the operator
   runs it.
-- **Two local migrations apply automatically.** These are live
-  `status: in_progress` tickets ([coga/lifecycle](../lifecycle/SKILL.md#status-whether-work-happens))
+- **Three local migrations apply automatically.** These are live tickets
+  with a removed status (`in_progress`, or `draft` and `paused`;
+  [coga/lifecycle](../lifecycle/SKILL.md#status-whether-work-happens))
   and recurring templates whose serviced period is only in the legacy
   `coga/log.md` ledger ([coga/recurring](../recurring/SKILL.md#upgrading-from-the-log-ledger)).
-  A sweep runs the packaged `migrate-in-progress` and then
-  `migrate-recurring-state` with `--apply` when the repo is active, and
-  continues. An inactive repo skips the sweep, including `--force`, and
+  A sweep runs the packaged `migrate-in-progress`,
+  `migrate-removed-statuses` and then `migrate-recurring-state` with
+  `--apply` when the repo is active, and continues. Detection reads only
+  discovered tickets; once it runs, `migrate-removed-statuses` also
+  rewrites parked trees. An inactive repo skips the sweep, including `--force`, and
   names the manual commands. A launch prompts on stderr when stdin is a
   terminal. Declining, closing the prompt or running unattended stops the
   launch and prints the commands.

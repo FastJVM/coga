@@ -14,7 +14,7 @@ VALID_STATUSES: frozenset[str] = frozenset(
 
 # Statuses that were removed, mapped to the rewrite that replaces them.
 # Validation names the rewrite instead of a bare "unknown status" error. The
-# bulk migration is `simplify/11-migrate-draft-and-paused-tickets-to-the-new-sta`.
+# bulk migration is the `bootstrap/migrate-removed-statuses` command ticket.
 REMOVED_STATUS_MIGRATIONS: dict[str, str] = {
     "draft": "set `status: active`; launch checks readiness",
     "paused": "set `status: blocked` and record the reason with `coga block`",

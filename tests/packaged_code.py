@@ -39,6 +39,7 @@ PACKAGED_MODULES: dict[str, tuple[str, ...]] = {
     "cleanup_orphan_markers": ("recurring", "dream", "cleanup-orphan-markers", "run.py"),
     "migrate_step_scripts": ("bootstrap", "migrate-step-scripts", "ticket.py"),
     "migrate_in_progress": ("bootstrap", "migrate-in-progress", "ticket.py"),
+    "migrate_removed_statuses": ("bootstrap", "migrate-removed-statuses", "ticket.py"),
     "migrate_recurring_state": ("bootstrap", "migrate-recurring-state", "ticket.py"),
 }
 
