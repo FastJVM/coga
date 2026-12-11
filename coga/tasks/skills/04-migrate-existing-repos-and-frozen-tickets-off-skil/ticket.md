@@ -40,7 +40,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -438,3 +438,21 @@ For the owner in `review-design`. Each has a recommendation in the spec.
    identifies them in an arbitrary repo. Alternative: delete a fixed name
    list (`google-agents-cli-*`, `anthropic/skill-creator`, `clarity`,
    `competition-testing/hands-on-trial`). Confirm which.
+
+## Evaluator review
+
+The packaged migration runner and the owner gate fit this change. The design needs revisions before implementation.
+
+### Must resolve before implementation
+
+1. **Protect complete directories and valid context layouts.** Equal `SKILL.md` bytes do not establish that a directory can be deleted. Two copies can have different attachments, and two scripts can have the same README and different `run.py`. At `337fd3b72^1`, the shipped Dream `tasks/validate-drift/` contains both files. Require whole-tree equality against a known stock tree or the converted destination before discarding a copy. Preserve or conflict on extra files and on symlinked ancestors. Also exempt the live contexts tree from cleanup when `cfg.contexts_root == cfg.repo_root / "skills"`. This layout is explicitly supported by `config.load_config` and `tests/test_config.py::test_explicit_contexts_root_can_be_named_skills`. Test that its existing context survives apply.
+2. **Specify what the outer launch can publish.** I ran the existing ordinary `launch bootstrap/migrate -- --apply` in a disposable clone with a bare remote. It exited 0 and pushed a second commit, `coga: session state`, containing the ticket move. `cli._run_with_session` runs the default exit hook, which publishes tasks and logs while omitting contexts, workflows and recurring definitions. The proposed migration could therefore publish tickets pointing to contexts that exist only locally. Choose a publication contract and test the remote tip and working tree on apply, report and conflict with a pending unrelated ticket. For the promised manual commit, all migration paths must remain available to stage together. The existing footer recommends staging only `tasks/`.
+3. **Make ordinary report succeed through teardown.** `launch_script.run_script_phase` reloads config after a successful ordinary child. Report leaves the legacy tree present, so this reload would reject a successful plan. The session-exit hook also reaches `paths.resolve_script_library` via `prepare_launch_hook`. At entry, both `cli.main` and `Launch._prepare_target` load config before a resolved `BootstrapRef` exists. Specify how the exact target is recognized at entry and checked through exit. Exercise ordinary report separately from `--read-only`, and preserve existing help/init recovery behavior and refusal on unrelated launches.
+4. **Define classification precedence and ownership.** Historical `bootstrap/dream/tasks/{cleanup-orphan-markers,validate-drift}` each have a `run.py`, yet #1352 moved them beside the Dream job. The generic script rule would install forks where Dream never runs them. Conversely, historical `git/_lib/` contains only Python helpers and has no marker. The dropped refs also lack a mapped destination for a customized copy. Give each case one disposition and test it, including a Dream worker whose only customization is Python. Resolve Open Question 4 in the body so the same third-party directory cannot qualify for both removal and retention. Apply the old init helper's protection for existing non-link entries to both agent paths (`commands/init.py::_link_skills_for_agents` at `337fd3b72^1`).
+5. **Plan the first ticket move and its rewrite together.** In `bootstrap/migrate/ticket.py::migrate`, every planner reads the original tree. A legacy `tasks/x.md` with `skills:` is invisible to a scan for `ticket.md`, even though `tickets-to-directories` moves it during the same apply. Carry those planned paths and original bytes into ref and workflow checks. Include a mixed-format fixture where the first apply completes both changes and an unresolved ref prevents even the move.
+6. **Cover the old fields where they actually occurred.** #1352 removed `coga/skill-management` from existing **contexts** lists, including `coga/tasks/_v2/add-relay-skill-search-with-candidate-eval/ticket.md`. Its old packaged file was under `bootstrap/contexts/`. Mapping only incoming skills leaves a broken context. Also decide how to handle local `bootstrap/<name>/ticket.md` files. The documented default-interviewer fork copied `bootstrap/ticket/ticket.md` with `skills:` and a `ticket.py` whose `_authoring_ticket` actively recreates that field. Include a repair or an actionable manual conflict for that fork, and document how an existing local `bootstrap/migrate` override receives the new job (`tasks.resolve_bootstrap` selects the whole local directory).
+7. **Check the instructions the converted step will use.** `validate._check_workflow_shape` requires nonempty `Workflow.instructions_for(name)` on a live frozen step with neither contexts nor a script. A still-listed local `open-pr` step losing its only skill can have no body; the proposed retired-name check misses it. A retired step retaining a valid context or `run` needs no inline heading. Use the effective post-conversion inputs, preserve pre-existing step contexts, and test both cases plus a bare workflow ref that will freeze on launch. A heading with an empty body cannot satisfy the check.
+
+### Optional recommendation
+
+Enumerate the refusal sites in the test table. The proposal names five sites while acceptance asks for four messages. Use a fixture without a legacy directory for ticket, recurring and step diagnostics so the earlier config refusal cannot satisfy their assertions.
