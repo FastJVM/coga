@@ -23,6 +23,9 @@ contract; in short:
   rewriting any working file. On the base the candidates' target entries are
   staged and `merge --ff-only` runs; elsewhere `update-ref` moves the base.
   A catch-up failure is a warning.
+- **Switch hint**: on another branch the published paths still differ from
+  `HEAD`, which blocks `git switch <base>`; a note names the command that
+  discards them.
 """
 
 from __future__ import annotations
@@ -506,7 +509,29 @@ def publish_session(coga_root: Path) -> PublishResult:
                 result.warnings.append(warning)
         except (SessionPublishError, OSError) as exc:
             result.warnings.append(f"state is on `{remote}/{base}`, local catch-up failed: {exc}")
+        branch = _out(top, "branch", "--show-current")
+        if result.commit and published and branch and branch != base:
+            result.notes.append(switch_hint(branch, base, published, head))
     return result
+
+
+def switch_hint(branch: str, base: str, published: list[str],
+                head: dict[str, tuple[str, str]]) -> str:
+    """How to leave `branch` for `base` when published paths still show as changed.
+
+    They match the base, but Git refuses to switch over them.
+    """
+    tracked = sorted(rel for rel in published if rel in head)
+    untracked = sorted(rel for rel in published if rel not in head)
+    steps = []
+    if tracked:
+        steps.append(f"git restore -- {' '.join(tracked)}")
+    if untracked:
+        steps.append(f"git clean -fx -- {' '.join(untracked)}")
+    steps.append(f"git switch {base}")
+    return (f"`{branch}` still shows {len(published)} published path(s) as changed; "
+            f"`{base}` has the same bytes. To switch by hand, from the repository "
+            f"root: {' && '.join(steps)} (megalaunch does this itself)")
 
 
 __all__ = [
@@ -520,4 +545,5 @@ __all__ = [
     "publish_session",
     "snapshot",
     "state_candidates",
+    "switch_hint",
 ]

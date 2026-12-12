@@ -21,7 +21,9 @@ step. `coga/git` ("Session publish") owns the contract.
    commits `coga: session state` and pushes `<oid>:<base>`, rebuilding from
    a fresh fetch after a non-fast-forward rejection (three attempts).
 4. It catches the local base up without rewriting working files, and warns
-   when it cannot.
+   when it cannot. On another branch the published paths still differ from
+   `HEAD` and block `git switch <base>`; a note gives the command that
+   discards them.
 
 Outside a Git work tree it does nothing. With no commit or no remote it says
 the state is unpublished and exits 0. A failure exits non-zero with

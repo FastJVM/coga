@@ -726,14 +726,16 @@ def test_megalaunch_returns_to_the_start_branch_between_tickets(te, monkeypatch)
         assert {branch for slug, branch in started if slug == task.id_slug} == {dev["branch"]}
 
 
-def test_megalaunch_refuses_to_start_on_a_ticket_branch(te, monkeypatch):
+def test_megalaunch_refuses_to_leave_a_ticket_branch_with_code_changes(te, monkeypatch):
     from packaged.megalaunch import MegalaunchError, run_megalaunch
 
     repo, ref, _ = te
     monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
     repo.git("switch", "-q", "-c", "coga/elsewhere")
-    with pytest.raises(MegalaunchError, match="coga/elsewhere"):
+    (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(MegalaunchError, match=r"coga/elsewhere.*outside Coga state: wip\.py"):
         run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
+    assert _branch(repo) == "coga/elsewhere"
     assert read_ticket(ref).status == "active"
 
 
