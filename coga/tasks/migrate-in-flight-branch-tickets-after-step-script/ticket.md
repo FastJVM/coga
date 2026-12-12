@@ -1,6 +1,6 @@
 ---
 title: Migrate in-flight branch tickets after step scripts merge
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: direct/body
@@ -9,7 +9,6 @@ workflow:
     contexts:
     - coga/steps/direct/body
     assignee: agent
-step: 1 (execute)
 agent: claude
 ---
 
@@ -115,3 +114,23 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Outcome (2026-12-11, attended)
+
+- Checkout at `origin/main` `59a6e8a11`, which contains the step-script work
+  (PR #1293). The migration now runs as
+  `coga launch bootstrap/migrate-step-scripts`; `coga_edge` is gone.
+- Dry run exited 1: `let-dream-retro-handle-period-tickets-that-were-ne` on
+  `coga/let-dream-retro-handbacks-main` (`d541a4277`): "both the base and
+  branch changed ticket state". No other ticket needs migrating.
+- Cause: the base copy is already `done`. A different implementation of the
+  same ticket shipped as PR #1294 (branch `...-72379e`, merge `d8e42057f`,
+  2026-11-29). The branch copy (`in_progress`, step 4, reviewed `194f25638`)
+  is an alternative implementation that never had a PR, and its Retro skill
+  path has since moved into contexts.
+- Owner decision: option 1. Keep main's `done`. Do not apply the migration or
+  publish the branch, and keep `coga/let-dream-retro-handbacks-main` only as
+  history. `--apply` was not run because nothing remains to publish, so no
+  migration commit exists. The owner did not ask for a follow-up ticket.
+- A second dry run reports the same conflict, which is expected: the branch
+  ref still exists. Deleting that branch would clear the report.
