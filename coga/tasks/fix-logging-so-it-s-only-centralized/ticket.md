@@ -1,6 +1,6 @@
 ---
 title: fix logging so it's only centralized
-status: active
+status: canceled
 owner: nicktoper
 workflow: null
 ---
