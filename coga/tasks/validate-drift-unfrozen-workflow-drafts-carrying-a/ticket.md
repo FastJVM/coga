@@ -25,7 +25,7 @@ workflow:
     assignee: owner
     contexts:
     - coga/steps/code/address-pr-comments
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -150,63 +150,64 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
-
 ## Dev
 
 branch: coga/validate-drift-unfrozen-workflow-drafts-carrying
 base: main
 remote: origin
+reviewed: e153a580215813ed561ac641a1df151615e3b63b
 
-## Implement handoff
+## Peer review handoff
 
-- Deleted the `unfrozen-workflow` warning in `validate._check_refs`. A string ref still runs `load_workflow` (which reports `broken-workflow`, including for a group name) and `_check_workflow_step_refs`.
-- Removed the kind from the Dream validate-drift human-needed set.
-- No doc under `docs/contexts/` or the packaged contexts names the kind (grepped), so no topic change is needed.
-- `coga validate --json` on this repo now reports `obsolete-key` 55, `empty-description` 3, `large-blackboard` 2, and no `unfrozen-workflow`.
-- Related: `validate-drift-unfrozen-workflow-canceled-tickets` becomes moot once this merges. Tell the owner it can be canceled; per this ticket, it was not edited here.
-- Env note: the system `python` lacks `tomlkit`, so checks ran with the repo `.venv/bin/python`.
+- Rebased onto `origin/main` and merged the previously published implementation commit to preserve branch history. The merge and the rebased commit have identical trees.
+- The packaged `coga/workflows` topic already describes name resolution and validation of step refs before first launch.
+- The owner can cancel `validate-drift-unfrozen-workflow-canceled-tickets` once this merges.
 
 ## PR
 
 ```yaml
 title: Drop the unfrozen-workflow validate warning
 author: claude
-author_evidence: Implement session ran on Claude Opus 5.5 (claude-opus-5-5).
-head: d8c720a9aa565bea8a9ac577858034e8e3b80355
-base: 0ec6cc595467b43820a1ba737e52ba3f62adaa9c
-depth: skim
+author_evidence: "Implement session ran on Claude Opus 5.5 (claude-opus-5-5)."
+head: e153a580215813ed561ac641a1df151615e3b63b
+base: 70c620413a5d4fcd2b66755cc348536d61c5bbe9
+depth: merge
 rationale: >-
-  Small deletion of one warning plus its classifier entry. The checks that
-  matter for string refs (broken-workflow, step refs) are unchanged and still
-  covered. No independent review yet.
+  Independent review verified the warning removal, workflow lookup and step
+  validation. The full Linux suite and repo-wide validation passed.
 implementation: >-
   Removes the unfrozen-workflow Issue from validate._check_refs and from the
   Dream validate-drift human-needed set. It inverts
   test_unfrozen_workflow_string_does_not_crash and drops a now-vacuous assertion.
 deviations: >-
-  The inverted test asserts no workflow/context-kind or error issues rather
-  than an empty list, because the fixture ticket also draws an unrelated
-  empty-description warning.
-limitations: "Linux only; native checks are release-only per coga-dev/testing."
+  None. The regression test allows the fixture's unrelated empty-description
+  warning and checks the workflow diagnostics and error severity explicitly.
+limitations: "Verified on Linux with Python 3.12.12. Native Windows and macOS verification is deferred to release."
 files:
   src/coga/validate.py: "Delete the unfrozen-workflow warning on string workflow refs."
   src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py: "Drop the kind from the human-needed classification set."
   tests/test_validate.py: "Invert the string-ref test and drop the vacuous unfrozen-workflow assertion."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: "Implement step; the review step follows."
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: e153a580215813ed561ac641a1df151615e3b63b
+  base: 70c620413a5d4fcd2b66755cc348536d61c5bbe9
+  detail: >-
+    Codex (GPT-6) reviewed the complete three-file diff independently of the
+    Claude implementation session. Traced string workflow resolution, checked
+    the errors for workflow groups, step attachments and stepped tickets, and
+    verified a nonexistent name on a scratch ticket returned broken-workflow.
+    Checked the packaged Dream classifier and the workflow topic. No findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: d8c720a9aa565bea8a9ac577858034e8e3b80355
-    base: 0ec6cc595467b43820a1ba737e52ba3f62adaa9c
-    detail: "3138 passed, 27 skipped (Linux)."
-  - command: .venv/bin/coga validate --json
+    head: e153a580215813ed561ac641a1df151615e3b63b
+    base: 70c620413a5d4fcd2b66755cc348536d61c5bbe9
+    detail: "3138 passed, 27 skipped, 0 failed in 269.14s on Pop!_OS 24.04 LTS, Python 3.12.12."
+  - command: PYTHONPATH=$PWD/src .venv/bin/coga validate --json
     status: passed
-    head: d8c720a9aa565bea8a9ac577858034e8e3b80355
-    base: 0ec6cc595467b43820a1ba737e52ba3f62adaa9c
-    detail: "Exit 0; no unfrozen-workflow issues (obsolete-key 55, empty-description 3, large-blackboard 2)."
+    head: e153a580215813ed561ac641a1df151615e3b63b
+    base: 70c620413a5d4fcd2b66755cc348536d61c5bbe9
+    detail: "Exit 0 in 0.49s on Pop!_OS 24.04 LTS, Python 3.12.12. Zero errors or unfrozen-workflow issues. Warnings comprised 55 obsolete-key, 3 empty-description and 2 large-blackboard."
 ```
