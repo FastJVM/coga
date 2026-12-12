@@ -459,7 +459,6 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
 
     if kind in {
         "invalid-status",
-        "unfrozen-workflow",
         # Routing inputs: the main-agent choice, and whether an operator can be
         # derived from the frozen step at all.
         "missing-main-agent",

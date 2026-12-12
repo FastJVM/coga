@@ -1117,9 +1117,10 @@ def test_step_requires_non_string_is_error(repo: Path, requires: str) -> None:
 
 
 def test_unfrozen_workflow_string_does_not_crash(repo: Path) -> None:
-    """Hand-authored tickets carrying `workflow: <name>` (a string ref) used
-    to crash the validator at `wf.get("steps", [])`. Regression: surface
-    them as a warning instead."""
+    """A ticket carrying `workflow: <name>` (a string ref) is the normal shape
+    of an unlaunched ticket: launch freezes it. It used to crash the validator
+    at `wf.get("steps", [])`, then drew a warning on every unlaunched ticket.
+    A resolvable name now validates without an issue."""
     cfg = load_config(repo)
     create_task(
         cfg=cfg,
@@ -1135,8 +1136,9 @@ def test_unfrozen_workflow_string_does_not_crash(repo: Path) -> None:
     t.frontmatter["workflow"] = "code/with-review"
     t.write(ref.ticket_path)
     report = run(cfg)
-    kinds = [i.kind for i in report.issues]
-    assert "unfrozen-workflow" in kinds
+    kinds = {i.kind for i in report.issues}
+    assert not kinds & {"unfrozen-workflow", "broken-workflow", "broken-context"}
+    assert all(i.severity != "error" for i in report.issues)
 
 
 @pytest.mark.parametrize(
@@ -1187,7 +1189,6 @@ def test_unfrozen_workflow_group_name_is_a_broken_workflow(repo: Path) -> None:
     assert len(broken) == 1
     assert broken[0].severity == "error"
     assert "'code' is a workflow group; use one of: code/agent-merge" in broken[0].message
-    assert not any(issue.kind == "unfrozen-workflow" for issue in report.issues)
 
 
 @pytest.mark.parametrize(
