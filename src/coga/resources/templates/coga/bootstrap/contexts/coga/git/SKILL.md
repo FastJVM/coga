@@ -229,6 +229,14 @@ most three attempts in all. Any other rejection, a server hook included,
 stops at once. Publishers sharing a Git common dir are serialized by
 `<git common dir>/coga-session-publish.lock` (60 s, then fail loud).
 
+**Leaving a feature branch.** Publishing never changes the current branch,
+so on a branch other than the base the published paths still differ from
+`HEAD`, and Git refuses `git switch <base>` over them. After a commit there,
+the script prints a note with a command that discards them (`git restore`
+for tracked paths, `git clean -fx` for new ones) and then switches.
+[Megalaunch](../megalaunch/SKILL.md) does this itself from a `coga/*`
+ticket branch.
+
 **Cheap no-op.** With no candidates the script makes no further Git call.
 Otherwise it resolves the base (`git ls-remote` only when the local
 `<remote>/HEAD` symref is missing), drops candidates the tracking ref

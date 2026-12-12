@@ -136,6 +136,7 @@ def test_create_publishes_the_ticket_and_leaves_base_clean(sx):
     assert _status(sx) == ""
     assert sx.git("rev-parse", "main").strip() == _remote_head(sx)
     assert _remote(sx, "log", "-1", "--format=%s", "main").strip() == "coga: session state"
+    assert "git switch" not in result.stderr
 
 
 def test_create_on_a_feature_branch_publishes_without_touching_the_branch(sx):
@@ -152,6 +153,15 @@ def test_create_on_a_feature_branch_publishes_without_touching_the_branch(sx):
     assert "code.py" not in _remote(sx, "ls-tree", "--name-only", "main")
     # The local base follows with update-ref.
     assert sx.git("rev-parse", "main").strip() == _remote_head(sx)
+    # The new ticket still blocks `git switch main`; the note says how to clear it.
+    hint = next(line for line in result.stderr.splitlines() if "git switch main" in line)
+    assert "`feature` still shows 2 published path(s)" in hint, hint
+    assert "git clean -fx -- coga/tasks/" in hint and "/a-stub/ticket.md" in hint, hint
+    assert "git restore" not in hint, hint
+    command = hint.split("repository root: ", 1)[1].removesuffix(" (megalaunch does this itself)")
+    subprocess.run(command, shell=True, cwd=sx.root, check=True, capture_output=True)
+    assert sx.git("branch", "--show-current").strip() == "main"
+    assert _status(sx) == ""
 
 
 # --- 2, 18: session logs -----------------------------------------------------------

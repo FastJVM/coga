@@ -2559,3 +2559,79 @@ def test_megalaunch_script_phase_receives_the_child_scope(
     assert run.counts["failed"] == 1
     assert len(scopes) == 1
     assert not scopes[0].path.exists()
+
+
+# --- starting on a ticket branch ----------------------------------------------------
+
+
+def _ticket_branch_with_published_log(git_repo) -> Path:
+    """A `coga/` branch whose new `events.log` lines a session published to `main`."""
+    from packaged.session_publish import publish_session
+
+    log = git_repo.coga_os / "tasks" / "t" / "events.log"
+    log.parent.mkdir(parents=True)
+    (log.parent / "ticket.md").write_text("---\ntitle: t\n---\n", encoding="utf-8")
+    log.write_text("2026-01-01 00:00 v1 [t] [system] created\n", encoding="utf-8")
+    git_repo.git("add", "-A")
+    git_repo.git("commit", "-qm", "add t")
+    git_repo.git("push", "-q", "origin", "main")
+    git_repo.git("checkout", "-qb", "coga/t")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write("2026-01-01 00:01 v1 [t] [system] script exited with code 2\n")
+    result = publish_session(git_repo.coga_os)
+    assert result.commit and any("git switch main" in n for n in result.notes), result
+    assert git_repo.git("status", "--porcelain").strip()  # still dirty on the branch
+    return log
+
+
+def test_megalaunch_leaves_a_ticket_branch_whose_state_is_on_the_base(git_repo, capsys) -> None:
+    from packaged.megalaunch import capture_start_branch
+
+    log = _ticket_branch_with_published_log(git_repo)
+    text = log.read_text(encoding="utf-8")
+
+    assert capture_start_branch(load_config(git_repo.coga_os)) == "main"
+
+    assert git_repo.git("branch", "--show-current").strip() == "main"
+    assert git_repo.git("status", "--porcelain").strip() == ""
+    assert log.read_text(encoding="utf-8") == text
+    assert "switched from the ticket branch `coga/t` to `main`" in capsys.readouterr().err
+
+
+def test_megalaunch_carries_the_shared_log_off_a_ticket_branch(git_repo) -> None:
+    from packaged.megalaunch import capture_start_branch
+
+    _ticket_branch_with_published_log(git_repo)
+    shared = git_repo.coga_os / "log.md"
+    shared.write_text("2026-01-01 00:02 v1 [t] [system] shared line\n", encoding="utf-8")
+
+    assert capture_start_branch(load_config(git_repo.coga_os)) == "main"
+
+    assert git_repo.git("branch", "--show-current").strip() == "main"
+    assert "shared line" in shared.read_text(encoding="utf-8")
+
+
+def test_megalaunch_refuses_a_ticket_branch_with_code_changes(git_repo) -> None:
+    from packaged.megalaunch import StartBranchError, capture_start_branch
+
+    _ticket_branch_with_published_log(git_repo)
+    (git_repo.root / "code.py").write_text("x = 1\n", encoding="utf-8")
+
+    with pytest.raises(StartBranchError, match=r"outside Coga state: code\.py"):
+        capture_start_branch(load_config(git_repo.coga_os))
+    assert git_repo.git("branch", "--show-current").strip() == "coga/t"
+    assert (git_repo.root / "code.py").exists()
+
+
+def test_megalaunch_refuses_a_ticket_branch_with_unpublished_state(git_repo) -> None:
+    from packaged.megalaunch import StartBranchError, capture_start_branch
+
+    log = _ticket_branch_with_published_log(git_repo)
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write("2026-01-01 00:03 v1 [t] [system] not yet published\n")
+    text = log.read_text(encoding="utf-8")
+
+    with pytest.raises(StartBranchError, match=r"lacks this Coga state: .*events\.log.*coga sync"):
+        capture_start_branch(load_config(git_repo.coga_os))
+    assert git_repo.git("branch", "--show-current").strip() == "coga/t"
+    assert log.read_text(encoding="utf-8") == text

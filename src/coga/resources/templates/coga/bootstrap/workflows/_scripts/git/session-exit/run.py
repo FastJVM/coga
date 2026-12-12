@@ -39,11 +39,11 @@ def main(argv: list[str]) -> int:
     except (OSError, KeyError, ValueError) as exc:
         print(f"{PREFIX}: {exc}; {HINT}", file=sys.stderr)
         return 2
-    for note in result.notes:
-        print(f"{PREFIX}: {note}", file=sys.stderr)
     if result.commit:
         print(f"{PREFIX}: published {len(result.published)} Coga state path(s) "
               f"as {result.commit[:12]}", file=sys.stderr)
+    for note in result.notes:
+        print(f"{PREFIX}: {note}", file=sys.stderr)
     for warning in result.warnings:
         print(f"{PREFIX}: warning: {warning}", file=sys.stderr)
     return 0

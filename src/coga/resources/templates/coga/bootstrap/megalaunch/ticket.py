@@ -92,6 +92,7 @@ from coga.launch_script import run_script_phase, script_entry_point
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
 from coga.config import Config, ConfigError, find_checkout_root, load_config
 from coga.paths import TICKET_LOG_NAME, log_path, logs_dir, tasks_dir
+from coga.recurring_checkout import RecurringCheckoutError, _expected_base, base_remote
 from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.readiness import (
@@ -1251,8 +1252,9 @@ def _rel(top: Path, path: Path) -> str:
 def capture_start_branch(cfg: Config) -> str | None:
     """The branch this run returns to, or None outside a Git checkout.
 
-    Refuses a detached HEAD and a `coga/*` ticket branch: a run started there
-    would base every new ticket on unrelated work.
+    Refuses a detached HEAD. A run never starts on a `coga/*` ticket branch,
+    which would base every new ticket on unrelated work: it switches to the
+    base first (`_leave_ticket_branch`).
     """
     top = find_checkout_root(cfg.repo_root)
     if top is None:
@@ -1264,11 +1266,112 @@ def capture_start_branch(cfg: Config) -> str | None:
             "then run megalaunch again."
         )
     if branch.startswith(_TICKET_BRANCH_PREFIX):
-        raise StartBranchError(
-            f"The checkout is on the ticket branch `{branch}`. Switch to the "
-            "base branch (usually `main`), then run megalaunch again."
-        )
+        return _leave_ticket_branch(cfg, top.resolve(), branch)
     return branch
+
+
+def _leave_ticket_branch(cfg: Config, top: Path, branch: str) -> str:
+    """Switch from a ticket branch to the base; return the base.
+
+    A session on a ticket branch publishes its Coga state straight to the
+    base, so the checkout still shows it as changed against the branch.
+    Discard those changes only when the local base holds the same bytes.
+    Refuse, naming the paths, anything else: code changes, staged changes,
+    and Coga state the base lacks (`coga sync` publishes it).
+    """
+    try:
+        base = _expected_base(base_remote(branch, top), top)
+    except RecurringCheckoutError as exc:
+        raise StartBranchError(str(exc)) from exc
+    if _git(top, "rev-parse", "--verify", "--quiet", f"refs/heads/{base}",
+            check=False).returncode != 0:
+        raise StartBranchError(
+            f"The checkout is on the ticket branch `{branch}` and the base "
+            f"`{base}` has no local branch. Switch to it, then run megalaunch again."
+        )
+    staged = [p for p in _git(top, "diff", "--cached", "--name-only", "-z", "HEAD")
+              .stdout.split("\0") if p]
+    if staged:
+        raise StartBranchError(
+            f"The checkout is on the ticket branch `{branch}` with staged changes: "
+            f"{', '.join(staged)}. Commit or unstage them, then run megalaunch again."
+        )
+    state_roots = [_rel(top, tasks_dir(cfg)), _rel(top, logs_dir(cfg))]
+    log_rel = _rel(top, log_path(cfg))
+
+    def is_state(rel: str) -> bool:
+        return rel == log_rel or any(rel.startswith(f"{root}/") for root in state_roots)
+
+    tracked = [p for p in _git(top, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+               .stdout.split("\0") if p]
+    untracked = [p for p in _git(top, "ls-files", "--others", "--exclude-standard",
+                                 "--full-name", "-z").stdout.split("\0") if p]
+    # Event logs are live state even when an adopter's `*.log` rule ignores them.
+    untracked += [
+        p for p in _git(top, "ls-files", "--others", "--ignored", "--exclude-standard",
+                        "--full-name", "-z", "--", *state_roots).stdout.split("\0")
+        if p and (p.startswith(f"{state_roots[1]}/") or p.endswith(f"/{TICKET_LOG_NAME}"))
+    ]
+    code = [p for p in (*tracked, *untracked) if not is_state(p)]
+    if code:
+        raise StartBranchError(
+            f"The checkout is on the ticket branch `{branch}` with uncommitted "
+            f"changes outside Coga state: {', '.join(code)}. Commit or stash them, "
+            f"switch to `{base}`, then run megalaunch again."
+        )
+    # Session publish never publishes the shared `log.md`: carry it instead.
+    carried_log = log_rel in tracked or log_rel in untracked
+    log_tracked = log_rel in tracked
+    tracked = [p for p in tracked if p != log_rel]
+    untracked = [p for p in untracked if p != log_rel]
+    unpublished = [p for p in (*tracked, *untracked)
+                   if _working_oid(top, p) != _tree_oid(top, base, p)]
+    if unpublished:
+        raise StartBranchError(
+            f"The checkout is on the ticket branch `{branch}` and `{base}` lacks "
+            f"this Coga state: {', '.join(unpublished)}. Run `coga sync`, then "
+            "run megalaunch again."
+        )
+    head_log = _git(top, "show", f"HEAD:{log_rel}", check=False).stdout
+    live = [log_rel] if carried_log and (top / log_rel).is_file() else []
+    with tempfile.TemporaryDirectory() as temporary:
+        backup = Path(temporary)
+        for rel in live:
+            (backup / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(top / rel, backup / rel)
+        switched = False
+        try:
+            restore = [*tracked, *(live if log_tracked else [])]
+            if restore:
+                _git(top, "restore", "--source=HEAD", "--worktree", "--",
+                     *(f":(top,literal){rel}" for rel in restore))
+            for rel in (*untracked, *([] if log_tracked else live)):
+                (top / rel).unlink()
+            _git(top, "switch", "--no-overwrite-ignore", base)
+            switched = True
+        finally:
+            if switched:
+                _restore_live_state(top, backup, live, [], log_rel, head_log)
+            else:
+                for rel in live:
+                    shutil.copy2(backup / rel, top / rel)
+    print(f"megalaunch: switched from the ticket branch `{branch}` to `{base}`",
+          file=sys.stderr)
+    return base
+
+
+def _working_oid(top: Path, rel: str) -> str | None:
+    """The blob id of the working file, or None when it is absent."""
+    if not os.path.lexists(top / rel):
+        return None
+    return _git(top, "hash-object", f"--path={rel}", "--", rel).stdout.strip()
+
+
+def _tree_oid(top: Path, rev: str, rel: str) -> str | None:
+    """The blob id of `rel` in `rev`, or None when it is absent."""
+    listed = _git(top, "ls-tree", "-z", "--full-tree", rev, "--",
+                  f":(top,literal){rel}").stdout.strip("\0")
+    return listed.split()[2] if listed else None
 
 
 def return_to_start_branch(cfg: Config, branch: str) -> str:
