@@ -25,7 +25,7 @@ workflow:
     assignee: owner
     contexts:
     - coga/steps/code/address-pr-comments
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -151,3 +151,62 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/validate-drift-unfrozen-workflow-drafts-carrying
+base: main
+remote: origin
+
+## Implement handoff
+
+- Deleted the `unfrozen-workflow` warning in `validate._check_refs`. A string ref still runs `load_workflow` (which reports `broken-workflow`, including for a group name) and `_check_workflow_step_refs`.
+- Removed the kind from the Dream validate-drift human-needed set.
+- No doc under `docs/contexts/` or the packaged contexts names the kind (grepped), so no topic change is needed.
+- `coga validate --json` on this repo now reports `obsolete-key` 55, `empty-description` 3, `large-blackboard` 2, and no `unfrozen-workflow`.
+- Related: `validate-drift-unfrozen-workflow-canceled-tickets` becomes moot once this merges. Tell the owner it can be canceled; per this ticket, it was not edited here.
+- Env note: the system `python` lacks `tomlkit`, so checks ran with the repo `.venv/bin/python`.
+
+## PR
+
+```yaml
+title: Drop the unfrozen-workflow validate warning
+author: claude
+author_evidence: Implement session ran on Claude Opus 5.5 (claude-opus-5-5).
+head: d8c720a9aa565bea8a9ac577858034e8e3b80355
+base: 0ec6cc595467b43820a1ba737e52ba3f62adaa9c
+depth: skim
+rationale: >-
+  Small deletion of one warning plus its classifier entry. The checks that
+  matter for string refs (broken-workflow, step refs) are unchanged and still
+  covered. No independent review yet.
+implementation: >-
+  Removes the unfrozen-workflow Issue from validate._check_refs and from the
+  Dream validate-drift human-needed set. It inverts
+  test_unfrozen_workflow_string_does_not_crash and drops a now-vacuous assertion.
+deviations: >-
+  The inverted test asserts no workflow/context-kind or error issues rather
+  than an empty list, because the fixture ticket also draws an unrelated
+  empty-description warning.
+limitations: "Linux only; native checks are release-only per coga-dev/testing."
+files:
+  src/coga/validate.py: "Delete the unfrozen-workflow warning on string workflow refs."
+  src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py: "Drop the kind from the human-needed classification set."
+  tests/test_validate.py: "Invert the string-ref test and drop the vacuous unfrozen-workflow assertion."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "Implement step; the review step follows."
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: d8c720a9aa565bea8a9ac577858034e8e3b80355
+    base: 0ec6cc595467b43820a1ba737e52ba3f62adaa9c
+    detail: "3138 passed, 27 skipped (Linux)."
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: d8c720a9aa565bea8a9ac577858034e8e3b80355
+    base: 0ec6cc595467b43820a1ba737e52ba3f62adaa9c
+    detail: "Exit 0; no unfrozen-workflow issues (obsolete-key 55, empty-description 3, large-blackboard 2)."
+```
