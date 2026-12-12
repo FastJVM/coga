@@ -1,6 +1,6 @@
 ---
 title: Migrate existing repos and frozen tickets off skills
-status: active
+status: canceled
 owner: nicktoper
 contexts:
 - coga-dev/principles
@@ -40,11 +40,14 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (review-design)
 agent: claude
 ---
 
 ## Description
+
+**Canceled 2026-12-11 (owner decision).** The hand migration on 2026-12-11
+covered every known repo, and no further migration is planned. The design
+below and the evaluator review on the blackboard are kept for reference only.
 
 Ship a packaged, repeatable migration so any Coga repo can move from the
 skills kernel to the contexts-only kernel (skills/03) with one command,
