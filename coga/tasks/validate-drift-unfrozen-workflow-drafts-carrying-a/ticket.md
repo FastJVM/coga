@@ -1,18 +1,31 @@
 ---
-title: 'validate-drift: unfrozen-workflow — drafts carrying a workflow name reference'
+title: 'validate-drift: unfrozen-workflow — stop warning on unlaunched tickets'
 status: active
 owner: nicktoper
 created: 2026-12-07 13:29
 workflow:
-  name: brief-for-human
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
   steps:
-  - name: brief-and-hand-off
+  - name: implement
     assignee: agent
-  - name: human-executes
+    requires: branch
+    contexts:
+    - coga/steps/code/implement
+  - name: peer-review
+    assignee: other-agent
+    contexts:
+    - coga/steps/code/peer-review
+  - name: push-and-open-pr
+    run: git/push-and-open-pr
+    assignee: agent
+    requires: pr
+  - name: review
     assignee: owner
-  - name: verify-read-only
-    assignee: agent
-step: 1 (brief-and-hand-off)
+    contexts:
+    - coga/steps/code/address-pr-comments
+step: 1 (implement)
 agent: claude
 ---
 
@@ -20,11 +33,36 @@ agent: claude
 
 validate-drift: unfrozen-workflow
 
-Filed by Dream run recurring/dream, period 2026-W50, Phase 1 validate-drift (human-needed). Scope: tickets in `draft` status whose `workflow:` is a name reference rather than a frozen mapping. The existing owner validate-drift-unfrozen-workflow-canceled-tickets covers only canceled members, so these drafts are outside its scope. Members this run, each "workflow '<name>' is not a frozen dict — likely a hand-authored ticket awaiting first launch": add-the-coga-merge-pr-helper (code/design-then-implement), add-the-coga-sync-git-helper (code/with-review), simplify/log/6-remove-the-shared-audit-log-machinery (code/with-review). Worker remediation: "Needs an owner decision because the correction changes task routing, workflow state, or who is expected to act next."
+`coga validate` emits a `unfrozen-workflow` warning ("workflow '<name>' is not a frozen dict — likely a hand-authored ticket awaiting first launch") for every ticket whose `workflow:` is a bare workflow-name string. That is the documented, normal shape of an unlaunched ticket: authoring writes the name and `coga launch` freezes the snapshot on first launch. So the warning fires on every ordinary not-yet-launched ticket (10 on 2026-12-11), and the recurring Dream validate-drift phase files human-needed tickets about it each period — this ticket was one of them.
 
-Note the tension. The packaged ticket guide documents `workflow:` on a draft as "Draft reference or null", which makes a name reference on a draft the expected shape. Yet src/coga/validate.py (the `elif isinstance(wf, str)` branch near line 1317) warns on every string reference regardless of status. Decide whether the validator should skip `status: draft` tickets, or whether drafts should carry `workflow: null` until activation. `coga validate --json` is the live member list; membership is not copied between runs. Keep this ticket open until the draft-member subset is empty or the decision is recorded. Before closing with accepted warnings remaining, preserve the tag line `validate-drift: unfrozen-workflow`, the decision, rationale and scope (draft-status members) in a context, such as coga/tickets or coga/workflows.
+Delete the `unfrozen-workflow` warning. Keep the useful checks on a string ref: the named workflow must resolve (`broken-workflow`, error, including the workflow-group case) and its steps' context/skill refs must resolve.
+
+Done when: `coga validate --json` reports no `unfrozen-workflow` issues on this repo; a string-workflow ticket still gets `broken-workflow` for an unresolvable name and the step-ref errors; the Dream validate-drift classifier no longer names the kind; tests cover the new behavior (invert `test_unfrozen_workflow_string_does_not_crash` and update its docstring, which still says "surface them as a warning"); and `python -m pytest` passes.
 
 ## Context
+
+### Why delete rather than narrow
+
+The only genuinely wrong bare-string case is a ticket that has a `step:` (already launched) but no frozen snapshot. `validate` already reports that as `unresolvable-operator` (error) — see `tests/test_validate.py::test_validate_reports_an_underivable_operator`. A status-based narrowing has nothing left to catch, and the old "skip `status: draft`" option is moot: `draft` is no longer a valid status (valid: `active`, `blocked`, `done`, `canceled`).
+
+### Code pointers
+
+- `validate._check_refs`, the `elif isinstance(wf, str)` branch: drop the `Issue(kind="unfrozen-workflow", ...)` append; keep the `load_workflow` → `broken-workflow` path and `_check_workflow_step_refs`.
+- `tests/test_validate.py`: `test_unfrozen_workflow_string_does_not_crash` asserts the warning exists — invert it (no crash, no `unfrozen-workflow`). `test_unfrozen_workflow_group_name_is_a_broken_workflow` and `test_validate_checks_unfrozen_step_attachments` must keep passing.
+- `src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py`: remove `"unfrozen-workflow"` from the human-needed classification set (the set that also holds `invalid-status`, `missing-main-agent`, …). `tests/test_dream_validate_drift.py` does not mention the kind, so no classifier test needs changing.
+- Grep `src/`, `tests/`, and `docs/contexts/` plus packaged contexts under `src/coga/resources/templates/coga/bootstrap/contexts/` for `unfrozen-workflow` and fix any doc that describes the warning, in the same PR (AGENTS.md: update the owning topic with the behavior).
+
+### Related tickets
+
+`validate-drift-unfrozen-workflow-canceled-tickets` targets the canceled-ticket subset of the same warning. Once this merges its members vanish; note that on its blackboard or tell the owner it can be canceled. Do not edit it from this ticket's steps.
+
+### Out of scope
+
+Retiring the canceled tickets; changing how launch freezes workflows; refreshing the stale field guide comment below (it predates the current template and still mentions `draft`/`paused`).
+
+### Verification
+
+Follow `coga-dev/testing` (`docs/contexts/coga-dev/testing/SKILL.md`, cited not attached; "Verification tiers and receipts") for the Linux receipt. Run `python -m pytest` and `coga validate --json`.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
