@@ -22,12 +22,14 @@ credentials. Use indirection ([coga/secrets](../secrets/SKILL.md)).
 
 ## Choosing an agent
 
-Init declares the agents whose CLI it found on `PATH` and comments out the
-`[agents.*]` table of every other supported agent. So with one agent installed
-you need no config edit: that agent is the only declared type and therefore the
-default. To add another, install its CLI and uncomment its table in
-`coga/coga.toml`. When init found no agent CLI it comments nothing out, so the
-file declares every supported agent and installing one needs no edit.
+Interactive init declares the agents whose CLI it found on `PATH` and comments
+out the `[agents.*]` table of every other supported agent. So with one agent
+installed you need no config edit: that agent is the only declared type and
+therefore the default. To add another, install its CLI and uncomment its table
+in `coga/coga.toml`. Non-interactive init, and an interactive init that found
+no agent CLI, comment nothing out, so the file declares every supported agent
+and the first declared table supplies the default
+([coga/init](../init/SKILL.md)).
 
 Init disables a table by adding one `# ` only to its header and key lines. The
 packaged explanatory comments between and after those keys, including the
@@ -70,7 +72,7 @@ with either one agent or a peer reviewer.
 
 `coga.toml` top level: `version` (must be `1`),
 `default_agent`, `owner`, `agents`, `notification`, `git`, `launch`, `ticket`, `aliases`,
-`extensions`, `layout`, `autofix`, `telemetry`, `recurring`, `log`.
+`extensions`, `layout`, `autofix`, `telemetry`, `recurring`, `log`, `session`.
 
 `coga.local.toml` top level: `user`, `default_agent`, `agents`,
 `notification`, `git`, `upstream`, `telemetry`, `authoring`, `launch`.

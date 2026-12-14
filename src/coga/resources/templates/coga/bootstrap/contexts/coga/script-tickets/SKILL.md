@@ -24,8 +24,8 @@ The current workflow step's `run: <script-ref>` names a directory containing
 to the packaged `bootstrap/workflows/_scripts/<ref>/`
 ([step scripts](../workflows/SKILL.md#step-scripts)). A selected
 directory with a missing or unreadable script is an error. A script step
-requires an agent-held role. A step without `run:` uses its task's
-`ticket.py` when the task has a companion directory. Stateless bootstrap
+requires an agent-held role. A step without `run:` uses the `ticket.py`
+beside the task's `ticket.md`, when one exists. Stateless bootstrap
 targets continue to use `ticket.py`.
 
 Bootstrap definitions are selected as a directory. When the package ships

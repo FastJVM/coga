@@ -199,7 +199,7 @@ Code facts copied into `## Context` are read days or weeks later, against a
 tree that has moved on. Cite them in the form that survives that:
 
 - **Cite module plus symbol, never a bare line number.** Write
-  `step_gate.gate_unmet_reason` or `mark.mark_active`, not
+  `step_gate.gate_unmet_reason` or `mark.mark_done`, not
   `src/coga/step_gate.py:70`. Line numbers drift within days; one ticket's cold
   evaluator counted nine stale citations against source ten days newer, one
   pointing at the wrong module entirely.
