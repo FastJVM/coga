@@ -135,3 +135,10 @@ The blackboard is a notepad to be written to often as the human and agent works 
   migration commit exists. The owner did not ask for a follow-up ticket.
 - A second dry run reports the same conflict, which is expected: the branch
   ref still exists. Deleting that branch would clear the report.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: an abandoned branch blocks migrate-step-scripts until deleted
