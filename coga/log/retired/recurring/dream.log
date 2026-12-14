@@ -1,0 +1,5 @@
+2026-12-14 09:17 v1 [recurring/dream] [system] created (status=active)
+2026-12-14 09:18 v1 [recurring/dream] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-14 09:41 v1 [recurring/dream] [agent:claude] slack: New context: an abandoned branch blocks migrate-step-scripts until deleted. PR: https://github.com/FastJVM/coga/pull/1355
+2026-12-14 09:46 v1 [recurring/dream] [agent:claude] slack: Dream 2026-W51: validate-drift 75 issues (1 new bad-shape ticket, rest already owned), scans 29+8 findings, 1 Retro PR (#1355), 7 proposal PRs (#1356-#1362), 7 findings already ticketed, retirement debt 48 done + 43 canceled.
+2026-12-14 09:46 v1 [recurring/dream] [agent:claude] task done — Dream 2026-W51: 8 PRs (#1355-#1362), 1 validate-drift ticket, 7 findings already ticketed
