@@ -8,8 +8,8 @@ steps:
 
 ## execute
 
-When ready to begin a draft, the owner runs `coga mark active <slug>`.
-No agent launch is needed for this owner-held step.
+A new ticket is already `active`; no agent launch is needed for this
+owner-held step.
 
 The owner performs the work described in the ticket and records the result,
 evidence, and any remaining failures on its blackboard. Keep the ticket open
