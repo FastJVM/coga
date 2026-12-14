@@ -37,7 +37,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (review-design)
+step: 4 (implement)
 agent: claude
 ---
 
@@ -54,9 +54,9 @@ things still read it as live state:
 
 **Owner decision (2026-12-07, design session): drop the legacy history
 instead of splitting it.** The file is deleted. Its contents stay in Git
-history only. Before the delete, the migration keeps the two facts that are
-still correctness state: each ticket's creation time and each recurring
-template's serviced period. There is no split into `events.log`, no
+history only. Before the delete, the migration keeps two facts on a
+best-effort basis (2026-12-14): each ticket's creation time and each
+recurring template's serviced period. There is no split into `events.log`, no
 `coga/log/retired/` backfill and no legacy session log. This supersedes
 steps 2 and 5 of the original seed, and the "same history" done criterion
 for `show`/`usage`. The command is the packaged `bootstrap/migrate` ticket
@@ -72,9 +72,8 @@ Done when:
   ledgers and deletes `coga/log.md`;
 - a second run reports `Nothing to do.`;
 - an old-layout fixture repo migrates cleanly;
-- megalaunch order and `coga status --order-by created` are unchanged by the
-  migration;
-- no recurring template re-fires a serviced period;
+- tickets and templates whose log lines are readable keep their order and
+  serviced period (best-effort; see owner decisions);
 - this repo validates without the new warning after its own migration
   commit;
 - the suite passes.
@@ -84,175 +83,136 @@ Consequence the owner accepted: after the migration, `coga show`,
 column only see events in `events.log`, session and retired logs. Events
 from before the upgrade are gone from these reports.
 
+### Owner decisions (2026-12-14, design review)
+
+These override any conflicting wording elsewhere in the ticket.
+
+1. **The log is transient; the migration is best-effort.** Nothing in
+   `coga/log.md` is worth a refusal. `created:` and `serviced_period:` are
+   kept when they can be read cheaply, and are nice to have, not
+   correctness state. Log content never causes a conflict: anything
+   unreadable, undecodable, malformed or unresolvable is a note and is
+   skipped, and the file is deleted anyway. Accepted consequences, stated
+   in the release note:
+   - a ticket that gets no `created:` loses its age, which shifts
+     megalaunch and `--order-by created` order once;
+   - a template that gets no seed may re-run its current period once;
+   - `recurring_activity.check_activity` may flip between active and
+     inactive once old human events vanish;
+   - unpublished lines are lost.
+2. **No Git in the command.** `bootstrap/migrate` keeps its "no Git, no
+   commit, no log line" promise. The operator commits and pushes the
+   result (`git add -A <coga root>`). The session publish may push the
+   ticket backfills first, which is harmless.
+3. **Other checkouts and ticket branches need no special machinery.** Run
+   the migration in each checkout. Leftover `coga/log.md` files are deleted
+   on sight. Fail loud with Git's own error where Git refuses a pull, and
+   add no reconciliation code.
+4. **Tickets with no log line** are left alone and listed as notes.
+5. **The agent merges and migrates this repo without a final gate.** The
+   owner reverts or fixes it if something breaks.
+6. The publisher guard ships in this ticket. There is no validate warning
+   for a missing `created:`; ticket 6 decides that.
+
 ### Acceptance criteria
 
 **Command and steps** (`src/coga/resources/templates/coga/bootstrap/migrate/ticket.py`)
 
-- [ ] `STEPS` gains three steps after `tickets-to-directories`, in this order:
-      `created-backfill`, `recurring-ledger`, `drop-shared-log`. The contract
-      stays the same: report by default, `--apply` performs, every step plans
-      before any step applies, and a conflict in any step refuses the whole
-      run (exit 1, nothing written).
-- [ ] **created-backfill.** For every ticket in the tasks tree that has no
-      `created:` key, parked `_`-prefixed trees and loose file-form tickets
-      included, the step inserts `created: <YYYY-MM-DD HH:MM>`. The value is
-      `logfile.first_activity_map(cfg)[ref]` formatted with
-      `ticket.CREATED_FORMAT`: the earliest parseable line of any kind for
-      the ref, the same value `service_order.creation_times` falls back to
-      today. The backfill therefore changes no rank.
-      - The step inserts one line and leaves every other byte of the file
-        unchanged.
-      - A ref with no log line is left alone and listed as a note. It sorts
-        as it does today with no age.
-      - A ticket with an invalid `created:` value (`parse_created` returns
-        None) is not touched and is listed as a conflict, because
-        `coga validate` already reports it as `invalid-created`.
-      - A ticket whose frontmatter does not parse is a conflict.
-      - Recurring templates under `coga/recurring/` are not tasks and are
-        skipped.
-- [ ] **recurring-ledger.** It reads `created|reused recurring/<name> for
-      <period>` lines from `coga/log.md` through `logfile.iter_log_messages`.
-      For each template it writes the greatest valid period into the
-      template's `## Recurring` / `serviced_period:` with
-      `recurring_state.write_serviced_period`, using the same rules as
-      `coga_edge.migrate_recurring_state.migrate_repo`:
-      - It never lowers an existing value. "Already at" prints nothing.
-      - An invalid name, an unresolvable template, or a disabled template
-        without state is a note and is skipped.
-      - A package-backed job's carrier is seeded from the package ticket.
-      - Two cases are **conflicts**, because deleting the log would destroy
-        the only record and the sweep would re-fire the period: a template
-        with only malformed ledger lines and no `serviced_period:`, and a
-        malformed existing `serviced_period:`.
-      - It does not delete finished run tickets. That half of
-        `migrate_recurring_state` stays with simplify/9.
-- [ ] **drop-shared-log.** When `coga/log.md` exists as a regular file
-      (tracked or not, clean or dirty), it is deleted. A symlink or a
-      non-file at that path is a conflict. The step uses no Git. Unpublished
-      lines are dropped on purpose.
-- [ ] Re-running after an interrupted `--apply` finishes the job. The
-      backfill skips tickets that already have `created:`, the ledger is
-      monotonic, and the delete runs last, so the inputs survive until
-      everything else is written. A second run after a full apply prints
+- [ ] `STEPS` gains three steps after `tickets-to-directories`, in this
+      order: `created-backfill`, `recurring-ledger`, `drop-shared-log`. The
+      contract stays the same: report by default, `--apply` performs, and
+      every step plans before any step applies. Only the conflicts listed
+      below refuse the run (exit 1, nothing written).
+- [ ] **created-backfill.** For every ticket without a `created:` key,
+      parked and loose tickets included, insert
+      `created: <first_activity_map value>`, formatted with
+      `ticket.CREATED_FORMAT`. The step inserts one line, after `owner:`,
+      else after `status:`, else just before the closing `---`, and leaves
+      every other byte unchanged.
+      - Skip with a note: a ref with no usable log line, a ticket whose
+        frontmatter does not parse, a ticket with an invalid `created:`, and
+        a linked or symlinked ticket.
+      - Recurring templates are not tasks and are skipped.
+- [ ] **recurring-ledger.** From `created|reused recurring/<name> for
+      <period>` lines, write each template's greatest valid period with
+      `recurring_state.write_serviced_period`. It never lowers an existing
+      value. A package-backed job's carrier is seeded from the package
+      ticket. Anything else skips with a note: an invalid name, a template
+      that is unresolvable or disabled, a malformed line, or a malformed
+      existing `serviced_period:`. It does not delete finished run tickets.
+      That stays with simplify/9.
+- [ ] **Reading the log.** A read error, or bytes that are not valid UTF-8,
+      must never crash the run. Decode with `errors="replace"`, or skip the
+      bad records, and treat an unreadable file as empty with a note.
+- [ ] **drop-shared-log.** Delete `coga/log.md` when it is a regular file,
+      tracked or not, clean or dirty. A symlink or a non-file at that path
+      is the only conflict.
+- [ ] Idempotent: the delete runs last, and a second run prints
       `Nothing to do.` and exits 0.
-- [ ] Output: each change prints one line. Examples: `created-backfill:
-      would set created: 2026-06-24 21:56 in coga/tasks/x/ticket.md`,
-      `recurring-ledger: would write serviced_period: 2026-W49 in <path>`,
+- [ ] Output: one line per change, such as
+      `created-backfill: would set created: 2026-06-24 21:56 in coga/tasks/x/ticket.md`,
+      `recurring-ledger: would write serviced_period: 2026-W49 in <path>` or
       `drop-shared-log: would delete coga/log.md`. The closing hint says to
-      stage with `git add -A <coga root>` instead of only the tasks dir.
-- [ ] The packaged `bootstrap/migrate/ticket.md` documents the three steps,
-      the drop decision ("its history stays in Git"), and when to run it.
-      Run it in every checkout. In another checkout run it again after
-      pulling. It is idempotent, and that checkout's leftover `coga/log.md`
-      is deleted the same way.
+      stage with `git add -A <coga root>`.
+- [ ] The packaged `bootstrap/migrate/ticket.md` documents the three steps
+      and says the log is deleted. Its committed history stays in Git, and
+      unpublished lines are lost. Run the command in every checkout.
 
 **Nothing recreates the file**
 
 - [ ] `coga init` no longer scaffolds `log.md`:
       - remove it from `commands/update.py` `FRESH_SCAFFOLDS`;
       - delete `src/coga/resources/templates/coga/log.md`;
-      - update `tests/required_package_resources.txt` and the `coga/log.md`
-        rows in `tests/test_packaging.py`.
-
-      A fresh repo validates with no warning.
-- [ ] Publishers never re-create a deleted shared log. In
-      `src/coga_edge/ticket_git.py`, `publish_ticket` and `_commit_on_base`
-      stage merged `log.md` lines only when the fetched parent tree has
-      `<coga root>/log.md`. After the base migrates, a checkout that still
-      has old lines publishes its ticket without them. Apply the same guard
-      to any other `merged_log`/`merged_log_refs` caller that stages onto
-      the base, such as `migrate_step_scripts._base_commit` or its
-      simplify/2 successor. The guard is three lines per call site; ticket 6
-      deletes the merge code.
+      - update `tests/required_package_resources.txt` and
+        `tests/test_packaging.py`.
+- [ ] Publishers stage merged `log.md` lines only when the fetched base tree
+      still has `<coga root>/log.md`. This applies to `publish_ticket`,
+      `_commit_on_base` and any other `merged_log*` caller, wherever they
+      live now. Ticket 6 deletes the merge code.
 
 **Adopter notice**
 
-- [ ] `coga validate` reports a warning `legacy-shared-log` (task
-      `(repo)`) whenever `os.path.lexists(log_path(cfg))`. The message says
-      it is the retired shared audit log and names
-      `coga launch bootstrap/migrate -- --apply`. It also says the history
-      stays in Git. It is a warning, so `validate` still exits 0.
-- [ ] `recurring.MIGRATION_HINT` names `coga launch bootstrap/migrate --
-      --apply`. The unmigrated-ledger refusals in the sweep, named launch,
-      validate and trim-log therefore point to the command that also
-      removes the log.
-- [ ] New `docs/release-notes/retired-shared-log.md` covers:
-      - what is removed;
-      - what is kept (`created:` and `serviced_period:`);
-      - the command;
-      - that it runs in every checkout, after upgrading to a version that
-        has tickets 3 to 5;
-      - that `show`, `usage` and `status` lose events from before the
-        upgrade, which stay in Git history;
-      - ticket branches (below).
-      Link it from wherever the other release notes are indexed.
+- [ ] `coga validate` reports a `legacy-shared-log` issue (task `(repo)`,
+      severity `warn`) while `os.path.lexists(log_path(cfg))`. The message
+      names `coga launch bootstrap/migrate -- --apply`. The check runs
+      before `validate.run`'s early return on `TaskLayoutError`.
+- [ ] `recurring.MIGRATION_HINT` names the same command.
+- [ ] New `docs/release-notes/retired-shared-log.md` gives:
+      - what is removed and what is kept best-effort;
+      - the command, to run in every checkout;
+      - the consequences accepted in owner decision 1;
+      - the recovery when Git refuses a pull over a dirty `coga/log.md`:
+        migrate first, then pull.
 
-**Ticket branches and other checkouts (settled here)**
-
-- [ ] No branch rewrite. A ticket branch cut before the migration still
-      tracks `coga/log.md`. `git/ticket-enter` carries the base's absence
-      of the file as a deletion (`git_carry.restore_carried_files` unlinks
-      every carried path, then copies back only saved ones). The branch
-      worktree shows ` D coga/log.md`. `git/ticket-exit` never commits it
-      (`:(exclude)` of `log_rel`). A PR merge keeps main's deletion,
-      because the branch never changed the file. Test: enter, exit and
-      `run.py rebase` on a pre-migration branch after the base migrates.
-      The file does not reappear on the base, and the PR diff does not
-      contain it.
-- [ ] Another checkout of the same repo with pending `coga/log.md` lines
-      catches up through `ticket_git.fast_forward_base` and the recurring
-      sweep's catch-up without a traceback. It may end with an untracked
-      `coga/log.md`, which `validate` flags and a re-run of the migration
-      deletes. Cover both catch-up paths with a test, or a
-      documented fail-loud refusal if one path refuses. Plain `git pull`
-      over a dirty `coga/log.md` is refused by Git itself. The release note
-      gives the recovery: run the migration in that checkout first, which
-      deletes the file, then pull. The deletions match, so the pull
-      succeeds.
+      Link it from the release-notes index.
 
 **Tests** (`tests/test_migrate.py`, extending ticket 1's)
 
-- [ ] An old-layout fixture repo that has all of these:
-      - a loose file-form ticket;
-      - tickets without `created:`, one of them parked;
-      - a ticket with an invalid `created:`;
-      - a ref with no log lines;
-      - ledger lines for an enabled local template and a package-backed job;
-      - a CRLF line, an invalid-UTF-8 line and an unterminated last record
-        in `coga/log.md`.
-
-      Report mode prints the plan and changes nothing. `--apply` converts,
-      backfills, seeds and deletes. The second run prints `Nothing to do.`
-- [ ] Rank unchanged: `service_order.creation_times` returns the same map
-      before and after apply on the fixture, so megalaunch and
-      `--order-by created` order are unchanged. The backfilled ticket's diff
-      is the one inserted line.
-- [ ] The ledger is seeded: after apply, `recurring.serviced_period` returns
-      the seeded period and `recurring.unmigrated_templates` is empty. A
-      malformed-only template makes the run exit 1 and leaves `coga/log.md`
-      in place.
-- [ ] Interrupted apply: inject a failure in the ledger step after the
-      backfill wrote. The re-run completes, and the result equals a clean
-      run.
-- [ ] Symlinked `coga/log.md`: conflict, nothing written.
-- [ ] `validate` warns `legacy-shared-log` before and not after. A fresh
+- [ ] A fixture with a loose ticket, tickets without `created:` (one of
+      them parked), a ref with no log lines, and ledger lines for a local
+      template and a package-backed job. Its log includes junk: an
+      invalid-UTF-8 line and a malformed line.
+      - Report mode changes nothing.
+      - `--apply` converts, backfills, seeds and deletes.
+      - The second run prints `Nothing to do.`
+      - The backfilled diff is one line.
+      - `service_order.creation_times` is unchanged for the backfilled refs.
+      - `recurring.unmigrated_templates` is empty afterwards.
+- [ ] A symlinked `coga/log.md` is a conflict, and nothing is written.
+- [ ] `validate` warns before the migration and not after. A fresh
       `coga init` repo has no `log.md` and no warning.
-- [ ] Publisher guard: a `publish_ticket` onto a base without `log.md`, from
-      a checkout whose local `log.md` holds that ticket's lines, publishes
-      no `log.md`.
-- [ ] The ticket-branch and other-checkout cases above.
+- [ ] Publisher guard: a base without `log.md` gets no `log.md` from a
+      checkout that still has one.
 
 **This repo**
 
-- [ ] After this PR merges, and after tickets 3 and 4 merge, the migration
-      runs on a clean `main` of this repo. The result goes into one direct
-      commit, `Migrate: backfill created, seed ledgers, drop coga/log.md`,
-      pushed to `main`, like ticket 1's §0 rename. Ticket state never rides a
-      ticket branch, so the migration cannot ship inside the PR. Record the
-      report output, the commit OID and `coga validate --json` (with no
-      `legacy-shared-log`) on the blackboard. Check that
-      `coga status --order-by created` lists the same order before and
-      after.
+- [ ] The agent merges this PR without waiting for the owner (owner
+      decision 5). It then runs `coga launch bootstrap/migrate -- --apply`
+      on a clean `main` of this repo and commits the result as
+      `Migrate: backfill created, seed ledgers, drop coga/log.md` directly
+      to `main`. Ticket state never rides a ticket branch, so the migration
+      cannot ship inside the PR. Record the commit OID and that
+      `coga validate --json` shows no `legacy-shared-log` on the blackboard.
 
 **Docs in the same PR** (grep live docs for `coga/log.md` and `log.md`,
 excluding `docs/archive/**`)
@@ -275,11 +235,11 @@ excluding `docs/archive/**`)
 
 ### Proposed shape
 
-1. **Rebase first.** Tickets 3 (PR #1342) and 4 must be on `main` before
-   implementation. Until ticket 4 lands, refless events still append to
-   `coga/log.md` and would recreate it after the migration. simplify/2 (in
-   review) moves `coga_edge`. Apply the publisher guard wherever its
-   successors live.
+1. **Rebase first.** Tickets 3 and 4 are on `main` (as of 2026-12-14 no
+   command appends to `coga/log.md`). The ticket branch is about 170
+   commits behind, so rebase it before any code. `coga_edge` may have moved
+   (simplify/2). Re-verify every symbol below against current `main`, and
+   apply the publisher guard wherever the merge code now lives.
 2. **Generalize `Change`** in `bootstrap/migrate/ticket.py`. Today it is a
    move (`source`, `target`). Make it
    `Change(summary: str, path: Path, perform: Callable[[], None])`, or keep
@@ -294,7 +254,7 @@ excluding `docs/archive/**`)
    - Read the YAML with `Ticket.parse` to decide. Then insert the line
      textually: after the top-level `owner:` line, else after `status:`,
      else just before the closing `---`. Verify that re-parsing yields the
-     same frontmatter dict plus `created`, else it is a conflict.
+     same frontmatter dict plus `created`, else skip it with a note.
    - Apply writes with `atomicio.atomic_write_text` to
      `<tasks>/<ref>/ticket.md`, which is the post-move path, because
      tickets-to-directories applies first.
@@ -308,11 +268,10 @@ excluding `docs/archive/**`)
    template.
 5. **drop-shared-log.** Plan: `log_path(cfg)` with `lexists`, a regular
    file check, and a conflict for anything else. Apply: `unlink()`.
-6. **Validate.** Add `_check_legacy_shared_log(cfg)` next to
-   `_check_retired_resources_dir` in `validate.validate_repo` (the function
-   that builds `report.issues`) and return one `Issue(kind=
-   "legacy-shared-log", task="(repo)", severity="warning")`. Change
-   `recurring.MIGRATION_HINT`.
+6. **Validate.** Add `_check_legacy_shared_log(cfg)`. Call it in
+   `validate.run` before the `TaskLayoutError` early return, and have it
+   return one `Issue(kind="legacy-shared-log", task="(repo)",
+   severity="warn")`. Change `recurring.MIGRATION_HINT`.
 7. **Scaffold and publisher guard.** Make the `FRESH_SCAFFOLDS` change and
    the template deletion. In `ticket_git.publish_ticket` and
    `_commit_on_base`, skip the `merged_log*` block when
@@ -539,47 +498,10 @@ remote: origin
   guarding and the sweep would re-fire serviced periods. That is why a
   malformed-only ledger is a conflict, not a note.
 
-## Open Questions
+## Design review (2026-12-14, attended)
 
-1. **This repo's migration commit.** Ticket state never rides a ticket
-   branch, so "run it on this repo in the same PR" becomes a direct commit
-   to `main` right after this PR, and after tickets 3 and 4, merge. This
-   follows ticket 1's §0 precedent. Who runs it: the agent in the `review`
-   step at the owner's request, or the owner?
-2. **Publisher guard now or in ticket 6?** The spec adds it here, because
-   otherwise the first step exit from an unmigrated checkout re-creates
-   `coga/log.md` on the base. Ticket 6 deletes the merge code anyway.
-   Accept?
-3. **Tickets with no log line and no `created:`.** They are left as they
-   are, with no age, which is today's behavior. Once ticket 6 removes the
-   log fallback, nothing would ever date them. An alternative is the ticket
-   file's first Git commit date, which needs Git in the migration.
-   Recommended: leave them, report them as notes.
-4. **Unpublished lines.** `drop-shared-log` deletes a dirty `coga/log.md`
-   with no warning about lines that were never pushed. Should report mode
-   also print how many lines are not in `HEAD`? That would need Git, which
-   `bootstrap/migrate` avoids today. Recommended: no. The drop is
-   deliberate and Git history holds everything that was published.
-5. **Validate after migration.** Should a live ticket with no `created:`
-   warn once `coga/log.md` is gone? Recommended: not in this ticket.
-   Ticket 6 decides together with the fallback.
-
-## Evaluator review
-
-**Revise before implementation.** The packaged command and step order fit the migration. The owner gate needs to settle the following before the shared log can be deleted safely.
-
-### Must fix
-
-1. **Keep the migration together through the public launch command.** Ticket 4’s “Hook” and “What is published” include ordinary script launches and changed `tasks/**`, but exclude `recurring/**` and `coga/log.md`. As specified, a normal `--apply` can push the ticket backfills alone before the operator stages the promised single migration commit. Even an ordinary report or a refused apply can trigger publication of pending edits. Agree on the migration’s session-exit behavior with ticket 4 and test the actual CLI against a bare remote in report, conflict and apply modes. Name who makes the full post-merge commit and records its receipts at the final owner gate.
-2. **Define what can safely be read before deletion.** In `src/coga/logfile.py`, both `first_activity_map` and `iter_log_messages` decode the entire file as UTF-8. A one-bad-byte probe raised `UnicodeDecodeError` in both, including when consuming the iterator. Both also treat an OS read error as empty history. Using them unchanged cannot satisfy the corrupt-line fixture and can authorize deletion without reading the source. Preflight file type and readability before either scan, define how an undecodable record contributes a ref/time/period, and test valid ledger and creation records on both sides plus an unreadable source. Use the same decoding rule for the before/after ordering oracle.
-3. **Separate absent templates from repairable resolution failures.** `recurring.resolve_template_source` returns an error for unreadable/invalid job selection, and `template_source_for_selection` also reports ambiguous active and parked state. The reference `migrate_repo` can skip these because it leaves the log in place. If this migration skips them and deletes the log, repairing the config can re-enable a job whose only serviced-period record is gone. Specify the conflicts that retain the file, test a repaired job against its original period, and bound the no-refire guarantee for intentionally skipped disabled jobs that are enabled later.
-4. **Settle the inactivity gate as a behavioral consequence.** `recurring_activity.check_activity` feeds `recurring_runner`, which gates ordinary jobs. With the default 14-day window, a probe changed from inactive to active when the only old human event disappeared. A seeded ledger guards the same period but permits a later due period to run. Decide whether to preserve inactivity or accept the change in scheduling, then cover it in the release note and a before/after sweep case.
-5. **Give stale checkouts a tested recovery that preserves correctness state.** In a two-checkout Git probe, deleting the log and making the identical one-line ticket backfill locally and upstream still made `git pull --ff-only` exit 1 on `ticket.md`. A new carrier can also occupy an incoming path. Separately, ticket 3’s `ticket_git._stage_ticket_tree` stages the local ticket body. A stale publisher with matching event history can overwrite the base’s new `created:` even with the proposed shared-log guard. Test a real remote migration with a ticket and carrier, a local-only later ledger period and a stale ticket publish. Specify how to reconcile or refuse while retaining the base’s creation time and the greatest serviced period. `recurring_checkout._plan_carry` already explicitly refuses incoming removal of a locally modified log.
-6. **Cover linked ticket paths in the ordering promise.** `tasks.list_tasks` follows directory links, while `bootstrap/migrate._tree_files` skips linked directories. A discovered ticket in a linked group can get its age from this workspace’s log and lose it on deletion. A directory-form `ticket.md` symlink also passes `is_file()`; an atomic replacement would replace the link itself. Define the conflict or owning-workspace recovery before deletion, and test that links and their targets survive.
-7. **Make the fixture expectations executable.** The proposed success fixture contains an invalid `created:`, which must refuse the entire run. `tasks.list_tasks` also refuses a loose ticket before a normal status/megalaunch baseline can be taken. Split the refusal fixture from the success fixture (or explicitly repair and retry), and take the ordering baseline on discoverable tickets or supply explicit `TaskRef` objects. Include CRLF in a ticket as well as the log and compare original bytes around the insertion. `Ticket.read` uses text-mode newline translation.
-8. **Place the adopter warning before layout validation.** The entry point in `src/coga/validate.py` is `run`, and `Issue` uses severity `warn`. It returns early on `TaskLayoutError`, before `_check_retired_resources_dir`. Test that an old-layout repo reports both the existing layout error and the new warning. Exit 0 applies when there are no errors. Account for the existing recurring-ledger reader when validating a damaged log.
-
-### Recommendations
-
-- Say explicitly in the command help and release note that Git retains committed records and unpublished lines are permanently discarded. This matters for the supported untracked-file case, where Git may have no history at all.
-- Publish the group README update on the base and fix the history link in `docs/README.md`. The frozen workflow’s `git/ticket-exit.commit_code` excludes all of `coga/tasks/**`, so the group README in the same-PR checklist cannot ride its normal code handoff.
+The owner accepted the recommendations, then simplified: the log is
+transient, so the migration is best-effort and Git-free. The open questions and the
+evaluator's must-fix list are resolved in the body under
+`### Owner decisions (2026-12-14, design review)` and in the amended
+acceptance criteria. Ready for the owner to pass `review-design`.
