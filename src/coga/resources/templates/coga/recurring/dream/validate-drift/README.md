@@ -64,8 +64,11 @@ the ticket repairs from a Dream repair branch, run the worker manually with
 current branch, refusing `main`/`master` by default.
 
 The worker exits `0` when validation completed, even if the validator found
-issues. It exits non-zero only when the validator itself failed or emitted
-invalid JSON.
+issues. It exits `2` when the validator itself failed or emitted invalid JSON,
+when config loading fails, or when an opt-in step fails: `--commit-and-push`
+with `--no-fix`, a refused push from `main`/`master` without
+`--allow-main-push`, a detached HEAD, pre-existing staged changes, any failed
+`git` command, or an unresolvable task for `--post-slack`.
 
 ## Output
 

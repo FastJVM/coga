@@ -23,8 +23,9 @@ Seeded example of Dream's owner-directed cleanup route.
 validate-drift: large-blackboard
 
 Use `coga validate --json` as the live member list. The owner chooses the
-`coga/blackboard` remedy and publishes ticket and sibling-attachment changes
-through `coga/state-publication`. This ticket requires no branch or PR.
+`coga/blackboard` remedy and edits the ticket and its sibling attachments
+directly, committed through ordinary Git (`coga/git`). This ticket requires no
+branch or PR.
 
 Close when the class is empty, or preserve an accepted-warning decision,
 rationale, scope, and the same validator tag in its owning context first.

@@ -420,9 +420,10 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
                 "blackboard with a pointer to each. Keep `## Dev` and "
                 "`## Blockers` in place under the `coga/blackboard` contract; "
                 "CLI readers do not follow attachment links for that state. "
-                "Move, do not delete. Publish ticket and attachment edits "
-                "through `coga/state-publication`; use direct owner editing "
-                "or a `brief-for-human` ticket with no branch or PR requirement."
+                "Move, do not delete. Use direct owner editing of the ticket "
+                "and its attachments, committed through ordinary Git "
+                "(`coga/git`), or a `brief-for-human` ticket with no branch "
+                "or PR requirement."
             ),
         )
 
