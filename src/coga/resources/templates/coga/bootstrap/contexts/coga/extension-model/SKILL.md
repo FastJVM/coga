@@ -38,6 +38,13 @@ Reach for the lowest tier the shape allows:
 Everything else is Coga's kernel, changed only through Coga itself, not a home
 a repo chooses.
 
+External agent skills are not a Coga extension (owner decision 2026-12-03).
+Installing one (`gh skill install --agent ...`, or a copy) is the agent's or
+human's business; Coga has no installer, updater, status report or recurring
+job for them. A third-party procedure Coga should compose is an ordinary
+context directory attached by ref, and composition treats it like any other
+context, with linked files read on demand.
+
 Launch-script dispatch (the reserved `ticket.py`, exit-code meaning, reruns)
 is owned by [coga/script-tickets](../script-tickets/SKILL.md). Recurring
 `delegate:` targets only agent-backed command tickets; see

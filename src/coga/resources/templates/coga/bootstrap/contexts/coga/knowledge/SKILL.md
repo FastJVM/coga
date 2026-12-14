@@ -24,6 +24,9 @@ rendition beside a longer human one: that is two owners of one fact, and the
 copies drift independently. For shared facts, pick the topic whose subject
 already covers the neighbouring facts; when two fit, the more narrowly
 attached one wins, because the fact then costs tokens only where it is needed.
+Topics, prompt resources and code comments describe only the current model:
+what changed and why belongs in the dated archive or commit history, never in
+"no longer" or "was removed" text.
 
 Durability alone does not make a document a context. Command tickets and
 recurring templates persist; their individual executions and period tasks do

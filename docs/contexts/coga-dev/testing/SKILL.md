@@ -100,6 +100,16 @@ is their hand-run counterpart: a first-time user installs on a fresh
 - `PYTHONPATH` must be absolute (some subprocess tests change cwd). Name a
   3.11+ interpreter explicitly; the ambient `python3` on dev machines is often
   3.9.
+- **A `coga` command run outermost in this checkout publishes ticket
+  state.** The session exit hook (`git/session-exit`) runs after any eligible
+  command, including `coga validate --json`, and pushes every unpublished
+  `coga/tasks/` and `coga/log/` change to the base, other tickets' edits
+  included. When verifying a branch, export `COGA_SESSION_ROOT=<checkout>/coga`
+  so the process is nested and skips it (`coga.session.is_outermost`), or set
+  `[session] exit = ""` in a scratch clone. Accepted, not a bug: when
+  `git/ticket-exit` switches an editable install's checkout to the base
+  before the session exit runs, the hook fails with "Cannot read workflow
+  script .../session-exit/run.py"; this recurs only in Coga's own repo.
 - **The `coga` on PATH may be a uv tool editable install**, not a checkout
   venv. Its interpreter is the `python` beside the resolved entry point:
 
