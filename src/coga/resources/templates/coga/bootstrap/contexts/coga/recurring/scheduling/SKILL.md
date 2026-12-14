@@ -58,7 +58,8 @@ Launches are sequential, most-overdue first, except that `dream` and then
 ## Variants
 
 `coga recurring` scans the current checkout. `--all <path>` discovers workspaces
-and scans each one in its own checkout. `--force` ignores the schedule and
+and sweeps each repository once
+([checkout policy](../SKILL.md#checkout-policy)). `--force` ignores the schedule and
 `serviced_period:`, never an open run. `coga recurring launch <name>` runs a
 named template for the current period, refused only by an open run.
 `--interactive` uses attended conduct for agent work. Every variant runs on
@@ -74,10 +75,10 @@ step open is blocked with that reason.
 
 ## Failures and exit code
 
-A checkout that runs cannot publish from (off the base branch, or a base
-ahead of or diverged from its remote) refuses the whole sweep or named launch
-before anything is created. It exits 2 and sends one alert
-([checkout check](../../git/SKILL.md#recurring-step-scripts)).
+A checkout that fails the pre-run checkout check refuses the whole sweep or
+named launch before anything is created. It exits 2 and sends one alert.
+[Recurring step scripts](../../git/SKILL.md#recurring-step-scripts) owns
+what the check refuses.
 
 One template's failure never cancels the rest: the sweep records it and runs
 every later due template. A template that cannot be scanned or created
