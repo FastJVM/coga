@@ -28,6 +28,14 @@ Record what was produced, what the human changed or decided, and where the final
 artifact landed. If the result is compact, include it inline; if it is large,
 record the path or link.
 
+## open-pr
+
+Read the branch, base and remote from `## Dev` and confirm the checkout is on
+that branch. Stop if a field is missing or Git refuses. Commit the deliverable
+separately from ticket files and logs. Run the local-first `git/push-and-open-pr`
+step script with the current ticket environment. It records the PR and bumps
+the step.
+
 ## No other-agent code review
 
 The agent drafts support material that the human finishes and owns; it
