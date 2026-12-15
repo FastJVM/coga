@@ -29,8 +29,9 @@ from the recorded intent.
      load-bearing, such as which caller passes a value to which callee.
      This gives the implementer something to verify after the code moves.
 
-   See "Citing code in `## Context`" in `bootstrap/ticket` for the full
-   citation rule and examples.
+   See "Citing code in `## Context`" in
+   [coga/tickets/authoring/interview](../../../tickets/authoring/interview/SKILL.md#citing-code-in--context)
+   for the full citation rule and examples.
 4. **Write the spec where the next step will read it.** Only three
    regions of the ticket compose into a launched agent's prompt:
    `## Description`, the inline `## Context`, and the blackboard.
