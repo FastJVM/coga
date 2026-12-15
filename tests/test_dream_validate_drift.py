@@ -241,7 +241,8 @@ def test_classifies_large_blackboard_as_owner_state_edit() -> None:
     assert classified.action == ACTION_HUMAN_NEEDED
     assert "coga/blackboard" in classified.remediation
     assert "owner" in classified.remediation.lower()
-    assert "coga/state-publication" in classified.remediation
+    assert "coga/git" in classified.remediation
+    assert "coga/state-publication" not in classified.remediation
     assert "no branch or PR" in classified.remediation
     assert "done" in classified.remediation
     assert "retirement" in classified.remediation
