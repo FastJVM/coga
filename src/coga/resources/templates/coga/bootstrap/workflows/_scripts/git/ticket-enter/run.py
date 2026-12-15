@@ -3,8 +3,8 @@
 With no argument, coga runs this before each step of a ticket whose workflow
 declares `enter: git/ticket-enter`. It switches to the ticket's recorded
 branch, or creates `coga/<slug-part>` from the current HEAD and records
-`branch`/`base`/`remote` under `## Dev`. The live ticket and `coga/log.md`
-bytes cross the switch: the base's copy is the newest one.
+`branch`/`base`/`remote` under `## Dev`. The live ticket bytes cross the
+switch: the base's copy is the newest one.
 
 It never switches onto a branch whose tree still holds file-form tickets (a
 loose `<slug>.md`, cut before every ticket became a directory): the target is
@@ -228,7 +228,7 @@ def _restore_rebase_snapshot(paths: TicketPaths, commit: str) -> None:
             metadata, _, path = entry.partition(b"\t")
             mode, _, blob = metadata.split()
             rel = os.fsdecode(path)
-            if rel not in {paths.ticket_rel, paths.log_rel} and not (
+            if rel != paths.ticket_rel and not (
                 rel.startswith((f"{paths.task_rel}/", f"{paths.logs_rel}/"))
             ):
                 raise TicketGitError(f"snapshot contains a path outside the carried files: {rel}")

@@ -30,7 +30,6 @@ PACKAGED_MODULES: dict[str, tuple[str, ...]] = {
     "megalaunch": ("bootstrap", "megalaunch", "ticket.py"),
     "session_publish": ("bootstrap", "workflows", "_scripts", "git", "session-exit", "session_publish.py"),
     "slack": ("bootstrap", "slack", "ticket.py"),
-    "trim_log": ("recurring", "trim-log", "ticket.py"),
     "blocker_reminders": ("recurring", "blocker-reminders", "ticket.py"),
     "blackboard_size": ("recurring", "blackboard-size", "ticket.py"),
     "autofix": ("recurring", "autofix", "ticket.py"),

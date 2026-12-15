@@ -277,8 +277,7 @@ def test_retire_launches_after_create(
     assert "(active)" in result.output
     assert "Retire: launching retire-fix-retry-logic" in result.output
     assert "fake launch called" in result.output
-    # The audit log is the repo-global `coga/log.md` now; filter it to the
-    # retire task's ref instead of reading a per-task log.md (which is gone).
+    # Filter the event logs to the retire task's ref.
     from coga.config import load_config
     from coga.logfile import task_log_lines
 
@@ -346,7 +345,7 @@ def test_retire_alias_forwards_no_launch_for_a_canceled_ticket(repo: Path) -> No
     assert (task_dir / "ticket.md").is_file()
     review = Ticket.read(repo / "tasks" / "retire-fix-retry-logic" / "ticket.md")
     body = " ".join(review.body.split())
-    assert "cancellation reason in `coga/log.md`" in body
+    assert "cancellation reason in its `events.log`" in body
     assert "`coga delete fix-retry-logic`" in body
 
 

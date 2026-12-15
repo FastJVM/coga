@@ -43,7 +43,7 @@ from coga.validate import _check_recurring_templates
 NOW = datetime(2026, 4, 22, 10, 0, 0)
 BUNDLED = (
     "address-pr-comments", "autofix", "blackboard-size", "blocker-reminders",
-    "dream", "resolve-conflicts", "trim-log",
+    "dream", "resolve-conflicts",
 )
 
 
@@ -147,8 +147,8 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
     from report_helpers import report_module
     _print_templates_table = report_module("recurring-list")._print_templates_table
 
-    _jobs(repo, "[jobs]\nbranch-sweep = true\nblackboard-size = true\ndream = false\ntrim-log = true\n")
-    _write(repo / "recurring/_trim-log/ticket.md", render_carrier("\ncursor: 1\n"))
+    _jobs(repo, "[jobs]\nbranch-sweep = true\nblackboard-size = true\ndream = false\nblocker-reminders = true\n")
+    _write(repo / "recurring/_blocker-reminders/ticket.md", render_carrier("\ncursor: 1\n"))
     output = StringIO()
     _print_templates_table(
         Console(file=output, width=width, color_system=None),
@@ -156,14 +156,14 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
     )
     text = output.getvalue()
     table = text.split("Recurring templates", 1)[1].split("dream:", 1)[0]
-    for name in ("branch-sweep", "dream", "trim-log"):
+    for name in ("branch-sweep", "dream", "blocker-reminders"):
         assert name in table
     assert "0 8 * * 1" in table
     assert "disabled" in table and "parked" in table
     assert "…" not in table
     # The note names an absolute tmp path, which Rich may wrap mid-word.
     flat = text.replace("\n", "")
-    assert "jobs.toml" in flat and "_trim-log" in flat
+    assert "jobs.toml" in flat and "_blocker-reminders" in flat
 
 
 def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
@@ -229,7 +229,7 @@ def test_a_newly_bundled_job_needs_explicit_selection(repo: Path) -> None:
     _jobs(repo, "[jobs]\ndream = true\n")
     cfg = load_config(repo)
     with pytest.raises(RecurringError, match="not selected"):
-        create_named(cfg, "trim-log")
+        create_named(cfg, "blackboard-size")
 
 
 def test_parked_jobs_stay_parked_and_keep_their_state(repo: Path) -> None:

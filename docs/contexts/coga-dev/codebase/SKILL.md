@@ -33,7 +33,6 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
 - `recurring/blocker-reminders/ticket.py` implements the scheduled reminder
   report. The [blocker-reminders](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
   template owns the schedule and report contract.
-- `recurring/trim-log/ticket.py`: age-based log trimming.
 - `bootstrap/slack/ticket.py`: the `coga slack` FYI; stateless completion is
   `commands/mark.py` `_finish_stateless_command`.
 - `bootstrap/ticket/ticket.py`: guided interview and local validation.

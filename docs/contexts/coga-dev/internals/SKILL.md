@@ -16,5 +16,5 @@ The kernel operates on local ticket and audit files. Read the
 - [Notifications](notifications/SKILL.md) covers `post`/`notify` and the preflight gate.
 - [Assist attribution](assist-publication/SKILL.md) covers owner-held sessions.
 - [Blackboard I/O](blackboard-io/SKILL.md) covers ticket-body boundaries.
-- [Audit log](spool-merge/SKILL.md) covers append and retention.
+- [Audit log](spool-merge/SKILL.md) covers appends.
 - [Recurring admission](recurring-admission/SKILL.md) covers scheduled dispatch.

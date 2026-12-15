@@ -69,8 +69,8 @@ as compromised: revoke or rotate it in Slack, confirming the leaked URL is
 revoked, and inspect every reachable commit and other copies (forks,
 clones, CI logs, caches). Revocation is the required remedy. Once revocation
 is confirmed, redacting historical copies is optional cleanup at the owner's
-direction. Preserve the append-only event logs (`coga/log.md`, ticket
-`events.log` and retired logs) during ordinary incident response; redacting
+direction. Preserve the append-only event logs (ticket
+`events.log`, session and retired logs) during ordinary incident response; redacting
 them requires an explicit owner-approved exception.
 A redaction commit does not erase history; rewriting and force-pushing
 published history is a separate destructive step that needs explicit,

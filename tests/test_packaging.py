@@ -28,10 +28,6 @@ from coga.ticket import Ticket
 
 
 EXPECTED_BOOTSTRAP_RESOURCES = (
-    "coga/resources/templates/coga/recurring/trim-log/ticket.md",
-    "coga/resources/templates/coga/recurring/trim-log/ticket.py",
-    "coga/resources/templates/coga/recurring/trim-log/operations.md",
-    "coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md",
     "coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py",
     "coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py",
     "coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/git_workflow.py",
@@ -130,7 +126,6 @@ REQUIRED_RESOURCES_FILE = Path("tests/required_package_resources.txt")
 SCAFFOLD_COUNTERPARTS = {
     "coga/coga.toml": "the repo's real configuration, seeded once by init",
     "coga/context.md": "the repo's context, seeded once by init",
-    "coga/.gitattributes": "Git requires physical merge attributes",
     "coga/.gitignore": "physical ignore rules and init's managed block",
     "docs/contexts/.gitignore": "keeps the configured contexts root's ignore rules physical",
 }
@@ -140,11 +135,10 @@ STATE_CARRIER_COUNTERPARTS = {
     "coga/recurring/blocker-reminders/ticket.md": "saved parent blackboard, including state without declared state_keys",
     "coga/recurring/dream/ticket.md": "saved cross-run sweep state and notes",
     "coga/recurring/resolve-conflicts/ticket.md": "saved parent blackboard, independent of its delegated definition",
-    "coga/recurring/trim-log/ticket.md": "state carrier created on the adopted job's first admitted run",
 }
 # Newly adopted jobs need no eager parent file; first use creates their state.
 LAZY_STATE_CARRIER_COUNTERPARTS = frozenset(
-    {"coga/recurring/blackboard-size/ticket.md", "coga/recurring/trim-log/ticket.md"}
+    {"coga/recurring/blackboard-size/ticket.md"}
 )
 # A future reviewed local fork must explain every counterpart it retains.
 LOCAL_DEFINITION_OVERRIDES: dict[str, str] = {}
@@ -264,24 +258,6 @@ def test_package_definitions_have_no_unapproved_live_counterparts() -> None:
     assert _ownership_problems() == []
 
 
-def test_repo_selects_packaged_trim_log() -> None:
-    from datetime import datetime
-
-    from coga.recurring import Template
-
-    jobs = tomllib.loads((REPO_ROOT / "coga/recurring/jobs.toml").read_text(encoding="utf-8"))
-    assert jobs["jobs"]["trim-log"] is True
-    definition = REPO_ROOT / PACKAGED_ROOT / "recurring/trim-log"
-    for name in ("ticket.md", "ticket.py", "operations.md"):
-        assert (definition / name).is_file(), name
-    template = Template.load(definition, now=datetime(2026, 11, 8))
-    assert template.frontmatter["schedule"] == "0 4 * * 1"
-    assert "scope" not in template.frontmatter
-    assert template.frontmatter["run_when_inactive"] is True
-    assert template.frontmatter["workflow"] == "trim-log/run"
-    assert (REPO_ROOT / PACKAGED_ROOT / "bootstrap/workflows/trim-log/run.md").is_file()
-
-
 def test_required_package_resources_exist() -> None:
     required = _read_required_resources()
     assert required
@@ -347,8 +323,8 @@ def test_ownership_accepts_carriers_but_rejects_definitions_and_incomplete_forks
 ) -> None:
     from coga.recurring_state import render_carrier
 
-    live = "coga/recurring/trim-log/ticket.md"
-    packaged = f"{PACKAGED_ROOT}/recurring/trim-log/ticket.md"
+    live = "coga/recurring/blackboard-size/ticket.md"
+    packaged = f"{PACKAGED_ROOT}/recurring/blackboard-size/ticket.md"
     seed = (REPO_ROOT / packaged).read_bytes()
     for name in (live, packaged):
         path = tmp_path / name
@@ -359,13 +335,13 @@ def test_ownership_accepts_carriers_but_rejects_definitions_and_incomplete_forks
     assert "expected state-only carrier" in _ownership_problems()[0]
     parent.write_text(render_carrier("\n\ncustom state without declared keys\n"), encoding="utf-8", newline="\n")
     assert _ownership_problems() == []
-    parked = parent.parent.with_name("_trim-log")
+    parked = parent.parent.with_name("_blackboard-size")
     parent.parent.rename(parked)
     assert _ownership_problems() == []
     parked.rename(parent.parent)
-    parent.with_name("operations.md").write_text("orphaned definition\n", encoding="utf-8")
+    parent.with_name("ticket.py").write_text("# orphaned definition\n", encoding="utf-8")
     assert "incomplete fork" in _ownership_problems()[0]
-    parent.with_name("operations.md").unlink()
+    parent.with_name("ticket.py").unlink()
     parent.write_text(parent.read_text().replace("{}", "schedule: daily"), encoding="utf-8")
     assert "must be exactly a state-only carrier" in _ownership_problems()[0]
 
@@ -379,15 +355,15 @@ def test_ownership_rejects_a_parked_definition(tmp_path: Path, monkeypatch: pyte
     assert "unapproved live counterpart coga/recurring/_new-job/ticket.md" in _ownership_problems()[0]
 
 
-def test_ownership_accepts_trim_log_first_use_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ownership_accepts_lazy_first_use_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from coga.recurring_state import render_carrier
 
-    packaged = tmp_path / PACKAGED_ROOT / "recurring/trim-log/ticket.md"
+    packaged = tmp_path / PACKAGED_ROOT / "recurring/blackboard-size/ticket.md"
     packaged.parent.mkdir(parents=True)
-    packaged.write_bytes((REPO_ROOT / PACKAGED_ROOT / "recurring/trim-log/ticket.md").read_bytes())
+    packaged.write_bytes((REPO_ROOT / PACKAGED_ROOT / "recurring/blackboard-size/ticket.md").read_bytes())
     monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
     assert _ownership_problems() == []
-    parent = tmp_path / "coga/recurring/trim-log/ticket.md"
+    parent = tmp_path / "coga/recurring/blackboard-size/ticket.md"
     parent.parent.mkdir(parents=True)
     parent.write_text(render_carrier("\n\nfirst-use state\n"), encoding="utf-8", newline="\n")
     assert _ownership_problems() == []
@@ -1242,7 +1218,7 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
 
 BUNDLED_PARENTS = (
     "address-pr-comments", "blackboard-size", "blocker-reminders",
-    "dream", "resolve-conflicts", "trim-log",
+    "dream", "resolve-conflicts",
 )
 
 
@@ -1368,14 +1344,14 @@ def forbidden(*args, **kwargs):
 with patch("coga.commands.init._offer_optional_tools"):
     result=CliRunner().invoke(app,["init",".","--user","tester"])
 assert result.exit_code == 0, result.output
-for gone in ("recurring/trim-log", "recurring/dream", "workflows/direct", "workflows/_scripts"):
+for gone in ("recurring/blackboard-size", "recurring/dream", "workflows/direct", "workflows/_scripts"):
     assert not Path("coga", gone).exists(), gone
 cfg=load_config(Path("coga"))
 # Every resource type resolves from the installed package.
 assert "installed" in str(resolve_context_path(cfg, "coga/steps/direct/body"))
 assert "installed" in str(resolve_script_library(cfg.repo_root, "git/ticket-enter"))
 assert "installed" in str(resolve_workflow_path(cfg, "direct/body"))
-assert "installed" in str(resolve_workflow_path(cfg, "trim-log/run"))
+assert "installed" in str(resolve_workflow_path(cfg, "code/with-review"))
 assert "installed" in str(resolve_context_path(cfg, "coga/recurring/templates"))
 assert "installed" in str(resolve_bootstrap(cfg, "bootstrap/retire").path)
 # Report source is present and executable without agent setup in the wheel.
@@ -1461,10 +1437,6 @@ for name in sorted(names):
             if name == "blocker-reminders":
                 job.run_blocker_reminders = recipe("blocker-reminders")
                 code = job.main([], scheduled=True)
-            elif name == "trim-log":
-                job.load_config = lambda *a, **k: cfg
-                job.trim = lambda *a, **k: "Installed smoke: no retention side effects"
-                code = job.main()
             else:
                 code = job.main()
             assert code == 0, (name, code)

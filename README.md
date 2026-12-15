@@ -93,7 +93,7 @@ Coga is [built with Coga](https://github.com/FastJVM/coga/tree/main/coga/tasks).
 - **One repo, not a project federation.** Early Relay (Coga's original name) assumed one CLI should manage multiple projects through `[projects.*]` and `--project`. In practice, each repository configured only one project. The team [revised the spec](https://github.com/FastJVM/coga/commit/8dcd8c3d8241cad5028ca9f251e45db082b5f6a7), then [simplified the CLI and tests](https://github.com/FastJVM/coga/commit/3654b67d588c5f0000231377fa9bec5298b3db5f) rather than keeping an abstraction it didn't need.
 - **A finding in a ticket is not necessarily durable knowledge.** Dream, Coga's recurring maintenance pass, originally ran cleanup before its knowledge scan, so some completed tickets were already gone when scanning began. Its findings also landed in a blackboard that would be retired with the task. The team [redesigned Dream](https://github.com/FastJVM/coga/commit/22532446c317c701e556720dd929060ef11e9689) to scan first and route discoveries to reviewable PRs, new tickets, or recorded markers—not leave them only in temporary notes.
 
-**Keeping history is not enough.** Important decisions must be promoted into durable guidance and selected for the next task that needs them. Coga's [tickets](https://github.com/FastJVM/coga/tree/main/coga/tasks) and [Git-backed history](https://github.com/FastJVM/coga/blob/main/coga/log.md) make that evolution inspectable.
+**Keeping history is not enough.** Important decisions must be promoted into durable guidance and selected for the next task that needs them. Coga's [tickets](https://github.com/FastJVM/coga/tree/main/coga/tasks) and [Git-backed history](https://github.com/FastJVM/coga/tree/main/coga/log) make that evolution inspectable.
 
 ## Get started
 
@@ -214,7 +214,7 @@ Everything Coga manages is visible under `coga/`:
 - **Tickets** (`coga/tasks/`) — specific outcomes, attached context, workflow, and working notes. [How tickets work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md).
 - **Contexts** (`coga/contexts/` or bundled) — durable facts, constraints, decisions, and reusable procedures you attach to tickets and workflow steps. [How knowledge works](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md).
 - **Workflows** — scripts, agent steps, and human review gates. [How workflows work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md).
-- **History** (each ticket's `events.log`, retired logs under `coga/log/`, and `coga/log.md`) — task transitions kept separately from the prompt sent to an agent. [How logs work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#logs).
+- **History** (each ticket's `events.log`, and session and retired logs under `coga/log/`) — task transitions kept separately from the prompt sent to an agent. [How logs work](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#logs).
 
 ## Principles
 

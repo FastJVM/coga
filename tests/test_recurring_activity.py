@@ -14,9 +14,15 @@ def _cfg(repo: Path, **kwargs) -> Config:
                   agents={}, slack_webhook=None, slack_enabled=False, **kwargs)
 
 
+def _session_log(repo: Path) -> Path:
+    path = repo / "log" / "20260901T000000Z-000000000000.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 @pytest.mark.parametrize("day,inactive", [(25, False), (26, True)])
 def test_recent_activity_uses_the_local_audit_log(tmp_path: Path, day: int, inactive: bool) -> None:
-    (tmp_path / "log.md").write_text(
+    _session_log(tmp_path).write_text(
         "2026-09-12 12:00 [work] [human:test] created (status=active)\n"
         "2026-09-25 12:00 [recurring/job] [system] ran\n"
         "2026-09-25 12:00 [autofix/job] [system] reported findings\n",
@@ -35,7 +41,7 @@ def test_empty_workspace_can_run_recurring_jobs(tmp_path: Path) -> None:
 
 
 def test_zero_idle_days_disables_the_activity_gate(tmp_path: Path) -> None:
-    (tmp_path / "log.md").write_text(
+    _session_log(tmp_path).write_text(
         "2026-09-01 12:00 [work] [human:test] created (status=active)\n", encoding="utf-8",
     )
     result = check_activity(_cfg(tmp_path, recurring_idle_days=0), date(2026, 9, 25))

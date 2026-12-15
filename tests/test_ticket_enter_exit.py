@@ -68,9 +68,6 @@ def te(git_repo, monkeypatch):
     )
     ref = resolve_task(cfg, created["slug"])
     other_ref = resolve_task(cfg, other["slug"])
-    # A real repo keeps a shared log: legacy lines and the no-ticket fallback.
-    (repo.coga_os / "log.md").write_text(
-        "2026-01-01 00:00 v1 [system] [system] seeded\n", encoding="utf-8")
     repo.git("add", "-A")
     repo.git("commit", "-m", "Seed tickets")
     repo.git("push", "origin", "main")
@@ -181,7 +178,7 @@ def test_first_step_branches_commits_code_and_publishes_only_the_ticket(te, monk
     # The code branch carries the code and no ticket state.
     assert _show(repo, f"origin/{branch}", repo.root / "feature.txt") == "feature\n"
     branch_paths = repo.git("diff", "--name-only", "main", f"origin/{branch}").split()
-    assert not any(p.startswith("coga/tasks/") or p == "coga/log.md" for p in branch_paths
+    assert not any(p.startswith("coga/tasks/") for p in branch_paths
                    if p != "local-only.txt")
 
 
@@ -235,7 +232,7 @@ def test_exit_refuses_a_staged_carried_ticket_without_overwriting_it(te, monkeyp
     _agent(monkeypatch, action)
     with pytest.raises(launch_module.LaunchBail, match="Stopping before the next step"):
         launch(ref.id_slug)
-    assert "Unstage the carried ticket or log" in capfd.readouterr().err
+    assert "Unstage the carried ticket files" in capfd.readouterr().err
     assert _branch(repo) == read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
     assert repo.git("show", f":{_rel(repo, ref.ticket_path)}") == observed["staged"]
     assert read_ticket(ref).step == "2 (polish)"
@@ -312,49 +309,6 @@ def test_enter_carries_published_attachments_and_deletions_into_the_next_step(te
     assert repo.git("diff", "--name-only", f"origin/main...origin/{branch}") == ""
 
 
-def test_fast_forward_keeps_remote_audit_entries_and_pending_local_lines(te, monkeypatch):
-    repo, ref, other = te
-    log = repo.coga_os / "log.md"
-    rel = _rel(repo, log)
-    original = _show(repo, "main", log)
-    remote_entry = f"2026-11-26 10:00 v1 [{other.id_slug}] [system] remote activity\n"
-    pending = f"2026-11-26 10:01 v1 [{other.id_slug}] [system] local activity\n"
-    repo.push_competing_commit(rel, original + remote_entry)
-
-    def action(env):
-        if read_ticket(ref).step == "1 (implement)":
-            with log.open("a", encoding="utf-8") as stream:
-                stream.write(pending)
-        _bump_from(env, ref.id_slug)
-
-    _agent(monkeypatch, action)
-    assert launch(ref.id_slug).exit_code == 0
-    assert _branch(repo) == "main"
-    committed = _show(repo, "main", log)
-    assert remote_entry in committed
-    assert pending not in committed
-    working = log.read_text(encoding="utf-8")
-    assert working.count(remote_entry) == working.count(pending) == 1
-
-
-def test_publish_never_recreates_a_retired_shared_log_on_the_base(te, monkeypatch):
-    """A base the log migration removed `coga/log.md` from never gets it back."""
-    repo, ref, _ = te
-    log = repo.coga_os / "log.md"
-    repo.git("rm", "-q", _rel(repo, log))
-    repo.git("commit", "-q", "-m", "Drop the shared log")
-    repo.git("push", "-q", "origin", "main")
-    # Another checkout that has not migrated yet still holds the ticket's lines.
-    log.write_text(f"2026-12-01 00:00 v1 [{ref.id_slug}] [system] old line\n", encoding="utf-8")
-    _implement_step(repo, ref, monkeypatch)
-
-    assert launch(ref.id_slug).exit_code == 0
-
-    assert _remote_ticket(repo, ref).step == "3 (review)"
-    listed = repo.git("ls-tree", "-r", "--name-only", "origin/main").split()
-    assert _rel(repo, log) not in listed
-
-
 def test_resume_switches_to_recorded_branch_with_the_live_ticket(te, monkeypatch):
     repo, ref, _ = te
     seen: list[tuple[str, str]] = []
@@ -379,8 +333,7 @@ def test_resume_switches_to_recorded_branch_with_the_live_ticket(te, monkeypatch
     live = ref.ticket_path.read_bytes()
     events = ref.path / "events.log"
     live_events = events.read_bytes()
-    repo.git("checkout", "HEAD", "--", _rel(repo, ref.ticket_path), _rel(repo, events),
-             _rel(repo, repo.coga_os / "log.md"))
+    repo.git("checkout", "HEAD", "--", _rel(repo, ref.ticket_path), _rel(repo, events))
     repo.git("switch", "main")
     ref.ticket_path.write_bytes(live)
     events.write_bytes(live_events)
@@ -479,14 +432,15 @@ def test_sync_republishes_after_a_rejected_publish_without_a_step_change(te, mon
     assert _remote_ticket(repo, ref).step != "2 (polish)"
 
     hook.unlink()
-    log_before = (repo.coga_os / "log.md").read_text(encoding="utf-8")
+    events = ref.path / "events.log"
+    log_before = events.read_text(encoding="utf-8")
     result = _invoke("sync", ref.id_slug)
     assert result.exit_code == 0, result.output
     assert exit_failure(cfg, ref) is None
     assert _remote_ticket(repo, ref).step == "2 (polish)"
     # No lifecycle write: the local step and the audit log are untouched.
     assert read_ticket(ref).step == "2 (polish)"
-    assert (repo.coga_os / "log.md").read_text(encoding="utf-8") == log_before
+    assert events.read_text(encoding="utf-8") == log_before
     assert _branch(repo) == "main"
 
 
@@ -529,8 +483,7 @@ def test_rebase_keeps_the_live_ticket(te, monkeypatch):
 
     # Go to the branch as enter would, then rebase through the script.
     live = ref.ticket_path.read_bytes() + b"\nedited on branch\n"
-    for rel in (_rel(repo, ref.ticket_path), _rel(repo, repo.coga_os / "log.md")):
-        repo.git("checkout", "HEAD", "--", rel)
+    repo.git("checkout", "HEAD", "--", _rel(repo, ref.ticket_path))
     repo.git("switch", branch)
     ref.ticket_path.write_bytes(live)
 
@@ -616,11 +569,10 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     feature.write_bytes(b"user stash\n")
     repo.git("stash", "push", "-m", "user work")
     stash = repo.git("stash", "list")
-    log = repo.coga_os / "log.md"
     archive = repo.coga_os / "log/retired/gone.log"
     archive.parent.mkdir(parents=True)
     archive.write_bytes(b"retired\r\n")
-    ticket_bytes, log_bytes = ref.ticket_path.read_bytes(), log.read_bytes()
+    ticket_bytes = ref.ticket_path.read_bytes()
     if scenario == "rebase-conflict":
         deleted.unlink()
         untracked.write_bytes(b"\x00\r\n\xff")
@@ -660,7 +612,7 @@ def test_rebase_git_snapshot_recovers_exact_ticket_state(te, scenario):
     assert (previous_directory / "sample.txt").read_bytes() == b"original\n"
     assert stable.read_bytes() == b"original\n"
     assert not upstream.exists()
-    assert ref.ticket_path.read_bytes() == ticket_bytes and log.read_bytes() == log_bytes
+    assert ref.ticket_path.read_bytes() == ticket_bytes
     assert repo.git("stash", "list") == stash
     assert not repo.git("for-each-ref", "refs/coga/rebase/")
 
@@ -761,14 +713,8 @@ def test_return_to_start_branch_syncs_and_keeps_live_ticket_state(te):
     from packaged.megalaunch import return_to_start_branch
 
     repo, ref, other = te
-    log = repo.coga_os / "log.md"
-    original = _show(repo, "main", log)
-    remote_entry = f"2026-11-26 10:00 v1 [{other.id_slug}] [system] remote activity\n"
-    pending = f"2026-11-26 10:01 v1 [{other.id_slug}] [system] local activity\n"
-    repo.push_competing_commit(_rel(repo, log), original + remote_entry)
+    repo.push_competing_commit("upstream.txt", "upstream\n")
     repo.git("switch", "-q", "-c", "coga/side")
-    with log.open("a", encoding="utf-8") as stream:
-        stream.write(pending)
     live = other.ticket_path.read_text(encoding="utf-8") + "\nlive edit\n"
     other.ticket_path.write_text(live, encoding="utf-8")
 
@@ -778,8 +724,6 @@ def test_return_to_start_branch_syncs_and_keeps_live_ticket_state(te):
     remote_main = repo.git("ls-remote", "origin", "refs/heads/main").split()[0]
     assert repo.git("rev-parse", "HEAD").strip() == remote_main
     assert "returned to `main`" in note and "fast-forwarded" in note
-    working = log.read_text(encoding="utf-8")
-    assert working.count(remote_entry) == working.count(pending) == 1
     assert other.ticket_path.read_text(encoding="utf-8") == live
 
 
@@ -797,14 +741,10 @@ def test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch(te):
     from packaged.megalaunch import return_to_start_branch
 
     repo, ref, other = te
-    log = repo.coga_os / "log.md"
-    entry = f"2026-11-26 10:02 v1 [{other.id_slug}] [system] task done\n"
     repo.git("switch", "-q", "-c", "coga/side")
     done = other.ticket_path.read_text(encoding="utf-8").replace(
         "status: active", "status: done", 1)
     other.ticket_path.write_text(done, encoding="utf-8")
-    with log.open("a", encoding="utf-8") as stream:
-        stream.write(entry)
     repo.git("add", "-A")
     repo.git("commit", "-qm", "ticket state committed on the branch")
 
@@ -812,7 +752,6 @@ def test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch(te):
 
     assert _branch(repo) == "main"
     assert other.ticket_path.read_text(encoding="utf-8") == done
-    assert log.read_text(encoding="utf-8").count(entry) == 1
 
 
 def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):

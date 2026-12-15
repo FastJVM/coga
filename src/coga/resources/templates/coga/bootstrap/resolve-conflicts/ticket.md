@@ -70,7 +70,7 @@ is the selected PR.
    stays unknown, report `conflict` and leave the PR untouched. Continue only
    when it reports `CONFLICTING`. This is intentionally a conflict test, not a
    literal `origin/main` ancestry test: Coga's generated `coga/tasks/**` and
-   `coga/log.md` commits advance `main` during the run and must not cause every
+   `coga/log/**` commits advance `main` during the run and must not cause every
    otherwise-mergeable PR to be rebased and force-pushed.
 3. **Select a safe worktree.** Inspect `git worktree list --porcelain`.
    Never rebase the `main` checkout. If the PR branch already has a worktree,

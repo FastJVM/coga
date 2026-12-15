@@ -25,5 +25,5 @@ the recurring selection and merge attribute; definitions resolve from the
 package. It preserves
 opt-outs, parked jobs and local forks and refuses conflicting customizations.
 Review and publish the named edits. The persistent
-[adoption and recovery guide](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/operations.md) contains the
+[adoption and recovery guide](https://github.com/FastJVM/coga/blob/8a3b20f8a930287d41ea32c99bbaf466fd37982b/src/coga/resources/templates/coga/recurring/trim-log/operations.md) contains the
 interpreter-resolution link, exact allowlist, rollback and crash procedure.

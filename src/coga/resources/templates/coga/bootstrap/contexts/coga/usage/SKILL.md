@@ -34,9 +34,7 @@ YYYY-MM-DD HH:MM v1 [<task-ref>] [system] {"schema": 2, ...}
 ```
 
 - A ticket log and a session log each have one writer and are never
-  merged. The frozen legacy `coga/log.md` keeps union merging
-  (`/log.md merge=union` in the scaffold `.gitattributes`); [merge details](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/spool-merge/SKILL.md)
-  explain the implementation.
+  merged.
 - The log is never a prompt-composition layer, so usage records never bloat a
   ticket's later prompts.
 - The log outlives the task: `coga delete` and `coga retire` move each
@@ -50,8 +48,8 @@ reached through a read-only alias. Shared record reading and rollups stay in cor
 
 `coga usage` is the single accessor; consumers call it (or
 `usage.load_records` plus `usage.rollup`) instead of re-parsing the log or
-transcripts. `load_records` reads every log file (`coga/log.md`, the
-session and retired logs under `coga/log/`, and each ticket's `events.log`),
+transcripts. `load_records` reads every log file (the session and retired
+logs under `coga/log/`, and each ticket's `events.log`),
 parsing each file on its own, and keeps only lines whose
 message parses as a schema 1 or 2 record; every other line is skipped, not an
 error. `append_log` doubles the JSON's backslashes like any message
@@ -61,9 +59,8 @@ parsing. Unmarked legacy messages are parsed raw.
 **Each logical record counts once.** A record's identity is its exact JSON
 message text (decoded for v1-marked lines): `load_records` keeps the first
 occurrence of each message and skips later byte-identical copies, whatever
-their timestamp prefix. Retained history holds such copies because the
-union merge driver can retain duplicate events from concurrent branch edits,
-and an interrupted retirement can leave a record in two files. The logs stay append-only; copies are collapsed only at read time,
+their timestamp prefix. An interrupted retirement can leave a record in two
+files. The logs stay append-only; copies are collapsed only at read time,
 and `coga show` still prints every line. Messages that differ in any byte stay
 separate records, including a schema 1 and a schema 2 line for the same
 fields. Each record carries its own launch window to the microsecond, so
@@ -115,13 +112,7 @@ which estimates the prompt side before a run.
 
 ## Retained history
 
-`coga usage --since` queries records still in the local log files. The
-default-on
-[retention job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md)
-trims only `coga/log.md`, using envelope timestamps for age, while usage
-continues filtering JSON `ts`. Ticket, retired and session logs have no
-retention yet.
-Before the retention window there is no completeness guarantee: histories for
-tickets still on disk can survive while removed-ticket records expire. No
-automatic Git-history read or complete historical reporting is provided.
-Git history retains removed records for deliberate investigation.
+`coga usage --since` queries records still in the local log files, filtering
+on JSON `ts`. Ticket, retired and session logs have no retention job. Records
+from the retired `coga/log.md` are not read; Git history keeps them for
+deliberate investigation.

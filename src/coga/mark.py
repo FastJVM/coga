@@ -1,7 +1,7 @@
 """Status transitions — the shared core of `coga mark` and lifecycle callers.
 
-These finalizers mutate ticket frontmatter, append a repo-global `log.md`
-line (tagged by task ref), and echo
+These finalizers mutate ticket frontmatter, append an event to the ticket's
+`events.log`, and echo
 the local outcome. Terminal outcomes post live to Slack as they happen;
 `blocked` posts its ask. The CLI
 commands and the auto-merge scanner all reuse the same helpers so the on-disk

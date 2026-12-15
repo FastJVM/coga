@@ -220,21 +220,17 @@ def plan_branches(
     *,
     parent: str,
     tasks_rel: str,
-    log_rel: str,
     remote: str,
     base: str,
-) -> tuple[list[BranchUpdate], dict[str, TreeEntry | None], str, list[str]]:
+) -> tuple[list[BranchUpdate], dict[str, TreeEntry | None], list[str]]:
     """Use branch-only state when it can move to the base without ambiguity."""
-    from ticket_git import git, is_ancestor, merged_log, out, ref_tip
+    from ticket_git import git, is_ancestor, out, ref_tip
 
     remote_prefix = f"refs/remotes/{remote}/"
     local_prefix = "refs/heads/"
     refs = out("for-each-ref", "--format=%(refname)", remote_prefix, local_prefix).splitlines()
     branches: list[BranchUpdate] = []
     attachments: dict[str, TreeEntry | None] = {}
-    base_log = _show_text(parent, log_rel)
-    base_has_log = base_log is not None
-    log = base_log or ""
     blockers = []
     seen: set[str] = set()
     changed_on: dict[BranchUpdate, set[str]] = {}
@@ -312,8 +308,6 @@ def plan_branches(
             seen.add(rel)
             for attachment in own_attachments:
                 attachments[attachment] = _tree_entry(tip, attachment)
-            if base_has_log:  # a base without the retired shared log never gets it back
-                log = merged_log(log, _show_text(tip, log_rel) or "", ticket_slug(rel, tasks_rel))
             update = BranchUpdate(name, tip, ancestor)
             if update not in branches:
                 branches.append(update)
@@ -328,20 +322,13 @@ def plan_branches(
                 f"{update.name}: branch-only ticket state would be removed: "
                 + ", ".join(kept)
             )
-    return branches, attachments, log, blockers
-
-
-def ticket_slug(rel: str, tasks_rel: str) -> str:
-    path = PurePosixPath(rel).relative_to(tasks_rel)
-    return path.parent.as_posix() if path.name == "ticket.md" else path.with_suffix("").as_posix()
+    return branches, attachments, blockers
 
 
 def _base_commit(
     plan: dict[str, Rewrite],
     attachments: dict[str, TreeEntry | None],
-    log: str,
     *,
-    log_rel: str,
     parent: str,
 ) -> str:
     from ticket_git import out
@@ -358,9 +345,6 @@ def _base_commit(
             else:
                 out("update-index", "--add", "--cacheinfo",
                     f"{entry.mode},{entry.oid},{rel}", env=env)
-        if log != (_show_text(parent, log_rel) or ""):
-            blob = out("hash-object", "-w", "--stdin", input=log)
-            out("update-index", "--add", "--cacheinfo", f"100644,{blob},{log_rel}", env=env)
         tree = out("write-tree", env=env)
     return out(
         "commit-tree", tree, "-p", parent, "-m",
@@ -368,13 +352,13 @@ def _base_commit(
     )
 
 
-def _branch_commit(update: BranchUpdate, tasks_rel: str, log_rel: str) -> str:
+def _branch_commit(update: BranchUpdate, tasks_rel: str) -> str:
     from ticket_git import out
 
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
         out("read-tree", update.tip, env=env)
-        out("reset", "--quiet", update.ancestor, "--", tasks_rel, log_rel, env=env)
+        out("reset", "--quiet", update.ancestor, "--", tasks_rel, env=env)
         tree = out("write-tree", env=env)
     return out(
         "commit-tree", tree, "-p", update.tip, "-m",
@@ -450,14 +434,13 @@ def main(argv: list[str] | None = None) -> int:
         top = Path(out("-C", str(cfg.repo_root), "rev-parse", "--show-toplevel")).resolve()
         os.chdir(top)
         tasks_rel = (cfg.repo_root / "tasks").resolve().relative_to(top).as_posix()
-        log_rel = (cfg.repo_root / "log.md").resolve().relative_to(top).as_posix()
         out("fetch", "--quiet", "--prune", args.remote)
         parent = ref_tip(f"refs/remotes/{args.remote}/{args.base}")
         if parent is None:
             raise TicketGitError(f"`{args.remote}/{args.base}` does not exist after fetch")
         plan = plan_base(cfg, parent, tasks_rel)
-        branches, attachments, log, blockers = plan_branches(
-            cfg, plan, parent=parent, tasks_rel=tasks_rel, log_rel=log_rel,
+        branches, attachments, blockers = plan_branches(
+            cfg, plan, parent=parent, tasks_rel=tasks_rel,
             remote=args.remote, base=args.base,
         )
         report(plan)
@@ -472,10 +455,10 @@ def main(argv: list[str] | None = None) -> int:
             if plan:
                 print(f"{PREFIX}: report only; rerun with --apply to publish")
             return 0
-        commit = _base_commit(plan, attachments, log, log_rel=log_rel, parent=parent)
+        commit = _base_commit(plan, attachments, parent=parent)
         updates = {args.base: commit}
         for update in branches:
-            updates[update.name] = _branch_commit(update, tasks_rel, log_rel)
+            updates[update.name] = _branch_commit(update, tasks_rel)
         run_op(
             f"git push {args.remote} (migration)",
             "push", *(["--atomic"] if branches else []), "--quiet", args.remote,

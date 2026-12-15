@@ -65,7 +65,7 @@ def test_retro_repoints_inbound_references_before_deleting() -> None:
     # A durable link to a deleted ticket must not land on the control branch.
     assert "### Inbound references" in text
     assert "git grep -n -F -e '<tasks-root>/<slug>'" in text
-    assert "':!<tasks-root>' ':!<coga-os>/log.md'" in text
+    assert "':!<tasks-root>' ':!<coga-os>/log'" in text
     assert "-e '<task-leaf>'" in text
     assert "../<task-leaf>/ticket.md" in text
     assert "resolve relative targets from the referring file" in norm

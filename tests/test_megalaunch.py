@@ -2598,16 +2598,17 @@ def test_megalaunch_leaves_a_ticket_branch_whose_state_is_on_the_base(git_repo, 
     assert "switched from the ticket branch `coga/t` to `main`" in capsys.readouterr().err
 
 
-def test_megalaunch_carries_the_shared_log_off_a_ticket_branch(git_repo) -> None:
-    from packaged.megalaunch import capture_start_branch
+def test_megalaunch_refuses_an_unmigrated_shared_log_on_a_ticket_branch(git_repo) -> None:
+    """The retired `coga/log.md` is not Coga state: nothing carries it."""
+    from packaged.megalaunch import StartBranchError, capture_start_branch
 
     _ticket_branch_with_published_log(git_repo)
     shared = git_repo.coga_os / "log.md"
     shared.write_text("2026-01-01 00:02 v1 [t] [system] shared line\n", encoding="utf-8")
 
-    assert capture_start_branch(load_config(git_repo.coga_os)) == "main"
-
-    assert git_repo.git("branch", "--show-current").strip() == "main"
+    with pytest.raises(StartBranchError, match=r"outside Coga state: coga/log\.md"):
+        capture_start_branch(load_config(git_repo.coga_os))
+    assert git_repo.git("branch", "--show-current").strip() == "coga/t"
     assert "shared line" in shared.read_text(encoding="utf-8")
 
 

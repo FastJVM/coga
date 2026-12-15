@@ -322,14 +322,11 @@ def test_recurring_footer_names_errors_and_unreadable_instances() -> None:
     ]
 
 
-# --- per-ticket logs: equivalence and read budget -------------------------------
+# --- per-ticket logs: read budget and collation ---------------------------------
 
-from datetime import date  # noqa: E402
 
 from coga import logfile  # noqa: E402
-from coga.recurring_activity import check_activity  # noqa: E402
 from coga.usage import load_records, rollup  # noqa: E402
-from coga.views import last_updated_map  # noqa: E402
 
 _USAGE = (
     '{"agent":"claude","cache_creation_input_tokens":0,"cache_read_input_tokens":0,'
@@ -337,55 +334,15 @@ _USAGE = (
     '"schema":2,"session_id":"%s","slug":"%s","step":"s","title":"T",'
     '"ts":"2026-06-0%dT10:00:00Z","usage_status":"ok"}'
 )
-_LINES = [
-    ("alpha", "2026-06-01 10:00 v1 [alpha] [human:marc] created (status=active)"),
-    ("beta", "2026-06-01 11:00 v1 [beta] [human:marc] created (status=active)"),
-    ("alpha", "2026-06-02 10:00 v1 [alpha] [system] " + _USAGE % (5, "s1", "alpha", 2)),
-    ("gone", "2026-06-02 12:00 v1 [gone] [human:marc] created (status=active)"),
-    ("beta", "2026-06-03 10:00 v1 [beta] [agent:claude] advanced to step 2 (x)"),
-    ("gone", "2026-06-03 11:00 v1 [gone] [system] " + _USAGE % (7, "s2", "gone", 3)),
-    ("system", "2026-06-04 09:00 v1 [system] [system] no ticket"),
-    ("alpha", "2026-06-05 10:00 v1 [alpha] [agent:claude] task done"),
-]
 
 
-def _readers(repo: Path) -> tuple:
-    from coga.tasks import list_tasks
-
-    cfg = load_config(repo)
-    refs = list_tasks(cfg)
-    return (
-        {slug: logfile.task_log_lines(cfg, slug) for slug in ("alpha", "beta")},
-        rollup(load_records(cfg)),
-        last_updated_map(cfg, refs),
-        check_activity(cfg, date(2026, 6, 20)),
-    )
-
-
-def test_split_logs_read_the_same_as_the_shared_log(repo: Path) -> None:
-    _task(repo, "alpha")
-    _task(repo, "beta")
-    shared = repo / "log.md"
-    shared.write_text("".join(line + "\n" for _, line in _LINES), encoding="utf-8")
-    before = _readers(repo)
-
-    shared.write_text("".join(line + "\n" for ref, line in _LINES if ref == "system"))
-    for slug in ("alpha", "beta"):
-        (repo / "tasks" / slug / "events.log").write_text(
-            "".join(line + "\n" for ref, line in _LINES if ref == slug))
-    retired = repo / "log" / "retired" / "gone.log"
-    retired.parent.mkdir(parents=True)
-    retired.write_text("".join(line + "\n" for ref, line in _LINES if ref == "gone"))
-
-    assert _readers(repo) == before
-
-
+# Only the unmigrated-ledger guard reads the retired shared log.
 @pytest.mark.parametrize(("order", "legacy_ticket", "legacy_template", "shared_reads"), [
-    ("updated", True, False, 1),
-    ("created", False, False, 1),
-    ("created", True, False, 2),
-    ("updated", False, True, 2),
-    ("created", True, True, 3),
+    ("updated", True, False, 0),
+    ("created", False, False, 0),
+    ("created", True, False, 0),
+    ("updated", False, True, 1),
+    ("created", True, True, 1),
 ])
 def test_status_log_reads_follow_displayed_rows_and_legacy_fallbacks(
     repo: Path, monkeypatch: pytest.MonkeyPatch, order, legacy_ticket, legacy_template, shared_reads,
@@ -424,19 +381,20 @@ def test_status_log_reads_follow_displayed_rows_and_legacy_fallbacks(
     assert names == ["log.md"] * shared_reads + ["tasks/alpha/events.log", "tasks/beta/events.log"]
 
 
-def test_mixed_history_reports_the_same_ref_across_all_four_sources(repo: Path) -> None:
+def test_mixed_history_reports_the_same_ref_across_all_sources(repo: Path) -> None:
     cfg = load_config(repo)
     live = _task(repo, "alpha") / "events.log"
     retired = repo / "log/retired/alpha.log"
     retired.parent.mkdir(parents=True)
-    shared = repo / "log.md"
-    files = [retired, live, shared, repo / "log/session.log"]
+    shared = repo / "log/all.log"
+    files = [retired, live, repo / "log/other.log", repo / "log/session.log"]
     lines = [
         f"2026-06-0{day} 10:00 v1 [alpha] [system] " + _USAGE % (day, f"s{day}", "alpha", day)
         for day in range(1, 5)
     ]
     shared.write_text("\n".join(lines) + "\n", encoding="utf-8")
     expected = rollup(load_records(cfg))
+    shared.unlink()
     for path, line in zip(files, lines, strict=True):
         path.write_text(line, encoding="utf-8")
 

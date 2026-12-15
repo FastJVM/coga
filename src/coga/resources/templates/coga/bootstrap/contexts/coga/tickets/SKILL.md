@@ -40,15 +40,14 @@ ticket carries it.
   refuses such a ticket; there is no compatibility reader. Recurring templates
   reject them at load.
 - `created` is the ticket's creation time, local and minute-precision in the
-  same `YYYY-MM-DD HH:MM` form as `coga/log.md` lines, written unquoted.
+  same `YYYY-MM-DD HH:MM` form as event-log lines, written unquoted.
   The shared task creator writes it once. On an empty repo, `coga init`
   stamps the onboarding ticket when it copies the scaffold. The field is
   CLI-owned. Each recurring run gets its own creation time.
-  Older tickets may omit it. Megalaunch and `coga status --order-by created`
-  then fall back to the ticket's earliest `coga/log.md` timestamp, until
-  `bootstrap/migrate` writes that timestamp as `created:` and deletes the
-  log ([coga/git](../git/SKILL.md#logs)). A ticket with no log line keeps no
-  `created:` and loses its age after the migration. Any other
+  Older tickets may omit it until `bootstrap/migrate` writes their earliest
+  `coga/log.md` timestamp as `created:` ([coga/git](../git/SKILL.md#logs)).
+  A ticket without it sorts after every dated ticket in megalaunch and
+  `coga status --order-by created`. Any other
   value fails validation (kind `invalid-created`); a date YAML itself cannot
   construct (`2026-02-30`) is `bad-frontmatter`.
 - Extension fields are strings only, with no nesting and no canonical-name

@@ -204,7 +204,7 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             remediation=(
                 "`created:` is written once by `coga create` and only the "
                 "original value is right. Ask the owner to restore it from git "
-                "history (or the ticket's first `coga/log.md` line) in the "
+                "history (or the ticket's first line in the retired `coga/log.md`) in the "
                 f"`YYYY-MM-DD HH:MM` form; do not guess one: {message}"
             ),
         )
@@ -259,7 +259,7 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
     if kind == "missing-file":
         # v2: the only required per-task file is `ticket.md` — the source of
         # truth, never recreated from inference. (The append-only history lives
-        # in the repo-global `coga/log.md`, not a per-task file.)
+        # in the CLI-written `events.log`, never recreated either.)
         return ClassifiedIssue(
             issue=issue,
             action=ACTION_HUMAN_NEEDED,

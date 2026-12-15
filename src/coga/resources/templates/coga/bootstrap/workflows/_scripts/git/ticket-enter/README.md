@@ -17,8 +17,8 @@ list it as a workflow step. See `coga/git` ("Branch step scripts").
   and `remote` (its upstream remote, or `origin`). It refuses when the
   current branch is another ticket's `coga/*` branch, so a ticket never
   stacks on unrelated work.
-- The live ticket files (`events.log` included), pending `coga/log/` files
-  and `coga/log.md` accompany the switch. Git names
+- The live ticket files (`events.log` included) and pending `coga/log/`
+  files accompany the switch. Git names
   any other modified file that blocks the switch.
 
 ## Rebase onto the base

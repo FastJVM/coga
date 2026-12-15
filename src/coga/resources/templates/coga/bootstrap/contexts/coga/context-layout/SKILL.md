@@ -10,7 +10,7 @@ coga/
   coga.toml          shared config (committed)
   coga.local.toml    machine-local config (gitignored; user, overrides)
   context.md         repo-context layer of every composed prompt
-  log.md             shared and legacy event log (CLI-managed)
+  log/               session logs (CLI-managed)
   log/retired/       logs of deleted tickets (CLI-managed)
   tasks/             tickets: <slug>/ticket.md plus attachments
                      (events.log is CLI-managed), at any sub-directory depth

@@ -5,11 +5,10 @@ Coga runs this after every step change (`coga bump`, `coga mark done|canceled`,
 
 1. On the ticket branch, check that the base's copy of the ticket's
    `events.log` is one this checkout extends, then commit everything except
-   `<coga root>/tasks/**`, `<coga root>/log/**` and `<coga root>/log.md`, and
-   push the branch.
-2. Switch back to the base, carrying the live ticket, pending `coga/log/`
-   files and the shared log.
-3. Publish only this ticket, its `events.log` and its shared-log lines: one commit on
+   `<coga root>/tasks/**` and `<coga root>/log/**`, and push the branch.
+2. Switch back to the base, carrying the live ticket and pending `coga/log/`
+   files.
+3. Publish only this ticket and its `events.log`: one commit on
    `<remote>/<base>`, built in a temporary index, pushed as
    `<oid>:<base>`; fast-forward the local base when possible.
 
@@ -61,7 +60,6 @@ def handoff_message(slug: str, paths: TicketPaths) -> str:
 def commit_code(paths: TicketPaths, slug: str) -> None:
     code_paths = (
         "--", ":(top)", f":(top,literal,exclude){paths.tasks_rel}",
-        f":(top,literal,exclude){paths.log_rel}",
         f":(top,literal,exclude){paths.logs_rel}",
     )
     run_op(

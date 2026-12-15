@@ -47,14 +47,31 @@ name the same command.
 - A template that gets no seeded period may re-run its current period once.
 - Recurring activity detection may flip between active and inactive once,
   after old human events vanish from the logs it reads.
-- `coga show`, `coga usage`, phone-home movement counts and the `coga status`
-  updated column only see events in ticket, session and retired logs. Events
-  from before the upgrade disappear from these reports.
+- `coga show`, `coga usage`, idle detection and the `coga status` updated
+  column only see events in ticket, session and retired logs. Events from
+  before the upgrade disappear from these reports, even before a checkout
+  migrates.
 - Lines not yet published from a checkout are lost.
+
+## Retired with the shared log
+
+Coga no longer carries `coga/log.md` across branch switches, merges its
+lines into publications or excludes it from code commits. Migrate a checkout
+before its next launch: until then, local changes to the file block branch
+switches like any other modified file, and a step exit would commit them to
+the ticket branch.
+
+- **`merge=union`.** The `/log.md merge=union` line in `coga/.gitattributes`
+  does nothing now; delete it. Fresh `coga init` no longer writes
+  `coga/.gitattributes`.
+- **`trim-log`.** The retention job is removed; it only trimmed
+  `coga/log.md`. Delete `trim-log = true` from `coga/recurring/jobs.toml`
+  (a stale entry is reported as an error that names it) and any
+  `coga/recurring/trim-log/` state carrier. A `[log]` table in `coga.toml`
+  now fails config loading as an unknown section; delete it.
 
 ## Recovery
 
 If Git refuses a pull because the local `coga/log.md` has changes, migrate
 first, then pull: the migration deletes the file, so the pull no longer
-conflicts with it. Ticket branches need nothing special; the file is
-carried as a deletion and branch commits never include it.
+conflicts with it.

@@ -48,9 +48,6 @@ def rec(git_repo, monkeypatch):
         owner=cfg.current_user, agent=cfg.default_agent().name, status="active",
         description="Do the work.",
     )
-    # A real repo keeps a shared log: legacy lines and the no-ticket fallback.
-    (repo.coga_os / "log.md").write_text(
-        "2026-01-01 00:00 v1 [system] [system] seeded\n", encoding="utf-8")
     repo.git("add", "-A")
     repo.git("commit", "-m", "Seed tickets")
     repo.git("push", "origin", "main")
@@ -282,11 +279,10 @@ def test_recurring_refuses_bad_work_dir_before_materializing_period(rec, args):
     with (repo.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write(f"\n[launch]\nwork_dir = '{repo.root.parent / 'missing-work'}'\n")
     before = repo.git("status", "--porcelain", "--untracked-files=all")
-    log = repo.coga_os / "log.md"
-    audit = log.read_bytes()
+    audit = shared_log_text(repo.coga_os)
     result = CliRunner().invoke(app, ["recurring", *args])
     assert result.exit_code == 2 and "Launch work directory" in result.output
-    assert log.read_bytes() == audit
+    assert shared_log_text(repo.coga_os) == audit
     assert repo.git("status", "--porcelain", "--untracked-files=all") == before
 
 
@@ -294,8 +290,7 @@ def test_shipped_recurring_workflows_declare_the_recurring_pair():
     from coga.workflow import Workflow
 
     root = _SCRIPTS.parent
-    for name in ("recurring/body", "blackboard-size/run", "blocker-reminders/run",
-                 "trim-log/run"):
+    for name in ("recurring/body", "blackboard-size/run", "blocker-reminders/run"):
         wf = Workflow.load(root / f"{name}.md")
         assert (wf.enter, wf.exit) == ("git/recurring-enter", "git/recurring-exit"), name
     direct = Workflow.load(root / "direct/body.md")
@@ -320,15 +315,14 @@ def _push_from_other_clone(repo) -> None:
 def _sweep_creates_nothing(repo, monkeypatch, *jobs: str):
     """Run a bare sweep; assert it refused before creating any period task."""
     _enable_jobs(repo, *jobs)
-    log = repo.coga_os / "log.md"
-    audit = log.read_bytes() if log.exists() else None
+    audit = shared_log_text(repo.coga_os)
     remote_tip = repo.git("rev-parse", "refs/heads/main", cwd=repo.origin)
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
     assert "Recurring sweep refused" in result.output
     assert "No period task was created" in result.output
     assert not (repo.coga_os / "tasks" / "recurring").exists()
-    assert (log.read_bytes() if log.exists() else None) == audit
+    assert shared_log_text(repo.coga_os) == audit
     assert repo.git("rev-parse", "refs/heads/main", cwd=repo.origin) == remote_tip
     return result
 
@@ -361,7 +355,7 @@ def test_sweep_from_a_ticket_branch_creates_nothing(rec, monkeypatch):
     repo, _, _ = rec
     repo.git("switch", "-c", "coga/some-ticket")
     repo.git("push", "-u", "origin", "coga/some-ticket")
-    result = _sweep_creates_nothing(repo, monkeypatch, "blackboard-size", "trim-log")
+    result = _sweep_creates_nothing(repo, monkeypatch, "blackboard-size", "blocker-reminders")
     assert "ticket branch `coga/some-ticket`" in result.output
 
 
@@ -376,14 +370,14 @@ def test_sweep_on_a_diverged_base_creates_nothing(rec, monkeypatch):
     repo, _, _ = rec
     _push_from_other_clone(repo)
     repo.git("commit", "--allow-empty", "-m", "local side")
-    result = _sweep_creates_nothing(repo, monkeypatch, "blackboard-size", "trim-log")
+    result = _sweep_creates_nothing(repo, monkeypatch, "blackboard-size", "blocker-reminders")
     assert "has diverged from `origin/main` (1 ahead, 1 behind)" in result.output
 
 
 def test_sweep_on_a_base_ahead_of_its_remote_creates_nothing(rec, monkeypatch):
     repo, _, _ = rec
     repo.git("commit", "--allow-empty", "-m", "unpushed")
-    result = _sweep_creates_nothing(repo, monkeypatch, "blackboard-size", "trim-log")
+    result = _sweep_creates_nothing(repo, monkeypatch, "blackboard-size", "blocker-reminders")
     assert "is 1 commit(s) ahead of `origin/main`" in result.output
     assert "push or reconcile `main` first" in result.output
 
@@ -398,15 +392,15 @@ def test_without_the_preflight_a_base_ahead_breaks_the_second_period(rec, monkey
     repo, _, _ = rec
     monkeypatch.setattr(runner_module, "prepare_checkout", lambda cwd: PreparedCheckout())
     repo.git("commit", "--allow-empty", "-m", "unpushed")
-    _enable_jobs(repo, "blackboard-size", "trim-log")
+    _enable_jobs(repo, "blackboard-size", "blocker-reminders")
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2
     assert "enter script 'git/recurring-enter' failed (exit 1)" in result.output
     tasks = repo.coga_os / "tasks" / "recurring"
-    assert not (tasks / "trim-log").exists()
-    ticket = Ticket.read(tasks / "blackboard-size" / "ticket.md")
+    assert not (tasks / "blackboard-size").exists()
+    ticket = Ticket.read(tasks / "blocker-reminders" / "ticket.md")
     assert ticket.status == "blocked"
-    assert "recurring/blackboard-size: blocked" in result.output
+    assert "recurring/blocker-reminders: blocked" in result.output
 
 
 def test_sweep_on_a_base_behind_its_remote_runs(rec, monkeypatch):
@@ -426,19 +420,18 @@ def test_sweep_on_a_base_behind_its_remote_runs(rec, monkeypatch):
     assert "[recurring/blackboard-size] [system:recurring] run " in log and " ok" in log
 
 
-@pytest.mark.parametrize("args", [["recurring"], ["recurring", "launch", "trim-log"]])
+@pytest.mark.parametrize("args", [["recurring"], ["recurring", "launch", "blocker-reminders"]])
 def test_off_base_without_local_remote_head_preserves_prior_period(rec, args):
     repo, ref, _ = rec
-    _enable_jobs(repo, "trim-log")
+    _enable_jobs(repo, "blocker-reminders")
     cfg = load_config(repo.coga_os)
-    previous = create_named(cfg, "trim-log", now=datetime(2025, 1, 1, 12)).ref
+    previous = create_named(cfg, "blocker-reminders", now=datetime(2025, 1, 1, 12)).ref
     done = read_ticket(previous)
     done.frontmatter["status"] = "done"
     done.frontmatter.pop("step", None)
     done.write(previous.ticket_path)
     before = previous.ticket_path.read_bytes()
-    log = repo.coga_os / "log.md"
-    audit = log.read_bytes()
+    audit = shared_log_text(repo.coga_os)
 
     repo.git("switch", "-c", "release-candidate")
     repo.git("push", "-u", "origin", "release-candidate")
@@ -448,7 +441,7 @@ def test_off_base_without_local_remote_head_preserves_prior_period(rec, args):
     assert result.exit_code == 2, result.output
     assert "not the base `main`" in result.output
     assert previous.ticket_path.read_bytes() == before
-    assert log.read_bytes() == audit
+    assert shared_log_text(repo.coga_os) == audit
     enter = _script("recurring-enter", repo, ref)
     assert enter.returncode == 1 and "not the base `main`" in enter.stderr
 
@@ -458,7 +451,7 @@ def test_sweep_fetches_the_base_outside_the_default_refspec(rec):
     repo.git("config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other")
     _push_from_other_clone(repo)
     repo.git("commit", "--allow-empty", "-m", "local side")
-    _enable_jobs(repo, "trim-log")
+    _enable_jobs(repo, "blocker-reminders")
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
     assert "has diverged from `origin/main` (1 ahead, 1 behind)" in result.output
@@ -468,7 +461,7 @@ def test_sweep_fetches_the_base_outside_the_default_refspec(rec):
 def test_sweep_on_detached_head_creates_nothing(rec, monkeypatch):
     repo, _, _ = rec
     repo.git("switch", "--detach")
-    result = _sweep_creates_nothing(repo, monkeypatch, "trim-log")
+    result = _sweep_creates_nothing(repo, monkeypatch, "blocker-reminders")
     assert "HEAD is detached" in result.output
 
 
@@ -532,7 +525,7 @@ def test_sweep_refuses_a_modified_tracked_ticket(rec, monkeypatch):
     head = _head(repo)
     with ref.ticket_path.open("a", encoding="utf-8") as stream:
         stream.write("\nhalf-written edit\n")
-    result = _sweep_creates_nothing(repo, monkeypatch, "trim-log")
+    result = _sweep_creates_nothing(repo, monkeypatch, "blocker-reminders")
     assert f"`{_rel(repo, ref.ticket_path)}`" in result.output
     assert _head(repo) == head
     assert "half-written edit" in ref.ticket_path.read_text(encoding="utf-8")
@@ -541,40 +534,16 @@ def test_sweep_refuses_a_modified_tracked_ticket(rec, monkeypatch):
 def test_sweep_refuses_a_failed_fast_forward_and_keeps_local_state(rec, monkeypatch):
     repo, _, _ = rec
     _push_edit(repo, ".gitignore", "remote-side\n")
-    _push_edit(repo, "coga/log.md", "published elsewhere\n")
     head = _head(repo)
     gitignore = repo.root / ".gitignore"
     gitignore.write_text(gitignore.read_text(encoding="utf-8") + "local-side\n", encoding="utf-8")
-    log = repo.coga_os / "log.md"
-    log.write_text(log.read_text(encoding="utf-8") + "pending local line\n", encoding="utf-8")
-    pending_log = log.read_bytes()
-    _enable_jobs(repo, "trim-log")
+    _enable_jobs(repo, "blocker-reminders")
     result = CliRunner().invoke(app, ["recurring"])
     assert result.exit_code == 2, result.output
     assert "could not fast-forward `main` to `origin/main`" in result.output
     assert not (repo.coga_os / "tasks" / "recurring").exists()
     assert _head(repo) == head
     assert gitignore.read_text(encoding="utf-8").endswith("local-side\n")
-    assert log.read_bytes() == pending_log
-
-
-def test_daily_sweep_runs_when_only_the_log_is_dirty_and_incoming_commits_touch_it(rec, monkeypatch):
-    repo, _, _ = rec
-    incoming = "2026-12-04T09:00:00Z remote v1 [other/1-remote] incoming line\n"
-    local = "2026-12-04T09:05:00Z marc v1 [other/2-local] pending local line\n"
-    remote_tip = _push_edit(repo, "coga/log.md", incoming)
-    log = repo.coga_os / "log.md"
-    log.write_text(log.read_text(encoding="utf-8") + local, encoding="utf-8")
-    _enable_jobs(repo, "blackboard-size")
-    result = CliRunner().invoke(app, ["recurring"])
-    assert result.exit_code == 0, result.output
-    assert repo.git("merge-base", "--is-ancestor", remote_tip, "HEAD") == ""
-    text = log.read_text(encoding="utf-8")
-    assert text.count(incoming) == 1 and text.count(local) == 1
-    assert text.index(incoming) < text.index(local)
-    assert local not in repo.git("show", "HEAD:coga/log.md")
-    # The finished run was deleted and its removal published.
-    assert not (repo.coga_os / "tasks" / "recurring" / "blackboard-size").exists()
 
 
 def test_prepare_ignores_untracked_drafts_and_template_state(rec):
@@ -603,8 +572,8 @@ def test_sweep_rereads_config_after_a_moving_fast_forward(rec, monkeypatch):
     """The pulled `coga.toml` names another owner: the sweep stops before scanning."""
     repo, _, _ = rec
     remote_tip = _push_edit(repo, "coga/coga.toml", prepend='owner = "nick"\n')
-    _enable_jobs(repo, "trim-log")
-    result = CliRunner().invoke(app, ["recurring", "launch", "trim-log"])
+    _enable_jobs(repo, "blocker-reminders")
+    result = CliRunner().invoke(app, ["recurring", "launch", "blocker-reminders"])
     assert result.exit_code == 2, result.output
     assert "belong to 'nick'" in result.output
     assert _head(repo) == remote_tip
@@ -638,37 +607,6 @@ def test_prepare_carries_blackboard_across_incoming_definition_and_rejects_local
     before = state.read_bytes()
     assert "both checkouts changed the blackboard" in prepare_checkout(repo.coga_os).refusal
     assert _head(repo) == tip and state.read_bytes() == before
-
-
-def test_prepare_keeps_staged_and_unstaged_log_appends_separate(rec):
-    repo, _, _ = rec
-    log = repo.coga_os / "log.md"
-    rel = _rel(repo, log)
-    _push_edit(repo, rel, "remote append\n")
-    with log.open("a", encoding="utf-8") as stream:
-        stream.write("staged append\n")
-    repo.git("add", "--", rel)
-    with log.open("a", encoding="utf-8") as stream:
-        stream.write("working append\n")
-
-    assert prepare_checkout(repo.coga_os) == PreparedCheckout(moved=True)
-    index = repo.git("show", f":{rel}")
-    assert index.endswith("remote append\nstaged append\n")
-    assert log.read_text(encoding="utf-8") == index + "working append\n"
-
-
-def test_prepare_preserves_audit_appends_from_the_post_merge_hook(rec):
-    repo, _, _ = rec
-    log = repo.coga_os / "log.md"
-    _push_edit(repo, "coga/log.md", "remote append\n")
-    with log.open("a", encoding="utf-8") as stream:
-        stream.write("pending append\n")
-    hook = repo.root / ".git/hooks/post-merge"
-    hook.write_text("#!/bin/sh\nprintf '%s\\n' 'hook append' >> coga/log.md\n", encoding="utf-8", newline="\n")
-    hook.chmod(0o755)
-
-    assert prepare_checkout(repo.coga_os) == PreparedCheckout(moved=True)
-    assert log.read_text(encoding="utf-8").endswith("remote append\nhook append\npending append\n")
 
 
 _CURSOR_JOB = """---
@@ -828,7 +766,7 @@ def test_sync_retries_only_the_rejected_runner_publication(rec, monkeypatch):
     hook = repo.origin / "hooks/update"
     hook.write_text(
         '#!/bin/sh\ncase "$(git log -1 --format=%s "$3")" in\n'
-        '  "recurring: template state and outcomes") exit 1 ;;\nesac\n',
+        '  "recurring: template state") exit 1 ;;\nesac\n',
         encoding="utf-8", newline="\n",
     )
     hook.chmod(0o755)

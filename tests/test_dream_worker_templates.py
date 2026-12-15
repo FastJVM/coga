@@ -136,7 +136,7 @@ def test_dream_documents_the_contract_audit_phase() -> None:
     assert "never edit installed package resources" in doc_norm
     assert "recursive diff" in doc_norm
     assert "diff -r coga/ src/coga/resources/templates/coga/" not in doc_text
-    assert "never read it whole" in doc_norm
+    assert "never read them whole" in doc_norm
     # Phase 6 disposition routes `drift` findings to a proposal PR.
     assert (
         "Every Phase 1 `pr-proposal` or `human-needed` issue and every Phase 2 "
@@ -326,7 +326,7 @@ def test_dream_scans_stream_durable_findings_and_report_completion() -> None:
     assert "150 KB" in protocol
     assert "owned and evidence paths together" in norm
     assert "Never read a file over 60 KB whole" in norm
-    assert "Never read `coga/log.md` whole" in norm
+    assert "Never read the event logs whole" in norm
     assert "find <paths> -type f -name '*.md' -exec wc -c {} \\;" in protocol
     assert "find -printf" in protocol
 
@@ -449,8 +449,8 @@ def test_dream_keeps_coga_owned_files_out_of_a_client_repo_scan() -> None:
         "`coga/<contexts|workflows>/<rel>`"
     ) in owner
     for seed in (
-        '"coga/coga.toml"', '"coga/log.md"', '"coga/context.md"', '"coga/.gitignore"',
-        '"coga/.gitattributes"', '"coga/contexts/.gitignore"',
+        '"coga/coga.toml"', '"coga/context.md"', '"coga/.gitignore"',
+        '"coga/contexts/.gitignore"',
     ):
         assert seed in owner_text
     assert 'parts[0] == "tasks"' in owner_text

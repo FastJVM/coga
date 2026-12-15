@@ -21,7 +21,7 @@ Coga's own tickets. Check which side is live before assuming an edit is
 downstream-only.
 
 Command and recurring directories that run code (for example `show`,
-`status`, `megalaunch`, `slack`, `ticket`, `trim-log`, `blocker-reminders`)
+`status`, `megalaunch`, `slack`, `ticket`, `blackboard-size`, `blocker-reminders`)
 ship both `ticket.md` and their full `ticket.py` implementations; there is no
 separate edge package. The Git step scripts' shared helpers ship in
 `bootstrap/workflows/_scripts/git/_lib/`, a directory with no `run.py`. The required-resource manifest pins these owners; wheel
@@ -83,16 +83,13 @@ holds local Coga-dev knowledge. There are no forwarding files or symlink mirrors
   files. Removing both an owner and a local copy cannot make the test pass;
   new/retired resources need a deliberate manifest update. Bootstrap context
   refs remain pinned separately by `REQUIRED_BOOTSTRAP_CONTEXT_REFS`.
-- `SCAFFOLD_COUNTERPARTS` explains required physical configuration, context,
-  audit log, attribute and ignore files. `INTENTIONALLY_DIVERGENT_TWINS`
-  explains actual differences from their seeds. This repo selects packaged
-  trim-log in `coga/recurring/jobs.toml`; its physical log attribute matches
-  the package seed. Adoption and removal of the old attribute exception
-  belong in the same reviewed change.
+- `SCAFFOLD_COUNTERPARTS` explains required physical configuration, context
+  and ignore files. `INTENTIONALLY_DIVERGENT_TWINS` explains actual
+  differences from their seeds.
 - `STATE_CARRIER_COUNTERPARTS` explains saved recurring parent blackboards.
   `inspect_parent_dir` requires the exact carrier shape and rejects leftover
   definition siblings. `LAZY_STATE_CARRIER_COUNTERPARTS` names the adopted
-  trim-log and blackboard-size parents, which may be absent until its first admitted run creates
+  blackboard-size parent, which may be absent until its first admitted run creates
   state; any present copy still requires the exact carrier shape. Arbitrary
   blackboard notes remain state even without declared `state_keys`.
 - `LOCAL_DEFINITION_OVERRIDES` requires a reason for every retained definition
@@ -142,5 +139,5 @@ tree cannot ship a stale venv into every `coga init`.
 (`readme = "README.md"` in `pyproject.toml`). PyPI does not resolve relative
 links, so every README link must be an absolute GitHub URL: `blob/main/...`
 for files and `tree/main/...` for directories. Done tickets are retired, so
-link evidence such as a ticket file or a `coga/log.md` excerpt at a commit
+link evidence such as a ticket file or an `events.log` excerpt at a commit
 (`blob/<sha>/...`), not at `main`.

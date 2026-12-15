@@ -29,7 +29,7 @@ OutcomeStatus = Literal[
 ExitKind = Literal["natural", "done", "timeout", "crash"]
 ParserKey = Literal["claude", "codex"]
 
-# A usage record rides the standard `coga/log.md` line shape —
+# A usage record rides the standard event-log line shape —
 # `YYYY-MM-DD HH:MM v1 [<task-ref>] [<actor>] <message>` — with the record's
 # JSON object as the message.
 _LOG_LINE_RE = re.compile(
@@ -42,7 +42,7 @@ _LOG_LINE_RE = re.compile(
 LAUNCH_MARKER_PREFIX = "coga-launch: "
 
 # A parser reason names local files (the checkout cwd, `~/.claude/projects/...`),
-# but `usage_reason` lands in the committed, git-synced `coga/log.md`. Persist
+# but `usage_reason` lands in a committed, git-synced event log. Persist
 # it with every absolute or home-relative path replaced; stderr keeps the
 # detailed text.
 _LOCAL_PATH_RE = re.compile(r"(?<![\w.])(?:~|[A-Za-z]:)?[/\\][^\s'\",]*")
@@ -357,7 +357,7 @@ def capture_session(
 def append_record(cfg: Config, record: UsageRecord) -> None:
     """Append one usage record as an event of its ticket (`logfile.append_log`).
 
-    It lands in the ticket's `events.log`, or in `coga/log.md` when the ref
+    It lands in the ticket's `events.log`, or in the session log when the ref
     has no ticket directory. The record's JSON is the line's message, behind
     the standard timestamp + task-ref + actor tagging, so the one line serves
     both `coga show` history and `coga usage` rollups.
@@ -377,8 +377,8 @@ def _all_log_lines(cfg: Config) -> Iterator[str]:
 def load_records(cfg: Config) -> list[UsageRecord]:
     """Parse usage records back out of every event log (`logfile.log_files`).
 
-    The shared `coga/log.md`, session logs, retired logs of deleted tickets
-    and live ticket logs, each parsed on its own.
+    Session logs, retired logs of deleted tickets and live ticket logs, each
+    parsed on its own.
 
     A usage line is an ordinary tagged log line whose message is the record's
     JSON object; every other line (state transitions, FYIs) fails the record
@@ -386,8 +386,7 @@ def load_records(cfg: Config) -> list[UsageRecord]:
     parsing; unmarked legacy messages are parsed raw.
 
     Each logical record is returned once, in first-occurrence order. A
-    record's identity is its exact (decoded) JSON message text: retained
-    history can hold byte-identical copies retained by `merge=union`, and an
+    record's identity is its exact (decoded) JSON message text: an
     interrupted retirement can leave a record in two files, so a later copy
     of an already-seen message is skipped. Messages
     differing in any byte stay separate records; `session_id` is not the

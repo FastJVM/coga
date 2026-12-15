@@ -44,8 +44,8 @@ is parked and ignored.
   field the runner restores it and notes `recurring state rewritten by run;
   restored` in the outcome line.
 
-Each firing appends one outcome line to `coga/log.md` (history only, never
-read back), ref `recurring/<name>`, actor `system:recurring`:
+Each firing appends one outcome line to the session log (history only,
+never read back; see [Publication](#publication)), ref `recurring/<name>`, actor `system:recurring`:
 `run <period> ok`, `run <period> failed (<reason>)` or
 `run <period> skipped (<reason>)`. A template that is merely not due gets no
 line. `coga recurring` and `coga recurring launch` exit 2 when any template
@@ -72,7 +72,7 @@ other tickets:
 
 If the runner's push fails, its diagnostic names a local recovery ticket.
 Fix the cause and run `coga sync <recovery-ticket>` in the original checkout.
-Its exit script retries the selected paths and audit refs, then removes the
+Its exit script retries the selected paths, then removes the
 recovery ticket. This works even when the run itself has already been deleted.
 
 ## Upgrading from the log ledger
@@ -83,9 +83,9 @@ for <period>` lines in `coga/log.md`. `coga launch bootstrap/migrate --
 job as the log entry. It preserves a malformed existing `## Recurring`
 section for manual repair, reports skipped records, then
 deletes `coga/log.md` ([coga/git](../git/SKILL.md#logs)); the sweep, a named
-launch, validation and trim-log name that command while a template is
+launch and validation name that command while a template is
 unmigrated. The older standalone command below still works, run once from
-the repo before the first sweep or trim-log:
+the repo before the first sweep:
 
 ```bash
 coga launch bootstrap/migrate-recurring-state                        # report only
@@ -105,8 +105,8 @@ It reports malformed ledger lines and refs whose template is absent or
 parked; a template with only malformed lines needs `serviced_period:` set by
 hand. A second `--apply` changes nothing. It edits only the working tree:
 commit and publish the result. Until a template is migrated, the sweep, a
-named launch, `coga validate` and trim-log refuse it rather than re-fire a
-serviced period or trim the evidence.
+named launch and `coga validate` refuse it rather than re-fire a
+serviced period.
 
 Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
 runs this migration with `--apply` at the start of a sweep in an active repo.

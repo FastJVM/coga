@@ -22,7 +22,7 @@ Coga keeps work readable and editable across agent sessions. Its
 [tickets](../src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md) for units of work,
 [contexts](../src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md) for lasting knowledge,
 [workflows](../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) for steps and review gates,
-and [history](../coga/log.md) for recorded transitions.
+and [history](../coga/log/) for recorded transitions.
 
 - [Architecture](../src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md) — the model and the
   correction loop.

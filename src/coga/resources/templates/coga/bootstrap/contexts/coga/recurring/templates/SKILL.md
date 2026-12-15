@@ -20,7 +20,7 @@ Activation is chosen in the repo-owned `coga/recurring/jobs.toml`:
 ```toml
 [jobs]
 dream = true          # local definition if present, else the bundled one
-trim-log = false     # disabled: local or bundled
+autofix = false       # disabled: local or bundled
 ```
 
 - `true` enables the local definition if present, otherwise the bundled one;
@@ -91,8 +91,8 @@ An absent or repeated fence requires repair. [State publication](../SKILL.md#pub
 - `title` defaults to the humanized job name. Runs inherit `owner`, `agent`,
   `contexts` and `secrets`. Omit owner and agent in portable definitions
   to use repo defaults. An unknown agent prevents creation.
-- `run_when_inactive` defaults to false. Set it to true for a job such as
-  trim-log that must run in a dormant repo. Other values are errors.
+- `run_when_inactive` defaults to false. Set it to true for a job that must
+  run in a dormant repo, such as maintenance. Other values are errors.
   [Inactivity gate](../scheduling/inactivity/SKILL.md)
 
 - `state_keys` — list of parent-blackboard keys a run must advance (see

@@ -29,7 +29,6 @@ def _publish(cfg: Config, base: str, remote: str, argv: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="run.py publish-state")
     parser.add_argument("--state", action="append", default=[])
     parser.add_argument("--remove", action="append", default=[])
-    parser.add_argument("--log-ref", action="append", default=[])
     args = parser.parse_args(argv)
     root = cfg.repo_root.resolve()
     top = Path(out("rev-parse", "--show-toplevel")).resolve()
@@ -60,29 +59,22 @@ def _publish(cfg: Config, base: str, remote: str, argv: list[str]) -> None:
         # Kept even when a later firing reuses the path: the publisher then
         # replaces the base's earlier run and publishes its archived history.
         removals.append(relative(path))
-    for ref in args.log_ref:
-        prefix, sep, name = ref.partition("/")
-        if prefix != "recurring" or not sep or Path(name).name != name or not name:
-            raise TicketGitError(f"invalid recurring log ref {ref!r}")
-
-    log = relative(root / "log.md")
     tasks_rel, logs_rel = relative(root / "tasks"), relative(root / "log")
     commit, problems = publish_recurring_state(
-        top=top, log_rel=log, state_rels=states, remove_rels=removals,
-        log_refs=set(args.log_ref), remote=remote, base=base,
+        top=top, state_rels=states, remove_rels=removals, remote=remote, base=base,
         tasks_rel=tasks_rel, logs_rel=logs_rel,
     )
     if commit:
         runs = [
             rel for leaf in removals
-            for rel in run_paths(top, leaf, tasks_rel, log, logs_rel).carried
+            for rel in run_paths(top, leaf, tasks_rel, logs_rel).carried
             if rel.startswith(leaf + "/")
         ]
         carried = tuple(dict.fromkeys(
-            [r for r in states if (top / r).is_file()] + [log]
+            [r for r in states if (top / r).is_file()]
             + list(pending_log_paths(top, logs_rel)) + runs
         ))
-        fast_forward_base(CarriedPaths(top, log, carried), base, commit, prefix="recurring-publish")
+        fast_forward_base(CarriedPaths(top, carried), base, commit, prefix="recurring-publish")
         print(f"recurring-publish: published recurring state on `{remote}/{base}`", file=sys.stderr)
     if problems:
         raise TicketGitError("\n".join(problems))
