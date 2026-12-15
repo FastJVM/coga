@@ -28,7 +28,11 @@ configured user. Under `--read-only` it refuses before fetching or writing.
 Safety: the branch's copy wins only while the base still matches the branch
 point. Reconcile conflicts, unpublished branch work or a different recorded
 base before applying; the report lists them and exits 1. Configuration and
-argument errors exit 2.
+argument errors exit 2. A leftover branch holding an abandoned implementation
+of a ticket that the base has already finished elsewhere (and since moved or
+renamed) reports "both the base and branch changed ticket state" on every
+run: keep the base's state and do not apply; the report repeats until that
+branch ref is deleted.
 
 The script imports the Git helpers from the effective `git/_lib` workflow
 script library. Copy this directory to `coga/bootstrap/migrate-step-scripts/` only to
