@@ -1,1 +1,2 @@
 2026-12-15 15:12 v1 [surface-ticket-state-stranded-by-a-killed-launch] [human:nicktoper] created (status=active)
+2026-12-15 15:22 v1 [surface-ticket-state-stranded-by-a-killed-launch] [human:nicktoper] canceled (active → canceled): Superseded by a-ticket-held-by-a-dead-session-can-be-taken-over, which covers the stranded-state surface as one of its design questions

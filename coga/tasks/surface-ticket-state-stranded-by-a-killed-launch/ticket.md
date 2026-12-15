@@ -1,6 +1,6 @@
 ---
 title: Surface ticket state stranded by a killed launch
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-12-15 15:12
 agent: claude
@@ -36,7 +36,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (design)
 ---
 
 ## Description
