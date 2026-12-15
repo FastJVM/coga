@@ -1,6 +1,6 @@
 ---
 title: 6 Remove the shared audit-log machinery
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-04 22:45
 contexts:
@@ -27,7 +27,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
