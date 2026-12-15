@@ -40,9 +40,8 @@ The TTY is transport, not an approval gate: a package-backed megalaunch prompt
 directive tells the agent to announce its plan and continue, or to use
 `coga block` when a real human decision or capability is unavailable.
 
-Tasks are serviced oldest-first (by the `created:` field, falling back to the
-first `coga/log.md` line for older tickets — committed content, so the order
-survives clones where file mtimes don't), except that a
+Tasks are serviced oldest-first (by the `created:` field — committed content,
+so the order survives clones where file mtimes don't), except that a
 sub-directory holding `1-`/`2-`/`3-` prefixed tasks runs as one contiguous
 block in number order, anchored where its oldest task would have run. See
 `coga.service_order` for the key. The `--pick` list *displays* like the
@@ -91,7 +90,7 @@ from coga.launch import (
 from coga.launch_script import run_script_phase, script_entry_point
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
 from coga.config import Config, ConfigError, find_checkout_root, load_config
-from coga.paths import TICKET_LOG_NAME, log_path, logs_dir, tasks_dir
+from coga.paths import TICKET_LOG_NAME, logs_dir, tasks_dir
 from coga.recurring_checkout import RecurringCheckoutError, _expected_base, base_remote
 from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
@@ -1297,10 +1296,9 @@ def _leave_ticket_branch(cfg: Config, top: Path, branch: str) -> str:
             f"{', '.join(staged)}. Commit or unstage them, then run megalaunch again."
         )
     state_roots = [_rel(top, tasks_dir(cfg)), _rel(top, logs_dir(cfg))]
-    log_rel = _rel(top, log_path(cfg))
 
     def is_state(rel: str) -> bool:
-        return rel == log_rel or any(rel.startswith(f"{root}/") for root in state_roots)
+        return any(rel.startswith(f"{root}/") for root in state_roots)
 
     tracked = [p for p in _git(top, "diff", "--name-only", "--no-renames", "-z", "HEAD")
                .stdout.split("\0") if p]
@@ -1319,11 +1317,6 @@ def _leave_ticket_branch(cfg: Config, top: Path, branch: str) -> str:
             f"changes outside Coga state: {', '.join(code)}. Commit or stash them, "
             f"switch to `{base}`, then run megalaunch again."
         )
-    # Session publish never publishes the shared `log.md`: carry it instead.
-    carried_log = log_rel in tracked or log_rel in untracked
-    log_tracked = log_rel in tracked
-    tracked = [p for p in tracked if p != log_rel]
-    untracked = [p for p in untracked if p != log_rel]
     unpublished = [p for p in (*tracked, *untracked)
                    if _working_oid(top, p) != _tree_oid(top, base, p)]
     if unpublished:
@@ -1332,29 +1325,14 @@ def _leave_ticket_branch(cfg: Config, top: Path, branch: str) -> str:
             f"this Coga state: {', '.join(unpublished)}. Run `coga sync`, then "
             "run megalaunch again."
         )
-    head_log = _git(top, "show", f"HEAD:{log_rel}", check=False).stdout
-    live = [log_rel] if carried_log and (top / log_rel).is_file() else []
-    with tempfile.TemporaryDirectory() as temporary:
-        backup = Path(temporary)
-        for rel in live:
-            (backup / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(top / rel, backup / rel)
-        switched = False
-        try:
-            restore = [*tracked, *(live if log_tracked else [])]
-            if restore:
-                _git(top, "restore", "--source=HEAD", "--worktree", "--",
-                     *(f":(top,literal){rel}" for rel in restore))
-            for rel in (*untracked, *([] if log_tracked else live)):
-                (top / rel).unlink()
-            _git(top, "switch", "--no-overwrite-ignore", base)
-            switched = True
-        finally:
-            if switched:
-                _restore_live_state(top, backup, live, [], log_rel, head_log)
-            else:
-                for rel in live:
-                    shutil.copy2(backup / rel, top / rel)
+    # The base holds every one of these files as they are, so dropping the
+    # working copies before the switch loses nothing.
+    if tracked:
+        _git(top, "restore", "--source=HEAD", "--worktree", "--",
+             *(f":(top,literal){rel}" for rel in tracked))
+    for rel in untracked:
+        (top / rel).unlink()
+    _git(top, "switch", "--no-overwrite-ignore", base)
     print(f"megalaunch: switched from the ticket branch `{branch}` to `{base}`",
           file=sys.stderr)
     return base
@@ -1385,10 +1363,8 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
         return ""
     top = top.resolve()
     tasks_rel = _rel(top, tasks_dir(cfg))
-    log_rel = _rel(top, log_path(cfg))
     logs_rel = _rel(top, logs_dir(cfg))
-    specs = ["--", f":(top,literal){tasks_rel}", f":(top,literal){log_rel}",
-             f":(top,literal){logs_rel}"]
+    specs = ["--", f":(top,literal){tasks_rel}", f":(top,literal){logs_rel}"]
 
     staged = _git(top, "diff", "--cached", "--name-only", *specs).stdout.strip()
     if staged:
@@ -1412,14 +1388,10 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
     # A workflow may have committed ticket state on the ticket branch. Those
     # files are clean against HEAD but newer than the start branch's copies,
     # so carry every ticket file that differs from the start branch too.
-    log_base = "HEAD"
     committed: list[str] = []
     if current != branch:
         committed = [p for p in _git(top, "diff", "--name-only", "-z",
                                      f"refs/heads/{branch}", *specs).stdout.split("\0") if p]
-        log_base = _git(top, "merge-base", "HEAD", f"refs/heads/{branch}",
-                        check=False).stdout.strip() or "HEAD"
-    head_log = _git(top, "show", f"{log_base}:{log_rel}", check=False).stdout
 
     notes = []
     with tempfile.TemporaryDirectory() as temporary:
@@ -1450,7 +1422,7 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
                 if after != before:
                     notes.append(f"fast-forwarded `{branch}` to `{upstream}`")
         finally:
-            _restore_live_state(top, backup, live, deleted, log_rel, head_log)
+            _restore_live_state(top, backup, live, deleted)
     return "; ".join(notes)
 
 
@@ -1471,41 +1443,14 @@ def _sync_upstream(top: Path, branch: str) -> str | None:
 
 def _restore_live_state(
     top: Path, backup: Path, live: list[str], deleted: list[str],
-    log_rel: str, old_head_log: str,
 ) -> None:
     for rel in deleted:
         (top / rel).unlink(missing_ok=True)
     for rel in live:
         target = top / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        if rel == log_rel:
-            target.write_text(
-                _merged_log(top, backup / rel, old_head_log, log_rel),
-                encoding="utf-8", newline="\n",
-            )
-        else:
-            target.unlink(missing_ok=True)
-            shutil.copy2(backup / rel, target, follow_symlinks=False)
-
-
-def _merged_log(top: Path, saved: Path, old_head_log: str, log_rel: str) -> str:
-    """The live log plus the lines the new HEAD gained, in a union merge."""
-    working = saved.read_text(encoding="utf-8")
-    new_head_log = _git(top, "show", f"HEAD:{log_rel}", check=False).stdout
-    if new_head_log == old_head_log:
-        return working
-    with tempfile.TemporaryDirectory() as temporary:
-        base = Path(temporary) / "base"
-        theirs = Path(temporary) / "theirs"
-        base.write_text(old_head_log, encoding="utf-8", newline="\n")
-        theirs.write_text(new_head_log, encoding="utf-8", newline="\n")
-        merged = subprocess.run(
-            ["git", "merge-file", "--union", "-p", str(saved), str(base), str(theirs)],
-            text=True, capture_output=True, encoding="utf-8",
-        )
-    if merged.returncode < 0 or merged.returncode > 127:
-        return working
-    return merged.stdout
+        target.unlink(missing_ok=True)
+        shutil.copy2(backup / rel, target, follow_symlinks=False)
 
 
 # The branch this run started on; set by `run_megalaunch` in a Git checkout.
@@ -2127,8 +2072,7 @@ def megalaunch(
 ) -> None:
     """Drain launchable tasks sequentially.
 
-    Tasks drain oldest-first by `created:` (the first `coga/log.md` entry for
-    older tickets). Naming tasks
+    Tasks drain oldest-first by `created:`. Naming tasks
     in a sub-directory with numeric prefixes such as `1-`, `2-`, `3-`
     sequences that directory as one contiguous block in number order; this is
     a naming convention, not a flag.

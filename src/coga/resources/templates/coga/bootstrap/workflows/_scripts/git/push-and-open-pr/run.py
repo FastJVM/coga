@@ -365,7 +365,7 @@ def run() -> int:
         slug = os.environ["COGA_TASK_SLUG"]
         coga_root = Path(os.environ["COGA_COGA_OS_ROOT"]).resolve()
         cwd = git_output("rev-parse", "--show-toplevel", cwd=str(path.parent))
-        paths = tuple(p.relative_to(cwd).as_posix() for p in (path, coga_root / "log.md"))
+        paths = (path.relative_to(cwd).as_posix(),)
         region = read_blackboard(path)
         fields = read_dev_fields(region)
         missing = {"branch", "remote", "base"} - fields.keys()
@@ -381,7 +381,7 @@ def run() -> int:
         if current != branch:
             raise OpenPrError(f"Current branch {current!r} disagrees with recorded branch {branch!r}")
         # Ticket state lives on the base, never on the code branch: any
-        # ticket's edit or the log is not this branch's work.
+        # ticket's edit or an event log is not this branch's work.
         tasks_prefix = (coga_root / "tasks").relative_to(cwd).as_posix() + "/"
         logs_prefix = (coga_root / "log").relative_to(cwd).as_posix() + "/"
         dirty = sorted(

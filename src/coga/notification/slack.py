@@ -26,7 +26,7 @@ class NotificationDeliveryError(RuntimeError):
     crash reaches the caller is `notification.post`'s decision, exactly as it
     is for this exception — a `fatal=False` caller downgrades both to a report.
     A delivery miss is a transient/remote condition — and by the time this is
-    raised it has already been written to stderr and appended to `log.md`, so a
+    raised it has already been written to stderr and to the event log, so a
     caller whose state change is *already committed to disk* may swallow it
     (see `notification.post(fatal=False)`) without hiding anything.
     """

@@ -15,8 +15,8 @@ Read Coga's logs and file a draft `autofix/` ticket for each real problem.
 ### What the script already did
 
 `ticket.py` read every event log — each ticket's `events.log`, the session
-logs under `coga/log/`, the retired logs under `coga/log/retired/` and the
-frozen `coga/log.md` — and kept the problem lines since this job last
+logs under `coga/log/` and the retired logs under `coga/log/retired/` — and
+kept the problem lines since this job last
 finished: tracebacks and crashes, error lines, nonzero script exits,
 timeouts, the sweep's `failed`/`skipped` outcome lines, and usage records of
 failed sessions. With none, it completed this run and you are not running.

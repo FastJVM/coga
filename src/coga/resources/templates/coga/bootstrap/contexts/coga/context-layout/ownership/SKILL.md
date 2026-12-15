@@ -61,8 +61,8 @@ BUNDLED = {"contexts", "workflows"}
 SKIP = {".coga", ".venv", ".claude", ".codex", "__pycache__"}
 # Packaged seeds the client owns after install: hand-edited or runtime state.
 CARVE_OUTS = {
-    "coga/coga.toml", "coga/log.md", "coga/context.md", "coga/.gitignore",
-    "coga/.gitattributes", "coga/contexts/.gitignore",
+    "coga/coga.toml", "coga/context.md", "coga/.gitignore",
+    "coga/contexts/.gitignore",
 }
 owned = set()
 for path in sorted(root.rglob("*")):

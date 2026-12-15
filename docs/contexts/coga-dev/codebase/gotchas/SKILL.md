@@ -72,8 +72,8 @@ pitfalls live in [coga-dev/testing](../../testing/SKILL.md); checkout hazards in
 - **Shipped recurring `ticket.py` files are the whole job.** Each is a
   complete implementation, not a wrapper. `blackboard-size` and
   `blocker-reminders` reach `runner.run_entry`, which records failures and
-  bumps a launched script task once on success. `trim-log` calls
-  `runner.run_reported` and bumps its own step; `autofix` does the same only
+  bumps a launched script task once on success. `autofix` calls
+  `runner.run_reported` and bumps its own step only
   when it found no problem lines, leaving the step open for its agent half
   otherwise. A period copies the file when
   it is created, so editing the packaged file changes only later periods

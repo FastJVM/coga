@@ -122,10 +122,10 @@ def _text_or_empty(path: Path) -> str:
 
 
 def shared_log_text(coga_os: Path) -> str:
-    """Events outside any ticket log: the frozen legacy `coga/log.md`, then
-    the session logs (no-ticket refs, sweep lines); "" when neither exists."""
+    """Events outside any ticket log: the session logs (no-ticket refs, sweep
+    lines); "" when there are none."""
     sessions = sorted((coga_os / "log").glob("*.log"))
-    return _text_or_empty(coga_os / "log.md") + "".join(_text_or_empty(p) for p in sessions)
+    return "".join(_text_or_empty(p) for p in sessions)
 
 
 def ticket_log_text(task_dir: Path) -> str:
@@ -588,10 +588,6 @@ def init_git_repo(tmp_path: Path) -> GitRepo:
     (coga_os / "coga.local.toml").write_text('user = "marc"\n', encoding="utf-8", newline="\n")
     # Mirror `coga init`'s ignores.
     (root / ".gitignore").write_text("coga/coga.local.toml\n", encoding="utf-8", newline="\n")
-    # Mirror the live repo's union-merge marking so `git check-attr merge`
-    # resolves `log.md` as `merge=union` (the subtree sweep's union split
-    # depends on it).
-    (coga_os / ".gitattributes").write_text("**/log.md merge=union\n", encoding="utf-8", newline="\n")
     workflows = coga_os / "workflows"
     workflows.mkdir()
     (workflows / "code.md").write_text(

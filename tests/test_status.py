@@ -296,16 +296,9 @@ def test_status_dirs_empty_prints_note(repo: Path) -> None:
 
 def test_status_order_by_created_lists_oldest_first(repo: Path) -> None:
     """`created` shows the exact order the megalaunch drain services tickets."""
-    from coga.paths import log_path
-
-    _task(repo, "alpha")
-    _task(repo, "beta")
-    # beta's create line is older, so it sorts first despite slug order.
-    log_path(load_config(repo)).write_text(
-        "2026-06-02 10:00 [alpha] [human:marc] created\n"
-        "2026-06-01 10:00 [beta] [human:marc] created\n",
-        encoding="utf-8", newline="\n",
-    )
+    # beta is older, so it sorts first despite slug order.
+    _dated_task(repo, "alpha", "2026-06-02 10:00")
+    _dated_task(repo, "beta", "2026-06-01 10:00")
 
     result = report_cli(["status", "--order-by", "created"])
 
@@ -314,15 +307,8 @@ def test_status_order_by_created_lists_oldest_first(repo: Path) -> None:
 
 
 def test_status_order_by_created_reverse_lists_newest_first(repo: Path) -> None:
-    from coga.paths import log_path
-
-    _task(repo, "alpha")
-    _task(repo, "beta")
-    log_path(load_config(repo)).write_text(
-        "2026-06-02 10:00 [alpha] [human:marc] created\n"
-        "2026-06-01 10:00 [beta] [human:marc] created\n",
-        encoding="utf-8", newline="\n",
-    )
+    _dated_task(repo, "alpha", "2026-06-02 10:00")
+    _dated_task(repo, "beta", "2026-06-01 10:00")
 
     result = report_cli(["status", "--order-by", "created", "--reverse"])
 

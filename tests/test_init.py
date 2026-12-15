@@ -55,9 +55,8 @@ EXPECTED_FILES = {
     "coga/workflows/_template.md",
     "coga/tasks/coga-build/ticket.md",
     "coga/recurring/jobs.toml",
-    # The physical merge attributes ship at the coga root. The retired shared
-    # audit log `coga/log.md` is no longer scaffolded.
-    "coga/.gitattributes",
+    # Neither the retired shared audit log `coga/log.md` nor its union-merge
+    # `coga/.gitattributes` is scaffolded any more.
 }
 
 # Shipped definitions a fresh init must not materialize in live roots.
@@ -192,8 +191,6 @@ def _seed_fake_templates(templates: Path) -> None:
         "notepad\n",
         encoding="utf-8", newline="\n",
     )
-    # The merge attributes ship at the coga root.
-    (templates / ".gitattributes").write_text("/log.md merge=union\n", encoding="utf-8", newline="\n")
     (templates / "workflows" / "autoclose-merged").mkdir(
         parents=True, exist_ok=True
     )

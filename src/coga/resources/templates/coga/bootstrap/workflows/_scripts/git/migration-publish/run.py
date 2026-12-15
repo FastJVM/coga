@@ -92,7 +92,7 @@ def check() -> int:
             f"the checkout has uncommitted or untracked changes ({listed}); "
             "commit, publish (`coga sync`) or remove them, then retry"
         )
-    state_paths = [_join(coga, "tasks"), _join(coga, "log"), _join(coga, "log.md")]
+    state_paths = [_join(coga, "tasks"), _join(coga, "log")]
     ignored_state = [path for code, path in _status(*state_paths, ignored=True) if code == "!!"]
     if ignored_state:
         raise MigrationGitError(

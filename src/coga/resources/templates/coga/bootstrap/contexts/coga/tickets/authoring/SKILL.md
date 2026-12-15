@@ -51,7 +51,7 @@ syntax authority for every flag.
   default; it writes no config. Megalaunch never prompts: an unresolvable
   agent is reported and the stub left.
 - `coga show <ref>` renders the ticket and its log history (its `events.log` and its
-  `coga/log.md` lines) for
+  session-log lines) for
   humans; bootstrap targets show only `ticket.md`. Read files directly for
   scripting. The editable report is owned by
   [bootstrap/show](../../../../show/ticket.md), reached through a read-only alias.

@@ -36,8 +36,9 @@ durable-file model (`coga/architecture`).
   when it finishes.
 - **Stay correct by shape under concurrent writers.** Coga allows several
   processes and clones to write state at once. Atomic file replacement is
-  crash-safety, not a lock; `merge=union` resolves only pure appends. A
-  composition needs append-only regions or disjoint hunks — see `coga-dev/internals/spool-merge`.
+  crash-safety, not a lock. Give each writer its own file (one log per ticket
+  and per session) or disjoint hunks, so nothing needs a line merge — see
+  `coga-dev/internals/spool-merge`.
 
 ## Notifications for new commands
 

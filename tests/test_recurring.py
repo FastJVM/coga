@@ -216,22 +216,6 @@ def _template_ticket_with_blackboard(company: Path, name: str, region: str) -> s
     return ticket.render()
 
 
-def _seed_global_log(git_repo) -> None:
-    """Seed the repo-global `coga/log.md` and its union-merge attribute.
-
-    The `git_repo` conftest fixture seeds `coga/` but no global log or
-    `.gitattributes`. Recurring outcome lines (`run <period> ok|failed|skipped`)
-    land in this single repo-global log, which the runner publishes with the
-    templates' state, and it is marked `merge=union` so concurrent appends
-    across branches merge cleanly.
-    The caller stages/commits — this only writes the files.
-    """
-    coga_os = git_repo.coga_os
-    (coga_os / "log.md").write_text("", encoding="utf-8", newline="\n")
-    (coga_os / ".gitattributes").write_text("/log.md merge=union\n", encoding="utf-8", newline="\n")
-    git_repo.git("add", "coga/log.md", "coga/.gitattributes")
-
-
 def _freeze_recurring_now(monkeypatch, when: datetime) -> None:
     """Pin `coga.recurring`'s wall clock to `when`.
 
@@ -3121,7 +3105,6 @@ def test_recurring_scan_launches_a_create_that_autocrlf_rewrote_on_disk(
         <!-- coga:blackboard -->
         """,
     )
-    _seed_global_log(git_repo)
     git_repo.git("add", "coga/contexts", "coga/recurring/weekly-check")
     git_repo.git("commit", "-m", "seed recurring template")
     git_repo.git("push", "origin", "main")
@@ -3830,7 +3813,7 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
         assert "agent session ended with the step open" in body
 
     for ref in refs:
-        # Each run's block lands in its own `events.log`, not the shared log.
+        # Each run's block lands in its own `events.log`.
         assert ticket_log_text(ref.path).count(
             "[system:recurring] blocked: agent session ended with the step open"
         ) == 1
@@ -4780,13 +4763,12 @@ def test_promote_moves_the_whole_ticket_locally(git_repo, extra: str | None) -> 
         """,
     )
     _write(source / "attachment", "supporting material")
-    _write(git_repo.coga_os / "log.md", "")
     if extra == "ignored":
         gitignore = git_repo.root / ".gitignore"
         with gitignore.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write("__pycache__/\n")
         git_repo.git("add", ".gitignore")
-    git_repo.git("add", "coga/tasks", "coga/log.md")
+    git_repo.git("add", "coga/tasks")
     git_repo.git("commit", "-m", "Seed task")
     git_repo.git("push", "origin", "main")
     if extra == "ignored":
@@ -4801,16 +4783,14 @@ def test_promote_moves_the_whole_ticket_locally(git_repo, extra: str | None) -> 
     published = "coga/recurring/sample-promotion"
     original = "coga/tasks/sample-promotion/ticket.md"
     dest = git_repo.root / published
-    log = git_repo.git("show", "main:coga/log.md", cwd=git_repo.origin)
     assert not source.exists()
     assert (dest / "attachment").is_file()
     # The session publish pushes the source removal and its retired log; the
     # template under `recurring/` is not session state and stays local.
     assert not git_repo.origin_tracks(original)
     assert not git_repo.origin_tracks(f"{published}/ticket.md")
-    assert "promoted to recurring template" not in log
     # Recorded before the source is deleted, so the line retires with the
-    # ticket's own log; the shared log never sees it.
+    # ticket's own log.
     assert "promoted to recurring template" in retired_log_text(git_repo.coga_os, "sample-promotion")
     assert "promoted to recurring template" not in shared_log_text(git_repo.coga_os)
     assert git_repo.origin_tracks("coga/log/retired/sample-promotion.log")
@@ -4838,8 +4818,7 @@ def test_promote_preserves_local_symlink_attachments(git_repo) -> None:
         """,
     )
     _write(source / "attachment", "supporting material")
-    _write(git_repo.coga_os / "log.md", "")
-    git_repo.git("add", "coga/tasks", "coga/log.md")
+    git_repo.git("add", "coga/tasks")
     git_repo.git("commit", "-m", "Seed task")
     git_repo.git("push", "origin", "main")
     (source / "local-link").symlink_to("attachment")
@@ -5049,7 +5028,7 @@ def test_sweep_writes_exactly_one_outcome_line_per_considered_template(
         [line] = new_lines(name)
         assert "[system:recurring]" in line and text in line, (name, line)
     assert new_lines("d-serviced") == []
-    # Outcome lines go only to the shared log, never to a run's own log.
+    # The session log holds the sweep outcomes.
     for name in names:
         assert "] run " not in ticket_log_text(repo / "tasks" / "recurring" / name)
 
@@ -5304,7 +5283,6 @@ def _seed_fenceless_agent_templates(git_repo, names: tuple[str, ...]) -> Config:
     for name in names:
         _write_recurring_agent(coga_os, name, schedule="0 9 * * 1", title=name)
         _strip_fence(coga_os / "recurring" / name / "ticket.md")
-    _seed_global_log(git_repo)
     git_repo.git("add", "coga")
     git_repo.git("commit", "-m", "seed recurring templates")
     git_repo.git("push", "origin", "main")
@@ -5390,7 +5368,6 @@ def _seed_recipe_template_on_control(git_repo, name: str = "z-script-check") -> 
         )
         """,
     )
-    _seed_global_log(git_repo)
     git_repo.git("add", "-A")
     git_repo.git("commit", "-m", "seed recipe template")
     git_repo.git("push", "origin", "main")
@@ -5817,7 +5794,7 @@ def test_inactivity_override_launches(repo: Path, monkeypatch: pytest.MonkeyPatc
 def test_shipped_inactivity_exemptions() -> None:
     exempt = sorted(p.name for p in (_TEMPLATES_COGA_OS / "recurring").iterdir()
                     if (p / "ticket.md").is_file() and not p.name.startswith("_") and Template.load(p).runs_when_inactive)
-    assert exempt == ["trim-log"]
+    assert exempt == []
 
 
 def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:

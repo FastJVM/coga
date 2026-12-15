@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-import pytest
-
 from coga.config import load_config
 from coga.paths import log_path
 from coga.service_order import creation_times, leading_number, service_order
@@ -177,7 +175,7 @@ def _stamp(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%d %H:%M")
 
 
-def test_creation_times_field_beats_the_log_and_missing_field_falls_back(
+def test_creation_times_reads_only_the_field(
     tmp_path: Path,
 ) -> None:
     company = _repo(tmp_path)
@@ -196,12 +194,8 @@ def test_creation_times_field_beats_the_log_and_missing_field_falls_back(
 
     times = creation_times(cfg, list_tasks(cfg))
 
-    assert times == {
-        "dated": _stamp("2026-06-05 10:00"),
-        # Earliest line of any kind, exactly as `first_activity_map` reads it.
-        "legacy": _stamp("2026-06-02 10:00"),
-        "garbled": _stamp("2026-06-04 10:00"),
-    }
+    # The retired shared log is never a fallback.
+    assert times == {"dated": _stamp("2026-06-05 10:00")}
 
 
 def test_creation_times_tolerates_an_absent_log(tmp_path: Path) -> None:
@@ -214,24 +208,3 @@ def test_creation_times_tolerates_an_absent_log(tmp_path: Path) -> None:
     assert creation_times(cfg, list_tasks(cfg)) == {
         "dated": _stamp("2026-06-05 10:00"),
     }
-
-
-def test_creation_times_skips_the_log_when_every_ref_is_dated(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    company = _repo(tmp_path)
-    _ticket(company, "a", "2026-06-05 10:00")
-    _ticket(company, "b", "2026-06-04 10:00")
-    cfg = load_config(company)
-    calls: list[object] = []
-    monkeypatch.setattr(
-        "coga.service_order.first_activity_map",
-        lambda cfg: calls.append(cfg) or {},
-    )
-
-    creation_times(cfg, list_tasks(cfg))
-    assert calls == []
-
-    _ticket(company, "c")
-    creation_times(cfg, list_tasks(cfg))
-    assert len(calls) == 1  # read once, however many refs need it

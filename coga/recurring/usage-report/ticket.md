@@ -13,17 +13,15 @@ workflow: usage-report/post
 Post one Slack message saying how many tokens this repo's Coga-launched agent
 sessions consumed last week.
 
-Coga records every launched session's usage into `coga/log.md` and reads it
-back with `coga usage`, but nobody looks unless they ask. This task pushes the
-number weekly, to the **important** route, so consumption is visible on a
-cadence short enough to notice a change.
+The report uses the same event logs as `coga usage`. It posts weekly to
+the **important** route so the team can spot changes in consumption.
 
 Once a week this recurring task's `ticket.py` runs `report.py` beside it,
 which:
 
 1. takes the last completed ISO week — previous Monday 00:00 to this Monday
    00:00, a half-open `[since, until)` window in UTC — and rolls the usage
-   records in `coga/log.md` up over it with `coga.usage.rollup`,
+   records for that window up with `coga.usage.rollup`,
 2. renders a header naming the configured user (`cfg.current_user`, omitted
    when empty), total tokens followed by its non-cache-read (input + cache
    write + output) and cache-read amounts, session count, the four token
@@ -38,7 +36,7 @@ which:
    keeps the plain-name fallback. It posts once — a delivery miss is reported
    and the period still closes — and completes its own step with `coga bump`.
 
-The report is a pure function of `coga/log.md` and the window, so it keeps no
+The report depends on the event logs and the window, so it keeps no
 cursor and declares no `state_keys:`. A missed or lost week is recovered by
 rendering it ad hoc and reposting by hand:
 

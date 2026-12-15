@@ -6,7 +6,7 @@ branch and its local base must not hold commits the remote lacks. The
 `git/recurring-enter` step script only checks this. The sweep
 (`coga.recurring_runner`) also brings the checkout to the remote base before
 it creates anything: `prepare_checkout` fast-forwards the base in place,
-carrying pending `log.md` appends and one-writer event logs (ticket
+carrying recurring template blackboards and one-writer event logs (ticket
 `events.log` files and `coga/log/` files) across. `repo_identity` lets
 `coga recurring --all` sweep each repository once when several of its
 checkouts are found.
@@ -164,15 +164,15 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
     work tree nothing is published and the checkout is used as it is. The
     checkout must be on the base branch (`require_base_branch`). With no
     publication remote that is the whole check. Otherwise tracked
-    modifications under the Coga root refuse, except appends to
-    `log.md`, recurring template blackboards (`recurring/<name>/ticket.md`)
-    and event logs (a ticket's `events.log`, files under `log/`), whose
-    appends are carried with `git_carry.carry_log_bytes`:
+    modifications under the Coga root refuse, except recurring template
+    blackboards (`recurring/<name>/ticket.md`) and event logs (a ticket's
+    `events.log`, files under `log/`), whose appends are carried with
+    `git_carry.carry_log_bytes`:
     the sweep must never fast-forward over, or publish alongside, someone's
     uncommitted ticket edit. Untracked files never refuse. The base is then
     fetched; a local base ahead of or diverged from `<remote>/<base>` refuses,
     because every period publishes onto the remote tip. A base behind it is
-    fast-forwarded in place, with pending `log.md` lines carried across.
+    fast-forwarded in place, with those carried files kept.
     """
     try:
         if not inside_work_tree(cwd):
@@ -184,8 +184,7 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
             return PreparedCheckout()
         top = Path(_out(cwd, "rev-parse", "--show-toplevel")).resolve()
         coga_rel = _relative_to_top(cwd, top)
-        log_rel = _join(coga_rel, "log.md")
-        changes = _carried_changes(top, coga_rel, log_rel)
+        changes = _carried_changes(top, coga_rel)
         event_logs = {path for path in changes if _is_event_log(top, coga_rel, path)}
         ahead, behind = fetch_and_compare(start, remote, cwd)
         if ahead:
@@ -205,9 +204,9 @@ def prepare_checkout(cwd: Path) -> PreparedCheckout:
         for path in _untracked_event_logs(top, coga_rel, target):
             changes.setdefault(path, False)
             event_logs.add(path)
-        baselines, index = _plan_carry(top, changes, log_rel, target, frozenset(event_logs))
+        baselines, index = _plan_carry(top, changes, target, frozenset(event_logs))
         if behind:
-            _fast_forward(top, start, target, f"{remote}/{start}", log_rel, baselines, index,
+            _fast_forward(top, start, target, f"{remote}/{start}", baselines, index,
                           frozenset(event_logs))
     except (RecurringCheckoutError, git_carry.GitCarryError, TaskFileError, OSError, UnicodeError) as exc:
         return _refused(str(exc))
@@ -242,7 +241,7 @@ def _untracked_event_logs(top: Path, coga_rel: str, target: str) -> list[str]:
     return [p for p in paths if _git(top, "cat-file", "-e", f"{target}:{p}").returncode == 0]
 
 
-def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
+def _carried_changes(top: Path, coga_rel: str) -> dict[str, bool]:
     """Map exempt tracked modifications to whether the index also changed."""
     spec = f":(top,literal){coga_rel}" if coga_rel != "." else "."
     status = _git(top, "status", "--porcelain=v1", "-z", "--untracked-files=no",
@@ -254,7 +253,7 @@ def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
     for entry in filter(None, status.stdout.split("\0")):
         xy, path = entry[:2], entry[3:]
         if xy in (" M", "M ", "MM") and (
-            path == log_rel or template.fullmatch(path) or _is_event_log(top, coga_rel, path)
+            template.fullmatch(path) or _is_event_log(top, coga_rel, path)
         ):
             # Only regular-file content is state. Do not carry a mode or type change.
             spec = f":(top,literal){path}"
@@ -269,27 +268,21 @@ def _carried_changes(top: Path, coga_rel: str, log_rel: str) -> dict[str, bool]:
 
 
 def _carry_bytes(
-    path: str, before: bytes, local: bytes, incoming: bytes, log_rel: str,
-    event_logs: frozenset[str],
+    path: str, before: bytes, local: bytes, incoming: bytes, event_logs: frozenset[str],
 ) -> bytes:
     if path in event_logs:
         return git_carry.carry_log_bytes(path, before, local, incoming)
 
-    # Templates and the shared Markdown log historically use universal newlines.
+    # Templates historically use universal newlines.
     def text(data: bytes) -> str:
         return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
     published = text(incoming)
-    result = _carry_text(path, text(before), text(local), published, log_rel)
+    result = _carry_text(path, text(before), text(local), published)
     return incoming if result == published else result.encode("utf-8")
 
 
-def _carry_text(path: str, before: str, local: str, incoming: str, log_rel: str) -> str:
-    if path == log_rel:
-        try:
-            return git_carry.carry_log_appends(before, local, incoming)
-        except git_carry.GitCarryError as exc:
-            raise RecurringCheckoutError(f"`{path}` has {exc}") from exc
+def _carry_text(path: str, before: str, local: str, incoming: str) -> str:
     definition, old_board = split_body(before)
     working_definition, board = split_body(local)
     if working_definition != definition:
@@ -304,7 +297,7 @@ def _carry_text(path: str, before: str, local: str, incoming: str, log_rel: str)
 
 
 def _plan_carry(
-    top: Path, changes: dict[str, bool], log_rel: str, target: str,
+    top: Path, changes: dict[str, bool], target: str,
     event_logs: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, bytes], dict[str, tuple[str, str]]]:
     # Compute and validate both the index and working result before clearing
@@ -325,14 +318,14 @@ def _plan_carry(
             incoming = _git_blob(top, f"{target}:{path}")
         if staged:
             staged_data = _git_blob(top, f":{path}")
-            merged_stage = _carry_bytes(path, before, staged_data, incoming, log_rel, event_logs)
+            merged_stage = _carry_bytes(path, before, staged_data, incoming, event_logs)
             if changed:
                 blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=top,
                                       input=merged_stage, capture_output=True)
                 if blob.returncode:
                     raise RecurringCheckoutError(f"cannot save staged `{path}`: {os.fsdecode(blob.stderr).strip()}")
                 index[path] = (mode, blob.stdout.decode("ascii").strip())
-        _carry_bytes(path, before, local, incoming, log_rel, event_logs)
+        _carry_bytes(path, before, local, incoming, event_logs)
         if changed:
             baselines[path] = before
     return baselines, index
@@ -340,7 +333,7 @@ def _plan_carry(
 
 def _fast_forward(
     top: Path, base: str, target: str, tracking: str,
-    log_rel: str, baselines: dict[str, bytes], index: dict[str, tuple[str, str]],
+    baselines: dict[str, bytes], index: dict[str, tuple[str, str]],
     event_logs: frozenset[str] = frozenset(),
 ) -> None:
     carried = tuple(baselines)
@@ -363,7 +356,7 @@ def _fast_forward(
                     raise RecurringCheckoutError(f"cannot restore state into `{path}` after the pull")
                 local = (backup / path).read_bytes()
                 published = dest.read_bytes()
-                content = _carry_bytes(path, before, local, published, log_rel, event_logs)
+                content = _carry_bytes(path, before, local, published, event_logs)
                 if content != published:
                     dest.write_bytes(content)
             for path, (mode, oid) in index.items():

@@ -4,18 +4,17 @@ A live ticket's events go to its own `<ticket dir>/events.log`; deleting the
 ticket moves that file to `coga/log/retired/<ref>.log`. Events whose ref has
 no ticket directory (bootstrap targets, `system`) and recurring sweep lines
 (`append_session_log`) go to this session's `coga/log/<session-id>.log`
-(`coga.session`). The legacy shared `coga/log.md` is frozen: nothing appends
-to it, and readers still collate its lines. Readers collate the files they
-need and parse each one separately; only order within one file is
-meaningful.
+(`coga.session`). Readers collate the files they need and parse each one
+separately; only order within one file is meaningful. The retired shared
+`coga/log.md` is read only by `iter_log_messages`, for the legacy recurring
+ledger guard and migrations.
 
 Events use `YYYY-MM-DD HH:MM v1 [ref] [actor] message` and one LF-terminated
 line; encode/decode preserve literal backslashes, LF and CR. Legacy events can
 own untagged continuation lines. `parse_events` preserves original spans and
 keeps uncertain data opaque. Readers retain their established history semantics.
 
-The log is never a prompt-composition layer. The trim-log ticket owns retention;
-`coga/git` describes union merging and the compaction race.
+The log is never a prompt-composition layer.
 """
 
 from __future__ import annotations
@@ -283,13 +282,10 @@ def retired_log_files(cfg: Config) -> list[Path]:
 def log_files(cfg: Config) -> list[Path]:
     """Every event log, in a fixed order.
 
-    `coga/log.md`, the session logs, the retired logs, then the live ticket
-    logs. Callers parse each file on its own; order across files means
-    nothing about time.
+    The session logs, the retired logs, then the live ticket logs. Callers
+    parse each file on its own; order across files means nothing about time.
     """
-    shared = log_path(cfg)
-    head = [shared] if shared.is_file() and not shared.is_symlink() else []
-    return [*head, *session_log_files(cfg), *retired_log_files(cfg), *ticket_log_files(cfg)]
+    return [*session_log_files(cfg), *retired_log_files(cfg), *ticket_log_files(cfg)]
 
 
 def _read_text(path: Path) -> str | None:
@@ -369,34 +365,6 @@ def parse_events(raw: bytes) -> tuple[LogEvent, ...]:
     return tuple(events)
 
 
-@dataclass(frozen=True)
-class LogMutation:
-    """Whole-event occurrences to remove from one log snapshot."""
-
-    preimage: bytes
-    removed: tuple[int, ...]
-
-    @property
-    def postimage(self) -> bytes:
-        events = parse_events(self.preimage)
-        indices = set(self.removed)
-        if len(indices) != len(self.removed) or any(type(i) is not int or i < 0 or i >= len(events) for i in indices):
-            raise ValueError("invalid audit mutation occurrences")
-        return b"".join(event.raw for i, event in enumerate(events) if i not in indices)
-
-
-def replace_log(cfg: Config, mutation: LogMutation) -> None:
-    """Compact the planned preimage and keep appends observed since planning."""
-    from coga.atomicio import atomic_write_bytes
-
-    path = log_path(cfg)
-    compacted = mutation.postimage
-    current = path.read_bytes()
-    if not current.startswith(mutation.preimage):
-        raise OSError(f"Audit log changed before trimming: {path}")
-    atomic_write_bytes(path, compacted + current[len(mutation.preimage):])
-
-
 def ref_tag_for_path(cfg: Config, path: Path) -> str:
     """Derive a task ref tag from a task (or recurring-template) directory path.
 
@@ -415,7 +383,7 @@ def ref_tag_for_path(cfg: Config, path: Path) -> str:
     return path.name
 
 
-def _fold_last_activity(path: Path, out: dict[str, datetime], refs: set[str] | None = None) -> None:
+def _fold_last_activity(path: Path, out: dict[str, datetime]) -> None:
     text = _read_text(path) if path.is_file() else None
     if text is None:
         return
@@ -424,8 +392,6 @@ def _fold_last_activity(path: Path, out: dict[str, datetime], refs: set[str] | N
         if not match:
             continue
         ref = match.group(2)
-        if refs is not None and ref not in refs:
-            continue
         try:
             dt = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M")
         except ValueError:
@@ -438,9 +404,9 @@ def _fold_last_activity(path: Path, out: dict[str, datetime], refs: set[str] | N
 def last_activity_map(cfg: Config) -> dict[str, datetime]:
     """Map each ref to the timestamp of its most recent event, in every log.
 
-    Reads `log_files`: the shared log, session logs, retired logs and every
-    live ticket log. The maximum timestamp per ref wins, because across files
-    a later line is not a later time. Lines without a parseable timestamp are
+    Reads `log_files`: session logs, retired logs and every live ticket log.
+    The maximum timestamp per ref wins, because across files a later line is
+    not a later time. Lines without a parseable timestamp are
     skipped. Idle detection (`recurring_activity`) reads this.
     """
     out: dict[str, datetime] = {}
@@ -450,13 +416,12 @@ def last_activity_map(cfg: Config) -> dict[str, datetime]:
 
 
 def last_activity_for(cfg: Config, tickets: dict[str, Path]) -> dict[str, datetime]:
-    """Latest event per listed ticket: `coga/log.md` once plus each one's own log.
+    """Latest event per listed ticket, from each one's own log.
 
     `tickets` maps each ref to its ticket directory. No other file is read,
     so the cost follows the listing, not the repository (`coga status`).
     """
     out: dict[str, datetime] = {}
-    _fold_last_activity(log_path(cfg), out, set(tickets))
     for ref, directory in tickets.items():
         log = ticket_log_path(directory)
         if log.is_symlink():
@@ -464,47 +429,9 @@ def last_activity_for(cfg: Config, tickets: dict[str, Path]) -> dict[str, dateti
         found: dict[str, datetime] = {}
         _fold_last_activity(log, found)
         latest = max(found.values(), default=None)
-        if latest is not None and (ref not in out or latest > out[ref]):
+        if latest is not None:
             out[ref] = latest
     return out
-
-
-def first_activity_map(cfg: Config) -> dict[str, datetime]:
-    """Map each task ref to the timestamp of its earliest log line.
-
-    The mirror of `last_activity_map`. This is the legacy creation-time
-    fallback for tickets without a `created:` field: the earliest parseable
-    line of any kind per ref, normally the create entry.
-    `coga.service_order.creation_times` consults it only for refs that lack
-    the field. The minimum timestamp is kept rather than the first line seen
-    because cross-checkout publication can leave the log unsorted.
-    """
-    path = log_path(cfg)
-    out: dict[str, datetime] = {}
-    if not path.is_file():
-        return out
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for line in log_lines(text):
-        match = _LINE_RE.match(line)
-        if not match:
-            continue
-        try:
-            dt = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M")
-        except ValueError:
-            continue
-        ref = match.group(2)
-        prev = out.get(ref)
-        if prev is None or dt < prev:
-            out[ref] = dt
-    return out
-
-
-def first_activity(cfg: Config, task_ref: str) -> datetime | None:
-    """Return the timestamp of `task_ref`'s first log line, or None."""
-    return first_activity_map(cfg).get(task_ref)
 
 
 def iter_log_messages(cfg: Config) -> Iterator[tuple[str, str]]:
@@ -562,15 +489,13 @@ def _event_groups(text: str, ref: str | None) -> list[tuple[datetime | None, lis
 def task_log_lines(cfg: Config, task_ref: str) -> list[str]:
     """Return `task_ref`'s event lines for `coga show`, oldest first.
 
-    Reads matching legacy and session log lines and the live ticket's whole
-    `events.log`. Sorts by timestamp, preserving source order on ties. An
+    Reads matching session log lines and the live ticket's whole `events.log`. Sorts by timestamp, preserving source order on ties. An
     event without a parseable time takes the time before it in its file.
     Lines are returned as written (still encoded); a legacy untagged
     continuation line is kept with the event it follows.
     """
     sources: list[list[tuple[datetime | None, list[str]]]] = []
-    shared = log_path(cfg)
-    for log in [shared, *session_log_files(cfg)]:
+    for log in session_log_files(cfg):
         if log.is_file() and not log.is_symlink():
             sources.append(_event_groups(log.read_text(encoding="utf-8"), task_ref))
     directory = ticket_dir_for_ref(cfg, task_ref)
@@ -605,8 +530,6 @@ __all__ = [
     "encode_log_message",
     "log_lines",
     "ref_tag_for_path",
-    "first_activity_map",
-    "first_activity",
     "last_activity_map",
     "iter_log_messages",
     "task_log_lines",

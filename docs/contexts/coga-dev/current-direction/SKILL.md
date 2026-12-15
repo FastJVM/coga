@@ -117,7 +117,7 @@ is `coga status` and the ticket bodies; stage posture is
   [`docs/archive/roadmap.md`](../../../archive/roadmap.md).)
 - **Recurring runs are ordinary tickets with a stable identity (by
   2026-09-02).** One `recurring/<name>` task per template, the serviced
-  period recorded in `coga/log.md`, completed runs cleaned up by Dream,
+  period recorded in the template's `## Recurring` section, completed runs cleaned up by Dream,
   `--force` as a real forced run, and `--all <path>` as the one scheduler
   entry point. Contracts: [`coga/recurring`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md),
   [`coga/recurring/scheduling`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md),

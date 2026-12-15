@@ -323,7 +323,8 @@ def test_report_mode_plans_the_log_migration_and_changes_nothing(repo: Path) -> 
 
 
 def test_apply_backfills_seeds_and_deletes_the_shared_log(repo: Path) -> None:
-    from coga.logfile import first_activity_map
+    from datetime import datetime
+
     from coga.recurring import unmigrated_templates
     from coga.recurring_state import read_serviced_period
     from coga.service_order import creation_times
@@ -331,7 +332,6 @@ def test_apply_backfills_seeds_and_deletes_the_shared_log(repo: Path) -> None:
     _legacy_repo(repo)
     cfg = load_config(repo)
     (repo / "log.md").write_text(CLEAN_LOG, encoding="utf-8")
-    legacy = first_activity_map(cfg)  # the fallback creation_times used so far
     assert sorted(name for name, _ in unmigrated_templates(cfg)) == ["blackboard-size", "local-job"]
     (repo / "log.md").write_bytes(CLEAN_LOG.encode("utf-8") + JUNK)
     original = dedent(TICKET).lstrip()
@@ -357,10 +357,10 @@ def test_apply_backfills_seeds_and_deletes_the_shared_log(repo: Path) -> None:
     assert parked == original.replace("owner: marc\n", "owner: marc\ncreated: 2026-02-01 08:00\n")
     assert (tasks / "no-log" / "ticket.md").read_text(encoding="utf-8") == original
     assert "created: 2026-01-01 00:00" in (tasks / "has-created" / "ticket.md").read_text(encoding="utf-8")
-    # The order the log fallback gave is now stored on the tickets.
+    # Each ticket's earliest log line is now stored on the ticket.
     times = creation_times(cfg, list_tasks(cfg))
-    for ref in ("loose", "team/dir-task"):
-        assert times[ref] == legacy[ref]
+    assert times["loose"] == datetime(2026, 3, 2, 10, 0)
+    assert times["team/dir-task"] == datetime(2026, 3, 1, 9, 0)
     assert read_serviced_period(cfg, "local-job").period == "2026-W04"
     assert read_serviced_period(cfg, "blackboard-size").period == "2026-W03"
     assert "cursor: 7" in (repo / "recurring" / "local-job" / "ticket.md").read_text(encoding="utf-8")

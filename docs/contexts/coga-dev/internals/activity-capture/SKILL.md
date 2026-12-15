@@ -63,7 +63,7 @@ steps, `coga chat`, `coga ticket`, `coga build` and other bootstrap sessions,
 and megalaunch children each emit exactly one record.
 
 - **Agent sessions only.** Deterministic scripts and recipes (Dream workers,
-  trim-log) have no transcript and write nothing; neither does
+  blackboard-size) have no transcript and write nothing; neither does
   a spawn that failed to start (`FileNotFoundError`).
 - **Never raises.** A missing or unparseable transcript, or an append
   failure, becomes a stderr note and unknown/null fields; capture cannot
@@ -74,7 +74,7 @@ and megalaunch children each emit exactly one record.
 - After a child starts, `spawn_agent_session` calls
   `usage_tracking.capture_session` during teardown. Its `append_record`
   writes the usage event through `append_log`: to the ticket's `events.log`,
-  or to `coga/log.md` when the ref has no ticket directory.
+  or to the session log when the ref has no ticket directory.
 
 ## Provider matching — never by file mtime
 

@@ -34,9 +34,9 @@ and the client's own `coga/recurring/*/ticket.md` templates stay in it.
 
 Frozen task artifacts under `coga/tasks/` are historical records, not
 contracts — a stale reference inside a retired ticket is not a finding. Audit
-only the living contract surface. `coga/log.md` is history too, and is larger
-than any shard budget: grep it for an exact term when a claim needs a date or a
-slug, never read it whole.
+only the living contract surface. The event logs (`events.log` files and
+`coga/log/`) are history too: grep them for an exact term when a claim needs
+a date or a slug, never read them whole.
 
 ## Shard partition
 

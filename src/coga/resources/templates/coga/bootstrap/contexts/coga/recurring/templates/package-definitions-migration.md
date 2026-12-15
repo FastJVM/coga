@@ -20,13 +20,13 @@ a migration branch reviewed as a PR.
 4. Back up every local definition being considered, with supporting files.
    Save `coga/recurring/` completely: full blackboards, attachments, parked
    `_name/` directories, `retires.md`, and the prior `jobs.toml` or its absence.
-   Also save frozen `coga/tasks/recurring/` periods and `coga/log.md`. Keep verified backups
+   Also save frozen `coga/tasks/recurring/` periods. Keep verified backups
    outside the checkout. For example, with `backup_dir` set to durable
    backup storage:
 
    ```sh
    git rev-parse HEAD > "$backup_dir/base.rev"
-   tar -C coga -cf "$backup_dir/recurring.tar" recurring tasks/recurring log.md
+   tar -C coga -cf "$backup_dir/recurring.tar" recurring tasks/recurring
    ```
 
    Include ignored state and attachments, not just tracked files. Compare
@@ -57,7 +57,7 @@ Retained custom attachments need a documented full local override.
 
 Write `coga/recurring/jobs.toml` with `true` for stock jobs currently active,
 `false` for explicitly disabled jobs. Keep parked jobs parked, and add no entry
-for deleted jobs. An absent `trim-log` stays unselected. With equivalent local
+for deleted jobs. A bundled job with no entry stays unselected. With equivalent local
 definitions still present, this does not change activation:
 
 ```sh
@@ -79,8 +79,8 @@ without exiting your interactive shell:
 ```sh
 (
 set -e
-name=trim-log     # example: both named siblings have been reviewed as stock
-python - "$name" ticket.py operations.md <<'PY'
+name=autofix      # example: both named siblings have been reviewed as stock
+python - "$name" ticket.py draft.py <<'PY'
 import sys
 from coga.config import load_config
 from coga.atomicio import atomic_write_bytes
@@ -114,7 +114,7 @@ the **current** blackboard. Re-inventory that parent before retrying.
 A parent with no useful state may have no local ticket
 until first use. Verify removed paths separately in the resulting commit. On
 conflict preserve both sides and reconcile newer state
-before retrying. Frozen periods, copied scripts, worklists and the shared log stay intact.
+before retrying. Frozen periods, copied scripts and worklists stay intact.
 
 ## 5. Other reusable definitions
 

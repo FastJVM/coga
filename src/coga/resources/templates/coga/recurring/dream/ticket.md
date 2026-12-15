@@ -338,8 +338,8 @@ the deferrals and unresolved tickets in the run summary.
 Before delegation, create a unique writable temporary run directory outside
 every checkout. Copy the live Retro inputs into its read-only `evidence/`
 snapshot: every eligible resolved task artifact (the bare task
-Markdown file or the complete task directory, including sibling attachments),
-the repo-global `coga/log.md`, local contexts and workflows, and this Dream task's
+Markdown file or the complete task directory, including sibling attachments
+and its `events.log`), local contexts and workflows, and this Dream task's
 current `## Findings`. Use ordinary copies, not symlinks back to Dream's
 mutable checkout. Create a writable `progress.md` alongside `evidence/`, not
 inside it. Pass the snapshot path and Dream's absolute repo root to the
@@ -730,4 +730,5 @@ end with whatever the next run needs.
 Dream's run ticket is deleted at completion. Dream keeps no durable state
 here — every finding ends in a PR, a ticket, or a recorded marker
 instead. `coga recurring` keeps Dream's serviced period in this blackboard's
-`## Recurring` section; `log.md` keeps retained human history; [trim-log](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md) preserves histories of tickets still on disk.
+`## Recurring` section; each ticket's `events.log`, retired to
+`coga/log/retired/` when the ticket is deleted, keeps its history.

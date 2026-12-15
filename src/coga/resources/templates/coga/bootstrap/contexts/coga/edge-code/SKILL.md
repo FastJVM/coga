@@ -10,7 +10,7 @@ description: Packaged ticket and workflow-script code, where it lives, how to fo
 Coga's edge code ships in the `coga` wheel beside the definition that owns it:
 
 - a command ticket's or recurring job's `ticket.py` (for example
-  `bootstrap/megalaunch/ticket.py`, `recurring/trim-log/ticket.py`);
+  `bootstrap/megalaunch/ticket.py`, `recurring/autofix/ticket.py`);
 - a workflow step script's `run.py` and helpers under
   `bootstrap/workflows/_scripts/<ref>/` (for example
   `bootstrap/workflows/_scripts/git/ticket-enter/run.py`);
@@ -90,15 +90,6 @@ unreleased main-branch builds.
 
 The [upgrade procedures](edge-code-upgrades.md) hold the reviewed
 procedures for repositories carrying older copies or shims.
-
-## Audit retention adoption
-
-Fresh init selects the weekly trim-log job with default-on 30-day retention.
-A wheel upgrade alone enables no new schedule in an existing repo. After
-upgrading every writer, run trim-log's `ticket.py --install` with the
-upgraded CLI's interpreter to record the selection in `recurring/jobs.toml`. Follow the
-[adoption and recovery guide](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/operations.md)
-for the exact command and the checks for local customizations and parked jobs.
 
 ## Forking the megalaunch command
 

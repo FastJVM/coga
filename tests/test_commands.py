@@ -24,7 +24,6 @@ from coga.create import create_task
 from coga.config import load_config
 from coga.delete_task import run_delete_task
 from coga.logfile import task_log_lines
-from coga.paths import log_path
 from coga.repl_supervisor import EXPECTED_STEP_ENV, EXPECTED_TASK_ENV, SENTINEL_ENV
 from coga.taskfile import join_task_body, read_blackboard, replace_blackboard
 from coga.tasks import list_tasks, resolve_task
@@ -2049,10 +2048,8 @@ def test_show_handles_missing_blackboard_and_log(repo: Path) -> None:
     from coga.taskfile import replace_blackboard
 
     slug, task_path = _make_task(repo)
-    # Empty the blackboard region and drop the shared log and the ticket's own
-    # `events.log`, so the task has no blackboard content and no history.
+    # Leave the ticket without notes or history.
     replace_blackboard(task_path, "")
-    log_path(load_config(repo)).unlink(missing_ok=True)
     (task_path.parent / "events.log").unlink()
     runner = CliRunner()
     result = report_cli(["show", slug])
@@ -2471,9 +2468,8 @@ def test_status_hides_canceled_by_default_and_all_reports_terminal_totals(
 def _set_log_timestamp(repo: Path, slug: str, when: str) -> None:
     """Replace `slug`'s own `events.log` with one line at the given timestamp.
 
-    Activity time is the latest event per ref across the ticket's `events.log`
-    and `coga/log.md` (maximum, not last line), so the real-time `created`
-    line must go for this backdated line to drive the `updated` column.
+    Status uses the latest timestamp in the ticket log, so the real-time
+    creation event must go for the backdated event to drive the updated column.
     """
     path = repo / "tasks" / slug / "events.log"
     assert path.is_file()
@@ -2592,17 +2588,7 @@ def test_status_tasks_without_log_sort_to_end(repo: Path) -> None:
         slug_override="aaa-nolog",
     )
     _set_log_timestamp(repo, has_log["slug"], "2026-04-30 17:00")
-    # Drop the no-log task's own `events.log` (and any shared-log line for it),
-    # so it has no reconstructable activity at all.
     (no_log["path"] / "events.log").unlink()
-    path = log_path(cfg)
-    if path.exists():
-        kept = [
-            line
-            for line in path.read_text(encoding="utf-8").splitlines()
-            if f"[{no_log['slug']}]" not in line
-        ]
-        path.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8", newline="\n")
 
     runner = CliRunner()
     # Default order (updated desc) — logged task on top, no-log task at bottom.

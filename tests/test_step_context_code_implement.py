@@ -15,6 +15,6 @@ def test_implement_step_uses_the_entered_branch_and_keeps_ticket_state_off_it() 
     assert "recorded Git fields" in text
     assert "The workflow's `enter` script has switched to the recorded branch" in text
     assert "rather than opening a branch by hand" in text
-    assert "without `coga/tasks/**`, `coga/log/**` or `coga/log.md`" in text
+    assert "without `coga/tasks/**` or `coga/log/**`" in text
     assert "`git/ticket-enter/run.py rebase`" in text
     assert "git/open-branch" not in text

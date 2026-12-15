@@ -1,7 +1,7 @@
 """The deterministic half of `recurring/autofix`: select problem lines from the logs.
 
-Reads every event log (`logfile.log_files`: the frozen `coga/log.md`, the
-session logs, the retired ticket logs and every live ticket's `events.log`)
+Reads every event log (`logfile.log_files`: the session logs, the retired
+ticket logs and every live ticket's `events.log`)
 and keeps the events in the window that look like problems: tracebacks and
 crashes, `...Error:`/`...Exception:` lines, nonzero script exits, timeouts,
 the sweep's `failed`/`skipped` outcome lines, and usage records of failed or

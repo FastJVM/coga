@@ -8,7 +8,6 @@ src/coga/resources/prompt-queue.md
 src/coga/resources/prompt-ticket.md
 src/coga/resources/prompt.md
 src/coga/resources/retire.md
-src/coga/resources/templates/coga/.gitattributes
 src/coga/resources/templates/coga/.gitignore
 src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md
@@ -92,7 +91,6 @@ src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md
 src/coga/resources/templates/coga/bootstrap/workflows/draft-for-human.md
 src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md
 src/coga/resources/templates/coga/bootstrap/workflows/recurring/publish-state.md
-src/coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md
 src/coga/resources/templates/coga/coga.toml
 src/coga/resources/templates/coga/context.md
 src/coga/resources/templates/coga/contexts/.gitignore
@@ -107,9 +105,6 @@ src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md
 src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py
 src/coga/resources/templates/coga/recurring/dream/ticket.md
 src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md
-src/coga/resources/templates/coga/recurring/trim-log/operations.md
-src/coga/resources/templates/coga/recurring/trim-log/ticket.md
-src/coga/resources/templates/coga/recurring/trim-log/ticket.py
 src/coga/resources/templates/coga/tasks/coga-build/ticket.md
 src/coga/resources/templates/coga/workflows/_template.md
 src/coga/resources/ticket.md

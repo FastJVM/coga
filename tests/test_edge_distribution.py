@@ -31,7 +31,6 @@ MOVED = (
     "bootstrap/workflows/_scripts/git/session-exit/session_publish.py",
     "bootstrap/megalaunch/ticket.py",
     "bootstrap/slack/ticket.py",
-    "recurring/trim-log/ticket.py",
     "recurring/blocker-reminders/ticket.py",
     "recurring/blackboard-size/ticket.py",
     "recurring/dream/validate-drift/run.py",
@@ -245,7 +244,7 @@ def _install(wheel, installed):
 
 
 def _run(root, env, *args):
-    # A native Windows launch with a real trim and Git publication takes over
+    # A native Windows launch with real Git publication takes over
     # 30 s on the reference box; the timeout only bounds a hang.
     result = subprocess.run([sys.executable, *args], cwd=root, env=env,
                             capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -577,15 +576,15 @@ def test_documented_package_cutover_preserves_state_and_stops_on_failure(tmp_pat
 
     root = tmp_path / "company"
     coga_os = root / "coga"
-    parent = coga_os / "recurring/trim-log"
+    parent = coga_os / "recurring/autofix"
     parent.mkdir(parents=True)
     (coga_os / "coga.toml").write_text(
         'version = 1\n[git]\nenabled = false\n[notification.slack]\nenabled = false\n',
         encoding="utf-8", newline="\n",
     )
     (coga_os / "coga.local.toml").write_text('user = "tester"\n', encoding="utf-8", newline="\n")
-    packaged = ROOT / "src/coga/resources/templates/coga/recurring/trim-log"
-    for name in ("ticket.md", "ticket.py", "operations.md"):
+    packaged = ROOT / "src/coga/resources/templates/coga/recurring/autofix"
+    for name in ("ticket.md", "ticket.py", "draft.py"):
         shutil.copyfile(packaged / name, parent / name)
     ticket = parent / "ticket.md"
     fence = b"<!-- coga:blackboard -->"
@@ -623,7 +622,7 @@ def test_documented_package_cutover_preserves_state_and_stops_on_failure(tmp_pat
         (guard / "sitecustomize.py").write_text(
             "from pathlib import Path\noriginal_unlink = Path.unlink\n"
             "def fail_second_sibling(self, *args, **kwargs):\n"
-            "    if self.name == 'operations.md':\n"
+            "    if self.name == 'draft.py':\n"
             "        raise PermissionError('injected sibling removal failure')\n"
             "    return original_unlink(self, *args, **kwargs)\n"
             "Path.unlink = fail_second_sibling\n", encoding="utf-8", newline="\n",
@@ -634,7 +633,7 @@ def test_documented_package_cutover_preserves_state_and_stops_on_failure(tmp_pat
     assert ticket.read_bytes().split(fence, 1)[1] == saved
     assert worklist.read_bytes() == b"Keep this worklist.\r\n"
     assert not (parent / "ticket.py").exists()
-    assert (parent / "operations.md").exists() == (failure == "conversion")
+    assert (parent / "draft.py").exists() == (failure == "conversion")
     expected = [] if failure == "conversion" else ["recurring list", "validate --json"]
     assert (calls.read_text().splitlines() if calls.exists() else []) == expected
 
@@ -667,119 +666,6 @@ def test_documented_interpreter_refuses_unknown_launcher(tmp_path, shebang):
     launcher.chmod(0o755)
     env = {**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]}
     _operator_command("interpreter", tmp_path, env, success=False)
-
-
-@pytest.mark.parametrize("adopt", [False, True])
-@pytest.mark.parametrize("retention_days", [0, 30])
-def test_installed_trim_log_adoption_and_headless_period(tmp_path, edge_wheels, adopt, retention_days):
-    root, installed, env, guard = _initialized_repo(tmp_path, edge_wheels["B"])
-    coga_os = root / "coga"
-    jobs = coga_os / "recurring/jobs.toml"
-    paths = [jobs]
-    if adopt:
-        # A repo initialized before trim-log: no selection, stock union rule.
-        jobs.write_bytes(jobs.read_bytes().replace(b"trim-log = true\n", b""))
-        attrs = coga_os / ".gitattributes"
-        attrs.write_bytes(attrs.read_bytes().replace(b"/log.md -merge", b"**/log.md merge=union"))
-    if retention_days == 0:
-        shared = coga_os / "coga.toml"
-        shared.write_bytes(shared.read_bytes() + b"\n[log]\nretention_days = 0\n")
-    env["TEST_RETENTION_DAYS"] = str(retention_days)
-    before = {p: p.read_bytes() for p in coga_os.rglob("*") if p.is_file()}
-    script = str(_packaged(installed, "recurring", "trim-log", "ticket.py"))
-    _run(coga_os, env, script, "--install")
-    after = {p: p.read_bytes() for p in coga_os.rglob("*") if p.is_file()}
-    # Adoption selects the packaged job; it copies no definitions.
-    assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} <= set(paths) | {coga_os / ".gitattributes"}
-    assert not (coga_os / "recurring/trim-log").exists()
-    assert b"trim-log = true" in jobs.read_bytes()
-    assert "already installed" in _run(coga_os, env, script, "--install")
-    # Run real Git publication and the reserved script with no agent available.
-    _run(coga_os, env, "-c", '''
-from pathlib import Path
-import os
-import subprocess
-from coga.config import load_config
-from coga.recurring import create_named
-local=Path("coga.local.toml")
-local.write_text(local.read_text().replace("enabled = false", "enabled = true"))
-log=Path("log.md")
-log.write_bytes(b"2000-01-01 00:00 v1 [removed] [human:test] archived old event\\n")
-subprocess.run(["git","add","--all"],check=True)
-subprocess.run(["git","commit","-m","seed installed retention fixture"],check=True,capture_output=True)
-cfg=load_config()
-assert cfg.log_retention_days == int(os.environ["TEST_RETENTION_DAYS"])
-assert create_named(cfg,"trim-log").created
-''')
-    if os.name == "nt":
-        env["PATH"] = str(Path(shutil.which("git")).parent)
-    else:
-        (installed / "bin/git").symlink_to(shutil.which("git"))
-        env["PATH"] = str(installed / "bin")
-    # The real script/CLI still run; only the injected maintenance clock is
-    # fixed so the installed-wheel assertion never depends on today's date.
-    with (guard / "sitecustomize.py").open("a") as stream:
-        stream.write(
-            "from datetime import date\nimport datetime as _datetime\n"
-            "class _Fixed(date):\n"
-            "    @classmethod\n"
-            "    def today(cls):\n"
-            "        return cls(2026, 10, 27)\n"
-            "_datetime.date = _Fixed\n"
-        )
-    _run(coga_os, env, "-m", "coga.cli", "launch", "recurring/trim-log")
-    period = coga_os / "tasks/recurring/trim-log/ticket.md"
-    assert not period.exists()  # finished runs are deleted at completion
-    assert ("archived old event" in (coga_os / "log.md").read_text()) is (retention_days == 0)
-    subjects = subprocess.run(["git", "log", "--format=%s"], cwd=root, capture_output=True, text=True,
-                              encoding="utf-8", check=True).stdout
-    assert "Log: recurring/trim-log — retained" not in subjects
-    assert not (guard / "called").exists()
-
-
-@pytest.mark.parametrize("obstacle", ["fork", "parked", "attribute"])
-def test_installed_trim_adoption_preserves_custom_or_parked_files(tmp_path, edge_wheels, obstacle):
-    root, installed, env, guard = _initialized_repo(tmp_path, edge_wheels["B"])
-    coga_os = root / "coga"
-    if obstacle == "fork":
-        (coga_os / "recurring/trim-log").mkdir(parents=True)
-        # A complete local fork: ticket.md plus its script. A lone ticket.py
-        # is an incomplete override, refused with a different message.
-        (coga_os / "recurring/trim-log/ticket.md").write_bytes(b"---\ntitle: local trim-log\n---\n")
-        (coga_os / "recurring/trim-log/ticket.py").write_bytes(b"# local implementation\n")
-    elif obstacle == "parked":
-        _legacy_local_install(root, installed, "trim-log")
-        (coga_os / "recurring/trim-log").rename(coga_os / "recurring/_trim-log")
-    else:
-        (coga_os / ".gitattributes").write_bytes(b"/log.md merge=custom\n")
-    before = {p: p.read_bytes() for p in coga_os.rglob("*") if p.is_file()}
-    script = str(_packaged(installed, "recurring", "trim-log", "ticket.py"))
-    result = subprocess.run([sys.executable, script, "--install"], cwd=coga_os,
-                            env=env, capture_output=True, text=True, timeout=30)
-    if obstacle == "attribute":
-        assert result.returncode == 0, result.stderr
-        attrs = coga_os / ".gitattributes"
-        assert attrs.read_bytes() == before[attrs]
-    else:
-        assert result.returncode == 2 and "review" in result.stderr
-        assert before == {p: p.read_bytes() for p in coga_os.rglob("*") if p.is_file()}
-    assert not (guard / "called").exists()
-
-
-@windows_skip("POSIX documented interpreter/adoption shell; native installed-wheel adoption is tested separately")
-def test_documented_trim_adoption_uses_resolved_interpreter(tmp_path, edge_wheels):
-    root, installed, env, guard = _initialized_repo(tmp_path, edge_wheels["B"])
-    env["PATH"] = str(installed / "bin") + os.pathsep + env["PATH"]
-    env["COGA_PY"] = _operator_command("interpreter", root, env).strip()
-    # Execute the exact adoption command from the trim-log operations guide.
-    import re
-    ops = _packaged(installed, "recurring", "trim-log", "operations.md").read_text(encoding="utf-8")
-    command = re.search(r"```sh\n(.*?--install)\n```", ops, re.S)[1]
-    result = subprocess.run(["bash", "-c", command], cwd=root / "coga", env=env,
-                            capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "already installed" in result.stdout
-    assert not (guard / "called").exists()
 
 
 @windows_skip("POSIX shell migration runbook")

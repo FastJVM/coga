@@ -49,7 +49,6 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     for log in (dest / "coga").rglob("*.log"):
         log.unlink()
-    (dest / "coga" / "log.md").write_text("", encoding="utf-8")
     for key in ("COGA_TASK_BLACKBOARD", "COGA_TASK_SLUG", "COGA_TASK_TICKET", "COGA_TASK_DIR"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.chdir(dest / "coga")
@@ -154,12 +153,16 @@ def test_ticket_and_retired_logs_are_read(seeded: Path) -> None:
 
 
 def test_legacy_traceback_continuation_stays_with_its_event(seeded: Path) -> None:
-    (seeded / "log.md").write_text(
+    old = seeded / "log" / "20261201T000000Z-000000000000.log"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text(
         f"2026-12-09 11:00 [old/task] [system] child diagnostic\n{TRACEBACK}\n"
         "2026-12-09 11:01 [next/task] [system] finished\n", encoding="utf-8",
     )
     _, [problem] = autofix.select_problems(load_config(seeded), NOW)
-    assert (problem.source, problem.ref, problem.why) == ("log.md", "old/task", "traceback")
+    assert (problem.source, problem.ref, problem.why) == (
+        "log/20261201T000000Z-000000000000.log", "old/task", "traceback",
+    )
     assert problem.message == "child diagnostic\n" + TRACEBACK
 
 
@@ -169,7 +172,8 @@ def test_window_starts_at_the_last_ok_outcome(seeded: Path) -> None:
     _event(log, NOW - timedelta(days=1), "before/task", "system", "Error: already triaged")
     _event(log, NOW - timedelta(days=1), "recurring/autofix", "system:recurring", "run 2026-12-08 ok")
     _event(log, NOW - timedelta(days=1), "after/task", "system", "Error: new failure")
-    _event(seeded / "log.md", NOW - timedelta(days=1), "other/task", "system", "Error: same minute")
+    _event(seeded / "log" / "20261201T000000Z-000000000000.log", NOW - timedelta(days=1),
+           "other/task", "system", "Error: same minute")
     _event(log, NOW - timedelta(hours=3), "b/task", "system", "script exited with code 1")
 
     start, found = autofix.select_problems(load_config(seeded), NOW)

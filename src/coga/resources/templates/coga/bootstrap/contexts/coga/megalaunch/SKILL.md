@@ -36,13 +36,13 @@ In a Git checkout, Megalaunch starts from the branch that is checked out and
 refuses a detached `HEAD`. On a `coga/*` ticket branch it switches to the
 base first. A session there publishes its Coga state to the base, so the
 checkout still shows those paths as changed; Megalaunch discards them when
-the local base holds the same bytes and carries `coga/log.md` across. It
+the local base holds the same bytes. It
 refuses, naming the paths, when there are staged changes, changes outside
 Coga state, or Coga state the base lacks (run `coga sync`). Before the first
 ticket and after each one, it switches back to that branch and
 fast-forwards it to its upstream (or `origin/<branch>`), so every ticket
 branches from the current base. The live ticket files (`events.log`
-included), pending `coga/log/` files and `coga/log.md` cross the switch. A switch or fast-forward that fails stops the queue with
+included) and pending `coga/log/` files cross the switch. A switch or fast-forward that fails stops the queue with
 Git's message. A stopped ticket leaves the checkout where it is, for
 recovery.
 
@@ -111,9 +111,8 @@ run the dependency drain, so they cannot expand into unpicked work.
 
 ## Order
 
-Oldest first by `created:`, falling back to the ref's first `coga/log.md`
-line for tickets that predate the field (both committed, so clones agree). A
-ticket with neither sorts after every dated slot, though inside a numbered
+Oldest first by `created:` (committed, so clones agree). A ticket without
+it sorts after every dated slot, though inside a numbered
 block it still runs by its number. A sub-directory with at least one `<n>-` task runs as one block
 anchored at its oldest task, numbered tasks by number (`02-` == `2-`, `10-`
 after `9-`), then unnumbered siblings by age. Top-level tasks never form a

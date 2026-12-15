@@ -53,7 +53,7 @@ def run() -> int:
         coga_root = Path(os.environ["COGA_COGA_OS_ROOT"]).resolve()
         slug = os.environ["COGA_TASK_SLUG"]
         cwd = git_output("rev-parse", "--show-toplevel", cwd=str(path.parent))
-        paths = tuple(p.relative_to(cwd).as_posix() for p in (path, coga_root / "log.md"))
+        paths = (path.relative_to(cwd).as_posix(),)
         fields = read_dev_fields(read_blackboard(path))
         for key in ("reviewed", "branch", "base", "remote", "pr"):
             if key not in fields:

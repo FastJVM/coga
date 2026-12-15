@@ -1095,8 +1095,8 @@ def scan_due(
 # `created|reused <ref> for <period>` lines. Those lines are now plain
 # history. A template that still has them but no `## Recurring` section has
 # not been migrated: treating it as "never serviced" would re-run a period
-# that already ran, so the sweep, a named launch, validation and trim-log
-# refuse it until the one-shot migration has run. The operator runs the migration explicitly.
+# that already ran, so the sweep, a named launch and validation refuse it
+# until the one-shot migration has run. The operator runs the migration explicitly.
 MIGRATION_HINT = "run `coga launch bootstrap/migrate -- --apply`"
 _LEGACY_LEDGER_RE = re.compile(r"^(?:created|reused)\s+\S+\s+for(?:\s|$)")
 
@@ -1130,7 +1130,7 @@ def unmigrated_message(name: str, path: Path) -> str:
     return (
         f"coga/log.md still holds serviced-period ledger records for "
         f"recurring/{name}, but {path} has no `## Recurring` section; "
-        f"{MIGRATION_HINT} before the next sweep or trim-log"
+        f"{MIGRATION_HINT} before the next sweep"
     )
 
 

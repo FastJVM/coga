@@ -12,7 +12,7 @@ steps:
 
 Script-backed recurring task. `coga launch` runs the period task's reserved
 `ticket.py`, which renders last completed ISO week's agent token usage from
-`coga/log.md` with the template's `report.py` — a header naming the
+the event logs with the template's `report.py` — a header naming the
 configured user, total tokens split into non-cache-read and cache-read
 amounts, sessions, the four token categories, labeled per-agent and per-model
 splits, the unknown-session floor — and

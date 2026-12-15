@@ -39,7 +39,7 @@ def _git_updated_by_slug(
     return out
 
 def last_updated_map(cfg: Config, refs: list[TaskRef]) -> dict[str, datetime]:
-    """Latest event per listed ticket: its own `events.log` plus `coga/log.md`."""
+    """Latest event per listed ticket, from its own `events.log`."""
     return last_activity_for(cfg, {ref.id_slug: ref.path for ref in refs})
 
 

@@ -10,8 +10,6 @@ from coga.config import load_config
 from coga.logfile import (
     append_log,
     decode_log_message,
-    first_activity,
-    first_activity_map,
     iter_log_messages,
     last_activity_map,
     ref_tag_for_path,
@@ -74,33 +72,6 @@ def test_path_derived_tags_match_nested_task_history(
         assert logfile.session_log_files(cfg)[0].read_bytes() == line
 
 
-def test_first_activity_is_earliest_line_even_when_log_is_unsorted(
-    repo: Path,
-) -> None:
-    """`merge=union` can leave the log unsorted; the minimum timestamp wins."""
-    cfg = load_config(repo)
-    log_path(cfg).write_text(
-        "2026-06-05 09:00 [alpha] [human:marc] bumped\n"
-        "2026-06-01 10:00 [alpha] [human:marc] created\n"
-        "not a log line\n"
-        "2026-06-03 11:00 [beta] [human:marc] created\n",
-        encoding="utf-8", newline="\n",
-    )
-
-    created = first_activity_map(cfg)
-
-    assert created["alpha"] == datetime(2026, 6, 1, 10, 0)
-    assert created["beta"] == datetime(2026, 6, 3, 11, 0)
-    assert first_activity(cfg, "alpha") == datetime(2026, 6, 1, 10, 0)
-
-
-def test_first_activity_missing_log_returns_none(repo: Path) -> None:
-    cfg = load_config(repo)
-
-    assert first_activity_map(cfg) == {}
-    assert first_activity(cfg, "alpha") is None
-
-
 # A sync failure carrying complete Git stderr, as `mark.py` logs it.
 _GIT_STDERR = (
     "sync failed: git push failed:\n"
@@ -155,15 +126,18 @@ def test_append_log_keeps_other_line_breaking_characters_in_one_event(
 def test_readers_tolerate_legacy_continuation_lines(repo: Path) -> None:
     """Pre-encoding events left untagged continuation lines; skip, never crash."""
     cfg = load_config(repo)
-    log_path(cfg).write_text(
+    legacy = (
         "2026-06-01 10:00 [alpha] [git] sync failed: git push failed:\n"
         "[alpha] To github.com:org/repo.git\n"
         " ! [rejected]        main -> main (fetch first)\n"
         "2026-06-02 10:00 [beta] [human:marc] created\n"
         "hint: stray continuation of beta\n"
-        "2026-06-03 10:00 [alpha] [human:marc] bumped\n",
-        encoding="utf-8", newline="\n",
+        "2026-06-03 10:00 [alpha] [human:marc] bumped\n"
     )
+    log_path(cfg).write_text(legacy, encoding="utf-8", newline="\n")
+    session = repo / "log" / "s0.log"
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text(legacy, encoding="utf-8", newline="\n")
 
     assert list(iter_log_messages(cfg)) == [
         ("alpha", "sync failed: git push failed:"),
@@ -174,7 +148,6 @@ def test_readers_tolerate_legacy_continuation_lines(repo: Path) -> None:
         "alpha": datetime(2026, 6, 3, 10, 0),
         "beta": datetime(2026, 6, 2, 10, 0),
     }
-    assert first_activity(cfg, "alpha") == datetime(2026, 6, 1, 10, 0)
     # `coga show` keeps each legacy continuation with the event it follows.
     assert task_log_lines(cfg, "alpha") == [
         "2026-06-01 10:00 [alpha] [git] sync failed: git push failed:",
@@ -199,11 +172,11 @@ def test_version_marker_preserves_legacy_text_and_distinguishes_new_events(repo:
     assert log_path(cfg).read_bytes() == legacy.encode()  # frozen
     assert list(iter_log_messages(cfg)) == [("alpha", message)]
     assert _messages((directory / "events.log").read_bytes()) == [("alpha", message)]
-    assert first_activity(cfg, "alpha") == datetime(2026, 6, 1, 10, 0)
     assert last_activity_map(cfg)["alpha"] == datetime.strptime(
         written.decode()[:16], "%Y-%m-%d %H:%M"
     )
-    assert task_log_lines(cfg, "alpha") == [legacy.rstrip("\n"), written.decode().rstrip("\n")]
+    # The retired shared log is not history any more.
+    assert task_log_lines(cfg, "alpha") == [written.decode().rstrip("\n")]
 
 
 # --- per-ticket logs ----------------------------------------------------------
@@ -372,7 +345,7 @@ def test_retirement_refuses_a_linked_destination(repo: Path, tmp_path: Path) -> 
 def test_collation_never_fuses_files_and_keeps_the_latest_time(repo: Path) -> None:
     cfg = load_config(repo)
     directory = _ticket(repo, "alpha")
-    log_path(cfg).write_text("2026-06-09 10:00 v1 [alpha] [system] shared newest")
+    log_path(cfg).write_text("2026-06-09 10:00 v1 [alpha] [system] retired shared log")
     (directory / "events.log").write_text(
         "2026-06-01 10:00 v1 [alpha] [system] live old\n", encoding="utf-8",
     )
@@ -384,9 +357,9 @@ def test_collation_never_fuses_files_and_keeps_the_latest_time(repo: Path) -> No
 
     activity = last_activity_map(cfg)
 
-    assert activity["alpha"] == datetime(2026, 6, 9, 10, 0)
+    assert activity["alpha"] == datetime(2026, 6, 6, 10, 0)
     assert activity["gone"] == datetime(2026, 6, 5, 10, 0)
-    assert logfile.log_files(cfg) == [log_path(cfg), session, retired, directory / "events.log"]
+    assert logfile.log_files(cfg) == [session, retired, directory / "events.log"]
 
 
 def test_a_stray_events_log_without_a_ticket_contributes_nothing(repo: Path) -> None:
@@ -400,10 +373,12 @@ def test_a_stray_events_log_without_a_ticket_contributes_nothing(repo: Path) -> 
     assert logfile.ticket_log_files(cfg) == []
 
 
-def test_task_log_lines_merges_shared_and_live_by_time(repo: Path) -> None:
+def test_task_log_lines_merges_session_and_live_by_time(repo: Path) -> None:
     cfg = load_config(repo)
     directory = _ticket(repo, "recurring/daily")
-    log_path(cfg).write_text(
+    session = repo / "log" / "s1.log"
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text(
         "2026-06-01 09:00 [recurring/daily] [human] legacy\n"
         "  legacy continuation\n"
         "2026-06-03 09:00 v1 [recurring/daily] [system:recurring] run 2026-06-03 ok\n"

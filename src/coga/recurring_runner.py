@@ -440,11 +440,10 @@ def _print_table(scan: DueScan) -> None:
 class _Publication:
     """What this sweep or named launch hands to the runner's state commit.
 
-    Track outcome refs separately from template files and finished leftovers.
-    Load errors can have an outcome without a readable state file.
+    Template state files and finished leftovers; outcome lines go to the
+    session log, which session end publishes.
     """
 
-    templates: set[str] = field(default_factory=set)
     states: set[str] = field(default_factory=set)
     removed: list[TaskRef] = field(default_factory=list)
     log_failed: bool = False
@@ -477,7 +476,6 @@ def _log_outcome(
             f"recurring/{template}: could not record its outcome: {exc}",
             fg=typer.colors.RED, err=True,
         )
-    pub.templates.add(template)
 
 
 def _recurring_ref(template_name: str) -> str:
@@ -526,7 +524,6 @@ def _report_scan(
     _print_table(scan)
     pub.states.update(task.template for task in scan.tasks if not task.open_run)
     pub.removed.extend(scan.removed_runs)
-    pub.templates.update(ref.slug for ref in scan.removed_runs)
     for task in scan.open_runs:
         _report_open_run(cfg, pub, task)
     for name, msg in scan.errors:
@@ -546,7 +543,7 @@ def _report_scan(
 def _publish_recurring_state(
     cfg: Config, pub: _Publication,
 ) -> bool:
-    """Publish template state, removed leftovers and outcome lines; True if ok.
+    """Publish template state and removed leftovers; True if ok.
 
     The publisher records a failed push on a local ticket so the owner can
     retry the same paths with `coga sync` after the run has been deleted.
@@ -558,8 +555,6 @@ def _publish_recurring_state(
         # Also when a later firing reuses the path: the publisher replaces the
         # base's earlier run and publishes its retired history.
         args += ["--remove", ref.path.name]
-    for name in sorted(pub.templates):
-        args += ["--log-ref", _recurring_ref(name)]
     if not args:
         return True
     try:

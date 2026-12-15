@@ -8,8 +8,7 @@ One-shot migration, kept until every repo has run it. Recurring used to
 decide "already serviced" from `created|reused recurring/<name> for <period>`
 lines in `coga/log.md`. It now reads the template's own `## Recurring` /
 `serviced_period:` field. Until a template is migrated the sweep, a named
-launch, `coga validate` and trim-log refuse it rather than re-fire a serviced
-period.
+launch and `coga validate` refuse it rather than re-fire a serviced period.
 
 Run it from the repo, after upgrading:
 

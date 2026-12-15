@@ -44,7 +44,7 @@ disagrees with Git or GitHub, stop and resolve the discrepancy.
 
 Code lives on the ticket branch; the ticket, its `events.log` included, lives
 on the base. Commit implementation and review changes without
-`coga/tasks/**`, `coga/log/**` or `coga/log.md`, so a PR carries no ticket
+`coga/tasks/**` or `coga/log/**`, so a PR carries no ticket
 state and another ticket's edits never block it. The `exit` script publishes the ticket at every
 step change, so `coga status` on a fresh clone of the base shows it current.
 When all deliverables live under `coga/tasks/**`, the workflow produces no
@@ -69,9 +69,8 @@ retrying.
 ## Branch step scripts
 
 `git/ticket-enter` runs before each step starts. It switches to the recorded
-branch and carries the checkout's live ticket, attachments, pending
-`coga/log/` files and `coga/log.md` across the switch, including any
-attachment deletions.
+branch and carries the checkout's live ticket, attachments and pending
+`coga/log/` files across the switch, including any attachment deletions.
 
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
@@ -107,24 +106,22 @@ changes to those paths before creating the branch.
 
 1. On the ticket branch, it first refuses when the fetched base's copy of
    the ticket's `events.log` is not one this checkout extends
-   ([logs](#logs)). It then commits everything except `coga/tasks/**`,
-   `coga/log/**` and `coga/log.md` as `<slug>: handoff at <step>`, pushes
+   ([logs](#logs)). It then commits everything except `coga/tasks/**` and
+   `coga/log/**` as `<slug>: handoff at <step>`, pushes
    the branch when the remote lacks its tip, and switches back to the base
    with the live ticket files and logs. Other tickets' staged changes stay staged. Unstage any
-   changes to the carried ticket files or log before switching. On the
+   changes to the carried ticket files before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
 2. It publishes one commit on `<remote>/<base>`, built in a temporary index
-   from that ref: this ticket's files, its `events.log` (even when ignored
-   by a `*.log` rule) and any of its own new `coga/log.md` lines.
+   from that ref: this ticket's files and its `events.log` (even when ignored
+   by a `*.log` rule).
    It includes the task directory's tracked and non-ignored attachments and
    leaves nested tickets to their own publishers. When a new run replaces an
    earlier run at the same path, the whole run tree travels together with
    the earlier run's archived history, including its children.
-3. It fast-forwards the local base when it can. The working `coga/log.md`
-   keeps the base's entries and any unpublished local appends. Edits to
-   existing local `coga/log.md` entries require reconciliation before a
-   fast-forward.
+3. It fast-forwards the local base when it can, keeping the carried working
+   files as they are.
 
 `run.py rebase` rebases the ticket branch onto `<remote>/<base>`. It saves
 the live ticket, attachments, and logs at a unique local Git ref and removes
@@ -187,8 +184,8 @@ content, mode or type: changed, deleted and untracked files under
 `coga/tasks/` (ignore rules honoured, each ticket's `events.log` included
 even when ignored; parked directories and group `README.md` files
 included) and pending files under `coga/log/`. Never code, `coga.toml`,
-`coga.local.toml`, `context.md`, `contexts/`, `workflows/`,
-`recurring/` or `coga/log.md`. A path equal to `HEAD` is not a change, so
+`coga.local.toml`, `context.md`, `contexts/`, `workflows/` or
+`recurring/`. A path equal to `HEAD` is not a change, so
 an untouched old copy of a ticket on an old branch, or a ticket the branch
 predates, is never published. Only changed entries are written into the
 remote tip's tree. If adding a file would displace a remote-only directory
@@ -294,8 +291,8 @@ Shipped recurring workflows stay in the original checkout on the base branch.
   when the base and events are unchanged. The removal commit uses the later
   of the parent commit time and the latest run event time. If the push landed
   before local cleanup failed, sync finishes cleanup and catches up the base.
-- The runner publishes template state, leftover removals and outcomes in
-  its own commit. [Publication and recovery](../recurring/SKILL.md#publication)
+- The runner publishes template state and leftover removals in its own
+  commit; its outcome lines go to the session log. [Publication and recovery](../recurring/SKILL.md#publication)
 
 Every period publish builds on the remote tip. A local base that is ahead
 stops fast-forwarding after the first period publishes, and every later
@@ -307,7 +304,7 @@ base once, before they create a run or delete a leftover:
    nothing is checked; with no publication remote, this is the whole check.
 2. No modified tracked file under the Coga root, so a sweep never
    fast-forwards over, or publishes alongside, someone's uncommitted ticket
-   edit. Appends to `coga/log.md` or a ticket's `events.log`, changes
+   edit. Appends to a ticket's `events.log`, changes
    under `coga/log/`, and changes below the blackboard fence
    in `coga/recurring/<name>/ticket.md` are exempt. Untracked files,
    such as new tickets, and changes outside the Coga root never refuse.
@@ -339,8 +336,8 @@ declares them) never publish their state; `coga validate` warns
 `stale-workflow` for each live one. They are rewritten by
 `coga launch bootstrap/migrate-step-scripts`, a temporary command ticket.
 Review the report before running with `-- --apply`. When a branch holds the live ticket, the migration publishes
-that state to the base and restores the branch's task and audit-log paths to
-their merge-base versions in one atomic push. Reconcile any reported
+that state to the base and restores the branch's task tree to its
+merge-base version in one atomic push. Reconcile any reported
 conflicts, unpublished branch work or different recorded base first.
 `-- --path <ticket>` rewrites a ticket in the working tree for manual
 recovery; a relative path resolves against the directory `coga` was run
@@ -374,7 +371,7 @@ launches and the periods a sweep launches skip it.
   launch and prints the commands.
 - **Checkout rules.** Before applying, the checkout must be on the base with
   a clean index and work tree: nothing untracked, and no ignored files under
-  `tasks/`, `log/` or `log.md`. With a remote, the local base must equal the
+  `tasks/` or `log/`. With a remote, the local base must equal the
   fetched `<remote>/<base>`. A target reached through a symlink refuses
   before any write. Outside Git the workers apply in place.
 - **One publication.** `git/migration-publish` stages exactly the Coga-root
@@ -422,25 +419,23 @@ Coga commands append events; agents and humans never edit a log.
   file. A process outside the CLI creates an id on its first write. The
   session publish adds session logs by blob, so a user `*.log` ignore rule
   does not hide them.
-- **Retired file**: `coga/log.md` is frozen: no command appends to it, and
-  `coga init` no longer creates it. `coga launch bootstrap/migrate --
-  --apply` keeps each ticket's creation time and each recurring template's
-  serviced period from it, best-effort, then deletes it; its committed
-  history stays in Git and unpublished lines are lost. Run the migration in
-  every checkout, then commit the result. `coga validate` warns
-  (`legacy-shared-log`) while the file exists. Until the migration runs, the
-  readers below still collate it, the `.gitattributes` scaffold still sets
-  `merge=union` on it, and log compaction snapshots it and preserves bytes
-  appended before its final read. A base publisher stages its merged lines
-  only while the fetched base still has the file, so a migrated base never
-  gets it back. If Git refuses a pull over a dirty `coga/log.md`, run the
-  migration first, then pull.
+- **Retired file**: Reports and state publishers ignore `coga/log.md`.
+  A dirty copy can block a branch switch or enter a code commit. Before
+  resuming branch work, run `coga launch
+  bootstrap/migrate -- --apply`. It keeps each ticket's creation time and each
+  recurring template's serviced period from it, best-effort, then deletes
+  it; its committed history stays in Git and unpublished lines are lost.
+  Run the migration in every checkout, then commit the result. `coga
+  validate` warns (`legacy-shared-log`) while the file exists, and recurring
+  commands refuse a template whose serviced period is only in its legacy
+  ledger. Remove the old `/log.md merge=union` rule from
+  `coga/.gitattributes` after migration.
 
 Readers collate these files, parsing each on its own. `coga usage`
-([coga/usage](../usage/SKILL.md)) and idle detection read every file. `coga show` combines matching session and legacy log lines with the
+([coga/usage](../usage/SKILL.md)) and idle detection read every file. `coga show` combines matching session log lines with the
 live ticket’s `events.log`, ordered by timestamp. This includes recurring
 sweep outcomes and the recorded history of bootstrap commands. The `coga status` updated
-column reads the displayed tickets' logs and `coga/log.md`. Hidden terminal
+column reads the displayed tickets' logs. Hidden terminal
 tickets do not contribute log reads.
 
 Each ticket log has one writer: only one checkout holds a ticket at a time,

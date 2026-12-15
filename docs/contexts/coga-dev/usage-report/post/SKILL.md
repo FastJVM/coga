@@ -48,11 +48,11 @@ infra (`coga.config`, `coga.tasks`, `coga.usage`, `coga.notification`).
    `fatal=False` means a delivery miss is reported on stderr but the shim
    still closes its step with `coga bump`, so the period never sticks
    `active` over a webhook problem. Known gap: the miss is **not**
-   recorded in `log.md`. `SlackChannel.send` writes its failure audit line
+   recorded in an event log. `SlackChannel.send` writes its failure audit line
    only when the post passes `task_path`; `ticket.py` passes none.
    Check the period's stderr, not the log, for a missed week.
 4. **No cursor.** The template declares no `state_keys:`. Given the same
-   `coga/log.md`, the same window renders the same text, so a missed or
+   event logs, the same window renders the same text, so a missed or
    undelivered week is recovered by hand:
 
    ```sh

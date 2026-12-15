@@ -5,7 +5,6 @@ from report_helpers import report_cli
 import dataclasses
 import json
 import os
-import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -731,16 +730,16 @@ def test_load_records_reads_encoded_and_legacy_backslash_records(
     legacy = dataclasses.replace(
         record, session_id="legacy", outcome=r"C:\temp\file literal \n and \\"
     )
-    log = coga_os / "log.md"
+    log = _legacy_log(coga_os)
     log.write_text(
         f"2026-06-23 11:00 [work] [system] {legacy.to_json()}\n", encoding="utf-8"
     , newline="\n")
 
     append_record(cfg, record)
 
-    assert len(log.read_text(encoding="utf-8").splitlines()) == 1  # frozen legacy
+    assert len(log.read_text(encoding="utf-8").splitlines()) == 1  # untouched by the append
     assert len(session_log(coga_os).read_text(encoding="utf-8").splitlines()) == 1
-    assert load_records(cfg) == [legacy, record]
+    assert load_records(cfg) == [record, legacy]  # session logs before retired
 
 
 def _usage_cfg(tmp_path: Path):
@@ -778,45 +777,15 @@ def _usage_record(**changes: object) -> UsageRecord:
     return dataclasses.replace(record, **changes)
 
 
+def _legacy_log(coga_os: Path) -> Path:
+    """A retired log holding seeded records."""
+    path = coga_os / "log" / "retired" / "legacy.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _record_line(record: UsageRecord, minute: str = "12:00") -> str:
     return f"2026-06-23 {minute} [work] [system] {record.to_json()}\n"
-
-
-def _legacy_union_merge(*, current: str, base: str, other: str, tmp: Path) -> str:
-    """The pre-cap `publish` landing: plain `git merge-file --union`.
-
-    Retained logs were landed this way before `_merge_union_bytes` capped
-    re-added lines, so this reproduces the duplicates history still holds.
-    """
-    files = [tmp / name for name in ("current", "base", "other")]
-    for path, data in zip(files, (current, base, other)):
-        path.write_text(data, encoding="utf-8", newline="\n")
-    subprocess.run(
-        ["git", "merge-file", "--union", *map(str, files)], check=True
-    )
-    return files[0].read_text(encoding="utf-8")
-
-
-def test_load_records_collapses_union_duplicate_lines(tmp_path: Path) -> None:
-    cfg = _usage_cfg(tmp_path)
-    x = _usage_record(session_id="x", ts="2026-06-23T12:00:00.000001Z")
-    y = _usage_record(session_id="y", ts="2026-06-23T12:05:00.000001Z")
-    z = _usage_record(session_id="z", ts="2026-06-23T12:03:00.000001Z")
-    base = "2026-06-23 11:00 [work] [human:marc] created\n"
-    merged = _legacy_union_merge(
-        current=base + _record_line(x) + _record_line(y, "12:05"),
-        base=base,
-        other=base + _record_line(z, "12:03") + _record_line(x),
-        tmp=tmp_path,
-    )
-    assert merged.count(x.to_json()) == 2
-    (tmp_path / "coga" / "log.md").write_text(merged, encoding="utf-8", newline="\n")
-
-    records = load_records(cfg)
-
-    assert records == [x, y, z]
-    assert rollup(records).overall == rollup([x, y, z]).overall
-    assert rollup(records).overall.sessions == 3
 
 
 @pytest.mark.parametrize("copies", [2, 3, 4])
@@ -831,7 +800,7 @@ def test_load_records_collapses_non_adjacent_copies(
         lines.append(_record_line(x, f"12:0{i}"))
         lines.append(f"2026-06-23 12:0{i} [work] [human:marc] note {i}\n")
     lines.insert(1, _record_line(other, "12:30"))
-    (tmp_path / "coga" / "log.md").write_text(
+    _legacy_log(tmp_path / "coga").write_text(
         "".join(lines), encoding="utf-8", newline="\n"
     )
 
@@ -930,7 +899,7 @@ def test_record_identity_is_message_text_not_parsed_value(tmp_path: Path) -> Non
     reordered = json.dumps(dict(reversed(list(payload.items()))))
     spaced = json.dumps(payload, indent=None, separators=(", ", ": "))
     assert len({record.to_json(), reordered, spaced}) == 3
-    log = tmp_path / "coga" / "log.md"
+    log = _legacy_log(tmp_path / "coga")
     log.write_text(
         "".join(
             f"2026-06-23 12:00 [work] [system] {text}\n"
@@ -966,7 +935,7 @@ def test_duplicate_legacy_schema_lines_collapse_per_schema(tmp_path: Path) -> No
     }
     schema_one = json.dumps({"schema": 1, **shared}, separators=(",", ":"))
     schema_two = json.dumps({"schema": 2, **shared}, separators=(",", ":"))
-    (tmp_path / "coga" / "log.md").write_text(
+    _legacy_log(tmp_path / "coga").write_text(
         "".join(
             f"2026-06-23 12:0{i} [old-work] [system] {text}\n"
             for i, text in enumerate((schema_one, schema_two, schema_one, schema_two))
@@ -1085,7 +1054,7 @@ def test_load_schema_two_record_without_exit_fields_reads_null(
     del older["exit_code"]
     del older["exit_kind"]
     _write(
-        coga_os / "log.md",
+        _legacy_log(coga_os),
         "2026-10-15 12:00 [old-work] [system] "
         + json.dumps(older, separators=(",", ":"))
         + "\n"
@@ -1135,7 +1104,7 @@ def test_load_schema_one_record_with_activity_fields_absent(tmp_path: Path) -> N
         "usage_status": "ok",
     }
     _write(
-        coga_os / "log.md",
+        _legacy_log(coga_os),
         "2026-06-23 12:00 [old-work] [system] "
         + json.dumps(old_record, separators=(",", ":"))
         + "\n",
@@ -1270,7 +1239,7 @@ def test_usage_command_counts_duplicated_lines_once(
         output_tokens=None,
         usage_status="unknown",
     )
-    (tmp_path / "coga" / "log.md").write_text(
+    _legacy_log(tmp_path / "coga").write_text(
         _record_line(known)
         + _record_line(unknown, "12:10")
         + _record_line(known, "12:20")
@@ -1771,10 +1740,11 @@ def test_deleted_tickets_usage_survives_in_its_retired_log(tmp_path: Path) -> No
 def test_load_records_reads_every_log_once_per_record(tmp_path: Path) -> None:
     cfg = _usage_cfg(tmp_path)
     one, two, three = (_usage_record(session_id=s) for s in ("one", "two", "three"))
-    (cfg.repo_root / "log.md").write_text(_record_line(one), encoding="utf-8")
     session = cfg.repo_root / "log" / "s.log"
     session.parent.mkdir(parents=True)
-    session.write_text(_record_line(two).rstrip("\n"), encoding="utf-8")  # no final LF
+    session.write_text(_record_line(one), encoding="utf-8")
+    later = cfg.repo_root / "log" / "t.log"
+    later.write_text(_record_line(two).rstrip("\n"), encoding="utf-8")  # no final LF
     retired = cfg.repo_root / "log" / "retired" / "work.log"
     retired.parent.mkdir(parents=True)
     # An interrupted retirement can leave a record in two files.

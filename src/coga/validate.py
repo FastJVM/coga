@@ -1511,7 +1511,7 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
         ):
             # The sweep-owned `## Recurring` / `serviced_period:` must parse, and a
             # template still carrying old `coga/log.md` ledger records needs the
-            # one-shot migration before it runs (or trim-log erases them).
+            # one-shot migration before it runs.
             try:
                 serviced_period(cfg, source.name, legacy)
             except RecurringError as exc:

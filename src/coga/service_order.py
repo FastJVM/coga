@@ -2,9 +2,8 @@
 
 Two rules, in one sort key:
 
-1. **Age.** Tasks are serviced oldest-first by the `created:` field, falling
-   back to the first `coga/log.md` line for tickets that predate it (see
-   `creation_times`). Both are committed content, so the ordering survives
+1. **Age.** Tasks are serviced oldest-first by the `created:` field (see
+   `creation_times`). It is committed content, so the ordering survives
    clones where file mtimes collapse to "all equal".
 2. **Numbered sub-directories.** A sub-directory whose tasks are named
    `1-schema`, `2-migrate`, `3-cutover` runs in that number order. The prefix
@@ -34,7 +33,6 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 
 from coga.config import Config
-from coga.logfile import first_activity_map
 from coga.tasks import TaskRef
 from coga.ticket import Ticket, TicketError, parse_created
 
@@ -122,30 +120,18 @@ def service_order(
 def creation_times(cfg: Config, refs: Sequence[TaskRef]) -> dict[str, datetime]:
     """Map each ref's `id_slug` to its creation time.
 
-    A valid `created:` field wins. Only refs without one fall back to
-    `first_activity_map` (earliest log line of any kind, so existing tickets
-    keep the order they had before the field existed); the log is read at
-    most once, and not at all when every ref has the field. An unreadable
-    ticket is skipped here and left to `coga validate` to report.
+    Refs without a valid `created:` field are left out and sort last. An
+    unreadable ticket is skipped here and left to `coga validate` to report.
     """
     out: dict[str, datetime] = {}
-    missing: list[str] = []
     for ref in refs:
         try:
             ticket = Ticket.read(ref.ticket_path)
         except TicketError:
-            missing.append(ref.id_slug)
             continue
         created = parse_created(ticket.created)
-        if created is None:
-            missing.append(ref.id_slug)
-        else:
+        if created is not None:
             out[ref.id_slug] = created
-    if missing:
-        legacy = first_activity_map(cfg)
-        for slug in missing:
-            if slug in legacy:
-                out[slug] = legacy[slug]
     return out
 
 

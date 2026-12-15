@@ -89,7 +89,6 @@ explained beside the key in the shipped `coga.toml`.
 | `[agents.<name>]` | `cli`, `file` (both required), `mode`, `name_flag`, `session_id_flag`, `launch_args`, `discussion`, `peer` | both; local overlays shared key by key (explained in the shipped `coga.toml`) |
 | `[notification]` | `channels`, `slack` | both |
 | `[notification.slack]` | `webhook`, `important_webhook`, `enabled`, `gifs`, `users` | both; local wins ([coga/notifications](../notifications/SKILL.md)) |
-| `[log]` | `retention_days` (non-negative integer, default `30`; `0` disables trimming) | shared only |
 | `[recurring]` | `idle_days` (non-negative integer, default `14`; `0` disables inactivity gating) | shared only |
 | `[session]` | `exit` (step script ref run when the outermost `coga` process ends, default `"git/session-exit"`; `""` disables session publication, for example in a repo not using Git); see [session publish](../git/SKILL.md#session-publish) | shared only |
 | `[launch]` | `idle_timeout`, `max_session` | shared only |
@@ -166,13 +165,6 @@ Booleans, negative values and non-integers raise `ConfigError`. The activity
 signal, calendar boundary and sweep overrides are owned by
 [recurring scheduling](../recurring/scheduling/inactivity/SKILL.md).
 
-`[log].retention_days` cannot be overridden locally. Booleans, negative values,
-non-integers, non-table values and unknown keys fail config loading. Very large
-positive integers saturate at `datetime.min` when computing the cutoff. Days
-are local calendar days, matching timezone-free log envelopes: complete
-unprotected events strictly before local midnight on today minus the window
-expire. The boundary and future timestamps stay. The
-[trim-log ticket](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/ticket.md)
-owns exceptions and its weekly schedule; its
-[operations guide](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/trim-log/operations.md)
-owns default-on adoption for existing repos.
+`[log]` is retired with the trim-log job and the shared `coga/log.md` it
+trimmed. A `[log]` table fails config loading as an unknown section; delete
+it.

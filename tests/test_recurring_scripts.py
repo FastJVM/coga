@@ -38,7 +38,6 @@ SCRIPTED_TEMPLATES = (
     ("autofix", "build"),
     ("blackboard-size", "run"),
     ("blocker-reminders", "run_blocker_reminders"),
-    ("trim-log", "run_trim_log"),
 )
 
 

@@ -311,13 +311,12 @@ def repo_context_path(cfg: Config) -> Path:
 
 
 def log_path(cfg: Config) -> Path:
-    """The legacy shared audit log, never a prompt layer.
+    """The retired shared audit log, which `bootstrap/migrate` deletes.
 
-    Frozen: no command appends to it any more. Readers still collate its
-    legacy lines until the log migration folds them into per-file logs. A
-    live ticket's events go to its own `events.log`, and events with no
-    ticket go to the session log (`session_log_path`). `coga.logfile` owns
-    event IO; the trim-log ticket owns retention of this file.
+    Nothing writes it. Only the legacy recurring-ledger guard, validation and
+    the migrations read it. A live ticket's events go to its own
+    `events.log`, and events with no ticket go to the session log
+    (`session_log_path`). `coga.logfile` owns event IO.
     """
     return cfg.repo_root / "log.md"
 

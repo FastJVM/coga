@@ -47,7 +47,7 @@ checkout.
   tickets into coherent PR batches itself.
 - Inputs: a caller-created read-only snapshot of each source task's complete
   resolved artifact (its full task directory, including sibling
-  attachments), the repo-global `coga/log.md`, Dream's live `## Findings` when
+  attachments and its `events.log`), Dream's live `## Findings` when
   present, and every local context file; plus the packaged
   `bootstrap/contexts/` corpus. Load the snapshot and
   packaged corpus once before ticket-by-ticket extraction.
@@ -133,7 +133,7 @@ Do not:
 - land a deletion that leaves a live-tree reference to the deleted task;
 - open a marker-only PR — a PR whose only change is a blackboard `## Retro`
   marker with the source task directory left in place;
-- mutate ticket frontmatter, `events.log`, `log.md`, or `task.lock` before deleting the
+- mutate ticket frontmatter, `events.log` or `task.lock` before deleting the
   source task directory;
 - preserve one-off execution noise as context.
 
@@ -230,10 +230,10 @@ isolated checkout's tracked files for both the task's path relative to the
 Git root and its final slug component (`<task-leaf>`). The leaf search also
 catches relative links such as `../<task-leaf>/ticket.md` that omit the
 full task-root prefix. Leave
-out the task root and the log:
+out the task root and the event logs:
 
 ```bash
-git grep -n -F -e '<tasks-root>/<slug>' -e '<task-leaf>' -- . ':!<tasks-root>' ':!<coga-os>/log.md'
+git grep -n -F -e '<tasks-root>/<slug>' -e '<task-leaf>' -- . ':!<tasks-root>' ':!<coga-os>/log'
 ```
 
 Honor the repository's search restrictions: add exclusion pathspecs for
@@ -340,7 +340,7 @@ delegation in a read-only evidence snapshot, plus the packaged roots
 (`bootstrap/contexts/`, `bootstrap/workflows/`) available in the isolated
 checkout. The snapshot must include local `<contexts-dir>`, local `coga/workflows/`, the
 complete resolved task directory for every selected task (including sibling
-attachments), the repo-global `log.md`, and the
+attachments and its `events.log`), and the
 caller task's live `## Findings` when present. Copies must be ordinary files,
 not symlinks back to the mutable caller checkout. Load the snapshot and
 packaged corpus once at the start of the run.
@@ -429,7 +429,6 @@ Required files:
 
 - snapshot copy of each selected task's complete resolved artifact, including
   its ticket body, blackboard region, and any sibling files
-- snapshot copy of the repo-global `coga/log.md`
 - snapshot copy of the caller task's live `## Findings`, when present
 - snapshot copy of local `<contexts-dir>/**/SKILL.md`
 - package `bootstrap/contexts/**/SKILL.md`
@@ -468,8 +467,8 @@ marker for the same source task.
 
 3. **Read ticket evidence one ticket at a time.**
    For each selected slug, read its snapshot ticket (body + blackboard region),
-   relevant sibling files from its resolved artifact, its `events.log` and its
-   lines in the snapshot repo-global `coga/log.md`, and the snapshot `## Findings` supplied by Dream
+   relevant sibling files from its resolved artifact, its `events.log`, and the
+   snapshot `## Findings` supplied by Dream
    when present.
    Extract candidate durable knowledge: domain facts, repo conventions, sharp
    gotchas, durable decisions, corrected assumptions, known failure modes, and

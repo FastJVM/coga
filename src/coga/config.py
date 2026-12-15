@@ -128,7 +128,6 @@ class Config:
     launch_work_dir: Path | None = None
     # Shared recurring policy; zero disables the control-history idle gate.
     recurring_idle_days: int = 14
-    log_retention_days: int = 30
     # `[session] exit`: the step script the outermost `coga` process runs at
     # session end to publish Coga state (`coga.session`). Shared only; empty
     # disables publication.
@@ -464,7 +463,6 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         launch_idle_timeout=launch_idle_timeout,
         launch_idle_timeout_present=launch_idle_timeout_present,
         recurring_idle_days=_parse_recurring(shared.get("recurring")),
-        log_retention_days=_parse_log(shared.get("log")),
         session_exit=_parse_session(shared.get("session")),
         launch_max_session=launch_max_session,
         launch_work_dir=launch_work_dir,
@@ -565,7 +563,6 @@ _ALLOWED_SHARED_SECTIONS: frozenset[str] = frozenset({
     "telemetry",
     "launch",
     "recurring",
-    "log",
     "session",
     "ticket",
     "aliases",
@@ -1462,19 +1459,6 @@ def require_context_artifact(
         return
     if not artifact.is_file():
         raise ConfigError(f"Context artifact {artifact} is not a regular file.")
-
-
-def _parse_log(shared: object) -> int:
-    """Shared calendar-day retention policy; zero disables maintenance."""
-    if shared is None:
-        return 30
-    if not isinstance(shared, dict):
-        raise ConfigError("[log] must be a table")
-    _reject_unknown_keys(shared, frozenset({"retention_days"}), "[log]")
-    value = shared.get("retention_days", 30)
-    if type(value) is not int or value < 0:
-        raise ConfigError("[log].retention_days must be a non-negative int")
-    return value
 
 
 def _parse_session(shared: object) -> str:

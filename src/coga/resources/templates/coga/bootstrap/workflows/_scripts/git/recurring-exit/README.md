@@ -13,20 +13,19 @@ a delegated run. Do not list it as a workflow step. `coga/git`
    remote when nothing is recorded) and builds one commit on it in a
    temporary index: the run's task files with their `events.log` files, or,
    when the run is `done`, their recursive removal plus the retired logs the
-   deletion will produce, and `log.md` as the base's log plus this run's
-   local lines it lacks. It changes no local file and pushes `<oid>:<base>`.
+   deletion will produce. It changes no local file and pushes `<oid>:<base>`.
 2. Only after that push succeeds does it delete a `done` run from the working
    tree, retiring its logs to exactly the published bytes. It fast-forwards the local base when it is an ancestor and warns
    otherwise. Other tickets' files and unpushed local base commits are never
    published.
 
-`run.py publish-state --state <name>... --remove <run-leaf>... --log-ref <ref>...`
+`run.py publish-state --state <name>... --remove <run-leaf>...`
 is the recurring runner's own publication, once per sweep or named launch:
 template state files (the remote's text above each fence plus the local
 blackboard region), removals of leftovers the sweep deleted with their
-retired logs, and every local `log.md` line for the given refs, each exactly
-once. Every publication follows the log accounting in `coga/git` ("Logs")
-and refuses before pushing.
+retired logs. The session publisher sends the sweep's outcome lines when
+the session ends. Each publisher checks the logs before pushing and refuses
+if their history diverges (see `coga/git`, "Logs").
 
 It never commits, pushes or switches code; a job that changes code opens its
 own branch and pull request. It refuses a `branch:` under `## Dev`. Outside a

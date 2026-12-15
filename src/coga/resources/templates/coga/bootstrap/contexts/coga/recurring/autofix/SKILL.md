@@ -22,8 +22,8 @@ window includes that sweep's own failures.
 ## What it reads
 
 Every event log: each live ticket's `events.log`, the session logs
-`coga/log/*.log`, the retired ticket logs under `coga/log/retired/` and the
-frozen `coga/log.md`. A blocked recurring run and a template that failed to
+`coga/log/*.log` and the retired ticket logs under `coga/log/retired/`. A
+blocked recurring run and a template that failed to
 load appear in the sweep's `run <period> failed` or `skipped` outcome
 lines. A standalone `blocked:` event is an ask for the owner. The
 [`blocker-reminders` job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)

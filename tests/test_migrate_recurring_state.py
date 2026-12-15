@@ -12,8 +12,6 @@ from coga.recurring import RecurringError, serviced_period, unmigrated_templates
 from coga.recurring_state import read_serviced_period, write_serviced_period
 from coga.validate import _check_recurring_templates
 from packaged import migrate_recurring_state as migrate
-from packaged import trim_log
-from coga.log_retention import RetentionError
 
 
 LOCAL_JOB = """
@@ -54,7 +52,7 @@ def repo(tmp_path: Path) -> Path:
     company = tmp_path / "coga"
     _write(company / "coga.toml", 'version = 1\n[agents.claude]\ncli = "claude"\nfile = "CLAUDE.md"\n')
     _write(company / "coga.local.toml", 'user = "marc"\n')
-    _write(company / "recurring" / "jobs.toml", "[jobs]\nblackboard-size = true\ntrim-log = false\n")
+    _write(company / "recurring" / "jobs.toml", "[jobs]\nblackboard-size = true\nresolve-conflicts = false\n")
     _write(company / "recurring" / "local-job" / "ticket.md", LOCAL_JOB)
     _write(company / "recurring" / "other-job" / "ticket.md", LOCAL_JOB)
     _write(company / "recurring" / "bad-only" / "ticket.md", LOCAL_JOB)
@@ -66,7 +64,7 @@ def repo(tmp_path: Path) -> Path:
         _line("recurring/local-job", "created recurring/local-job for nonsense"),
         _line("recurring/other-job", "created recurring/other-job for 2026-W01"),
         _line("recurring/blackboard-size", "created recurring/blackboard-size for 2026-W03"),
-        _line("recurring/trim-log", "created recurring/trim-log for 2026-01-05"),
+        _line("recurring/resolve-conflicts", "created recurring/resolve-conflicts for 2026-01-05"),
         _line("recurring/gone", "created recurring/gone for 2026-W03"),
         _line("recurring/bad-only", "created recurring/bad-only for 2026-13"),
     ])
@@ -90,8 +88,6 @@ def test_guard_refuses_unmigrated_templates_until_the_migration_applies(repo: Pa
         "recurring/bad-only", "recurring/local-job", "recurring/other-job",
         "recurring/blackboard-size",
     }
-    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate -- --apply"):
-        trim_log.trim(cfg)
 
 
 def test_report_only_changes_nothing(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -122,8 +118,8 @@ def test_apply_moves_the_greatest_period_and_settles_runs(
     assert carrier.is_file()
     assert read_serviced_period(cfg, "blackboard-size").period == "2026-W03"
     # Parked, absent and malformed-only refs are reported, not written.
-    assert "recurring/trim-log: template is disabled; skipped" in out
-    assert not (repo / "recurring" / "trim-log").exists()
+    assert "recurring/resolve-conflicts: template is disabled; skipped" in out
+    assert not (repo / "recurring" / "resolve-conflicts").exists()
     assert "recurring/gone: " in out and "skipped" in out.split("recurring/gone: ", 1)[1].splitlines()[0]
     assert "recurring/bad-only: no valid ledger period" in out
 
@@ -175,7 +171,7 @@ def test_all_migrates_every_discovered_repo(repo: Path, tmp_path: Path, capsys) 
     assert read_serviced_period(load_config(second, require_user=False), "local-job").period == "2026-W05"
 
 
-def test_disabled_local_definition_keeps_its_ledger_before_trim(repo: Path) -> None:
+def test_disabled_local_definition_keeps_its_ledger(repo: Path) -> None:
     cfg = load_config(repo)
     with (repo / "recurring/jobs.toml").open("a", encoding="utf-8") as jobs:
         jobs.write("local-job = false\n")
@@ -192,8 +188,6 @@ def test_parked_template_keeps_its_ledger_until_migrated(repo: Path) -> None:
     (repo / "recurring" / "local-job").rename(repo / "recurring" / "_local-job")
     cfg = load_config(repo)
     assert "local-job" in dict(unmigrated_templates(cfg))
-    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate -- --apply"):
-        trim_log.trim(cfg)
     migrate.migrate_repo(cfg, apply=True)
     state = read_serviced_period(cfg, "local-job")
     assert state.path == repo / "recurring" / "_local-job" / "ticket.md"
