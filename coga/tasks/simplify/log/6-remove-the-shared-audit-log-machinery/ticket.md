@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -139,3 +139,71 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/simplify-log-6-remove-the-shared-audit-log-machi
 base: main
 remote: origin
+
+## Owner decisions (2026-12-15, attended)
+
+- Delete the remaining readers of `coga/log.md` too (logfile legacy collation,
+  views, `service_order` fallback, phone-home cursor). Keep `bootstrap/migrate`,
+  the `validate` legacy warning and the `LegacyLedger` guard so unmigrated
+  adopters are told to migrate.
+- Retire `trim-log` entirely: package job, workflow, `coga.log_retention`,
+  `[log] retention_days`, fixtures, tests and this repo's state carrier.
+- This repo was migrated first: `8a3b20f8a` on `main` (111 `created:` lines,
+  `coga/log.md` deleted). The two uncommitted 2026-12-09 orient lines were
+  dropped per the ticket-5 owner decision.
+
+## Notes
+
+- Observed: a failed `ticket-enter/run.py rebase` (dirty non-ticket files)
+  restored an older copy of the live ticket (no `## Dev`) and the committed
+  `coga/log.md`. The saved ref held the right bytes. Worth a follow-up
+  ticket if it reproduces after this change.
+
+## PR
+
+```yaml
+title: Remove the shared audit log machinery
+author: claude
+author_evidence: >-
+  Attended implement session ran on Claude Opus 5.5 (claude-opus-5-5).
+head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
+base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
+depth: deep
+rationale: >-
+  Large removal (125 files, about 2000 lines) across Git step scripts, the recurring runner, megalaunch, config and shipped docs; it drops a public step-script flag and a config section, and has no independent review yet.
+implementation: >-
+  Deletes the code that existed only because coga/log.md was shared and dirty (log carry and merge in ticket_git, ticket-enter/exit, megalaunch, recurring-exit and migrate-step-scripts; fast_forward_base's prefix check; the merge=union scaffold), the remaining legacy readers (logfile collation and first activity, views, service_order fallback), and the whole trim-log job. bootstrap/migrate, the validate legacy warning and the LegacyLedger guard stay.
+deviations: >-
+  Owner decisions in this session widened scope to the remaining readers and all of trim-log. recurring-exit no longer accepts --log-ref and its state commit is now "recurring: template state". A [log] section in coga.toml now fails as unknown. coga init no longer scaffolds coga/.gitattributes. ticket-exit no longer excludes coga/log.md from code commits, so an unmigrated checkout with a dirty log.md would commit it to the ticket branch; the release note tells operators to migrate before the next launch. Dream's retro-done-ticket no longer requires a coga/log.md snapshot, which would have stalled Retro. The ticket-enter rebase was skipped because the branch already sits on origin/main.
+limitations: >-
+  One pre-existing test, test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it, failed in one isolated run here and also at the base; it passed in the full runs. Windows and macOS checks are release-only and were not run.
+files:
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git: Drop the log carry, merge and --log-ref from the shared Git library and step scripts.
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: Leave a ticket branch without carrying the shared log.
+  src/coga/recurring_runner.py: Publish template state only.
+  src/coga/logfile.py: Remove legacy collation and first-activity readers.
+  src/coga/config.py: Remove [log] retention_days.
+  src/coga/resources/templates/coga/recurring/trim-log: Deleted with its workflow, coga.log_retention and tests.
+  docs and shipped topics: Describe per-ticket and session logs only; release note covers the operator steps.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: The code/with-review review step follows.
+checks:
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
+    base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
+    detail: 3099 passed, 27 skipped in 226.86s (Linux).
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    status: passed
+    head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
+    base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
+    detail: Exit 1 with the same 65 issues as origin/main (55 obsolete-key, 4 bad-shape, 3 empty-description, 2 large-blackboard, 1 missing-step-instructions); none new.
+  - command: 'grep -rn "log_path" src/coga'
+    status: passed
+    head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
+    base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
+    detail: No writer of coga/log.md remains; readers are iter_log_messages (LegacyLedger), the validate warning and bootstrap/migrate.
+```
