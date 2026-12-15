@@ -37,7 +37,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -493,15 +493,123 @@ remote: origin
   - Branch exits never commit `log.md`.
   - The only re-creators are the base publishers' line merges, hence the
     three-line guard.
-- The ticket text's step 4 (seed ledgers) has to happen in the same
-  `--apply`, before the delete. Once the log is gone, `LegacyLedger` stops
-  guarding and the sweep would re-fire serviced periods. That is why a
-  malformed-only ledger is a conflict, not a note.
+- Seeding ledgers happens in the same `--apply`, before the delete. A
+  malformed-only ledger is a note (owner decision 1, 2026-12-14), not a
+  conflict.
 
-## Design review (2026-12-14, attended)
+## Implementation (2026-12-15, attended)
 
-The owner accepted the recommendations, then simplified: the log is
-transient, so the migration is best-effort and Git-free. The open questions and the
-evaluator's must-fix list are resolved in the body under
-`### Owner decisions (2026-12-14, design review)` and in the amended
-acceptance criteria. Ready for the owner to pass `review-design`.
+- No rebase needed: the branch was at `origin/main` (`f61e443a9`).
+- **Deviation, owner-approved in session:** the ticket reads `coga/log.md`
+  once itself (`_read_legacy_log`, private copies of the line regexes), not
+  via `logfile.first_activity_map`. That function decodes strict UTF-8, and
+  its `UnicodeDecodeError` is not an `OSError`, so it would crash on the
+  junk the acceptance criteria require us to tolerate. Same min-timestamp
+  rule, so valid logs give identical values.
+- `created-backfill` plans nothing when `coga/log.md` is absent, so the
+  ~134 "no log line" notes appear only on the run that has the log.
+  Parked tickets are looked up by their parked ref (`_v2/x`). In this repo
+  they have no lines under it, so they stay without `created:` (notes).
+- Publisher guard: `ticket_git.publish_ticket`, `_commit_on_base`, and
+  `migrate-step-scripts` `_base_commit` planning (`base_has_log`).
+  Megalaunch `_merged_log` is working-tree carry, not a base publisher, so it
+  is unchanged.
+- No release-notes index existed. Added `docs/release-notes/README.md`,
+  linked from `docs/README.md`.
+- Dry run on a copy of this repo: 112 changes (111 `created:` one-line
+  inserts plus the delete), 0 ledger writes (all templates were already
+  migrated; 7 package jobs show "not enabled" notes).
+  `service_order.creation_times` was byte-identical before and after. A
+  second run printed `Nothing to do.`
+
+## PR
+
+```yaml
+title: Retire coga/log.md through bootstrap/migrate
+author: claude
+author_evidence: Implement session ran Claude Code (Opus 5.5), attended by the owner on 2026-12-15.
+head: 974a3cd21b0e2d0b74e856f8c6aed90f1c5d495d
+base: f61e443a966dd2683e0c5315c8c2e443f8a6a627
+depth: deep
+rationale: Changes adopter migration and base publication. One owner-approved deviation (private tolerant log reader). Not yet independently reviewed.
+implementation: >-
+  bootstrap/migrate gains created-backfill, recurring-ledger and drop-shared-log
+  after tickets-to-directories. Change is generalized to action/detail/perform,
+  and every step plans before any step applies. The log is read once per step,
+  best-effort (errors=replace, unreadable means empty). Only a non-regular
+  coga/log.md is a conflict. Init no longer scaffolds log.md. ticket_git
+  publish_ticket and _commit_on_base, and migrate-step-scripts, merge log lines
+  only when the fetched base still has log.md. validate warns legacy-shared-log
+  before the layout early return. MIGRATION_HINT names bootstrap/migrate.
+deviations: >-
+  The ticket reads coga/log.md itself instead of calling logfile.first_activity_map,
+  which crashes on invalid UTF-8 (owner-approved in session); the result is the
+  same for valid logs. created-backfill plans nothing once coga/log.md is gone,
+  so repeat runs print no notes. Added docs/release-notes/README.md because no
+  release-notes index existed.
+limitations: >-
+  Merging the PR and migrating this repo on main (owner decision 5) are left to
+  the steps after peer review. Python 3.11 was not run (3.12 only). Repo-wide
+  validate shows 5 errors on idle-repo-issue (stale skills: workflow keys);
+  they come from ticket data and are unrelated to this change.
+files:
+  docs/README.md: Link the new release-notes index.
+  docs/release-notes/README.md: New index of release notes.
+  docs/release-notes/retired-shared-log.md: Release note for adopters.
+  src/coga/commands/update.py: Drop log.md from FRESH_SCAFFOLDS.
+  src/coga/recurring.py: MIGRATION_HINT names bootstrap/migrate.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Describe what the migrate command does.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Logs section says coga/log.md is retired, plus the publisher guard and pull recovery.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md: Init no longer scaffolds log.md.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Legacy log wording until the migration.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Migration pointer to bootstrap/migrate.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: created fallback wording, and log.md has no writer.
+  src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py: Publisher guard for the merged log.
+  src/coga/resources/templates/coga/bootstrap/migrate/ticket.md: Document the three new steps.
+  src/coga/resources/templates/coga/bootstrap/migrate/ticket.py: The three new steps and the generalized Change.
+  src/coga/resources/templates/coga/bootstrap/usage/ticket.py: Help string no longer names coga/log.md.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py: Publisher guard in publish_ticket and _commit_on_base.
+  src/coga/resources/templates/coga/log.md: Deleted scaffold.
+  src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py: Classify legacy-shared-log.
+  src/coga/validate.py: legacy-shared-log warning.
+  tests/required_package_resources.txt: Drop the deleted scaffold.
+  tests/test_init.py: Fresh init has no log.md and no warning.
+  tests/test_migrate.py: Log migration, conflict, validate and seeded-fixture tests.
+  tests/test_migrate_recurring_state.py: New hint text.
+  tests/test_migrate_step_scripts.py: A base without log.md is not given one.
+  tests/test_packaging.py: Drop coga/log.md counterpart entries.
+  tests/test_ticket_enter_exit.py: Publisher guard test.
+  tests/test_trim_log.py: New hint text.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step.
+checks:
+  - command: TMPDIR=$HOME/.cache/coga-pytest PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 974a3cd21b0e2d0b74e856f8c6aed90f1c5d495d
+    base: f61e443a966dd2683e0c5315c8c2e443f8a6a627
+    detail: 3147 passed, 27 skipped in 270s; Pop!_OS 24.04, Linux 7.2.15, Python 3.12.12.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli launch bootstrap/migrate -- --apply (on a scratch copy of this repo's coga/)
+    status: passed
+    head: 974a3cd21b0e2d0b74e856f8c6aed90f1c5d495d
+    base: f61e443a966dd2683e0c5315c8c2e443f8a6a627
+    detail: 112 changes (111 one-line created inserts and the delete); creation_times identical before and after; second run Nothing to do.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    status: passed
+    head: 974a3cd21b0e2d0b74e856f8c6aed90f1c5d495d
+    base: f61e443a966dd2683e0c5315c8c2e443f8a6a627
+    detail: legacy-shared-log warn present before migration as intended; 5 errors on idle-repo-issue unrelated to this change.
+```
+
+## Handoff (implement → peer-review)
+
+- Remaining per owner decision 5, after peer review and PR: merge the PR
+  without waiting, then on a clean `main` run
+  `coga launch bootstrap/migrate -- --apply` with the merged package, commit
+  `Migrate: backfill created, seed ledgers, drop coga/log.md` to `main`,
+  push, and record its OID plus "no `legacy-shared-log`" from
+  `coga validate --json` here.
+- This checkout's `coga/log.md` has 2 unpublished appended lines (working
+  tree). They are lost on migration (accepted).
