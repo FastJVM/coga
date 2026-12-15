@@ -2,6 +2,7 @@
 title: 1 Make every ticket directory form
 status: done
 owner: nicktoper
+created: 2026-12-04 22:45
 contexts:
 - coga-dev/principles
 workflow:

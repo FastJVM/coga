@@ -2,6 +2,7 @@
 title: Dissolve coga_edge into ticket- and skill-owned code
 status: done
 owner: nicktoper
+created: 2026-12-04 12:06
 contexts:
 - coga-dev/principles
 - coga-dev/microkernel

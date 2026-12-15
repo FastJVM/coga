@@ -2,6 +2,7 @@
 title: no weird state in personal dir
 status: done
 owner: nicktoper
+created: 2026-11-21 10:29
 contexts:
 - coga-dev/principles
 workflow:

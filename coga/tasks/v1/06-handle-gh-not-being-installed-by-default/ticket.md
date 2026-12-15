@@ -2,6 +2,7 @@
 title: Handle gh not being installed by default
 status: canceled
 owner: zach
+created: 2026-11-30 21:59
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter

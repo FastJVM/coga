@@ -2,6 +2,7 @@
 title: 'for V1: complete thinkpick project'
 status: canceled
 owner: nicktoper
+created: 2026-10-28 15:51
 workflow: null
 ---
 

@@ -2,6 +2,7 @@
 title: Move launch temporaries out of hidden .coga into a configurable work dir
 status: done
 owner: nicktoper
+created: 2026-12-01 14:41
 contexts:
 - coga-dev/principles
 - coga/launch

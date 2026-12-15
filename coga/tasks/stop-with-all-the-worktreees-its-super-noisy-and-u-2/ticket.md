@@ -2,6 +2,7 @@
 title: stop with all the worktreees its super noisy and useless
 status: canceled
 owner: nicktoper
+created: 2026-09-22 10:59
 workflow: null
 ---
 

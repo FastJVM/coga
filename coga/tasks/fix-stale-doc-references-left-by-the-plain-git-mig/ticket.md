@@ -2,6 +2,7 @@
 title: Fix stale doc references left by the plain-Git migration
 status: done
 owner: nicktoper
+created: 2026-12-04 10:51
 workflow:
   name: code/with-review
   enter: git/ticket-enter

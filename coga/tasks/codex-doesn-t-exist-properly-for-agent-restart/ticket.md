@@ -2,6 +2,7 @@
 title: codex doesn't exist properly for agent restart
 status: canceled
 owner: nicktoper
+created: 2026-09-29 21:52
 workflow: null
 ---
 

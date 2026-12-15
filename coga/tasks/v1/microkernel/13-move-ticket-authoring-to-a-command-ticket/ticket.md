@@ -2,6 +2,7 @@
 title: Move ticket authoring to a command ticket
 status: done
 owner: nicktoper
+created: 2026-11-30 21:59
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter

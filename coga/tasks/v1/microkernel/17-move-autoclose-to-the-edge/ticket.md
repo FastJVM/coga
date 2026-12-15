@@ -2,6 +2,7 @@
 title: 'Recipe migration, part 3: move autoclose to the edge'
 status: canceled
 owner: nicktoper
+created: 2026-11-30 21:59
 contexts:
 - coga-dev/microkernel/objectives
 workflow:

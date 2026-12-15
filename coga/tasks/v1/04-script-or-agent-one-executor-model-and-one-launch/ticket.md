@@ -2,6 +2,7 @@
 title: 'Script or agent: one executor model and one launch loop'
 status: blocked
 owner: nicktoper
+created: 2026-11-20 17:10
 contexts:
 - coga-dev/principles
 - coga/launch

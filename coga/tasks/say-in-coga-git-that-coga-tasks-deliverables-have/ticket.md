@@ -2,6 +2,7 @@
 title: Say in coga git that coga tasks deliverables have no PR diff
 status: done
 owner: nicktoper
+created: 2026-11-30 09:55
 workflow:
   name: code/with-review
   enter: git/ticket-enter

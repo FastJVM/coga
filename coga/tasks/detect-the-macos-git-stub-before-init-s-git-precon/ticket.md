@@ -2,6 +2,7 @@
 title: Detect the macOS git stub before init's git preconditions
 status: active
 owner: zach
+created: 2026-11-12 20:48
 workflow: null
 ---
 

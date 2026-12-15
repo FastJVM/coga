@@ -2,6 +2,7 @@
 title: Warn when coga delete or coga retire leaves a live link to the deleted ticket
 status: active
 owner: nicktoper
+created: 2026-11-12 02:27
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter

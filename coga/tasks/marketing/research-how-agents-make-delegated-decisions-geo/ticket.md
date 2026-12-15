@@ -2,6 +2,7 @@
 title: Research how agents make delegated decisions (GEO)
 status: active
 owner: zach
+created: 2026-11-13 11:11
 workflow:
   name: human/run
   steps:

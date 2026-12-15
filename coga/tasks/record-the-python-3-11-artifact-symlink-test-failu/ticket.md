@@ -3,6 +3,7 @@ title: Record the Python 3.11 artifact symlink test failure as a known suite fai
   and fix it
 status: done
 owner: nicktoper
+created: 2026-11-30 09:56
 workflow:
   name: code/with-review
   enter: git/ticket-enter

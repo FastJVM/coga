@@ -2,9 +2,33 @@
 title: 6 Remove the shared audit-log machinery
 status: active
 owner: nicktoper
+created: 2026-12-04 22:45
 contexts:
 - coga-dev/principles
-workflow: code/with-review
+workflow:
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    contexts:
+    - coga/steps/code/address-pr-comments
+    assignee: owner
+step: 1 (implement)
+agent: claude
 ---
 
 ## Description
@@ -109,3 +133,9 @@ Read `coga/tasks/simplify/log/README.md` first. It records the owner's decisions
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/simplify-log-6-remove-the-shared-audit-log-machi
+base: main
+remote: origin

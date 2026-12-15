@@ -2,6 +2,7 @@
 title: dream shouldn't touch coga in coga enabled repo
 status: canceled
 owner: nicktoper
+created: 2026-09-08 22:18
 agent: claude
 workflow: null
 ---

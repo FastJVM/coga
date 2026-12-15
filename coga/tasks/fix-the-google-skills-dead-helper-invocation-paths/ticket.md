@@ -2,6 +2,7 @@
 title: Fix the Google skills' dead helper invocation paths
 status: done
 owner: nicktoper
+created: 2026-11-19 01:00
 workflow:
   name: code/with-review
   steps:

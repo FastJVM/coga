@@ -2,6 +2,7 @@
 title: Simplify recurring around copied run tickets and template state
 status: done
 owner: nicktoper
+created: 2026-12-04 12:06
 contexts:
 - coga-dev/principles
 - coga-dev/microkernel

@@ -2,6 +2,7 @@
 title: Preflight the sweep checkout before creating recurring period tasks
 status: done
 owner: nicktoper
+created: 2026-12-02 11:13
 agent: claude
 workflow:
   name: code/with-review

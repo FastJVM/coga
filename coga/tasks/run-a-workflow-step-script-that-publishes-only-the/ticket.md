@@ -2,6 +2,7 @@
 title: Run a workflow step script that publishes only the current ticket to main
 status: done
 owner: nicktoper
+created: 2026-11-25 21:56
 contexts:
 - coga/git
 - coga/workflows

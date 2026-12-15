@@ -2,6 +2,7 @@
 title: Wire agent skills on Windows without symlink privilege
 status: active
 owner: nicktoper
+created: 2026-11-20 17:21
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter

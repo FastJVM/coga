@@ -2,6 +2,7 @@
 title: 'validate-drift: stuck-in-progress — in-progress tickets idle for days'
 status: active
 owner: nicktoper
+created: 2026-11-11 22:03
 workflow:
   name: brief-for-human
   steps:

@@ -2,6 +2,7 @@
 title: Add coga sync to run a ticket's exit script manually
 status: done
 owner: nicktoper
+created: 2026-11-25 22:33
 workflow:
   name: code/with-review
   enter: git/ticket-enter

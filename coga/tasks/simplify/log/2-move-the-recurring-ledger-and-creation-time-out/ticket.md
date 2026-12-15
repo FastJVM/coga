@@ -2,6 +2,7 @@
 title: 2 Move the recurring ledger and creation time out of the audit log
 status: done
 owner: nicktoper
+created: 2026-12-04 22:45
 contexts:
 - coga-dev/principles
 workflow:

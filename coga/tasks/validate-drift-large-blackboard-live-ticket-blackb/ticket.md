@@ -2,6 +2,7 @@
 title: 'validate-drift: large-blackboard — live ticket blackboard over the size threshold'
 status: canceled
 owner: nicktoper
+created: 2026-11-11 22:03
 workflow:
   name: brief-for-human
   steps:

@@ -2,6 +2,7 @@
 title: Fix the windows-aws walk step and add the v1-14 attended-launch harness gotchas
 status: done
 owner: nicktoper
+created: 2026-11-18 09:43
 workflow:
   name: code/with-review
   steps:

@@ -2,6 +2,7 @@
 title: Scrub the service-account token from the launch child environment
 status: canceled
 owner: nicktoper
+created: 2026-09-08 10:30
 agent: claude
 contexts:
 - coga/secrets

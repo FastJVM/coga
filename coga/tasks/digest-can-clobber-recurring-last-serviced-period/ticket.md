@@ -2,6 +2,7 @@
 title: Digest can clobber recurring last_serviced_period
 status: canceled
 owner: nicktoper
+created: 2026-08-13 09:55
 agent: claude
 contexts:
 - coga/recurring

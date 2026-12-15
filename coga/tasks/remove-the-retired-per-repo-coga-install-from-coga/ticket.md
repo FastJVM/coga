@@ -3,6 +3,7 @@ title: Remove the retired per-repo Coga install from .coga and account for every
   Coga writes
 status: active
 owner: nicktoper
+created: 2026-12-04 11:00
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter

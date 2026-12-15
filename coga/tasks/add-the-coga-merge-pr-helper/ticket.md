@@ -2,6 +2,7 @@
 title: Add the coga merge PR helper
 status: active
 owner: nicktoper
+created: 2026-11-24 12:37
 workflow: code/design-then-implement
 contexts:
 - coga-dev/principles

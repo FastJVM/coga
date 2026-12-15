@@ -2,6 +2,7 @@
 title: 5 Rethink ticket statuses
 status: done
 owner: nicktoper
+created: 2026-12-04 12:06
 contexts:
 - coga-dev/principles
 workflow:

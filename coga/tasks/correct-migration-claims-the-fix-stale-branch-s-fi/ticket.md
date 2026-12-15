@@ -2,6 +2,7 @@
 title: Correct migration claims the fix-stale branch's files still make
 status: done
 owner: nicktoper
+created: 2026-11-25 10:16
 workflow:
   name: code/with-review
   enter: git/ticket-enter

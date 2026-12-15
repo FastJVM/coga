@@ -2,6 +2,7 @@
 title: fix git sync failure
 status: canceled
 owner: nicktoper
+created: 2026-09-18 17:20
 workflow: code/with-self-review
 ---
 

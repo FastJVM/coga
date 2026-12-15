@@ -2,6 +2,7 @@
 title: Ship a shared recurring-reminder engine battery
 status: canceled
 owner: zach
+created: 2026-07-27 10:08
 agent: claude
 contexts:
 - coga/period-task

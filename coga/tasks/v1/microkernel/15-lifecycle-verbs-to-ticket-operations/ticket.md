@@ -2,6 +2,7 @@
 title: Move lifecycle verbs to ticket operations
 status: done
 owner: nicktoper
+created: 2026-11-30 21:59
 agent: codex
 contexts:
 - coga-dev/microkernel/objectives

@@ -2,6 +2,7 @@
 title: 3 Write ticket events to the ticket's own log
 status: active
 owner: nicktoper
+created: 2026-12-04 22:45
 contexts:
 - coga-dev/principles
 workflow:

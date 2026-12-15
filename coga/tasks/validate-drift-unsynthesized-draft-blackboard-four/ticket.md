@@ -3,6 +3,7 @@ title: 'validate-drift: unsynthesized-draft-blackboard — four install drafts c
   pre-launch authoring notes on their blackboards'
 status: canceled
 owner: nicktoper
+created: 2026-11-02 15:06
 workflow:
   name: brief-for-human
   steps:

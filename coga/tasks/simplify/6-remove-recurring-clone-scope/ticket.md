@@ -2,6 +2,7 @@
 title: 6 Remove recurring clone scope
 status: done
 owner: nicktoper
+created: 2026-12-04 14:54
 workflow:
   name: code/with-review
   enter: git/ticket-enter

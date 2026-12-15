@@ -2,6 +2,7 @@
 title: Make Retro check inbound doc links before deleting a done ticket
 status: done
 owner: nicktoper
+created: 2026-11-11 22:05
 workflow:
   name: code/with-review
   steps:

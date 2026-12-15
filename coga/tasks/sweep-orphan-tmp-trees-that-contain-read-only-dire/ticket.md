@@ -2,6 +2,7 @@
 title: Sweep orphan tmp trees that contain read-only directories
 status: done
 owner: nicktoper
+created: 2026-11-23 23:05
 workflow:
   name: code/with-review
   enter: git/ticket-enter

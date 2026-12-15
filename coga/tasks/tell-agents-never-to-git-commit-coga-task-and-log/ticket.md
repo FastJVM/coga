@@ -2,6 +2,7 @@
 title: Tell agents never to git-commit coga task and log state
 status: canceled
 owner: nicktoper
+created: 2026-10-01 19:37
 workflow:
   name: code/with-review
   steps:

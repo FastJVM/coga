@@ -2,6 +2,7 @@
 title: Remove the skill manager and the skill-update job
 status: done
 owner: nicktoper
+created: 2026-12-03 22:45
 contexts:
 - coga-dev/principles
 - coga-dev/microkernel

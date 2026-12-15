@@ -2,6 +2,7 @@
 title: Decide whether coga retire runs Retro on canceled tickets
 status: done
 owner: nicktoper
+created: 2026-11-25 10:16
 workflow:
   name: code/with-review
   enter: git/ticket-enter

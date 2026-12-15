@@ -2,6 +2,7 @@
 title: Add a Git mode field to workflow files
 status: done
 owner: nicktoper
+created: 2026-11-23 23:44
 workflow:
   name: code/design-then-implement
   steps:

@@ -2,6 +2,7 @@
 title: Correct three stale doc claims that PR 1279 also edits
 status: done
 owner: nicktoper
+created: 2026-11-23 17:51
 workflow:
   name: code/with-review
   enter: git/ticket-enter

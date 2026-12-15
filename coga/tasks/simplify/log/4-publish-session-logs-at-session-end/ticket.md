@@ -2,6 +2,7 @@
 title: 4 Publish session logs and ticket state at session end
 status: done
 owner: nicktoper
+created: 2026-12-04 22:45
 contexts:
 - coga-dev/principles
 workflow:

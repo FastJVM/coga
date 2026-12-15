@@ -2,6 +2,7 @@
 title: Launch on a stale feature branch leaves projected ticket and log.md dirty
 status: canceled
 owner: nicktoper
+created: 2026-11-20 17:18
 workflow:
   name: code/design-then-implement
   enter: git/ticket-enter

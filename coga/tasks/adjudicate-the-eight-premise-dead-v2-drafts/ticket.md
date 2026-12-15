@@ -2,6 +2,7 @@
 title: Adjudicate the eight premise-dead v2 drafts
 status: canceled
 owner: nicktoper
+created: 2026-09-02 13:38
 agent: claude
 workflow:
   name: code/design-then-implement

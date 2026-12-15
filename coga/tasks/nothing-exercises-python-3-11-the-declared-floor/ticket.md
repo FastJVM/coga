@@ -2,6 +2,7 @@
 title: Nothing exercises Python 3.11, the declared floor
 status: canceled
 owner: nicktoper
+created: 2026-09-08 17:23
 agent: claude
 workflow:
   name: code/with-review

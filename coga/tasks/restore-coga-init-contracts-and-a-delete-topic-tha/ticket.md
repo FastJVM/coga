@@ -2,6 +2,7 @@
 title: Restore coga-init contracts and a delete topic that siblings cite
 status: done
 owner: nicktoper
+created: 2026-11-25 10:16
 workflow:
   name: code/with-review
   enter: git/ticket-enter

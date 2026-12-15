@@ -2,6 +2,7 @@
 title: Ticket sync fails with read-only git inside agent sandboxes
 status: canceled
 owner: nicktoper
+created: 2026-09-25 11:34
 workflow: code/with-review
 ---
 

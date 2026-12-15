@@ -2,6 +2,7 @@
 title: Stop creating linked worktrees for coga retire
 status: canceled
 owner: nicktoper
+created: 2026-10-02 17:40
 workflow: code/design-then-implement
 ---
 

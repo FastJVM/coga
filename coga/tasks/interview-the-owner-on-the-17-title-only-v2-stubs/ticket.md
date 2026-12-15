@@ -2,6 +2,7 @@
 title: Interview the owner on the 17 title-only v2 stubs
 status: canceled
 owner: nicktoper
+created: 2026-09-02 13:38
 agent: claude
 workflow:
   name: code/design-then-implement

@@ -2,6 +2,7 @@
 title: Define the API-equivalent cost proxy and price table
 status: canceled
 owner: nicktoper
+created: 2026-09-09 17:22
 agent: claude
 contexts:
 - coga/usage

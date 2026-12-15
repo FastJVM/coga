@@ -2,6 +2,7 @@
 title: Correct script-tickets on which supervisor variables a ticket.py child loses
 status: done
 owner: nicktoper
+created: 2026-11-18 09:42
 workflow:
   name: code/with-review
   steps:

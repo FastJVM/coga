@@ -2,6 +2,7 @@
 title: Nightly auto-drain run for ready tickets
 status: canceled
 owner: nicktoper
+created: 2026-06-24 21:56
 agent: claude
 contexts:
 - coga/architecture

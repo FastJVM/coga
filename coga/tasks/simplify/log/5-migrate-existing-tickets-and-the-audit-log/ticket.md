@@ -2,6 +2,7 @@
 title: 5 Migrate existing tickets and the audit log
 status: active
 owner: nicktoper
+created: 2026-12-04 22:45
 contexts:
 - coga-dev/principles
 - coga/git

@@ -2,6 +2,7 @@
 title: No durable runbook covers running Coga headless
 status: canceled
 owner: nicktoper
+created: 2026-08-24 22:38
 agent: claude
 workflow:
   name: code/with-review

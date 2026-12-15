@@ -2,6 +2,7 @@
 title: A recurring template whose workflow does not load aborts the whole scan
 status: canceled
 owner: nicktoper
+created: 2026-09-25 10:57
 workflow: null
 ---
 

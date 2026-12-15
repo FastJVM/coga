@@ -2,6 +2,7 @@
 title: Publish coga 1.0 as the final V1 step
 status: active
 owner: nicktoper
+created: 2026-11-30 21:59
 workflow:
   name: draft-for-human
   steps:

@@ -2,6 +2,7 @@
 title: Move the assembler trial evidence out of the shipped prompt-composition topic
 status: done
 owner: nicktoper
+created: 2026-11-23 17:42
 workflow:
   name: code/with-review
   enter: git/ticket-enter

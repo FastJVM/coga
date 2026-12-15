@@ -2,6 +2,7 @@
 title: Add Gemini as an agent coga can drive
 status: canceled
 owner: zach
+created: 2026-10-27 17:11
 contexts:
 - coga-dev/principles
 workflow:

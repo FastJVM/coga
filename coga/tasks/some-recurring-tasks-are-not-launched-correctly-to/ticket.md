@@ -2,6 +2,7 @@
 title: 'some recurring tasks are not launched correctly: too often or never'
 status: canceled
 owner: nicktoper
+created: 2026-09-09 11:43
 agent: claude
 workflow: null
 ---

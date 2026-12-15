@@ -2,6 +2,7 @@
 title: phase-0-audit is complete per the plan but still in_progress
 status: canceled
 owner: nicktoper
+created: 2026-09-08 17:23
 agent: claude
 workflow:
   name: code/with-review

@@ -2,6 +2,7 @@
 title: Define the split-a-ticket mechanic shared by code design and implement
 status: canceled
 owner: nicktoper
+created: 2026-09-08 17:23
 agent: claude
 workflow:
   name: code/with-review

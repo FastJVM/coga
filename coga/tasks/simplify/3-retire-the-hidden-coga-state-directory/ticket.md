@@ -2,6 +2,7 @@
 title: Retire the hidden .coga state directory
 status: done
 owner: nicktoper
+created: 2026-12-04 12:06
 contexts:
 - coga-dev/principles
 - coga/architecture

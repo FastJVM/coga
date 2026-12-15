@@ -3,6 +3,7 @@ title: 'Triage the v2 parking area: empty descriptions, premise-dead drafts, per
   red validate'
 status: canceled
 owner: nicktoper
+created: 2026-08-24 22:38
 agent: claude
 workflow:
   name: code/with-review

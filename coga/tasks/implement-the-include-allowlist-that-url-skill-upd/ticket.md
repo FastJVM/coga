@@ -2,6 +2,7 @@
 title: Implement the include allowlist that url skill updates already promise
 status: canceled
 owner: nicktoper
+created: 2026-09-09 11:51
 agent: claude
 workflow: code/with-review
 ---

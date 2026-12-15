@@ -2,6 +2,7 @@
 title: 'Recipe migration, part 5 (parked): move branch-sweep and autofix replay adapters'
 status: done
 owner: nicktoper
+created: 2026-11-30 21:59
 contexts:
 - coga-dev/microkernel/objectives
 workflow:

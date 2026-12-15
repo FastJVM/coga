@@ -2,6 +2,7 @@
 title: Write a context on finding, changing and adding Coga behavior
 status: done
 owner: nicktoper
+created: 2026-12-01 12:58
 contexts:
 - coga-dev/microkernel/objectives
 - coga-dev/principles

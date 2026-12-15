@@ -2,6 +2,7 @@
 title: 8 Turn recurring autofix into an ordinary job
 status: active
 owner: nicktoper
+created: 2026-12-04 14:54
 contexts:
 - coga/script-tickets
 workflow:

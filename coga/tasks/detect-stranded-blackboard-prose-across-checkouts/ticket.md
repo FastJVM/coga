@@ -2,6 +2,7 @@
 title: Detect stranded blackboard prose across checkouts
 status: canceled
 owner: nicktoper
+created: 2026-09-20 17:02
 workflow: null
 ---
 
