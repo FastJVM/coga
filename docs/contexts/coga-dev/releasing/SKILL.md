@@ -83,12 +83,10 @@ PyPI, so it catches packaging problems before the PyPI upload.
    - install the built wheel into a fresh Python 3.11 venv (the
      `requires-python` floor), then run `coga --version`,
      `coga init --user tester`, and `coga validate --json` in a scratch Git
-     repository. Run the scratch-repo commands under
-     `env -u SLACK_WEBHOOK_URL` when your shell exports it: a fresh repo has
-     no `[notification.slack] webhook` key, so the config-load guard rejects
-     the bare variable and every config-loading command after init exits 2.
-     Unset it only for the scratch repo; this repo's own `coga.toml` reads
-     it.
+     repository. A fresh repo selects no notification channel, so an
+     exported `SLACK_WEBHOOK_URL` is ignored there; the config-load guard
+     rejects the bare variable only when Slack is selected and enabled
+     without a declared `webhook`.
 
    Record every receipt where the release is tracked (its ticket). Any
    failure or missing receipt means no tag; a fix is a new commit and a new
@@ -103,9 +101,7 @@ PyPI, so it catches packaging problems before the PyPI upload.
 5. Verify from a fresh environment that bypasses caches:
    `python3.11 -m venv <dir>` then
    `<dir>/bin/python -m pip install --no-cache-dir --index-url https://pypi.org/simple coga`
-   (or pin `coga==<version>`), then `coga --version`; any scratch-repo
-   `coga init`/`coga validate` here needs the same `env -u SLACK_WEBHOOK_URL`
-   as step 2. Right after the upload,
+   (or pin `coga==<version>`), then `coga --version`. Right after the upload,
    an unpinned install can still resolve the previous version from a stale
    index or cache: the 0.4.0 release's first check got 0.2.0, and a new fresh
    venv after the index refreshed got 0.4.0. Retry before treating an old

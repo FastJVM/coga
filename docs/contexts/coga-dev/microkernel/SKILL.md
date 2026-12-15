@@ -77,7 +77,7 @@ and rollups remain shared with the weekly usage report; recurring catalog
 selection remains shared with status and scheduling.
 
 Validation stays in core: its public CLI and Dream's edge
-`dream/tasks/validate-drift/run.py` worker consume the fix-capable module entry and
+`recurring/dream/validate-drift/run.py` worker consume the fix-capable module entry and
 JSON serialization. Both parsers call one core execution/rendering contract.
 Safe local fixes write atomically.
 
