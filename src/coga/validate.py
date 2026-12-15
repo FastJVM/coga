@@ -1327,15 +1327,6 @@ def _check_refs(cfg: Config, task_label: str, ticket: Ticket) -> list[Issue]:
             ))
             return out
         out.extend(_check_workflow_step_refs(cfg, task_label, workflow))
-        out.append(Issue(
-            kind="unfrozen-workflow",
-            task=task_label,
-            message=(
-                f"workflow {wf!r} is not a frozen dict — likely a hand-authored "
-                "ticket awaiting first launch"
-            ),
-            severity="warn",
-        ))
 
     return out
 
