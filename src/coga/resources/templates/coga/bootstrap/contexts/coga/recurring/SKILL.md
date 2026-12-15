@@ -79,7 +79,9 @@ recovery ticket. This works even when the run itself has already been deleted.
 
 Older Coga decided "already serviced" from `created|reused recurring/<name>
 for <period>` lines in `coga/log.md`. `coga launch bootstrap/migrate --
---apply` seeds each template's `serviced_period:` from those lines, then
+--apply` seeds enabled templates from records whose message names the same
+job as the log entry. It preserves a malformed existing `## Recurring`
+section for manual repair, reports skipped records, then
 deletes `coga/log.md` ([coga/git](../git/SKILL.md#logs)); the sweep, a named
 launch, validation and trim-log name that command while a template is
 unmigrated. The older standalone command below still works, run once from

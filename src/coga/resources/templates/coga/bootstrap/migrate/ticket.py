@@ -162,7 +162,7 @@ _LINE_RE = re.compile(
     r"^(?P<stamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}) (?P<version>v1 )?"
     r"\[(?P<ref>[^\]]*)\](?: \[[^\]]*\] (?P<message>.*))?"
 )
-_LEDGER_RE = re.compile(r"^(?:created|reused)\s+\S+\s+for(?:\s+(?P<period>.*))?$")
+_LEDGER_RE = re.compile(r"^(?:created|reused)\s+(?P<ref>\S+)\s+for(?:\s+(?P<period>.*))?$")
 
 
 @dataclass
@@ -170,27 +170,28 @@ class _Ledger:
     """Greatest valid period and malformed records, per `recurring/<name>`."""
 
     periods: dict[str, str] = field(default_factory=dict)
-    malformed: dict[str, list[str]] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
 
     def add(self, ref: str, message: str) -> None:
-        if not ref.startswith("recurring/") or ref.count("/") != 1:
+        if not ref.startswith("recurring/"):
             return
         match = _LEDGER_RE.match(message)
         if match is None:
+            if re.match(r"^(?:created|reused)\s+recurring/", message):
+                self.notes.append(f"{ref}: malformed ledger message; skipped")
+            return
+        if match["ref"] != ref:
+            self.notes.append(f"{ref}: ledger message names {match['ref']!r}; skipped")
             return
         period = (match.group("period") or "").strip()
         try:
             period_key_at_least(period, period)  # validates the shape
         except ValueError:
-            self.malformed.setdefault(ref, []).append(period)
+            self.notes.append(f"{ref}: malformed ledger period {period!r} ignored")
             return
         current = self.periods.get(ref)
         if current is None or not period_key_at_least(current, period):
             self.periods[ref] = period
-
-    @property
-    def refs(self) -> list[str]:
-        return sorted(set(self.periods) | set(self.malformed))
 
 
 @dataclass
@@ -209,7 +210,7 @@ def _read_legacy_log(cfg: Config) -> _LegacyLog:
     """
     out = _LegacyLog()
     path = log_path(cfg)
-    if not path.is_file():
+    if path.is_symlink() or not path.is_file():
         return out
     try:
         data = path.read_bytes()
@@ -223,14 +224,17 @@ def _read_legacy_log(cfg: Config) -> _LegacyLog:
         out.notes.append(
             f"{_show(cfg, path)} holds bytes that are not UTF-8; they read as replacement characters."
         )
+    malformed_lines = 0
     for line in log_lines(text):
         match = _LINE_RE.match(line)
         if not match:
+            malformed_lines += 1
             continue
         ref = match.group("ref")
         try:
             stamp = datetime.strptime(match.group("stamp"), CREATED_FORMAT)
         except ValueError:
+            malformed_lines += 1
             continue
         previous = out.first_activity.get(ref)
         if previous is None or stamp < previous:
@@ -238,6 +242,10 @@ def _read_legacy_log(cfg: Config) -> _LegacyLog:
         message = match.group("message")
         if message is not None:
             out.ledger.add(ref, decode_log_message(message) if match.group("version") else message)
+        else:
+            malformed_lines += 1
+    if malformed_lines:
+        out.notes.append(f"{_show(cfg, path)} contains {malformed_lines} malformed log line(s).")
     return out
 
 
@@ -338,28 +346,30 @@ def plan_recurring_ledger(cfg: Config) -> Plan:
     """
     plan = Plan()
     ledger = _read_legacy_log(cfg).ledger
-    for ref in ledger.refs:
+    plan.notes.extend(ledger.notes)
+    for ref, period in sorted(ledger.periods.items()):
         name = ref.split("/", 1)[1]
-        for bad in ledger.malformed.get(ref, []):
-            plan.notes.append(f"{ref}: malformed ledger period {bad!r} ignored")
         if not valid_template_name(name):
             plan.notes.append(f"{ref}: invalid template name; skipped")
             continue
-        src = resolve_template_source(cfg, name)
+        try:
+            src = resolve_template_source(cfg, name)
+        except OSError as exc:
+            plan.notes.append(f"{ref}: cannot resolve template ({exc}); skipped")
+            continue
         if src.error is not None or src.definition_dir is None:
             plan.notes.append(f"{ref}: {src.refusal()}; skipped")
             continue
-        if not src.enabled and not (src.state_dir / "ticket.md").is_file():
+        if not src.enabled:
             plan.notes.append(f"{ref}: template is {src.selection}; skipped")
-            continue
-        period = ledger.periods.get(ref)
-        if period is None:
-            plan.notes.append(f"{ref}: no valid ledger period; skipped")
             continue
         try:
             state = read_serviced_period(cfg, name)
         except RecurringStateError as exc:
             plan.notes.append(f"{ref}: {exc}; skipped")
+            continue
+        if state.section and state.period is None:
+            plan.notes.append(f"{ref}: missing serviced_period: in {_show(cfg, state.path)}; skipped")
             continue
         if state.period is not None:
             try:

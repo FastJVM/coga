@@ -345,6 +345,7 @@ def test_apply_backfills_seeds_and_deletes_the_shared_log(repo: Path) -> None:
     assert "`git add -A " in first.stdout
     err = first.stderr
     assert "not UTF-8" in err
+    assert "2 malformed log line(s)" in err
     assert "tasks/no-log/ticket.md: no log line for no-log" in err
     assert "malformed ledger period 'nonsense'" in err
     assert "recurring/gone" in err
@@ -370,6 +371,46 @@ def test_apply_backfills_seeds_and_deletes_the_shared_log(repo: Path) -> None:
     assert second.returncode == 0, second.stderr
     assert second.stdout.strip() == "Nothing to do."
     assert "created-backfill" not in second.stderr and "recurring-ledger" not in second.stderr
+
+
+def test_migration_only_seeds_enabled_jobs_from_their_own_records(repo: Path) -> None:
+    recurring = repo / "recurring"
+    _write(recurring / "jobs.toml", "[jobs]\ndisabled = false\n")
+    jobs = {
+        "disabled": LOCAL_JOB,
+        "blank": LOCAL_JOB + "\n## Recurring\n\nserviced_period:\n",
+        "enabled": LOCAL_JOB,
+    }
+    for name, ticket in jobs.items():
+        _write(recurring / name / "ticket.md", ticket)
+    before = _snapshot(recurring)
+    unknown = "recurring/" + "x" * 300
+    records = [
+        ("recurring/disabled", "created recurring/disabled for 2026-W10"),
+        ("recurring/blank", "created recurring/blank for 2026-W10"),
+        ("recurring/enabled", "created recurring/enabled for 2026-W10"),
+        ("recurring/enabled", "reused recurring/other for 2026-W11"),
+        ("recurring/enabled", "created recurring/enabled without a period"),
+        (unknown, f"created {unknown} for 2026-W12"),
+    ]
+    log = repo / "log.md"
+    log.write_text("".join(_line(ref, msg, "2026-03-16 10:00") for ref, msg in records),
+                   encoding="utf-8")
+
+    result = _migrate(repo, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    assert not log.exists()
+    assert "recurring/disabled: template is disabled" in result.stderr
+    assert "recurring/blank: missing serviced_period:" in result.stderr
+    assert "ledger message names 'recurring/other'" in result.stderr
+    assert "recurring/enabled: malformed ledger message" in result.stderr
+    assert unknown in result.stderr
+    after = _snapshot(recurring)
+    enabled = "enabled/ticket.md"
+    assert b"serviced_period: 2026-W10" in after.pop(enabled)
+    before.pop(enabled)
+    assert after == before
 
 
 def test_backfill_inserts_after_status_or_before_the_closing_fence(repo: Path) -> None:
@@ -427,11 +468,17 @@ def test_a_symlinked_shared_log_is_a_conflict_and_nothing_is_written(repo: Path,
 
 def test_validate_warns_about_the_shared_log_until_the_migration_runs(repo: Path) -> None:
     _write(repo / "tasks" / "task" / "ticket.md", TICKET)
-    (repo / "log.md").write_text(_line("task", "created", "2026-04-01 12:00"), encoding="utf-8")
+    _write(repo / "recurring" / "local-job" / "ticket.md", LOCAL_JOB)
+    record = _line("recurring/local-job", "created recurring/local-job for 2026-W14", "2026-04-01 12:00")
+    (repo / "log.md").write_bytes(b"junk\xff\n" + record.encode("utf-8"))
 
     def legacy_issues() -> list[dict]:
         report = _cli(repo, "validate", "--json")
-        return [i for i in json.loads(report.stdout)["issues"] if i["kind"] == "legacy-shared-log"]
+        issues = json.loads(report.stdout)["issues"]
+        if (repo / "log.md").exists():
+            assert any(i["kind"] == "bad-recurring-state" and i["task"] == "recurring/local-job"
+                       for i in issues)
+        return [i for i in issues if i["kind"] == "legacy-shared-log"]
 
     [issue] = legacy_issues()
     assert issue["task"] == "(repo)" and issue["severity"] == "warn"
