@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -136,6 +136,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1364
 branch: coga/simplify-log-6-remove-the-shared-audit-log-machi
 base: main
 remote: origin
