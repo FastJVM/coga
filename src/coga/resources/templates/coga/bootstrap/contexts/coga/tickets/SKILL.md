@@ -53,7 +53,10 @@ ticket carries it.
 - Extension fields are strings only, with no nesting and no canonical-name
   collisions. `coga validate` fails on a missing declared field or enum
   violation and only warns on an undeclared orphan key. Extensions reach
-  prompts only as part of the ticket, not as a separate layer.
+  prompts only as part of the ticket, not as a separate layer. A
+  `[ticket.fields.<name>]` that names a canonical key stops config load; a
+  repo upgrading with a `[ticket.fields.created]` extension renames it and
+  moves its values to the new key on existing tickets.
 
 **Who writes what.** Agents may edit `contexts` and the body sections, plus
 the blackboard; every other frontmatter field belongs to CLI commands and
