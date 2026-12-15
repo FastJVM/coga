@@ -39,7 +39,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -316,3 +316,49 @@ proposed shape, exclusions, source map and handoff. `git diff --check`
 passed. Before and after, `.venv/bin/python -m coga.validate --json`
 exited 1 with identical issues. The ticket-enter rebase found the branch
 current with `origin/main` and preserved both live task files byte for byte.
+
+## Evaluator review
+
+Needs owner decisions before implementation. The job-local helper, default
+`recurring/body` workflow and explicit repo opt-in fit the existing boundaries.
+All acceptance criteria and exclusions are under composed headings.
+
+### Must fix
+
+1. **Keep multiline grants out of automatic release.** In a disposable
+   seeded repo, `coga block` accepted `Depends on x: done` followed on the
+   next line by `Owner must also grant SSH access.` Both lines were saved,
+   but `open_blockers()` returned only the first as the reason. See
+   `src/coga/commands/block.py::block` and
+   `src/coga/blackboard.py::_scan_blockers`. If x is done, both proposed
+   mechanical checks pass and the key ignores edits to the grant. Require
+   an unambiguous standalone ask for automatic release. Send possible
+   continuations to full-text review, leave human conditions untouched and
+   test that this example produces no resolution, stamp or FYI.
+2. **Define stable identity for legacy asks.** In `src/coga/blackboard.py`,
+   `_scan_blockers` numbers only legacy lines. I resolved the first of two
+   with `resolve_blockers_text`. It became a checkbox and the second ID
+   changed from `legacy-2` to `legacy-1`. Hashing that ID invalidates the
+   remaining command and strands any prior check stamp. Specify how to
+   reselect a unique legacy ask across partial answers, or explicitly
+   exclude legacy writes. Test two legacy asks with the second stamped
+   before the first resolves, including refusal of indistinguishable asks.
+3. **Set the byte-preservation boundary for final release.** Criterion 9
+   requires exact unrelated bytes. `src/coga/ticket.py::Ticket.write` calls
+   `render()`, which dumps YAML and normalizes spacing. A status-only
+   round trip removed a title comment and quotes in my probe. Choose
+   between preserving the original bytes outside the status and answer
+   with one validated atomic splice, or allowing canonical frontmatter
+   rendering on release. Test the chosen rule with commented, quoted YAML.
+
+### Optional
+
+Document recovery after a terminal refusal in the runbook. Under
+`coga/recurring/scheduling` (“Admission” and the open-run rule), one
+human-only ask can leave the run blocked and suppress subsequent weekly
+scans until someone finishes or deletes it. Keep normal admission rules.
+
+Focused baseline passed on Linux (58 tests across `test_blackboard.py`,
+`test_blocker_reminders.py`, completion identity and local override).
+The probes used memory or a seeded copy under `$TMPDIR` with notifications
+disabled. No job ran against live tickets.
