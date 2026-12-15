@@ -46,10 +46,10 @@ ticket carries it.
   CLI-owned. Each recurring run gets its own creation time.
   Older tickets may omit it until `bootstrap/migrate` writes their earliest
   `coga/log.md` timestamp as `created:` ([coga/git](../git/SKILL.md#logs)).
-  A ticket without it sorts after every dated ticket in megalaunch and
-  `coga status --order-by created`. Any other
-  value fails validation (kind `invalid-created`); a date YAML itself cannot
-  construct (`2026-02-30`) is `bad-frontmatter`.
+  An undated ticket sorts last by age, subject to the
+  [numbered group order](../megalaunch/SKILL.md#order) in megalaunch and
+  `coga status --order-by created`. An invalid value fails validation
+  (kind `invalid-created`). A date YAML itself cannot construct (`2026-02-30`) is `bad-frontmatter`.
 - Extension fields are strings only, with no nesting and no canonical-name
   collisions. `coga validate` fails on a missing declared field or enum
   violation and only warns on an undeclared orphan key. Extensions reach

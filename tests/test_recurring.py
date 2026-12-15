@@ -3813,7 +3813,7 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
         assert "agent session ended with the step open" in body
 
     for ref in refs:
-        # Each run's block lands in its own `events.log`, not the shared log.
+        # Each run's block lands in its own `events.log`.
         assert ticket_log_text(ref.path).count(
             "[system:recurring] blocked: agent session ended with the step open"
         ) == 1
@@ -4790,7 +4790,7 @@ def test_promote_moves_the_whole_ticket_locally(git_repo, extra: str | None) -> 
     assert not git_repo.origin_tracks(original)
     assert not git_repo.origin_tracks(f"{published}/ticket.md")
     # Recorded before the source is deleted, so the line retires with the
-    # ticket's own log; the shared log never sees it.
+    # ticket's own log.
     assert "promoted to recurring template" in retired_log_text(git_repo.coga_os, "sample-promotion")
     assert "promoted to recurring template" not in shared_log_text(git_repo.coga_os)
     assert git_repo.origin_tracks("coga/log/retired/sample-promotion.log")
@@ -5028,7 +5028,7 @@ def test_sweep_writes_exactly_one_outcome_line_per_considered_template(
         [line] = new_lines(name)
         assert "[system:recurring]" in line and text in line, (name, line)
     assert new_lines("d-serviced") == []
-    # Outcome lines go only to the shared log, never to a run's own log.
+    # The session log holds the sweep outcomes.
     for name in names:
         assert "] run " not in ticket_log_text(repo / "tasks" / "recurring" / name)
 

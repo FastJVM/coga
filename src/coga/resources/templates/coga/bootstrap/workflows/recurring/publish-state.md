@@ -14,4 +14,5 @@ the original checkout. A successful retry removes this local ticket.
 
 ## No other-agent code review
 
-This workflow publishes recurring state and audit lines. It produces no code.
+This workflow retries template state and run removals with their retired
+logs. It produces no code.

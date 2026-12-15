@@ -44,8 +44,8 @@ is parked and ignored.
   field the runner restores it and notes `recurring state rewritten by run;
   restored` in the outcome line.
 
-Each firing appends one outcome line to the session log (history only,
-never read back; see [Publication](#publication)), ref `recurring/<name>`, actor `system:recurring`:
+Each firing appends one outcome line to the session log for reporting.
+The ref is `recurring/<name>` and the actor is `system:recurring`. The outcomes are
 `run <period> ok`, `run <period> failed (<reason>)` or
 `run <period> skipped (<reason>)`. A template that is merely not due gets no
 line. `coga recurring` and `coga recurring launch` exit 2 when any template
@@ -67,13 +67,21 @@ other tickets:
 - The sweep's outcome lines (`run <period> ok|failed|skipped`, tagged
   `recurring/<name>`) go to the session log `coga/log/<session-id>.log`,
   which the [session publish](../git/SKILL.md#session-publish) publishes when
-  the `coga recurring` process ends. `coga show recurring/<name>` does not
-  list them; read the session logs or `coga usage` for that history.
+  the `coga recurring` process ends. While the run ticket exists,
+  `coga show recurring/<name>` includes matching session outcomes. After
+  deletion, read the session logs directly.
 
 If the runner's push fails, its diagnostic names a local recovery ticket.
 Fix the cause and run `coga sync <recovery-ticket>` in the original checkout.
 Its exit script retries the selected paths, then removes the
 recovery ticket. This works even when the run itself has already been deleted.
+
+Before upgrading from the shared log, finish pending publication retries.
+If an older recovery ticket fails with `unrecognized arguments: --log-ref`
+after upgrading, edit the JSON in its `## Context`. Remove each
+`"--log-ref"` and the immediately following `"recurring/<name>"` from
+`args`, keeping the JSON valid. Preserve all `--state` and `--remove` pairs,
+the base and the remote. Run `coga sync <recovery-ticket>` again.
 
 ## Upgrading from the log ledger
 

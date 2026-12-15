@@ -14,7 +14,7 @@ workflows), after upgrading coga::
 
 `--apply` rewrites only the `status:` line of each affected ticket's
 frontmatter, keeping `step:` and everything else, and appends one audit line
-per ticket to `coga/log.md`. `--path` limits the run to one ticket. It does
+to each ticket’s `events.log`. `--path` limits the run to one ticket. It does
 not commit; review and commit the result like any other ticket-state change.
 """
 

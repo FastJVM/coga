@@ -11,7 +11,7 @@ writing anything:
     python coga/recurring/usage-report/report.py --since 2026-08-31 --until 2026-09-07
 
 The window is half-open calendar `[since, until)` in UTC and defaults to the
-last completed ISO week, so the same `coga/log.md` and the same dates always
+last completed ISO week, so the same event logs and the same dates always
 render the same text — a missed week is recovered by re-running with explicit
 dates, and there is no cursor to keep.
 """

@@ -60,8 +60,8 @@ try:
         run("git", "commit", "-m", "Describe first launch check")
     elif staged.returncode:
         raise RuntimeError("Could not inspect staged install-check ticket")
-    # The ticket's events go to its own events.log; coga/log.md keeps
-    # events of refs without a ticket directory.
+    # Current releases write ticket events to events.log. Older installed
+    # releases under test may still use the shared file.
     logs = [repo / "coga/log.md", ticket.parent / "events.log"]
     log_seen = {log: len(log.read_text().splitlines()) if log.exists() else 0 for log in logs}
     # Python's code comes from -c, leaving stdin attached to the real terminal.

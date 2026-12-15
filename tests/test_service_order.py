@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-
 from coga.config import load_config
 from coga.paths import log_path
 from coga.service_order import creation_times, leading_number, service_order
@@ -209,5 +208,3 @@ def test_creation_times_tolerates_an_absent_log(tmp_path: Path) -> None:
     assert creation_times(cfg, list_tasks(cfg)) == {
         "dated": _stamp("2026-06-05 10:00"),
     }
-
-

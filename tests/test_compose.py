@@ -37,7 +37,7 @@ def _write_workflow_less_task(
     task_dir = repo / "tasks" / slug
     task_dir.mkdir(parents=True)
     # Single-file format: body + fence + blackboard region, no sibling
-    # blackboard.md / log.md (history lives in the repo-global log).
+    # blackboard.md / log.md (history lives in events.log).
     (task_dir / "ticket.md").write_text(dedent(f"""
         ---
         title: {title}

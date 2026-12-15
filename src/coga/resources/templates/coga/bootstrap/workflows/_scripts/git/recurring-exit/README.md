@@ -23,9 +23,9 @@ a delegated run. Do not list it as a workflow step. `coga/git`
 is the recurring runner's own publication, once per sweep or named launch:
 template state files (the remote's text above each fence plus the local
 blackboard region), removals of leftovers the sweep deleted with their
-retired logs. The sweep's outcome lines go to the session log, which the
-session publish publishes. Every publication follows the log accounting in `coga/git` ("Logs")
-and refuses before pushing.
+retired logs. The session publisher sends the sweep's outcome lines when
+the session ends. Each publisher checks the logs before pushing and refuses
+if their history diverges (see `coga/git`, "Logs").
 
 It never commits, pushes or switches code; a job that changes code opens its
 own branch and pull request. It refuses a `branch:` under `## Dev`. Outside a

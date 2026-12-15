@@ -336,8 +336,8 @@ declares them) never publish their state; `coga validate` warns
 `stale-workflow` for each live one. They are rewritten by
 `coga launch bootstrap/migrate-step-scripts`, a temporary command ticket.
 Review the report before running with `-- --apply`. When a branch holds the live ticket, the migration publishes
-that state to the base and restores the branch's task and audit-log paths to
-their merge-base versions in one atomic push. Reconcile any reported
+that state to the base and restores the branch's task tree to its
+merge-base version in one atomic push. Reconcile any reported
 conflicts, unpublished branch work or different recorded base first.
 `-- --path <ticket>` rewrites a ticket in the working tree for manual
 recovery; a relative path resolves against the directory `coga` was run
@@ -419,16 +419,17 @@ Coga commands append events; agents and humans never edit a log.
   file. A process outside the CLI creates an id on its first write. The
   session publish adds session logs by blob, so a user `*.log` ignore rule
   does not hide them.
-- **Retired file**: `coga/log.md` is retired: no command writes, carries,
-  merges or publishes it, and no report reads it. `coga launch
-  bootstrap/migrate -- --apply` keeps each ticket's creation time and each
+- **Retired file**: Reports and state publishers ignore `coga/log.md`.
+  A dirty copy can block a branch switch or enter a code commit. Before
+  resuming branch work, run `coga launch
+  bootstrap/migrate -- --apply`. It keeps each ticket's creation time and each
   recurring template's serviced period from it, best-effort, then deletes
   it; its committed history stays in Git and unpublished lines are lost.
   Run the migration in every checkout, then commit the result. `coga
   validate` warns (`legacy-shared-log`) while the file exists, and recurring
   commands refuse a template whose serviced period is only in its legacy
-  ledger. A `merge=union` line for it in an older `coga/.gitattributes` is
-  inert and can be deleted.
+  ledger. Remove the old `/log.md merge=union` rule from
+  `coga/.gitattributes` after migration.
 
 Readers collate these files, parsing each on its own. `coga usage`
 ([coga/usage](../usage/SKILL.md)) and idle detection read every file. `coga show` combines matching session log lines with the

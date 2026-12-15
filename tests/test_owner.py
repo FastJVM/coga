@@ -74,7 +74,7 @@ def _make_task(
 
 
 def _read_log(repo: Path) -> str:
-    """Every event log: ticket `events.log` files, `coga/log.md`, retired logs."""
+    """Read ticket, session and retired logs."""
     return event_log_text(repo)
 
 

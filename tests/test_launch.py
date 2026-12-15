@@ -60,7 +60,7 @@ def _write(path: Path, text: str) -> None:
 
 
 def _read_log(repo: Path) -> str:
-    """Every event log: ticket `events.log` files, `coga/log.md`, retired logs."""
+    """Read ticket, session and retired logs."""
     return event_log_text(repo)
 
 
@@ -420,7 +420,7 @@ def test_spawn_agent_session_appends_kickoff_for_claude(
             "Begin",
         ]
     ]
-    assert "launched" in shared_log_text(tmp_path)  # no ticket.md: shared log
+    assert "launched" in shared_log_text(tmp_path)  # no ticket.md: session log
 
 
 def test_spawn_agent_session_appends_kickoff_for_codex(
@@ -3428,7 +3428,7 @@ def test_launch_bootstrap_skips_status_and_lock(
     # Header still uses the bootstrap/<name> id_slug.
     assert "bootstrap/orient" in prompt
 
-    # The repo-global log recorded the launch.
+    # The session log recorded the bootstrap launch.
     log = _read_log(bootstrap_repo)
     assert "launched (operator=claude, agent=claude)" in log
 
