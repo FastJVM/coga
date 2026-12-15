@@ -72,7 +72,7 @@ with either one agent or a peer reviewer.
 
 `coga.toml` top level: `version` (must be `1`),
 `default_agent`, `owner`, `agents`, `notification`, `git`, `launch`, `ticket`, `aliases`,
-`extensions`, `layout`, `autofix`, `telemetry`, `recurring`, `log`, `session`.
+`extensions`, `layout`, `autofix`, `telemetry`, `recurring`, `session`.
 
 `coga.local.toml` top level: `user`, `default_agent`, `agents`,
 `notification`, `git`, `upstream`, `telemetry`, `authoring`, `launch`.
