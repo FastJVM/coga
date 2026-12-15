@@ -30,6 +30,29 @@ Steps, in order:
   that already exists as a file or a directory, a symlinked ticket, or a
   symlink at the tasks root. The walk skips linked groups. Run the migration
   from their owning workspace to convert tickets there.
+- **created-backfill.** Every ticket without a `created:` key, loose and
+  parked tickets included, gains one line `created: <earliest coga/log.md
+  timestamp for its ref>`, after `owner:`, else after `status:`, else just
+  before the closing `---`. Every other byte stays. A ticket with no log line,
+  unparseable frontmatter, an invalid `created:`, or a linked `ticket.md` is
+  listed as a note and left alone. A loose ticket is written at its new
+  `<slug>/ticket.md`.
+- **recurring-ledger.** Each template's greatest valid period from
+  `created|reused recurring/<name> for <period>` lines becomes its
+  `serviced_period:` ([coga/recurring](context:coga/recurring)). It never
+  lowers an existing value, and a package-backed job's carrier is created from
+  its package ticket. An invalid name, an unresolvable or disabled template,
+  malformed lines and a malformed existing value are notes. Finished run
+  tickets are not deleted.
+- **drop-shared-log.** Deletes `coga/log.md`, tracked or not, clean or dirty.
+  A symlink or non-file at that path is the only conflict.
+
+The log is read best-effort: a read error treats it as empty, and bytes that
+are not UTF-8 read as replacement characters. Nothing in its content refuses
+the run. Its committed history stays in Git; lines never published are lost.
+Run the command in every checkout, then stage with `git add -A <coga root>`
+and commit. `coga validate` warns `legacy-shared-log` until it has run
+([coga/git](context:coga/git)).
 
 The migration does not rewrite ticket branches. A branch cut before the
 conversion is refused by `git/ticket-enter`, which names the recovery

@@ -45,7 +45,10 @@ ticket carries it.
   stamps the onboarding ticket when it copies the scaffold. The field is
   CLI-owned. Each recurring run gets its own creation time.
   Older tickets may omit it. Megalaunch and `coga status --order-by created`
-  then fall back to the ticket's earliest `coga/log.md` timestamp. Any other
+  then fall back to the ticket's earliest `coga/log.md` timestamp, until
+  `bootstrap/migrate` writes that timestamp as `created:` and deletes the
+  log ([coga/git](../git/SKILL.md#logs)). A ticket with no log line keeps no
+  `created:` and loses its age after the migration. Any other
   value fails validation (kind `invalid-created`); a date YAML itself cannot
   construct (`2026-02-30`) is `bad-frontmatter`.
 - Extension fields are strings only, with no nesting and no canonical-name
@@ -58,8 +61,8 @@ the blackboard; every other frontmatter field belongs to CLI commands and
 humans (base prompt). A specialized authoring context may grant an explicit
 exception. A ticket directory's `events.log` is a reserved attachment
 holding the ticket's event log ([coga/git](../git/SKILL.md#logs)); only CLI
-commands write it, and agents never edit it. `coga/log.md` is likewise
-written only by CLI commands.
+commands write it, and agents never edit it. The retired `coga/log.md` is
+written by no command; `bootstrap/migrate` deletes it.
 
 ## Body regions
 

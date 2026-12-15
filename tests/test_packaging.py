@@ -130,7 +130,6 @@ REQUIRED_RESOURCES_FILE = Path("tests/required_package_resources.txt")
 SCAFFOLD_COUNTERPARTS = {
     "coga/coga.toml": "the repo's real configuration, seeded once by init",
     "coga/context.md": "the repo's context, seeded once by init",
-    "coga/log.md": "real retained audit history",
     "coga/.gitattributes": "Git requires physical merge attributes",
     "coga/.gitignore": "physical ignore rules and init's managed block",
     "docs/contexts/.gitignore": "keeps the configured contexts root's ignore rules physical",
@@ -156,7 +155,6 @@ INTENTIONALLY_DIVERGENT_TWINS = {
     "coga/.gitignore": "init wraps the seed in the repo's coga-managed markers",
     "coga/coga.toml": "this repo's real owner, agents and notification configuration",
     "coga/context.md": "this repository's context rather than the fresh-repo stub",
-    "coga/log.md": "the retained audit trail rather than the unused empty seed",
 }
 
 

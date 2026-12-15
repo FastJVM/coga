@@ -77,7 +77,7 @@ def test_trim_refuses_an_unmigrated_ledger_before_any_delete(git_repo):
     ledger = _line("recurring/report", message="created recurring/report for 2020-W01")
     raw = ledger + _line()
     cfg, path = _seed(git_repo, raw)
-    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate-recurring-state"):
+    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate -- --apply"):
         trim_log.trim(cfg, clock=lambda: TODAY)
     assert path.read_bytes() == raw
 

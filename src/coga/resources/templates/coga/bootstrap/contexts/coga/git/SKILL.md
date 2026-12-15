@@ -422,11 +422,19 @@ Coga commands append events; agents and humans never edit a log.
   file. A process outside the CLI creates an id on its first write. The
   session publish adds session logs by blob, so a user `*.log` ignore rule
   does not hide them.
-- **Legacy file**: `coga/log.md` is frozen: no command appends to it. It
-  keeps lines written before ticket and session logs until the log
-  migration folds them in. The scaffold sets `merge=union` on it. Log
-  compaction snapshots it and preserves bytes appended before its final
-  read.
+- **Retired file**: `coga/log.md` is frozen: no command appends to it, and
+  `coga init` no longer creates it. `coga launch bootstrap/migrate --
+  --apply` keeps each ticket's creation time and each recurring template's
+  serviced period from it, best-effort, then deletes it; its committed
+  history stays in Git and unpublished lines are lost. Run the migration in
+  every checkout, then commit the result. `coga validate` warns
+  (`legacy-shared-log`) while the file exists. Until the migration runs, the
+  readers below still collate it, the `.gitattributes` scaffold still sets
+  `merge=union` on it, and log compaction snapshots it and preserves bytes
+  appended before its final read. A base publisher stages its merged lines
+  only while the fetched base still has the file, so a migrated base never
+  gets it back. If Git refuses a pull over a dirty `coga/log.md`, run the
+  migration first, then pull.
 
 Readers collate these files, parsing each on its own. `coga usage`
 ([coga/usage](../usage/SKILL.md)) and idle detection read every file. `coga show` combines matching session and legacy log lines with the

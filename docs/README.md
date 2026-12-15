@@ -102,6 +102,8 @@ owned by the package and resolved local-first; the
 recurring selection, state carriers and migrating an existing repo. This
 source repo uses those package owners directly; there is no second user-topic
 tree under `docs/contexts/`. Its local topics are the Coga-dev library above.
+Upgrade notes for adopting repos are indexed under
+[release notes](release-notes/README.md).
 
 ## Proposals and history
 

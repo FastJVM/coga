@@ -83,14 +83,14 @@ def test_guard_refuses_unmigrated_templates_until_the_migration_applies(repo: Pa
     assert sorted(name for name, _ in unmigrated_templates(cfg)) == [
         "bad-only", "blackboard-size", "local-job", "other-job",
     ]
-    with pytest.raises(RecurringError, match="coga launch bootstrap/migrate-recurring-state -- --apply"):
+    with pytest.raises(RecurringError, match="coga launch bootstrap/migrate -- --apply"):
         serviced_period(cfg, "local-job")
     issues = [i for i in _check_recurring_templates(cfg) if i.kind == "bad-recurring-state"]
     assert {i.task for i in issues} == {
         "recurring/bad-only", "recurring/local-job", "recurring/other-job",
         "recurring/blackboard-size",
     }
-    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate-recurring-state"):
+    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate -- --apply"):
         trim_log.trim(cfg)
 
 
@@ -192,7 +192,7 @@ def test_parked_template_keeps_its_ledger_until_migrated(repo: Path) -> None:
     (repo / "recurring" / "local-job").rename(repo / "recurring" / "_local-job")
     cfg = load_config(repo)
     assert "local-job" in dict(unmigrated_templates(cfg))
-    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate-recurring-state"):
+    with pytest.raises(RetentionError, match="coga launch bootstrap/migrate -- --apply"):
         trim_log.trim(cfg)
     migrate.migrate_repo(cfg, apply=True)
     state = read_serviced_period(cfg, "local-job")

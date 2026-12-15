@@ -80,6 +80,7 @@ from coga.period_state import read_snapshot, stale_keys
 from coga.paths import (
     TICKET_LOG_NAME,
     ticket_log_path,
+    log_path,
     context_resolution_paths,
     SCRIPTS_DIR,
     packaged_template_path,
@@ -231,6 +232,20 @@ def _missing_user_issue(cfg: Config) -> Issue | None:
     )
 
 
+def _check_legacy_shared_log(cfg: Config) -> Issue | None:
+    """Warn while the retired shared log `coga/log.md` still exists."""
+    if not os.path.lexists(log_path(cfg)):
+        return None
+    return Issue(
+        kind="legacy-shared-log", task="(repo)",
+        message=(
+            "coga/log.md is retired; run `coga launch bootstrap/migrate -- --apply` "
+            "in this checkout to backfill created:, seed recurring ledgers and delete it"
+        ),
+        severity="warn",
+    )
+
+
 def run(
     cfg: Config,
     max_blackboard_bytes: int = BLACKBOARD_WARN_BYTES,
@@ -256,6 +271,10 @@ def run(
     important_webhook = _important_webhook_issue(cfg)
     if important_webhook is not None:
         report.issues.append(important_webhook)
+
+    legacy_log = _check_legacy_shared_log(cfg)
+    if legacy_log is not None:
+        report.issues.append(legacy_log)
 
     try:
         refs = list_tasks(cfg)
