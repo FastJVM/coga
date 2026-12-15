@@ -520,7 +520,7 @@ def iter_log_messages(cfg: Config) -> Iterator[tuple[str, str]]:
     if not path.is_file():
         return
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
     for line in log_lines(text):

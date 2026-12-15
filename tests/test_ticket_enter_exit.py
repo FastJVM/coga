@@ -337,6 +337,24 @@ def test_fast_forward_keeps_remote_audit_entries_and_pending_local_lines(te, mon
     assert working.count(remote_entry) == working.count(pending) == 1
 
 
+def test_publish_never_recreates_a_retired_shared_log_on_the_base(te, monkeypatch):
+    """A base the log migration removed `coga/log.md` from never gets it back."""
+    repo, ref, _ = te
+    log = repo.coga_os / "log.md"
+    repo.git("rm", "-q", _rel(repo, log))
+    repo.git("commit", "-q", "-m", "Drop the shared log")
+    repo.git("push", "-q", "origin", "main")
+    # Another checkout that has not migrated yet still holds the ticket's lines.
+    log.write_text(f"2026-12-01 00:00 v1 [{ref.id_slug}] [system] old line\n", encoding="utf-8")
+    _implement_step(repo, ref, monkeypatch)
+
+    assert launch(ref.id_slug).exit_code == 0
+
+    assert _remote_ticket(repo, ref).step == "3 (review)"
+    listed = repo.git("ls-tree", "-r", "--name-only", "origin/main").split()
+    assert _rel(repo, log) not in listed
+
+
 def test_resume_switches_to_recorded_branch_with_the_live_ticket(te, monkeypatch):
     repo, ref, _ = te
     seen: list[tuple[str, str]] = []

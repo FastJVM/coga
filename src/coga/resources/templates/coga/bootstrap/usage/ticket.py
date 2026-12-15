@@ -43,7 +43,7 @@ def usage(
         help="Emit structured JSON for downstream consumers.",
     ),
 ) -> None:
-    """Show agent token usage recorded in `coga/log.md`."""
+    """Show agent token usage recorded in ticket, session and retired logs."""
     if by not in BY_CHOICES:
         typer.secho(
             f"--by must be one of: {', '.join(BY_CHOICES)}",

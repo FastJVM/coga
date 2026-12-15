@@ -186,6 +186,17 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             ),
         )
 
+    if kind == "legacy-shared-log":
+        return ClassifiedIssue(
+            issue=issue,
+            action=ACTION_HUMAN_NEEDED,
+            remediation=(
+                "Ask the owner to run `coga launch bootstrap/migrate -- --apply` "
+                "in each checkout and commit the result; it deletes `coga/log.md` "
+                f"after keeping created: and serviced periods: {message}"
+            ),
+        )
+
     if kind == "invalid-created":
         return ClassifiedIssue(
             issue=issue,

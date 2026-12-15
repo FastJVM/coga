@@ -55,9 +55,8 @@ EXPECTED_FILES = {
     "coga/workflows/_template.md",
     "coga/tasks/coga-build/ticket.md",
     "coga/recurring/jobs.toml",
-    # Single-file format: the repo-global audit log + its union-merge attribute
-    # ship at the coga root; tasks no longer carry per-dir blackboard.md/log.md.
-    "coga/log.md",
+    # The physical merge attributes ship at the coga root. The retired shared
+    # audit log `coga/log.md` is no longer scaffolded.
     "coga/.gitattributes",
 }
 
@@ -193,9 +192,7 @@ def _seed_fake_templates(templates: Path) -> None:
         "notepad\n",
         encoding="utf-8", newline="\n",
     )
-    # Single-file format: the audit log + its union-merge attribute ship at the
-    # coga root, not as per-task siblings.
-    (templates / "log.md").write_text("", encoding="utf-8", newline="\n")
+    # The merge attributes ship at the coga root.
     (templates / ".gitattributes").write_text("/log.md merge=union\n", encoding="utf-8", newline="\n")
     (templates / "workflows" / "autoclose-merged").mkdir(
         parents=True, exist_ok=True
@@ -240,6 +237,11 @@ def test_init_into_empty_dir(tmp_path: Path, fake_vendor) -> None:
     assert not (target / ".codex").exists()
 
     assert "version = 1" in (target / "coga" / "coga.toml").read_text(encoding="utf-8")
+    # The retired shared log is not scaffolded, so validate has nothing to warn about.
+    assert not (target / "coga" / "log.md").exists()
+    from coga.validate import run as validate_run
+    report = validate_run(load_config(target / "coga", require_user=False))
+    assert "legacy-shared-log" not in {issue.kind for issue in report.issues}
 
 
 def test_init_materializes_configured_contexts_at_checkout_root(
@@ -385,9 +387,10 @@ def test_packaged_template_first_run_works_without_slack(
     assert "[notification.slack].webhook" not in result.output
 
 
-def test_packaged_log_has_no_baked_history() -> None:
-    """Init owns the timestamped onboarding event; the static template cannot."""
-    assert _PACKAGED_LOG.read_text(encoding="utf-8") == ""
+def test_package_no_longer_ships_the_shared_log() -> None:
+    """`coga/log.md` is retired: init must not scaffold it again."""
+    assert not _PACKAGED_LOG.exists()
+    assert "log.md" not in update_cmd.FRESH_SCAFFOLDS
 
 
 _INSTALLER_COMMANDS = frozenset({"gh", "pip", "pip3", "pipx", "uv", "npm", "npx"})
@@ -903,7 +906,7 @@ def test_init_records_onboarding_creation_at_runtime(
         "2031-02-03 04:05 v1 [coga-build] [coga:init] "
         "created (mode=interactive, status=active)\n"
     )
-    assert "[coga-build]" not in (target / "coga" / "log.md").read_text(encoding="utf-8")
+    assert not (target / "coga" / "log.md").exists()
     events.unlink()
     cfg = load_config(target / "coga")
     refs = list_tasks(cfg)
@@ -971,7 +974,7 @@ def test_init_filled_repo_skips_onboarding_and_points_at_ticket(
     assert 'coga ticket "' in result.output
     assert "Skipped the onboarding ticket" in result.output
     assert "Run `coga build`" not in result.output
-    assert (target / "coga" / "log.md").read_text(encoding="utf-8") == ""
+    assert not (target / "coga" / "log.md").exists()
 
 
 def test_init_hosting_scaffold_repo_seeds_onboarding(

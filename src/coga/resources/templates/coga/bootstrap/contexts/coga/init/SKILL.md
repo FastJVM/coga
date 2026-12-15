@@ -15,7 +15,9 @@ the same invocation writes the local identity. It preserves the shared configura
 is empty, the scaffold supplies the first-run `coga build` ticket.
 
 Init configures the managed ignore blocks in the host `.gitignore` and
-`coga/.gitignore`. Each launch creates disposable scratch outside the
+`coga/.gitignore`. It no longer scaffolds the retired shared log
+`coga/log.md`; a workspace that still has one migrates it with
+`coga launch bootstrap/migrate -- --apply` ([coga/git](../git/SKILL.md#logs)). Each launch creates disposable scratch outside the
 checkout. [Run state](../launch/SKILL.md#run-state)
 
 ## The operator's name

@@ -53,7 +53,6 @@ def packaged_template_root() -> Traversable:
 FRESH_SCAFFOLDS: tuple[str, ...] = (
     "coga.toml",               # the repo's own configuration seed
     "context.md",              # the repo context seed
-    "log.md",                  # real, initially empty audit history
     ".gitattributes",          # physical merge attributes Git requires
     ".gitignore",              # physical ignore rules (managed block)
     "contexts/.gitignore",     # keeps an empty (relocatable) contexts root tracked

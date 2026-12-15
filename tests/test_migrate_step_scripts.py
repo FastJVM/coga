@@ -262,9 +262,8 @@ def test_migration_moves_live_branch_state_and_keeps_only_code_in_pr(repo, attac
     assert repo.git("diff", "--name-only", "origin/main...origin/legacy").splitlines() == [
         "feature.txt",
     ]
-    log = repo.git("show", "origin/main:coga/log.md")
-    assert "[legacy-branch] [system] advanced from the branch" in log
-    assert "unrelated note" not in log
+    # The base has no shared log, so the branch's lines never recreate it.
+    assert "coga/log.md" not in repo.git("ls-tree", "-r", "--name-only", "origin/main").split()
     if attachment:
         prefix = path.parent.relative_to(repo.root).as_posix()
         assert repo.git("show", f"origin/main:{prefix}/new.txt") == "new attachment\n"
