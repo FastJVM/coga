@@ -57,6 +57,18 @@ has its own file, that problem goes away.
 - **Docs change in the PR that changes the behavior.** Ticket 6 only removes
   leftovers.
 
+## Owner decisions (2026-12-07 and 2026-12-14, ticket 5)
+
+- **Drop the legacy history; do not split `coga/log.md`.** The migration
+  keeps only `created:` and `serviced_period:`, best-effort, then deletes the
+  file. Its committed history stays in Git; unpublished lines are lost. There
+  is no backfill into `events.log` or `coga/log/retired/`. This supersedes
+  "reports collate the frozen legacy `coga/log.md`" above once a repo has
+  migrated.
+- **The migration is best-effort and Git-free.** Nothing in the log refuses
+  the run; the operator commits the result. Each checkout runs it; no
+  reconciliation code for other clones or ticket branches.
+
 ## Readers of `coga/log.md` today (verified 2026-12-04, ticket 2 rows updated 2026-12-06, ticket 3 rows 2026-12-07)
 
 | Reader | Use |
@@ -72,6 +84,10 @@ has its own file, that problem goes away.
 | `coga_edge.trim_log` via `log_retention` | retention trimming; `coga/log.md` only |
 | `logfile.iter_log_messages` → `LegacyLedger`, `migrate_recurring_state` | legacy ledger lines; `coga/log.md` only. `iter_log_messages_reverse` is deleted (ticket 3) |
 
+After `bootstrap/migrate -- --apply` (ticket 5) `coga/log.md` is gone: every
+reader above that still names it reads nothing from it, and base publishers
+no longer recreate it. Ticket 6 deletes those readers.
+
 All writers go through `logfile.append_log` (the ticket's `events.log`, else the session log `coga/log/<session-id>.log`) or, for recurring sweep outcomes, `logfile.append_session_log` (always the session log). Ticket 4: no command appends to `coga/log.md`; it is frozen legacy until tickets 5 and 6.
 
 ## Order
@@ -80,7 +96,7 @@ All writers go through `logfile.append_log` (the ticket's `events.log`, else the
 2. Ledger and creation time out of the log.
 3. Ticket events to `events.log`, with readers collating and logs kept on retirement.
 4. Session-end publish of the session log, late ticket-log lines and ticket state.
-5. General migration, completed for the log, and released to adopters.
+5. General migration completed for the log: backfill `created:`, seed recurring ledgers, delete `coga/log.md` (history dropped, owner decision); released to adopters.
 6. Removal of the leftover shared-log machinery.
 
 ## Known follow-ups (not in these tickets)
