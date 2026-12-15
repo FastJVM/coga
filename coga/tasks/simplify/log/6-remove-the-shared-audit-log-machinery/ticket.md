@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -139,6 +139,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/simplify-log-6-remove-the-shared-audit-log-machi
 base: main
 remote: origin
+reviewed: 343e6506e85b106c927d21887d8c72c04920cc77
 
 ## Owner decisions (2026-12-15, attended)
 
@@ -159,51 +160,219 @@ remote: origin
   `coga/log.md`. The saved ref held the right bytes. Worth a follow-up
   ticket if it reproduces after this change.
 
+## Peer review
+
+- The owner approved the documentation corrections and rebasing the
+  published feature branch with a lease on `8c8db7036`. The only incoming
+  commit was the implementation handoff on `main`. The rebase retained
+  the exact ticket and event bytes.
+- Tested recovery against a temporary bare remote. The old saved
+  `--log-ref` pair caused exit 2 and left the recovery ticket intact.
+  Removing the pair preserved the state arguments and let sync succeed.
+  The procedure lives in `coga/recurring` under Publication.
+- Before rebase, the review suite on `8c8db70366be8f8b7577f7911f861ed8fa400ea6`
+  (base `8a3b20f8a930287d41ea32c99bbaf466fd37982b`) ran
+  `PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider`
+  on Pop!_OS 24.04 LTS Linux with Python 3.12.12. 3099 passed, 27 skipped,
+  0 failed in 245.74s. The nested recurring test that failed intermittently
+  during implementation passed here.
+
 ## PR
 
 ```yaml
 title: Remove the shared audit log machinery
 author: claude
 author_evidence: >-
-  Attended implement session ran on Claude Opus 5.5 (claude-opus-5-5).
-head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
-base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
+  Claude Opus 5.5 implemented the removal in the attended implementation session. Codex corrected documentation, test setup and whitespace during peer review.
+head: 343e6506e85b106c927d21887d8c72c04920cc77
+base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
 depth: deep
 rationale: >-
-  Large removal (125 files, about 2000 lines) across Git step scripts, the recurring runner, megalaunch, config and shipped docs; it drops a public step-script flag and a config section, and has no independent review yet.
+  Review the upgrade steps before merging. The change removes a configuration section and a recurring job, changes Git handling of dirty legacy files and drops old history from reports even before migration.
 implementation: >-
-  Deletes the code that existed only because coga/log.md was shared and dirty (log carry and merge in ticket_git, ticket-enter/exit, megalaunch, recurring-exit and migrate-step-scripts; fast_forward_base's prefix check; the merge=union scaffold), the remaining legacy readers (logfile collation and first activity, views, service_order fallback), and the whole trim-log job. bootstrap/migrate, the validate legacy warning and the LegacyLedger guard stay.
+  Git handoffs carry ticket files and pending session and retired logs. Reports read current event logs, and age ordering uses created metadata. The shared log and its union merge rule, readers, line reconciliation and trim-log job are retired. The migration, validation warning and recurring ledger guard remain.
 deviations: >-
-  Owner decisions in this session widened scope to the remaining readers and all of trim-log. recurring-exit no longer accepts --log-ref and its state commit is now "recurring: template state". A [log] section in coga.toml now fails as unknown. coga init no longer scaffolds coga/.gitattributes. ticket-exit no longer excludes coga/log.md from code commits, so an unmigrated checkout with a dirty log.md would commit it to the ticket branch; the release note tells operators to migrate before the next launch. Dream's retro-done-ticket no longer requires a coga/log.md snapshot, which would have stalled Retro. The ticket-enter rebase was skipped because the branch already sits on origin/main.
+  The owner expanded the original scope to remove the remaining report readers and all retention machinery. Recurring outcomes publish at session end. The state publisher no longer accepts --log-ref. Dream uses ticket events without requiring a shared snapshot.
 limitations: >-
-  One pre-existing test, test_blocked_run_publishes_nested_tree_then_unblock_and_launch_delete_it, failed in one isolated run here and also at the base; it passed in the full runs. Windows and macOS checks are release-only and were not run.
+  Remove [log] before loading config and review old trim-log selections and local overrides. Older retry tickets need the documented manual edit. A dirty legacy log can enter a code commit until migration. Repository validation still reports existing issues. Windows, macOS and Python 3.11 release checks remain outstanding.
 files:
-  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git: Drop the log carry, merge and --log-ref from the shared Git library and step scripts.
-  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: Leave a ticket branch without carrying the shared log.
-  src/coga/recurring_runner.py: Publish template state only.
-  src/coga/logfile.py: Remove legacy collation and first-activity readers.
-  src/coga/config.py: Remove [log] retention_days.
-  src/coga/resources/templates/coga/recurring/trim-log: Deleted with its workflow, coga.log_retention and tests.
-  docs and shipped topics: Describe per-ticket and session logs only; release note covers the operator steps.
+  README.md: "Link to the tracked log directory."
+  coga/.gitattributes: "Remove the shared log merge attribute."
+  coga/recurring/dream/ticket.md: "Replace Dream’s dead retention link with the retired run log path."
+  coga/recurring/jobs.toml: "Retire the local trim-log selection and state."
+  coga/recurring/trim-log/ticket.md: "Retire the local trim-log selection and state."
+  coga/recurring/usage-report/report.py: "Describe usage input as event logs."
+  coga/recurring/usage-report/ticket.md: "Explain the weekly report’s event sources."
+  coga/recurring/usage-report/ticket.py: "Describe the missing delivery event accurately."
+  coga/workflows/usage-report/post.md: "Name the report’s current input."
+  docs/README.md: "Link to the tracked log directory."
+  docs/contexts/coga-dev/codebase/SKILL.md: "Remove trim-log from the map of packaged jobs and scaffolds."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Remove trim-log from the map of packaged jobs and scaffolds."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Point to the template ledger."
+  docs/contexts/coga-dev/internals/SKILL.md: "Describe separate writers and remove compaction guidance."
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: "Identify the actual destination of audit events."
+  docs/contexts/coga-dev/internals/spool-merge/SKILL.md: "Describe separate writers and remove compaction guidance."
+  docs/contexts/coga-dev/packaging/SKILL.md: "Remove trim-log from the map of packaged jobs and scaffolds."
+  docs/contexts/coga-dev/patterns/SKILL.md: "Describe separate writers and remove compaction guidance."
+  docs/contexts/coga-dev/usage-report/post/SKILL.md: "Identify the actual destination of audit events."
+  docs/release-notes/audit-retention.md: "Pin the historical retention guide to its last revision."
+  docs/release-notes/retired-shared-log.md: "Explain removal, upgrade order and recovery for existing installations."
+  scripts/clean-install/container.sh: "Explain the older releases covered by the fallback reader."
+  src/coga/commands/init.py: "Keep ticket and session state out of code changes."
+  src/coga/commands/update.py: "Drop trim-log and the merge attribute from fresh installs."
+  src/coga/config.py: "Retire the shared retention policy."
+  src/coga/create.py: "Identify the actual destination of audit events."
+  src/coga/git_carry.py: "Delete line merging and retain byte checks for single-writer logs."
+  src/coga/log_retention.py: "Remove the obsolete retention job, policy and associated tests."
+  src/coga/logfile.py: "Collate only current log sources and drop compaction and creation-time lookup."
+  src/coga/mark.py: "Identify the actual destination of audit events."
+  src/coga/notification/__init__.py: "Identify the actual destination of audit events."
+  src/coga/notification/slack.py: "Identify the actual destination of audit events."
+  src/coga/paths.py: "Limit legacy access to validation, ledger checks and migration."
+  src/coga/recurring.py: "Limit legacy access to validation, ledger checks and migration."
+  src/coga/recurring_checkout.py: "Carry event logs and template state across checkout updates."
+  src/coga/recurring_runner.py: "Publish recurring state and removals separately from session outcomes."
+  src/coga/resources/retire.md: "Look up cancellation reasons in ticket events."
+  src/coga/resources/templates/coga/.gitattributes: "Remove the shared log merge attribute."
+  src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Retire the shared retention policy."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/ownership/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md: "Use an available recurring job in the upgrade procedure and examples."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Document Git publication, the retired path and migration."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Use created metadata for age ordering without a shared log fallback."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md: "Limit the preparation exemption to the ticket file."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Clarify recurring outcome publication and recovery."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md: "Read current event logs for autofix."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md: "Name the session logs used by the activity gate."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Use an available recurring job in the upgrade procedure and examples."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Use an available recurring job in the upgrade procedure and examples."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/address-pr-comments/SKILL.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/implement/SKILL.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Use created metadata for age ordering without a shared log fallback."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Align the documented log layout and ownership with current writers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: "Report usage from ticket, session and retired logs."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: "Stop carrying or merging the shared file across queue branch switches."
+  src/coga/resources/templates/coga/bootstrap/migrate-in-progress/ticket.py: "Correct the migration’s event destination."
+  src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.md: "Limit legacy access to validation, ledger checks and migration."
+  src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py: "Limit legacy access to validation, ledger checks and migration."
+  src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.py: "Restrict branch migration to ticket trees."
+  src/coga/resources/templates/coga/bootstrap/resolve-conflicts/ticket.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/code/merge-pr/run.py: "Stop exempting the legacy path during review and publication checks."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/recurring_publication.py: "Publish recurring state and removals separately from session outcomes."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py: "Remove shared-log staging, merging and fast-forward reconciliation."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/migration-publish/README.md: "Scope ignored-state checks to ticket and log directories."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/migration-publish/run.py: "Scope ignored-state checks to ticket and log directories."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/README.md: "Stop exempting the legacy path during review and publication checks."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py: "Stop exempting the legacy path during review and publication checks."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exit/README.md: "Publish recurring state and removals separately from session outcomes."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exit/run.py: "Publish recurring state and removals separately from session outcomes."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md: "Restore only current ticket and pending log paths."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/run.py: "Restore only current ticket and pending log paths."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: "Remove special staging and publication rules for the retired file."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: "Remove special staging and publication rules for the retired file."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/agent-merge.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/design-then-implement.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/with-review.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/with-self-review.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md: "Keep ticket and session state out of code changes."
+  src/coga/resources/templates/coga/bootstrap/workflows/recurring/publish-state.md: "Describe the retry workflow’s current scope."
+  src/coga/resources/templates/coga/bootstrap/workflows/trim-log/run.md: "Remove the obsolete retention job, policy and associated tests."
+  src/coga/resources/templates/coga/recurring/autofix/ticket.md: "Read current event logs for autofix."
+  src/coga/resources/templates/coga/recurring/autofix/ticket.py: "Read current event logs for autofix."
+  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: "Use the ticket event history during Retro."
+  src/coga/resources/templates/coga/recurring/dream/scan/contract-audit.md: "Scope Dream scans to the current log layout."
+  src/coga/resources/templates/coga/recurring/dream/scan/scan-protocol.md: "Scope Dream scans to the current log layout."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Use the ticket event history during Retro."
+  src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py: "Point validation repairs to current evidence and historical records."
+  src/coga/resources/templates/coga/recurring/trim-log/operations.md: "Remove the obsolete retention job, policy and associated tests."
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.md: "Remove the obsolete retention job, policy and associated tests."
+  src/coga/resources/templates/coga/recurring/trim-log/ticket.py: "Remove the obsolete retention job, policy and associated tests."
+  src/coga/service_order.py: "Use created metadata for age ordering without a shared log fallback."
+  src/coga/taskfile.py: "Identify the actual destination of audit events."
+  src/coga/usage.py: "Report usage from ticket, session and retired logs."
+  src/coga/validate.py: "Limit legacy access to validation, ledger checks and migration."
+  src/coga/views.py: "Read only listed ticket logs for status timestamps."
+  tests/conftest.py: "Seed and inspect current logs without a union attribute."
+  tests/fixtures/seeded-repo/coga/.gitattributes: "Remove the shared log merge attribute."
+  tests/fixtures/seeded-repo/coga/recurring/trim-log/operations.md: "Remove the obsolete retention job, policy and associated tests."
+  tests/fixtures/seeded-repo/coga/recurring/trim-log/ticket.md: "Remove the obsolete retention job, policy and associated tests."
+  tests/fixtures/seeded-repo/coga/recurring/trim-log/ticket.py: "Remove the obsolete retention job, policy and associated tests."
+  tests/fixtures/seeded-repo/coga/workflows/trim-log/run.md: "Remove the obsolete retention job, policy and associated tests."
+  tests/packaged_code.py: "Remove retired package resources from ownership checks."
+  tests/required_package_resources.txt: "Remove retired package resources from ownership checks."
+  tests/test_autofix_job.py: "Read current event logs for autofix."
+  tests/test_commands.py: "Remove obsolete shared-file setup from status and show tests."
+  tests/test_compose.py: "Locate ticket history in events.log."
+  tests/test_dream_retro_template.py: "Use the ticket event history during Retro."
+  tests/test_dream_worker_templates.py: "Scope Dream scans to the current log layout."
+  tests/test_edge_distribution.py: "Exercise installed upgrades with autofix and drop trim-log adoption tests."
+  tests/test_init.py: "Drop trim-log and the merge attribute from fresh installs."
+  tests/test_launch.py: "Identify bootstrap events as session records."
+  tests/test_log_retention.py: "Remove the obsolete retention job, policy and associated tests."
+  tests/test_logfile.py: "Check collation and exclusion of legacy records."
+  tests/test_mark.py: "Name the logs inspected by the test helper."
+  tests/test_megalaunch.py: "Stop carrying or merging the shared file across queue branch switches."
+  tests/test_migrate.py: "Verify backfill and ledger migration independently of removed readers."
+  tests/test_migrate_recurring_state.py: "Verify backfill and ledger migration independently of removed readers."
+  tests/test_migrate_step_scripts.py: "Restrict branch migration to ticket trees."
+  tests/test_owner.py: "Name the logs inspected by the test helper."
+  tests/test_packaging.py: "Remove retired package resources from ownership checks."
+  tests/test_recurring.py: "Exercise recurring state, activity and Git handoffs using current jobs and logs."
+  tests/test_recurring_activity.py: "Exercise recurring state, activity and Git handoffs using current jobs and logs."
+  tests/test_recurring_enter_exit.py: "Exercise recurring state, activity and Git handoffs using current jobs and logs."
+  tests/test_recurring_scripts.py: "Remove retired package resources from ownership checks."
+  tests/test_recurring_state.py: "Exercise recurring state, activity and Git handoffs using current jobs and logs."
+  tests/test_retire.py: "Look up cancellation reasons in ticket events."
+  tests/test_service_order.py: "Use created metadata for age ordering without a shared log fallback."
+  tests/test_status.py: "Use created metadata for age ordering without a shared log fallback."
+  tests/test_step_context_code_implement.py: "Check updated instructions for excluding state."
+  tests/test_ticket_enter_exit.py: "Verify branch handoff with ticket events and attachments."
+  tests/test_trim_log.py: "Remove the obsolete retention job, policy and associated tests."
+  tests/test_usage.py: "Report usage from ticket, session and retired logs."
+  tests/test_views.py: "Read only listed ticket logs for status timestamps."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: The code/with-review review step follows.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 343e6506e85b106c927d21887d8c72c04920cc77
+  base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
+  detail: >-
+    Codex reviewed the full base-to-head diff, including entry points, Git publication and recovery, migration, config, reports, fixtures and package ownership. No overlap with the Claude implementation session. Codex reviewed its own documentation and test cleanup. The rebase preserved the implementation patch and live ticket and event bytes. In an isolated Git fixture, old retry arguments failed with exit 2 and the documented edit restored successful publication. Checked 11 local links and re-reviewed the final changes. No unresolved must-fix findings. Approved the verified remote head.
 checks:
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: 'PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider'
     status: passed
-    head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
-    base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
-    detail: 3099 passed, 27 skipped in 226.86s (Linux).
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    head: 343e6506e85b106c927d21887d8c72c04920cc77
+    base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
+    detail: "Peer review on Pop!_OS 24.04 LTS Linux, Python 3.12.12. 3099 passed, 27 skipped, 0 failed in 243.68s."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --task \"$COGA_TASK_SLUG\" --json"
     status: passed
-    head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
-    base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
-    detail: Exit 1 with the same 65 issues as origin/main (55 obsolete-key, 4 bad-shape, 3 empty-description, 2 large-blackboard, 1 missing-step-instructions); none new.
-  - command: 'grep -rn "log_path" src/coga'
+    head: 343e6506e85b106c927d21887d8c72c04920cc77
+    base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
+    detail: "One ticket checked, no issues."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json"
+    status: failed
+    head: 343e6506e85b106c927d21887d8c72c04920cc77
+    base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
+    detail: "Exit 1. All 5 errors and 60 warnings also occur at the base. The isolated base additionally lacks a local user."
+  - command: "git diff --check origin/main HEAD"
     status: passed
-    head: 8c8db70366be8f8b7577f7911f861ed8fa400ea6
-    base: 8a3b20f8a930287d41ea32c99bbaf466fd37982b
-    detail: No writer of coga/log.md remains; readers are iter_log_messages (LegacyLedger), the validate warning and bootstrap/migrate.
+    head: 343e6506e85b106c927d21887d8c72c04920cc77
+    base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
+    detail: "The whitespace issue in test_service_order.py is resolved. No errors."
+  - command: "git grep -n -E '\\blog_path\\b|log\\.md|merged_log|log_lines_for|log_retention|retention_days|--log-ref|carry_log_appends' HEAD -- 'src/**/*.py' 'coga/recurring/**/*.py' 'coga/workflows/**/*.py'"
+    status: passed
+    head: 343e6506e85b106c927d21887d8c72c04920cc77
+    base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
+    detail: "Inspected remaining references. No production writer or shared-log merging remains. Legacy access is limited to migration, validation and the ledger guard."
+  - command: "git range-diff 8a3b20f8a..8c8db7036 origin/main..HEAD^"
+    status: passed
+    head: 343e6506e85b106c927d21887d8c72c04920cc77
+    base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
+    detail: "The original implementation and its rebased commit have the same patch."
 ```
