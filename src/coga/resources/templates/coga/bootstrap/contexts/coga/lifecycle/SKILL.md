@@ -69,7 +69,8 @@ Review and commit the ticket and audit log changes.
 Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
 runs these status rewrites for you. An active repo's sweep applies it, and an attended
 launch asks first. Each rewritten ticket gains one `system` event in its own
-`events.log`. The legacy `coga/log.md` stays as it is.
+`events.log`. The legacy `coga/log.md` stays as it is until
+`bootstrap/migrate` deletes it ([coga/git](../git/SKILL.md#logs)).
 
 ## Launch readiness
 
@@ -148,7 +149,7 @@ reached through a read-only alias. A pure read: no mutation, no network. It list
 terminal ones with separate counts. `coga status <dir>` limits to a subtree,
 `--no-recurse` to one level, `--dirs` lists plain directories instead; an
 unknown directory fails listing those that exist. `updated` comes from the
-task's last line in its `events.log` or `coga/log.md`, falling back to the last commit touching its
+task's last line in its `events.log` or `coga/log.md` (until the migration deletes it), falling back to the last commit touching its
 files (or `-` without git). `--blocked` shows one row per open ask on
 `status: blocked` tasks. When the view covers `tasks/recurring/`, a one-line
 `Recurring` footer summarizes templates, due counts and load errors (full view:

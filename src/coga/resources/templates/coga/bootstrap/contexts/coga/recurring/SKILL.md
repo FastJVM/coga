@@ -78,8 +78,12 @@ recovery ticket. This works even when the run itself has already been deleted.
 ## Upgrading from the log ledger
 
 Older Coga decided "already serviced" from `created|reused recurring/<name>
-for <period>` lines in `coga/log.md`. After upgrading, run once from the repo,
-before the first sweep or trim-log:
+for <period>` lines in `coga/log.md`. `coga launch bootstrap/migrate --
+--apply` seeds each template's `serviced_period:` from those lines, then
+deletes `coga/log.md` ([coga/git](../git/SKILL.md#logs)); the sweep, a named
+launch, validation and trim-log name that command while a template is
+unmigrated. The older standalone command below still works, run once from
+the repo before the first sweep or trim-log:
 
 ```bash
 coga launch bootstrap/migrate-recurring-state                        # report only

@@ -232,7 +232,9 @@ def plan_branches(
     refs = out("for-each-ref", "--format=%(refname)", remote_prefix, local_prefix).splitlines()
     branches: list[BranchUpdate] = []
     attachments: dict[str, TreeEntry | None] = {}
-    log = _show_text(parent, log_rel) or ""
+    base_log = _show_text(parent, log_rel)
+    base_has_log = base_log is not None
+    log = base_log or ""
     blockers = []
     seen: set[str] = set()
     changed_on: dict[BranchUpdate, set[str]] = {}
@@ -310,7 +312,8 @@ def plan_branches(
             seen.add(rel)
             for attachment in own_attachments:
                 attachments[attachment] = _tree_entry(tip, attachment)
-            log = merged_log(log, _show_text(tip, log_rel) or "", ticket_slug(rel, tasks_rel))
+            if base_has_log:  # a base without the retired shared log never gets it back
+                log = merged_log(log, _show_text(tip, log_rel) or "", ticket_slug(rel, tasks_rel))
             update = BranchUpdate(name, tip, ancestor)
             if update not in branches:
                 branches.append(update)

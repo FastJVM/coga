@@ -509,14 +509,15 @@ def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> 
         out("read-tree", parent, env=env)
         _stage_ticket_tree(env, parent, paths, keep_local=True)
 
+        # A base without the retired shared log never gets it back.
         base_log = git("show", f"{parent}:{paths.log_rel}", check=False)
-        base_log_text = base_log.stdout if base_log.returncode == 0 else ""
-        log_file = paths.top / paths.log_rel
-        local_log = log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
-        log_text = merged_log(base_log_text, local_log, slug)
-        if log_text != base_log_text:
-            blob = out("hash-object", "-w", "--stdin", input=log_text)
-            out("update-index", "--add", "--cacheinfo", f"100644,{blob},{paths.log_rel}", env=env)
+        if base_log.returncode == 0:
+            log_file = paths.top / paths.log_rel
+            local_log = log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
+            log_text = merged_log(base_log.stdout, local_log, slug)
+            if log_text != base_log.stdout:
+                blob = out("hash-object", "-w", "--stdin", input=log_text)
+                out("update-index", "--add", "--cacheinfo", f"100644,{blob},{paths.log_rel}", env=env)
 
         tree = out("write-tree", env=env)
     if tree == out("rev-parse", f"{parent}^{{tree}}"):
@@ -592,14 +593,15 @@ def _commit_on_base(
         out("read-tree", parent, env=env)
         stage(env, parent)
 
+        # A base without the retired shared log never gets it back.
         base_log = git("show", f"{parent}:{log_rel}", check=False)
-        base_log_text = base_log.stdout if base_log.returncode == 0 else ""
-        log_file = top / log_rel
-        local_log = log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
-        log_text = merged_log_refs(base_log_text, local_log, log_refs)
-        if log_text != base_log_text:
-            blob = out("hash-object", "-w", "--stdin", input=log_text)
-            out("update-index", "--add", "--cacheinfo", f"100644,{blob},{log_rel}", env=env)
+        if base_log.returncode == 0:
+            log_file = top / log_rel
+            local_log = log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
+            log_text = merged_log_refs(base_log.stdout, local_log, log_refs)
+            if log_text != base_log.stdout:
+                blob = out("hash-object", "-w", "--stdin", input=log_text)
+                out("update-index", "--add", "--cacheinfo", f"100644,{blob},{log_rel}", env=env)
 
         tree = out("write-tree", env=env)
     if tree == out("rev-parse", f"{parent}^{{tree}}"):

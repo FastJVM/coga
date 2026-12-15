@@ -241,3 +241,230 @@ def test_commands_refuse_a_file_form_tree_naming_the_migration(repo: Path) -> No
     assert report.returncode == 1 and MIGRATE_COMMAND in report.stderr
     issues = json.loads(report.stdout)["issues"]
     assert len([issue for issue in issues if issue["kind"] == "file-form-ticket"]) == 1
+
+
+# --- the retired shared log: created-backfill, recurring-ledger, drop-shared-log
+
+
+LOCAL_JOB = """
+---
+schedule: "0 9 * * 1"
+title: "Local job"
+---
+
+## Description
+
+Do the local thing.
+
+<!-- coga:blackboard -->
+
+cursor: 7
+"""
+
+
+def _line(ref: str, message: str, stamp: str) -> str:
+    return f"{stamp} v1 [{ref}] [system] {message}\n"
+
+
+CLEAN_LOG = "".join([
+    _line("loose", "created (mode=interactive)", "2026-03-02 10:00"),
+    _line("loose", "bumped", "2026-03-03 10:00"),
+    # Out of order: the earliest line wins, not the first one.
+    _line("team/dir-task", "bumped", "2026-03-04 11:00"),
+    _line("team/dir-task", "created", "2026-03-01 09:00"),
+    _line("_v2/parked", "created", "2026-02-01 08:00"),
+    _line("has-created", "created", "2025-01-01 00:00"),
+    _line("recurring/local-job", "created recurring/local-job for 2026-W02", "2026-01-05 09:00"),
+    _line("recurring/local-job", "reused recurring/local-job for 2026-W04", "2026-01-19 09:00"),
+    _line("recurring/local-job", "created recurring/local-job for nonsense", "2026-01-20 09:00"),
+    _line("recurring/blackboard-size", "created recurring/blackboard-size for 2026-W03", "2026-01-12 09:00"),
+    _line("recurring/gone", "created recurring/gone for 2026-W03", "2026-01-12 09:00"),
+])
+JUNK = (
+    b"2026-03-05 10:00 v1 [loose] [system] caf\xe9 is not UTF-8\n"
+    b"not a log line at all\n"
+    b"2026-13-45 99:99 v1 [loose] [system] impossible stamp\n"
+)
+
+
+def _legacy_repo(repo: Path) -> None:
+    tasks = repo / "tasks"
+    _write(tasks / "loose.md", TICKET)
+    _write(tasks / "team" / "dir-task" / "ticket.md", TICKET)
+    _write(tasks / "_v2" / "parked" / "ticket.md", TICKET)
+    _write(tasks / "no-log" / "ticket.md", TICKET)
+    _write(tasks / "has-created" / "ticket.md", TICKET.replace(
+        "owner: marc\n", "owner: marc\ncreated: 2026-01-01 00:00\n"))
+    _write(repo / "recurring" / "jobs.toml", "[jobs]\nblackboard-size = true\n")
+    _write(repo / "recurring" / "local-job" / "ticket.md", LOCAL_JOB)
+    (repo / "log.md").write_bytes(CLEAN_LOG.encode("utf-8") + JUNK)
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*")) if path.is_file() and ".coga" not in path.parts
+    }
+
+
+def test_report_mode_plans_the_log_migration_and_changes_nothing(repo: Path) -> None:
+    _legacy_repo(repo)
+    before = _snapshot(repo)
+
+    result = _migrate(repo)
+
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "created-backfill: would set created: 2026-03-02 10:00 in tasks/loose/ticket.md" in out
+    assert "created-backfill: would set created: 2026-03-01 09:00 in tasks/team/dir-task/ticket.md" in out
+    assert "recurring-ledger: would write serviced_period: 2026-W04 in recurring/local-job/ticket.md" in out
+    assert "drop-shared-log: would delete log.md" in out
+    assert _snapshot(repo) == before
+
+
+def test_apply_backfills_seeds_and_deletes_the_shared_log(repo: Path) -> None:
+    from coga.logfile import first_activity_map
+    from coga.recurring import unmigrated_templates
+    from coga.recurring_state import read_serviced_period
+    from coga.service_order import creation_times
+
+    _legacy_repo(repo)
+    cfg = load_config(repo)
+    (repo / "log.md").write_text(CLEAN_LOG, encoding="utf-8")
+    legacy = first_activity_map(cfg)  # the fallback creation_times used so far
+    assert sorted(name for name, _ in unmigrated_templates(cfg)) == ["blackboard-size", "local-job"]
+    (repo / "log.md").write_bytes(CLEAN_LOG.encode("utf-8") + JUNK)
+    original = dedent(TICKET).lstrip()
+
+    first = _migrate(repo, "--apply")
+
+    assert first.returncode == 0, first.stderr
+    tasks = repo / "tasks"
+    assert "tickets-to-directories: moved tasks/loose.md -> tasks/loose/ticket.md" in first.stdout
+    assert "drop-shared-log: deleted log.md" in first.stdout
+    assert "`git add -A " in first.stdout
+    err = first.stderr
+    assert "not UTF-8" in err
+    assert "tasks/no-log/ticket.md: no log line for no-log" in err
+    assert "malformed ledger period 'nonsense'" in err
+    assert "recurring/gone" in err
+    assert not (repo / "log.md").exists()
+    # One inserted line, right after owner:, every other byte unchanged.
+    loose = (tasks / "loose" / "ticket.md").read_text(encoding="utf-8")
+    assert loose == original.replace("owner: marc\n", "owner: marc\ncreated: 2026-03-02 10:00\n")
+    parked = (tasks / "_v2" / "parked" / "ticket.md").read_text(encoding="utf-8")
+    assert parked == original.replace("owner: marc\n", "owner: marc\ncreated: 2026-02-01 08:00\n")
+    assert (tasks / "no-log" / "ticket.md").read_text(encoding="utf-8") == original
+    assert "created: 2026-01-01 00:00" in (tasks / "has-created" / "ticket.md").read_text(encoding="utf-8")
+    # The order the log fallback gave is now stored on the tickets.
+    times = creation_times(cfg, list_tasks(cfg))
+    for ref in ("loose", "team/dir-task"):
+        assert times[ref] == legacy[ref]
+    assert read_serviced_period(cfg, "local-job").period == "2026-W04"
+    assert read_serviced_period(cfg, "blackboard-size").period == "2026-W03"
+    assert "cursor: 7" in (repo / "recurring" / "local-job" / "ticket.md").read_text(encoding="utf-8")
+    assert unmigrated_templates(cfg) == []
+
+    second = _migrate(repo, "--apply")
+
+    assert second.returncode == 0, second.stderr
+    assert second.stdout.strip() == "Nothing to do."
+    assert "created-backfill" not in second.stderr and "recurring-ledger" not in second.stderr
+
+
+def test_backfill_inserts_after_status_or_before_the_closing_fence(repo: Path) -> None:
+    _write(repo / "tasks" / "no-owner" / "ticket.md", "---\ntitle: X\nstatus: active\nworkflow: null\n---\n\nBody\n")
+    _write(repo / "tasks" / "bare" / "ticket.md", "---\ntitle: X\n---\n\nBody\n")
+    _write(repo / "tasks" / "broken" / "ticket.md", "---\ntitle: [unclosed\n---\n\nBody\n")
+    _write(repo / "tasks" / "bad-created" / "ticket.md", "---\ntitle: X\ncreated: yesterday\n---\n")
+    (repo / "log.md").write_text("".join(
+        _line(ref, "created", "2026-04-01 12:00")
+        for ref in ("no-owner", "bare", "broken", "bad-created")
+    ), encoding="utf-8")
+
+    result = _migrate(repo, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    tasks = repo / "tasks"
+    assert (tasks / "no-owner" / "ticket.md").read_text(encoding="utf-8") == (
+        "---\ntitle: X\nstatus: active\ncreated: 2026-04-01 12:00\nworkflow: null\n---\n\nBody\n"
+    )
+    assert (tasks / "bare" / "ticket.md").read_text(encoding="utf-8") == (
+        "---\ntitle: X\ncreated: 2026-04-01 12:00\n---\n\nBody\n"
+    )
+    assert "tasks/broken/ticket.md: frontmatter does not parse" in result.stderr
+    assert "tasks/bad-created/ticket.md: invalid created: 'yesterday'" in result.stderr
+    assert not (repo / "log.md").exists()
+
+
+def test_an_unreadable_log_is_treated_as_empty_and_still_deleted(repo: Path) -> None:
+    _write(repo / "tasks" / "task" / "ticket.md", TICKET)
+    (repo / "log.md").write_bytes(b"\xff\xfe\x00 binary garbage \x80\x81\n")
+
+    result = _migrate(repo, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    assert "drop-shared-log: deleted log.md" in result.stdout
+    assert not (repo / "log.md").exists()
+
+
+@windows_skip("Creating a file symlink requires privileges on Windows.")
+def test_a_symlinked_shared_log_is_a_conflict_and_nothing_is_written(repo: Path, tmp_path: Path) -> None:
+    _legacy_repo(repo)
+    real = tmp_path / "real-log.md"
+    (repo / "log.md").rename(real)
+    (repo / "log.md").symlink_to(real)
+    before = _snapshot(repo)
+
+    result = _migrate(repo, "--apply")
+
+    assert result.returncode == 1
+    assert "drop-shared-log: log.md is not a regular file" in result.stderr
+    assert "Nothing was changed." in result.stderr
+    assert _snapshot(repo) == before
+    assert (repo / "log.md").is_symlink() and (repo / "tasks" / "loose.md").is_file()
+
+
+def test_validate_warns_about_the_shared_log_until_the_migration_runs(repo: Path) -> None:
+    _write(repo / "tasks" / "task" / "ticket.md", TICKET)
+    (repo / "log.md").write_text(_line("task", "created", "2026-04-01 12:00"), encoding="utf-8")
+
+    def legacy_issues() -> list[dict]:
+        report = _cli(repo, "validate", "--json")
+        return [i for i in json.loads(report.stdout)["issues"] if i["kind"] == "legacy-shared-log"]
+
+    [issue] = legacy_issues()
+    assert issue["task"] == "(repo)" and issue["severity"] == "warn"
+    assert "coga launch bootstrap/migrate -- --apply" in issue["message"]
+    assert _migrate(repo, "--apply").returncode == 0
+    assert legacy_issues() == []
+
+
+def test_validate_warns_even_when_discovery_refuses_the_tree(repo: Path) -> None:
+    _file_form_tree(repo)
+    (repo / "log.md").write_text("", encoding="utf-8")
+
+    report = _cli(repo, "validate", "--json")
+
+    kinds = {issue["kind"] for issue in json.loads(report.stdout)["issues"]}
+    assert {"legacy-shared-log", "file-form-ticket"} <= kinds
+
+
+def test_the_seeded_old_layout_fixture_migrates_cleanly(tmp_path: Path) -> None:
+    import shutil
+
+    repo = tmp_path / "coga"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "seeded-repo" / "coga", repo)
+
+    first = _migrate(repo, "--apply")
+
+    assert first.returncode == 0, first.stderr
+    assert not (repo / "log.md").exists()
+    ticket = (repo / "tasks" / "declined-dream-finding" / "ticket.md").read_text(encoding="utf-8")
+    assert "\ncreated: 2026-07-21 15:30\n" in ticket
+    second = _migrate(repo, "--apply")
+    assert second.returncode == 0, second.stderr
+    assert second.stdout.strip() == "Nothing to do."
+    report = _cli(repo, "validate", "--json")
+    kinds = {issue["kind"] for issue in json.loads(report.stdout)["issues"]}
+    assert "legacy-shared-log" not in kinds
