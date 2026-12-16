@@ -117,25 +117,24 @@ ordinary ticket.
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
 
-## Brief (step 1, 2026-11-12)
+## Retirement reviews (2026-12-16)
 
-**Goal:** empty the `unfrozen-workflow` class in `coga validate --json` by retiring the canceled tickets that never got a frozen workflow. The other way to close is to record an accepted-warning decision in a context.
+The owner chose to retire the remaining five canceled tickets even though
+PR #1354 (76e9b03e0) removed the warning. A resolvable workflow name is
+valid before launch. `coga validate --json` found zero `unfrozen-workflow`
+issues and unrelated errors on `idle-repo-issue`. All four tests selected
+by `pytest tests/test_validate.py -k unfrozen` passed.
 
-**Live members (re-checked this step; same 7 as the Dream run):** all are `status: canceled`, and none has a `## Dev` branch, worktree, or PR, so retire has no checkout or branch to dispose of.
-- fix-git-sync-failure (code/with-self-review)
-- implement-the-include-allowlist-that-url-skill-upd (code/with-review)
-- parse-agents-rejects-cogalocaltoml (code/with-review)
-- stop-creating-linked-worktrees-for-coga-retire (code/design-then-implement)
-- ticket-sync-fails-with-read-only-git-inside-agent (code/with-review)
-- v1/42-idea-piece (draft-for-human)
-- v1/pr-are-only-when-ready-for-review (docs/with-review)
+The two v1 tickets were already deleted in d8bda7a3a and 15c5edce2.
+Queued these reviews with `coga retire --no-launch` for the owner to run
+through `coga pick`. The source names omit the leading `retire-`.
 
-**Steps for the human:**
-1. Optional: read each ticket's cancellation reason and blackboard. Decide whether anything should be kept as a fresh ticket rather than retired.
-2. For each slug, run `coga retire <slug>`. Each run creates and launches a one-shot Retro task (`retro/done-ticket`). To queue all 7 and run them later through megalaunch, add `--no-launch`.
-3. Each Retro either opens a PR (knowledge edit plus source-task deletion) or deletes the task directly with `coga delete`. Review and merge any Retro PRs.
-4. Bump this ticket to verify-read-only.
+- `retire-fix-git-sync-failure`
+- `retire-implement-the-include-allowlist-that-url-skill-upd`
+- `retire-parse-agents-rejects-cogalocaltoml`
+- `retire-stop-creating-linked-worktrees-for-coga-retire`
+- `retire-ticket-sync-fails-with-read-only-git-inside-agent`
 
-**Irreversible action:** deleting the source tickets. Retro deletes them directly or through its PR. You can recover them with `git restore` or from history, but their cancellation context then lives only in git history and in whatever Retro extracted.
-
-**Done check:** `coga validate --json` reports no `kind: unfrozen-workflow` entries, and the 7 task files are gone from `coga/tasks/` on main. If any are kept on purpose, record the tag line `validate-drift: unfrozen-workflow`, the decision, the rationale, and the scope in a context before closing.
+Wait for the five reviews and any resulting PRs before advancing. Check
+that the source tickets are gone on main and the warning count remains zero.
+No accepted warnings need documenting.
