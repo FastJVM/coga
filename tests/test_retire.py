@@ -226,6 +226,41 @@ def test_retire_deletes_a_done_ticket_without_a_retro_task(
     assert launched == []
 
 
+def _mark_checkout(repo: Path) -> Path:
+    checkout = repo.parent
+    (checkout / ".git").mkdir(exist_ok=True)
+    (checkout / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    return checkout
+
+
+def test_retire_done_ticket_warns_about_a_live_link(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(repo)
+    task_dir = _seed_finished_task(repo, "fix-retry-logic", status="done")
+    _write(_mark_checkout(repo) / "README.md", "See coga/tasks/fix-retry-logic/ticket.md\n")
+
+    result = CliRunner().invoke(retire_cmd.app, ["fix-retry-logic"])
+
+    assert result.exit_code == 0, result.output
+    assert not task_dir.exists()
+    assert "Retire: 1 live link to coga/tasks/fix-retry-logic remains:" in result.stderr
+    assert "  README.md:1: See coga/tasks/fix-retry-logic/ticket.md" in result.stderr
+
+
+def test_retire_done_ticket_without_live_links_prints_no_warning(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(repo)
+    _seed_finished_task(repo, "fix-retry-logic", status="done")
+    _write(_mark_checkout(repo) / "README.md", "coga/tasks/fix-retry-logic-v2\n")
+
+    result = CliRunner().invoke(retire_cmd.app, ["fix-retry-logic"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+
+
 def test_retire_refuses_unknown_slug(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -321,6 +356,17 @@ def test_retire_alias_deletes_a_done_ticket(repo: Path) -> None:
     assert "→ coga launch bootstrap/retire -- fix-retry-logic" in result.stderr
     assert "Retire: target task fix-retry-logic" in result.stdout
     assert not task_dir.exists()
+
+
+def test_retire_alias_warning_reaches_stderr(repo: Path) -> None:
+    task_dir = _seed_finished_task(repo, "fix-retry-logic", status="done")
+    _write(_mark_checkout(repo) / "README.md", "[x](coga/tasks/fix-retry-logic/ticket.md)\n")
+
+    result = _run_coga(repo, "retire", "fix-retry-logic")
+
+    assert result.returncode == 0, result.stderr
+    assert not task_dir.exists()
+    assert "Retire: 1 live link to coga/tasks/fix-retry-logic remains:" in result.stderr
 
 
 def test_retire_alias_retires_a_done_ticket_without_configured_agents(

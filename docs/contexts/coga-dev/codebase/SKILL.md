@@ -90,6 +90,8 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   It also owns the shared `## Recipe Failure` floor (`run_reported`, with an
   optional root resolver) and the edge entry sequence `run_entry`
   (report, then bump).
+- `inbound_refs.py` finds live links to a task before `coga delete` or the
+  retire and promote-recurring `ticket.py` files remove it (Git-free walk).
 - `oscompat.py` provides owned process trees for recurring and the Windows
   supervisor. Its interactive mode runs `_nt_session_wrapper.py`.
   `system_tmpdir()` is where Coga's own temp files go inside a launch.

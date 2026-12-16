@@ -1234,6 +1234,109 @@ def test_delete_reports_a_filesystem_failure_as_delete_task_error(
     assert "could not delete" in result.output
 
 
+def _mark_checkout(repo: Path) -> Path:
+    """Make the fixture's parent a checkout root so paths read `coga/tasks/...`."""
+    checkout = repo.parent
+    (checkout / ".git").mkdir(exist_ok=True)
+    (checkout / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    return checkout
+
+
+def test_delete_warns_about_a_live_link_and_still_deletes(repo: Path) -> None:
+    slug, ticket_path = _make_task(repo)
+    checkout = _mark_checkout(repo)
+    _write(checkout / "README.md", f"See [it](coga/tasks/{slug}/ticket.md).\n")
+
+    result = CliRunner().invoke(app, ["delete", slug])
+
+    assert result.exit_code == 0, result.output
+    assert not ticket_path.parent.exists()
+    assert f"delete: 1 live link to coga/tasks/{slug} remains:" in result.stderr
+    assert f"  README.md:1: See [it](coga/tasks/{slug}/ticket.md)." in result.stderr
+    assert "coga/tickets/discovery" in result.stderr
+
+
+def test_delete_without_live_links_prints_only_the_report(repo: Path) -> None:
+    slug, ticket_path = _make_task(repo)
+    checkout = _mark_checkout(repo)
+    # Each line is a false positive the check must not report.
+    _write(
+        checkout / "README.md",
+        f"https://github.com/o/r/blob/2120cf2/coga/tasks/{slug}/ticket.md\n"
+        f"coga/tasks/{slug}-v2/ticket.md\n"
+        f"tests/fixtures/seeded-repo/coga/tasks/{slug}/ticket.md\n"
+        f"coga/recurring/{slug}/ticket.md and the {slug} step\n",
+    )
+
+    result = CliRunner().invoke(app, ["delete", slug])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{slug}: deleted {ticket_path.parent}\n"
+    assert result.stderr == ""
+
+
+def test_delete_of_a_period_task_never_scans(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(
+        repo / "tasks" / "recurring" / "dream" / "ticket.md",
+        """
+        ---
+        title: Dream
+        status: active
+        owner: marc
+        ---
+        """,
+    )
+    _write(_mark_checkout(repo) / "README.md", "coga/tasks/recurring/dream/ticket.md\n")
+    monkeypatch.setattr(
+        "coga.inbound_refs.find_checkout_root", lambda *_a: pytest.fail("scanned")
+    )
+
+    result = CliRunner().invoke(app, ["delete", "recurring/dream"])
+
+    assert result.exit_code == 0, result.output
+    assert not (repo / "tasks" / "recurring" / "dream").exists()
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("symlink", ["log.md", "tasks"])
+def test_delete_checks_links_without_resolving_excluded_paths(
+    repo: Path, symlink: str
+) -> None:
+    if symlink == "log.md":
+        (repo / "log.md").symlink_to("log.md")
+    else:
+        external = repo.parent / "external"
+        external.mkdir()
+        (repo / "tasks").symlink_to(external, target_is_directory=True)
+    slug, ticket_path = _make_task(repo)
+    _write(repo / "README.md", f"tasks/{slug}/ticket.md\n")
+
+    result = CliRunner().invoke(app, ["delete", slug])
+
+    assert result.exit_code == 0, result.output
+    assert not ticket_path.parent.exists()
+    assert f"delete: 1 live link to tasks/{slug} remains:" in result.stderr
+
+
+def test_delete_proceeds_when_the_reference_check_fails(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slug, ticket_path = _make_task(repo)
+
+    def inaccessible(root: Path) -> Path:
+        raise PermissionError(13, "Permission denied", str(root))
+
+    monkeypatch.setattr("coga.inbound_refs.find_checkout_root", inaccessible)
+    result = CliRunner().invoke(app, ["delete", slug])
+
+    assert result.exit_code == 0, result.output
+    assert not ticket_path.parent.exists()
+    assert result.stderr.startswith("delete: reference check skipped ([Errno 13]")
+    assert result.stderr.count("\n") == 1
+
+
 # --- slack (edge FYI, `packaged.slack`) ---------------------------------------
 #
 # Direct tests of the wheel-owned FYI implementation. The alias path

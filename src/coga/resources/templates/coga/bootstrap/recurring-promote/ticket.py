@@ -7,6 +7,7 @@ import sys
 import typer
 
 from coga.config import ConfigError, load_config
+from coga.inbound_refs import find_live_references, format_warning
 from coga.recurring import RecurringError
 from coga.taskfile import TaskFileError
 from coga.tasks import TaskLayoutError, TaskNotFoundError, resolve_task
@@ -52,6 +53,7 @@ def promote(
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
 
+    scan = find_live_references(cfg, ref)
     try:
         outcome = promote_task(cfg, ref, schedule=schedule, name=name)
     except RetainedPromotionError as exc:
@@ -73,6 +75,9 @@ def promote(
             fg=typer.colors.YELLOW,
             err=True,
         )
+    warning = format_warning("promote", scan)
+    if warning:
+        typer.secho(warning, fg=typer.colors.YELLOW, err=True)
     typer.echo("Run `coga validate --json` to check the new template.")
 
 
