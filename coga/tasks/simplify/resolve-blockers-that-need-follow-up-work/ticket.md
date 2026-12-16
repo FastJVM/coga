@@ -39,7 +39,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (review-design)
+step: 4 (implement)
 agent: claude
 ---
 
@@ -61,8 +61,10 @@ credential and access grant.
   blocked recurring runs. Skip parked trees, other statuses, resolved asks
   and tickets with no open ask.
 - [ ] The script answers as `system` only when the **entire** parsed reason
-  is `Depends on <ref>:` or `Depends on <ref>: done` (case sensitive) and
-  that exact task currently has `status: done`. Name the ref and observed
+  is `Depends on <ref>:` or `Depends on <ref>: done` (case sensitive), the
+  ask is a single line with no continuation text before the next record
+  or heading, and that exact task currently has `status: done`. An ask
+  with any following text goes to the agent's full-text review instead. Name the ref and observed
   status in the answer. Use the full path under tasks, including a bare
   leaf for a top-level task. No prefix lookup, substring match or inference
   from disappearance. Cancellation never counts as completion.
@@ -104,11 +106,19 @@ credential and access grant.
   `$TMPDIR`, with notifications stubbed. Include two owners, an exact ref
   versus a unique prefix, canceled and retired dependencies, a mixed ask
   starting with the prefix, human-only and free-text cases, partial then
-  final answers, stale or ambiguous selections, validation failure, and
+  final answers, stale or ambiguous selections, validation failure, a
+  `Depends on x: done` ask continued by a grant line on the next line
+  (no resolution, stamp or FYI), and
   repeat checks interleaved with reminders in both orders. Assert exact
-  preservation of unrelated bytes, prior answers and fenced examples.
+  preservation of unrelated bytes, prior answers and fenced examples,
+  including commented and quoted YAML frontmatter across the final
+  release.
   Exercise a copied period with and without work, the resolved helper path,
   actor override, failed FYI and retry without duplicate resolution.
+- [ ] Remove the legacy plain-line blocker format. Only checkbox records
+  are parsed or resolved as asks; a legacy-shaped line is plain text.
+  `tests/test_blackboard.py` asserts that, and `coga/blackboard` gives the
+  hand-conversion for adopting repos.
 - [ ] Verify the installed wheel, package inventories, local override and
   repo selection. Update the owning docs in the same PR. Record Linux
   pytest and validation results per `coga-dev/testing`, with native runs
@@ -143,7 +153,9 @@ credential and access grant.
    answer use fence-aware blackboard replacement with expected bytes. For
    the last answer, splice the region into the parsed ticket, set status,
    validate the prospective ticket and compare bytes again immediately
-   before one atomic ticket write. On mismatch or validation failure
+   before one atomic ticket write. Splice the original bytes: change only
+   the `status:` line and the blackboard region, never re-render the
+   frontmatter through `Ticket.write()`/`render()`. On mismatch or validation failure
    report the error without overwriting the target. Log after the write,
    then announce. Let normal session publication carry the target edits.
 5. Update the packaged `coga/lifecycle` “Dependencies and supersession”
@@ -152,12 +164,25 @@ credential and access grant.
    `coga/blackboard`, `src/coga/resources/prompt-ticket.md` and the field
    guide in `src/coga/resources/ticket.md`. Pin the three resources in
    `tests/required_package_resources.txt` and the wheel inventory. Allow
-   a lazy state carrier, without committing a local definition.
+   a lazy state carrier, without committing a local definition. The
+   runbook documents recovery when a human-only ask leaves the run
+   blocked (finish or delete the run; normal admission rules apply).
+6. Remove the legacy plain-line blocker format
+   (`- [YYYY-MM-DD HH:MM] [actor] reason`, numbered `legacy-N`) from
+   `src/coga/blackboard.py`: `_LEGACY_BLOCKER_RE` and its branches in
+   `_scan_blockers()`, `resolve_open_blockers_text()` and
+   `resolve_blockers_text()`. Only checkbox records are asks. Update the
+   legacy cases in `tests/test_blackboard.py`. No migration code: no
+   ticket in this repo carries one, and nothing writes the format. In an
+   adopting repo a leftover line becomes plain text and `coga unblock`
+   fails loud with no open ask; state in `coga/blackboard` that such a
+   line must be rewritten by hand as `- [ ] [ts] [actor] id=<id> reason`.
 
 ### Out of scope
 
 No changes to megalaunch, human unblock, reminder policy, scheduler, fresh
-repo defaults or core command surface. No follow-up tickets, remediation,
+repo defaults or core command surface, beyond the shared legacy-format
+removal in `blackboard.py`. No follow-up tickets, remediation,
 dependency graph, ref repair, access attempts or automatic relaunch. No
 special handling to bypass the agent phase's terminal requirement.
 
@@ -357,6 +382,20 @@ Document recovery after a terminal refusal in the runbook. Under
 `coga/recurring/scheduling` (“Admission” and the open-run rule), one
 human-only ask can leave the run blocked and suppress subsequent weekly
 scans until someone finishes or deletes it. Keep normal admission rules.
+
+#### Owner dispositions (2026-12-16)
+
+1. Multiline grants: accepted. Automatic release only for a single-line
+   ask with no continuation; anything else goes to agent review.
+   Criterion 2 and the test list updated.
+2. Legacy identity: superseded by removal. The owner chose to drop the
+   legacy plain-line format in this ticket (zero instances in this repo,
+   no writer left) rather than key or migrate it. Shape item 6 and a new
+   criterion added.
+3. Byte preservation: accepted, splice original bytes. Change only
+   `status:` and the blackboard region; no `render()`. Shape item 4 and
+   the test list updated.
+Optional runbook recovery note: accepted, shape item 5.
 
 Focused baseline passed on Linux (58 tests across `test_blackboard.py`,
 `test_blocker_reminders.py`, completion identity and local override).
