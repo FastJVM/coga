@@ -376,8 +376,11 @@ the managed sandbox makes the primary `.git` metadata read-only, use an
 independent `git clone --no-hardlinks` under `/tmp`, repointed to the configured
 real remote, instead. Do not run Retro in Dream's checkout or fall back to an
 unisolated subagent. Before any Coga command, ordinary-copy the caller's
-gitignored `coga.local.toml` to the same repo-relative path in the isolated
-checkout; never symlink, snapshot, stage, or commit it. Retro verifies the
+machine-local config to `coga.local.toml` at the same repo-relative Coga OS
+path in the isolated checkout; never symlink, snapshot, stage, or commit it.
+The source is the file `COGA_LOCAL_CONFIG` names when it is set (a recurring
+run's temporary worktree has no `coga.local.toml` of its own), otherwise the
+caller's gitignored `coga.local.toml`. Retro verifies the
 checkout boundary before reading evidence, loads the snapshot/corpus once,
 carries one running delta, and partitions coherent PR batches within the hard
 limits (≤5 source tickets, ≤3 knowledge files, ≤1 new context file, one

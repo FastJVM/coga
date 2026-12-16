@@ -18,16 +18,19 @@ through `_launch_period` (snapshot and restore of `## Recurring`,
 launch dispatch both recognize step scripts. Stateless delegates start
 through the same local launch service.
 
-The configured recurring owner applies across entry points. In the invoking
-checkout `run_recurring_scan` and `run_recurring_named` apply only the owner
-gate, then `_worktree_run` calls `recurring_checkout.run_in_worktree`, which
+The configured recurring owner applies across entry points. Every entry
+point (`run_recurring_scan`, `run_recurring_named`, `run_recurring_all_repos`)
+first calls `recurring_checkout.detach_from_invoker`, which drops the
+`COGA_TASK_*` environment and suppresses the session exit before any refusal
+can return. In the invoking checkout the scan and named launch apply only the
+owner gate, then `_worktree_run` calls `recurring_checkout.run_in_worktree`, which
 creates the worktree, re-runs the same command there as a child with
 `COGA_RECURRING_WORKTREE=1` and `COGA_LOCAL_CONFIG`, then commits, pushes
 and removes the worktree (contract in `coga/recurring` "Checkout policy").
 Inside the worktree `_worktree_run` returns None, so the same functions do
-the work and suppress their session exit; outside Git `run_in_worktree`
-returns None and the work runs in place. The invoking process suppresses its
-own session exit. `git/recurring-exit` only deletes a finished run, so core
+the work; outside Git `run_in_worktree` returns None and the work runs in
+place. The worktree sits in the invoking checkout's `launch_tmp_scope`, so
+`sweep_orphans` removes a crashed run's tree before the next `worktree prune`. `git/recurring-exit` only deletes a finished run, so core
 imports no packaged workflow script code for publication.
 
 `--all` groups discovered checkouts by `recurring_checkout.repo_identity`

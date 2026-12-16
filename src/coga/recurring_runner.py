@@ -33,7 +33,9 @@ from coga.recurring import (
     resolve_template_source, recurring_dir, run_status, scan_due, valid_template_name,
 )
 from coga.recurring_activity import RepoActivity, check_activity
-from coga.recurring_checkout import in_recurring_worktree, repo_identity, run_in_worktree
+from coga.recurring_checkout import (
+    detach_from_invoker, in_recurring_worktree, repo_identity, run_in_worktree,
+)
 from coga.session import NESTED_ENV, SESSION_ROOT_ENV, SUPPRESS_FILE_ENV, suppress_session_exit
 from coga.recurring_state import (
     RecurringStateError,
@@ -559,6 +561,7 @@ def run_recurring_all_repos(
     gate, and a child process started there runs the sweep in its own
     temporary worktree (`run_in_worktree`).
     """
+    detach_from_invoker()
     root = scan_root.expanduser().resolve()
     if not root.is_dir():
         typer.secho(f"{root} is not a directory.", fg=typer.colors.RED, err=True)
@@ -697,6 +700,7 @@ def run_recurring_scan(
     Exits 2 when any template was skipped for an open run, refused, or
     failed, after every remaining due job has run; otherwise 0.
     """
+    detach_from_invoker()
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
     argv = ["run", "recurring-scan"]
@@ -766,7 +770,6 @@ def _worktree_run(cfg: Config, argv: list[str]) -> int | None:
     log, or a checkout outside Git.
     """
     if in_recurring_worktree():
-        suppress_session_exit("the recurring worktree's push publishes this session")
         return None
     return run_in_worktree(cfg, argv)
 
@@ -1051,6 +1054,7 @@ def run_recurring_named(
     `serviced_period` says, refused only by an open run. Exits 2 when the run
     was skipped, refused or failed.
     """
+    detach_from_invoker()
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
     argv = ["recurring", "launch", name]

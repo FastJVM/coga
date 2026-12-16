@@ -311,9 +311,12 @@ caller's. Stop if neither proof holds. Every `git checkout` and `coga delete`
 command must run inside the verified checkout; never switch, stage, merge, or
 dirty the operator's primary checkout's branch, index, and files.
 
-Before any Coga command, ordinary-copy the caller's gitignored
-`coga.local.toml` into the same repo-relative Coga OS path in the isolated
-checkout and restrict it to the current user. Never symlink it, put it in the
+Before any Coga command, ordinary-copy the caller's machine-local config to
+`coga.local.toml` at the same repo-relative Coga OS path in the isolated
+checkout and restrict it to the current user. The source is the file
+`COGA_LOCAL_CONFIG` names when it is set (a recurring run's temporary
+worktree has no `coga.local.toml` of its own), otherwise the caller's
+gitignored `coga.local.toml`. Never symlink it, put it in the
 evidence snapshot, stage it, or commit it. Stop if the caller has no valid
 machine-local config or the copy fails.
 

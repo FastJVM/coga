@@ -130,20 +130,26 @@ working while it runs. `coga recurring`, `coga recurring launch <name>`
 repository's work in its own temporary linked worktree:
 
 1. In the invoking checkout Coga reads only the configuration and applies
-   the owner gate. It then picks the publication remote (the base branch's
+   the owner gate. Recurring work is never part of the invoking ticket: the
+   process drops its `COGA_TASK_*` environment (so a failure reports no
+   `## Recipe Failure` onto that ticket) and skips its session exit, even
+   when it refuses early. It then picks the publication remote (the base branch's
    upstream, else `origin`) and the base (`<remote>/HEAD`, or the remote's
    default branch; select another with `git remote set-head <remote> <base>`).
-2. It runs `git worktree prune`, fetches `<remote>/<base>`, and adds a
-   worktree with a detached `HEAD` at that commit in a temporary directory
-   outside the checkout.
+2. In the checkout's locked [launch scratch](../launch/SKILL.md#run-state),
+   it runs `git worktree prune`, fetches `<remote>/<base>`, and adds a
+   worktree with a detached `HEAD` at that commit, named after the host
+   repository. Fetch and the final push run in the invoking checkout, so a
+   relative remote URL resolves as configured. A base without the Coga root
+   runs nothing and alerts.
 3. A child `coga` process runs every due job of the repository there, in
    sequence, including Dream and Retro when a recurring run invokes them.
    It reads the owner's `coga.local.toml` (for example `[upstream]
    checkouts`) through `COGA_LOCAL_CONFIG`.
 4. Everything the jobs changed is [published](#publication) and the
-   worktree is removed, on success and on failure. A crashed run leaves only
-   a temporary directory and worktree metadata that a later
-   `git worktree prune` clears once the directory is gone.
+   worktree is removed, on success and on failure. A crashed run's scratch
+   is removed by the next launch's orphan sweep, and that run's
+   `git worktree prune` then clears its registration.
 
 The owner's checkout (branch, uncommitted edits, current ticket) is never
 read for state, never blocks a run and is never modified; its session exit

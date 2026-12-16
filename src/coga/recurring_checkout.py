@@ -20,13 +20,14 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from coga.config import LOCAL_CONFIG_ENV, Config, local_config_path
 from coga.notification import notify
+from coga.run_state import RunStateError, launch_tmp_scope
 from coga.session import SUPPRESS_FILE_ENV, suppress_session_exit
+from coga.task_env import TASK_ENV_KEYS
 
 #: Prefix of the branches `git/ticket-enter` opens for ticket work.
 TICKET_BRANCH_PREFIX = "coga/"
@@ -153,6 +154,20 @@ def in_recurring_worktree() -> bool:
     return os.environ.get(WORKTREE_ENV) == "1"
 
 
+def detach_from_invoker() -> None:
+    """Make this process's recurring work independent of whoever invoked it.
+
+    Called first by every recurring entry point. Recurring work is never part
+    of the invoking ticket, so its `COGA_TASK_*` environment is dropped (a
+    failed sweep must not write `## Recipe Failure` onto that ticket), and the
+    session exit is skipped, so nothing publishes the owner's pending state;
+    the worktree's push publishes the run.
+    """
+    for key in TASK_ENV_KEYS:
+        os.environ.pop(key, None)
+    suppress_session_exit("recurring work publishes only from its temporary worktree")
+
+
 def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
     """Run `coga <argv>` in a temporary worktree of `<remote>/<base>`; return its exit.
 
@@ -161,13 +176,16 @@ def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
     without a remote refuses (exit 2). The child's exit code is returned, or
     2 when the publication failed. Nothing retries a conflicting rebase or a
     failed push: the alert names the unpushed commits for a human to reconcile.
+
+    The worktree lives in this checkout's locked launch scratch
+    (`coga.run_state.launch_tmp_scope`), named after the host repository. A
+    crashed run's scratch is removed by the next launch's orphan sweep, before
+    `git worktree prune` clears its registration. Fetch and push run in the
+    original checkout, so a relative remote URL resolves as configured.
     """
     root = cfg.repo_root.resolve()
     if not inside_work_tree(root):
         return None
-    # The owner's checkout is never modified, by the session exit included;
-    # the final push below carries the run's session log.
-    suppress_session_exit("recurring work publishes from its temporary worktree")
     try:
         top = Path(_out(root, "rev-parse", "--show-toplevel")).resolve()
         coga_rel = root.relative_to(top)
@@ -178,37 +196,41 @@ def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
                 "`<remote>/<base>` and publishes there"
             )
         base = _expected_base(remote, root)
-        _out(top, "worktree", "prune")
-        start = _out(root, "rev-parse", fetch_base(base, remote, root))
     except (RecurringCheckoutError, ValueError) as exc:
         return _alert(cfg, f"recurring did not run: {exc}")
     env = {**os.environ, WORKTREE_ENV: "1", LOCAL_CONFIG_ENV: str(local_config_path(root))}
     env.pop(SUPPRESS_FILE_ENV, None)
-    with tempfile.TemporaryDirectory(prefix="coga-recurring-") as tmp:
-        tree = Path(tmp) / "checkout"
-        try:
-            _out(top, "worktree", "add", "--quiet", "--detach", str(tree), start)
-        except RecurringCheckoutError as exc:
-            return _alert(cfg, f"recurring did not run: {exc}")
-        code = 2
-        try:
-            code = subprocess.run(
-                [sys.executable, "-m", "coga.cli", *argv],
-                cwd=tree / coga_rel, env=env, check=False,
-            ).returncode
-        finally:
+    try:
+        with launch_tmp_scope(cfg) as scope:
+            tree = scope.path / top.name
             try:
-                published = _publish(cfg, tree, coga_rel, start, remote, base)
+                _out(top, "worktree", "prune")
+                start = _out(root, "rev-parse", fetch_base(base, remote, root))
+                _out(top, "worktree", "add", "--quiet", "--detach", str(tree), start)
             except RecurringCheckoutError as exc:
+                return _alert(cfg, f"recurring did not run: {exc}")
+            code = 2
+            try:
+                if not (tree / coga_rel / "coga.toml").is_file():
+                    return _alert(cfg, f"recurring did not run: `{remote}/{base}` has no "
+                                       f"Coga root at `{coga_rel.as_posix()}`")
+                code = subprocess.run(
+                    [sys.executable, "-m", "coga.cli", *argv],
+                    cwd=tree / coga_rel, env=env, check=False,
+                ).returncode
+                published = _publish(cfg, root, tree, coga_rel, start, remote, base)
+            except (RecurringCheckoutError, OSError) as exc:
                 published = not _alert(cfg, f"recurring work was not published: {exc}")
             finally:
                 _git(top, "worktree", "remove", "--force", str(tree))
                 _git(top, "worktree", "prune")
+    except RunStateError as exc:
+        return _alert(cfg, f"recurring did not run: {exc}")
     return code or (0 if published else 2)
 
 
 def _publish(
-    cfg: Config, tree: Path, coga_rel: Path, start: str, remote: str, base: str,
+    cfg: Config, root: Path, tree: Path, coga_rel: Path, start: str, remote: str, base: str,
 ) -> bool:
     """Commit everything in `tree` and push it to `<remote>/<base>`; True on success."""
     target = f"`{remote}/{base}`"
@@ -235,14 +257,14 @@ def _publish(
         return True
     # The base moves while jobs run (the owner's own publishes, merged pull
     # requests, a job's direct push): land on its current tip, once.
-    tip = _out(tree, "rev-parse", fetch_base(base, remote, tree))
+    tip = _out(root, "rev-parse", fetch_base(base, remote, root))
     if _git(tree, "rebase", "--quiet", "--onto", tip, start).returncode:
         _git(tree, "rebase", "--abort")
         return not _alert(cfg, f"recurring commits {start}..{head} conflict with {target}; "
                                f"nothing was pushed. Reconcile them by hand, for example "
                                f"with `git cherry-pick {start}..{head}`")
     start, head = tip, _out(tree, "rev-parse", "HEAD")
-    pushed = _git(tree, "push", "--quiet", remote, f"{head}:refs/heads/{base}")
+    pushed = _git(root, "push", "--quiet", remote, f"{head}:refs/heads/{base}")
     if pushed.returncode:
         reason = (pushed.stderr or pushed.stdout).strip()
         return not _alert(cfg, f"pushing recurring commits {start}..{head} to {target} "

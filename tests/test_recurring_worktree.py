@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,8 @@ from coga.cli import app
 from coga.config import load_config
 from coga.create import create_task
 from coga.tasks import resolve_task
+SRC = Path(__file__).resolve().parents[1] / "src"
+
 from test_recurring import _seed_period_task_context, _write_recurring, _write_recurring_script
 
 
@@ -239,3 +243,123 @@ def test_a_conflict_with_the_moved_base_alerts_and_publishes_nothing(repo, capfd
     assert repo.origin_subjects()[0] == "concurrent"
     assert "last_reminded: 2026-12-15" not in _origin_text(repo, other_rel)
     assert _worktrees(repo) == [f"worktree {repo.root.resolve()}"]
+
+
+# --- the invoker is never touched -------------------------------------------
+
+
+def _coga(repo, *args: str, cwd: Path | None = None, **extra: str) -> subprocess.CompletedProcess[str]:
+    """A real outermost `coga` process, session exit included."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("COGA_") or k == "COGA_SYSTEM_TMPDIR"}
+    env["PYTHONPATH"] = str(SRC)
+    env.update(extra)
+    return subprocess.run(
+        [sys.executable, "-m", "coga.cli", *args], cwd=cwd or repo.coga_os, env=env,
+        encoding="utf-8", capture_output=True, stdin=subprocess.DEVNULL,
+    )
+
+
+def _pending_edit(repo) -> str:
+    rel = _rel(repo, repo.other.ticket_path)
+    repo.other.ticket_path.write_text(
+        repo.other.ticket_path.read_text(encoding="utf-8") + "\npending owner edit\n",
+        encoding="utf-8",
+    )
+    return rel
+
+
+@pytest.mark.parametrize("args", [("recurring", "--agent", "no-such-agent"), ("recurring", "--all", "EMPTY")])
+def test_an_early_refusal_never_publishes_the_owners_pending_state(repo, tmp_path, args):
+    rel = _pending_edit(repo)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    args = tuple(str(empty) if a == "EMPTY" else a for a in args)
+
+    result = _coga(repo, *args)
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "pending owner edit" not in _origin_text(repo, rel)
+
+
+def test_a_failed_sweep_never_reports_onto_the_invoking_ticket(repo):
+    """Started from inside a ticket's session, a failing sweep leaves that
+    ticket alone: recurring work is not part of it."""
+    _seed_job(repo, "sys.exit(3)", name="broken")
+    ticket = repo.other.ticket_path
+    before = ticket.read_bytes()
+
+    result = _coga(
+        repo, "recurring",
+        COGA_TASK_SLUG=repo.other.id_slug, COGA_TASK_TICKET=str(ticket),
+        COGA_TASK_BLACKBOARD=str(ticket), COGA_TASK_DIR=str(ticket.parent),
+        COGA_COGA_OS_ROOT=str(repo.coga_os),
+    )
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert ticket.read_bytes() == before
+    assert "Recipe Failure" not in _origin_text(repo, _rel(repo, ticket))
+
+
+def test_a_relative_remote_url_fetches_and_pushes_from_the_original_checkout(repo, capfd):
+    repo.git("remote", "set-url", "origin", "../origin.git")
+    other_rel = _rel(repo, repo.other.ticket_path)
+    _seed_job(repo, _WATERMARK.format(rel=other_rel.removeprefix("coga/")))
+
+    result = CliRunner().invoke(app, ["recurring"])
+
+    assert result.exit_code == 0, _output(result, capfd)
+    assert "last_reminded: 2026-12-15" in _origin_text(repo, other_rel)
+
+
+def test_a_base_without_the_coga_root_alerts_without_a_traceback(repo, capfd):
+    clone = repo.root.parent / "remover"
+    repo.git("clone", "-q", "-b", "main", str(repo.origin), str(clone), cwd=repo.root.parent)
+    repo.git("rm", "-rq", "coga", cwd=clone)
+    repo.git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "drop coga", cwd=clone)
+    repo.git("push", "-q", "origin", "main", cwd=clone)
+    before = _owner_state(repo)
+
+    result = _coga(repo, "recurring")
+
+    assert result.returncode == 2
+    assert "has no Coga root at `coga`" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert _owner_state(repo) == before
+    assert _worktrees(repo) == [f"worktree {repo.root.resolve()}"]
+
+
+def test_the_next_run_clears_a_crashed_runs_worktree(repo):
+    """A parent killed while its worktree exists leaves it in locked launch
+    scratch; the next run's orphan sweep removes it before pruning."""
+    crash = (
+        "import os, sys\n"
+        "from coga import recurring_checkout as rc\n"
+        "from coga.config import load_config\n"
+        "real = rc.subprocess.run\n"
+        "rc.subprocess.run = lambda argv, **k: os._exit(9) if argv[0] == sys.executable else real(argv, **k)\n"
+        "rc.run_in_worktree(load_config(), ['recurring'])\n"
+    )
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("COGA_") or k == "COGA_SYSTEM_TMPDIR"}
+    env["PYTHONPATH"] = str(SRC)
+    crashed = subprocess.run([sys.executable, "-c", crash], cwd=repo.coga_os, env=env)
+    assert crashed.returncode == 9
+    [_, leftover] = _worktrees(repo)
+    assert Path(leftover.removeprefix("worktree ")).is_dir()
+
+    result = _coga(repo, "recurring")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _worktrees(repo) == [f"worktree {repo.root.resolve()}"]
+    assert not Path(leftover.removeprefix("worktree ")).exists()
+
+
+def test_the_worktree_is_named_after_the_host_repository(repo, capfd):
+    _seed_job(repo, "print('PROJECT=' + __import__('coga.config').config.load_config(root).project_name)")
+
+    result = CliRunner().invoke(app, ["recurring"])
+
+    out = _output(result, capfd)
+    assert result.exit_code == 0, out
+    assert f"PROJECT={repo.root.name}" in out
