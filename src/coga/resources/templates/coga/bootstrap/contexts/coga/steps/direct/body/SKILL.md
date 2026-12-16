@@ -29,7 +29,11 @@ launch refuses a ticket without a workflow.
   directs.
 - **Keep the blackboard current.** Capture decisions, findings, and any
   blocker as you go. This is a single step, so the blackboard is the only
-  durable handoff if the run is relaunched.
+  handoff if the run is relaunched. It does not outlive the ticket: a
+  recurring run's blackboard is deleted with the run once it finishes. Put
+  what must survive in the template's blackboard (its `state_keys`), a
+  ticket, a pull request or a repo doc, never only here
+  ([period-task](../../../period-task/SKILL.md#your-own-blackboard-is-per-run-scratch)).
 - **Finish by marking the task done.** This is the workflow's only step, so
   there is no later step to bump into. When the body's work is complete,
   first file every open item the ticket or blackboard still records as its
