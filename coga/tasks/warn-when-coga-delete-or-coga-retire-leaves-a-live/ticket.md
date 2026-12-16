@@ -41,7 +41,7 @@ workflow:
     - coga/steps/code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -93,6 +93,10 @@ Done means:
 - The owning docs describe the new behavior in the same PR.
 
 ### Decisions (with reasons)
+
+> Superseded in part at implement (2026-12-16): core runs no Git since #1279,
+> so the owner chose a Git-free file walk. See the blackboard's
+> "Implement-step revision".
 
 1. **Where the check lives: a new shared core helper, called by the
    command-level callers. `run_delete_task` is unchanged.** The new module
@@ -501,42 +505,54 @@ branch: coga/warn-when-coga-delete-or-coga-retire-leaves-a-li
 base: main
 remote: origin
 
-## Design (2026-11-17)
+## Implement-step revision (2026-12-16, owner-approved)
 
-The spec lives under `## Description`. In short: the check is a warning only,
-in a new `coga/inbound_refs.py` helper. Three heads call it: `delete`, retire's
-done path, and `recurring promote`. `run_delete_task`, the recipe, and
-recurring replacement are untouched. `recurring/*` period tasks are skipped.
-When Git is disabled the check is skipped silently. When Git is unavailable it
-prints one skip line, and the delete always proceeds.
+The Nov design predates "Plain Git, orthogonal to the kernel" (#1279,
+`coga-dev/current-direction`): `git.py`, `cfg.git_enabled` and publication are
+gone; core runs no Git. `coga recurring promote` is now the edge ticket
+`bootstrap/recurring-promote`. Every task is a `<slug>/` directory. The owner
+chose **option C** in the attended session (over A: Git helper in `git/_lib`,
+`coga delete` unchecked; B: Git exception in core):
 
-Investigation notes:
-- `git.run_git` raises `GitError` on any non-zero exit, and `git grep` exits 1
-  when nothing matches. The implementer must handle that case. `git._run`
-  returns a `CompletedProcess`.
-- The `coga/cli` table routes `delete` to `coga/checkout-cleanup`, so that
-  section owns delete's behaviour, not `coga/cli`. It routes `retire` to
-  `bootstrap/retire/ticket.md`.
-- `coga/knowledge` currently states "Retro and `coga delete` remove a ticket
-  without repairing inbound references". That stays true, but it needs
-  "warns" added.
+- `src/coga/inbound_refs.py` stays core but runs **no Git**: it walks files
+  under the checkout root (`config.find_checkout_root`, else `cfg.repo_root`),
+  pruning dot-prefixed directories, the tasks root and the logs dir, skipping
+  `log.md`, symlinks and files with a NUL byte (binary). Untracked or ignored
+  files outside dot-dirs are scanned too: accepted noise, documented.
+- Consumers: `commands/delete.delete`, retire `ticket.py` done path,
+  recurring-promote `ticket.py`. Warn after the success line, never refuse.
+- Match on `ref.id_slug`; exempt `id_slug` starting `recurring/` (no walk).
+- Live token: root-relative `<tasks-rel>/<id_slug>` at a path boundary
+  (end or `/`), relative link resolving into the task dir, or a URL whose
+  `/blob|tree/<ref>/` is followed by that path with `<ref>` not 7-40 hex.
+  Fixture copies, longer prefix slugs, bare leaves and other-tree leaves are
+  not live.
+- Any `OSError` during the walk: one `<prefix>: reference check skipped
+  (<reason>)` line; the delete proceeds. Evaluator points 4 (control tree)
+  and the Git half of 5 no longer apply. Archive hits are not excluded.
 
-## Open Questions
+## Implement handoff (2026-12-16)
 
-1. **Archive hits.** Should the scan exclude `docs/archive` or any other
-   restricted tree? This repo's AGENTS.md keeps agents out of the archive, and
-   Retro adds `':!docs/archive'`. The deterministic command has no config for
-   search restrictions. The proposal does not exclude anything: archive links
-   break too, and the output is only `path:line` rows. Excluding the archive
-   would need either a hard-coded exclusion or a new config key, and a new
-   key is out of scope here.
-2. **Promote coverage.** The spec includes `coga recurring promote`, a third
-   path that removes a task permanently. Confirm, or defer it to a
-   follow-up.
-3. **Warn-only vs. an interactive confirm.** A human-at-TTY `coga delete`
-   could prompt before deleting when it finds hits. The proposal rejects that
-   to keep one behaviour for every caller and to avoid any risk of an
-   unattended hang. Confirm.
+Open questions settled: archive hits not excluded (documented in the
+live-link warning; the operator judges rows); promote covered (it is now
+`coga promote-recurring`); warn-only, no TTY prompt. Evaluator points:
+1 done (`id_slug` match, `recurring/` exemption, nested-task tests);
+2 moot (directory form only; component boundary, fragments and siblings
+tested); 3 done (slash refs, hex refs taken as permalinks unverified, any
+host); 4 moot (no control tree; scan reads the invoking checkout); 5 done
+(no Git; `OSError` → one skip line; clean scan silent).
+
+Docs: owner is `coga/tickets/discovery` `### Live-link warning` (the
+`coga/cli` table routes `delete` there; `coga/checkout-cleanup` no longer
+exists). Retire and promote `ticket.md`, `coga/knowledge`, Retro's
+`retro-done-ticket.md` link to it; `coga-dev/codebase` lists the module.
+
+Real-repo smoke: scanning `run-a-workflow-step-script-that-publishes-only-the`
+took 0.09s and found the `current-direction` link.
+
+Rebase note: the unrelated unpublished recurring `serviced_period` bumps
+in the working tree blocked `run.py rebase`; they were stashed by path,
+the rebase ran, and the stash popped back cleanly.
 
 ## Evaluator review
 
@@ -611,3 +627,66 @@ The warning-only approach and three call sites fit one PR. The shared helper
 meets the microkernel consumer rule, and the frozen workflow gives the next
 decision to the owner on control. The required sections are correctly nested
 under Description and Context. PR #1214 is present in main's Git history.
+
+## PR
+
+```yaml
+title: Warn about live links when delete, retire or promote removes a task
+author: claude
+author_evidence: Implement session ran Claude Opus 5.5 (attended, launch 65739cf8).
+head: 1a42fb1f9928cc9fcc0b8008c6842c505d34e2ea
+base: 3d4d33dec237d0f9534c105eb007bc5339173f44
+depth: deep
+rationale: >-
+  New user-visible behavior on three removal commands and a design change at
+  implement time (Git-free walk instead of git grep, owner-approved option C).
+  Read the classifier rules and the accepted noise from untracked files.
+implementation: >-
+  New core helper coga/inbound_refs.py walks the checkout (pruning dot-dirs,
+  the tasks root and logs; skipping symlinks and binaries), classifies each
+  line's path tokens against the task's live path, and renders a stderr
+  warning. coga delete, the retire ticket.py done path and the
+  promote-recurring ticket.py scan before removal and warn after it.
+deviations: >-
+  The approved design used git grep in core; #1279 removed Git from the kernel,
+  so the owner chose a Git-free file walk. Promote is the edge ticket
+  coga promote-recurring rather than a core command head. No Git-disabled
+  case exists any more; any OSError becomes one skip line.
+limitations: >-
+  Untracked and ignored files outside dot-directories are read, so local
+  scratch can add rows. Hex-shaped branch names count as permalinks. A bare
+  root-relative path written inside a fixture tree is reported.
+files:
+  src/coga/inbound_refs.py: New Git-free live-link scanner, classifier and warning formatter.
+  src/coga/commands/delete.py: Scan before deletion and warn after the report line.
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: Same warning on the done-ticket path with the Retire prefix.
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py: Same warning after a successful promotion.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: Owner section for the live-link warning rules and remedy.
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.md: Point to the warning.
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: Point to the warning.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: Direct deletion now warns but still does not repair.
+  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: Note that the deterministic warning may list hits Retro judged non-references.
+  docs/contexts/coga-dev/codebase/SKILL.md: List the new core module.
+  tests/test_inbound_refs.py: Classifier matrix, scan exclusions, skip reason and warning format.
+  tests/test_commands.py: Delete with and without live links, period-task no-scan, scan failure.
+  tests/test_retire.py: Retire done path with and without links, and stderr through the alias.
+  tests/test_recurring.py: Promote warns about a live link to the source.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the next workflow step (peer-review).
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 1a42fb1f9928cc9fcc0b8008c6842c505d34e2ea
+    base: 3d4d33dec237d0f9534c105eb007bc5339173f44
+    detail: 3121 passed, 27 skipped after rebase onto origin/main.
+  - command: .venv/bin/coga validate --json
+    status: failed
+    head: 1a42fb1f9928cc9fcc0b8008c6842c505d34e2ea
+    base: 3d4d33dec237d0f9534c105eb007bc5339173f44
+    detail: >-
+      Exit 1 only from five pre-existing errors in the idle-repo-issue ticket
+      (legacy skills keys), identical on the base; nothing from this change.
+```
