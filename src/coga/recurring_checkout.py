@@ -6,7 +6,9 @@ repository of `coga recurring --all` never run jobs in the owner's checkout.
 detached `HEAD` at that commit in a temporary directory, and runs the same
 command there in a child process, which runs every due job in sequence. Then
 it commits everything the jobs changed, rebases that once onto a fresh fetch
-of `<remote>/<base>`, pushes it there, and removes the worktree, on success and on failure. The owner's checkout
+of `<remote>/<base>`, pushes it there, and removes the worktree, on success and on failure.
+An interrupted run (Ctrl-C) commits what its jobs changed without pushing it
+and alerts with that commit before the worktree goes. The owner's checkout
 (branch, uncommitted edits, current ticket) is never read for state and
 never modified; only its `coga.local.toml` is read (`COGA_LOCAL_CONFIG`).
 `repo_identity` lets `coga recurring --all` run each repository once when
@@ -200,10 +202,17 @@ def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
                     RECURRING_WORKTREE_ENV: str(tree / coga_rel),
                     LOCAL_CONFIG_ENV: str(local_config_path(root)),
                 }
-                code = subprocess.run(
-                    [sys.executable, "-m", "coga.cli", *argv],
-                    cwd=tree / coga_rel, env=env, check=False,
-                ).returncode
+                child = subprocess.Popen(
+                    [sys.executable, "-m", "coga.cli", *argv], cwd=tree / coga_rel, env=env,
+                )
+                try:
+                    code = child.wait()
+                except KeyboardInterrupt:
+                    # Ctrl-C reached the child too: let it stop, then keep the
+                    # finished jobs' results before the worktree is removed.
+                    child.wait()
+                    _preserve(cfg, tree, coga_rel, start, remote, base)
+                    raise
                 published = _publish(cfg, root, tree, coga_rel, start, remote, base)
             except (RecurringCheckoutError, OSError) as exc:
                 published = not _alert(cfg, f"recurring work was not published: {exc}")
@@ -228,17 +237,7 @@ def _publish(
     if _git(tree, "merge-base", "--is-ancestor", start, head).returncode:
         return not _alert(cfg, f"a recurring job moved the worktree off {target}; "
                                "nothing was pushed")
-    _out(tree, "add", "--all")
-    # Logs are state even where a user ignore rule (such as `*.log`) hides them.
-    logs = [f":(literal){(coga_rel / 'log').as_posix()}",
-            f":(glob){(coga_rel / 'tasks').as_posix()}/**/events.log"]
-    ignored = _out(tree, "ls-files", "-z", "--others", "--ignored", "--exclude-standard",
-                   "--", *logs)
-    if ignored:
-        _out(tree, "add", "--force", "--", *(f":(literal){p}" for p in ignored.split("\0") if p))
-    if _git(tree, "diff", "--cached", "--quiet").returncode:
-        _out(tree, "commit", "--quiet", "--no-verify", "-m", COMMIT_MESSAGE)
-        head = _out(tree, "rev-parse", "HEAD")
+    head = _commit(tree, coga_rel)
     if head == start:
         return True
     # The base moves while jobs run (the owner's own publishes, merged pull
@@ -258,6 +257,32 @@ def _publish(
                                f"with `git cherry-pick {start}..{head}`")
     print(f"recurring: pushed {head[:12]} to {target}", file=sys.stderr)
     return True
+
+
+def _commit(tree: Path, coga_rel: Path) -> str:
+    """Commit everything the jobs changed in `tree`; return `HEAD`."""
+    _out(tree, "add", "--all")
+    # Logs are state even where a user ignore rule (such as `*.log`) hides them.
+    logs = [f":(literal){(coga_rel / 'log').as_posix()}",
+            f":(glob){(coga_rel / 'tasks').as_posix()}/**/events.log"]
+    ignored = _out(tree, "ls-files", "-z", "--others", "--ignored", "--exclude-standard",
+                   "--", *logs)
+    if ignored:
+        _out(tree, "add", "--force", "--", *(f":(literal){p}" for p in ignored.split("\0") if p))
+    if _git(tree, "diff", "--cached", "--quiet").returncode:
+        _out(tree, "commit", "--quiet", "--no-verify", "-m", COMMIT_MESSAGE)
+    return _out(tree, "rev-parse", "HEAD")
+
+
+def _preserve(
+    cfg: Config, tree: Path, coga_rel: Path, start: str, remote: str, base: str,
+) -> None:
+    """Commit an interrupted run's results without pushing; alert with the commit."""
+    head = _commit(tree, coga_rel)
+    if head != start:
+        _alert(cfg, f"recurring was interrupted; its results {start}..{head} were not "
+                    f"pushed to `{remote}/{base}`. Reconcile them by hand, for example "
+                    f"with `git cherry-pick {start}..{head}`")
 
 
 def _alert(cfg: Config, message: str) -> int:

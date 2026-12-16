@@ -178,6 +178,37 @@ def test_a_rejected_push_alerts_and_still_removes_the_worktree(repo, capfd):
     assert _worktrees(repo) == [f"worktree {repo.root.resolve()}"]
 
 
+def test_an_interrupted_sweep_keeps_finished_results_in_a_commit(repo, capfd, monkeypatch):
+    """Ctrl-C during the sweep: the child stops, nothing is pushed, and what
+    its jobs changed survives the worktree's removal as an alerted commit."""
+    import coga.recurring_checkout as checkout
+
+    other_rel = _rel(repo, repo.other.ticket_path)
+    _seed_job(repo, _WATERMARK.format(rel=other_rel.removeprefix("coga/")))
+    tip = repo.git("rev-parse", "main", cwd=repo.origin)
+
+    class InterruptedChild(subprocess.Popen):
+        def wait(self, timeout=None):
+            code = super().wait(timeout)
+            if self.args[0] == sys.executable and not getattr(self, "interrupted", False):
+                self.interrupted = True
+                raise KeyboardInterrupt
+            return code
+
+    monkeypatch.setattr(checkout.subprocess, "Popen", InterruptedChild)
+
+    result = CliRunner().invoke(app, ["recurring"])
+
+    err = _output(result, capfd)
+    assert result.exit_code != 0
+    assert "recurring was interrupted" in err
+    match = re.search(r"git cherry-pick [0-9a-f]{40}\.\.([0-9a-f]{40})", err)
+    assert match, err
+    assert "last_reminded: 2026-12-15" in repo.git("show", f"{match.group(1)}:{other_rel}")
+    assert repo.git("rev-parse", "main", cwd=repo.origin) == tip
+    assert _worktrees(repo) == [f"worktree {repo.root.resolve()}"]
+
+
 def test_a_job_that_leaves_head_on_a_branch_publishes_nothing(repo, capfd):
     _seed_job(repo, "subprocess.run(['git', 'switch', '-q', '-c', 'job-branch'], check=True)")
     tip = repo.git("rev-parse", "main", cwd=repo.origin)
@@ -402,8 +433,8 @@ def test_the_next_run_clears_a_crashed_runs_worktree(repo):
         "import os, sys\n"
         "from coga import recurring_checkout as rc\n"
         "from coga.config import load_config\n"
-        "real = rc.subprocess.run\n"
-        "rc.subprocess.run = lambda argv, **k: os._exit(9) if argv[0] == sys.executable else real(argv, **k)\n"
+        "real = rc.subprocess.Popen\n"
+        "rc.subprocess.Popen = lambda argv, **k: os._exit(9) if argv[0] == sys.executable else real(argv, **k)\n"
         "rc.run_in_worktree(load_config(), ['recurring'])\n"
     )
     env = {k: v for k, v in os.environ.items()

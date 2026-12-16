@@ -76,6 +76,9 @@ hides them.
   with `git cherry-pick <start>..<head>`. Work the owner has not pushed yet
   never meets the run here: a conflict with it surfaces in the owner's own
   merge or pull request.
+- An interrupted run (Ctrl-C) lets the child stop, then commits what its
+  jobs changed without rebasing or pushing it, and alerts with that commit
+  for the same by-hand reconciliation before the worktree is removed.
 - Recovery tickets from older Coga (`recurring/publish-state` workflow,
   `git/recurring-publish` script) no longer sync. Re-run the sweep, or delete
   the recovery ticket.
