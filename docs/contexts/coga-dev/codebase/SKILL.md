@@ -71,7 +71,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `git/ticket-enter`, `git/ticket-exit`, `git/push-and-open-pr` and
   `code/merge-pr` (`git/open-branch` remains for older snapshots). They
   import shared helpers from `bootstrap/workflows/_scripts/git/_lib/`
-  (`ticket_git.py`, `git_workflow.py`, `recurring_publication.py`), found
+  (`ticket_git.py`, `git_workflow.py`), found
   with `paths.script_library("git/_lib")`. `_lib` has no `run.py` and is
   not a step script ref. The temporary `bootstrap/migrate-step-scripts` command
   ticket rewrites the older Git workflow snapshots documented in
@@ -121,9 +121,9 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   the shared entry),
   `service_order.py` (drain), `session_limits.py` (shared liveness parsing), `process_relay.py`
   (foreground command/relay waits), `recurring_runner.py`,
-  `recurring_checkout.py` (shared base-branch checks,
-  sweep preparation and repository identity), and `git_carry.py` (selected
-  file backup, restore and log appends for both sweep and step scripts). `recurring.py` also owns the effective recurring
+  `recurring_checkout.py` (shared base-branch checks, the temporary
+  recurring worktree with its final push, and repository identity).
+  `recurring.py` also owns the effective recurring
   catalog (`iter_template_sources`, `resolve_template_source`, `jobs.toml`
   selection); `recurring_state.py` classifies parent directories and owns
   state-only carriers (`parent_state_path`, `ensure_parent_state`), so

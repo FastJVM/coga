@@ -44,6 +44,7 @@ from coga.paths import (
     ticket_log_path,
 )
 from coga.recurring_activity import check_activity
+from coga.recurring_checkout import in_recurring_worktree
 from coga.run_state import preflight_work_dir, tmp_root
 from coga.step_scripts import exit_failure
 from coga.recurring import LegacyLedger, unmigrated_templates
@@ -295,18 +296,22 @@ def _apply(cfg: Config, found: Detection, journal: Path) -> int | None:
 
 
 def _migrate(cfg: Config, found: Detection, journal: Path) -> int | None:
-    checked = subprocess.run(
-        [sys.executable, str(_git_script()), "check"], cwd=cfg.repo_root,
-        text=True, stdout=subprocess.PIPE, check=False,
-    )
-    if checked.returncode != 0:
-        _say(f"cannot migrate automatically; nothing was changed. Or migrate by hand with\n"
-             f"{_commands(found.commands())}")
-        return _stop(2)
-    if detect(cfg, LegacyLedger(cfg)) != found:
-        _say("migration targets changed during preflight; retry from the current checkout")
-        return _stop(2)
-    state = json.loads(checked.stdout)
+    if in_recurring_worktree():
+        # The worktree's final push publishes the migrated files with the run.
+        state: dict = {"mode": "worktree"}
+    else:
+        checked = subprocess.run(
+            [sys.executable, str(_git_script()), "check"], cwd=cfg.repo_root,
+            text=True, stdout=subprocess.PIPE, check=False,
+        )
+        if checked.returncode != 0:
+            _say(f"cannot migrate automatically; nothing was changed. Or migrate by hand with\n"
+                 f"{_commands(found.commands())}")
+            return _stop(2)
+        if detect(cfg, LegacyLedger(cfg)) != found:
+            _say("migration targets changed during preflight; retry from the current checkout")
+            return _stop(2)
+        state = json.loads(checked.stdout)
     workers = (
         (["migrate-in-progress"] if found.in_progress else [])
         + (["migrate-removed-statuses"] if found.removed else [])
@@ -331,7 +336,7 @@ def _migrate(cfg: Config, found: Detection, journal: Path) -> int | None:
             raise _RecoveryNeeded("local Git catch-up failed after creating the migration commit")
         if interrupted or code:
             return _stop(1)
-        if state["mode"] != "git":
+        if state["mode"] == "none":
             _say("not a Git checkout; migrated in place without a commit", err=False)
         return None
     finally:

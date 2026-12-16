@@ -17,9 +17,9 @@ import typer
 from coga.aliases import DEFAULT_ALIASES, validate_aliases
 from coga.blackboard import append_blocker_text, open_blockers
 from coga.compose import LaunchContext
-from coga.config import Config, ConfigError, ConfigParseError, load_config, step_script_env
+from coga.config import Config, ConfigError, ConfigParseError, load_config
 from coga.launch import LaunchBail, interactive_stdio_has_tty
-from coga.launch_script import SCRIPT_ENTRY_POINT, prepare_launch_hook
+from coga.launch_script import SCRIPT_ENTRY_POINT
 from coga.logfile import append_log, append_session_log
 from coga.mark import mark_blocked, mark_done
 from coga.readiness import LAUNCH_PREP_ERRORS, prepare_launch, prepared_copy, refusal_message
@@ -33,7 +33,7 @@ from coga.recurring import (
     resolve_template_source, recurring_dir, run_status, scan_due, valid_template_name,
 )
 from coga.recurring_activity import RepoActivity, check_activity
-from coga.recurring_checkout import prepare_checkout, repo_identity
+from coga.recurring_checkout import in_recurring_worktree, repo_identity, run_in_worktree
 from coga.session import NESTED_ENV, SESSION_ROOT_ENV, SUPPRESS_FILE_ENV, suppress_session_exit
 from coga.recurring_state import (
     RecurringStateError,
@@ -41,7 +41,7 @@ from coga.recurring_state import (
     snapshot_recurring_section,
 )
 from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
-from coga.run_state import RunStateError, apply_tmp_env, launch_tmp_scope, preflight_work_dir
+from coga.run_state import RunStateError, preflight_work_dir
 from coga.session_limits import resolve_idle_timeout, resolve_max_session
 from coga.step_scripts import (
     StepScriptError,
@@ -50,16 +50,12 @@ from coga.step_scripts import (
     run_enter_before_step,
     run_exit_after_transition,
 )
-from coga.task_env import host_repo_root
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workspace_discovery import discover_coga_repos
 
-
-RECURRING_STATE_PUBLISHER = "git/recurring-exit"
-"""Script whose `run.py publish-state` publishes the runner's template state."""
 
 _RECURRING_IDLE_TIMEOUT_SECONDS = 900.0
 
@@ -438,13 +434,11 @@ def _print_table(scan: DueScan) -> None:
 
 @dataclass
 class _Publication:
-    """What this sweep or named launch hands to the runner's state commit.
-
-    Template state files and finished leftovers; outcome lines go to the
-    session log, which session end publishes.
+    """What this sweep or named launch reports: the finished leftovers it
+    deleted and whether an outcome line failed to reach the session log.
+    The worktree's final push publishes everything (`run_in_worktree`).
     """
 
-    states: set[str] = field(default_factory=set)
     removed: list[TaskRef] = field(default_factory=list)
     log_failed: bool = False
 
@@ -522,7 +516,6 @@ def _report_scan(
         if task.created and task.ref is not None:
             typer.echo(f"Created {task.ref.id_slug}")
     _print_table(scan)
-    pub.states.update(task.template for task in scan.tasks if not task.open_run)
     pub.removed.extend(scan.removed_runs)
     for task in scan.open_runs:
         _report_open_run(cfg, pub, task)
@@ -538,51 +531,6 @@ def _report_scan(
             kind="recurring-error", important=True, fatal=False,
         )
     return bool(scan.errors or scan.open_runs or scan.agent_refusals or scan.unknown_workflow)
-
-
-def _publish_recurring_state(
-    cfg: Config, pub: _Publication,
-) -> bool:
-    """Publish template state and removed leftovers; True if ok.
-
-    The publisher records a failed push on a local ticket so the owner can
-    retry the same paths with `coga sync` after the run has been deleted.
-    """
-    args: list[str] = []
-    for name in sorted(pub.states):
-        args += ["--state", name]
-    for ref in pub.removed:
-        # Also when a later firing reuses the path: the publisher replaces the
-        # base's earlier run and publishes its retired history.
-        args += ["--remove", ref.path.name]
-    if not args:
-        return True
-    try:
-        with launch_tmp_scope(cfg, sweep=False) as scope:
-            script = prepare_launch_hook(cfg, RECURRING_STATE_PUBLISHER, scope)
-            env = apply_tmp_env(step_script_env(None), scope)
-            env["COGA_COGA_OS_ROOT"] = str(cfg.repo_root.resolve())
-            code = subprocess.run(
-                [sys.executable, str(script), "publish-state", *args],
-                cwd=host_repo_root(cfg), env=env, check=False,
-            ).returncode
-    except (RunStateError, ConfigError, OSError) as exc:
-        typer.secho(
-            f"Recurring state was not published: {exc}", fg=typer.colors.RED, err=True,
-        )
-        return False
-    if code:
-        message = (
-            f"Recurring state was not published (publisher exit {code}). See "
-            "the publisher diagnostic for recovery in this checkout."
-        )
-        typer.secho(message, fg=typer.colors.RED, err=True)
-        notify(
-            cfg, f"⚠️ {cfg.repo_root.name}: {message}",
-            kind="recurring-error", important=True, fatal=False,
-        )
-        return False
-    return True
 
 
 def admit_format(cfg: Config, **kwargs) -> int | None:
@@ -606,11 +554,10 @@ def run_recurring_all_repos(
 ) -> int:
     """Sweep each repository discovered under `scan_root` once.
 
-    Checkouts are grouped by `repo_identity`. For each repository the parent
-    loads its configuration, applies the owner gate and prepares the checkout
-    (`prepare_checkout`); only a checkout whose preparation refuses falls
-    through to the next checkout of the same repository. The first usable one
-    runs the sweep in a child process that skips its own preparation.
+    Checkouts are grouped by `repo_identity`; the first checkout of each
+    repository, in path order, loads its configuration and applies the owner
+    gate, and a child process started there runs the sweep in its own
+    temporary worktree (`run_in_worktree`).
     """
     root = scan_root.expanduser().resolve()
     if not root.is_dir():
@@ -674,53 +621,31 @@ def _sweep_identity(
     checkouts: list[Path], root: Path, position: str, *, force: bool,
     interactive: bool, agent_override: str | None,
 ) -> tuple[str, str]:
-    """Sweep one repository from its first usable checkout.
+    """Sweep one repository from its first checkout.
 
     Returns the outcome (`swept`, `failed`, `unconfigured` or `not-owner`)
     and the label to report it under.
     """
-    refused: list[tuple[str, str]] = []
-    last_cfg: Config | None = None
-    for repo in checkouts:
-        label = _repo_label(repo, root)
-        gated = _gated_config(repo, label)
-        if isinstance(gated, str):
-            return gated, label
-        prepared = prepare_checkout(repo)
-        if prepared.refusal is not None:
-            # Stdout, so a sweep log that keeps only stdout shows the skip.
-            typer.echo(f"{label} — skipped: {prepared.refusal}")
-            refused.append((label, prepared.refusal))
-            last_cfg = gated
-            continue
-        if prepared.moved:
-            gated = _gated_config(repo, label)
-            if isinstance(gated, str):
-                return gated, label
-        typer.echo(f"\n{position} {label}")
-        try:
-            status = _run_repo_recurring(
-                repo, force=force, interactive=interactive,
-                agent_override=agent_override,
-            )
-        except OSError as exc:
-            typer.echo(f"{label}: {exc}", err=True)
-            status = 1
-        if status:
-            # Stdout, beside the repo's own scan output: a sweep log that keeps
-            # only stdout must still show which repos failed.
-            typer.echo(f"{label} — recurring exited {status}")
-            return "failed", label
-        return "swept", label
-    label = refused[0][0]
-    typer.echo(f"{label} — no usable checkout of this repo; recurring did not run")
-    if last_cfg is not None:
-        bullets = "\n".join(f"• {where}: {reason}" for where, reason in refused)
-        notify(
-            last_cfg, f"⚠️ {label}: no usable checkout for the recurring sweep\n{bullets}",
-            kind="recurring-error", important=True, fatal=False,
+    repo = checkouts[0]
+    label = _repo_label(repo, root)
+    gated = _gated_config(repo, label)
+    if isinstance(gated, str):
+        return gated, label
+    typer.echo(f"\n{position} {label}")
+    try:
+        status = _run_repo_recurring(
+            repo, force=force, interactive=interactive,
+            agent_override=agent_override,
         )
-    return "failed", label
+    except OSError as exc:
+        typer.echo(f"{label}: {exc}", err=True)
+        status = 1
+    if status:
+        # Stdout, beside the repo's own scan output: a sweep log that keeps
+        # only stdout must still show which repos failed.
+        typer.echo(f"{label} — recurring exited {status}")
+        return "failed", label
+    return "swept", label
 
 
 def _run_repo_recurring(
@@ -736,8 +661,6 @@ def _run_repo_recurring(
         argv.append("--interactive")
     if agent_override:
         argv.extend(("--agent", agent_override))
-    # The `--all` parent already prepared this checkout and re-read its config.
-    argv.append("--checkout-prepared")
     with tempfile.TemporaryDirectory() as tmp:
         marker = Path(tmp) / "suppress"
         env = {**os.environ, SUPPRESS_FILE_ENV: str(marker)}
@@ -754,36 +677,38 @@ def run_recurring_scan_recipe(cfg: Config, argv: list[str]) -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--agent")
-    parser.add_argument("--checkout-prepared", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     return run_recurring_scan(
         cfg, force=args.force, interactive=args.interactive,
         agent_override=args.agent,
-        checkout_prepared=args.checkout_prepared,
     )
 
 
 def run_recurring_scan(
     cfg: Config, *, force: bool = False, interactive: bool = False,
     agent_override: str | None = None,
-    checkout_prepared: bool = False,
 ) -> int:
-    """Read due work and execute it sequentially in this checkout.
+    """Read due work and execute it sequentially in a temporary worktree.
 
-    `checkout_prepared` is set by the `--all` parent, which has already run
-    `prepare_checkout` and re-read the configuration; the owner check above
-    still runs as a defense.
+    In a Git checkout this process only applies the owner gate; the sweep
+    itself runs in a child inside the worktree (`run_in_worktree`). Outside
+    Git it runs here.
 
     Exits 2 when any template was skipped for an open run, refused, or
     failed, after every remaining due job has run; otherwise 0.
     """
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
-    if not checkout_prepared:
-        prepared = _prepare_checkout(cfg, agent_override)
-        if prepared is None:
-            return 2
-        cfg = prepared
+    argv = ["run", "recurring-scan"]
+    if force:
+        argv.append("--force")
+    if interactive:
+        argv.append("--interactive")
+    if agent_override:
+        argv.extend(("--agent", agent_override))
+    code = _worktree_run(cfg, argv)
+    if code is not None:
+        return code
     try:
         preflight_work_dir(cfg)
     except RunStateError as exc:
@@ -805,68 +730,45 @@ def run_recurring_scan(
         )
     pub = _Publication()
     agent_refusal = None if interactive_stdio_has_tty() else _AGENT_NEEDS_TTY
-    problem = False
-    published = True
-    try:
-        scan = scan_due(
-            cfg, force=force, allow_interactive=agent_refusal is None,
-            inactive_since=activity.inactive_since,
-            agent_unavailable_reason=agent_refusal,
-            agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
-            legacy=legacy,
+    scan = scan_due(
+        cfg, force=force, allow_interactive=agent_refusal is None,
+        inactive_since=activity.inactive_since,
+        agent_unavailable_reason=agent_refusal,
+        agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
+        legacy=legacy,
+    )
+    problem = _report_scan(cfg, scan, pub)
+    due = scan.due
+    if not due:
+        if scan.open_runs:
+            typer.echo("No new recurring runs; see the open runs above.")
+        elif scan.agent_refusals:
+            typer.echo("No due recurring tasks could be launched.")
+        elif scan.errors:
+            typer.echo("No recurring tasks launched; see template errors.")
+        else:
+            typer.echo("No recurring tasks due.")
+    for task in due:
+        assert task.ref is not None
+        ok = _launch_period(
+            cfg, task.ref, template=task.template, period=task.period_key,
+            interactive=interactive, agent_override=agent_override,
+            pub=pub, agent_spawn_refusal=agent_refusal,
         )
-        problem = _report_scan(cfg, scan, pub)
-        due = scan.due
-        if not due:
-            if scan.open_runs:
-                typer.echo("No new recurring runs; see the open runs above.")
-            elif scan.agent_refusals:
-                typer.echo("No due recurring tasks could be launched.")
-            elif scan.errors:
-                typer.echo("No recurring tasks launched; see template errors.")
-            else:
-                typer.echo("No recurring tasks due.")
-        for task in due:
-            assert task.ref is not None
-            ok = _launch_period(
-                cfg, task.ref, template=task.template, period=task.period_key,
-                interactive=interactive, agent_override=agent_override,
-                pub=pub, agent_spawn_refusal=agent_refusal,
-            )
-            problem = problem or not ok
-    finally:
-        published = _publish_recurring_state(cfg, pub)
-    return 2 if problem or not published or pub.log_failed else 0
+        problem = problem or not ok
+    return 2 if problem or pub.log_failed else 0
 
 
-def _prepare_checkout(cfg: Config, agent_override: str | None) -> Config | None:
-    """Bring the checkout to the remote base before anything is created.
+def _worktree_run(cfg: Config, argv: list[str]) -> int | None:
+    """Hand `coga <argv>` to a temporary worktree; None means run it here.
 
-    Runs once per sweep (and per named launch) ahead of `scan_due`, which
-    creates run tickets and deletes finished leftovers. A refusal creates
-    nothing. Returns the configuration to continue with: re-read when the
-    fast-forward moved `HEAD`, with the owner gate applied again. None means
-    refuse with exit 2.
+    Here is the worktree itself, whose final push publishes this session's
+    log, or a checkout outside Git.
     """
-    prepared = prepare_checkout(cfg.repo_root)
-    if prepared.refusal is not None:
-        typer.echo(prepared.refusal, err=True)
-        notify(
-            cfg, f"⚠️ {cfg.repo_root.name}: {prepared.refusal}",
-            kind="recurring-error", important=True, fatal=False,
-        )
+    if in_recurring_worktree():
+        suppress_session_exit("the recurring worktree's push publishes this session")
         return None
-    if not prepared.moved:
-        return cfg
-    try:
-        cfg = load_config(cfg.repo_root)
-        validate_aliases({**DEFAULT_ALIASES, **cfg.aliases})
-    except ConfigError as exc:
-        typer.echo(f"Configuration after pulling the base: {exc}", err=True)
-        return None
-    if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
-        return None
-    return cfg
+    return run_in_worktree(cfg, argv)
 
 
 def _block_if_unfinished(cfg: Config, ref: TaskRef, reason: str) -> bool:
@@ -1143,7 +1045,7 @@ def run_recurring_named(
     cfg: Config, name: str, *, interactive: bool = False,
     agent_override: str | None = None,
 ) -> int:
-    """Run a named template now, with the current checkout's state.
+    """Run a named template now, in a temporary worktree like a sweep.
 
     An explicit request: it runs the current period whatever
     `serviced_period` says, refused only by an open run. Exits 2 when the run
@@ -1151,10 +1053,14 @@ def run_recurring_named(
     """
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
-    prepared = _prepare_checkout(cfg, agent_override)
-    if prepared is None:
-        return 2
-    cfg = prepared
+    argv = ["recurring", "launch", name]
+    if interactive:
+        argv.append("--interactive")
+    if agent_override:
+        argv.extend(("--agent", agent_override))
+    code = _worktree_run(cfg, argv)
+    if code is not None:
+        return code
     try:
         preflight_work_dir(cfg)
     except RunStateError as exc:
@@ -1166,16 +1072,11 @@ def run_recurring_named(
         if bridged is not None:
             return bridged
     pub = _Publication()
-    code = 2
-    published = True
-    try:
-        code = _run_named(
-            cfg, name, interactive=interactive, agent_override=agent_override,
-            pub=pub,
-        )
-    finally:
-        published = _publish_recurring_state(cfg, pub)
-    return code or (0 if published and not pub.log_failed else 2)
+    code = _run_named(
+        cfg, name, interactive=interactive, agent_override=agent_override,
+        pub=pub,
+    )
+    return code or (2 if pub.log_failed else 0)
 
 
 def _current_period(cfg: Config, name: str) -> str | None:
@@ -1227,7 +1128,6 @@ def _run_named(
             ),
         )
         return 2
-    pub.states.add(name)
     typer.echo(f"Created {outcome.ref.id_slug}")
     ok = _launch_period(
         cfg, outcome.ref, template=name, period=outcome.period_key,

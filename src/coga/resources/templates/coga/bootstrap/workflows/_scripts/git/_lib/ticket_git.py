@@ -25,14 +25,58 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from coga import git_carry
 from coga.blackboard import read_dev_fields
-from coga.logfile import parse_events, retired_bytes, ticket_log_dirs
+from coga.logfile import retired_bytes, ticket_log_dirs
 from coga.paths import TICKET_LOG_NAME
-from coga.git_carry import GitCarryError as TicketGitError
-from coga.recurring_state import carrier_problem, has_state_marker
-from coga.taskfile import TaskFileError, split_at_fence, split_body
+from coga.taskfile import TaskFileError, split_body
 from coga.ticket import Ticket, TicketError
+
+
+class TicketGitError(Exception):
+    """A Git step cannot proceed; the message says why."""
+
+
+def _save_files(top: Path, carried: tuple[str, ...], backup: Path) -> None:
+    for rel in carried:
+        source = top / rel
+        if source.is_symlink() or source.is_file():
+            dest = backup / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, dest, follow_symlinks=False)
+
+
+def _clear_changes(top: Path, carried: tuple[str, ...]) -> None:
+    tracked = []
+    for rel in carried:
+        file = top / rel
+        if subprocess.run(["git", "cat-file", "-e", f"HEAD:{rel}"], cwd=top,
+                          capture_output=True).returncode == 0:
+            tracked.append(f":(top,literal){rel}")
+        elif file.is_symlink() or file.is_file():
+            file.unlink()
+    if tracked:
+        result = subprocess.run(
+            ["git", "restore", "--source=HEAD", "--worktree", "--", *tracked],
+            cwd=top, text=True, capture_output=True,
+        )
+        if result.returncode:
+            raise TicketGitError(f"git restore failed: {result.stderr.strip()}")
+        # With `core.autocrlf`, a restored file can keep a stale index stat and
+        # still read as modified, so a fast-forward refuses to overwrite it.
+        # Re-add the restored paths: their content now equals the index blob.
+        result = subprocess.run(
+            ["git", "add", "--", *tracked], cwd=top, text=True, capture_output=True,
+        )
+        if result.returncode:
+            raise TicketGitError(f"git add failed: {result.stderr.strip()}")
+
+
+def _restore_files(top: Path, carried: tuple[str, ...], backup: Path) -> None:
+    for rel in carried:
+        target = top / rel
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+    _save_files(backup, carried, top)
 
 
 def git(*args: str, check: bool = True, env: dict[str, str] | None = None,
@@ -189,12 +233,12 @@ def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
 
 def save_carried_files(paths: TicketPaths, backup: Path) -> tuple[str, ...]:
     carried = paths.carried
-    git_carry.save_carried_files(paths.top, carried, backup)
+    _save_files(paths.top, carried, backup)
     return carried
 
 
 def clear_carried_changes(paths: TicketPaths, carried: tuple[str, ...]) -> None:
-    git_carry.clear_carried_changes(paths.top, carried)
+    _clear_changes(paths.top, carried)
 
 
 def restore_carried_files(
@@ -208,7 +252,7 @@ def restore_carried_files(
     if switched:
         candidates.update(map(Path, paths.carried))
     if not exact_paths:
-        git_carry.restore_carried_files(paths.top, tuple(rel.as_posix() for rel in candidates), backup)
+        _restore_files(paths.top, tuple(rel.as_posix() for rel in candidates), backup)
         return
     sources = {
         Path(rel): source for rel in carried
@@ -378,33 +422,27 @@ class _TicketLogPlan:
     retired: dict[str, bytes]
 
 
-def _ticket_log_plan(
-    paths: TicketPaths, parent: str, *, keep_local: bool, removed_leftover: bool = False,
-) -> _TicketLogPlan:
+def _ticket_log_plan(paths: TicketPaths, parent: str) -> _TicketLogPlan:
     """Account for live and retired bytes before changing an index or pushing code."""
     root = f"{paths.task_rel}/{TICKET_LOG_NAME}"
     base_root = _base_blob(parent, root)
     local_root = _local_log_bytes(paths.top, root)
-    replace_tree = keep_local and base_root is not None and (
+    replace_tree = base_root is not None and (
         local_root is None or not local_root.startswith(base_root)
     )
-    whole_tree = replace_tree or not keep_local
     base_logs = {root: base_root} if base_root is not None else {}
     local_logs = {root: local_root} if local_root is not None else {}
-    if whole_tree:
+    if replace_tree:
         base_logs = _base_ticket_logs(parent, paths.task_rel)
         local_logs = _local_ticket_logs(paths.top, paths.task_rel)
 
     # Replacing the parent retires the entire earlier instance, even if a
     # child of the new run happened to record the same events.
     projected: dict[str, bytes] = {}
-    if whole_tree:
-        leaving = base_logs.keys() if replace_tree else base_logs.keys() | local_logs.keys()
-        for rel in sorted(leaving):
+    if replace_tree:
+        for rel in sorted(base_logs):
             target = _retired_rel(paths.logs_rel, paths.tasks_rel, rel)
-            archive = _local_log_bytes(paths.top, target) or b""
-            pending = b"" if replace_tree else local_logs.get(rel, b"")
-            projected[target] = retired_bytes(archive, pending)
+            projected[target] = retired_bytes(_local_log_bytes(paths.top, target) or b"", b"")
             if rel in base_logs and base_logs[rel] not in projected[target]:
                 raise TicketGitError(
                     f"{rel} on the base has events this checkout neither holds nor "
@@ -412,10 +450,9 @@ def _ticket_log_plan(
                     "Reconcile it before publishing"
                 )
 
-    # A sweep can already have deleted a run (and unpublished children) locally.
-    # Its archive namespace is the remaining evidence even when the base never
-    # had that ticket, or when the replacement has already been published.
-    if whole_tree or removed_leftover:
+    # The replaced instance's archive namespace also holds its unpublished
+    # children's retired logs.
+    if replace_tree:
         root_archive = _retired_rel(paths.logs_rel, paths.tasks_rel, root)
         child_prefix = root_archive.removesuffix(".log") + "/"
         for rel in pending_log_paths(paths.top, paths.logs_rel):
@@ -431,14 +468,11 @@ def _ticket_log_plan(
                 f"{rel} on the base is not a prefix of this checkout's copy; "
                 "another checkout retired this ticket's log. Reconcile it before publishing"
             )
-    return _TicketLogPlan(replace_tree, local_logs if keep_local else {}, projected)
+    return _TicketLogPlan(replace_tree, local_logs, projected)
 
 
-def _stage_ticket_tree(
-    env: dict[str, str], parent: str, paths: TicketPaths, *, keep_local: bool,
-    removed_leftover: bool = False,
-) -> None:
-    plan = _ticket_log_plan(paths, parent, keep_local=keep_local, removed_leftover=removed_leftover)
+def _stage_ticket_tree(env: dict[str, str], parent: str, paths: TicketPaths) -> None:
+    plan = _ticket_log_plan(paths, parent)
     spec = f":(top,literal){paths.task_rel}"
     files: list[str] = []
     if plan.replace_tree:
@@ -446,10 +480,9 @@ def _stage_ticket_tree(
         listed = out("ls-files", "--cached", "--others", "--exclude-standard",
                      "--full-name", "-z", "--", spec, env=env)
         files = [rel for rel in listed.split("\0") if rel and _exists(paths.top / rel)]
-    elif keep_local:
-        files = _task_files(paths, env)
-    if plan.replace_tree or not keep_local:
         out("rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", spec, env=env)
+    else:
+        files = _task_files(paths, env)
     files = [rel for rel in files if rel not in plan.live]
     if files:
         out("add", "-f", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", env=env,
@@ -460,7 +493,7 @@ def _stage_ticket_tree(
 
 def check_ticket_log(paths: TicketPaths, parent: str) -> None:
     """Run the publication's accounting check before committing or pushing code."""
-    _ticket_log_plan(paths, parent, keep_local=True)
+    _ticket_log_plan(paths, parent)
 
 
 def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> str | None:
@@ -479,7 +512,7 @@ def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> 
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
         out("read-tree", parent, env=env)
-        _stage_ticket_tree(env, parent, paths, keep_local=True)
+        _stage_ticket_tree(env, parent, paths)
         tree = out("write-tree", env=env)
     if tree == out("rev-parse", f"{parent}^{{tree}}"):
         return None
@@ -488,167 +521,6 @@ def publish_ticket(paths: TicketPaths, *, slug: str, remote: str, base: str) -> 
            f"{commit}:refs/heads/{base}")
     out("update-ref", remote_ref, commit)
     return commit
-
-
-# --- recurring publication ----------------------------------------------------
-#
-# Recurring publication is split by owner. The run's `exit` script publishes
-# the run (its files, or their removal once it is `done`) with its
-# `events.log`; the recurring runner publishes the templates' state files once
-# per sweep or named launch (its outcome lines go to the session log, which
-# session end publishes). Both build one commit from `<remote>/<base>` in a
-# temporary index and never publish code or other tickets.
-
-
-@dataclass(frozen=True)
-class CarriedPaths:
-    """Working-tree paths a publication carries across the local fast-forward.
-
-    Duck-types the `TicketPaths` attributes `fast_forward_base` and the carry
-    helpers read (`top`, `carried`).
-    """
-
-    top: Path
-    carried: tuple[str, ...]
-
-
-def _commit_on_base(
-    *, remote: str, base: str, message: str, stage, completed_log: Path | None = None,
-) -> str | None:
-    """Commit `stage`'s index changes onto `<remote>/<base>`.
-
-    `stage(env, parent)` edits the temporary index built from the fetched
-    remote tip. Returns the pushed commit, or None when nothing changed.
-    """
-    out("fetch", "--quiet", remote, base)
-    remote_ref = f"refs/remotes/{remote}/{base}"
-    parent = ref_tip(remote_ref)
-    if parent is None:
-        raise TicketGitError(f"`{remote}/{base}` does not exist after fetch")
-
-    with tempfile.TemporaryDirectory() as tmp:
-        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
-        out("read-tree", parent, env=env)
-        stage(env, parent)
-        tree = out("write-tree", env=env)
-    if tree == out("rev-parse", f"{parent}^{{tree}}"):
-        return None
-    commit_env = None
-    if completed_log is not None:
-        # A retry with the same parent and events must produce the same OID.
-        # Date the removal at the latest run event, bounded below by its parent.
-        timestamp = int(out("show", "-s", "--format=%ct", parent))
-        if completed_log.is_file():
-            for event in parse_events(completed_log.read_bytes()):
-                if event.timestamp is not None:
-                    timestamp = max(timestamp, int(event.timestamp.timestamp()))
-        date = f"@{timestamp} +0000"
-        commit_env = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
-    commit = out("commit-tree", tree, "-p", parent, "-m", message, env=commit_env)
-    run_op(f"git push {remote} {commit[:12]}:{base}", "push", "--quiet", remote,
-           f"{commit}:refs/heads/{base}")
-    out("update-ref", remote_ref, commit)
-    return commit
-
-
-def publish_recurring_run(
-    paths: TicketPaths, *, slug: str, remote: str, base: str, remove: bool,
-) -> str | None:
-    """Publish one recurring run: its files, or with `remove` their removal.
-
-    The removal is recursive, like the local deletion that follows it, so a
-    nested ticket under the run leaves the remote too (`_task_files`, which
-    the non-removing path uses, never selects nested tickets). It publishes
-    each leaving ticket log's projected retired log and changes no local
-    file, so the local deletion after the push writes exactly those bytes and
-    a failed push can be retried as is (`_stage_ticket_tree`).
-    """
-
-    def stage(env: dict[str, str], parent: str) -> None:
-        _stage_ticket_tree(env, parent, paths, keep_local=not remove)
-
-    return _commit_on_base(
-        remote=remote, base=base, stage=stage,
-        message=f"{slug}: {'remove finished run' if remove else 'ticket state'}",
-        completed_log=paths.ticket.parent / TICKET_LOG_NAME if remove else None,
-    )
-
-
-def state_publication(rel: str, local_text: str, remote_text: str | None) -> str | None:
-    """The text to publish for one recurring state file, or None to skip it.
-
-    The remote's text above (and including) the blackboard fence plus the local
-    blackboard region: the whole region travels together (job `state_keys`
-    cursors with `## Recurring`), and local edits above a definition's fence
-    are never published. A state-only carrier the remote lacks is published
-    whole; a definition the remote lacks is skipped, since publishing it would
-    publish definition text. Raises `TicketGitError` on a file without exactly
-    one fence.
-    """
-    if remote_text is None:
-        if has_state_marker(local_text) and carrier_problem(local_text) is None:
-            return local_text
-        raise TicketGitError(
-            f"{rel} is missing on the base; publish the template definition before syncing its state"
-        )
-    try:
-        above, _ = split_at_fence(remote_text)
-        _, region = split_at_fence(local_text)
-    except TaskFileError as exc:
-        raise TicketGitError(f"cannot publish {rel}: {exc}") from exc
-    return above + region
-
-
-def run_paths(top: Path, task_rel: str, tasks_rel: str, logs_rel: str) -> TicketPaths:
-    """`TicketPaths` for a recurring run directory the runner publishes."""
-    return TicketPaths(
-        top=top, ticket=top / task_rel / "ticket.md", ticket_rel=f"{task_rel}/ticket.md",
-        task_rel=task_rel, tasks_rel=tasks_rel, logs_rel=logs_rel,
-    )
-
-
-def publish_recurring_state(
-    *, top: Path, state_rels: list[str], remove_rels: list[str],
-    remote: str, base: str, tasks_rel: str = "", logs_rel: str = "",
-) -> tuple[str | None, list[str]]:
-    """One commit with recurring template state and removed runs.
-
-    A removed run whose path a later firing reuses is not removed: the base's
-    earlier run there is replaced by the local one, and its history is
-    published from the retired log (`_stage_ticket_tree`).
-
-    Returns the pushed commit (None when the base already matches) and the
-    per-file problems that kept a state file out of it.
-    """
-    problems: list[str] = []
-
-    def stage(env: dict[str, str], parent: str) -> None:
-        for rel in remove_rels:
-            run = run_paths(top, rel, tasks_rel, logs_rel)
-            reused = run.ticket.is_file() and not run.ticket.is_symlink()
-            _stage_ticket_tree(env, parent, run, keep_local=reused, removed_leftover=True)
-        for rel in state_rels:
-            local = top / rel
-            if not local.is_file():
-                continue
-            shown = git("show", f"{parent}:{rel}", check=False)
-            remote_text = shown.stdout if shown.returncode == 0 else None
-            try:
-                text = state_publication(
-                    rel, local.read_text(encoding="utf-8"), remote_text,
-                )
-            except (TicketGitError, OSError, UnicodeError) as exc:
-                problems.append(str(exc))
-                continue
-            if text is None or text == remote_text:
-                continue
-            blob = out("hash-object", "-w", "--stdin", input=text)
-            out("update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}", env=env)
-
-    commit = _commit_on_base(
-        remote=remote, base=base, stage=stage, message="recurring: template state",
-    )
-    return commit, problems
 
 
 def fast_forward_base(
@@ -694,7 +566,7 @@ def fast_forward_base(
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
         carried = tuple(dict.fromkeys((*paths.carried, *own)))
-        git_carry.save_carried_files(paths.top, carried, backup)
+        _save_files(paths.top, carried, backup)
         merged = None
         try:
             clear_carried_changes(paths, carried)
@@ -714,7 +586,6 @@ def fast_forward_base(
 
 
 __all__ = [
-    "CarriedPaths",
     "TicketGitError",
     "TicketPaths",
     "clear_carried_changes",
@@ -724,18 +595,14 @@ __all__ = [
     "git",
     "is_ancestor",
     "out",
-    "publish_recurring_run",
-    "publish_recurring_state",
     "publish_ticket",
     "check_ticket_log",
     "pending_log_paths",
-    "run_paths",
     "ref_tip",
     "require_unstaged_carried_paths",
     "restore_carried_files",
     "run_op",
     "save_carried_files",
-    "state_publication",
     "switch_carrying",
     "ticket_paths",
 ]

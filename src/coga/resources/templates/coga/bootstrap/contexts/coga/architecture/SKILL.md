@@ -12,8 +12,9 @@ rebuilds its prompt from files.
 ## Keep work visible
 
 Keep Coga work and the files it produces inside the repository where it
-started. [Recurring runs](../recurring/SKILL.md#checkout-policy) have a
-disposable checkout. Keep durable state visible in human-readable, tracked
+started. [Recurring work](../recurring/SKILL.md#checkout-policy) runs in a
+temporary worktree of the fetched base, never in the owner's checkout, and
+pushes what it changed to the base when it ends. Keep durable state visible in human-readable, tracked
 files under the Coga root. Put disposable launch scratch outside the
 checkout in the launch directory. Follow the checkout policy for Git work.
 [Run state](../launch/SKILL.md#run-state) · [Checkout policy](../git/SKILL.md#checkout-policy)

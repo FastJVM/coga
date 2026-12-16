@@ -43,6 +43,7 @@ _lazy_id: str | None = None
 # something asked the owner to skip its session exit.
 _owns = False
 _suppressed = False
+_suppressed_why = "the format migration stopped this command"
 
 
 def new_session_id() -> str:
@@ -81,10 +82,11 @@ def begin_session(cfg: Config) -> bool:
     process marks its script environment as nested and repairs a missing or
     malformed inherited id.
     """
-    global _owns, _suppressed
+    global _owns, _suppressed, _suppressed_why
     outermost = is_outermost(cfg)
     _owns = outermost
     _suppressed = False
+    _suppressed_why = "the format migration stopped this command"
     if outermost:
         os.environ.pop(NESTED_ENV, None)
         os.environ[SESSION_ROOT_ENV] = _root(cfg)
@@ -101,16 +103,20 @@ def owns_session() -> bool:
     return _owns
 
 
-def suppress_session_exit() -> None:
-    """Skip the session exit for this invocation.
+def suppress_session_exit(why: str | None = None) -> None:
+    """Skip the session exit for this invocation; `why` is reported instead.
 
-    Used only by the temporary format bridge (`coga.format_bridge`) when it
+    Used by the temporary format bridge (`coga.format_bridge`) when it
     refuses or fails before admitting work, so a refusal never publishes
-    unrelated pending state. A nested sweep child also creates the file its
+    unrelated pending state, and by recurring work, which publishes from its
+    temporary worktree (`coga.recurring_checkout`) and never from the owner's
+    checkout. A nested sweep child also creates the file its
     `recurring --all` parent named in `COGA_SESSION_SUPPRESS_FILE`.
     """
-    global _suppressed
+    global _suppressed, _suppressed_why
     _suppressed = True
+    if why:
+        _suppressed_why = why
     marker = os.environ.get(SUPPRESS_FILE_ENV)
     if marker:
         Path(marker).touch()
@@ -157,8 +163,7 @@ def run_session_exit(cfg: Config) -> int:
     if not ref:
         return 0
     if _suppressed:
-        print("session-exit: skipped; the format migration stopped this command",
-              file=sys.stderr)
+        print(f"session-exit: skipped; {_suppressed_why}", file=sys.stderr)
         return 0
     from coga.launch_script import prepare_launch_hook, run_hook_script
     from coga.run_state import launch_tmp_scope

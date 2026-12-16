@@ -1,6 +1,6 @@
 ---
 name: recurring/body
-description: Default one-step workflow for a recurring run whose ticket body is its spec; publishes the run (or its removal once done) to the base at every step change.
+description: Default one-step workflow for a recurring run whose ticket body is its spec; runs in the recurring worktree, whose final push publishes the run (or its removal once done).
 enter: git/recurring-enter
 exit: git/recurring-exit
 steps:
@@ -18,13 +18,14 @@ current, and finish with `coga mark done <slug>` (the body may specify its own
 completion command — that command is the instruction). This is the only step,
 so there is nothing to bump into.
 
-`git/recurring-enter` checks the checkout before the step starts;
-`git/recurring-exit` publishes the run ticket and its audit lines to the base
-at every step change; once the run is done it publishes the removal and
-deletes the run. Do not commit, push or delete the run ticket yourself, and
-never edit the template's `## Recurring` section.
+The run executes in its sweep's temporary worktree, which pushes
+everything the run changed to the base when the sweep ends.
+`git/recurring-exit` deletes the run once it is done. Do not commit, push or
+delete the run ticket yourself, and never edit the template's
+`## Recurring` section.
 
 ## No other-agent code review
 
 Recurring runs can execute without review. A job that changes
-code opens its own branch and pull request from that checkout.
+code creates its own branch inside the worktree, opens its pull request
+from there, and switches back to the detached `HEAD` before it finishes.

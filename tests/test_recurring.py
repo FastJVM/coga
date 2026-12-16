@@ -29,6 +29,7 @@ from coga import launch_script
 from coga import recurring as recurring_module
 from coga import recurring_runner as recurring_cmd
 from coga.cli import app
+from coga.recurring_checkout import WORKTREE_ENV
 from coga.launch import LaunchBail, LaunchResult
 from coga.config import Config, load_config, parse_inline_secrets
 from coga.create import create_task
@@ -142,6 +143,12 @@ def _append_legacy(cfg: Config, ref: str, message: str) -> None:
 def _legacy_ledger_line(name: str, period: str, verb: str = "created") -> str:
     """One pre-`## Recurring` serviced-period ledger message."""
     return f"{verb} recurring/{name} for {period}"
+
+
+def _in_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the sweep here, as its child does inside the recurring worktree,
+    so this process's stubs and frozen clock apply."""
+    monkeypatch.setenv(WORKTREE_ENV, "1")
 
 
 def _control_serviced_period(git_repo, name: str) -> str | None:
@@ -3083,8 +3090,8 @@ def test_recurring_launch_creates_dream_task(
 def test_recurring_scan_launches_a_create_that_autocrlf_rewrote_on_disk(
     git_repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`core.autocrlf=true` does not stop a sweep from creating, launching,
-    deleting and publishing a run, nor its template's serviced period."""
+    """`core.autocrlf=true` does not stop a sweep from creating, launching
+    and deleting a run, nor from recording its template's serviced period."""
     coga_os = git_repo.coga_os
     git_repo.git("config", "core.autocrlf", "true")
     _seed_period_task_context(coga_os)
@@ -3123,12 +3130,13 @@ def test_recurring_scan_launches_a_create_that_autocrlf_rewrote_on_disk(
     _allow_interactive_recurring(monkeypatch)
     _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
     _patch_recurring_command_launch(monkeypatch, coga_os, fake_launch)
+    _in_place(monkeypatch)
 
     assert recurring_cmd.run_recurring_scan(cfg) == 0
     assert launched == ["recurring/weekly-check"]
-    assert _control_serviced_period(git_repo, "weekly-check") == "2026-W17"
+    assert read_serviced_period(coga_os / "recurring" / "weekly-check" / "ticket.md") == "2026-W17"
     # The fake launch wrote `done` without the exit script, so the run is a
-    # leftover: the next sweep deletes it and publishes the removal.
+    # leftover: the next sweep deletes it.
     assert Ticket.read(ticket_path).status == "done"
     assert recurring_cmd.run_recurring_scan(cfg) == 0
     assert launched == ["recurring/weekly-check"]
@@ -5303,6 +5311,7 @@ def test_sweep_refuses_a_template_committed_without_a_fence(
     _patch_recurring_command_launch(
         monkeypatch, git_repo.coga_os, _finishing_launch(git_repo.coga_os, launched)
     )
+    _in_place(monkeypatch)
 
     code = recurring_cmd.run_recurring_scan(cfg)
 
@@ -5323,9 +5332,9 @@ def _seed_recipe_template_on_control(git_repo, name: str = "z-script-check") -> 
     read the outcome lines rather than a fixed period key.
     """
     coga_os = git_repo.coga_os
-    # Gitignored, so the temp worktree only has it because the run copies it —
-    # without that copy `load_config` raises on the missing `user` before the
-    # inner scan starts.
+    # Gitignored, so the temp worktree has none: the child reads this one
+    # through `COGA_LOCAL_CONFIG`, or `load_config` raises on the missing
+    # `user` before the inner scan starts.
     (coga_os / "coga.local.toml").write_text(
         'user = "marc"\n[notification.slack]\nenabled = false\n',
         encoding="utf-8", newline="\n",
@@ -5390,8 +5399,8 @@ def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
 
     Under `core.autocrlf=input` a template's working `ticket.py` can be CRLF
     while its blob is LF. Every run must still launch its recipe, be
-    published and removed, and leave nothing staged. Nothing is stubbed but
-    the autofix analyst.
+    published and removed, and leave the owner's checkout as it was. Nothing
+    is stubbed: the sweep is a real child in its temporary worktree.
     """
     git_repo.git("config", "core.autocrlf", "input")
     names = ("a-script-check", "b-script-check")
@@ -5401,24 +5410,25 @@ def test_sweep_launches_every_crlf_recipe_template_and_leaves_nothing_staged(
         script.write_bytes(script.read_bytes().replace(b"\n", b"\r\n"))
     git_repo.git("add", "-A")  # refresh stat info; the content is unchanged
     assert git_repo.git("status", "--porcelain") == ""
-    recorded = _capture_outcomes(monkeypatch)
+    before = _checkout_state(git_repo)
 
     cfg = load_config(git_repo.coga_os)
     assert recurring_cmd.run_recurring_scan(cfg) == 0
 
-    assert [(o.slug, o.result, o.exit_code) for o in recorded] == [
-        (f"recurring/{name}", "completed", None) for name in names
-    ]
-    assert git_repo.git("diff", "--cached", "--name-only") == ""
+    assert _checkout_state(git_repo) == before
+    logs = "".join(
+        git_repo.git("show", f"main:{path}", cwd=git_repo.origin)
+        for path in git_repo.git(
+            "ls-tree", "--name-only", "main", "coga/log/", cwd=git_repo.origin
+        ).split()
+        if path.endswith(".log")
+    )
     for name in names:
-        # Finished: `git/recurring-exit` published the removal, then deleted
-        # the run; the runner published the template's serviced period.
-        assert not (git_repo.coga_os / "tasks" / "recurring" / name).exists()
+        # Finished: `git/recurring-exit` deleted the run and the worktree's
+        # push published the removal with the template's serviced period.
         assert not git_repo.origin_tracks(f"coga/tasks/recurring/{name}/ticket.md")
         assert _control_serviced_period(git_repo, name) is not None
-        [line] = [
-            l for l in _sweep_lines(cfg, name) if "] run " in l
-        ]
+        [line] = [l for l in logs.splitlines() if f"[recurring/{name}]" in l and "] run " in l]
         assert " ok" in line
 
 
@@ -5443,6 +5453,7 @@ def test_sweep_records_why_a_child_launch_bailed_before_its_recipe(
         launch_module, "launch_recurring_period", refuse
     )
     recorded = _capture_outcomes(monkeypatch)
+    _in_place(monkeypatch)
 
     cfg = load_config(git_repo.coga_os)
     assert recurring_cmd.run_recurring_scan(cfg) == 2
