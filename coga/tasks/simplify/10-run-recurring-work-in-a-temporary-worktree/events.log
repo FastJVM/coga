@@ -1,1 +1,3 @@
 2026-12-10 16:05 v1 [simplify/10-run-recurring-work-in-a-temporary-worktree] [system] migrated (draft → active): the draft status was removed
+2026-12-15 15:57 v1 [simplify/10-run-recurring-work-in-a-temporary-worktree] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-15 16:50 v1 [simplify/10-run-recurring-work-in-a-temporary-worktree] [agent:claude] advanced to step 2 (peer-review) → codex — Recurring work now runs in a temporary worktree; deep review — see ## PR deviations (rebase before push).

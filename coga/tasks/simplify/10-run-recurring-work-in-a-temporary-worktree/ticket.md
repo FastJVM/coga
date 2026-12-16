@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -39,14 +39,14 @@ Observed 2026-12-07: `coga recurring --all ~/Code` swept 0 of 11 repos. Every co
 
 ### Acceptance criteria
 
-- [ ] Each repo run creates the worktree, runs every due job in it, pushes everything to `<remote>/<base>`, and removes the worktree, on success and on failure. A crashed run leaves nothing that the next run's `git worktree prune` cannot clean up.
-- [ ] The push includes every file a job wrote, including blackboards of tickets other than the run ticket (the blocker-reminders `last_reminded` watermark).
-- [ ] A failed push alerts and leaves resolution to a human; no retry logic. A conflict with the owner's concurrent work is a human problem: their own merge or PR fails.
-- [ ] `--all` keeps deduping repos by remote identity and does one worktree run per repo. The base-branch, dirty-checkout and "no usable checkout" refusals are removed.
-- [ ] `coga.local.toml` settings (e.g. `[upstream] checkouts`) resolve from the owner's checkout.
-- [ ] A job that needs another branch creates it inside the worktree.
-- [ ] `coga/recurring`, the recurring step scripts in `coga/git`, and `coga/architecture` (checkout policy) are updated in the same PR.
-- [ ] Tests: a run succeeds while the owner's checkout is dirty and on a ticket branch; the watermark reaches `origin/main`; no worktree remains after a successful or a failed run.
+- [x] Each repo run creates the worktree, runs every due job in it, pushes everything to `<remote>/<base>`, and removes the worktree, on success and on failure. A crashed run leaves nothing that the next run's `git worktree prune` cannot clean up.
+- [x] The push includes every file a job wrote, including blackboards of tickets other than the run ticket (the blocker-reminders `last_reminded` watermark).
+- [x] A failed push alerts and leaves resolution to a human; no retry logic. A conflict with the owner's concurrent work is a human problem: their own merge or PR fails.
+- [x] `--all` keeps deduping repos by remote identity and does one worktree run per repo. The base-branch, dirty-checkout and "no usable checkout" refusals are removed.
+- [x] `coga.local.toml` settings (e.g. `[upstream] checkouts`) resolve from the owner's checkout.
+- [x] A job that needs another branch creates it inside the worktree.
+- [x] `coga/recurring`, the recurring step scripts in `coga/git`, and `coga/architecture` (checkout policy) are updated in the same PR.
+- [x] Tests: a run succeeds while the owner's checkout is dirty and on a ticket branch; the watermark reaches `origin/main`; no worktree remains after a successful or a failed run.
 
 ## Context
 
@@ -137,3 +137,114 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/simplify-10-run-recurring-work-in-a-temporary-wo
+base: main
+remote: origin
+
+## Plan (owner-approved 2026-12-15, attended session)
+
+- New core `coga.recurring_worktree`: owner checkout → prune, fetch
+  `<remote>/<base>`, `git worktree add --detach` in a temp dir, child process in
+  the worktree (`COGA_LOCAL_CONFIG` = owner's `coga.local.toml`), then
+  `git add -A`, commit, push `HEAD:refs/heads/<base>`, `worktree remove --force`.
+- Parent and child session exits suppressed; the final push carries the session log.
+- Per-step publication removed: `git/recurring-exit` only deletes a done run;
+  `git/recurring-enter` keeps its name, drops base checks. Runner publisher,
+  `recurring/publish-state` recovery workflow and `git/recurring-publish` deleted.
+- Owner's choices: failed push → alert naming unpushed commit SHA (no ref, no
+  retry); HEAD left attached/not descending from start → nothing pushed, alert;
+  Git repo without remote → refuse; outside Git → run in place (unchanged);
+  manual resume of an open run in own checkout → exit deletes locally, human commits.
+
+## PR
+
+```yaml
+title: Run recurring work in a temporary worktree
+author: claude
+author_evidence: >-
+  Attended implement session on Claude Opus 5.5 (claude-opus-5-5) with the owner present; plan approved in session.
+head: 763c06b63cbf0667cade676da5729105763833f9
+base: 377a6e30eac4818925146e8598bc914e5228e792
+depth: deep
+rationale: >-
+  Reverses simplify/6-7 and changes where every recurring job runs and how its state reaches the base;
+  deletes per-step publication and the recovery ticket. Significant behavior change; inspect the diff.
+implementation: >-
+  recurring_checkout.run_in_worktree fetches <remote>/<base>, adds a detached worktree in a temp dir, re-runs
+  the same coga command there (COGA_RECURRING_WORKTREE=1, COGA_LOCAL_CONFIG=owner coga.local.toml), then
+  git add -A (plus force-added ignored logs), commits, rebases once onto a refetched base, pushes, and removes
+  the worktree in finally. Parent and child session exits are suppressed. git/recurring-exit only deletes a done run.
+deviations: >-
+  Adds a single rebase onto the refetched base before the push (not in the ticket text): Retro direct deletes,
+  the owner's session publishes and PR merges move the base mid-run, so a plain push would almost always fail.
+  coga.git_carry folded into ticket_git (microkernel: one consumer left). The format bridge inside the worktree
+  skips its own checks and commit. A Git repo without a remote now refuses recurring work.
+limitations: >-
+  A SIGKILLed run leaves its temp directory until the OS cleans it; git worktree prune clears the metadata only
+  after the directory is gone (not tested). Windows/macOS not run (release-only tier).
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: "Source map: recurring_checkout now owns the worktree; git_carry and recurring_publication are gone."
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "Internals of the worktree hand-off and the simplified --all fan-out."
+  docs/release-notes/README.md: "Index the new upgrade note."
+  docs/release-notes/recurring-worktree.md: "Upgrade note: behavior change, removed recovery tickets, git_carry move."
+  src/coga/commands/recurring.py: "--all help no longer mentions a first usable checkout."
+  src/coga/format_bridge.py: "Inside the recurring worktree the bridge migrates in place and the worktree push publishes it."
+  src/coga/git_carry.py: "Deleted; its last consumer is ticket_git, which now holds the helpers."
+  src/coga/recurring_checkout.py: "run_in_worktree and its final commit, rebase and push replace prepare_checkout and the carry machinery."
+  src/coga/recurring_runner.py: "Scan and named launch hand off to the worktree; publisher, prepare step and --checkout-prepared removed; --all runs the first checkout."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: "Checkout summary for recurring work."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/edge-code-upgrades.md: "Drop the deleted recurring_publication library from the helper list."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Checkout policy exception, recurring step scripts, bridge inside the worktree."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/important/SKILL.md: "Important alerts now name worktree and push failures."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Same alert producers as important."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Owner of the checkout policy and publication contract."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Failure and exit-code rules for worktree and push failures."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Custom workflows add the recurring pair so finished runs are deleted."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/recurring_publication.py: "Deleted runner publisher and recovery-ticket retry."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py: "Recurring publishers removed, recurring-only log-plan branches dropped, git_carry helpers inlined."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-enter/README.md: "Describe the reduced enter script."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-enter/run.py: "Only refuses a recorded ticket branch."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exit/README.md: "Describe the reduced exit script."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exit/run.py: "Only deletes a finished run; no publication."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-publish/README.md: "Deleted recovery script."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-publish/run.py: "Deleted recovery script."
+  src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md: "Workflow text for the worktree model and branch-creating jobs."
+  src/coga/resources/templates/coga/bootstrap/workflows/recurring/publish-state.md: "Deleted recovery workflow."
+  src/coga/session.py: "suppress_session_exit takes a reason so recurring skips report why."
+  tests/required_package_resources.txt: "Drop deleted package resources."
+  tests/test_edge_distribution.py: "Drop deleted script library and consumers."
+  tests/test_format_bridge.py: "Sweep migrations publish in the worktree push; dirty checkouts no longer refuse; no-remote refuses."
+  tests/test_packaging.py: "Drop deleted resources."
+  tests/test_recurring.py: "In-place seam for stubbed scans; CRLF recipe sweep asserts origin state end to end."
+  tests/test_recurring_checkout.py: "--all no longer skips dirty or off-base checkouts; refusal fallthrough tests removed."
+  tests/test_recurring_enter_exit.py: "Rewritten for scripts without Git work and end-to-end blocked and autofix runs reaching the base."
+  tests/test_recurring_worktree.py: "Acceptance tests: dirty ticket-branch owner, watermark on origin, worktree removed on success and failure, moved base, conflict, branch left, no remote."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step (other-agent).
+checks:
+  - command: python -m pytest
+    status: passed
+    head: 763c06b63cbf0667cade676da5729105763833f9
+    base: 377a6e30eac4818925146e8598bc914e5228e792
+    detail: 3062 passed, 27 skipped (Linux, .venv editable install); working tree identical to head at run time.
+  - command: coga validate --json
+    status: passed
+    head: 763c06b63cbf0667cade676da5729105763833f9
+    base: 377a6e30eac4818925146e8598bc914e5228e792
+    detail: Same 5 errors as the base, all pre-existing in the unrelated idle-repo-issue ticket.
+```
+
+## Handoff (implement → peer-review)
+
+- Implemented per the owner-approved plan above; see `## PR` deviations for the
+  added rebase-before-push, the git_carry fold and the bridge-in-worktree mode.
+- Test seam: `COGA_RECURRING_WORKTREE=1` runs a scan in place (as the worktree
+  child does), used by tests that stub launches in-process.
+- Not done: crash (SIGKILL) cleanup is only covered by `git worktree prune` at
+  the next run's start; no test.
