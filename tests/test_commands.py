@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from report_helpers import command_cli, report_cli, report_module
 
-import os
 import threading
 from contextlib import contextmanager
 from dataclasses import replace
@@ -1301,18 +1300,36 @@ def test_delete_of_a_period_task_never_scans(
     assert result.stderr == ""
 
 
-@pytest.mark.skipif(
-    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs POSIX permissions"
-)
-def test_delete_proceeds_when_the_reference_check_fails(repo: Path) -> None:
+@pytest.mark.parametrize("symlink", ["log.md", "tasks"])
+def test_delete_checks_links_without_resolving_excluded_paths(
+    repo: Path, symlink: str
+) -> None:
+    if symlink == "log.md":
+        (repo / "log.md").symlink_to("log.md")
+    else:
+        external = repo.parent / "external"
+        external.mkdir()
+        (repo / "tasks").symlink_to(external, target_is_directory=True)
     slug, ticket_path = _make_task(repo)
-    unreadable = _mark_checkout(repo) / "README.md"
-    _write(unreadable, "x\n")
-    unreadable.chmod(0)
-    try:
-        result = CliRunner().invoke(app, ["delete", slug])
-    finally:
-        unreadable.chmod(0o644)
+    _write(repo / "README.md", f"tasks/{slug}/ticket.md\n")
+
+    result = CliRunner().invoke(app, ["delete", slug])
+
+    assert result.exit_code == 0, result.output
+    assert not ticket_path.parent.exists()
+    assert f"delete: 1 live link to tasks/{slug} remains:" in result.stderr
+
+
+def test_delete_proceeds_when_the_reference_check_fails(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slug, ticket_path = _make_task(repo)
+
+    def inaccessible(root: Path) -> Path:
+        raise PermissionError(13, "Permission denied", str(root))
+
+    monkeypatch.setattr("coga.inbound_refs.find_checkout_root", inaccessible)
+    result = CliRunner().invoke(app, ["delete", slug])
 
     assert result.exit_code == 0, result.output
     assert not ticket_path.parent.exists()

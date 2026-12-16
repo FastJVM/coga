@@ -103,9 +103,10 @@ checking. These do not count: a longer slug sharing the prefix, a copy of the
 path inside another tree such as a test fixture, and a bare leaf or another
 path ending in the leaf.
 
-The scan runs no Git. It reads every file under the checkout root (the
+The scan runs no Git. It reads regular files under the checkout root (the
 directory holding `.git`, else the Coga root), skipping dot-prefixed
-directories, the tasks root, `log/`, `log.md`, symlinks and binary files.
+directories, the tasks root, `log/`, `log.md`, symlinks and special files
+such as named pipes. A NUL byte marks the whole file as binary and excludes it.
 Untracked files and restricted trees such as `docs/archive` are read too, so
 the operator judges each row. Links from other live tickets are out of scope.
 A recurring period task (`recurring/<name>`) is recreated every period and is

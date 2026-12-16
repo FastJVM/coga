@@ -1,6 +1,6 @@
 """Find live links to a task before a command removes it.
 
-`coga delete`, `coga retire` on a done ticket and `coga recurring promote`
+`coga delete`, `coga retire` on a done ticket and `coga promote-recurring`
 remove a task's directory for good, which breaks any doc that still links to
 its live path. This module finds those links so each command can warn after
 it deletes. It never refuses and never edits a file.
@@ -17,7 +17,8 @@ from __future__ import annotations
 import os
 import posixpath
 import re
-from dataclasses import dataclass
+import stat
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from coga.config import Config, find_checkout_root
@@ -49,13 +50,17 @@ def find_live_references(cfg: Config, ref: TaskRef) -> InboundScan:
     """Return every line outside the tasks root that links to `ref`'s live path."""
     if ref.id_slug.startswith("recurring/"):
         return InboundScan()
-    root = find_checkout_root(cfg.repo_root) or cfg.repo_root.resolve()
-    tasks = tasks_dir(cfg).resolve()
-    task_rel = (tasks / ref.id_slug).relative_to(root).as_posix()
-    pruned = {tasks, logs_dir(cfg).resolve()}
-    log = log_path(cfg).resolve()
+    task_rel = ""
     hits: list[InboundHit] = []
     try:
+        # Resolve the root only. Exclusions name directory entries, even
+        # when a tasks or log path is itself a symlink.
+        cfg = replace(cfg, repo_root=cfg.repo_root.resolve())
+        root = find_checkout_root(cfg.repo_root) or cfg.repo_root
+        tasks = tasks_dir(cfg)
+        task_rel = (tasks / ref.id_slug).relative_to(root).as_posix()
+        pruned = {tasks, logs_dir(cfg)}
+        log = log_path(cfg)
         for dirpath, dirnames, filenames in os.walk(root, onerror=_raise):
             here = Path(dirpath)
             dirnames[:] = sorted(
@@ -64,19 +69,27 @@ def find_live_references(cfg: Config, ref: TaskRef) -> InboundScan:
             )
             for name in sorted(filenames):
                 file = here / name
-                if file.is_symlink() or file == log:
+                if file == log or not stat.S_ISREG(file.lstat().st_mode):
                     continue
-                data = file.read_bytes()
-                if b"\0" in data[:8192] or ref.slug.encode() not in data:
-                    continue
-                referrer = file.relative_to(root).as_posix()
-                text = data.decode("utf-8", errors="replace")
-                for line_no, line in enumerate(text.splitlines(), 1):
-                    if ref.slug in line and classify_line(line, referrer, task_rel):
-                        hits.append(InboundHit(referrer, line_no, line.strip()))
+                hits.extend(_file_hits(file, root, ref.slug, task_rel))
     except OSError as exc:
         return InboundScan(target=task_rel, skipped=str(exc))
     return InboundScan(target=task_rel, hits=tuple(hits))
+
+
+def _file_hits(file: Path, root: Path, slug: str, task_rel: str) -> list[InboundHit]:
+    referrer = file.relative_to(root).as_posix()
+    hits: list[InboundHit] = []
+    with file.open(encoding="utf-8", errors="replace") as stream:
+        # Reject common binaries before trying to read a potentially huge first line.
+        if b"\0" in stream.buffer.peek(8192):
+            return []
+        for line_no, line in enumerate(stream, 1):
+            if "\0" in line:
+                return []  # A later NUL invalidates earlier matches in this file.
+            if slug in line and classify_line(line, referrer, task_rel):
+                hits.append(InboundHit(referrer, line_no, line.strip()))
+    return hits
 
 
 def classify_line(line: str, referrer: str, task_rel: str) -> bool:

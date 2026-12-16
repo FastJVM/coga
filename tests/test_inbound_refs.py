@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from typing import IO, Any
 
 import pytest
+from conftest import windows_skip
 
 from coga.config import load_config
 from coga.inbound_refs import (
@@ -130,8 +133,25 @@ def test_scan_skips_tasks_root_log_dot_dirs_and_binaries(checkout: Path) -> None
     _write(checkout / "coga" / "log" / "s.log", line)
     _write(checkout / ".venv" / "x.md", line)
     (checkout / "blob.bin").write_bytes(b"\0" + line.encode())
+    (checkout / "late-nul.bin").write_bytes(line.encode() + b"x\n" * 5000 + b"\0")
 
     assert _scan(checkout).hits == ()
+
+
+@windows_skip("POSIX named pipes created by os.mkfifo")
+def test_scan_never_opens_a_fifo(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipe = checkout / "pipe"
+    os.mkfifo(pipe)
+    _write(checkout / "README.md", "coga/tasks/foo\n")
+    original = Path.open
+
+    def guarded_open(path: Path, *args: Any, **kwargs: Any) -> IO[Any]:
+        if path == pipe:
+            pytest.fail("opening the pipe would hang until a writer connects")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded_open)
+    assert _scan(checkout).hits == (InboundHit("README.md", 1, TASK),)
 
 
 def test_scan_skips_a_recurring_period_task_without_walking(
@@ -158,12 +178,14 @@ def test_scan_failure_becomes_a_skip_reason(
 ) -> None:
     _write(checkout / "README.md", "coga/tasks/foo\n")
 
-    def boom(self: Path) -> bytes:
+    def boom(self: Path, *args: Any, **kwargs: Any) -> IO[Any]:
         raise PermissionError(13, "Permission denied", str(self))
 
-    monkeypatch.setattr(Path, "read_bytes", boom)
+    cfg = load_config(checkout / "coga")
+    ref = TaskRef(slug="foo", path=checkout / "coga" / "tasks" / "foo")
+    monkeypatch.setattr(Path, "open", boom)
 
-    scan = _scan(checkout)
+    scan = find_live_references(cfg, ref)
 
     assert scan.hits == ()
     assert scan.skipped is not None and "Permission denied" in scan.skipped
