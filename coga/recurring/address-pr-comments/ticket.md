@@ -11,4 +11,4 @@ one-line Slack roll-up, never this blackboard.
 
 ## Recurring
 
-serviced_period: 2026-12-14
+serviced_period: 2026-12-16
