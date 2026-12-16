@@ -140,12 +140,15 @@ repository's work in its own temporary linked worktree:
    it runs `git worktree prune`, fetches `<remote>/<base>`, and adds a
    worktree with a detached `HEAD` at that commit, named after the host
    repository. Fetch and the final push run in the invoking checkout, so a
-   relative remote URL resolves as configured. A base without the Coga root
-   runs nothing and alerts.
+   relative remote URL resolves as configured. The fetches update the
+   remote-tracking ref and leave the owner's `FETCH_HEAD` intact.
+   A base without the Coga root runs nothing and alerts.
 3. A child `coga` process runs every due job of the repository there, in
    sequence, including Dream and Retro when a recurring run invokes them.
    It reads the owner's `coga.local.toml` (for example `[upstream]
-   checkouts`) through `COGA_LOCAL_CONFIG`.
+   checkouts`) through `COGA_LOCAL_CONFIG`. Only commands in this worktree
+   reuse it and its local settings. A job starting a sweep of another
+   repository gets that repository's own worktree and settings.
 4. Everything the jobs changed is [published](#publication) and the
    worktree is removed, on success and on failure. A crashed run's scratch
    is removed by the next launch's orphan sweep, and that run's

@@ -175,8 +175,10 @@ agent's `coga bump`, launched scripts, step scripts) share the session and
 never publish; the outermost `coga launch` publishes after its usage line.
 An outermost `coga megalaunch` also publishes after each queue item. Not run for: help,
 `--version`, read-only launches (`status`, `show`, `usage`),
-`recurring list`, `init`, `uninstall`, and `coga sync` with no argument
-(which runs it itself). The kernel only runs the script; it does no Git
+`recurring` and all its subcommands, `run recurring-scan`, `init`, `uninstall`,
+and `coga sync` with no argument (which runs it itself). [Recurring work](../recurring/SKILL.md#publication)
+publishes from its worktree. Even a command rejected during argument
+parsing skips session publication. The kernel only runs the script; it does no Git
 work.
 
 **What it publishes.** Coga state paths that differ from `HEAD` in

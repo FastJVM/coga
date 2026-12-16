@@ -29,9 +29,8 @@ from coga import launch_script
 from coga import recurring as recurring_module
 from coga import recurring_runner as recurring_cmd
 from coga.cli import app
-from coga.recurring_checkout import WORKTREE_ENV
 from coga.launch import LaunchBail, LaunchResult
-from coga.config import Config, load_config, parse_inline_secrets
+from coga.config import RECURRING_WORKTREE_ENV, Config, load_config, parse_inline_secrets
 from coga.create import create_task
 from coga.logfile import append_log, task_log_lines
 from coga.blackboard import append_blackboard_report
@@ -148,7 +147,7 @@ def _legacy_ledger_line(name: str, period: str, verb: str = "created") -> str:
 def _in_place(monkeypatch: pytest.MonkeyPatch) -> None:
     """Run the sweep here, as its child does inside the recurring worktree,
     so this process's stubs and frozen clock apply."""
-    monkeypatch.setenv(WORKTREE_ENV, "1")
+    monkeypatch.setenv(RECURRING_WORKTREE_ENV, str(Path.cwd().resolve()))
 
 
 def _control_serviced_period(git_repo, name: str) -> str | None:

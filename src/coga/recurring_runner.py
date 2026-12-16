@@ -6,7 +6,6 @@ import argparse
 import os
 import subprocess
 import sys
-import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -17,7 +16,7 @@ import typer
 from coga.aliases import DEFAULT_ALIASES, validate_aliases
 from coga.blackboard import append_blocker_text, open_blockers
 from coga.compose import LaunchContext
-from coga.config import Config, ConfigError, ConfigParseError, load_config
+from coga.config import Config, ConfigError, ConfigParseError, in_recurring_worktree, load_config
 from coga.launch import LaunchBail, interactive_stdio_has_tty
 from coga.launch_script import SCRIPT_ENTRY_POINT
 from coga.logfile import append_log, append_session_log
@@ -33,10 +32,8 @@ from coga.recurring import (
     resolve_template_source, recurring_dir, run_status, scan_due, valid_template_name,
 )
 from coga.recurring_activity import RepoActivity, check_activity
-from coga.recurring_checkout import (
-    detach_from_invoker, in_recurring_worktree, repo_identity, run_in_worktree,
-)
-from coga.session import NESTED_ENV, SESSION_ROOT_ENV, SUPPRESS_FILE_ENV, suppress_session_exit
+from coga.recurring_checkout import detach_from_invoker, repo_identity, run_in_worktree
+from coga.session import NESTED_ENV
 from coga.recurring_state import (
     RecurringStateError,
     restore_recurring_section,
@@ -655,8 +652,7 @@ def _run_repo_recurring(
     repo: Path, *, force: bool, interactive: bool,
     agent_override: str | None,
 ) -> int:
-    """Sweep one repo in a child; a same-root child cannot skip this process's session exit
-    by itself, so its format-bridge stop reaches here through a marker file."""
+    """Sweep one repo in a child with its own worktree handoff."""
     argv = [sys.executable, "-m", "coga.cli", "run", "recurring-scan"]
     if force:
         argv.append("--force")
@@ -664,18 +660,13 @@ def _run_repo_recurring(
         argv.append("--interactive")
     if agent_override:
         argv.extend(("--agent", agent_override))
-    with tempfile.TemporaryDirectory() as tmp:
-        marker = Path(tmp) / "suppress"
-        env = {**os.environ, SUPPRESS_FILE_ENV: str(marker)}
-        try:
-            return subprocess.run(argv, cwd=repo, env=env, check=False).returncode
-        finally:
-            parent_root = os.environ.get(SESSION_ROOT_ENV)
-            if marker.exists() and parent_root and Path(parent_root).resolve() == repo.resolve():
-                suppress_session_exit()
+    return subprocess.run(argv, cwd=repo, check=False).returncode
 
 
 def run_recurring_scan_recipe(cfg: Config, argv: list[str]) -> int:
+    # argparse can exit before the scan starts. Even then, the recipe must
+    # neither publish the owner checkout nor report onto the invoking ticket.
+    detach_from_invoker()
     parser = argparse.ArgumentParser(prog="coga run recurring-scan")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--interactive", action="store_true")
@@ -700,7 +691,6 @@ def run_recurring_scan(
     Exits 2 when any template was skipped for an open run, refused, or
     failed, after every remaining due job has run; otherwise 0.
     """
-    detach_from_invoker()
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
         return 2
     argv = ["run", "recurring-scan"]
@@ -769,7 +759,7 @@ def _worktree_run(cfg: Config, argv: list[str]) -> int | None:
     Here is the worktree itself, whose final push publishes this session's
     log, or a checkout outside Git.
     """
-    if in_recurring_worktree():
+    if in_recurring_worktree(cfg.repo_root):
         return None
     return run_in_worktree(cfg, argv)
 

@@ -23,19 +23,14 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from coga.config import LOCAL_CONFIG_ENV, Config, local_config_path
+from coga.config import LOCAL_CONFIG_ENV, RECURRING_WORKTREE_ENV, Config, local_config_path
 from coga.notification import notify
 from coga.run_state import RunStateError, launch_tmp_scope
-from coga.session import SUPPRESS_FILE_ENV, suppress_session_exit
 from coga.task_env import TASK_ENV_KEYS
 
 #: Prefix of the branches `git/ticket-enter` opens for ticket work.
 TICKET_BRANCH_PREFIX = "coga/"
 
-
-#: Set to `1` in the child that runs inside the recurring worktree, and so in
-#: everything it spawns: those run their recurring work in place.
-WORKTREE_ENV = "COGA_RECURRING_WORKTREE"
 
 #: The subject of the commit that publishes a recurring run's changes.
 COMMIT_MESSAGE = "coga: recurring run"
@@ -136,7 +131,8 @@ def fetch_base(base: str, remote: str, cwd: Path | None = None) -> str:
     updates the tracking ref even when the remote has a narrow fetch refspec.
     """
     tracking = f"refs/remotes/{remote}/{base}"
-    _out(cwd, "fetch", "--quiet", remote, f"+refs/heads/{base}:{tracking}")
+    # The caller reads the tracking ref. Leave the owner's FETCH_HEAD alone.
+    _out(cwd, "fetch", "--quiet", "--no-write-fetch-head", remote, f"+refs/heads/{base}:{tracking}")
     return tracking
 
 
@@ -149,23 +145,10 @@ def fetch_and_compare(base: str, remote: str, cwd: Path | None = None) -> tuple[
     return int(ahead), int(behind)
 
 
-def in_recurring_worktree() -> bool:
-    """Whether this process runs inside a recurring worktree."""
-    return os.environ.get(WORKTREE_ENV) == "1"
-
-
 def detach_from_invoker() -> None:
-    """Make this process's recurring work independent of whoever invoked it.
-
-    Called first by every recurring entry point. Recurring work is never part
-    of the invoking ticket, so its `COGA_TASK_*` environment is dropped (a
-    failed sweep must not write `## Recipe Failure` onto that ticket), and the
-    session exit is skipped, so nothing publishes the owner's pending state;
-    the worktree's push publishes the run.
-    """
+    """Drop the invoking ticket so a failed sweep cannot report onto it."""
     for key in TASK_ENV_KEYS:
         os.environ.pop(key, None)
-    suppress_session_exit("recurring work publishes only from its temporary worktree")
 
 
 def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
@@ -184,9 +167,9 @@ def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
     original checkout, so a relative remote URL resolves as configured.
     """
     root = cfg.repo_root.resolve()
-    if not inside_work_tree(root):
-        return None
     try:
+        if not inside_work_tree(root):
+            return None
         top = Path(_out(root, "rev-parse", "--show-toplevel")).resolve()
         coga_rel = root.relative_to(top)
         remote = publication_remote(root)
@@ -198,8 +181,6 @@ def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
         base = _expected_base(remote, root)
     except (RecurringCheckoutError, ValueError) as exc:
         return _alert(cfg, f"recurring did not run: {exc}")
-    env = {**os.environ, WORKTREE_ENV: "1", LOCAL_CONFIG_ENV: str(local_config_path(root))}
-    env.pop(SUPPRESS_FILE_ENV, None)
     try:
         with launch_tmp_scope(cfg) as scope:
             tree = scope.path / top.name
@@ -214,6 +195,11 @@ def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
                 if not (tree / coga_rel / "coga.toml").is_file():
                     return _alert(cfg, f"recurring did not run: `{remote}/{base}` has no "
                                        f"Coga root at `{coga_rel.as_posix()}`")
+                env = {
+                    **os.environ,
+                    RECURRING_WORKTREE_ENV: str(tree / coga_rel),
+                    LOCAL_CONFIG_ENV: str(local_config_path(root)),
+                }
                 code = subprocess.run(
                     [sys.executable, "-m", "coga.cli", *argv],
                     cwd=tree / coga_rel, env=env, check=False,

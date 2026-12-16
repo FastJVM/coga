@@ -18,18 +18,24 @@ through `_launch_period` (snapshot and restore of `## Recurring`,
 launch dispatch both recognize step scripts. Stateless delegates start
 through the same local launch service.
 
-The configured recurring owner applies across entry points. Every entry
-point (`run_recurring_scan`, `run_recurring_named`, `run_recurring_all_repos`)
-first calls `recurring_checkout.detach_from_invoker`, which drops the
-`COGA_TASK_*` environment and suppresses the session exit before any refusal
-can return. In the invoking checkout the scan and named launch apply only the
-owner gate, then `_worktree_run` calls `recurring_checkout.run_in_worktree`, which
-creates the worktree, re-runs the same command there as a child with
-`COGA_RECURRING_WORKTREE=1` and `COGA_LOCAL_CONFIG`, then commits, pushes
-and removes the worktree (contract in `coga/recurring` "Checkout policy").
-Inside the worktree `_worktree_run` returns None, so the same functions do
-the work; outside Git `run_in_worktree` returns None and the work runs in
-place. The worktree sits in the invoking checkout's `launch_tmp_scope`, so
+After alias expansion, `cli._session_exit_wanted` excludes `recurring`
+and `run recurring-scan` before argument parsing or strict user checks.
+The scan recipe, named launch and `--all` each call
+`recurring_checkout.detach_from_invoker` to drop the invoking ticket's
+environment. The recipe does this before argparse can exit and cause
+`run_reported` to append a failure to that ticket.
+
+The configured recurring owner applies across entry points. After the
+owner and agent checks, `_worktree_run` calls
+`recurring_checkout.run_in_worktree`, which creates the worktree and starts
+a child with `COGA_RECURRING_WORKTREE` set to its absolute Coga root and
+`COGA_LOCAL_CONFIG` set to the operator's file. Only that root uses the
+override, runs the scan in place and skips separate migration publication.
+The parent commits, pushes and removes the worktree (contract in
+`coga/recurring` "Checkout policy"). Outside Git, `run_in_worktree` returns
+None and the work runs in place.
+
+The worktree sits in the invoking checkout's `launch_tmp_scope`, so
 `sweep_orphans` removes a crashed run's tree before the next `worktree prune`. `git/recurring-exit` only deletes a finished run, so core
 imports no packaged workflow script code for publication.
 

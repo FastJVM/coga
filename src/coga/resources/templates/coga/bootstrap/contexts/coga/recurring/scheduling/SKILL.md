@@ -57,7 +57,7 @@ Launches are sequential, most-overdue first, except that `dream` and then
 
 ## Variants
 
-`coga recurring` scans the current checkout. `--all <path>` discovers workspaces
+`coga recurring` scans the current repository in its temporary worktree. `--all <path>` discovers workspaces
 and sweeps each repository once
 ([checkout policy](../SKILL.md#checkout-policy)). `--force` ignores the schedule and
 `serviced_period:`, never an open run. `coga recurring launch <name>` runs a

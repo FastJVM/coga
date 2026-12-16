@@ -289,6 +289,13 @@ def find_checkout_root(repo_root: Path) -> Path | None:
 
 
 LOCAL_CONFIG_ENV = "COGA_LOCAL_CONFIG"
+RECURRING_WORKTREE_ENV = "COGA_RECURRING_WORKTREE"
+
+
+def in_recurring_worktree(root: Path) -> bool:
+    """The worktree handoff applies only to the Coga root the parent created."""
+    target = os.environ.get(RECURRING_WORKTREE_ENV)
+    return bool(target) and root.resolve() == Path(target)
 
 
 def local_config_path(root: Path) -> Path:
@@ -300,12 +307,12 @@ def local_config_path(root: Path) -> Path:
     is gitignored, so a linked worktree made by plain `git worktree add` has
     none — and everything it holds (`user`, agent paths, notification webhooks)
     describes the machine and the operator rather than the checkout, so
-    carrying it across is the correct reading, not a workaround. Set by
-    `coga recurring`'s relay into an existing control worktree; nothing is
-    copied or written.
+    carrying it across keeps the operator's settings available. A recurring
+    worktree scopes this override to its own root. A job entering another
+    checkout must use that checkout's settings.
     """
     override = os.environ.get(LOCAL_CONFIG_ENV)
-    if override:
+    if override and (not os.environ.get(RECURRING_WORKTREE_ENV) or in_recurring_worktree(root)):
         return Path(override)
     return root / "coga.local.toml"
 

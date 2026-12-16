@@ -20,9 +20,11 @@ from coga.cli import app
 from coga.config import load_config
 from coga.create import create_task
 from coga.tasks import resolve_task
-SRC = Path(__file__).resolve().parents[1] / "src"
 
+from conftest import init_git_repo
 from test_recurring import _seed_period_task_context, _write_recurring, _write_recurring_script
+
+SRC = Path(__file__).resolve().parents[1] / "src"
 
 
 @pytest.fixture
@@ -269,7 +271,14 @@ def _pending_edit(repo) -> str:
     return rel
 
 
-@pytest.mark.parametrize("args", [("recurring", "--agent", "no-such-agent"), ("recurring", "--all", "EMPTY")])
+@pytest.mark.parametrize("args", [
+    ("recurring", "--agent", "no-such-agent"),
+    ("recurring", "--all", "EMPTY"),
+    ("recurring", "--force", "launch", "watermark"),
+    ("dream", "--force"),
+    ("--", "recurring", "--bad"),
+    ("run", "recurring-scan", "--bad"),
+])
 def test_an_early_refusal_never_publishes_the_owners_pending_state(repo, tmp_path, args):
     rel = _pending_edit(repo)
     empty = tmp_path / "empty"
@@ -282,7 +291,8 @@ def test_an_early_refusal_never_publishes_the_owners_pending_state(repo, tmp_pat
     assert "pending owner edit" not in _origin_text(repo, rel)
 
 
-def test_a_failed_sweep_never_reports_onto_the_invoking_ticket(repo):
+@pytest.mark.parametrize("args", [("recurring",), ("run", "recurring-scan", "--bad")])
+def test_a_failed_sweep_never_reports_onto_the_invoking_ticket(repo, args):
     """Started from inside a ticket's session, a failing sweep leaves that
     ticket alone: recurring work is not part of it."""
     _seed_job(repo, "sys.exit(3)", name="broken")
@@ -290,7 +300,7 @@ def test_a_failed_sweep_never_reports_onto_the_invoking_ticket(repo):
     before = ticket.read_bytes()
 
     result = _coga(
-        repo, "recurring",
+        repo, *args,
         COGA_TASK_SLUG=repo.other.id_slug, COGA_TASK_TICKET=str(ticket),
         COGA_TASK_BLACKBOARD=str(ticket), COGA_TASK_DIR=str(ticket.parent),
         COGA_COGA_OS_ROOT=str(repo.coga_os),
@@ -299,6 +309,62 @@ def test_a_failed_sweep_never_reports_onto_the_invoking_ticket(repo):
     assert result.returncode == 2, result.stdout + result.stderr
     assert ticket.read_bytes() == before
     assert "Recipe Failure" not in _origin_text(repo, _rel(repo, ticket))
+
+
+def test_scan_recipe_missing_user_does_not_publish_pending_state(repo):
+    rel = _pending_edit(repo)
+    (repo.coga_os / "coga.local.toml").unlink()
+
+    result = _coga(repo, "run", "recurring-scan")
+
+    assert result.returncode == 2
+    assert "No `user` set" in result.stderr
+    assert "pending owner edit" not in _origin_text(repo, rel)
+
+
+def test_nested_all_uses_the_second_repos_worktree_and_local_settings(repo, tmp_path):
+    second = init_git_repo(tmp_path / "second")
+    _seed_period_task_context(second.coga_os)
+    with (second.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write("\n[notification.slack]\nenabled = false\n")
+    _seed_job(second, "Path('settings').write_text(os.environ['COGA_LOCAL_CONFIG'], encoding='utf-8')")
+    second.checkout_branch("coga/owner")
+    _seed_job(repo, f"subprocess.run([sys.executable, '-m', 'coga.cli', 'recurring', '--all',"
+                    f" {str(second.root)!r}], check=True)")
+
+    result = _coga(repo, "recurring")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert second.git("status", "--porcelain") == ""
+    assert _origin_text(second, "settings") == str(second.coga_os.resolve() / "coga.local.toml")
+    assert len(_worktrees(second)) == 1
+
+
+def test_unreadable_git_link_refuses_without_writing_a_crash_log(repo, tmp_path):
+    linked = tmp_path / "linked"
+    repo.git("worktree", "add", "--detach", str(linked))
+    (linked / ".git").write_text("gitdir: missing\n", encoding="utf-8")
+
+    result = _coga(repo, "recurring", cwd=linked,
+                   COGA_LOCAL_CONFIG=str(repo.coga_os / "coga.local.toml"))
+
+    assert result.returncode == 2, result.stderr
+    assert "recurring did not run" in result.stderr
+    assert not (linked / "coga/log").exists()
+
+
+def test_sweep_preserves_the_owners_fetch_head(repo):
+    _seed_job(repo, "")
+    repo.git("fetch", "origin", "main")
+    fetch_head = repo.root / ".git/FETCH_HEAD"
+    before = fetch_head.read_bytes()
+    repo.push_competing_commit("incoming", "new base")
+
+    result = _coga(repo, "recurring")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert fetch_head.read_bytes() == before
+    assert _origin_text(repo, "incoming") == "new base"
 
 
 def test_a_relative_remote_url_fetches_and_pushes_from_the_original_checkout(repo, capfd):

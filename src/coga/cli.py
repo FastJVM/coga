@@ -377,21 +377,26 @@ def _session_exit_wanted(argv: list[str], cfg: object) -> bool:
     """Whether this invocation runs the session exit when it ends.
 
     The one place for the exclusions: no config, `init`, help or version, a
-    read-only launch, `recurring list` (it runs the read-only launch API in
-    process), `uninstall`, and `sync` with no argument (it runs the exit
+    read-only launch, recurring work (including argument errors before the
+    runner starts), `uninstall`, and `sync` with no argument (it runs the exit
     itself). Whether the process is outermost is checked separately
     (`coga.session.begin_session`).
     """
     if cfg is None or len(argv) < 2:
         return False
-    args = argv[1:]
+    args = argv[2:] if argv[1] == "--" else argv[1:]
+    if not args:
+        return False
     command = args[0]
     if command in ("init", "uninstall", "--version", "--help", "-h"):
         return False
     if command_help_requested(args) or _read_only_launch_requested(argv):
         return False
-    if args[:2] == ["recurring", "list"]:
+    if command == "recurring":
         return False
+    if command == "run":
+        recipe = args[2:3] if args[1:2] == ["--"] else args[1:2]
+        return recipe != ["recurring-scan"]
     if command == "sync" and not [a for a in args[1:] if not a.startswith("-")]:
         return False
     return True

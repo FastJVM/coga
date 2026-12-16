@@ -10,8 +10,10 @@ Coga reads two files from the Coga root:
 - **`coga.toml`**, committed: repo policy every clone must agree on.
 - **`coga.local.toml`**, gitignored: facts about this machine and operator.
   `COGA_LOCAL_CONFIG` can point a process at an absolute path instead, so a
-  Coga process in another checkout of the same repo, such as a relay
-  worktree, reads the operator's local settings.
+  Coga process in another checkout of the same repo reads the operator's
+  local settings. A [recurring worktree](../recurring/SKILL.md#checkout-policy)
+  limits its override to its own Coga root. Commands a job runs in another
+  checkout read that checkout's local settings.
 
 Both are validated against fixed schemas on every command that loads config.
 Two invocations read neither file, so neither validates config nor sweeps

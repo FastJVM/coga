@@ -185,7 +185,7 @@ def test_a_stale_workflow_refuses_the_whole_sweep_before_any_conversion(bx):
     assert result.returncode == 2, result.stdout + result.stderr
     assert "old-branch" in result.stderr
     assert "coga launch bootstrap/migrate-step-scripts" in result.stderr
-    assert "session-exit: skipped" in result.stderr
+    assert "session-exit:" not in result.stderr
     assert _remote_head(bx) == head
     assert _status(bx) == before
     assert _ticket_status(bx, "legacy") == "status: in_progress"
@@ -397,7 +397,7 @@ def test_a_worker_failing_after_a_write_restores_and_starts_nothing(bx):
     blocked.chmod(0o555)
     try:
         # In place, as the sweep's child runs inside its worktree.
-        result = _coga(bx, "recurring", COGA_RECURRING_WORKTREE="1")
+        result = _coga(bx, "recurring", COGA_RECURRING_WORKTREE=str(bx.coga_os.resolve()))
     finally:
         blocked.chmod(0o755)
 
@@ -449,7 +449,7 @@ def test_a_same_root_all_sweep_child_stop_suppresses_the_parent_publish(bx):
     result = _coga(bx, "recurring", "--all", str(bx.root))
 
     assert "coga launch bootstrap/migrate-step-scripts" in result.stderr
-    assert "session-exit: skipped" in result.stderr
+    assert "session-exit:" not in result.stderr
     assert _remote_head(bx) == head
 
 

@@ -36,7 +36,7 @@ from pathlib import Path
 
 import typer
 
-from coga.config import Config, ConfigError
+from coga.config import Config, ConfigError, in_recurring_worktree
 from coga.lifecycle import REMOVED_STATUS_MIGRATIONS
 from coga.migration_files import JOURNAL_ENV, checked_path, deletion_paths, restore_files
 from coga.paths import (
@@ -44,11 +44,10 @@ from coga.paths import (
     ticket_log_path,
 )
 from coga.recurring_activity import check_activity
-from coga.recurring_checkout import in_recurring_worktree
 from coga.run_state import preflight_work_dir, tmp_root
 from coga.step_scripts import exit_failure
 from coga.recurring import LegacyLedger, unmigrated_templates
-from coga.session import SUPPRESS_FILE_ENV, suppress_session_exit
+from coga.session import suppress_session_exit
 from coga.tasks import TaskRef, list_tasks, read_ticket
 from coga.ticket import TicketError
 from coga.validate import stale_workflow_reason
@@ -198,15 +197,8 @@ def admit(
     `inactive`); otherwise the caller is a launch, which asks first. Every
     non-None result has already suppressed the session exit.
     """
-    location = os.environ.get(SUPPRESS_FILE_ENV)
-    marker = Path(location) if location else None
     try:
-        if marker:
-            marker.touch()
-        code = _admit(cfg, sweep=sweep, inactive=inactive, legacy=legacy or LegacyLedger(cfg))
-        if marker and code is None:
-            marker.unlink(missing_ok=True)
-        return code
+        return _admit(cfg, sweep=sweep, inactive=inactive, legacy=legacy or LegacyLedger(cfg))
     except BaseException:
         suppress_session_exit()
         raise
@@ -296,7 +288,7 @@ def _apply(cfg: Config, found: Detection, journal: Path) -> int | None:
 
 
 def _migrate(cfg: Config, found: Detection, journal: Path) -> int | None:
-    if in_recurring_worktree():
+    if in_recurring_worktree(cfg.repo_root):
         # The worktree's final push publishes the migrated files with the run.
         state: dict = {"mode": "worktree"}
     else:
