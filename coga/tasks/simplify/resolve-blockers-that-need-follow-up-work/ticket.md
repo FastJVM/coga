@@ -39,7 +39,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -318,6 +318,7 @@ ordinary ticket.
 
 ## Dev
 
+reviewed: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
 branch: coga/simplify-resolve-blockers-that-need-follow-up-wo
 base: main
 remote: origin
@@ -349,12 +350,8 @@ Decisions made while implementing:
   intervening text, an existing tested contract
   (`test_without_open_blockers_follows_the_parsers_final_state`). After the
   legacy removal, an answered legacy line's `resolved:` would therefore
-  attach to the checkbox ask above it. I left this alone (rare, adopting
-  repos only) and the `coga/blackboard` hand-conversion note covers it.
-  Reviewer: confirm or ask for adjacency-only attachment.
-- An ask's text continues until the next checkbox record, ATX heading or
-  thematic break; blank lines don't count. Any other line makes it
-  non-standalone (agent review).
+  attach to the checkbox ask above it. Keep the tested behavior and follow
+  the `coga/blackboard` hand-conversion instructions in adopting repos.
 - The release splice accepts only one `status: blocked` line (optionally
   quoted, optional trailing comment, CRLF ok). Any other shape refuses.
 - A failed FYI prints a warning and exits 0 (the answer is saved). A replay
@@ -429,89 +426,152 @@ Focused baseline passed on Linux (58 tests across `test_blackboard.py`,
 The probes used memory or a seeded copy under `$TMPDIR` with notifications
 disabled. No job ran against live tickets.
 
+## Peer review
+
+Owner requested fixes to all four findings. Codex committed `02fcd899e`.
+Replaying the original probes with notifications disabled kept all three
+targets blocked. Only a parsed blocker or an unfenced heading ends an ask.
+Checklist items and text after separators go to the agent. The key includes
+continuations, and the helper refuses ambiguous first-line matches because
+the shared writer cannot distinguish them. Check stamps now ignore fenced
+examples. Recovery requires unblocking the run before relaunching it.
+
+Merged `origin/main` at `4e2b5144f` to preserve the published branch tip.
+The ticket-enter rebase flattened the merge. Verified equal trees and patch
+series, then kept the merge history so a normal push can fast-forward.
+Both the ticket and its log matched their pre-reconciliation checksums.
+
 ## PR
 
 ```yaml
-title: Add weekly blocker-checks job and drop legacy blocker lines
+title: >-
+  Add weekly blocker-checks job and drop legacy blocker lines
 author: claude
 author_evidence: >-
-  Implement step run by Claude Opus 5.5 in an attended session; see
-  Implement handoff.
-head: b1bab18fa4d02291698819e71c37736492b1cfee
-base: 669508cc9e85a65a63afff5997e13b4e329460f5
+  Claude Opus 5.5 implemented b1bab18fa. Codex (GPT-6) wrote the peer-review fixes in
+  02fcd899e.
+head: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
+base: 4e2b5144fb52f647a47123d9bc67ac4d912d4a9b
 depth: deep
 rationale: >-
-  New bundled job that writes other tickets' status and blackboards, a
-  byte-splice release path, and removal of a parsing format; inspect the
-  diff, especially resolve.py's identity, matching and write ordering.
+  The job can reactivate other owners' tickets. Review the matching rules, validation
+  and atomic status change. Repo validation still reports five errors present on main.
 implementation: >-
-  Adds recurring/blocker-checks (ticket.md runbook, ticket.py worker,
-  resolve.py single writer), selects it in coga/recurring/jobs.toml, removes
-  the legacy plain-line blocker format, exposes blackboard.scan_blockers, and
-  updates the blackboard, lifecycle, producers, prompt and field-guide docs.
+  Adds the weekly blocker-checks job and enables it in this repo. The script answers standalone
+  dependencies on exact done refs. The agent reviews the remaining asks. Both use one
+  writer that validates the full ask, preserves unrelated bytes, logs answers and sends
+  owner FYIs. Removes legacy plain-line asks and documents manual conversion.
 deviations: >-
-  scan_blockers is newly public in core (needed for continuation detection).
-  A resolved line under an answered legacy line still attaches to the prior
-  record, per the existing tested contract; documented for hand conversion.
+  Exposes the existing scan_blockers parser to identify live record boundaries. The key
+  includes continuation text so a later grant invalidates an earlier command. The writer
+  refuses ambiguous duplicate first-line records.
 limitations: >-
-  Linux only; native Windows/macOS deferred to release. No live-ticket run.
-  The worklist shows ask text inside a ~~~~ fence, so an ask containing ~~~~
-  would render oddly (display only).
+  Convert legacy lines by hand before use. The existing parser can associate a delayed
+  resolved line with the preceding checkbox. Linux only. Native Windows and macOS verification
+  is deferred to release. The job ran only in disposable repos.
 files:
-  coga/recurring/jobs.toml: Select blocker-checks in this repo.
-  docs/contexts/coga-dev/codebase/SKILL.md: Source map entry for the job.
-  docs/contexts/coga-dev/internals/compose/SKILL.md: Note the checks section composes like reminders.
-  docs/contexts/coga-dev/packaging/SKILL.md: List blocker-checks among code-carrying recurring dirs.
-  src/coga/blackboard.py: Remove the legacy blocker format; make scan_blockers public.
-  src/coga/resources/prompt-ticket.md: Protect the Blocker checks section.
+  coga/recurring/jobs.toml: >-
+    Select blocker-checks in this repo.
+  docs/contexts/coga-dev/codebase/SKILL.md: >-
+    Source map entry for the job.
+  docs/contexts/coga-dev/internals/compose/SKILL.md: >-
+    Note the checks section composes like reminders.
+  docs/contexts/coga-dev/packaging/SKILL.md: >-
+    List blocker-checks among code-carrying recurring dirs.
+  src/coga/blackboard.py: >-
+    Remove the legacy blocker format; make scan_blockers public.
+  src/coga/resources/prompt-ticket.md: >-
+    Protect the Blocker checks section.
   src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: >-
     Define Blocker checks, protect it, and give the legacy hand conversion.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Point dependencies to the job.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: Add the answer FYI row.
-  src/coga/resources/templates/coga/recurring/blocker-checks/resolve.py: The single writer and matcher.
-  src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md: Definition and agent runbook.
-  src/coga/resources/templates/coga/recurring/blocker-checks/ticket.py: Deterministic half and worklist.
-  src/coga/resources/ticket.md: Field guide for Blocker checks.
-  tests/packaged_code.py: Register the job modules for tests.
-  tests/required_package_resources.txt: Pin the three job resources.
-  tests/test_blackboard.py: Legacy lines are plain text.
-  tests/test_blackboard_size.py: Protected-section list includes Blocker checks.
-  tests/test_blocker_checks.py: Job and helper outcomes on disposable repos.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: >-
+    Point dependencies to the job.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: >-
+    Add the answer FYI row.
+  src/coga/resources/templates/coga/recurring/blocker-checks/resolve.py: >-
+    The single writer and matcher.
+  src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md: >-
+    Definition and agent runbook.
+  src/coga/resources/templates/coga/recurring/blocker-checks/ticket.py: >-
+    Deterministic half and worklist.
+  src/coga/resources/ticket.md: >-
+    Field guide for Blocker checks.
+  tests/packaged_code.py: >-
+    Register the job modules for tests.
+  tests/required_package_resources.txt: >-
+    Pin the three job resources.
+  tests/test_blackboard.py: >-
+    Legacy lines are plain text.
+  tests/test_blackboard_size.py: >-
+    Protected-section list includes Blocker checks.
+  tests/test_blocker_checks.py: >-
+    Job and helper outcomes on disposable repos.
   tests/test_packaging.py: >-
-    Wheel inventory, lazy carrier, wheel opt-in, and a checkbox fixture for
-    the installed unblock test.
-  tests/test_recurring_scripts.py: Register the scripted template.
-  tests/test_recurring_state.py: List the bundled job.
+    Wheel inventory, lazy carrier, wheel opt-in, and a checkbox fixture for the installed
+    unblock test.
+  tests/test_recurring_enter_exit.py: >-
+    Check that terminal refusal publishes the worklist and preserves a blocked recurring
+    target.
+  tests/test_recurring_scripts.py: >-
+    Register the scripted template.
+  tests/test_recurring_state.py: >-
+    List the bundled job.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; the workflow's peer-review step follows.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
+  base: 4e2b5144fb52f647a47123d9bc67ac4d912d4a9b
+  detail: >-
+    Codex (GPT-6) reviewed Claude's implementation independently and self-reviewed its
+    own corrections. Inspected the full 22-file diff, traced the launcher, actor, writer
+    and notification paths, and repeated the grant probes in disposable repos. All three
+    targets stayed blocked. Fenced stamp and recovery tests passed. No outstanding must-fix
+    findings.
 checks:
-  - command: .venv/bin/python -m pytest -q
-    status: passed
-    head: b1bab18fa4d02291698819e71c37736492b1cfee
-    base: 669508cc9e85a65a63afff5997e13b4e329460f5
-    detail: 3158 passed, 27 skipped on Linux after the rebase.
-  - command: .venv/bin/python -m pytest -q tests/test_blocker_checks.py
-    status: passed
-    head: b1bab18fa4d02291698819e71c37736492b1cfee
-    base: 669508cc9e85a65a63afff5997e13b4e329460f5
-    detail: 33 passed; seeded repos under TMPDIR, Slack captured.
-  - command: .venv/bin/python -m coga.validate --json
-    status: passed
-    head: b1bab18fa4d02291698819e71c37736492b1cfee
-    base: 669508cc9e85a65a63afff5997e13b4e329460f5
-    detail: >-
-      Exit 1 with only pre-existing errors on idle-repo-issue; same issues
-      as before the change, plus one upstream empty-description warning on
-      autoclose-ticket.
-  - command: git diff --check
-    status: passed
-    head: b1bab18fa4d02291698819e71c37736492b1cfee
-    base: 669508cc9e85a65a63afff5997e13b4e329460f5
-    detail: No whitespace errors.
-  - command: native Windows and macOS pytest
-    status: not-run
-    detail: Deferred to release per coga-dev/testing.
+- command: >-
+    TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q
+  status: passed
+  head: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
+  base: 4e2b5144fb52f647a47123d9bc67ac4d912d4a9b
+  detail: >-
+    Pop!_OS 24.04 LTS Linux, Python 3.12.12. 3167 passed, 27 skipped, 0 failed in 273.80s
+    (0:04:33).
+- command: >-
+    TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q tests/test_blocker_checks.py
+    tests/test_blackboard.py tests/test_blocker_reminders.py tests/test_recurring_enter_exit.py
+    tests/test_packaging.py tests/test_recurring_scripts.py tests/test_recurring_state.py
+  status: passed
+  head: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
+  base: 4e2b5144fb52f647a47123d9bc67ac4d912d4a9b
+  detail: >-
+    Pop!_OS 24.04 LTS Linux, Python 3.12.12. 159 passed, 0 skipped, 0 failed in 26.43s.
+- command: >-
+    PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate --task "$COGA_TASK_SLUG"
+    --json
+  status: passed
+  head: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
+  base: 4e2b5144fb52f647a47123d9bc67ac4d912d4a9b
+  detail: >-
+    One ticket validated without issues.
+- command: >-
+    PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate --json
+  status: failed
+  head: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
+  base: 4e2b5144fb52f647a47123d9bc67ac4d912d4a9b
+  detail: >-
+    Exit 1. All 5 errors on idle-repo-issue and 61 warnings also occurred in a disposable
+    export of origin/main at 4e2b5144f. No new issues.
+- command: >-
+    git diff --check origin/main...HEAD
+  status: passed
+  head: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
+  base: 4e2b5144fb52f647a47123d9bc67ac4d912d4a9b
+  detail: >-
+    No whitespace errors.
+- command: >-
+    native Windows and macOS pytest
+  status: not-run
+  detail: >-
+    Deferred to release per coga-dev/testing.
 ```
