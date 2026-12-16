@@ -4423,6 +4423,37 @@ def test_promote_reports_the_move_and_what_it_dropped(
     assert "step" not in template.frontmatter
 
 
+def test_promote_warns_about_a_live_link_to_the_source(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(repo)
+    (repo.parent / ".git").mkdir()
+    (repo.parent / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    _write(repo.parent / "README.md", "See coga/tasks/weekly-audit/ticket.md\n")
+    _write_task(
+        repo,
+        "weekly-audit",
+        """
+        ---
+        title: Weekly audit
+        status: active
+        owner: marc
+        ---
+
+        ## Description
+
+        Audit the thing.
+        """,
+    )
+
+    result = _run_promote(repo, ["weekly-audit", "--schedule", "0 9 * * 1"])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (repo / "tasks" / "weekly-audit").exists()
+    assert "promote: 1 live link to coga/tasks/weekly-audit remains:" in result.stderr
+    assert "  README.md:1: See coga/tasks/weekly-audit/ticket.md" in result.stderr
+
+
 def test_promote_names_template_and_preserves_attachments(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

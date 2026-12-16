@@ -24,7 +24,9 @@ before the source is deleted.
 The command refuses a name already used by an effective local or bundled
 definition. It records a promotion audit after removing the source. The
 template, source removal, and audit are local filesystem changes. A cleanup
-or deletion failure reports the affected paths.
+or deletion failure reports the affected paths. After a successful move it
+warns about docs that still link to the source's old path; see
+[the live-link warning](../contexts/coga/tickets/discovery/SKILL.md#live-link-warning).
 
 To customize the procedure, copy this directory with `ticket.md`, `ticket.py`
 and `promotion.py` into your workspace's `bootstrap/recurring-promote/`.

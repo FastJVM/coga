@@ -15,6 +15,7 @@ import typer
 from coga.config import Config, ConfigError, load_config
 from coga.create import create_task
 from coga.delete_task import DeleteTaskError, run_delete_task
+from coga.inbound_refs import find_live_references, format_warning
 from coga.paths import read_packaged_resource
 from coga.slugify import slugify
 from coga.tasks import (
@@ -48,7 +49,8 @@ def retire(
 ) -> None:
     """Wrap up a finished task: delete a done one, review a canceled one.
 
-    A `done` ticket is deleted locally through `coga delete`.
+    A `done` ticket is deleted locally through `coga delete`'s
+    implementation, which then warns about live links to it.
 
     For a `canceled` ticket, retire creates a one-shot `direct/body` task
     from `retire.md` and launches it unless `--no-launch` is set. The default
@@ -77,10 +79,14 @@ def retire(
         )
 
     if source.status == "done":
+        scan = find_live_references(cfg, ref)
         try:
             typer.echo("Retire: " + run_delete_task(cfg, ref), nl=False)
         except DeleteTaskError as exc:
             _bail(str(exc))
+        warning = format_warning("Retire", scan)
+        if warning:
+            typer.secho(warning, fg=typer.colors.YELLOW, err=True)
         return
 
     try:

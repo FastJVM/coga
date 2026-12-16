@@ -87,6 +87,8 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   list of plan/apply steps) converts file-form tickets to directories.
 - `runner.py`: the fixed `coga run` registry; recipes live in focused modules
   such as `delete_task.py`.
+- `inbound_refs.py` finds live links to a task before `coga delete` or the
+  retire and promote-recurring `ticket.py` files remove it (Git-free walk).
   It also owns the shared `## Recipe Failure` floor (`run_reported`, with an
   optional root resolver) and the edge entry sequence `run_entry`
   (report, then bump).

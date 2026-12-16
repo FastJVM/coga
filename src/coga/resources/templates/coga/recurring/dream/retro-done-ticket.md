@@ -245,6 +245,9 @@ Inspect each hit and resolve relative targets from the referring file. A longer
 slug that shares the prefix, or the same relative path inside another repo tree
 such as a test fixture, is not a reference. Existing commit permalinks already
 preserve the source and need no rewrite.
+`coga delete` then prints a deterministic
+[live-link warning](../../bootstrap/contexts/coga/tickets/discovery/SKILL.md#live-link-warning)
+that may still list hits judged here as non-references; that is expected.
 Links from other live tickets are out of scope, because tickets are transient.
 Repoint every real reference to a commit permalink of the fresh base
 tip that the isolated branch is based on (`git rev-parse

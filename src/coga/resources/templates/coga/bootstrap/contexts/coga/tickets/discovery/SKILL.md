@@ -88,3 +88,31 @@ and its attachments. The command makes no commit or audit
 entry. After an unstaged deletion, `git restore -- <path>` recovers tracked
 files. Use [`coga retire`](../../../../retire/ticket.md) for routine cleanup of
 a `done` or `canceled` ticket.
+
+### Live-link warning
+
+`coga delete`, `coga retire` on a `done` ticket and `coga promote-recurring`
+each remove a task for good. Each warns on stderr about lines that still link
+to the task's live path. The warning lists `<file>:<line>: <text>` rows and
+never changes the exit code or stops the removal. A line counts when one of
+its tokens names `<tasks-root>/<ref>` (or a path under it) relative to the
+checkout root, resolves there as a relative link from its file, or is a
+`/blob/<ref>/` or `/tree/<ref>/` URL to that path whose ref is not a 7-40
+character hex commit. A hex-shaped ref is taken as a permalink without
+checking. These do not count: a longer slug sharing the prefix, a copy of the
+path inside another tree such as a test fixture, and a bare leaf or another
+path ending in the leaf.
+
+The scan runs no Git. It reads every file under the checkout root (the
+directory holding `.git`, else the Coga root), skipping dot-prefixed
+directories, the tasks root, `log/`, `log.md`, symlinks and binary files.
+Untracked files and restricted trees such as `docs/archive` are read too, so
+the operator judges each row. Links from other live tickets are out of scope.
+A recurring period task (`recurring/<name>`) is recreated every period and is
+never scanned. A filesystem error prints one `reference check skipped
+(<reason>)` line and the removal proceeds. The `delete-task` recipe and
+recurring replacement do not scan.
+
+To fix a row, repoint it to a commit permalink of a commit that still holds
+the task: the deleting commit's parent (`<commit>^`, found as above), or the
+committed tip before the deletion is committed.

@@ -52,7 +52,8 @@ left in one gets re-raised. State what was declined, why, and what would reopen 
 [Retro](../../../../recurring/dream/retro-done-ticket.md#inbound-references) repoints
 durable live-tree references to commit permalinks before deleting a ticket.
 Direct deletion with `coga delete`, including the path `coga retire` takes for
-a done ticket, skips that repair. A permalink preserves the old ticket as a
+a done ticket, skips that repair: it only
+[warns](../tickets/discovery/SKILL.md#live-link-warning) about live links. A permalink preserves the old ticket as a
 historical reference. Point durable surfaces at the question's standing owner
 and search for inbound references to a ticket's slug before retiring it.
 
