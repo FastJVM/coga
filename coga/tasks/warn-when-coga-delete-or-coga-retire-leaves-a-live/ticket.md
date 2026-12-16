@@ -41,7 +41,7 @@ workflow:
     - coga/steps/code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 5 (peer-review)
+step: 6 (open-pr)
 agent: claude
 ---
 
@@ -501,6 +501,7 @@ Follow `coga/knowledge`: one owner per fact.
 <!-- coga:blackboard -->
 ## Dev
 
+reviewed: f4f48b7f556a597ae1e95065b1de8ae4f4847894
 branch: coga/warn-when-coga-delete-or-coga-retire-leaves-a-li
 base: main
 remote: origin
@@ -550,9 +551,20 @@ exists). Retire and promote `ticket.md`, `coga/knowledge`, Retro's
 Real-repo smoke: scanning `run-a-workflow-step-script-that-publishes-only-the`
 took 0.09s and found the `current-direction` link.
 
-Rebase note: the unrelated unpublished recurring `serviced_period` bumps
-in the working tree blocked `run.py rebase`; they were stashed by path,
-the rebase ran, and the stash popped back cleanly.
+## Peer review (2026-12-16)
+
+Codex reproduced a blocked FIFO read and exceptions on a looping `log.md`
+and an external `tasks/` symlink at `e60680c69`. All three deletes succeeded
+on the base. With owner approval, `f4f48b7f5` limits the scan to regular
+files, streams lines, excludes paths without following symlinks and covers
+setup errors. All nine CLI checks passed across delete, retire and promotion.
+
+The three unrelated serviced periods in the handoff were reverted in
+`3a8e8b13e`. The original dates remain on local branch
+`backup/recurring-dates-20261216` at `e60680c69`. The required rebase
+flattened the merge of origin/main and diverged from the published feature
+branch. Kept its result on `backup/live-link-rebase-20261216` and used the
+identical tree at `f4f48b7f5`, which descends from both published tips.
 
 ## Evaluator review
 
@@ -633,60 +645,91 @@ under Description and Context. PR #1214 is present in main's Git history.
 ```yaml
 title: Warn about live links when delete, retire or promote removes a task
 author: claude
-author_evidence: Implement session ran Claude Opus 5.5 (attended, launch 65739cf8).
-head: 1a42fb1f9928cc9fcc0b8008c6842c505d34e2ea
-base: 3d4d33dec237d0f9534c105eb007bc5339173f44
+author_evidence: >-
+  Claude Opus 5.5 implemented the feature in launch 65739cf8. Codex authored the peer-review
+  corrections in f4f48b7f5.
+head: f4f48b7f556a597ae1e95065b1de8ae4f4847894
+base: 5ead4ec688ef85c2acb1404c8b5c5b1bf09ba831
 depth: deep
 rationale: >-
-  New user-visible behavior on three removal commands and a design change at
-  implement time (Git-free walk instead of git grep, owner-approved option C).
-  Read the classifier rules and the accepted noise from untracked files.
+  The change adds a checkout scan to three commands. Review the Git-free search scope
+  and the validation failures shared with the base.
 implementation: >-
-  New core helper coga/inbound_refs.py walks the checkout (pruning dot-dirs,
-  the tasks root and logs; skipping symlinks and binaries), classifies each
-  line's path tokens against the task's live path, and renders a stderr
-  warning. coga delete, the retire ticket.py done path and the
-  promote-recurring ticket.py scan before removal and warn after it.
+  The commands scan before removal and warn on stderr after success. The shared scanner
+  streams regular files, skips period tasks and reports filesystem errors without
+  stopping deletion. The recipe and recurring replacement remain unchanged.
 deviations: >-
-  The approved design used git grep in core; #1279 removed Git from the kernel,
-  so the owner chose a Git-free file walk. Promote is the edge ticket
-  coga promote-recurring rather than a core command head. No Git-disabled
-  case exists any more; any OSError becomes one skip line.
+  The owner chose a Git-free walk after #1279 removed Git from core. Promotion now
+  runs through the coga promote-recurring ticket.
 limitations: >-
-  Untracked and ignored files outside dot-directories are read, so local
-  scratch can add rows. Hex-shaped branch names count as permalinks. A bare
-  root-relative path written inside a fixture tree is reported.
+  Untracked and ignored files can add rows. Hex-shaped refs count as permalinks. URL
+  matching accepts any host and slash-containing branches, so a nested fixture path
+  in a URL can be mistaken for part of a branch. Very long lines can still use substantial
+  memory.
 files:
-  src/coga/inbound_refs.py: New Git-free live-link scanner, classifier and warning formatter.
-  src/coga/commands/delete.py: Scan before deletion and warn after the report line.
-  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: Same warning on the done-ticket path with the Retire prefix.
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py: Same warning after a successful promotion.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: Owner section for the live-link warning rules and remedy.
-  src/coga/resources/templates/coga/bootstrap/retire/ticket.md: Point to the warning.
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: Point to the warning.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: Direct deletion now warns but still does not repair.
-  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: Note that the deterministic warning may list hits Retro judged non-references.
-  docs/contexts/coga-dev/codebase/SKILL.md: List the new core module.
-  tests/test_inbound_refs.py: Classifier matrix, scan exclusions, skip reason and warning format.
-  tests/test_commands.py: Delete with and without live links, period-task no-scan, scan failure.
-  tests/test_retire.py: Retire done path with and without links, and stderr through the alias.
-  tests/test_recurring.py: Promote warns about a live link to the source.
+  src/coga/inbound_refs.py: >-
+    New Git-free live-link scanner, classifier and warning formatter.
+  src/coga/commands/delete.py: >-
+    Scan before deletion and warn after the report line.
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: >-
+    Same warning on the done-ticket path with the Retire prefix.
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py: >-
+    Same warning after a successful promotion.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: >-
+    Owner section for the live-link warning rules and remedy.
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.md: >-
+    Point to the warning.
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: >-
+    Point to the warning.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: >-
+    Direct deletion now warns but still does not repair.
+  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: >-
+    Note that the deterministic warning may list hits Retro judged non-references.
+  docs/contexts/coga-dev/codebase/SKILL.md: >-
+    List the new core module.
+  tests/test_inbound_refs.py: >-
+    Classifier and warning cases, pipe and binary exclusions, nested tasks and read
+    errors.
+  tests/test_commands.py: >-
+    Delete output, period exemption, excluded symlinks and checkout discovery failure.
+  tests/test_retire.py: >-
+    Retire done path with and without links, and stderr through the alias.
+  tests/test_recurring.py: >-
+    Promote warns about a live link to the source.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the next workflow step (peer-review).
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: f4f48b7f556a597ae1e95065b1de8ae4f4847894
+  base: 5ead4ec688ef85c2acb1404c8b5c5b1bf09ba831
+  detail: >-
+    Codex independently reviewed the full diff against main, traced all removal paths
+    and reproduced three regressions in disposable roots. No overlap with the Claude
+    implementation session. Codex made and re-reviewed the corrections here. All nine
+    command checks passed across named pipes, looping log links and external task
+    roots. Unrelated carrier dates were separated. No outstanding blockers.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
-    status: passed
-    head: 1a42fb1f9928cc9fcc0b8008c6842c505d34e2ea
-    base: 3d4d33dec237d0f9534c105eb007bc5339173f44
-    detail: 3121 passed, 27 skipped after rebase onto origin/main.
-  - command: .venv/bin/coga validate --json
-    status: failed
-    head: 1a42fb1f9928cc9fcc0b8008c6842c505d34e2ea
-    base: 3d4d33dec237d0f9534c105eb007bc5339173f44
-    detail: >-
-      Exit 1 only from five pre-existing errors in the idle-repo-issue ticket
-      (legacy skills keys), identical on the base; nothing from this change.
+- command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+  status: passed
+  head: f4f48b7f556a597ae1e95065b1de8ae4f4847894
+  base: 5ead4ec688ef85c2acb1404c8b5c5b1bf09ba831
+  detail: >-
+    Pop!_OS 24.04 LTS, Python 3.12.12. 3124 passed, 27 skipped, 0 failed in 389.63
+    s on Linux. Native Windows and macOS deferred to release. The named pipe regression
+    uses POSIX mkfifo and skips on Windows.
+- command: PYTHONPATH=$PWD/src .venv/bin/coga validate --task "$COGA_TASK_SLUG" --json
+  status: passed
+  head: f4f48b7f556a597ae1e95065b1de8ae4f4847894
+  base: 5ead4ec688ef85c2acb1404c8b5c5b1bf09ba831
+  detail: >-
+    Pop!_OS 24.04 LTS, Python 3.12.12. 1 OK, 7 legacy checkout warnings, 0 errors
+    in 0.20 s.
+- command: PYTHONPATH=$PWD/src .venv/bin/coga validate --json
+  status: failed
+  head: f4f48b7f556a597ae1e95065b1de8ae4f4847894
+  base: 5ead4ec688ef85c2acb1404c8b5c5b1bf09ba831
+  detail: >-
+    Pop!_OS 24.04 LTS, Python 3.12.12. Exit 1 in 0.80 s. 145 OK, 60 warnings and 5
+    errors. Identical issue list on an export of the base (1.04 s). All errors concern
+    the legacy idle-repo-issue workflow.
 ```
