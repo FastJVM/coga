@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 import coga.recurring_runner as runner
 from coga.cli import app
-from coga.recurring_checkout import PreparedCheckout, normalize_remote_url, repo_identity
+from coga.recurring_checkout import normalize_remote_url, repo_identity
 
 from conftest import init_git_repo
 
@@ -60,7 +60,8 @@ def _local_user(coga_os: Path) -> None:
 def test_recurring_all_sweeps_one_repo_once_across_its_checkouts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A dirty clone is skipped; the first usable linked worktree sweeps; no others run."""
+    """Dirty, off-base and detached checkouts no longer refuse: the first
+    checkout of the repository, in path order, runs its one sweep."""
     workspace = tmp_path / "ws"
     workspace.mkdir()
     repo = init_git_repo(workspace)
@@ -85,10 +86,9 @@ def test_recurring_all_sweeps_one_repo_once_across_its_checkouts(
     result = CliRunner().invoke(app, ["recurring", "--all", str(workspace)])
 
     assert result.exit_code == 0, result.output
-    assert seen == [first_tree / "coga"]
+    assert seen == [clone / "coga"]
     assert "Found 1 Coga repo(s) in 4 checkouts" in result.output
-    assert "a-clone — skipped: Recurring sweep refused: uncommitted changes" in result.output
-    assert "`coga/coga.toml`" in result.output
+    assert "skipped" not in result.output
     assert "Swept 1 of 1 Coga repo(s)." in result.output
 
 
@@ -116,44 +116,6 @@ def test_recurring_all_counts_a_child_refusal_without_falling_through(
     assert result.exit_code == 1
     assert [path for path, _ in seen] == [first]
     assert "Recurring failed in 1 repo(s): alpha." in result.output
-
-
-def test_recurring_all_child_skips_its_own_checkout_preparation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    captured: list[list[str]] = []
-    monkeypatch.setattr(
-        runner.subprocess, "run",
-        lambda argv, **kwargs: captured.append(argv) or subprocess.CompletedProcess(argv, 0),
-    )
-    assert runner._run_repo_recurring(
-        tmp_path, force=False, interactive=False, agent_override=None,
-    ) == 0
-    assert captured[0][-1] == "--checkout-prepared"
-
-
-def test_recurring_all_alerts_only_when_no_checkout_is_usable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root, first, second = _two_checkouts_of_one_repo(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        runner, "prepare_checkout",
-        lambda path: PreparedCheckout(f"Recurring sweep refused: {path.parent.name} is dirty."),
-    )
-    monkeypatch.setattr(
-        runner, "_run_repo_recurring", lambda *args, **kwargs: pytest.fail("no checkout is usable")
-    )
-    alerts: list[str] = []
-    monkeypatch.setattr(runner, "notify", lambda cfg, message, **kwargs: alerts.append(message))
-
-    result = CliRunner().invoke(app, ["recurring", "--all", str(root)])
-
-    assert result.exit_code == 1
-    assert "alpha — skipped: Recurring sweep refused: alpha is dirty." in result.output
-    assert "beta — skipped: Recurring sweep refused: beta is dirty." in result.output
-    assert "Recurring failed in 1 repo(s): alpha." in result.output
-    assert len(alerts) == 1
-    assert "no usable checkout" in alerts[0] and "beta is dirty" in alerts[0]
 
 
 def test_identity_keeps_nonstandard_ports_distinct(tmp_path: Path) -> None:

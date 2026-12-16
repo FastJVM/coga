@@ -57,7 +57,7 @@ Launches are sequential, most-overdue first, except that `dream` and then
 
 ## Variants
 
-`coga recurring` scans the current checkout. `--all <path>` discovers workspaces
+`coga recurring` scans the current repository in its temporary worktree. `--all <path>` discovers workspaces
 and sweeps each repository once
 ([checkout policy](../SKILL.md#checkout-policy)). `--force` ignores the schedule and
 `serviced_period:`, never an open run. `coga recurring launch <name>` runs a
@@ -75,10 +75,10 @@ step open is blocked with that reason.
 
 ## Failures and exit code
 
-A checkout that fails the pre-run checkout check refuses the whole sweep or
-named launch before anything is created. It exits 2 and sends one alert.
-[Recurring step scripts](../../git/SKILL.md#recurring-step-scripts) owns
-what the check refuses.
+A repository whose [temporary worktree](../SKILL.md#checkout-policy) cannot
+be created (no Git remote, an unknown base, a failed fetch) runs nothing: the
+sweep or named launch exits 2 and sends one alert. A rejected final push, or
+a job that left the worktree on a branch, also exits 2 with one alert.
 
 One template's failure never cancels the rest: the sweep records it and runs
 every later due template. A template that cannot be scanned or created
@@ -86,6 +86,6 @@ every later due template. A template that cannot be scanned or created
 create) logs `failed (<reason>)` and is named on stderr, in the alert and in
 `problems:`. A run left blocked logs `failed (the runner blocked it:
 <reason>)`. The sweep and a named launch exit 2 when any template was
-skipped, refused or failed, or when the state commit could not be published;
+skipped, refused or failed, or when the worktree's push did not publish;
 otherwise 0. These outcome lines are what the
 [autofix](../autofix/SKILL.md) job reads.

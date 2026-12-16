@@ -28,9 +28,6 @@ from coga.config import Config
 SESSION_ROOT_ENV = "COGA_SESSION_ROOT"
 SESSION_ID_ENV = "COGA_SESSION_ID"
 NESTED_ENV = "COGA_SESSION_NESTED"
-#: A file a `recurring --all` parent hands its same-root sweep child: the
-#: child creates it to suppress the parent's session exit (`suppress_session_exit`).
-SUPPRESS_FILE_ENV = "COGA_SESSION_SUPPRESS_FILE"
 
 _SESSION_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{12}$")
 
@@ -106,14 +103,10 @@ def suppress_session_exit() -> None:
 
     Used only by the temporary format bridge (`coga.format_bridge`) when it
     refuses or fails before admitting work, so a refusal never publishes
-    unrelated pending state. A nested sweep child also creates the file its
-    `recurring --all` parent named in `COGA_SESSION_SUPPRESS_FILE`.
+    unrelated pending state.
     """
     global _suppressed
     _suppressed = True
-    marker = os.environ.get(SUPPRESS_FILE_ENV)
-    if marker:
-        Path(marker).touch()
 
 
 def session_exit_suppressed() -> bool:

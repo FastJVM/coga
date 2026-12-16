@@ -90,7 +90,6 @@ src/coga/resources/templates/coga/bootstrap/workflows/direct/body.md
 src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md
 src/coga/resources/templates/coga/bootstrap/workflows/draft-for-human.md
 src/coga/resources/templates/coga/bootstrap/workflows/recurring/body.md
-src/coga/resources/templates/coga/bootstrap/workflows/recurring/publish-state.md
 src/coga/resources/templates/coga/coga.toml
 src/coga/resources/templates/coga/context.md
 src/coga/resources/templates/coga/contexts/.gitignore
@@ -132,8 +131,6 @@ src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-ent
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-enter/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exit/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exit/run.py
-src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-publish/README.md
-src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-publish/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py
@@ -143,7 +140,6 @@ src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/R
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/git_workflow.py
-src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/recurring_publication.py
 src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py
 src/coga/resources/templates/coga/recurring/dream/cleanup-orphan-markers/run.py
 src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.md

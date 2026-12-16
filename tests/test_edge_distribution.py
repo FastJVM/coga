@@ -23,7 +23,7 @@ from conftest import retired_log_text, windows_skip
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "src/coga/resources/templates/coga"
-GIT_LIB_MODULES = {"ticket_git", "git_workflow", "recurring_publication"}
+GIT_LIB_MODULES = {"ticket_git", "git_workflow"}
 # Packaged code that replaced `coga_edge`, plus every Git consumer of the
 # shared Git script library.
 MOVED = (
@@ -43,8 +43,6 @@ GIT_LIB_CONSUMERS = (
     "bootstrap/workflows/_scripts/git/ticket-enter/run.py",
     "bootstrap/workflows/_scripts/git/ticket-exit/run.py",
     "bootstrap/workflows/_scripts/git/recurring-enter/run.py",
-    "bootstrap/workflows/_scripts/git/recurring-exit/run.py",
-    "bootstrap/workflows/_scripts/git/recurring-publish/run.py",
     "bootstrap/workflows/_scripts/git/push-and-open-pr/run.py",
     "bootstrap/workflows/_scripts/git/open-branch/run.py",
     "bootstrap/workflows/_scripts/code/merge-pr/run.py",

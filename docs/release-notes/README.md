@@ -9,6 +9,7 @@ Upgrade notes for adopting repos, one file per change.
 - [Automatic format migration](format-migration-bridge.md)
 - [Package-owned definitions](package-definitions.md)
 - [Recurring clone scope](recurring-clone-scope.md)
+- [Recurring work in a temporary worktree](recurring-worktree.md)
 - [Draft and paused status migration](removed-statuses.md)
 - [Repo resource overrides removed](resource-overrides.md)
 - [Retired `.coga/` state](retired-coga-state.md)

@@ -118,10 +118,12 @@ def _env(**extra: str) -> dict[str, str]:
     return env
 
 
-def _coga(repo, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _coga(
+    repo, *args: str, cwd: Path | None = None, **env: str,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "coga.cli", *args], cwd=cwd or repo.coga_os,
-        env=_env(), encoding="utf-8", capture_output=True, stdin=subprocess.DEVNULL,
+        env=_env(**env), encoding="utf-8", capture_output=True, stdin=subprocess.DEVNULL,
     )
 
 
@@ -145,6 +147,16 @@ def _migration_commits(repo) -> list[str]:
 
 def format_bridge_message() -> str:
     return "coga: migrate legacy ticket and recurring state"
+
+
+def _sweep_commits(repo) -> list[str]:
+    """The recurring worktree's pushes, newest first."""
+    return [line.split()[0] for line in _remote(repo, "log", "--format=%H %s", "main").splitlines()
+            if line.endswith(" coga: recurring run")]
+
+
+def _changed(repo, oid: str) -> set[str]:
+    return set(_remote(repo, "diff-tree", "-r", "--name-only", "--no-commit-id", oid).split())
 
 
 def _status(repo) -> str:
@@ -173,7 +185,7 @@ def test_a_stale_workflow_refuses_the_whole_sweep_before_any_conversion(bx):
     assert result.returncode == 2, result.stdout + result.stderr
     assert "old-branch" in result.stderr
     assert "coga launch bootstrap/migrate-step-scripts" in result.stderr
-    assert "session-exit: skipped" in result.stderr
+    assert "session-exit:" not in result.stderr
     assert _remote_head(bx) == head
     assert _status(bx) == before
     assert _ticket_status(bx, "legacy") == "status: in_progress"
@@ -233,11 +245,11 @@ def test_an_active_sweep_migrates_publishes_one_commit_and_continues(bx, in_prog
 
     out = result.stdout + result.stderr
     assert result.returncode == 0, out
-    commits = _migration_commits(bx)
-    assert len(commits) == 1
-    oid = commits[0].split()[0]
+    # The sweep migrates in its worktree; the worktree's one push publishes it.
+    assert not _migration_commits(bx)
+    [oid] = _sweep_commits(bx)
     assert _remote(bx, "rev-parse", f"{oid}^").strip() == head
-    changed = set(_remote(bx, "diff-tree", "-r", "--name-only", "--no-commit-id", oid).split())
+    changed = _changed(bx, oid)
     if in_progress:
         assert "legacy: active" in out
         assert "status: active" in _remote(bx, "show", f"{oid}:coga/tasks/legacy/ticket.md")
@@ -255,12 +267,13 @@ def test_an_active_sweep_migrates_publishes_one_commit_and_continues(bx, in_prog
         assert "Created recurring/weekly" not in out
     assert all(path.startswith("coga/") for path in changed)
 
+    published = set(_sweep_commits(bx))
     again = _coga(bx, "recurring")
 
     assert again.returncode == 0, again.stdout + again.stderr
-    assert "migration-publish" not in again.stdout + again.stderr
-    assert "coga:" not in again.stderr
-    assert len(_migration_commits(bx)) == 1
+    assert "migrated" not in again.stdout + again.stderr
+    for oid in set(_sweep_commits(bx)) - published:
+        assert not any(path.startswith("coga/tasks/") for path in _changed(bx, oid))
 
 
 def test_a_sweep_migrates_draft_and_paused_tickets_including_parked_ones(bx):
@@ -277,9 +290,7 @@ def test_a_sweep_migrates_draft_and_paused_tickets_including_parked_ones(bx):
     out = result.stdout + result.stderr
     assert result.returncode == 0, out
     assert "drafted: active" in out and "paused: blocked" in out
-    commits = _migration_commits(bx)
-    assert len(commits) == 1
-    oid = commits[0].split()[0]
+    [oid] = _sweep_commits(bx)
     assert "status: active" in _remote(bx, "show", f"{oid}:coga/tasks/drafted/ticket.md")
     assert "status: active" in _remote(bx, "show", f"{oid}:coga/tasks/_v2/parked/ticket.md")
     paused = _remote(bx, "show", f"{oid}:coga/tasks/paused/ticket.md")
@@ -291,7 +302,7 @@ def test_a_sweep_migrates_draft_and_paused_tickets_including_parked_ones(bx):
 
     again = _coga(bx, "recurring")
     assert again.returncode == 0, again.stdout + again.stderr
-    assert len(_migration_commits(bx)) == 1
+    assert "migrated" not in again.stdout + again.stderr
 
 
 def test_an_unrelated_malformed_status_leaves_other_tickets_migratable(bx):
@@ -330,22 +341,22 @@ def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx, args):
     assert _ticket_status(bx, "legacy") == "status: in_progress"
 
 
-def test_a_dirty_checkout_refuses_before_applying_and_publishes_nothing(bx):
+def test_a_sweep_migrates_beside_a_dirty_owner_checkout_without_its_edits(bx):
     _legacy(bx)
-    head = _remote_head(bx)
     _ticket(bx, "pending", "draft")
+    before = _status(bx)
 
     result = _coga(bx, "recurring")
 
-    assert result.returncode == 2, result.stdout + result.stderr
-    assert "uncommitted or untracked" in result.stderr
-    assert _remote_head(bx) == head
-    assert _ticket_status(bx, "legacy") == "status: in_progress"
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "status: active" in _remote(bx, "show", "main:coga/tasks/legacy/ticket.md")
     assert "coga/tasks/pending/ticket.md" not in _remote_files(bx)
+    assert _status(bx) == before
+    assert _ticket_status(bx, "legacy") == "status: in_progress"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="shell hook")
-def test_a_rejected_push_restores_the_checkout_and_a_retry_lands_once(bx):
+def test_a_rejected_sweep_push_leaves_the_checkout_and_a_retry_lands_once(bx):
     _legacy(bx)
     head = _remote_head(bx)
     ticket = bx.coga_os / "tasks/legacy/ticket.md"
@@ -361,24 +372,20 @@ def test_a_rejected_push_restores_the_checkout_and_a_retry_lands_once(bx):
 
     for _ in range(2):  # an immediate retry sees the legacy state again
         result = _coga(bx, "recurring")
-        assert result.returncode != 0
-        assert "refs/coga/migration/pending" in result.stderr
+        assert result.returncode == 2
+        assert "git cherry-pick" in result.stderr
         assert _remote_head(bx) == head
         assert _status(bx) == ""
         assert _ticket_status(bx, "legacy") == "status: in_progress"
         assert ticket.read_bytes() == original
         assert bx.git("rev-parse", "HEAD").strip() == head
-    assert bx.git("rev-parse", "--verify", "refs/coga/migration/pending").strip()
 
     hook.unlink()
     result = _coga(bx, "recurring")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert len(_migration_commits(bx)) == 1
     events = _remote(bx, "show", "main:coga/tasks/legacy/events.log")
     assert events.count("migrated (in_progress → active)") == 1
-    assert subprocess.run(["git", "-C", str(bx.root), "rev-parse", "--verify", "--quiet",
-                           "refs/coga/migration/pending"], capture_output=True).returncode != 0
 
 
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="directory permissions")
@@ -389,7 +396,8 @@ def test_a_worker_failing_after_a_write_restores_and_starts_nothing(bx):
     head = _remote_head(bx)
     blocked.chmod(0o555)
     try:
-        result = _coga(bx, "recurring")
+        # In place, as the sweep's child runs inside its worktree.
+        result = _coga(bx, "recurring", COGA_RECURRING_WORKTREE=str(bx.coga_os.resolve()))
     finally:
         blocked.chmod(0o755)
 
@@ -418,18 +426,17 @@ def test_a_linked_target_refuses_before_any_write(bx, tmp_path):
     assert _remote_head(bx) == head
 
 
-def test_a_local_only_repo_commits_the_migration_locally(bx):
+def test_a_local_only_repo_refuses_the_sweep_before_migrating(bx):
     _legacy(bx)
     head = bx.git("rev-parse", "HEAD").strip()
     bx.git("remote", "remove", "origin")
 
     result = _coga(bx, "recurring")
 
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "there is no remote" in result.stdout
-    assert bx.git("rev-parse", "HEAD~1").strip() == head
-    assert bx.git("log", "-1", "--format=%s").strip() == format_bridge_message()
-    assert _ticket_status(bx, "legacy") == "status: active"
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "has no Git remote" in result.stderr
+    assert bx.git("rev-parse", "HEAD").strip() == head
+    assert _ticket_status(bx, "legacy") == "status: in_progress"
 
 
 def test_a_same_root_all_sweep_child_stop_suppresses_the_parent_publish(bx):
@@ -442,7 +449,7 @@ def test_a_same_root_all_sweep_child_stop_suppresses_the_parent_publish(bx):
     result = _coga(bx, "recurring", "--all", str(bx.root))
 
     assert "coga launch bootstrap/migrate-step-scripts" in result.stderr
-    assert "session-exit: skipped" in result.stderr
+    assert "session-exit:" not in result.stderr
     assert _remote_head(bx) == head
 
 
@@ -618,17 +625,18 @@ def test_worker_receipts_preserve_concurrent_files_and_staging(bx, monkeypatch, 
 
 
 @pytest.mark.parametrize("all_repos", [False, True])
-def test_checkout_refusal_before_detection_retains_session_publication(bx, all_repos):
+def test_a_sweep_never_publishes_the_owners_pending_edits(bx, all_repos):
     _legacy(bx)
     pending = bx.coga_os / "tasks/recent/ticket.md"
     with pending.open("a", encoding="utf-8") as stream:
         stream.write("\npending edit\n")
     args = ("--all", str(bx.root)) if all_repos else ()
     result = _coga(bx, "recurring", *args)
-    assert result.returncode != 0
-    assert "pending edit" in _remote(bx, "show", "main:coga/tasks/recent/ticket.md")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "pending edit" not in _remote(bx, "show", "main:coga/tasks/recent/ticket.md")
+    assert "status: active" in _remote(bx, "show", "main:coga/tasks/legacy/ticket.md")
+    assert "pending edit" in pending.read_text(encoding="utf-8")
     assert _ticket_status(bx, "legacy") == "status: in_progress"
-    assert not _migration_commits(bx)
 
 
 def test_failure_outside_git_restores_the_first_workers_changes(bx):

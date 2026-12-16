@@ -15,10 +15,10 @@ and `gh` for sharing work and cleaning up merged branches.
 
 Use ordinary Git branches in the checkout where the work started. If a
 branch switch would disrupt work in progress, coordinate with the person using
-the checkout before switching. A [recurring run](../recurring/SKILL.md#checkout-policy)
-is the only Coga workflow that can use a disposable clone or linked Git worktree;
-it uses the [recurring step scripts](#recurring-step-scripts), which never
-switch branches. The branch step scripts switch between the base and the
+the checkout before switching. [Recurring work](../recurring/SKILL.md#checkout-policy)
+is the exception: it always runs in its own temporary linked worktree, never
+in the owner's checkout, and uses the
+[recurring step scripts](#recurring-step-scripts). The branch step scripts switch between the base and the
 ticket branch, so Git's own refusal to switch over conflicting local changes
 applies.
 
@@ -175,8 +175,10 @@ agent's `coga bump`, launched scripts, step scripts) share the session and
 never publish; the outermost `coga launch` publishes after its usage line.
 An outermost `coga megalaunch` also publishes after each queue item. Not run for: help,
 `--version`, read-only launches (`status`, `show`, `usage`),
-`recurring list`, `init`, `uninstall`, and `coga sync` with no argument
-(which runs it itself). The kernel only runs the script; it does no Git
+`recurring` and all its subcommands, `run recurring-scan`, `init`, `uninstall`,
+and `coga sync` with no argument (which runs it itself). [Recurring work](../recurring/SKILL.md#publication)
+publishes from its worktree. Even a command rejected during argument
+parsing skips session publication. The kernel only runs the script; it does no Git
 work.
 
 **What it publishes.** Coga state paths that differ from `HEAD` in
@@ -274,61 +276,21 @@ base.
 
 ## Recurring step scripts
 
-Shipped recurring workflows stay in the original checkout on the base branch.
+Shipped recurring workflows run in the temporary worktree of their sweep or
+named launch ([checkout policy](../recurring/SKILL.md#checkout-policy)),
+whose single push publishes the run when the repository's work ends
+([publication](../recurring/SKILL.md#publication)). Their step scripts
+therefore do no Git work:
 
-- `git/recurring-enter` refuses detached HEAD, a recorded ticket branch or
-  a `coga/` branch. On first entry it records the current base and upstream
-  remote (default `origin`). The expected base comes from the local
-  `<remote>/HEAD` or the remote's default branch. Select a different fetched
-  base with `git remote set-head <remote> <base>`. Without a remote it uses
-  `init.defaultBranch` or `main`. Later steps check the recorded base and
-  refuse divergence from the fetched remote.
-- `git/recurring-exit` publishes the run's files and logs in a
-  temporary index. Nested tickets publish their own changes. Completion of
-  a `recurring/<name>` run publishes the recursive removal and its retired
-  logs without changing local files, and deletes the local copy only after
-  the push. After a rejected push, `coga sync <run>` rebuilds the same commit
-  when the base and events are unchanged. The removal commit uses the later
-  of the parent commit time and the latest run event time. If the push landed
-  before local cleanup failed, sync finishes cleanup and catches up the base.
-- The runner publishes template state and leftover removals in its own
-  commit; its outcome lines go to the session log. [Publication and recovery](../recurring/SKILL.md#publication)
-
-Every period publish builds on the remote tip. A local base that is ahead
-stops fast-forwarding after the first period publishes, and every later
-period then finds a diverged base. `coga recurring` and
-`coga recurring launch <name>` therefore bring the checkout to the remote
-base once, before they create a run or delete a leftover:
-
-1. The same base-branch rule as the first `enter`. Outside a Git work tree
-   nothing is checked; with no publication remote, this is the whole check.
-2. No modified tracked file under the Coga root, so a sweep never
-   fast-forwards over, or publishes alongside, someone's uncommitted ticket
-   edit. Appends to a ticket's `events.log`, changes
-   under `coga/log/`, and changes below the blackboard fence
-   in `coga/recurring/<name>/ticket.md` are exempt. Untracked files,
-   such as new tickets, and changes outside the Coga root never refuse.
-3. A fetch of `<remote>/<base>` with an explicit refspec, then a
-   fast-forward of the local base to it. Pending log bytes are carried
-   across the fast-forward. For a ticket log or a file in `coga/log/`, local
-   bytes must extend HEAD's bytes. Of the local and incoming copies, the
-   longer one survives if it starts with the shorter one. Divergence requires
-   reconciliation. For a template, incoming instructions and the local blackboard both
-   survive. Conflicting blackboard updates require reconciliation before
-   the pull. Staged and unstaged edits keep their respective places.
-
-A detached `HEAD`, a ticket branch, a base that is ahead of or diverged from
-the remote, a refusing change, local edits to existing log bytes, or a
-fast-forward Git refuses stops the whole run with one message (exit 2), and
-nothing is created. Push or reconcile the base first. When the fast-forward
-moved `HEAD`, the sweep reads configuration and the recurring owner again
-before it scans.
+- `git/recurring-enter` refuses a `branch:` under `## Dev`, since a period
+  never runs on a ticket branch, and otherwise lets the step start.
+- `git/recurring-exit` deletes a `done` `recurring/<name>` run from the
+  working tree as `coga delete` would, retiring its logs, and otherwise does
+  nothing. It never commits or pushes.
 
 Delegated runs execute their own enter and exit scripts around the delegate.
-Outside Git or without a remote, exit still deletes a finished run locally.
-A clone of the local repository has that repository as `origin`, and Git
-refuses a push to its checked-out base. Use a checkout configured to publish
-to the hosting remote.
+A run a human finishes by hand in their own checkout is deleted there by
+`git/recurring-exit`; commit and push that removal with ordinary Git.
 
 Tickets frozen before these scripts existed (an `open-branch` step or
 `git: ticket-branch`, or no `enter:`/`exit:` while their workflow now
@@ -373,7 +335,12 @@ launches and the periods a sweep launches skip it.
   a clean index and work tree: nothing untracked, and no ignored files under
   `tasks/` or `log/`. With a remote, the local base must equal the
   fetched `<remote>/<base>`. A target reached through a symlink refuses
-  before any write. Outside Git the workers apply in place.
+  before any write. Outside Git the workers apply in place. A recurring
+  sweep or named launch runs the bridge inside its
+  [temporary worktree](../recurring/SKILL.md#checkout-policy), which is
+  already at the fetched base: there it skips these checks and the
+  separate publication below, and the worktree's push publishes the
+  migrated files with the run.
 - **One publication.** `git/migration-publish` stages exactly the Coga-root
   files the workers changed. Each worker records the original and converted
   bytes in checkout-specific launch scratch. A concurrent launch or sweep

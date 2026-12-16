@@ -36,7 +36,7 @@ Launching a ticket does not post: starting a step is not a status change.
 | Templates a recurring scan skipped: parse, state or create failures and agent templates refused because no agent can run (for example, no TTY) | important |
 | A recurring template skipped for an open run, on every sweep until the run is finished or deleted | important |
 | A recurring run the runner blocked (same write as `coga block`) | flow |
-| A refused recurring checkout, or recurring state that could not be published | important |
+| A recurring worktree that could not be created, or a recurring push that did not publish | important |
 
 Merging a PR outside a closing workflow step leaves its ticket open. The
 owner can close it with the final bump or `coga mark done`.

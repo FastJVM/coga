@@ -521,7 +521,7 @@ needs no change: its next period copies the new packaged `ticket.py`.
 
 3. A refused candidate was edited. Port it by hand: start from the new
    packaged file and reapply the local change. A script that imported a Git
-   helper (`ticket_git`, `git_workflow`, `recurring_publication`) loads it from
+   helper (`ticket_git`, `git_workflow`) loads it from
    the `git/_lib` script library instead:
 
    ```python

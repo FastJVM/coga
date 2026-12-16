@@ -26,15 +26,17 @@ is parked and ignored.
   written to `serviced_period:` after the run is fully created and before
   launch; a failed creation deletes the partial run and records nothing.
 - A run that finishes is deleted at completion by its `exit` step script,
-  [`git/recurring-exit`](../git/SKILL.md#recurring-step-scripts), which
-  publishes the removal first. A `done` leftover (no Git, or deleted by hand
-  later) is deleted by the next sweep unless it carries a
-  `## Step exit failure` record; `coga sync <ref>` retries that handoff.
+  [`git/recurring-exit`](../git/SKILL.md#recurring-step-scripts); the
+  worktree's push publishes the removal. A `done` leftover (one finished by
+  hand without that script) is deleted by the next sweep unless it carries
+  a `## Step exit failure` record; `coga sync <ref>` retries that handoff.
 - A run the launch leaves open (timeout, failed `ticket.py`, refused or
   unfinished agent session) is blocked by the runner as actor
   `system:recurring`, through the same write as `coga block`. That ticket is
   the failure record: answer it with `coga unblock`, then `coga launch` it to
-  completion, or delete it. When a step hands off to a human, the open ask
+  completion, or delete it. That work happens in your own checkout, outside
+  any recurring worktree; commit and push the result, including the run's
+  removal, yourself. When a step hands off to a human, the open ask
   names the person whose action the workflow needs.
 - While a run ticket exists in any status, the template is an **open run**:
   the sweep skips it with a notification and a `skipped (open run
@@ -53,35 +55,33 @@ was skipped, refused or failed.
 
 ## Publication
 
-Publication is split by owner, and neither publisher ever publishes code or
-other tickets:
+Each repository run ends with one publication: everything its jobs changed
+in the [worktree](#checkout-policy), committed as `coga: recurring run`,
+rebased once onto a fresh fetch of `<remote>/<base>` (the base moves while
+jobs run: the owner's own publishes, merged pull requests, a job's direct
+push) and pushed there. That covers the run tickets (or their removal
+and retired logs), the template blackboards, every other file a job wrote
+(for example the blocker-reminders `last_reminded` watermark on another
+ticket's blackboard) and the session log. Logs under `coga/log/` and ticket
+`events.log` files are added even when a user ignore rule such as `*.log`
+hides them.
 
-- `git/recurring-exit` publishes only the run: its task files with its
-  `events.log`, or, when it is `done`, their removal plus the run's retired
-  logs ([logs](../git/SKILL.md#logs)).
-- The runner publishes the template blackboards and the removal of any
-  finished leftovers with their retired logs in one commit. Each state file
-  combines the remote definition above the fence with the local blackboard
-  below it. A later sweep can also publish cursors advanced during manual
-  completion.
 - The sweep's outcome lines (`run <period> ok|failed|skipped`, tagged
-  `recurring/<name>`) go to the session log `coga/log/<session-id>.log`,
-  which the [session publish](../git/SKILL.md#session-publish) publishes when
-  the `coga recurring` process ends. While the run ticket exists,
-  `coga show recurring/<name>` includes matching session outcomes. After
-  deletion, read the session logs directly.
-
-If the runner's push fails, its diagnostic names a local recovery ticket.
-Fix the cause and run `coga sync <recovery-ticket>` in the original checkout.
-Its exit script retries the selected paths, then removes the
-recovery ticket. This works even when the run itself has already been deleted.
-
-Before upgrading from the shared log, finish pending publication retries.
-If an older recovery ticket fails with `unrecognized arguments: --log-ref`
-after upgrading, edit the JSON in its `## Context`. Remove each
-`"--log-ref"` and the immediately following `"recurring/<name>"` from
-`args`, keeping the JSON valid. Preserve all `--state` and `--remove` pairs,
-the base and the remote. Run `coga sync <recovery-ticket>` again.
+  `recurring/<name>`) go to the session log `coga/log/<session-id>.log`.
+  While the run ticket exists, `coga show recurring/<name>` includes
+  matching session outcomes. After deletion, read the session logs directly.
+- A rebase conflict or a rejected push is not retried. The run exits 2 and
+  alerts with the unpushed commits, which stay in the repository's object
+  store until Git garbage-collects them; reconcile them by hand, for example
+  with `git cherry-pick <start>..<head>`. Work the owner has not pushed yet
+  never meets the run here: a conflict with it surfaces in the owner's own
+  merge or pull request.
+- An interrupted run (Ctrl-C) lets the child stop, then commits what its
+  jobs changed without rebasing or pushing it, and alerts with that commit
+  for the same by-hand reconciliation before the worktree is removed.
+- Recovery tickets from older Coga (`recurring/publish-state` workflow,
+  `git/recurring-publish` script) no longer sync. Re-run the sweep, or delete
+  the recovery ticket.
 
 ## Upgrading from the log ledger
 
@@ -127,35 +127,52 @@ otherwise refuses with the command.
 
 ## Checkout policy
 
-Run recurring work in an ordinary checkout of the base branch on the
-recurring owner's host; no separate clone or worktree per sweep is needed.
-`coga recurring` and `coga recurring launch <name>` pull the base in place
-before they create anything: they fast-forward the checkout to
-`<remote>/<base>` and refuse, creating nothing, when it is off the base,
-ahead of or diverged from the remote, or holds uncommitted ticket edits.
-[Recurring step scripts](../git/SKILL.md#recurring-step-scripts) owns that
-check and how Coga identifies the base. Run every job and child step in that
-checkout, including Dream and Retro when the recurring run invokes them.
-Switch branches there when a job needs another branch.
+Recurring work never runs in the owner's checkout, so the owner can keep
+working while it runs. `coga recurring`, `coga recurring launch <name>`
+(and aliases such as `coga dream`) and each repository of `--all` run that
+repository's work in its own temporary linked worktree:
 
-Each run's step changes and the runner's state commit publish to the base
-remote ([publication](#publication)), so the
-checkout must be a clone or linked worktree of the hosting remote, not of
-another local repository. If an exit leaves an unpublished transition,
-preserve the checkout for
-[handoff recovery](../workflows/SKILL.md#step-scripts).
+1. In the invoking checkout Coga reads only the configuration and applies
+   the owner gate. Recurring work is never part of the invoking ticket: the
+   process drops its `COGA_TASK_*` environment (so a failure reports no
+   `## Recipe Failure` onto that ticket) and skips its session exit, even
+   when it refuses early. It then picks the publication remote (the base branch's
+   upstream, else `origin`) and the base (`<remote>/HEAD`, or the remote's
+   default branch; select another with `git remote set-head <remote> <base>`).
+2. In the checkout's locked [launch scratch](../launch/SKILL.md#run-state),
+   it runs `git worktree prune`, fetches `<remote>/<base>`, and adds a
+   worktree with a detached `HEAD` at that commit, named after the host
+   repository. Fetch and the final push run in the invoking checkout, so a
+   relative remote URL resolves as configured. The fetches update the
+   remote-tracking ref and leave the owner's `FETCH_HEAD` intact.
+   A base without the Coga root runs nothing and alerts.
+3. A child `coga` process runs every due job of the repository there, in
+   sequence, including Dream and Retro when a recurring run invokes them.
+   It reads the owner's `coga.local.toml` (for example `[upstream]
+   checkouts`) through `COGA_LOCAL_CONFIG`. Only commands in this worktree
+   reuse it and its local settings. A job starting a sweep of another
+   repository gets that repository's own worktree and settings.
+4. Everything the jobs changed is [published](#publication) and the
+   worktree is removed, on success and on failure. A crashed run's scratch
+   is removed by the next launch's orphan sweep, and that run's
+   `git worktree prune` then clears its registration.
 
-`coga recurring --all <path>` sweeps each repository at most once per
-invocation, even when it finds several checkouts of it. A repository is
-identified by the normalized URL of its base remote: `https://`, `ssh://`
-and `user@host:owner/repo` spellings agree, and a relative local remote
-resolves against the checkout. With no remote it is the Git common
-directory, which linked worktrees share; outside Git it is the checkout's
-path. Checkouts of one repository are tried in path order. A checkout whose
-preparation refuses is skipped with its reason printed, and the next one is
-tried; any other refusal, including the sweep's own, ends that repository.
-A repository with no usable checkout counts as failed and sends one alert.
-The summary counts repositories, not checkouts.
+The owner's checkout (branch, uncommitted edits, current ticket) is never
+read for state, never blocks a run and is never modified; its session exit
+is skipped too. A job that needs another branch creates it inside the
+worktree and ends back on the detached `HEAD`: a run that leaves `HEAD` on a
+branch, or off the fetched base's history, publishes nothing and alerts.
+Outside Git the work runs in place, with nothing to publish. A Git
+repository without a remote refuses.
+
+`coga recurring --all <path>` runs each repository at most once per
+invocation, even when it finds several checkouts of it, starting from the
+first checkout in path order. A repository is identified by the normalized
+URL of its base remote: `https://`, `ssh://` and `user@host:owner/repo`
+spellings agree, and a relative local remote resolves against the checkout.
+With no remote it is the Git common directory, which linked worktrees share;
+outside Git it is the checkout's path. The summary counts repositories, not
+checkouts.
 
 ## Commands
 

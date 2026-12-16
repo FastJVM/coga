@@ -1,15 +1,19 @@
-"""The checkout a recurring period runs and publishes from.
+"""The temporary worktree a repository's recurring work runs in.
 
-Every recurring period publishes its ticket state onto `<remote>/<base>`
-(`coga/git` "Recurring step scripts"), so the checkout must be on the base
-branch and its local base must not hold commits the remote lacks. The
-`git/recurring-enter` step script only checks this. The sweep
-(`coga.recurring_runner`) also brings the checkout to the remote base before
-it creates anything: `prepare_checkout` fast-forwards the base in place,
-carrying recurring template blackboards and one-writer event logs (ticket
-`events.log` files and `coga/log/` files) across. `repo_identity` lets
-`coga recurring --all` sweep each repository once when several of its
-checkouts are found.
+`coga recurring`, `coga recurring launch <name>` (and its aliases) and each
+repository of `coga recurring --all` never run jobs in the owner's checkout.
+`run_in_worktree` fetches `<remote>/<base>`, adds a linked worktree with a
+detached `HEAD` at that commit in a temporary directory, and runs the same
+command there in a child process, which runs every due job in sequence. Then
+it commits everything the jobs changed, rebases that once onto a fresh fetch
+of `<remote>/<base>`, pushes it there, and removes the worktree, on success and on failure.
+An interrupted run (Ctrl-C) commits what its jobs changed without pushing it
+and alerts with that commit before the worktree goes. The owner's checkout
+(branch, uncommitted edits, current ticket) is never read for state and
+never modified; only its `coga.local.toml` is read (`COGA_LOCAL_CONFIG`).
+`repo_identity` lets `coga recurring --all` run each repository once when
+several of its checkouts are found. `coga/recurring` ("Checkout policy")
+owns the contract.
 """
 
 from __future__ import annotations
@@ -17,16 +21,21 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import tempfile
-from dataclasses import dataclass
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from coga import git_carry
-from coga.taskfile import TaskFileError, split_body, with_blackboard
+from coga.config import LOCAL_CONFIG_ENV, RECURRING_WORKTREE_ENV, Config, local_config_path
+from coga.notification import notify
+from coga.run_state import RunStateError, launch_tmp_scope
+from coga.task_env import TASK_ENV_KEYS
 
 #: Prefix of the branches `git/ticket-enter` opens for ticket work.
 TICKET_BRANCH_PREFIX = "coga/"
+
+
+#: The subject of the commit that publishes a recurring run's changes.
+COMMIT_MESSAGE = "coga: recurring run"
 
 
 class RecurringCheckoutError(Exception):
@@ -124,7 +133,8 @@ def fetch_base(base: str, remote: str, cwd: Path | None = None) -> str:
     updates the tracking ref even when the remote has a narrow fetch refspec.
     """
     tracking = f"refs/remotes/{remote}/{base}"
-    _out(cwd, "fetch", "--quiet", remote, f"+refs/heads/{base}:{tracking}")
+    # The caller reads the tracking ref. Leave the owner's FETCH_HEAD alone.
+    _out(cwd, "fetch", "--quiet", "--no-write-fetch-head", remote, f"+refs/heads/{base}:{tracking}")
     return tracking
 
 
@@ -137,245 +147,150 @@ def fetch_and_compare(base: str, remote: str, cwd: Path | None = None) -> tuple[
     return int(ahead), int(behind)
 
 
-@dataclass(frozen=True)
-class PreparedCheckout:
-    """The result of `prepare_checkout`.
+def detach_from_invoker() -> None:
+    """Drop the invoking ticket so a failed sweep cannot report onto it."""
+    for key in TASK_ENV_KEYS:
+        os.environ.pop(key, None)
 
-    `refusal` is the message to show the operator, or None when the sweep may
-    proceed. `moved` says a fast-forward changed `HEAD`, so configuration and
-    the owner gate must be read again before scanning.
+
+def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
+    """Run `coga <argv>` in a temporary worktree of `<remote>/<base>`; return its exit.
+
+    None means `cfg.repo_root` is not in a Git work tree: there is nothing to
+    fetch or publish, and the caller runs the work in place. A repository
+    without a remote refuses (exit 2). The child's exit code is returned, or
+    2 when the publication failed. Nothing retries a conflicting rebase or a
+    failed push: the alert names the unpushed commits for a human to reconcile.
+
+    The worktree lives in this checkout's locked launch scratch
+    (`coga.run_state.launch_tmp_scope`), named after the host repository. A
+    crashed run's scratch is removed by the next launch's orphan sweep, before
+    `git worktree prune` clears its registration. Fetch and push run in the
+    original checkout, so a relative remote URL resolves as configured.
     """
-
-    refusal: str | None = None
-    moved: bool = False
-
-
-_NO_TASK = "No period task was created."
-
-
-def _refused(reason: str) -> PreparedCheckout:
-    return PreparedCheckout(f"Recurring sweep refused: {reason}. {_NO_TASK}")
-
-
-def prepare_checkout(cwd: Path) -> PreparedCheckout:
-    """Bring the checkout to the remote base once, before a sweep creates anything.
-
-    `cwd` is the Coga root (the directory holding `coga.toml`). Outside a Git
-    work tree nothing is published and the checkout is used as it is. The
-    checkout must be on the base branch (`require_base_branch`). With no
-    publication remote that is the whole check. Otherwise tracked
-    modifications under the Coga root refuse, except recurring template
-    blackboards (`recurring/<name>/ticket.md`) and event logs (a ticket's
-    `events.log`, files under `log/`), whose appends are carried with
-    `git_carry.carry_log_bytes`:
-    the sweep must never fast-forward over, or publish alongside, someone's
-    uncommitted ticket edit. Untracked files never refuse. The base is then
-    fetched; a local base ahead of or diverged from `<remote>/<base>` refuses,
-    because every period publishes onto the remote tip. A base behind it is
-    fast-forwarded in place, with those carried files kept.
-    """
+    root = cfg.repo_root.resolve()
     try:
-        if not inside_work_tree(cwd):
-            return PreparedCheckout()
-        start = current_branch(cwd)
-        remote = base_remote(start, cwd) if start else None
-        require_base_branch(start, remote, cwd)
+        if not inside_work_tree(root):
+            return None
+        top = Path(_out(root, "rev-parse", "--show-toplevel")).resolve()
+        coga_rel = root.relative_to(top)
+        remote = publication_remote(root)
         if remote is None:
-            return PreparedCheckout()
-        top = Path(_out(cwd, "rev-parse", "--show-toplevel")).resolve()
-        coga_rel = _relative_to_top(cwd, top)
-        changes = _carried_changes(top, coga_rel)
-        event_logs = {path for path in changes if _is_event_log(top, coga_rel, path)}
-        ahead, behind = fetch_and_compare(start, remote, cwd)
-        if ahead:
-            if behind:
-                state = f"has diverged from `{remote}/{start}` ({ahead} ahead, {behind} behind)"
-            else:
-                state = f"is {ahead} commit(s) ahead of `{remote}/{start}`"
-            return PreparedCheckout(
-                f"Recurring sweep refused: local `{start}` {state}. Every period "
-                f"publishes onto `{remote}/{start}`, and the sweep only "
-                f"fast-forwards `{start}` to it, so push or reconcile `{start}` "
-                f"first. {_NO_TASK}"
+            raise RecurringCheckoutError(
+                f"{top} has no Git remote; recurring work runs in a worktree of "
+                "`<remote>/<base>` and publishes there"
             )
-        target = _out(top, "rev-parse", f"refs/remotes/{remote}/{start}")
-        # Untracked (or ignored) event logs the incoming base adds would stop
-        # the fast-forward; carry them by the same rule.
-        for path in _untracked_event_logs(top, coga_rel, target):
-            changes.setdefault(path, False)
-            event_logs.add(path)
-        baselines, index = _plan_carry(top, changes, target, frozenset(event_logs))
-        if behind:
-            _fast_forward(top, start, target, f"{remote}/{start}", baselines, index,
-                          frozenset(event_logs))
-    except (RecurringCheckoutError, git_carry.GitCarryError, TaskFileError, OSError, UnicodeError) as exc:
-        return _refused(str(exc))
-    return PreparedCheckout(moved=bool(behind))
-
-
-def _relative_to_top(cwd: Path, top: Path) -> str:
+        base = _expected_base(remote, root)
+    except (RecurringCheckoutError, ValueError) as exc:
+        return _alert(cfg, f"recurring did not run: {exc}")
     try:
-        return cwd.resolve().relative_to(top).as_posix()
-    except ValueError as exc:
-        raise RecurringCheckoutError(f"{cwd} is outside the Git work tree {top}") from exc
-
-
-def _join(prefix: str, name: str) -> str:
-    return name if prefix == "." else f"{prefix}/{name}"
-
-
-def _is_event_log(top: Path, coga_rel: str, path: str) -> bool:
-    """A one-writer event log: a file under `log/`, or a ticket's `events.log`."""
-    if path.startswith(_join(coga_rel, "log/")):
-        return True
-    tasks = _join(coga_rel, "tasks/")
-    directory, _, name = path.rpartition("/")
-    return (path.startswith(tasks) and name == "events.log"
-            and (top / directory / "ticket.md").is_file())
-
-
-def _untracked_event_logs(top: Path, coga_rel: str, target: str) -> list[str]:
-    specs = [f":(top,literal){_join(coga_rel, 'log')}", f":(top,glob){_join(coga_rel, 'tasks')}/**/events.log"]
-    listed = _out(top, "ls-files", "--others", "--full-name", "-z", "--", *specs)
-    paths = [p for p in listed.split("\0") if p and _is_event_log(top, coga_rel, p)]
-    return [p for p in paths if _git(top, "cat-file", "-e", f"{target}:{p}").returncode == 0]
-
-
-def _carried_changes(top: Path, coga_rel: str) -> dict[str, bool]:
-    """Map exempt tracked modifications to whether the index also changed."""
-    spec = f":(top,literal){coga_rel}" if coga_rel != "." else "."
-    status = _git(top, "status", "--porcelain=v1", "-z", "--untracked-files=no",
-                  "--no-renames", "--ignore-submodules=untracked", "--", spec)
-    if status.returncode:
-        raise RecurringCheckoutError(f"git status failed: {status.stderr.strip()}")
-    template = re.compile(re.escape(_join(coga_rel, "recurring/")) + r"[^/]+/ticket\.md")
-    changes = {}
-    for entry in filter(None, status.stdout.split("\0")):
-        xy, path = entry[:2], entry[3:]
-        if xy in (" M", "M ", "MM") and (
-            template.fullmatch(path) or _is_event_log(top, coga_rel, path)
-        ):
-            # Only regular-file content is state. Do not carry a mode or type change.
-            spec = f":(top,literal){path}"
-            if (not (top / path).is_symlink() and (top / path).is_file()
-                    and not _out(top, "diff", "--summary", "HEAD", "--", spec)
-                    and not _out(top, "diff", "--cached", "--summary", "HEAD", "--", spec)):
-                changes[path] = xy[0] == "M"
-                continue
-        raise RecurringCheckoutError(f"uncommitted changes to tracked files under the Coga root "
-                                     f"(`{path}`); commit, stash or discard them first")
-    return changes
-
-
-def _carry_bytes(
-    path: str, before: bytes, local: bytes, incoming: bytes, event_logs: frozenset[str],
-) -> bytes:
-    if path in event_logs:
-        return git_carry.carry_log_bytes(path, before, local, incoming)
-
-    # Templates historically use universal newlines.
-    def text(data: bytes) -> str:
-        return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-
-    published = text(incoming)
-    result = _carry_text(path, text(before), text(local), published)
-    return incoming if result == published else result.encode("utf-8")
-
-
-def _carry_text(path: str, before: str, local: str, incoming: str) -> str:
-    definition, old_board = split_body(before)
-    working_definition, board = split_body(local)
-    if working_definition != definition:
-        raise RecurringCheckoutError(f"uncommitted edits above the blackboard fence in `{path}`")
-    _, new_board = split_body(incoming)
-    if board == old_board or board == new_board:
-        return incoming
-    if new_board != old_board:
-        raise RecurringCheckoutError(f"both checkouts changed the blackboard in `{path}`; reconcile it first")
-    assert board is not None
-    return with_blackboard(incoming, board)
-
-
-def _plan_carry(
-    top: Path, changes: dict[str, bool], target: str,
-    event_logs: frozenset[str] = frozenset(),
-) -> tuple[dict[str, bytes], dict[str, tuple[str, str]]]:
-    # Compute and validate both the index and working result before clearing
-    # anything. Touch only paths that the incoming commit also changes.
-    baselines: dict[str, bytes] = {}
-    index: dict[str, tuple[str, str]] = {}
-    for path, staged in changes.items():
-        tracked = _git(top, "cat-file", "-e", f"HEAD:{path}").returncode == 0
-        before = _git_blob(top, f"HEAD:{path}") if tracked or path not in event_logs else b""
-        local = (top / path).read_bytes()
-        spec = f":(top,literal){path}"
-        changed = _out(top, "diff", "--name-only", "HEAD", target, "--", spec)
-        incoming = before
-        if changed:
-            mode = _out(top, "ls-tree", target, "--", spec).partition(" ")[0]
-            if mode not in ("100644", "100755"):
-                raise RecurringCheckoutError(f"the incoming base removes or replaces `{path}`; reconcile it first")
-            incoming = _git_blob(top, f"{target}:{path}")
-        if staged:
-            staged_data = _git_blob(top, f":{path}")
-            merged_stage = _carry_bytes(path, before, staged_data, incoming, event_logs)
-            if changed:
-                blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=top,
-                                      input=merged_stage, capture_output=True)
-                if blob.returncode:
-                    raise RecurringCheckoutError(f"cannot save staged `{path}`: {os.fsdecode(blob.stderr).strip()}")
-                index[path] = (mode, blob.stdout.decode("ascii").strip())
-        _carry_bytes(path, before, local, incoming, event_logs)
-        if changed:
-            baselines[path] = before
-    return baselines, index
-
-
-def _fast_forward(
-    top: Path, base: str, target: str, tracking: str,
-    baselines: dict[str, bytes], index: dict[str, tuple[str, str]],
-    event_logs: frozenset[str] = frozenset(),
-) -> None:
-    carried = tuple(baselines)
-    old_index = _out(top, "write-tree") if index else None
-    with tempfile.TemporaryDirectory() as temporary:
-        backup = Path(temporary)
-        git_carry.save_carried_files(top, carried, backup)
-        try:
-            git_carry.clear_carried_changes(top, carried, staged=bool(index))
-            merged = _git(top, "merge", "--ff-only", "--no-autostash",
-                          "--no-overwrite-ignore", "--quiet", target)
-            if merged.returncode:
-                raise RecurringCheckoutError(f"could not fast-forward `{base}` to `{tracking}`: "
-                                             f"{(merged.stderr or merged.stdout).strip()}")
-            # Include appends from Git's post-merge hook and the actual files
-            # saved just before the merge, as the publication script does.
-            for path, before in baselines.items():
-                dest = top / path
-                if dest.is_symlink() or not dest.is_file():
-                    raise RecurringCheckoutError(f"cannot restore state into `{path}` after the pull")
-                local = (backup / path).read_bytes()
-                published = dest.read_bytes()
-                content = _carry_bytes(path, before, local, published, event_logs)
-                if content != published:
-                    dest.write_bytes(content)
-            for path, (mode, oid) in index.items():
-                _out(top, "update-index", "--cacheinfo", mode, oid, path)
-        except BaseException:
+        with launch_tmp_scope(cfg) as scope:
+            tree = scope.path / top.name
             try:
-                if old_index:
-                    _out(top, "restore", "--source", old_index, "--staged", "--",
-                         *(f":(top,literal){path}" for path in index))
+                _out(top, "worktree", "prune")
+                start = _out(root, "rev-parse", fetch_base(base, remote, root))
+                _out(top, "worktree", "add", "--quiet", "--detach", str(tree), start)
+            except RecurringCheckoutError as exc:
+                return _alert(cfg, f"recurring did not run: {exc}")
+            code = 2
+            try:
+                if not (tree / coga_rel / "coga.toml").is_file():
+                    return _alert(cfg, f"recurring did not run: `{remote}/{base}` has no "
+                                       f"Coga root at `{coga_rel.as_posix()}`")
+                env = {
+                    **os.environ,
+                    RECURRING_WORKTREE_ENV: str(tree / coga_rel),
+                    LOCAL_CONFIG_ENV: str(local_config_path(root)),
+                }
+                child = subprocess.Popen(
+                    [sys.executable, "-m", "coga.cli", *argv], cwd=tree / coga_rel, env=env,
+                )
+                try:
+                    code = child.wait()
+                except KeyboardInterrupt:
+                    # Ctrl-C reached the child too: let it stop, then keep the
+                    # finished jobs' results before the worktree is removed.
+                    child.wait()
+                    _preserve(cfg, tree, coga_rel, start, remote, base)
+                    raise
+                published = _publish(cfg, root, tree, coga_rel, start, remote, base)
+            except (RecurringCheckoutError, OSError) as exc:
+                published = not _alert(cfg, f"recurring work was not published: {exc}")
             finally:
-                git_carry.restore_carried_files(top, carried, backup)
-            raise
+                _git(top, "worktree", "remove", "--force", str(tree))
+                _git(top, "worktree", "prune")
+    except RunStateError as exc:
+        return _alert(cfg, f"recurring did not run: {exc}")
+    return code or (0 if published else 2)
 
 
-def _git_blob(top: Path, revision: str) -> bytes:
-    result = subprocess.run(["git", "cat-file", "blob", revision], cwd=top, capture_output=True)
-    if result.returncode:
-        raise RecurringCheckoutError(f"cannot read `{revision}`: {os.fsdecode(result.stderr).strip()}")
-    return result.stdout
+def _publish(
+    cfg: Config, root: Path, tree: Path, coga_rel: Path, start: str, remote: str, base: str,
+) -> bool:
+    """Commit everything in `tree` and push it to `<remote>/<base>`; True on success."""
+    target = f"`{remote}/{base}`"
+    branch = current_branch(tree)
+    if branch:
+        return not _alert(cfg, f"a recurring job left the worktree on branch `{branch}`; "
+                               f"nothing was pushed to {target}")
+    head = _out(tree, "rev-parse", "HEAD")
+    if _git(tree, "merge-base", "--is-ancestor", start, head).returncode:
+        return not _alert(cfg, f"a recurring job moved the worktree off {target}; "
+                               "nothing was pushed")
+    head = _commit(tree, coga_rel)
+    if head == start:
+        return True
+    # The base moves while jobs run (the owner's own publishes, merged pull
+    # requests, a job's direct push): land on its current tip, once.
+    tip = _out(root, "rev-parse", fetch_base(base, remote, root))
+    if _git(tree, "rebase", "--quiet", "--onto", tip, start).returncode:
+        _git(tree, "rebase", "--abort")
+        return not _alert(cfg, f"recurring commits {start}..{head} conflict with {target}; "
+                               f"nothing was pushed. Reconcile them by hand, for example "
+                               f"with `git cherry-pick {start}..{head}`")
+    start, head = tip, _out(tree, "rev-parse", "HEAD")
+    pushed = _git(root, "push", "--quiet", remote, f"{head}:refs/heads/{base}")
+    if pushed.returncode:
+        reason = (pushed.stderr or pushed.stdout).strip()
+        return not _alert(cfg, f"pushing recurring commits {start}..{head} to {target} "
+                               f"failed: {reason}. Reconcile them by hand, for example "
+                               f"with `git cherry-pick {start}..{head}`")
+    print(f"recurring: pushed {head[:12]} to {target}", file=sys.stderr)
+    return True
+
+
+def _commit(tree: Path, coga_rel: Path) -> str:
+    """Commit everything the jobs changed in `tree`; return `HEAD`."""
+    _out(tree, "add", "--all")
+    # Logs are state even where a user ignore rule (such as `*.log`) hides them.
+    logs = [f":(literal){(coga_rel / 'log').as_posix()}",
+            f":(glob){(coga_rel / 'tasks').as_posix()}/**/events.log"]
+    ignored = _out(tree, "ls-files", "-z", "--others", "--ignored", "--exclude-standard",
+                   "--", *logs)
+    if ignored:
+        _out(tree, "add", "--force", "--", *(f":(literal){p}" for p in ignored.split("\0") if p))
+    if _git(tree, "diff", "--cached", "--quiet").returncode:
+        _out(tree, "commit", "--quiet", "--no-verify", "-m", COMMIT_MESSAGE)
+    return _out(tree, "rev-parse", "HEAD")
+
+
+def _preserve(
+    cfg: Config, tree: Path, coga_rel: Path, start: str, remote: str, base: str,
+) -> None:
+    """Commit an interrupted run's results without pushing; alert with the commit."""
+    head = _commit(tree, coga_rel)
+    if head != start:
+        _alert(cfg, f"recurring was interrupted; its results {start}..{head} were not "
+                    f"pushed to `{remote}/{base}`. Reconcile them by hand, for example "
+                    f"with `git cherry-pick {start}..{head}`")
+
+
+def _alert(cfg: Config, message: str) -> int:
+    print(message, file=sys.stderr)
+    notify(cfg, f"⚠️ {cfg.repo_root.name}: {message}",
+           kind="recurring-error", important=True, fatal=False)
+    return 2
+
 
 
 # --- one sweep per repository ---------------------------------------------------
@@ -423,8 +338,9 @@ def _local_identity(path: str, base: Path) -> str:
     return str(local.resolve())
 
 
-def _identity_remote(path: Path) -> str | None:
-    """Use the base branch's upstream even in a detached or feature worktree."""
+def publication_remote(path: Path) -> str | None:
+    """The remote recurring work publishes to: the base branch's upstream,
+    found even from a detached or ticket-branch checkout; None without one."""
     remotes = _out(path, "remote").splitlines()
     if not remotes:
         return None
@@ -466,7 +382,7 @@ def repo_identity(path: Path) -> str:
     try:
         if not inside_work_tree(path):
             return str(path.resolve())
-        remote = _identity_remote(path)
+        remote = publication_remote(path)
         if remote is not None:
             url = _git(path, "remote", "get-url", remote)
             if url.returncode == 0 and url.stdout.strip():

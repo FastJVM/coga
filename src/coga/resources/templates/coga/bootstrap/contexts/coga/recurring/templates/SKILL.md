@@ -87,7 +87,8 @@ An absent or repeated fence requires repair. [State publication](../SKILL.md#pub
   see [delegation](../delegation/SKILL.md).
 - `workflow` defaults to the one-step `recurring/body`. A custom workflow
   may use any resolvable steps, except the branch enter/exit pair. Add the
-  [recurring step scripts](../../git/SKILL.md#recurring-step-scripts) to publish its runs.
+  [recurring step scripts](../../git/SKILL.md#recurring-step-scripts) so a
+  finished run is deleted; the recurring worktree's push publishes it.
 - `title` defaults to the humanized job name. Runs inherit `owner`, `agent`,
   `contexts` and `secrets`. Omit owner and agent in portable definitions
   to use repo defaults. An unknown agent prevents creation.

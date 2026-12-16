@@ -1,6 +1,6 @@
 ---
 name: git/recurring-exit
-description: Step-change script for recurring runs — publish only the run ticket (or its removal once done) and its logs to the base, never code; also the runner's template-state publisher.
+description: Step-change script for recurring runs — deletes a finished run so the recurring worktree's final push publishes its removal; never commits or pushes.
 ---
 
 A workflow that declares `exit: git/recurring-exit` makes Coga run this
@@ -9,27 +9,8 @@ directory's `run.py` after every step change: `coga bump`, `coga mark done`,
 a delegated run. Do not list it as a workflow step. `coga/git`
 ("Recurring step scripts") owns the contract.
 
-1. It fetches `<remote>/<base>` from `## Dev` (or the current branch and its
-   remote when nothing is recorded) and builds one commit on it in a
-   temporary index: the run's task files with their `events.log` files, or,
-   when the run is `done`, their recursive removal plus the retired logs the
-   deletion will produce. It changes no local file and pushes `<oid>:<base>`.
-2. Only after that push succeeds does it delete a `done` run from the working
-   tree, retiring its logs to exactly the published bytes. It fast-forwards the local base when it is an ancestor and warns
-   otherwise. Other tickets' files and unpushed local base commits are never
-   published.
-
-`run.py publish-state --state <name>... --remove <run-leaf>...`
-is the recurring runner's own publication, once per sweep or named launch:
-template state files (the remote's text above each fence plus the local
-blackboard region), removals of leftovers the sweep deleted with their
-retired logs. The session publisher sends the sweep's outcome lines when
-the session ends. Each publisher checks the logs before pushing and refuses
-if their history diverges (see `coga/git`, "Logs").
-
-It never commits, pushes or switches code; a job that changes code opens its
-own branch and pull request. It refuses a `branch:` under `## Dev`. Outside a
-Git work tree, or when the base has no remote, it publishes nothing and says
-so (a `done` run is still deleted). It stops at the first Git failure, a
-rejected push included, with Git's message and local state intact; the step
-change has already landed locally, and `coga sync <ref>` retries it.
+When the run is `done`, it deletes the run from the working tree as
+`coga delete` would, retiring its `events.log` files to `coga/log/retired/`.
+Otherwise it does nothing. It never commits, pushes or switches branches:
+the recurring worktree's final push publishes the run, its removal and
+everything else the jobs changed.

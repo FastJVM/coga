@@ -86,7 +86,8 @@ overrides them in `[aliases]`.
 Every command run as the outermost `coga` process publishes the session's
 Coga state when it ends ([session publish](../git/SKILL.md#session-publish)),
 except help, `--version`, read-only launches (`status`, `show`, `usage`),
-`recurring list`, `init`, `uninstall` and `sync` with no argument, which
+`recurring` and its subcommands, `run recurring-scan`, `init`, `uninstall` and
+`sync` with no argument, which
 publishes itself. The command keeps its own exit status if automatic publication fails.
 `coga sync` retries publication and returns the publisher’s exit status.
 

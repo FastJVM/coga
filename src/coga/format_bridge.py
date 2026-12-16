@@ -36,7 +36,7 @@ from pathlib import Path
 
 import typer
 
-from coga.config import Config, ConfigError
+from coga.config import Config, ConfigError, in_recurring_worktree
 from coga.lifecycle import REMOVED_STATUS_MIGRATIONS
 from coga.migration_files import JOURNAL_ENV, checked_path, deletion_paths, restore_files
 from coga.paths import (
@@ -47,7 +47,7 @@ from coga.recurring_activity import check_activity
 from coga.run_state import preflight_work_dir, tmp_root
 from coga.step_scripts import exit_failure
 from coga.recurring import LegacyLedger, unmigrated_templates
-from coga.session import SUPPRESS_FILE_ENV, suppress_session_exit
+from coga.session import suppress_session_exit
 from coga.tasks import TaskRef, list_tasks, read_ticket
 from coga.ticket import TicketError
 from coga.validate import stale_workflow_reason
@@ -197,15 +197,8 @@ def admit(
     `inactive`); otherwise the caller is a launch, which asks first. Every
     non-None result has already suppressed the session exit.
     """
-    location = os.environ.get(SUPPRESS_FILE_ENV)
-    marker = Path(location) if location else None
     try:
-        if marker:
-            marker.touch()
-        code = _admit(cfg, sweep=sweep, inactive=inactive, legacy=legacy or LegacyLedger(cfg))
-        if marker and code is None:
-            marker.unlink(missing_ok=True)
-        return code
+        return _admit(cfg, sweep=sweep, inactive=inactive, legacy=legacy or LegacyLedger(cfg))
     except BaseException:
         suppress_session_exit()
         raise
@@ -295,18 +288,22 @@ def _apply(cfg: Config, found: Detection, journal: Path) -> int | None:
 
 
 def _migrate(cfg: Config, found: Detection, journal: Path) -> int | None:
-    checked = subprocess.run(
-        [sys.executable, str(_git_script()), "check"], cwd=cfg.repo_root,
-        text=True, stdout=subprocess.PIPE, check=False,
-    )
-    if checked.returncode != 0:
-        _say(f"cannot migrate automatically; nothing was changed. Or migrate by hand with\n"
-             f"{_commands(found.commands())}")
-        return _stop(2)
-    if detect(cfg, LegacyLedger(cfg)) != found:
-        _say("migration targets changed during preflight; retry from the current checkout")
-        return _stop(2)
-    state = json.loads(checked.stdout)
+    if in_recurring_worktree(cfg.repo_root):
+        # The worktree's final push publishes the migrated files with the run.
+        state: dict = {"mode": "worktree"}
+    else:
+        checked = subprocess.run(
+            [sys.executable, str(_git_script()), "check"], cwd=cfg.repo_root,
+            text=True, stdout=subprocess.PIPE, check=False,
+        )
+        if checked.returncode != 0:
+            _say(f"cannot migrate automatically; nothing was changed. Or migrate by hand with\n"
+                 f"{_commands(found.commands())}")
+            return _stop(2)
+        if detect(cfg, LegacyLedger(cfg)) != found:
+            _say("migration targets changed during preflight; retry from the current checkout")
+            return _stop(2)
+        state = json.loads(checked.stdout)
     workers = (
         (["migrate-in-progress"] if found.in_progress else [])
         + (["migrate-removed-statuses"] if found.removed else [])
@@ -331,7 +328,7 @@ def _migrate(cfg: Config, found: Detection, journal: Path) -> int | None:
             raise _RecoveryNeeded("local Git catch-up failed after creating the migration commit")
         if interrupted or code:
             return _stop(1)
-        if state["mode"] != "git":
+        if state["mode"] == "none":
             _say("not a Git checkout; migrated in place without a commit", err=False)
         return None
     finally:
