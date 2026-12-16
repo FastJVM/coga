@@ -41,7 +41,7 @@ workflow:
     - coga/steps/code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 6 (open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -501,6 +501,7 @@ Follow `coga/knowledge`: one owner per fact.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1367
 reviewed: f4f48b7f556a597ae1e95065b1de8ae4f4847894
 branch: coga/warn-when-coga-delete-or-coga-retire-leaves-a-li
 base: main
