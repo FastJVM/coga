@@ -36,7 +36,6 @@ from pathlib import Path
 from coga.atomicio import atomic_write_text
 from coga.blackboard import (
     Blocker,
-    append_to_section_text,
     resolve_blockers_text,
     scan_blockers,
 )
@@ -63,11 +62,7 @@ STAMP_FORMAT = "%Y-%m-%d %H:%M"
 # The only two asks the script may answer: the entire parsed reason, case
 # sensitive. Anything else goes to the agent's full-text review.
 _DEPENDS_ON = re.compile(r"Depends on (?P<ref>[^\s:]+):(?: done)?")
-# What ends an ask's own text: the next record, a heading or a thematic
-# break (`append_to_section_text` separates sections with `---`).
-_RECORD = re.compile(r"^- \[[ xX]\] ")
 _HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
-_BREAK = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?\r?\n)---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _BLOCKED_STATUS = re.compile(
     r"^status:[ \t]*(?P<quote>[\"']?)blocked(?P=quote)(?P<rest>[ \t]*(?:#[^\r\n]*)?)(?=\r?$)",
@@ -96,10 +91,10 @@ class OpenAsk:
         return "\n".join((self.blocker.reason, *self.continuation))
 
 
-def ask_key(blocker: Blocker) -> str:
-    """Stable digest of the ask's id, creation time, asker and exact reason."""
+def ask_key(blocker: Blocker, continuation: tuple[str, ...]) -> str:
+    """Bind a worklist command to the whole ask, including later conditions."""
     stamp = blocker.created_at.strftime(STAMP_FORMAT) if blocker.created_at else ""
-    raw = f"{blocker.id}\n{stamp}\n{blocker.actor}\n{blocker.reason}"
+    raw = "\n".join((blocker.id, stamp, blocker.actor, blocker.reason, *continuation))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
@@ -108,10 +103,14 @@ def task_index(cfg: Config) -> dict[str, TaskRef]:
     return {ref.id_slug: ref for ref in list_tasks(cfg)}
 
 
-def _continuation(lines: list[str], index: int) -> tuple[str, ...]:
+def _continuation(lines: list[tuple[str, bool]], start: int, end: int) -> tuple[str, ...]:
     out: list[str] = []
-    for line in lines[index + 1:]:
-        if _RECORD.match(line) or _HEADING.match(line) or _BREAK.match(line):
+    for line, fenced in lines[start:end]:
+        if not fenced and _HEADING.match(line.rstrip("\r\n")):
+            # Coga inserts a separator before a new section. A separator
+            # followed by more ask text must never hide that text.
+            if out and out[-1] == "---":
+                out.pop()
             break
         if line.strip():
             out.append(line.rstrip())
@@ -120,12 +119,14 @@ def _continuation(lines: list[str], index: int) -> tuple[str, ...]:
 
 def open_asks_in(region: str) -> list[tuple[Blocker, tuple[str, ...]]]:
     """Open asks in a blackboard region, each with its continuation lines."""
-    lines = region.splitlines()
-    return [
-        (blocker, _continuation(lines, index))
-        for blocker, index in scan_blockers(region)
-        if not blocker.resolved
-    ]
+    lines = list(markdown_lines(region))
+    records = scan_blockers(region)
+    asks = []
+    for i, (blocker, index) in enumerate(records):
+        if not blocker.resolved:
+            end = records[i + 1][1] if i + 1 < len(records) else len(lines)
+            asks.append((blocker, _continuation(lines, index + 1, end)))
+    return asks
 
 
 def scan(cfg: Config, index: dict[str, TaskRef]) -> list[OpenAsk]:
@@ -142,7 +143,7 @@ def scan(cfg: Config, index: dict[str, TaskRef]) -> list[OpenAsk]:
         for blocker, continuation in open_asks_in(region):
             found.append(OpenAsk(
                 ref=ref, title=ticket.title, owner=ticket.owner, blocker=blocker,
-                key=ask_key(blocker), continuation=continuation,
+                key=ask_key(blocker, continuation), continuation=continuation,
             ))
     return found
 
@@ -197,15 +198,20 @@ def upsert_check(region: str, key: str, now: datetime) -> str:
     """Set this ask's `last_checked` stamp under `## Blocker checks`, in place."""
     entry = f"- {key} last_checked: {now.strftime(STAMP_FORMAT)}"
     section = next((s for s in body_sections(region) if s.heading == CHECKS_HEADING), None)
-    if section is not None:
-        stamp = re.compile(rf"^- {re.escape(key)} last_checked:[^\r\n]*")
-        offset = section.content_start
-        for line, fenced in markdown_lines(region[section.content_start:section.end]):
-            match = None if fenced else stamp.match(line)
-            if match:
-                return region[:offset] + entry + region[offset + match.end():]
-            offset += len(line)
-    return append_to_section_text(region, CHECKS_HEADING, entry)
+    newline = "\r\n" if "\r\n" in region else "\n"
+    if section is None:
+        separator = newline if region.endswith("\n") else newline * 2
+        return region + separator + newline.join(("---", "", f"## {CHECKS_HEADING}", "", entry, ""))
+    stamp = re.compile(rf"^- {re.escape(key)} last_checked:[^\r\n]*")
+    offset = section.content_start
+    for line, fenced in markdown_lines(region[section.content_start:section.end]):
+        match = None if fenced else stamp.match(line)
+        if match:
+            return region[:offset] + entry + region[offset + match.end():]
+        offset += len(line)
+    # Insert at the live heading. A plain heading search can hit a fenced example.
+    at = section.content_start
+    return region[:at] + newline + entry + newline + region[at:]
 
 
 def release(text: str, region: str, new_region: str) -> str:
@@ -252,9 +258,10 @@ def resolve(
     if ticket.status != "blocked":
         raise ResolveError(f"{target_ref} is {ticket.status or 'without status'}, not blocked")
     region = read_blackboard(path, expected_bytes=raw)
+    asks = open_asks_in(region)
     matches = [
-        (blocker, continuation) for blocker, continuation in open_asks_in(region)
-        if blocker.id == blocker_id and ask_key(blocker) == key
+        (blocker, continuation) for blocker, continuation in asks
+        if blocker.id == blocker_id and ask_key(blocker, continuation) == key
     ]
     if len(matches) != 1:
         raise ResolveError(
@@ -279,6 +286,9 @@ def resolve(
     if not answer or "\n" in answer or "\r" in answer:
         raise ResolveError(f"{NAME}: --answer must be one nonblank line of evidence")
 
+    # The shared writer matches first-line records, without continuations.
+    if sum(other == blocker for other, _ in asks) != 1:
+        raise ResolveError(f"{target_ref}: ambiguous blocker record for id={blocker_id}")
     resolved_region = resolve_blockers_text(region, actor, {blocker: answer})
     if open_asks_in(resolved_region):
         replace_blackboard(path, resolved_region, expected_bytes=raw)

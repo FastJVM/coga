@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -92,6 +93,8 @@ def render_worklist(script: Path, asks: list) -> str:
         blocker = ask.blocker
         asked = blocker.created_at.strftime("%Y-%m-%d %H:%M") if blocker.created_at else "?"
         command = shlex.join([*base, ask.ref.id_slug, blocker.id, "--key", ask.key])
+        # The ask may quote its own fenced examples.
+        fence = "~" + max(re.findall(r"~{4,}", ask.text), key=len, default="~~~")
         lines += [
             f"### `{ask.ref.id_slug}` ask `{blocker.id}`", "",
             f"- title: {ask.title}",
@@ -99,9 +102,9 @@ def render_worklist(script: Path, asks: list) -> str:
             f"- asked: {asked} by {blocker.actor}",
             f"- ask key: `{ask.key}`",
             "- ask:", "",
-            "  ~~~~text",
+            f"  {fence}text",
             *(f"  {line}" for line in ask.text.splitlines()),
-            "  ~~~~", "",
+            f"  {fence}", "",
             f"- check: `{command} --checked`",
             f"- answer: `{command} --answer '<evidence>'`", "",
         ]

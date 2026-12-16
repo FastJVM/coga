@@ -8,6 +8,7 @@ touches this repository's own tickets.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -158,8 +159,8 @@ def _asks(path: Path) -> list:
 
 
 def _key(path: Path, index: int = 0) -> tuple[str, str]:
-    blocker, _ = _asks(path)[index]
-    return blocker.id, helper.ask_key(blocker)
+    blocker, continuation = _asks(path)[index]
+    return blocker.id, helper.ask_key(blocker, continuation)
 
 
 def _in_process_helper(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]]) -> None:
@@ -219,7 +220,7 @@ def read_ticket_at(path: Path):  # type: ignore[no-untyped-def]
 
 
 @pytest.mark.parametrize("reason", [
-    "Depends on dep",                       # unique prefix of `dependency`
+    "Depends on dep:",                      # unique prefix of `dependency`
     "Depends on dependency: finished",      # descriptive suffix
     "Depends on dependency: done and the owner grants SSH access",  # mixed
     "depends on dependency:",               # case sensitive
@@ -254,11 +255,12 @@ def test_everything_else_goes_to_the_worklist(
     assert f"--key {key} --answer '<evidence>'`" in worklist
 
 
+@pytest.mark.parametrize("prefix", ["", "- [ ] ", "---\n", "***\n", "~~~~\n## Example\n~~~~\n"])
 def test_continued_dependency_ask_gets_no_resolution_stamp_or_fyi(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, posts: list,
+    repo: Path, monkeypatch: pytest.MonkeyPatch, posts: list, prefix: str,
 ) -> None:
     _task(repo, "x", status="done")
-    target = _blocked(repo, "target", "Depends on x: done", extra="Owner must also grant SSH access.\n")
+    target = _blocked(repo, "target", "Depends on x: done", extra=prefix + "Owner must also grant SSH access.\n")
     before = target.read_bytes()
     run = _run(repo, monkeypatch)
     _in_process_helper(monkeypatch, [])
@@ -268,7 +270,10 @@ def test_continued_dependency_ask_gets_no_resolution_stamp_or_fyi(
     assert target.read_bytes() == before
     assert posts == [] and _events(target) == ""
     worklist = read_blackboard(run / "ticket.md")
-    assert "  Depends on x: done\n  Owner must also grant SSH access.\n" in worklist
+    assert "  Depends on x: done\n" in worklist
+    assert "Owner must also grant SSH access.\n" in worklist
+    if "~~~~" in prefix:
+        assert "  ~~~~~text\n" in worklist
     blocker_id, key = _key(target)
     with pytest.raises(helper.ResolveError, match="not exactly"):
         helper.resolve(load_config(repo), "target", blocker_id, key, dependency="x")
@@ -354,22 +359,33 @@ def test_partial_then_final_answer_preserves_bytes_and_releases(
     helper.resolve(cfg, "target", second_id, second_key, answer="docs/x.md exists and defines the cap")
     final = target.read_text(encoding="utf-8")
 
-    expected = partial.replace("status: blocked  # parked on asks\n", "status: active  # parked on asks\n", 1)
-    expected_bb = read_blackboard(target)
-    head, _, _ = expected.partition("<!-- coga:blackboard -->")
-    assert final.startswith(head + "<!-- coga:blackboard -->")
-    assert "# keep this comment\ntitle: 'Work target'  # quoted\n" in final
-    assert "id=ex Fenced example\n```\n" in final
-    assert "  resolved: [2026-11-02 10:00] [human:marc] prior answer\n" in final
-    assert "- 0123456789abcdef last_checked: 2026-12-07 09:00\n" in final
-    assert final.count("resolved: ") == 3
-    assert expected_bb.endswith("last_checked: 2026-12-07 09:00\n")
+    # Undo only the expected changes, then compare every original byte.
+    restored, count = re.subn(
+        rb"  resolved: \[[^\n]+?\] \[agent:codex\] [^\n]+\n", b"", target.read_bytes(),
+    )
+    assert count == 2
+    restored = restored.replace(b"- [x]", b"- [ ]", 2).replace(b"status: active", b"status: blocked", 1)
+    assert restored == text.encode("utf-8")
+    assert "[agent:codex] docs/x.md exists and defines the cap" in final
     assert read_ticket_at(target).status == "active"
     assert read_ticket_at(target).frontmatter["step"] == step
     events = _events(target)
     assert f"(id={first_id}, ask={first_key}) by agent:codex, status blocked" in events
     assert f"(id={second_id}, ask={second_key}) by agent:codex, status active" in events
     assert len(posts) == 2 and "*target*" in posts[1][1] and "now active" in posts[1][1]
+
+
+def test_check_stamps_ignore_fenced_section_and_preserve_surrounding_bytes() -> None:
+    example = "\n```md\n## Blocker checks\n- abc last_checked: yesterday\n```\n"
+    notes = "\n## Notes\n\nkeep me  \n"
+    first = helper.upsert_check(example + notes, "abc", NOW)
+    assert first.startswith(example + notes)
+    assert "## Blocker checks\n\n- abc last_checked: 2026-12-14 09:00\n" in first
+    second = helper.upsert_check(first, "abc", datetime(2026, 12, 21, 9))
+    assert second == first.replace("2026-12-14", "2026-12-21")
+    third = helper.upsert_check(second + notes, "def", NOW)
+    assert third.startswith(example + notes) and third.endswith(notes)
+    assert third.count("- def last_checked:") == 1
 
 
 def test_check_stamps_upsert_in_place_and_interleave_with_reminders(
@@ -450,6 +466,36 @@ def test_changed_ask_text_changes_its_key(repo: Path, monkeypatch: pytest.Monkey
 
     with pytest.raises(helper.ResolveError, match="stale"):
         helper.resolve(load_config(repo), "target", blocker_id, key, checked=True)
+
+
+@pytest.mark.parametrize("mode", ["answer", "checked"])
+def test_grant_added_after_scan_invalidates_agent_command(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, posts: list, mode: str,
+) -> None:
+    target = _blocked(repo, "target", "Needs PR 12 merged")
+    _run(repo, monkeypatch, role="agent")
+    cfg = load_config(repo)
+    ask, = helper.scan(cfg, helper.task_index(cfg))
+    replace_blackboard(target, read_blackboard(target) + "Owner must also grant access.\n")
+    before = target.read_bytes()
+    with pytest.raises(helper.ResolveError, match="stale"):
+        helper.resolve(cfg, "target", ask.blocker.id, ask.key,
+                       **{mode: True if mode == "checked" else "PR 12 merged as abc123"})
+    assert target.read_bytes() == before
+    assert not posts and not _events(target)
+
+
+def test_identical_first_lines_with_different_continuations_cannot_resolve_together(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, posts: list,
+) -> None:
+    line = ASK.format(id="dup", reason="Needs PR 12 merged")
+    target = _task(repo, "target", blackboard="\n## Blockers\n" + line + line + "Grant access too.\n")
+    _run(repo, monkeypatch, role="agent")
+    before = target.read_bytes()
+    with pytest.raises(helper.ResolveError, match="ambiguous"):
+        helper.resolve(load_config(repo), "target", *_key(target), answer="PR 12 merged as abc123")
+    assert target.read_bytes() == before
+    assert not posts and not _events(target)
 
 
 def test_unblocked_target_refuses(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

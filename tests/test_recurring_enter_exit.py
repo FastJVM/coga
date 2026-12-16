@@ -228,6 +228,38 @@ def test_blocked_run_reaches_the_base_and_is_an_open_run_for_the_next_sweep(rec,
     assert "skipped (open run (blocked))" in logs
 
 
+def test_blocker_checks_without_tty_keeps_worklist_and_blocked_recurring_target(rec, capfd):
+    repo, _ = rec
+    jobs = repo.coga_os / "recurring" / "jobs.toml"
+    jobs.parent.mkdir(exist_ok=True)
+    jobs.write_text("[jobs]\nblocker-checks = true\nblackboard-size = true\n", encoding="utf-8")
+    target = create_named(load_config(repo.coga_os), "blackboard-size").ref
+    ticket = read_ticket(target)
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(target.ticket_path)
+    replace_blackboard(target.ticket_path, (
+        "\n## Blockers\n\n- [ ] [2026-12-01 10:00] [agent:claude] id=grant Owner must grant access\n"
+    ))
+    before = target.ticket_path.read_bytes()
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "select blocker checks and seed a blocked run")
+    repo.git("push", "-q", "origin", "main")
+
+    result = CliRunner().invoke(app, ["recurring", "launch", "blocker-checks"])
+
+    output = _output(result, capfd)
+    assert result.exit_code == 2, output
+    assert "agent phase requires a TTY" in output
+    runs = _second_clone(repo) / "coga/tasks/recurring"
+    run = runs / "blocker-checks/ticket.md"
+    assert Ticket.read(run).status == "blocked"
+    board = read_blackboard(run)
+    assert "## Blocker check worklist" in board
+    assert f"`{target.id_slug}` ask `grant`" in board
+    assert "Owner must grant access" in board
+    assert (runs / "blackboard-size/ticket.md").read_bytes() == before
+
+
 def test_autofix_with_problem_lines_and_no_tty_is_blocked_with_its_worklist(rec, capfd):
     """The bundled autofix job end to end without a TTY: its script finds a
     traceback in a ticket log and leaves the step open for the agent half;
