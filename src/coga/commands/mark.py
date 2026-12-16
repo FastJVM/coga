@@ -51,12 +51,6 @@ def done(
         "--message",
         help="Optional FYI to piggy-back on the state-transition broadcast.",
     ),
-    force: bool = typer.Option(
-        False,
-        "--force",
-        help="Finish even if a direct/body ticket committed product code that "
-        "won't reach the control branch (the code will stay stranded).",
-    ),
 ) -> None:
     """Set status to `done`. Allowed from `active`.
 
@@ -64,7 +58,7 @@ def done(
     supervised session instead: no ticket changes, only an audit line.
     """
     if task.startswith(_BOOTSTRAP_PREFIX):
-        _finish_stateless_command(task, message=message, force=force)
+        _finish_stateless_command(task, message=message)
         return
     cfg, ref, ticket = _load(task)
     _require_message_nonempty(message)
@@ -98,7 +92,6 @@ def done(
             slack_text=slack_text,
             image_url=cfg.gif_for("done"),
             echo=f"{ref.id_slug}: done",
-            force=force,
         )
     except (StepScriptError, TaskValidationError) as exc:
         _bail(str(exc))
@@ -163,7 +156,7 @@ _BOOTSTRAP_PREFIX = "bootstrap/"
 STATELESS_DONE_LOG = "done (stateless command)"
 
 
-def _finish_stateless_command(task: str, *, message: str | None, force: bool) -> None:
+def _finish_stateless_command(task: str, *, message: str | None) -> None:
     """End a stateless agent-backed command's session after its audit line lands.
 
     A bootstrap target has no ticket, workflow or status to change, so this is
@@ -176,10 +169,10 @@ def _finish_stateless_command(task: str, *, message: str | None, force: bool) ->
     from coga.logfile import append_log
     from coga.tasks import BootstrapRef, resolve_target
 
-    if message is not None or force:
+    if message is not None:
         _bail(
-            "mark done on a bootstrap/<name> command takes no --message or "
-            "--force; post any roll-up with `coga slack` first."
+            "mark done on a bootstrap/<name> command takes no --message; "
+            "post any roll-up with `coga slack` first."
         )
     try:
         cfg = load_config()

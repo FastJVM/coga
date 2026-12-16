@@ -59,12 +59,6 @@ def bump(
         "--backward",
         help="Human-only: rewind one workflow step.",
     ),
-    force: bool = typer.Option(
-        False,
-        "--force",
-        help="When finishing the final step, allow committed direct/body "
-        "product code to remain stranded off the control branch.",
-    ),
 ) -> None:
     """Finish the current step, or let a human rewind to an earlier step.
 
@@ -226,7 +220,6 @@ def bump(
                 ),
                 image_url=cfg.gif_for("done"),
                 echo=f"{ref.id_slug}: done",
-                force=force,
             )
         except TaskValidationError as exc:
             _bail(str(exc))
