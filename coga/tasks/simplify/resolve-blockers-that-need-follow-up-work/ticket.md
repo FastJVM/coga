@@ -39,7 +39,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -333,14 +333,41 @@ Keep the writer job-local. Megalaunch needs launch preparation and human
 unblock answers every ask. Neither has the same contract. No open product
 questions remain.
 
-Pre-edit validation found five errors on `idle-repo-issue` (legacy workflow
-fields and missing step instructions), none on this task.
+## Implement handoff
 
-Design checks passed. `compose_prompt()` included all ten criteria, the
-proposed shape, exclusions, source map and handoff. `git diff --check`
-passed. Before and after, `.venv/bin/python -m coga.validate --json`
-exited 1 with identical issues. The ticket-enter rebase found the branch
-current with `origin/main` and preserved both live task files byte for byte.
+Implemented by claude (Opus 5.5) in an attended session; owner approved the
+plan on 2026-12-16. Commit `b1bab18fa` on the branch, rebased onto
+`origin/main` with `ticket-enter/run.py rebase`.
+
+Decisions made while implementing:
+
+- `blackboard._scan_blockers` became the public `scan_blockers` (now two
+  consumers). The job needs each ask's line index to detect continuation
+  text without copying the archive/fence projection. That is the only core
+  change besides the legacy removal.
+- A `resolved:` line still attaches to the last record even after
+  intervening text, an existing tested contract
+  (`test_without_open_blockers_follows_the_parsers_final_state`). After the
+  legacy removal, an answered legacy line's `resolved:` would therefore
+  attach to the checkbox ask above it. I left this alone (rare, adopting
+  repos only) and the `coga/blackboard` hand-conversion note covers it.
+  Reviewer: confirm or ask for adjacency-only attachment.
+- An ask's text continues until the next checkbox record, ATX heading or
+  thematic break; blank lines don't count. Any other line makes it
+  non-standalone (agent review).
+- The release splice accepts only one `status: blocked` line (optionally
+  quoted, optional trailing comment, CRLF ok). Any other shape refuses.
+- A failed FYI prints a warning and exits 0 (the answer is saved). A replay
+  finds no matching open ask and exits 1 without writing.
+- `ticket.py` loads `resolve.py` in-process for the matcher (scan,
+  `mechanical_dependency`), but every write goes through the helper as a
+  subprocess, so the actor comes from `completion_identity`.
+- Asks needing a human are not stamped; the agent leaves them. The runbook
+  documents that a refused agent phase leaves the run blocked and suppresses
+  later firings until it is finished or deleted.
+
+Not done here: native Windows/macOS runs (deferred to release per
+`coga-dev/testing`); the job has not run against live tickets.
 
 ## Evaluator review
 
@@ -401,3 +428,90 @@ Focused baseline passed on Linux (58 tests across `test_blackboard.py`,
 `test_blocker_reminders.py`, completion identity and local override).
 The probes used memory or a seeded copy under `$TMPDIR` with notifications
 disabled. No job ran against live tickets.
+
+## PR
+
+```yaml
+title: Add weekly blocker-checks job and drop legacy blocker lines
+author: claude
+author_evidence: >-
+  Implement step run by Claude Opus 5.5 in an attended session; see
+  Implement handoff.
+head: b1bab18fa4d02291698819e71c37736492b1cfee
+base: 669508cc9e85a65a63afff5997e13b4e329460f5
+depth: deep
+rationale: >-
+  New bundled job that writes other tickets' status and blackboards, a
+  byte-splice release path, and removal of a parsing format; inspect the
+  diff, especially resolve.py's identity, matching and write ordering.
+implementation: >-
+  Adds recurring/blocker-checks (ticket.md runbook, ticket.py worker,
+  resolve.py single writer), selects it in coga/recurring/jobs.toml, removes
+  the legacy plain-line blocker format, exposes blackboard.scan_blockers, and
+  updates the blackboard, lifecycle, producers, prompt and field-guide docs.
+deviations: >-
+  scan_blockers is newly public in core (needed for continuation detection).
+  A resolved line under an answered legacy line still attaches to the prior
+  record, per the existing tested contract; documented for hand conversion.
+limitations: >-
+  Linux only; native Windows/macOS deferred to release. No live-ticket run.
+  The worklist shows ask text inside a ~~~~ fence, so an ask containing ~~~~
+  would render oddly (display only).
+files:
+  coga/recurring/jobs.toml: Select blocker-checks in this repo.
+  docs/contexts/coga-dev/codebase/SKILL.md: Source map entry for the job.
+  docs/contexts/coga-dev/internals/compose/SKILL.md: Note the checks section composes like reminders.
+  docs/contexts/coga-dev/packaging/SKILL.md: List blocker-checks among code-carrying recurring dirs.
+  src/coga/blackboard.py: Remove the legacy blocker format; make scan_blockers public.
+  src/coga/resources/prompt-ticket.md: Protect the Blocker checks section.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: >-
+    Define Blocker checks, protect it, and give the legacy hand conversion.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Point dependencies to the job.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: Add the answer FYI row.
+  src/coga/resources/templates/coga/recurring/blocker-checks/resolve.py: The single writer and matcher.
+  src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md: Definition and agent runbook.
+  src/coga/resources/templates/coga/recurring/blocker-checks/ticket.py: Deterministic half and worklist.
+  src/coga/resources/ticket.md: Field guide for Blocker checks.
+  tests/packaged_code.py: Register the job modules for tests.
+  tests/required_package_resources.txt: Pin the three job resources.
+  tests/test_blackboard.py: Legacy lines are plain text.
+  tests/test_blackboard_size.py: Protected-section list includes Blocker checks.
+  tests/test_blocker_checks.py: Job and helper outcomes on disposable repos.
+  tests/test_packaging.py: >-
+    Wheel inventory, lazy carrier, wheel opt-in, and a checkbox fixture for
+    the installed unblock test.
+  tests/test_recurring_scripts.py: Register the scripted template.
+  tests/test_recurring_state.py: List the bundled job.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Implement step; the workflow's peer-review step follows.
+checks:
+  - command: .venv/bin/python -m pytest -q
+    status: passed
+    head: b1bab18fa4d02291698819e71c37736492b1cfee
+    base: 669508cc9e85a65a63afff5997e13b4e329460f5
+    detail: 3158 passed, 27 skipped on Linux after the rebase.
+  - command: .venv/bin/python -m pytest -q tests/test_blocker_checks.py
+    status: passed
+    head: b1bab18fa4d02291698819e71c37736492b1cfee
+    base: 669508cc9e85a65a63afff5997e13b4e329460f5
+    detail: 33 passed; seeded repos under TMPDIR, Slack captured.
+  - command: .venv/bin/python -m coga.validate --json
+    status: passed
+    head: b1bab18fa4d02291698819e71c37736492b1cfee
+    base: 669508cc9e85a65a63afff5997e13b4e329460f5
+    detail: >-
+      Exit 1 with only pre-existing errors on idle-repo-issue; same issues
+      as before the change, plus one upstream empty-description warning on
+      autoclose-ticket.
+  - command: git diff --check
+    status: passed
+    head: b1bab18fa4d02291698819e71c37736492b1cfee
+    base: 669508cc9e85a65a63afff5997e13b4e329460f5
+    detail: No whitespace errors.
+  - command: native Windows and macOS pytest
+    status: not-run
+    detail: Deferred to release per coga-dev/testing.
+```
