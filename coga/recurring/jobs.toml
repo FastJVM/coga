@@ -1,6 +1,7 @@
 [jobs]
 address-pr-comments = true
 blackboard-size = true
+blocker-checks = true
 blocker-reminders = true
 dream = true
 resolve-conflicts = true

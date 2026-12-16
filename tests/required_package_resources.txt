@@ -100,6 +100,9 @@ src/coga/resources/templates/coga/recurring/autofix/ticket.md
 src/coga/resources/templates/coga/recurring/autofix/ticket.py
 src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md
 src/coga/resources/templates/coga/recurring/blackboard-size/ticket.py
+src/coga/resources/templates/coga/recurring/blocker-checks/resolve.py
+src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md
+src/coga/resources/templates/coga/recurring/blocker-checks/ticket.py
 src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md
 src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py
 src/coga/resources/templates/coga/recurring/dream/ticket.md

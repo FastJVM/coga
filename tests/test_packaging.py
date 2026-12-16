@@ -105,6 +105,9 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/autofix/draft.py",
     "coga/resources/templates/coga/recurring/dream/ticket.md",
     "coga/resources/templates/coga/recurring/blocker-reminders/ticket.py",
+    "coga/resources/templates/coga/recurring/blocker-checks/ticket.md",
+    "coga/resources/templates/coga/recurring/blocker-checks/ticket.py",
+    "coga/resources/templates/coga/recurring/blocker-checks/resolve.py",
     "coga/resources/templates/coga/tasks/coga-build/ticket.md",
     "coga/resources/templates/coga/bootstrap/contexts/coga/steps/direct/body/SKILL.md",
 )
@@ -131,13 +134,17 @@ SCAFFOLD_COUNTERPARTS = {
 STATE_CARRIER_COUNTERPARTS = {
     "coga/recurring/address-pr-comments/ticket.md": "saved parent blackboard, independent of its delegated definition",
     "coga/recurring/blackboard-size/ticket.md": "state carrier created on the selected job's first admitted run",
+    "coga/recurring/blocker-checks/ticket.md": "state carrier created on the selected job's first admitted run",
     "coga/recurring/blocker-reminders/ticket.md": "saved parent blackboard, including state without declared state_keys",
     "coga/recurring/dream/ticket.md": "saved cross-run sweep state and notes",
     "coga/recurring/resolve-conflicts/ticket.md": "saved parent blackboard, independent of its delegated definition",
 }
 # Newly adopted jobs need no eager parent file; first use creates their state.
 LAZY_STATE_CARRIER_COUNTERPARTS = frozenset(
-    {"coga/recurring/blackboard-size/ticket.md"}
+    {
+        "coga/recurring/blackboard-size/ticket.md",
+        "coga/recurring/blocker-checks/ticket.md",
+    }
 )
 # A future reviewed local fork must explain every counterpart it retains.
 LOCAL_DEFINITION_OVERRIDES: dict[str, str] = {}
@@ -1215,7 +1222,7 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
 
 
 BUNDLED_PARENTS = (
-    "address-pr-comments", "blackboard-size", "blocker-reminders",
+    "address-pr-comments", "blackboard-size", "blocker-checks", "blocker-reminders",
     "dream", "resolve-conflicts",
 )
 
@@ -1249,7 +1256,7 @@ def test_installed_unblock_and_local_override(tmp_path: Path) -> None:
     ticket = (
         "---\ntitle: Example\nstatus: active\n---\n"
         "## Description\n\nExample.\n\n<!-- coga:blackboard -->\n"
-        "## Blockers\n- [2026-09-18 12:00] [claude] Which ceiling?\n"
+        "## Blockers\n- [ ] [2026-09-18 12:00] [claude] id=20260918T120000 Which ceiling?\n"
     )
     path.write_text(ticket, encoding="utf-8")
     consumed = unblock("example", "--answer", "--help")
@@ -1377,6 +1384,9 @@ assert outcome.stdout == "local usage policy\n", outcome.stdout
 shutil.rmtree(local)
 
 names = set(sys.argv[1].split(","))
+# Fresh repos do not select blocker-checks; this fixture opts in explicitly.
+jobs = Path("coga/recurring/jobs.toml")
+jobs.write_text(jobs.read_text(encoding="utf-8") + "blocker-checks = true\n", encoding="utf-8")
 sources = {s.name: s for s in iter_template_sources(cfg)}
 for name in names:
     s = sources[name]

@@ -380,11 +380,6 @@ _CHECKBOX_BLOCKER_RE = re.compile(
     r"id=(?P<id>\S+)\s+"
     r"(?P<reason>.*)$"
 )
-_LEGACY_BLOCKER_RE = re.compile(
-    r"^- \[(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2})\]\s+"
-    r"\[(?P<actor>[^\]]+)\]\s+"
-    r"(?P<reason>.*)$"
-)
 _RESOLVED_LINE_RE = re.compile(
     r"^\s+resolved:\s+\[(?P<ts>[^\]]+)\]\s+\[(?P<actor>[^\]]+)\]\s+(?P<answer>.*)$"
 )
@@ -445,13 +440,12 @@ def _new_blocker_entry(actor: str, reason: str) -> tuple[str, Blocker]:
 def parse_blockers_text(text: str) -> list[Blocker]:
     """Parse live blockers, excluding archives and closed fenced examples.
 
-    New entries use checkbox lines with a stable id. Historical panic entries
-    had no checkbox or id; treat them as open until an unblock rewrite marks
-    them resolved. Apply the existing archive projection first; its unmatched
+    Only checkbox lines with an id are asks; the removed plain-line format
+    (`- [ts] [actor] reason`) is ordinary text. Apply the existing archive projection first; its unmatched
     fences keep their EOF behavior. In the remaining live text, unmatched
     openers are ordinary text, as in the shared Markdown line reader.
     """
-    return [blocker for blocker, _ in _scan_blockers(text)]
+    return [blocker for blocker, _ in scan_blockers(text)]
 
 
 def without_open_blockers(text: str, pointer: str) -> str:
@@ -462,7 +456,7 @@ def without_open_blockers(text: str, pointer: str) -> str:
     a later `resolved:` line is resolved and stays, with its history. The
     pointer goes once where the first open entry was.
     """
-    open_lines = {index for blocker, index in _scan_blockers(text) if not blocker.resolved}
+    open_lines = {index for blocker, index in scan_blockers(text) if not blocker.resolved}
     if not open_lines:
         return text
     out: list[str] = []
@@ -474,7 +468,7 @@ def without_open_blockers(text: str, pointer: str) -> str:
     return "".join(out)
 
 
-def _scan_blockers(text: str) -> list[tuple[Blocker, int]]:
+def scan_blockers(text: str) -> list[tuple[Blocker, int]]:
     """Each parsed blocker with the line index of its entry in `text`.
 
     The archive projection keeps blank lines in place of archived ones, so
@@ -482,7 +476,6 @@ def _scan_blockers(text: str) -> list[tuple[Blocker, int]]:
     """
     blockers: list[tuple[Blocker, int]] = []
     pending_index: int | None = None
-    legacy_counter = 0
     live = _without_superseded_designs(text, keep_lines=True)
     for index, (line, fenced) in enumerate(markdown_lines(live)):
         if fenced:
@@ -498,23 +491,6 @@ def _scan_blockers(text: str) -> list[tuple[Blocker, int]]:
                     actor=checkbox.group("actor"),
                     reason=checkbox.group("reason").strip(),
                     resolved=checkbox.group("mark").lower() == "x",
-                ),
-                index,
-            ))
-            pending_index = len(blockers) - 1
-            continue
-
-        legacy = _LEGACY_BLOCKER_RE.match(line)
-        if legacy:
-            legacy_counter += 1
-            created_at = _parse_ts(legacy.group("ts"))
-            blockers.append((
-                Blocker(
-                    id=f"legacy-{legacy_counter}",
-                    created_at=created_at,
-                    actor=legacy.group("actor"),
-                    reason=legacy.group("reason").strip(),
-                    resolved=False,
                 ),
                 index,
             ))
@@ -582,7 +558,6 @@ def resolve_open_blockers_text(region: str, actor: str, answer: str) -> str:
     lines = region.splitlines()
 
     resolved_lines: list[str] = []
-    legacy_counter = 0
     for line in lines:
         checkbox = _CHECKBOX_BLOCKER_RE.match(line)
         if checkbox:
@@ -591,18 +566,6 @@ def resolve_open_blockers_text(region: str, actor: str, answer: str) -> str:
             else:
                 resolved_lines.append(line.replace("- [ ]", "- [x]", 1))
                 resolved_lines.append(f"  resolved: [{ts}] [{actor}] {answer}")
-            continue
-        legacy = _LEGACY_BLOCKER_RE.match(line)
-        if legacy:
-            legacy_counter += 1
-            resolved_lines.append(
-                "- [x] "
-                f"[{legacy.group('ts')}] "
-                f"[{legacy.group('actor')}] "
-                f"id=legacy-{legacy_counter} "
-                f"{legacy.group('reason').strip()}"
-            )
-            resolved_lines.append(f"  resolved: [{ts}] [{actor}] {answer}")
             continue
         resolved_lines.append(line)
 
@@ -613,9 +576,8 @@ def resolve_open_blockers_text(region: str, actor: str, answer: str) -> str:
 def resolve_blockers_text(region: str, actor: str, answers: dict[Blocker, str]) -> str:
     """Resolve only the selected live, open blocker records, with individual answers.
 
-    Keep examples, superseded designs, and previous answers verbatim. Legacy
-    IDs are counted using the same live projection as `parse_blockers_text`.
-    Full records distinguish asks whose timestamp-based IDs collide.
+    Keep examples, superseded designs, and previous answers verbatim, using
+    the same live projection as `parse_blockers_text`. Full records distinguish asks whose timestamp-based IDs collide.
     """
     blockers = iter(parse_blockers_text(region))
     ts = datetime.now().strftime(BLOCKER_TS_FORMAT)
@@ -625,19 +587,11 @@ def resolve_blockers_text(region: str, actor: str, answers: dict[Blocker, str]) 
         region.splitlines(keepends=True), markdown_lines(live), strict=True
     ):
         checkbox = None if fenced else _CHECKBOX_BLOCKER_RE.match(line)
-        legacy = None if fenced else _LEGACY_BLOCKER_RE.match(line)
-        blocker = next(blockers) if checkbox or legacy else None
+        blocker = next(blockers) if checkbox else None
         if blocker is None or blocker.resolved or blocker not in answers:
             resolved_lines.append(original)
             continue
-        if checkbox:
-            resolved = original.rstrip("\r\n").replace("- [ ]", "- [x]", 1)
-        else:
-            assert legacy is not None
-            resolved = (
-                f"- [x] [{legacy.group('ts')}] [{legacy.group('actor')}] "
-                f"id={blocker.id} {legacy.group('reason').strip()}"
-            )
+        resolved = original.rstrip("\r\n").replace("- [ ]", "- [x]", 1)
         ending = "\n" if original.endswith("\n") else ""
         resolved_lines.append(
             f"{resolved}\n  resolved: [{ts}] [{actor}] {answers[blocker]}{ending}"
@@ -688,6 +642,7 @@ __all__ = [
     "append_to_section",
     "append_blocker",
     "parse_blockers_text",
+    "scan_blockers",
     "without_open_blockers",
     "without_stock_placeholder",
     "read_blockers",

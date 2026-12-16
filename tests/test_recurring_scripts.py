@@ -37,6 +37,7 @@ PACKAGED = REPO_ROOT / "src" / "coga" / "resources" / "templates" / "coga"
 SCRIPTED_TEMPLATES = (
     ("autofix", "build"),
     ("blackboard-size", "run"),
+    ("blocker-checks", "build"),
     ("blocker-reminders", "run_blocker_reminders"),
 )
 

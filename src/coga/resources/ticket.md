@@ -77,9 +77,10 @@ author, head/base OIDs, review depth, files, review, checks). Record only actual
 implementation and evidence, never placeholders; coga/pr-publication/
 preparation owns the fields and the publishing workflow the review rules.
 
-Optional ## Blockers and ## Blocker reminders are CLI-maintained. Preserve
-blocker IDs, timestamps, actor names, resolved answers, and reminder fingerprints
-with last_reminded timestamps; use lifecycle commands to block or resolve them.
+Optional ## Blockers, ## Blocker reminders and ## Blocker checks are
+CLI-maintained. Preserve blocker IDs, timestamps, actor names, resolved
+answers, reminder fingerprints with last_reminded timestamps, and ask keys
+with last_checked timestamps; use lifecycle commands to block or resolve them.
 
 Recurring parents (coga/recurring/<name>/ticket.md) take schedule and related
 template settings owned by coga/recurring/templates; do not add them to an

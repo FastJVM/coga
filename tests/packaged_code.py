@@ -34,6 +34,8 @@ PACKAGED_MODULES: dict[str, tuple[str, ...]] = {
     "blackboard_size": ("recurring", "blackboard-size", "ticket.py"),
     "autofix": ("recurring", "autofix", "ticket.py"),
     "autofix_draft": ("recurring", "autofix", "draft.py"),
+    "blocker_checks": ("recurring", "blocker-checks", "ticket.py"),
+    "blocker_checks_resolve": ("recurring", "blocker-checks", "resolve.py"),
     "validate_drift": ("recurring", "dream", "validate-drift", "run.py"),
     "cleanup_orphan_markers": ("recurring", "dream", "cleanup-orphan-markers", "run.py"),
     "migrate_step_scripts": ("bootstrap", "migrate-step-scripts", "ticket.py"),
