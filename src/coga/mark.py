@@ -31,12 +31,6 @@ from coga.tasks import TaskRef
 from coga.ticket import Ticket
 from coga.validate import assert_task_valid
 
-# Workflows with no push/PR step: finishing one with committed product code
-# strands that code off the control branch. Kept as a set so the guard can grow
-# to other bodyless flows without touching the call site.
-_NO_PR_WORKFLOWS = {"direct/body"}
-
-
 def mark_done(
     cfg: Config,
     ref: TaskRef,
@@ -47,7 +41,6 @@ def mark_done(
     slack_text: str,
     image_url: str | None = None,
     echo: str | None = None,
-    force: bool = False,
     strict: bool = False,
 ) -> None:
     """Flip a ticket to `done`: write frontmatter, log, notify.

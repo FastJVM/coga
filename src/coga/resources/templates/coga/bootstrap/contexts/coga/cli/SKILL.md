@@ -70,8 +70,8 @@ roll-up FYI is the notification. It appends one `done (stateless command)`
 audit line, credited as `agent:<name>` from the command ticket's `agent:` or
 the configured default (the FYI rule; a lifecycle exception, since no
 supervised task identity exists to verify). A local append completes the audit.
-`--message` and `--force` exit 2 before any effect, as do the other `mark`
-verbs on a bootstrap ref.
+`--message` exits 2 before any effect, as do the other `mark` verbs on a
+bootstrap ref.
 
 `coga slack --task <ref> --message --help` exits 2 without posting: the
 launch help marker makes the script refuse a `--help` its `--message` option
