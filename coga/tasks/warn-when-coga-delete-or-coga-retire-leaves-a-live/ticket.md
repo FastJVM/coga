@@ -495,6 +495,11 @@ Follow `coga/knowledge`: one owner per fact.
 - Rewriting history: existing broken links are already fixed (PR #1214).
 
 <!-- coga:blackboard -->
+## Dev
+
+branch: coga/warn-when-coga-delete-or-coga-retire-leaves-a-li
+base: main
+remote: origin
 
 ## Design (2026-11-17)
 
