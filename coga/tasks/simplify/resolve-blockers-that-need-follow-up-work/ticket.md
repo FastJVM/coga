@@ -39,7 +39,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -318,6 +318,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1369
 reviewed: 02fcd899e4a2fe8aa2d5a0daa02abbdb3cea4c52
 branch: coga/simplify-resolve-blockers-that-need-follow-up-wo
 base: main
