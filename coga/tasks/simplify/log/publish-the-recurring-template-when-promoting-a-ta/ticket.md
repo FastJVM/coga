@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -249,6 +249,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+reviewed: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
 branch: coga/simplify-log-publish-the-recurring-template-when
 base: main
 remote: origin
@@ -271,67 +272,118 @@ Decisions (owner confirmed both in the attended session):
   to `coga/log/retired/<ref>.log` (child under `<ref>/child.log`), a nested
   `notes/events.log` attachment is not treated as a log.
 
-Known pre-existing: `coga validate --json` exits 1 on both HEAD and this
-branch, only for task `idle-repo-issue` (stale frozen workflow with
-`skills:`); no recurring issues. `tests/test_repl_supervisor.py::
-test_terminal_ticket_backstop_waits_for_a_live_pending_command` is flaky
-(failed in the full run and 1 of 3 isolated reruns; its file passes 41/41).
+## Peer review
+
+The owner accepted the five existing validation errors on idle-repo-issue
+for this review and authorized the pinned lease. Git range-diff confirmed
+the rebase preserved the patch. The lease replaced only the original
+ef37d9ee8f76d5d4c44470653a161bf611aef7ad on the ticket branch with the
+reviewed commit. No code corrections were needed.
 
 ## PR
 
 ```yaml
 title: Remove promote-recurring; author recurring templates by hand
 author: claude
-author_evidence: Implement session ran Claude Code (claude-opus-5-5), attended by the owner.
-head: ef37d9ee8f76d5d4c44470653a161bf611aef7ad
-base: 835c1142bde8d707ca9845d6d31a58c9f33406c9
+author_evidence: >-
+  The implementation log identifies Claude Code (claude-opus-5-5).
+head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+base: b87a995b21056d149ed0cdb0a7007275b26f98e0
 depth: deep
 rationale: >-
-  Removes a shipped command and its contract and adds two validate checks,
-  one of which also makes the sweep refuse a template; no independent review yet.
+  Removes a shipped command and changes which templates the sweep accepts.
+  The Linux suite passed. Repository validation still fails on the same
+  unrelated frozen workflow as the base.
 implementation: >-
-  Deletes bootstrap/recurring-promote and its alias, tests and package-resource
-  entries; rejects status/step/created in Template.load; reports invalid
-  coga/recurring/ directory names as invalid-recurring-name; replaces the
-  Promotion section with hand authoring and adds a release note.
+  Removes the promotion alias, command ticket and package entries. Documents
+  hand authoring and adds an upgrade note. Template.load rejects status, step
+  and created. Validation reports invalid directory names while the sweep
+  continues to skip them. Tests retain local fork and log retirement coverage.
 deviations: >-
-  Also edits Dream's validate-drift run.py to classify the new issue kind,
-  which the classifier coverage test requires.
+  Dream classifies the new issue kind with other recurring template repairs,
+  as required by its classifier coverage test.
 limitations: >-
-  The sweep still skips an invalid directory name silently (validate-only, by
-  owner choice). coga validate exits 1 for the pre-existing idle-repo-issue
-  task, unrelated to this change. The full suite ran at the pre-rebase head
-  404fbb883; the rebase only brought in coga/recurring state, so src/tests/docs
-  are byte-identical, and focused suites plus validate were rerun at this head.
+  All five validation errors belong to idle-repo-issue. Its frozen workflow
+  still uses skills. That ticket is unchanged. If a copied template also
+  lacks a schedule, validation reports the schedule first and shows the
+  run keys after repair. Native Windows and macOS checks are deferred to
+  release. Linux verification used Python 3.12.12, not the 3.11 floor.
 files:
-  docs/contexts/coga-dev/codebase/SKILL.md: Drop the two promote-recurring mentions.
-  docs/release-notes/README.md: Link the new release note.
-  docs/release-notes/promote-recurring-removed.md: Release note with the hand-authoring path and new validate checks.
-  src/coga/aliases.py: Remove the promote-recurring alias.
-  src/coga/inbound_refs.py: Docstring no longer lists promote as a caller.
-  src/coga/recurring.py: Reject run-ticket keys status/step/created in Template.load.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Remove the alias table row.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Drop the session-publish consequence and promotion from the retired-log bullet.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: Replace the promotion remark.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Point at hand authoring instead of promote-recurring.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: New Authoring section, rejected keys, description.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: Drop promote from the live-link warning list.
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: Deleted with the command ticket.
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: Deleted with the command ticket.
-  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py: Deleted with the command ticket.
-  src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py: Classify invalid-recurring-name as a recurring-template PR proposal.
-  src/coga/validate.py: Report coga/recurring/ directories whose name cannot be a job.
-  tests/required_package_resources.txt: Drop the recurring-promote entries.
-  tests/test_packaging.py: Drop promote resources; port the installed-wheel fork assertion to bootstrap/retire.
-  tests/test_recurring.py: Remove the promote-recurring test block and now-unused imports.
-  tests/test_ticket_logs.py: Move log-retirement coverage onto coga delete.
-  tests/test_validate.py: Tests for run-ticket keys and invalid directory names.
+  docs/contexts/coga-dev/codebase/SKILL.md: "Drop the two promote-recurring mentions."
+  docs/release-notes/README.md: "Link the new release note."
+  docs/release-notes/promote-recurring-removed.md: "Release note with the hand-authoring path and new validate checks."
+  src/coga/aliases.py: "Remove the promote-recurring alias."
+  src/coga/inbound_refs.py: "Docstring no longer lists promote as a caller."
+  src/coga/recurring.py: "Reject run-ticket keys status/step/created in Template.load."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Remove the alias table row."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Drop the session-publish consequence and promotion from the retired-log bullet."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: "Replace the promotion remark."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Point at hand authoring instead of promote-recurring."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "New Authoring section, rejected keys, description."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: "Drop promote from the live-link warning list."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py: "Deleted with the command ticket."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md: "Deleted with the command ticket."
+  src/coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py: "Deleted with the command ticket."
+  src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py: "Classify invalid-recurring-name as a recurring-template PR proposal."
+  src/coga/validate.py: "Report coga/recurring/ directories whose name cannot be a job."
+  tests/required_package_resources.txt: "Drop the recurring-promote entries."
+  tests/test_packaging.py: "Drop promote resources; port the installed-wheel fork assertion to bootstrap/retire."
+  tests/test_recurring.py: "Remove the promote-recurring test block and now-unused imports."
+  tests/test_ticket_logs.py: "Move log-retirement coverage onto coga delete."
+  tests/test_validate.py: "Tests for run-ticket keys and invalid directory names."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: No independent review in the implement step; the workflow's review step follows.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+  base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+  detail: >-
+    Codex independently read all 22 changed files against the merge base,
+    traced CLI dispatch, catalog selection, validation and sweep admission,
+    and checked the wheel, log retirement, local forks and upgrade guidance.
+    No overlap with Claude's implementation session. No must-fix code findings.
+    Approved with the owner's acceptance of the identical validation errors on the base.
 checks:
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider"
+    status: passed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.12.12. 3180 passed, 27 skipped, 0 failed in 746.06s. The supervisor backstop test passed."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/coga validate --json"
+    status: failed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.12.12. Exit 1 in 1.31s. The full issue list matched the base package on the same checkout. 61 warnings and 5 errors, with all 4 bad-shape errors and 1 missing-step-instructions error on idle-repo-issue. No recurring issues."
+  - command: "TERM=dumb PYTHONPATH=\"$TMPDIR/review-base/src\" .venv/bin/coga validate --json"
+    status: failed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "Comparison run using src extracted from the recorded merge base via git archive. Exit 1 in 1.52s. The same 5 errors and 61 warnings occurred before the change."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/coga validate --json --task \"$COGA_TASK_SLUG\""
+    status: passed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "This ticket passed with no issues in 0.41s."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/coga promote-recurring x"
+    status: passed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "Exit 2 in 0.60s with the expected No such command diagnostic."
+  - command: "PIP_DISABLE_PIP_VERSION_CHECK=1 .venv/bin/python -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --wheel-dir \"$TMPDIR/review-wheel\" ."
+    status: passed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "Built in 1.39s. Inspected all 236 wheel entries and exercised the extracted CLI. No promotion script or alias remained, retire shipped and promote-recurring x exited 2."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/review-recurring.py\""
+    status: passed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "Disposable seeded repo probe in 2.05s. Confirmed local override and parking, both invalid directory names, all three run keys together, refusal on scan and named creation, and clean validation and run creation after repair."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 7c269e4edb40b0173a47fe564ca3fbdda5bf50aa
+    base: b87a995b21056d149ed0cdb0a7007275b26f98e0
+    detail: "No whitespace errors across the 22 changed paths."
   - command: .venv/bin/python -m pytest -q -p no:cacheprovider
     status: failed
     head: 404fbb8836147d5692dc002490da7143d9a6cf0c
@@ -344,7 +396,7 @@ checks:
     status: passed
     head: ef37d9ee8f76d5d4c44470653a161bf611aef7ad
     base: 835c1142bde8d707ca9845d6d31a58c9f33406c9
-    detail: 592 passed.
+    detail: "592 passed."
   - command: .venv/bin/coga validate --json
     status: failed
     head: ef37d9ee8f76d5d4c44470653a161bf611aef7ad
@@ -357,5 +409,5 @@ checks:
     status: passed
     head: ef37d9ee8f76d5d4c44470653a161bf611aef7ad
     base: 835c1142bde8d707ca9845d6d31a58c9f33406c9
-    detail: Exit 2 with "No such command 'promote-recurring'".
+    detail: "Exit 2 with \"No such command 'promote-recurring'\"."
 ```
