@@ -40,7 +40,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -300,24 +300,35 @@ ordinary ticket.
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
 
-## Open Questions
+## Decisions (implement, 2026-12-16, attended with nicktoper)
 
-1. **Wire into megalaunch?** Should `coga megalaunch` (or `coga status`)
-   run or suggest `coga close-merged` first, so merged tickets leave the
-   queue without a separate command? This spec ships the command only.
-2. **Blocked + merged.** The spec reports these and does not close them,
-   because `done` is only allowed from `active`. Should the command instead
-   unblock and close them? That would answer an open ask automatically.
-3. **Other owners' tickets.** The spec closes only tickets the current user
-   owns (single-writer rule) and reports the rest. Is reporting enough?
-4. **Stop at first failure vs continue.** The spec stops at the first `gh`
-   or `mark done` failure (fail loud). Continuing and summarizing failures
-   would close more tickets per run, at the cost of more code.
+Open questions kept at the spec's answers, which the owner did not change:
+not wired into megalaunch; blocked + merged is reported; only the current
+user's tickets close; the run stops at the first failure.
+
+How the evaluator's must-fixes were settled:
+
+1. **Steps a merge can finish.** A ticket closes only on its final workflow
+   step whose effective role (`bump.effective_step_role`) is `owner`. Any
+   other step (agent step, nonfinal owner step, after a rewind) is reported
+   with its step. Tests cover all three.
+2. **Publication.** Owner: "push as often as possible (remote branch is
+   truth: local branches are transient)". So no guard keeps
+   `git/ticket-exit` from committing or pushing. The extra
+   `branch`-distinct-from-`base` refusal was dropped. The spec's
+   `base:`/`remote:` stop and its "checkout on `base:`" rule stay. The
+   command ticket promises publication only through the workflow's `exit`.
+3. **Read-only.** `COGA_SCRIPT_READ_ONLY=1` without `--dry-run` exits 2
+   before any `gh` call.
+
+Recommendations taken: the blocked message says "unblock it first, then
+rerun or mark done by hand"; `--dry-run` says "would close"; a failure prints
+the partial summary and "already closed: ..."; `coga mark done` output is not
+captured; one test runs a real `mark done` whose `exit` fails (exit 7, ticket
+stays `done` locally).
 
 ## Design notes
 
-- The `autoclose` sentence in `src/coga/aliases.py` was already removed by
-  1d8ba59d4. It left the garbled two-line comment that this ticket fixes.
 - Recurring was rejected: `git/ticket-exit` refuses a detached HEAD, and
   recurring worktrees are always detached.
 
@@ -368,8 +379,100 @@ owners and workflow fit one PR. The body headings compose correctly.
 At `30ce7221c`, 12 focused pytest cases passed covering alias forwarding,
 Dev parsing, rewind, mark, step exits, publication and read-only refusal.
 
+## PR
+
+```yaml
+title: Add coga close-merged to close tickets whose PR merged
+author: claude
+author_evidence: >-
+  Attended implement session on Claude Opus 5.5 (claude-opus-5-5) with the
+  owner present; launched with agent=claude.
+head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
+base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
+depth: deep
+rationale: >-
+  New owner-run command that writes ticket status and runs exit scripts that
+  push. Read the step-eligibility rule (final owner gate only) and the
+  owner's "push as often as possible" decision under Decisions.
+implementation: >-
+  Stateless script command ticket bootstrap/close-merged (ticket.md and
+  ticket.py beside bootstrap/retire), reached by the default alias
+  close-merged = "launch bootstrap/close-merged --". It lists live tickets
+  with a pr: under Dev, reads each PR state once with gh pr view --json state,
+  and runs coga mark done in its own process for an active ticket owned by
+  the current user, on its final owner step, with the checkout on its base.
+  Every other merged or closed-unmerged PR is reported. --dry-run previews;
+  a read-only launch refuses without it. Pure edge code over gh and coga mark
+  done; no core module and no runner.RECIPES entry.
+deviations: >-
+  Beyond the written acceptance criteria, per the evaluator review: closes
+  only at the final owner gate, and refuses read-only launches without
+  --dry-run. The evaluator's branch-distinct-from-base refusal was not added,
+  on the owner's instruction to push as often as possible.
+limitations: >-
+  coga validate --json is not clean, but only because of the unrelated
+  ticket idle-repo-issue (skills: keys, missing step instructions) and
+  warnings on other tickets; nothing in this change. Native Windows and macOS
+  runs are deferred to release. Not tried against a real gh or GitHub; gh is
+  faked on PATH.
+files:
+  src/coga/aliases.py: >-
+    Add the close-merged default alias and replace the garbled PR-discussion
+    comment with one correct sentence plus a close-merged sentence.
+  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.md: >-
+    Command ticket that owns the behavior, the decision table, failure modes
+    and how to fork it.
+  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.py: Script implementation.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Alias table row for close-merged.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
+    Branch to merge now points at coga close-merged for closing merged
+    owner-gate tickets.
+  tests/required_package_resources.txt: Require the two new package resources.
+  tests/test_aliases.py: Assert the default alias and that close-merged is not a built-in.
+  tests/test_close_merged.py: >-
+    Cover every outcome with a fake gh on PATH and a recorded mark fake, plus
+    one real mark done with a passing and a failing exit script.
+  tests/test_packaging.py: List the new resources beside bootstrap/retire.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Implement step; the workflow's later review step owns code review.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_close_merged.py tests/test_aliases.py
+    status: passed
+    head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
+    base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
+    detail: 57 passed (Linux, Python 3.12.12).
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
+    base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
+    detail: >-
+      3190 passed, 27 skipped in 239s on Linux, Python 3.12.12, at the rebased
+      head (uncommitted tree identical apart from coga/tasks).
+  - command: .venv/bin/coga validate --json
+    status: failed
+    head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
+    base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
+    detail: >-
+      Exit 1 only because of the unrelated ticket idle-repo-issue (4 bad-shape
+      errors, 1 missing-step-instructions error); no issue names this change.
+  - command: native Windows and macOS full suite
+    status: not-run
+    detail: Deferred to release per coga-dev/testing.
+```
+
 ## Dev
 
 branch: coga/v1-close-tickets-whose-pr-merged
 base: main
 remote: origin
+
+## Step exit failure
+
+2026-12-16T21:33:55-08:00
+
+v1/close-tickets-whose-pr-merged: exit script 'git/ticket-exit' failed (exit 1). The transition was written locally. The checkout was left where the script stopped.
+
+Fix the cause and run `coga sync v1/close-tickets-whose-pr-merged`. If you finish the handoff by hand, remove the `## Step exit failure` section from '/home/n/Code/coga/coga/tasks/v1/close-tickets-whose-pr-merged/ticket.md' before launching again.
