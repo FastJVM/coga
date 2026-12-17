@@ -469,10 +469,3 @@ branch: coga/v1-close-tickets-whose-pr-merged
 base: main
 remote: origin
 
-## Step exit failure
-
-2026-12-16T21:33:55-08:00
-
-v1/close-tickets-whose-pr-merged: exit script 'git/ticket-exit' failed (exit 1). The transition was written locally. The checkout was left where the script stopped.
-
-Fix the cause and run `coga sync v1/close-tickets-whose-pr-merged`. If you finish the handoff by hand, remove the `## Step exit failure` section from '/home/n/Code/coga/coga/tasks/v1/close-tickets-whose-pr-merged/ticket.md' before launching again.
