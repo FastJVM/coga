@@ -40,7 +40,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -327,10 +327,33 @@ the partial summary and "already closed: ..."; `coga mark done` output is not
 captured; one test runs a real `mark done` whose `exit` fails (exit 7, ticket
 stays `done` locally).
 
-## Design notes
+## Peer review
 
-- Recurring was rejected: `git/ticket-exit` refuses a detached HEAD, and
-  recurring worktrees are always detached.
+The owner approved handling missing or unreadable gh responses and limiting
+discovery to active and blocked tickets. Three regression cases failed on
+the rebased implementation and passed with those fixes. The owner authorized
+updating this ticket branch after verification with a lease pinned to
+`f62bcacf0b6329a89e5822ab6e540670b8721a0b`.
+
+Validation of a scratch export of origin/main at `91ab1f2d6` reproduced
+the five errors on idle-repo-issue and all warnings. This ticket validates.
+
+At `0cc85932b`, the real alias in a nested workspace closed a same-slug
+ticket in the parent. A simulated change of owner during another close
+also let the next mark proceed. Both owner-approved corrections landed
+in `93171720b`. Discovery and mark use the selected workspace. Each close
+rechecks the ticket and branch because an earlier exit can update them.
+The two regression tests failed before the fix and passed afterward.
+A scratch run with git/ticket-exit and a competing owner change on a local
+bare remote confirmed that the first close publishes and the second stops.
+
+Compared `91ab1f2d6` to `93171720b` with `git diff --numstat` and `wc -l`,
+counting physical lines including comments and blanks. Core aliases.py
+grew from 110 to 114 lines. The new packaged edge script adds 223 lines.
+No other production code changed. One alias reaches one editable script,
+with no new core command, recipe, workflow script or duplicate live copy.
+Documentation adds 61 lines and removes one. Tests and inventories add
+391 lines. This restores a capability and removes no existing entrypoint.
 
 ## Evaluator review
 
@@ -385,86 +408,100 @@ Dev parsing, rewind, mark, step exits, publication and read-only refusal.
 title: Add coga close-merged to close tickets whose PR merged
 author: claude
 author_evidence: >-
-  Attended implement session on Claude Opus 5.5 (claude-opus-5-5) with the
-  owner present; launched with agent=claude.
-head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
-base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
+  Claude Opus 5.5 implemented the command in the attended implement session.
+  Codex made two corrective commits during peer review with owner approval.
+head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
 depth: deep
 rationale: >-
-  New owner-run command that writes ticket status and runs exit scripts that
-  push. Read the step-eligibility rule (final owner gate only) and the
-  owner's "push as often as possible" decision under Decisions.
+  This command completes tickets and can publish them. Review the final
+  owner gate, workspace selection and stop conditions. Repository validation
+  still reports the same errors as the base.
 implementation: >-
-  Stateless script command ticket bootstrap/close-merged (ticket.md and
-  ticket.py beside bootstrap/retire), reached by the default alias
-  close-merged = "launch bootstrap/close-merged --". It lists live tickets
-  with a pr: under Dev, reads each PR state once with gh pr view --json state,
-  and runs coga mark done in its own process for an active ticket owned by
-  the current user, on its final owner step, with the checkout on its base.
-  Every other merged or closed-unmerged PR is reported. --dry-run previews;
-  a read-only launch refuses without it. Pure edge code over gh and coga mark
-  done; no core module and no runner.RECIPES entry.
+  The default alias runs the editable bootstrap/close-merged command ticket.
+  It asks gh once per live PR record and runs coga mark done from the selected
+  workspace for a merged PR on an active ticket held by the current user at
+  its final owner step on its base branch. It rechecks the ticket and branch
+  before each write. Other merged and unmerged closed PRs are reported.
+  Open PRs only contribute to the count. Use --dry-run to preview.
 deviations: >-
-  Beyond the written acceptance criteria, per the evaluator review: closes
-  only at the final owner gate, and refuses read-only launches without
-  --dry-run. The evaluator's branch-distinct-from-base refusal was not added,
-  on the owner's instruction to push as often as possible.
+  Owner decisions restrict closure to the final owner gate and require
+  --dry-run for read-only dispatch. The script leaves publication to the
+  workflow exit and applies no additional branch-distinct-from-base rule.
 limitations: >-
-  coga validate --json is not clean, but only because of the unrelated
-  ticket idle-repo-issue (skills: keys, missing step instructions) and
-  warnings on other tickets; nothing in this change. Native Windows and macOS
-  runs are deferred to release. Not tried against a real gh or GitHub; gh is
-  faked on PATH.
+  The command assumes one writer per ticket. Rechecking is separate from
+  the mark subprocess. A workflow exit can commit or push, including when
+  the recorded ticket branch equals the base. An ordinary preview skips
+  mark but still uses normal session publication. Tests used a fake gh
+  and local Git remotes. Native Windows and macOS checks await release.
 files:
-  src/coga/aliases.py: >-
-    Add the close-merged default alias and replace the garbled PR-discussion
-    comment with one correct sentence plus a close-merged sentence.
-  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.md: >-
-    Command ticket that owns the behavior, the decision table, failure modes
-    and how to fork it.
-  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.py: Script implementation.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Alias table row for close-merged.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
-    Branch to merge now points at coga close-merged for closing merged
-    owner-gate tickets.
-  tests/required_package_resources.txt: Require the two new package resources.
-  tests/test_aliases.py: Assert the default alias and that close-merged is not a built-in.
-  tests/test_close_merged.py: >-
-    Cover every outcome with a fake gh on PATH and a recorded mark fake, plus
-    one real mark done with a passing and a failing exit script.
-  tests/test_packaging.py: List the new resources beside bootstrap/retire.
+  src/coga/aliases.py: "Register the default alias and clarify argument forwarding."
+  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.md: "Own the decision table, failures, preview and customization instructions."
+  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.py: "Discover tickets, query gh and call the existing lifecycle writer."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Index the alias and preview option."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Link the owner gate procedure from Branch to merge."
+  tests/required_package_resources.txt: "Require both command ticket files."
+  tests/test_aliases.py: "Check alias expansion and exclusion from built-ins."
+  tests/test_close_merged.py: "Exercise the decision table, real mark and exit, failure accounting, nested roots and checkout changes."
+  tests/test_packaging.py: "Check that the wheel ships the command pair."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; the workflow's later review step owns code review.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+  base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
+  detail: >-
+    Codex reviewed the full nine-file diff against origin/main, traced launch,
+    mark and publication, reproduced the failures, and reread the corrected
+    diff. No overlap with Claude's implementation session. Codex reviewed
+    its own fixes for gh errors, legacy statuses, wrong-workspace closes and
+    stale decisions. No remaining must-fix findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_close_merged.py tests/test_aliases.py
+  - command: PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
-    base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
-    detail: 57 passed (Linux, Python 3.12.12).
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+    base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12. 3195 passed, 27 skipped, 0 failed in 971.56s."
+  - command: PYTHONPATH="$PWD/src" "$TMPDIR/py311/bin/python" -m pytest -q -p no:cacheprovider tests/test_close_merged.py tests/test_aliases.py
     status: passed
-    head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
-    base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
+    head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+    base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.11.15. 62 passed, 0 skipped, 0 failed in 18.20s."
+  - command: PYTHONPATH="$PWD/src:$PWD/tests" .venv/bin/python -m pytest -p no:cacheprovider -q -s --tb=short "$TMPDIR/probe_publish.py" "$TMPDIR/probe_review.py"
+    status: passed
+    head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+    base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
     detail: >-
-      3190 passed, 27 skipped in 239s on Linux, Python 3.12.12, at the rebased
-      head (uncommitted tree identical apart from coga/tasks).
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. 5 passed, 0 skipped, 0 failed
+      in 12.19s. Disposable probes covered preview and publication to a bare
+      remote, a real fast-forward changing the next owner, inherited roles,
+      duplicate slugs in nested workspaces and a simulated owner change.
+  - command: .venv/bin/coga validate --task v1/close-tickets-whose-pr-merged --json
+    status: passed
+    head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+    base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
+    detail: "One valid ticket and no issues."
   - command: .venv/bin/coga validate --json
     status: failed
-    head: f62bcacf0b6329a89e5822ab6e540670b8721a0b
-    base: 55c6d385ff486bc0ae375c38d3c2d01d5a2e66b0
+    head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+    base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
     detail: >-
-      Exit 1 only because of the unrelated ticket idle-repo-issue (4 bad-shape
-      errors, 1 missing-step-instructions error); no issue names this change.
+      Exit 1. All 61 warnings and five errors match a scratch export of the
+      base exactly. Only idle-repo-issue has errors, four obsolete skills
+      keys and one missing step instruction.
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 93171720bcd8fcc41a845a3f46799ed1afa6db15
+    base: 91ab1f2d63d6aae17a45c3862bf5230ddd7afe84
+    detail: "No whitespace errors."
   - command: native Windows and macOS full suite
     status: not-run
-    detail: Deferred to release per coga-dev/testing.
+    detail: "Deferred to release per coga-dev/testing."
 ```
 
 ## Dev
 
+reviewed: 93171720bcd8fcc41a845a3f46799ed1afa6db15
 branch: coga/v1-close-tickets-whose-pr-merged
 base: main
 remote: origin
