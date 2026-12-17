@@ -40,19 +40,178 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 agent: claude
 ---
 
 ## Description
 
-Coga no longer notices when a ticket's PR merges: the ticket sits active at its review step until someone runs coga mark done by hand (ten such tickets were closed manually on 2026-12-01). Design and ship the smallest plain-Git-compatible way to close them.
+Coga no longer notices when a ticket's PR merges. The ticket sits `active` at
+its owner `review` step until someone runs `coga mark done` by hand. Ten such
+tickets were closed manually on 2026-12-01. The old autoclose job
+(`src/coga/autoclose.py`, the `autoclose-merged` recurring template and its
+tests) was deleted by the plain-Git migration (91c688048). The canceled
+`v1/microkernel/17-move-autoclose-to-the-edge` (PR #1273) records what it did.
+This ticket keeps only "close tickets whose PR merged". Checkout disposal, the
+owned-branch sweep and worktree handling stay out (v1/03 decisions 1 and 2).
 
-The old autoclose job (src/coga/autoclose.py, the autoclose-merged recurring template and its tests) was deleted outright by the plain-Git migration (91c688048), so this is a fresh design, not a move. The canceled v1/microkernel/17-move-autoclose-to-the-edge (PR #1273) records what that job did; keep only the 'close tickets whose PR merged' part. Checkout disposal, owned-branch sweep and worktree handling stay out of scope (v1/03 decisions 1 and 2).
+**Decision: a stateless script command ticket, not a recurring template.**
+Ship `bootstrap/close-merged` (a `ticket.md` + `ticket.py` pair beside
+`bootstrap/retire`), reached by a new default alias
+`close-merged = "launch bootstrap/close-merged --"`. The owner runs
+`coga close-merged` in their own checkout. Reasons:
 
-Constraints to design against: closing must run the ticket's exit script (git/ticket-exit), which needs remote and base under the ticket's ## Dev; a ticket with a recorded PR that GitHub reports MERGED is the trigger; closed-unmerged PRs are reported for the owner, never auto-canceled. Decide whether this is a recurring template on the edge or a step in an existing command, and clean up the stale autoclose alias comment in src/coga/aliases.py.
+- Closing must run the ticket's `exit` script. `git/ticket-exit` refuses a
+  detached `HEAD` ("HEAD is detached; nothing was committed or published"),
+  and recurring work always runs in a temporary worktree with a detached
+  `HEAD` (`coga/recurring` checkout policy). A recurring template could only
+  close tickets by skipping the exit script, which the constraint forbids.
+- The owner is a ticket's single writer (microkernel objectives, owner
+  2026-11-19). An owner-run command in the owner's checkout keeps that; an
+  unattended worktree would not.
+- It is pure edge code over stable interfaces (`gh pr view`, `coga mark
+  done`), so it needs no core module and no `runner.RECIPES` entry, and a
+  user can copy and change it like any command ticket.
+- A pre-pass inside megalaunch (2,558-line `ticket.py`) would hide the
+  behavior in the largest script and couple it to queue semantics. Whether
+  megalaunch should later invoke this command is an open question; it is not
+  part of this ticket.
+
+### Acceptance criteria
+
+- [ ] `coga close-merged` exists as a default alias expanding to
+      `launch bootstrap/close-merged --`; `close-merged` is **not** in
+      `BUILTIN_COMMANDS`.
+- [ ] Packaged `src/coga/resources/templates/coga/bootstrap/close-merged/ticket.md`
+      and `ticket.py` exist and are listed in `tests/required_package_resources.txt`
+      and in `tests/test_packaging.py`'s package-resource list (beside
+      `bootstrap/retire`).
+- [ ] A candidate is a live ticket (from `coga.tasks.list_tasks`) whose
+      `status` is `active` or `blocked` and whose `## Dev` records a valid
+      `pr:` URL (`coga.blackboard.read_dev_fields`). Terminal tickets and
+      tickets without `pr:` are ignored silently.
+- [ ] For each candidate the script reads the PR state once with
+      `gh pr view <pr-url> --json state` (run from the checkout top).
+- [ ] `MERGED` + `active` + `owner == cfg.current_user` + the ticket's
+      `base:` equals the checkout's current branch → the script runs
+      `coga mark done <slug> --message "PR merged: <url>"` as a subprocess.
+      This writes `status: done`, logs the event and runs the workflow's
+      `exit` script (`git/ticket-exit`, which publishes the ticket to
+      `<remote>/<base>`). Nothing in the script writes the ticket itself.
+- [ ] `MERGED` but `blocked` → reported ("PR merged but ticket is blocked;
+      answer or mark done by hand"), not closed.
+- [ ] `MERGED` but owner is someone else → reported, not closed.
+- [ ] `MERGED` but the checkout is on a different branch than `base:` →
+      reported with both names ("switch to `<base>` and rerun"), not closed.
+- [ ] `CLOSED` (closed without merge) → reported for the owner with the URL;
+      never canceled or otherwise written.
+- [ ] `OPEN` → nothing printed except in the summary count.
+- [ ] Fail loud, no recovery: a detached `HEAD` refuses before any `gh`
+      call (exit 2). A candidate whose `## Dev` records `pr:` but no `base:`
+      or no `remote:` stops the run naming the ticket (exit 1). A failing
+      `gh pr view` (missing `gh`, auth, network, unknown state value) stops
+      the run naming the ticket and `gh`'s stderr (exit 1). A non-zero
+      `coga mark done` stops the run with its exit code. Tickets already
+      closed earlier in the run stay closed; the output says which.
+- [ ] `--dry-run` prints what would be closed and reported and runs no
+      `coga mark done`.
+- [ ] The run ends with a one-line summary: closed / reported / open counts.
+- [ ] The stale comment in `src/coga/aliases.py` above `DEFAULT_ALIASES` is
+      cleaned up: the two garbled lines "PR discussion aliases accept a short
+      launch-argument block. / launch-argument prompt block through the same
+      argv rewrite." become one correct sentence, and a sentence for
+      `close-merged` is added. No mention of autoclose remains there.
+- [ ] Docs updated in the same PR (package copies): `coga/cli` alias table
+      gets a `close-merged` row; `coga/git` "Branch to merge" says that
+      `coga close-merged` closes owner-gate tickets whose PR merged, linking
+      the command ticket; the command ticket's `ticket.md` owns the
+      behavior. No `coga-dev/` topic is packaged.
+- [ ] Tests (`tests/test_close_merged.py`) cover each outcome above with a
+      fake `gh` on `PATH` and a recorded fake for the `coga mark done`
+      subprocess; `tests/test_aliases.py` asserts the default alias.
+      `python -m pytest` passes; `coga validate --json` is clean.
+
+### Proposed shape
+
+1. **`bootstrap/close-merged/ticket.py`** (Typer app, modeled on
+   `bootstrap/retire/ticket.py`: honors `COGA_SCRIPT_HELP`, `_bail` exits
+   2). Rough structure, ~120 lines:
+   - `close_merged(dry_run: bool)` — `load_config()`; current branch via
+     `git branch --show-current` (empty → refuse detached); iterate
+     `list_tasks(cfg)`, `read_ticket(ref)`, skip terminal statuses
+     (`coga.lifecycle.TERMINAL_STATUSES`), read Dev fields from the
+     ticket's blackboard with `read_dev_fields`.
+   - `pr_state(url) -> str` — `subprocess.run(["gh", "pr", "view", url,
+     "--json", "state"], capture_output=True, text=True)`; non-zero or a
+     state outside `{"OPEN", "CLOSED", "MERGED"}` raises.
+   - `classify(...)` — pure function returning `close`, a report reason,
+     or `open`, so tests can cover the decision table without Git.
+   - Close by `subprocess.run([sys.executable, "-m", "coga.cli", "mark",
+     "done", ref.id_slug, "--message", f"PR merged: {url}"])`, the same
+     callback form `bootstrap/megalaunch/ticket.py` uses for
+     `launch bootstrap/ticket`, so the installed interpreter's `coga` runs.
+   - Collect report lines; print them grouped after the closes, then the
+     summary.
+2. **`bootstrap/close-merged/ticket.md`** — title, the one-paragraph job
+   description, the decision table above, `--dry-run`, and how to customize
+   (copy to `coga/bootstrap/close-merged/`).
+3. **`src/coga/aliases.py`** — add the `DEFAULT_ALIASES` entry; fix the
+   comment as described.
+4. **Docs** — `coga/cli` row, `coga/git` "Branch to merge" sentence.
+5. **Tests and packaging lists** as in the acceptance criteria.
+
+### Out of scope
+
+- Checkout disposal, deleting merged branches (local or remote), the
+  owned-branch or clone-wide branch sweep, worktree handling (v1/03
+  decisions 1 and 2; "manage merged branches separately with Git").
+- Auto-canceling or blocking tickets whose PR was closed without merge.
+- Review-thread reports and the old autoclose worklist.
+- Running from a recurring template or unattended, and wiring the command
+  into megalaunch (see Open Questions).
+- Closing tickets owned by someone else, or tickets whose base is not the
+  current branch.
+- Stale `autoclose` mentions in tests (`tests/test_runner.py` uses it as a
+  placeholder recipe name; `tests/test_init.py` and `tests/test_retire.py`
+  fixtures) and in `coga/edge-code/edge-code-upgrades.md`, which documents
+  retiring old local definitions and stays valid.
+- Removing the stale untracked `__pycache__` directories left under
+  `recurring/autoclose-merged/` and `recurring/branch-sweep/` (local
+  artifacts, not tracked).
 
 ## Context
+
+- `src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py`,
+  `exit_()`: refuses a detached `HEAD`; with `branch:` recorded it needs
+  `base:` and `remote:`; when the checkout is on `base` it only publishes
+  the ticket (`publish_ticket`) and fast-forwards the base; on the ticket
+  branch it would first commit pending code and push; on any other branch
+  it refuses. The "base equals current branch" rule in this spec makes every
+  close take the publish-only path.
+- `src/coga/commands/mark.py`, `done()`: the CLI writer for `done`; it calls
+  `coga.mark.mark_done` and then `step_scripts.run_exit_after_transition`,
+  so a subprocessed `coga mark done` runs the exit script. `mark_done`
+  validates the prospective `done` ticket before writing (`assert_task_valid`).
+  `coga/lifecycle` allows `done` only from `active`.
+- `src/coga/blackboard.py`, `read_dev_fields()`: parses `## Dev`; its
+  `_normalize_dev_field` already rejects a `pr:` that is not a full
+  `/pull/` URL. Used the same way by
+  `bootstrap/workflows/_scripts/code/merge-pr/run.py`, whose `pr_view()` is
+  the existing `gh pr view --json` pattern to follow.
+- `src/coga/tasks.py`, `list_tasks()`: enumerates task directories, skipping
+  parked `_` trees.
+- `src/coga/aliases.py`, `DEFAULT_ALIASES` and the comment block above it;
+  `BUILTIN_COMMANDS` must stay unchanged. `tests/test_aliases.py` checks the
+  default alias table (see the `retire` assertions).
+- `src/coga/resources/templates/coga/bootstrap/retire/ticket.py` and
+  `ticket.md`: the nearest model for a small stateless script command
+  ticket reached by a default alias.
+- Docs: `src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md`
+  (alias table, `retire` row) and `.../coga/git/SKILL.md` ("Branch to merge":
+  "The owner reviews and merges the PR; the final bump publishes `status:
+  done`...").
+- The ticket's own `pr:` is written by `git/push-and-open-pr`; tickets on the
+  `code/*` workflows reach the owner `review` step with `pr:` recorded.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -140,3 +299,30 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Open Questions
+
+1. **Wire into megalaunch?** Should `coga megalaunch` (or `coga status`)
+   run or suggest `coga close-merged` first, so merged tickets leave the
+   queue without a separate command? This spec ships the command only.
+2. **Blocked + merged.** The spec reports these and does not close them,
+   because `done` is only allowed from `active`. Should the command instead
+   unblock and close them? That would answer an open ask automatically.
+3. **Other owners' tickets.** The spec closes only tickets the current user
+   owns (single-writer rule) and reports the rest. Is reporting enough?
+4. **Stop at first failure vs continue.** The spec stops at the first `gh`
+   or `mark done` failure (fail loud). Continuing and summarizing failures
+   would close more tickets per run, at the cost of more code.
+
+## Design notes
+
+- The `autoclose` sentence in `src/coga/aliases.py` was already removed by
+  1d8ba59d4. It left the garbled two-line comment that this ticket fixes.
+- Recurring was rejected: `git/ticket-exit` refuses a detached HEAD, and
+  recurring worktrees are always detached.
+
+## Dev
+
+branch: coga/v1-close-tickets-whose-pr-merged
+base: main
+remote: origin
