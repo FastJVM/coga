@@ -40,7 +40,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -320,6 +320,53 @@ The blackboard is a notepad to be written to often as the human and agent works 
   1d8ba59d4. It left the garbled two-line comment that this ticket fixes.
 - Recurring was rejected: `git/ticket-exit` refuses a detached HEAD, and
   recurring worktrees are always detached.
+
+## Evaluator review
+
+Needs revision before implementation. The stateless command, alias, package
+owners and workflow fit one PR. The body headings compose correctly.
+
+### Must fix, in priority order
+
+1. **Define which steps a merge can finish.** The description and Git docs
+   target owner review. The close predicate checks the ticket owner alone
+   for routing. A rewind preserves `pr:`, and packaged
+   `bootstrap/workflows/code/agent-merge.md` ends on an agent step.
+   `src/coga/commands/mark.py::done` accepts active tickets at any step,
+   so the proposed rule could skip remaining work. Require a final owner
+   review gate or explicitly justify broader completion against
+   `coga/workflows` “Obligations that outlast a merge”. Test a rewind, an
+   agent step and a nonfinal owner step with a merged PR. Use
+   `src/coga/bump.py::effective_step_role` for inherited roles. All seven
+   live PR records in this checkout are at final owner review, so restricting
+   closure to that gate covers the observed cases. PR states were not queried.
+2. **Make the publish-only guarantee true.** In packaged
+   `bootstrap/workflows/_scripts/git/ticket-exit/run.py::exit_`, if
+   `branch == base == HEAD` (branch names), the first arm calls
+   `commit_code` and can push unrelated edits. Missing `branch:` selects
+   the upstream remote or origin even if Dev names another remote.
+   Require a recorded branch distinct from base before invoking mark and
+   test both malformed records. Scope the publication promise to workflows
+   using that exit. `src/coga/step_scripts.py::run_exit_script` returns
+   success without running anything for a workflow with no exit.
+3. **Protect read-only dispatch.** Direct `coga launch --read-only
+   bootstrap/close-merged` can reach the writer. `coga/launch` “Read-only
+   command dispatch” leaves enforcement to the script. Require and test
+   refusal before any mark unless explicitly previewing, following
+   `bootstrap/migrate/ticket.py::migrate` and `COGA_SCRIPT_READ_ONLY`.
+
+### Recommendations
+
+- Say “unblock first, then rerun or mark done” for blocked tickets.
+  `commands/mark.py::_DONE_FROM` rules out the suggested direct mark.
+- Specify “would close” for previews and partial counts on failure.
+  Preserve child diagnostics. `mark.mark_done` prints done before the
+  exit runs, so a failed handoff can leave a local close pending sync.
+  Include a real mark with a failing test exit alongside the fake subprocess
+  cases (`tests/test_step_scripts.py::test_failed_exit_keeps_the_write_and_fails_the_command`).
+
+At `30ce7221c`, 12 focused pytest cases passed covering alias forwarding,
+Dev parsing, rewind, mark, step exits, publication and read-only refusal.
 
 ## Dev
 
