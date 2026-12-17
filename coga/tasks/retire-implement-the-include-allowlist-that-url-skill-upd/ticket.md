@@ -1,6 +1,6 @@
 ---
 title: Retire implement-the-include-allowlist-that-url-skill-upd
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-16 15:42
 agent: claude
@@ -11,7 +11,6 @@ workflow:
     contexts:
     - coga/steps/direct/body
     assignee: agent
-step: 1 (execute)
 ---
 
 ## Description

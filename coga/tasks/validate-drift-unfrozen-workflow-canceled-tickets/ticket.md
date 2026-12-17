@@ -1,7 +1,7 @@
 ---
 title: 'validate-drift: unfrozen-workflow — canceled tickets still carry unfrozen
   workflow refs'
-status: active
+status: done
 owner: nicktoper
 created: 2026-11-11 22:03
 workflow:
@@ -13,7 +13,6 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 2 (human-executes)
 agent: claude
 ---
 
@@ -126,8 +125,9 @@ issues and unrelated errors on `idle-repo-issue`. All four tests selected
 by `pytest tests/test_validate.py -k unfrozen` passed.
 
 The two v1 tickets were already deleted in d8bda7a3a and 15c5edce2.
-Queued these reviews with `coga retire --no-launch` for the owner to run
-through `coga pick`. The source names omit the leading `retire-`.
+The owner launched the following batch and requested closure of the drift
+ticket while the reviews finish independently. The source names omit the
+leading `retire-`.
 
 - `retire-fix-git-sync-failure`
 - `retire-implement-the-include-allowlist-that-url-skill-upd`
@@ -135,6 +135,17 @@ through `coga pick`. The source names omit the leading `retire-`.
 - `retire-stop-creating-linked-worktrees-for-coga-retire`
 - `retire-ticket-sync-fails-with-read-only-git-inside-agent`
 
-Wait for the five reviews and any resulting PRs before advancing. Check
-that the source tickets are gone on main and the warning count remains zero.
-No accepted warnings need documenting.
+At handoff, local commit 7dd585e00 removed the first source and Megalaunch
+had started the second review. The other three were queued. A fresh
+`coga validate --json` still reported zero `unfrozen-workflow` entries.
+No accepted warnings remain. The separate review tickets track cleanup.
+
+### Verify (2026-12-16)
+
+Read back: `coga validate --json` reports zero `unfrozen-workflow`
+issues, so the class is empty and the closure condition is met. Sources
+`fix-git-sync-failure`, `v1/42-idea-piece` and
+`v1/pr-are-only-when-ready-for-review` are gone. The other four remain
+`canceled`, and their `retire-*` reviews are active at step 1. Those
+tickets track the cleanup. No accepted warnings remain, so no context
+record is needed.
