@@ -1,6 +1,6 @@
 ---
 title: Close tickets whose PR merged
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-01 12:58
 contexts:
@@ -40,7 +40,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
