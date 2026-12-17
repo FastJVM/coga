@@ -40,7 +40,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -501,6 +501,7 @@ checks:
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1371
 reviewed: 93171720bcd8fcc41a845a3f46799ed1afa6db15
 branch: coga/v1-close-tickets-whose-pr-merged
 base: main
