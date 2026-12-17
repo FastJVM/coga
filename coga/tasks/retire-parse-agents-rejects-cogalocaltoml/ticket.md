@@ -114,3 +114,13 @@ The blackboard is a notepad to be written to often as the human and agent works 
 The source predates per-ticket event logs. Its owner recorded the cancellation
 in the old shared log. Read it with
 `git show 8a3b20f8a^:coga/log.md | grep -F '[parse-agents-rejects-cogalocaltoml]' | grep 'canceled ('`.
+
+## Disposition
+
+Canceled 2026-08-26 as merged into `bumppy-requires-exactly-two-agents`
+(same local-llm report; the `peer` key had to survive the `[agents.*]`
+merge). That ticket finished 2026-09-01 (71a8397ef). The requested behavior
+is live: `_parse_agents` (`src/coga/config.py`) overlays `coga.local.toml`
+on `coga.toml` key by key with source-labeled removed/unknown-key errors,
+and `coga/configuration` documents "local overlays shared key by key".
+No lasting knowledge or follow-up remains; source ticket deleted.
