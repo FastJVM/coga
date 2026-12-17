@@ -142,7 +142,8 @@ def test_ticket_layer_and_owning_topic_agree() -> None:
     topic = TOPIC.read_text(encoding="utf-8")
     assert "## Stale-note cleanup" in topic
     for kept in (
-        "## Dev", "## Blockers", "## Blocker reminders", "## Recipe Failure", "## PR",
+        "## Dev", "## Blockers", "## Blocker reminders", "## Blocker checks",
+        "## Recipe Failure", "## PR",
         "## Superseded designs", "## Evaluator review",
     ):
         assert kept in layer and kept in topic, kept

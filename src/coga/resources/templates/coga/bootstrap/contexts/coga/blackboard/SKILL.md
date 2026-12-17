@@ -38,11 +38,21 @@ Match the section's regime; do not invent a fourth.
 - **Live state: rewrite in place.** One current value per named line. `## Dev`
   holds the ticket Git record (`branch:`, `base:`, `remote:`, `reviewed:`,
   `pr:`); [coga/git](../git/SKILL.md#ticket-git-record) owns its fields and
-  which step writes each. Old values live in git.
+  which step writes each. Old values live in git. `## Blocker checks` holds
+  one `- <ask-key> last_checked: <stamp>` line per ask that the
+  [`blocker-checks` job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md) found unmet; its helper updates the stamp in
+  place.
 - **Record: append, never delete.** `## Superseded designs` takes dated
   entries (shape [below](#superseded-designs);
-  only an archive pointer composes). `## Blockers` takes one checkbox per ask;
-  `coga unblock` marks it `- [x]` and appends `resolved:`. Blocker readers
+  only an archive pointer composes). `## Blockers` takes one checkbox per ask,
+  `- [ ] [YYYY-MM-DD HH:MM] [actor] id=<id> reason`;
+  `coga unblock` marks it `- [x]` and appends `resolved:`. Only checkbox
+  records are asks. The removed plain-line format,
+  `- [YYYY-MM-DD HH:MM] [actor] reason`, is now ordinary text, so
+  `coga unblock` finds no open ask in it. In an adopting repo, rewrite such a
+  line by hand as `- [ ] [ts] [actor] id=<id> reason` with a unique id (for
+  example the timestamp as `YYYYMMDDTHHMM00`). For an answered one, write
+  `- [x]` and keep its `resolved:` line directly below. Blocker readers
   ignore fenced examples and superseded sections.
   The writer does not (known limitation, unfixed): when a real ask is open,
   `coga unblock` (the `bootstrap/unblock` ticket's `ticket.py`, which calls
@@ -101,8 +111,8 @@ ticket work. It needs no separate review step, ticket, or approval.
 - **Keep:** current decisions and their reasons, active blockers, the
   worklist, and verification evidence the handoff still needs.
 - **Never delete:** any section a Coga command or runner wrote (the
-  CLI-maintained `## Dev`, `## Blockers`, `## Blocker reminders` and
-  `## Step exit failure`, a
+  CLI-maintained `## Dev`, `## Blockers`, `## Blocker reminders`,
+  `## Blocker checks` and `## Step exit failure`, a
   runner's `## Recipe Failure`), the `## PR` preparation record, the
   `## Superseded designs` record, an `## Evaluator review` a live step or
   gate still reads, or a recurring carrier's cross-run

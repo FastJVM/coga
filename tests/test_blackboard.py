@@ -15,6 +15,7 @@ from coga.blackboard import (
     read_blockers,
     render_blackboard,
     resolve_blockers_text,
+    resolve_open_blockers_text,
     without_open_blockers,
     without_stock_placeholder,
 )
@@ -33,9 +34,6 @@ def test_blocker_examples_are_inert_for_readers(tmp_path: Path, fence: str) -> N
         f"{fence}\n"
         "- [X] [2026-09-18 12:00] [human:marc] id=done Answered ask\n"
         "  resolved: [2026-09-18 13:00] [human:marc] Real answer\n"
-        "- [2026-09-18 12:00] [human:marc] Legacy live ask\n"
-        "- [2026-09-18 12:00] [human:marc] Legacy answered ask\n"
-        "  resolved: [2026-09-18 13:00] [human:marc] Legacy answer\n"
     )
     ticket = tmp_path / "ticket.md"
     ticket.write_text("---\ntitle: Work\n---\n<!-- coga:blackboard -->\n" + text, encoding="utf-8", newline="\n")
@@ -43,12 +41,30 @@ def test_blocker_examples_are_inert_for_readers(tmp_path: Path, fence: str) -> N
 
     blockers = parse_blockers_text(text)
 
-    assert [b.id for b in blockers] == ["live", "done", "legacy-1", "legacy-2"]
-    assert [b.resolved for b in blockers] == [False, True, False, True]
-    assert [b.answer for b in blockers] == [None, "Real answer", None, "Legacy answer"]
+    assert [b.id for b in blockers] == ["live", "done"]
+    assert [b.resolved for b in blockers] == [False, True]
+    assert [b.answer for b in blockers] == [None, "Real answer"]
     assert read_blockers(ticket) == blockers
-    assert [b.id for b in open_blockers(ticket)] == ["live", "legacy-1"]
+    assert [b.id for b in open_blockers(ticket)] == ["live"]
     assert ticket.read_bytes() == before
+
+
+def test_legacy_plain_line_blockers_are_plain_text() -> None:
+    """The removed `- [ts] [actor] reason` format is plain text, not an ask."""
+    text = (
+        "## Blockers\n"
+        "- [ ] [2026-09-18 12:00] [human:marc] id=live Real ask\n"
+        "- [2026-09-18 12:00] [human:marc] Legacy open ask\n"
+    )
+
+    blocker, = parse_blockers_text(text)
+
+    assert (blocker.id, blocker.resolved, blocker.answer) == ("live", False, None)
+    resolved = resolve_blockers_text(text, "system", {blocker: "Answered"})
+    assert resolved.count("  resolved: ") == 1
+    assert parse_blockers_text("## Blockers\n- [2026-09-18 12:00] [human:marc] Legacy\n") == []
+    assert "- [2026-09-18 12:00] [human:marc] Legacy open ask\n" in resolved
+    assert resolve_open_blockers_text(text, "system", "All").count("id=legacy") == 0
 
 
 @pytest.mark.parametrize("example", [
@@ -74,7 +90,7 @@ def test_blocker_resolution_examples_cannot_resolve_a_live_ask(example: str) -> 
 @pytest.mark.parametrize("ending", ["", "\n"])
 def test_resolve_blockers_targets_records_and_preserves_inert_text(ending: str) -> None:
     ask = "- [ ] [2026-09-18 12:00] [claude] id=same {reason}\n"
-    legacy = "- [2026-09-18 12:00] [claude] Legacy dependency\n"
+    legacy = "- [2026-09-18 12:00] [claude] Legacy dependency\n"  # plain text
     example = "```markdown\n" + ask.format(reason="Finished dependency") + legacy + "```\n"
     archive = "## Superseded designs\n" + ask.format(reason="Finished dependency") + legacy
     answered = (
@@ -87,17 +103,16 @@ def test_resolve_blockers_targets_records_and_preserves_inert_text(ending: str) 
         + example + archive + "## Blockers\n" + legacy + answered
         + "## Superseded designs\nArchived tail" + ending
     )
-    finished, unfinished, old, already_answered = parse_blockers_text(text)
+    finished, unfinished, already_answered = parse_blockers_text(text)
 
-    resolved = resolve_blockers_text(
-        text, "system", {finished: "Finished A", old: "Finished legacy"}
-    )
+    resolved = resolve_blockers_text(text, "system", {finished: "Finished A"})
 
     blockers = parse_blockers_text(resolved)
-    assert [b.resolved for b in blockers] == [True, False, True, True]
-    assert [b.answer for b in blockers] == ["Finished A", None, "Finished legacy", "Prior answer"]
+    assert [b.resolved for b in blockers] == [True, False, True]
+    assert [b.answer for b in blockers] == ["Finished A", None, "Prior answer"]
     assert blockers[1] == unfinished
-    assert blockers[3] == already_answered
+    assert blockers[2] == already_answered
+    assert "## Blockers\n" + legacy + answered in resolved
     assert example in resolved
     assert archive in resolved
     assert answered in resolved
@@ -229,9 +244,9 @@ def test_without_open_blockers_follows_the_parsers_final_state() -> None:
     projected = without_open_blockers(text, _POINTER)
 
     assert [b.reason for b in parse_blockers_text(text) if not b.resolved] == [
-        "First open ask", "Legacy open ask", "Second open ask",
+        "First open ask", "Second open ask",
     ]
-    for gone in ("First open ask", "Legacy open ask", "Second open ask"):
+    for gone in ("First open ask", "Second open ask"):
         assert gone not in projected
     for kept in (
         "id=b Answered ask",
@@ -239,6 +254,7 @@ def test_without_open_blockers_follows_the_parsers_final_state() -> None:
         "id=c Unchecked but answered",
         "resolved: [2026-09-18 14:00] [human:marc] Answered later.",
         "Interleaved prose.",
+        "Legacy open ask",
         "id=d Fenced example",
     ):
         assert kept in projected

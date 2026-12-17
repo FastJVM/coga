@@ -15,7 +15,8 @@ finishes.
    Age only prompts the check. Keep current decisions and their reasons, open
    blockers, the worklist, and verification evidence the handoff still needs.
    Never delete a section a Coga command or runner wrote (`## Dev`,
-   `## Blockers`, `## Blocker reminders`, `## Step exit failure`,
+   `## Blockers`, `## Blocker reminders`, `## Blocker checks`,
+   `## Step exit failure`,
    `## Recipe Failure`), `## PR`,
    `## Superseded designs`, an `## Evaluator review` a gate still reads, or
    recurring cross-run state. This light pass needs no

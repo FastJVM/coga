@@ -123,7 +123,8 @@ Guided `coga ticket` authoring composes the projection from
 Known limits, left out of scope by the 2026-11-15 defect fix and not tracked
 by any ticket: the CLI-maintained `## Blocker reminders` blackboard section
 (`REMINDERS_HEADING` in blocker-reminders' `ticket.py`, reminder fingerprints rather than
-working state) still composes as a demoted heading; and a `---` thematic break
+working state) still composes as a demoted heading, as does the
+`## Blocker checks` section the `blocker-checks` job writes; and a `---` thematic break
 inside a ticket or blackboard region is indistinguishable from the
 `\n\n---\n\n` layer separator `PromptComposition.prompt` joins with. Changing
 the separator is a composition-contract change owned by

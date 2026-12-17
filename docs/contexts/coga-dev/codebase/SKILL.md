@@ -33,6 +33,11 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
 - `recurring/blocker-reminders/ticket.py` implements the scheduled reminder
   report. The [blocker-reminders](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md)
   template owns the schedule and report contract.
+- `recurring/blocker-checks/ticket.py` answers exact done-dependency asks and
+  writes the agent's worklist; `resolve.py` beside it is the job's only
+  writer (identity from the run, byte-splice release). The
+  [blocker-checks](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md)
+  template owns the decision rules.
 - `bootstrap/slack/ticket.py`: the `coga slack` FYI; stateless completion is
   `commands/mark.py` `_finish_stateless_command`.
 - `bootstrap/ticket/ticket.py`: guided interview and local validation.

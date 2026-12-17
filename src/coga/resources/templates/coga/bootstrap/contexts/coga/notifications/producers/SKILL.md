@@ -14,6 +14,7 @@ when a post fails, are defined in [`coga/notifications`](../SKILL.md).
 | --- | --- |
 | `coga block` blocker, owner named | flow |
 | Blocker reminder | flow |
+| `recurring/blocker-checks` answer to one ask, to the target owner, after the write; a delivery miss only warns ([job contract](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md)) | flow |
 | `coga slack` FYI (the editable `bootstrap/slack` script; never a completion signal) | flow; important with `--important` |
 | `coga bump --message` FYI | flow |
 | Recurring `ticket.py` exits non-zero | important |

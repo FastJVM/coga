@@ -21,7 +21,8 @@ Coga's own tickets. Check which side is live before assuming an edit is
 downstream-only.
 
 Command and recurring directories that run code (for example `show`,
-`status`, `megalaunch`, `slack`, `ticket`, `blackboard-size`, `blocker-reminders`)
+`status`, `megalaunch`, `slack`, `ticket`, `blackboard-size`, `blocker-reminders`,
+`blocker-checks`)
 ship both `ticket.md` and their full `ticket.py` implementations; there is no
 separate edge package. The Git step scripts' shared helpers ship in
 `bootstrap/workflows/_scripts/git/_lib/`, a directory with no `run.py`. The required-resource manifest pins these owners; wheel

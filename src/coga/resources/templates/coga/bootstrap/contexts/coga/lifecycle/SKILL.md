@@ -171,6 +171,14 @@ An explicit human `coga unblock` answer still resolves all open asks in one
 transition. This is not a general dependency graph or a `dependencies:` field,
 and cancellation does not count as completion.
 
+Outside megalaunch, the weekly
+[`recurring/blocker-checks` job](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md), when selected, reviews every open ask on
+blocked tickets. Its script answers only a standalone ask that reads exactly
+`Depends on <A>:` or `Depends on <A>: done`, when A is `done`. Its agent answers
+any other ask only with verifiable evidence for every condition. Each answer
+resolves one ask, and the last one returns B to `active` at its current step.
+Asks needing a human decision, credential or grant stay open.
+
 When a newer ticket supersedes an older one, use
 `coga mark canceled <old> --message "Superseded by <new>"`, with the successor's
 exact path-qualified slug. The cancellation reason starts with `Superseded by `;
