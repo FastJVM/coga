@@ -43,8 +43,12 @@ ticket and after each one, it switches back to that branch and
 fast-forwards it to its upstream (or `origin/<branch>`), so every ticket
 branches from the current base. The live ticket files (`events.log`
 included) and pending `coga/log/` files cross the switch. A switch or fast-forward that fails stops the queue with
-Git's message. A stopped ticket leaves the checkout where it is, for
-recovery.
+Git's message. Before switching, it refuses when the branch has commits its
+upstream lacks and names them. Coga never pushes commits, so the next
+publish from the remote tip would leave the branch diverged; push or rebase
+them first. A refusal before the first ticket launches nothing; after a
+ticket it stops the queue. A stopped ticket leaves the checkout where it is,
+for recovery.
 
 An outermost Megalaunch runs the
 [session publish](../git/SKILL.md#session-publish), after each ticket that leaves the queue running, so its late
