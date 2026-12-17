@@ -61,6 +61,8 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py",
     "coga/resources/templates/coga/bootstrap/retire/ticket.md",
     "coga/resources/templates/coga/bootstrap/retire/ticket.py",
+    "coga/resources/templates/coga/bootstrap/close-merged/ticket.md",
+    "coga/resources/templates/coga/bootstrap/close-merged/ticket.py",
     "coga/resources/templates/coga/bootstrap/unblock/ticket.md",
     "coga/resources/templates/coga/bootstrap/unblock/ticket.py",
     "coga/resources/templates/coga/bootstrap/ticket/ticket.md",

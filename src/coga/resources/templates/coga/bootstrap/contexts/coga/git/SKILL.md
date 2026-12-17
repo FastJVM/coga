@@ -55,7 +55,10 @@ commit on the base.
 
 The PR script pushes the branch, opens or updates the PR, records the URL and
 bumps as its last action. The owner reviews and merges the PR; the final bump
-publishes `status: done` to the base, before or after the merge. The
+publishes `status: done` to the base, before or after the merge. After merging,
+`coga close-merged`, run on the base, closes each of the owner's tickets
+waiting at its final owner gate whose PR merged, through `coga mark done`
+and the workflow's `exit` script ([command ticket](../../../close-merged/ticket.md)). The
 agent-merge workflow merges and then bumps in its merge script.
 
 Before handing off code, reconcile with the base: run the local or packaged
