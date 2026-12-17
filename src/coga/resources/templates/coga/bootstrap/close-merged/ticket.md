@@ -37,13 +37,14 @@ writes a ticket.
 bootstrap/close-merged`) refuses without `--dry-run`. The run ends with a
 one-line summary: closed, reported and open counts.
 
-Failures stop the run, with no retry: a detached `HEAD` refuses before any
-`gh` call (exit 2); a missing `base:`/`remote:`, a failing `gh pr view`
-(missing `gh`, auth, network, unknown state) or a non-zero `coga mark done`
-stops it with the ticket named (exit 1, or `mark done`'s code). Tickets
-closed earlier in the run stay closed, and the output lists them. A
-`mark done` whose `exit` script failed has still written the ticket
-locally; run `coga sync <slug>` after fixing the cause.
+The command stops at the first failure. A detached `HEAD` refuses before any
+`gh` call (exit 2). Missing `base:` or `remote:`, a missing or failing `gh`,
+invalid JSON and unknown PR states stop the run with exit 1. A failed
+`coga mark done` stops it with that command's exit code. The output names
+the affected ticket, includes any `gh` diagnostic and lists earlier closes
+with partial counts. Those closes stand. If the workflow's `exit` failed,
+`mark done` has already written the ticket locally. Fix the cause and run
+`coga sync <slug>`.
 
 For a local fork (for example closing other owners' tickets, or adding a
 review step), copy this whole directory to `coga/bootstrap/close-merged/` as

@@ -20,7 +20,6 @@ import typer
 from coga.blackboard import read_dev_fields
 from coga.bump import effective_step_role
 from coga.config import Config, ConfigError, load_config
-from coga.lifecycle import TERMINAL_STATUSES
 from coga.repl_supervisor import (
     EXPECTED_AGENT_ENV,
     EXPECTED_STEP_ENV,
@@ -33,7 +32,7 @@ from coga.tasks import TaskLayoutError, list_tasks, read_ticket
 from coga.ticket import Ticket
 
 
-PR_STATES = frozenset({"OPEN", "CLOSED", "MERGED"})
+PR_STATES = ("OPEN", "CLOSED", "MERGED")
 
 app = typer.Typer(add_completion=False)
 
@@ -98,7 +97,7 @@ def candidates(cfg: Config) -> list[Candidate]:
     found: list[Candidate] = []
     for ref in list_tasks(cfg):
         ticket = read_ticket(ref)
-        if ticket.status in TERMINAL_STATUSES:
+        if ticket.status not in ("active", "blocked"):
             continue
         fields = read_dev_fields(read_blackboard(ref.ticket_path))
         url = fields.get("pr")
@@ -115,15 +114,24 @@ def candidates(cfg: Config) -> list[Candidate]:
 
 
 def pr_state(top: str, slug: str, url: str) -> str:
-    result = subprocess.run(
-        ["gh", "pr", "view", url, "--json", "state"],
-        cwd=top, capture_output=True, text=True,
-    )
+    label = f"{slug}: `gh pr view {url}`"
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "view", url, "--json", "state"],
+            cwd=top, capture_output=True, encoding="utf-8", errors="replace",
+        )
+    except OSError as exc:
+        raise Stop(f"{label} failed: {exc}") from exc
+    stderr = result.stderr.strip()
     if result.returncode != 0:
-        raise Stop(f"{slug}: `gh pr view {url}` failed: {result.stderr.strip()}")
-    state = json.loads(result.stdout).get("state")
+        raise Stop(f"{label} exited {result.returncode}: {stderr}")
+    try:
+        response = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise Stop(f"{label} returned invalid JSON: {exc} {stderr}") from exc
+    state = response.get("state") if isinstance(response, dict) else None
     if state not in PR_STATES:
-        raise Stop(f"{slug}: `gh pr view {url}` returned unknown state {state!r}")
+        raise Stop(f"{label} returned unknown state {state!r} {stderr}".rstrip())
     return state
 
 

@@ -83,6 +83,10 @@ state = json.loads(os.environ["CM_GH_STATES"]).get(url, "OPEN")
 if state == "FAIL":
     sys.stderr.write("gh: authentication required\\n")
     sys.exit(4)
+if state == "INVALID":
+    sys.stderr.write("incomplete response\\n")
+    print("{")
+    sys.exit(0)
 print(json.dumps({"state": state}))
 """
 
@@ -203,6 +207,8 @@ def test_reports_when_checkout_is_off_the_base(cm, marks):
 
 def test_ignores_terminal_tickets_and_tickets_without_pr(cm, marks):
     _ticket(cm, "Done already", state="MERGED", status="done")
+    _ticket(cm, "Canceled", state="MERGED", status="canceled")
+    _ticket(cm, "Legacy", state="MERGED", status="paused")
     _ticket(cm, "No PR", dev="branch: coga/x\nbase: main\nremote: origin\n")
     result = _run()
     assert result.exit_code == 0, result.output
@@ -256,6 +262,37 @@ def test_gh_failure_stops_naming_ticket_and_stderr(cm, marks):
     assert result.exit_code == 1
     assert f"{slug}: `gh pr view" in result.output
     assert "gh: authentication required" in result.output
+
+
+def test_missing_gh_stops_with_ticket_and_summary(cm, marks, monkeypatch):
+    slug = _ticket(cm, "Missing tool", state="MERGED")
+    run = subprocess.run
+
+    def without_gh(argv, **kwargs):
+        if argv[0] == "gh":
+            raise FileNotFoundError("gh executable missing")
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", without_gh)
+    result = _run()
+    assert result.exit_code == 1
+    assert f"{slug}: `gh pr view" in result.output
+    assert "gh executable missing" in result.output
+    assert "0 closed, 0 reported, 0 open" in result.output
+    assert marks == []
+
+
+def test_invalid_gh_response_preserves_partial_results(cm, marks):
+    first = _ticket(cm, "A merged", state="MERGED")
+    failing = _ticket(cm, "B invalid", state="INVALID")
+    _ticket(cm, "C skipped", state="MERGED")
+    result = _run()
+    assert result.exit_code == 1
+    assert marks == [first]
+    assert f"already closed: {first}" in result.output
+    assert f"{failing}: `gh pr view" in result.output
+    assert "incomplete response" in result.output
+    assert "1 closed, 0 reported, 0 open" in result.output
 
 
 def test_unknown_state_stops(cm, marks):
