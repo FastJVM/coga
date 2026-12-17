@@ -1,2 +1,6 @@
 2026-12-08 15:10 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [human:nicktoper] created (status=draft)
 2026-12-10 16:05 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [system] migrated (draft → active): the draft status was removed
+2026-12-17 10:17 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [human:nicktoper] ticket authoring launched (interviewer=claude, agent=claude)
+2026-12-17 10:54 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [human:nicktoper] prepared for launch (workflow code/with-review frozen, step 1 (implement), agent claude)
+2026-12-17 10:54 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-17 11:26 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [agent:claude] advanced to step 2 (peer-review) → codex
