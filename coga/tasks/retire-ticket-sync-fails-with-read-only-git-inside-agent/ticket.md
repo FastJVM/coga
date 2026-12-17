@@ -114,3 +114,17 @@ The blackboard is a notepad to be written to often as the human and agent works 
 The source predates per-ticket event logs. Its owner recorded the cancellation
 in the old shared log. Read it with
 `git show 8a3b20f8a^:coga/log.md | grep -F '[ticket-sync-fails-with-read-only-git-inside-agent]' | grep 'canceled ('`.
+
+## Disposition
+
+Canceled 2026-09-30 as consolidated into
+`lifecycle-writes-read-control-s-ticket-before-modi`, which absorbed the
+read-only-`.git` publication report (incident evidence, attribution caveat,
+recovery requirement). That ticket finished `done` (358c7b54d) and was
+later deleted. The requested outcome is live under the current design:
+nested processes such as an agent's `coga bump` never publish; the
+outermost `coga launch`/`megalaunch` process, outside the agent sandbox,
+runs the `[session] exit` publish (`coga/git` "Session publish"), and
+`coga/sandboxes` documents the read-only `.git` constraint. The old
+`coga/sync` topic is gone. No lasting knowledge or follow-up remains;
+source ticket deleted.
