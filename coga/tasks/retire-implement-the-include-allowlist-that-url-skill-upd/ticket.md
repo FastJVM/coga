@@ -114,3 +114,14 @@ The blackboard is a notepad to be written to often as the human and agent works 
 The source predates per-ticket event logs. Its owner recorded the cancellation
 in the old shared log. Read it with
 `git show 8a3b20f8a^:coga/log.md | grep -F '[implement-the-include-allowlist-that-url-skill-upd]' | grep 'canceled ('`.
+
+## Disposition
+
+- Source was a never-launched draft (no branch, no changes, empty blackboard).
+  Canceled 2026-09-25 as superseded: allowlist landed in #776 (8a272bb17),
+  sweep starvation fixed in #813 (0dda216b6).
+- The whole url-skill install/update surface it targeted was later removed
+  (`src/coga/skill_manager.py` deleted in f4c2e7cf6; no `install-url`,
+  `.coga-source.json` or `skill-update` references remain in `src/` or
+  `docs/contexts/`). No lasting knowledge to move, no follow-ups to file.
+- Deleted the source ticket with `coga delete`.
