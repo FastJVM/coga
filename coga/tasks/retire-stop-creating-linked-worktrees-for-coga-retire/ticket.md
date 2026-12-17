@@ -109,8 +109,19 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Disposition (2026-12-16)
 
-The source predates per-ticket event logs. Its owner recorded the cancellation
-in the old shared log. Read it with
-`git show 8a3b20f8a^:coga/log.md | grep -F '[stop-creating-linked-worktrees-for-coga-retire]' | grep 'canceled ('`.
+Source: canceled draft (created 2026-10-02, canceled 2026-10-14 by the owner).
+Reason: superseded. The owner decided Retro's isolated worktree is a sanctioned
+exception (PR #1010). The draft never went past `draft`, and no commits other
+than its create/cancel records exist (601ce0b73, fec35ec12).
+
+Lasting knowledge is already in place, so nothing moved:
+- `coga retire` no longer runs Retro or makes worktrees. `src/coga/resources/retire.md`
+  creates a review ticket instead, so the draft's goal is met another way.
+- Retro's isolated checkout survives only inside Dream (`recurring/dream/retro-done-ticket.md`),
+  which falls under the recurring exception in `coga/git` "Checkout policy".
+
+No follow-ups. The source was deleted with `coga delete stop-creating-linked-worktrees-for-coga-retire`.
+
+coga-launch: 4bdeea22-f5c7-4ea9-872d-f2eecfe341b6
