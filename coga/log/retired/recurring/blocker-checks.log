@@ -1,0 +1,5 @@
+2026-12-17 11:17 v1 [recurring/blocker-checks] [system] created (status=active)
+2026-12-17 11:17 v1 [recurring/blocker-checks] [system] launched as a script (ticket.py)
+2026-12-17 11:17 v1 [recurring/blocker-checks] [system] script exited with code 0
+2026-12-17 11:17 v1 [recurring/blocker-checks] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-17 11:17 v1 [recurring/blocker-checks] [agent:claude] task done — 6 open asks on 3 tickets reviewed; all need a human (decision, access grant or attended session), so none were answered or checked
