@@ -271,6 +271,21 @@ def test_an_edit_the_remote_also_changed_refuses_by_name(sx, tmp_path):
     assert _remote_show(sx, "coga/tasks/group/README.md") == "v2 remote\n"
 
 
+def test_an_unpushed_local_commit_on_the_base_is_named_as_the_cause(sx):
+    d = _ticket(sx, "retired")
+    ticket = d / "ticket.md"
+    ticket.write_text(ticket.read_text().replace("Body.", "Disposition."), encoding="utf-8")
+    sx.git("commit", "-qam", "Record disposition")
+    ticket.write_text(ticket.read_text().replace("status: active", "status: done"),
+                      encoding="utf-8")
+    before = _remote_head(sx)
+    with pytest.raises(PublishRefused, match=r"coga/tasks/retired/ticket\.md.*"
+                       r"Local `main` has 1 commit\(s\) not on `origin/main`.*"
+                       r"Record disposition"):
+        _publish(sx)
+    assert _remote_head(sx) == before
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX modes and symlinks")
 def test_mode_and_symlink_changes_publish_as_such(sx):
     d = _ticket(sx, "modes")

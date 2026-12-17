@@ -413,6 +413,19 @@ def _remote_for(top: Path) -> str | None:
     return "origin" if "origin" in _out(top, "remote").split() else None
 
 
+def _unpushed_hint(top: Path, remote: str, base: str, tip: str) -> str:
+    """On the base, name its local commits the remote lacks: they, not a
+    remote edit, make `HEAD` differ from the tip, and this never pushes them."""
+    if _out(top, "branch", "--show-current") != base:
+        return ""
+    unpushed = _out(top, "log", "--format=%h %s", f"{tip}..HEAD").splitlines()
+    if not unpushed:
+        return ""
+    return (f"Local `{base}` has {len(unpushed)} commit(s) not on `{remote}/{base}`, "
+            f"and the session publish never pushes commits: {'; '.join(unpushed)}. "
+            f"Push them or rebase them onto `{remote}/{base}` first. ")
+
+
 def _push_pending(
     paths: StatePaths, remote: str, base: str, tracking: str,
     head: dict[str, tuple[str, str]], pending: dict[str, Entry], result: PublishResult,
@@ -441,9 +454,10 @@ def _push_pending(
                        for rel in changed if rel not in changes)
         if refused:
             raise PublishRefused(
-                f"nothing was pushed: {'; '.join(refused)}. Bring "
-                f"`{remote}/{base}`'s version in, reapply the change on the base, "
-                "then run `coga sync`"
+                f"nothing was pushed: {'; '.join(refused)}. "
+                + _unpushed_hint(top, remote, base, tip)
+                + f"Bring `{remote}/{base}`'s version in, reapply the change on "
+                "the base, then run `coga sync`"
             )
         commit = _out(top, "commit-tree", tree, "-p", tip, "-m", COMMIT_MESSAGE)
         if _push(top, remote, base, commit):

@@ -784,6 +784,42 @@ def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
     assert read_ticket(other).status == "active"
 
 
+def test_return_to_start_branch_refuses_unpushed_commits_on_it(te):
+    from packaged.megalaunch import StartBranchError, return_to_start_branch
+
+    repo, ref, other = te
+    (repo.root / "local.txt").write_text("local\n", encoding="utf-8")
+    repo.git("add", "local.txt")
+    repo.git("commit", "-qm", "Local only")
+    repo.git("switch", "-q", "-c", "coga/side")
+    live = other.ticket_path.read_text(encoding="utf-8") + "\nlive edit\n"
+    other.ticket_path.write_text(live, encoding="utf-8")
+
+    with pytest.raises(StartBranchError, match=r"local `main` has 1 commit\(s\) not on "
+                       r"`refs/remotes/origin/main`.*Local only"):
+        return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == "coga/side"
+    assert other.ticket_path.read_text(encoding="utf-8") == live
+
+
+def test_megalaunch_refuses_to_start_on_a_branch_with_unpushed_commits(te, monkeypatch):
+    import packaged.megalaunch as megalaunch_module
+    from packaged.megalaunch import MegalaunchError, run_megalaunch
+
+    repo, ref, _ = te
+    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr(megalaunch_module, "spawn_agent_session",
+                        lambda *a, **k: pytest.fail("no launch may start"))
+    (repo.root / "local.txt").write_text("local\n", encoding="utf-8")
+    repo.git("add", "local.txt")
+    repo.git("commit", "-qm", "Local only")
+
+    with pytest.raises(MegalaunchError, match=r"not on `refs/remotes/origin/main`"):
+        run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
+    assert read_ticket(ref).status == "active"
+
+
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
 @pytest.mark.parametrize("switch", [False, True])
 def test_return_to_start_branch_keeps_untracked_symlink_attachments(te, switch):

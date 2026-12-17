@@ -1374,8 +1374,21 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
         )
     current = _git(top, "branch", "--show-current").stdout.strip()
     upstream = _sync_upstream(top, branch)
+    if upstream:
+        # The session publish never pushes commits, so a local commit on the
+        # start branch strands it: the next ticket's state publishes from the
+        # remote tip and the branch diverges.
+        unpushed = _git(top, "log", "--format=%h %s",
+                        f"{upstream}..refs/heads/{branch}").stdout.splitlines()
+        if unpushed:
+            raise StartBranchError(
+                f"local `{branch}` has {len(unpushed)} commit(s) not on `{upstream}`, "
+                "and Coga never pushes commits: "
+                f"{'; '.join(unpushed)}. Push them or rebase them onto "
+                f"`{upstream}`, then run megalaunch again."
+            )
 
-    changed = [p for p in _git(top, "diff", "--name-only", "-z", "HEAD", *specs)
+    changed =[p for p in _git(top, "diff", "--name-only", "-z", "HEAD", *specs)
                .stdout.split("\0") if p]
     untracked = [p for p in _git(top, "ls-files", "--others", "--exclude-standard",
                                  "--full-name", "-z", *specs).stdout.split("\0") if p]

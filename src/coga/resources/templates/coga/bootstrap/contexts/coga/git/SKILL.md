@@ -209,6 +209,11 @@ Any conflict refuses before anything is pushed, names every path, and
 changes no local file. Bring the remote version in, reapply the change on
 the base, and run `coga sync`; Coga does not merge. Consequences:
 
+- the publisher never pushes commits. A local commit on the base that
+  touches Coga state makes `HEAD` differ from the remote, so those paths
+  refuse. On the base the refusal names the unpushed commits; push or
+  rebase them, then run `coga sync`. Agents leave Coga state uncommitted
+  and let the session publish it;
 - an edit to a stale ticket copy refuses;
 - `coga delete` publishes the removal and the retired log;
 - deleting a ticket the branch never had is not a change and is not
