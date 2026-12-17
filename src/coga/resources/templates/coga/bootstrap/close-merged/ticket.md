@@ -13,7 +13,8 @@ A candidate is a live (`active` or `blocked`) ticket whose `## Dev` records
 a `pr:` URL ([Ticket Git record](context:coga/git)). Terminal tickets and
 tickets without `pr:` are ignored. A candidate without `base:` or
 `remote:` stops the run before any `gh` call. For each candidate the script
-reads the PR state once with `gh pr view <url> --json state`, then:
+reads the PR state once with `gh pr view <url> --json state` from the
+Git checkout root. The following rules apply in order.
 
 | PR state | Ticket | Outcome |
 | --- | --- | --- |
@@ -25,7 +26,8 @@ reads the PR state once with `gh pr view <url> --json state`, then:
 | `CLOSED` | any | reported with the URL; never canceled or written |
 | `OPEN` | any | counted only |
 
-Closing is `coga mark done` in its own process, which writes `status: done`,
+The command runs `coga mark done` from the selected Coga root, even when
+the checkout contains several workspaces. It writes `status: done`,
 logs the event and runs the workflow's `exit` script. With
 `git/ticket-exit` that publishes the ticket to `<remote>/<base>`
 ([branch step scripts](context:coga/git)); a workflow without an `exit`
@@ -39,7 +41,10 @@ one-line summary: closed, reported and open counts.
 
 The command stops at the first failure. A detached `HEAD` refuses before any
 `gh` call (exit 2). Missing `base:` or `remote:`, a missing or failing `gh`,
-invalid JSON and unknown PR states stop the run with exit 1. A failed
+invalid JSON and unknown PR states stop the run with exit 1. An earlier
+ticket's exit can update the checkout. Before each close, the command
+stops with exit 1 if the ticket has changed or the checkout has left its
+base branch. Review the changes and rerun the command. A failed
 `coga mark done` stops it with that command's exit code. The output names
 the affected ticket, includes any `gh` diagnostic and lists earlier closes
 with partial counts. Those closes stand. If the workflow's `exit` failed,

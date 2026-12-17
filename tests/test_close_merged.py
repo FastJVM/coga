@@ -6,8 +6,10 @@ import importlib.util
 import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -76,8 +78,9 @@ sys.exit(int(os.environ.get("CM_EXIT_CODE", "0")))
 
 _GH = """\
 import json, os, sys
+from pathlib import Path
 url = sys.argv[3]
-Path = __import__("pathlib").Path
+assert Path.cwd() == Path(os.environ["CM_GIT_TOP"])
 Path(os.environ["CM_GH_LOG"]).open("a").write(" ".join(sys.argv[1:]) + "\\n")
 state = json.loads(os.environ["CM_GH_STATES"]).get(url, "OPEN")
 if state == "FAIL":
@@ -105,6 +108,7 @@ def cm(git_repo, monkeypatch, tmp_path):
     write_executable(bin_dir / "gh", _GH)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CM_GH_LOG", str(tmp_path / "gh.log"))
+    monkeypatch.setenv("CM_GIT_TOP", str(repo.root))
     monkeypatch.setenv("CM_EXIT_LOG", str(tmp_path / "exit.log"))
     monkeypatch.setenv("CM_GH_STATES", "{}")
     for key in [k for k in os.environ if k.startswith("COGA_") and k != "COGA_SYSTEM_TMPDIR"]:
@@ -328,3 +332,50 @@ def test_real_mark_runs_exit_and_a_failing_exit_stops_the_run(cm, monkeypatch):
     # The local write stands; the handoff is pending `coga sync`.
     assert _status(cm, failing) == "done"
     assert f"{failing}: `coga mark done` exited 7" in result.output
+
+
+def test_alias_closes_only_in_selected_workspace(cm):
+    nested = replace(cm, coga_os=cm.root / "tools" / "ops" / "coga")
+    shutil.copytree(cm.coga_os, nested.coga_os)
+    slug = _ticket(cm, "Same", state="OPEN")
+    assert _ticket(nested, "Same", state="MERGED") == slug
+    url = next(url for url, state in json.loads(os.environ["CM_GH_STATES"]).items()
+               if state == "MERGED")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coga.cli", "close-merged"], cwd=nested.coga_os,
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    assert result.returncode == 0, result.stderr
+    assert _status(cm, slug) == "active"
+    assert _status(nested, slug) == "done"
+    assert Path(os.environ["CM_GH_LOG"]).read_text().splitlines() == [
+        f"pr view {url} --json state"
+    ]
+    events = nested.coga_os / "tasks" / slug / "events.log"
+    assert f"task done — PR merged: {url}" in events.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", ["ticket changed", "checkout left"])
+def test_stops_if_an_earlier_exit_changes_the_ticket_or_branch(cm, monkeypatch, change):
+    first = _ticket(cm, "A first", state="MERGED")
+    second = _ticket(cm, "B second", state="MERGED")
+    ref = resolve_task(load_config(cm.coga_os), second)
+    calls = []
+
+    def change_checkout(root, slug, url):
+        calls.append(slug)
+        if change == "ticket changed":
+            ticket = read_ticket(ref)
+            ticket.frontmatter["owner"] = "someone-else"
+            ticket.write(ref.ticket_path)
+        else:
+            cm.checkout_branch("elsewhere")
+        return 0
+
+    monkeypatch.setattr(close_merged, "mark_done", change_checkout)
+    result = _run()
+    assert result.exit_code == 1
+    assert calls == [first]
+    assert f"{second}: {change}" in result.output
+    assert f"already closed: {first}" in result.output

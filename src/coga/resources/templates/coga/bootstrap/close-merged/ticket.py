@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import NoReturn
 
 import typer
@@ -27,9 +28,9 @@ from coga.repl_supervisor import (
     SENTINEL_ENV,
 )
 from coga.task_env import SCRIPT_READ_ONLY_ENV, TASK_ENV_KEYS
-from coga.taskfile import read_blackboard
-from coga.tasks import TaskLayoutError, list_tasks, read_ticket
-from coga.ticket import Ticket
+from coga.taskfile import TaskFileError, split_body
+from coga.tasks import TaskLayoutError, TaskRef, list_tasks, read_ticket
+from coga.ticket import Ticket, TicketError
 
 
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
@@ -47,13 +48,14 @@ class Stop(Exception):
 
 @dataclass(frozen=True)
 class Candidate:
-    slug: str
+    ref: TaskRef
+    ticket: Ticket
     url: str
-    status: str
-    owner: str | None
-    step: str | None
     base: str
-    final_owner_gate: bool
+
+    @property
+    def slug(self) -> str:
+        return self.ref.id_slug
 
 
 def at_final_owner_gate(ticket: Ticket) -> bool:
@@ -72,16 +74,16 @@ def classify(state: str, c: Candidate, *, user: str, branch: str) -> tuple[str, 
         return "open", ""
     if state == "CLOSED":
         return "report", f"{c.slug}: PR closed without merge: {c.url}"
-    if c.status == "blocked":
+    if c.ticket.status == "blocked":
         return "report", (
             f"{c.slug}: PR merged but ticket is blocked; unblock it first, "
             f"then rerun or mark done by hand ({c.url})"
         )
-    if c.owner != user:
-        return "report", f"{c.slug}: PR merged but owner is {c.owner or '-'}, not {user} ({c.url})"
-    if not c.final_owner_gate:
+    if c.ticket.owner != user:
+        return "report", f"{c.slug}: PR merged but owner is {c.ticket.owner or '-'}, not {user} ({c.url})"
+    if not at_final_owner_gate(c.ticket):
         return "report", (
-            f"{c.slug}: PR merged but ticket is at step {c.step or '-'}, not its "
+            f"{c.slug}: PR merged but ticket is at step {c.ticket.step or '-'}, not its "
             f"final owner gate; finish the workflow or mark done by hand ({c.url})"
         )
     if c.base != branch:
@@ -99,17 +101,15 @@ def candidates(cfg: Config) -> list[Candidate]:
         ticket = read_ticket(ref)
         if ticket.status not in ("active", "blocked"):
             continue
-        fields = read_dev_fields(read_blackboard(ref.ticket_path))
+        _, blackboard = split_body(ticket.body)
+        fields = read_dev_fields(blackboard or "")
         url = fields.get("pr")
         if not url:
             continue
         missing = [key for key in ("base", "remote") if not fields.get(key)]
         if missing:
             raise Stop(f"{ref.id_slug}: `## Dev` records pr: without {' or '.join(m + ':' for m in missing)}")
-        found.append(Candidate(
-            slug=ref.id_slug, url=url, status=ticket.status, owner=ticket.owner,
-            step=ticket.step, base=fields["base"], final_owner_gate=at_final_owner_gate(ticket),
-        ))
+        found.append(Candidate(ref, ticket, url, fields["base"]))
     return found
 
 
@@ -135,7 +135,7 @@ def pr_state(top: str, slug: str, url: str) -> str:
     return state
 
 
-def mark_done(top: str, slug: str, url: str) -> int:
+def mark_done(root: Path, slug: str, url: str) -> int:
     """Run `coga mark done` as its own process; it writes, logs and runs `exit`."""
     env = os.environ.copy()
     for key in (*TASK_ENV_KEYS, "COGA_SUPERVISED", SENTINEL_ENV,
@@ -143,7 +143,7 @@ def mark_done(top: str, slug: str, url: str) -> int:
         env.pop(key, None)
     return subprocess.run(
         [sys.executable, "-m", "coga.cli", "mark", "done", slug, "--message", f"PR merged: {url}"],
-        cwd=top, env=env,
+        cwd=root, env=env,
     ).returncode
 
 
@@ -165,7 +165,8 @@ def close_merged(
     if os.environ.get(SCRIPT_READ_ONLY_ENV) == "1" and not dry_run:
         _bail("close-merged writes tickets; a read-only launch needs --dry-run")
     try:
-        cfg = load_config()
+        root = os.environ.get("COGA_COGA_OS_ROOT")
+        cfg = load_config(Path(root) if root else None)
     except ConfigError as exc:
         _bail(str(exc))
     top = git(str(cfg.repo_root), "rev-parse", "--show-toplevel")
@@ -186,12 +187,17 @@ def close_merged(
                 reports.append(message)
             else:
                 if not dry_run:
-                    code = mark_done(top, c.slug, c.url)
+                    # A previous ticket's exit can fast-forward the checkout.
+                    if read_ticket(c.ref) != c.ticket:
+                        raise Stop(f"{c.slug}: ticket changed since discovery; rerun close-merged")
+                    if git(top, "branch", "--show-current") != c.base:
+                        raise Stop(f"{c.slug}: checkout left `{c.base}`; rerun on that branch")
+                    code = mark_done(cfg.repo_root, c.slug, c.url)
                     if code != 0:
                         raise Stop(f"{c.slug}: `coga mark done` exited {code}", code)
                 closed.append(c.slug)
                 typer.echo(f"close-merged: {verb} {message}")
-    except (Stop, TaskLayoutError) as exc:
+    except (Stop, TaskLayoutError, TicketError, TaskFileError) as exc:
         _summary(verb, closed, reports, open_count)
         if closed:
             typer.echo(f"close-merged: already {verb}: {', '.join(closed)}", err=True)
