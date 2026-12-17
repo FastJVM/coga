@@ -524,6 +524,65 @@ def test_validate_warns_on_obsolete_repo_scope(repo: Path) -> None:
     assert "'scope'" in issues[0].message
 
 
+@pytest.mark.parametrize("key", ["status: active", "step: body", "created: 2026-06-01"])
+def test_validate_rejects_run_ticket_keys_on_a_recurring_template(
+    repo: Path, key: str
+) -> None:
+    """A template written from a task by hand must drop the lifecycle keys the
+    task creator sets on each run ticket."""
+    _write(repo / "recurring" / "copied" / "ticket.md", f"""
+        ---
+        schedule: "0 8 * * 1"
+        title: Copied
+        {key}
+        ---
+
+        ## Description
+
+        Fires weekly.
+
+        <!-- coga:blackboard -->
+    """)
+
+    issues = [
+        issue for issue in run(load_config(repo)).issues
+        if issue.task == "recurring/copied"
+    ]
+
+    assert [(i.kind, i.severity) for i in issues] == [
+        ("bad-recurring-template", "error")
+    ]
+    assert f"run-ticket keys ['{key.split(':')[0]}']" in issues[0].message
+
+
+@pytest.mark.parametrize("name", ["bad name", "-dash", "_.hidden"])
+def test_validate_reports_a_recurring_directory_with_an_invalid_name(
+    repo: Path, name: str
+) -> None:
+    """The catalog skips a directory whose name cannot be a job; validate names
+    it so a hand-written template there does not silently never fire."""
+    _write(repo / "recurring" / name / "ticket.md", """
+        ---
+        schedule: "0 8 * * 1"
+        title: Misnamed
+        ---
+
+        ## Description
+
+        Never fires.
+
+        <!-- coga:blackboard -->
+    """)
+
+    issues = [
+        issue for issue in run(load_config(repo)).issues
+        if issue.kind == "invalid-recurring-name"
+    ]
+
+    assert [(i.task, i.severity) for i in issues] == [(f"recurring/{name}", "error")]
+    assert "Rename or remove the directory" in issues[0].message
+
+
 def test_validate_reports_recurring_template_without_a_schedule(repo: Path) -> None:
     """A template with no `schedule:` never fires. Catch it statically instead
     of letting the next sweep skip it with a stderr warning."""

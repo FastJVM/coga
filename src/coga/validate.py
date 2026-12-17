@@ -1478,11 +1478,30 @@ def _check_recurring_templates(cfg: Config) -> list[Issue]:
         iter_template_sources,
         jobs_file_path,
         serviced_period,
+        valid_template_name,
         validate_schedule,
     )
 
     now = datetime.now()
     out = _check_recurring_aliases(cfg)
+    # The catalog skips a directory whose name cannot be a job, so a
+    # hand-written template there would never fire. Name it here instead.
+    root = recurring_dir(cfg)
+    if root.is_dir():
+        for child in sorted(root.iterdir()):
+            name = child.name[1:] if child.name.startswith("_") else child.name
+            if child.is_dir() and not valid_template_name(name):
+                out.append(Issue(
+                    kind="invalid-recurring-name",
+                    task=f"recurring/{child.name}",
+                    message=(
+                        f"{child} is not a recurring job: a name starts with a "
+                        "letter or digit and holds only letters, digits, `.`, "
+                        "`_` and `-` (one leading `_` parks it). Rename or "
+                        "remove the directory."
+                    ),
+                    severity="error",
+                ))
     legacy = LegacyLedger(cfg)
     # The same effective catalog the scanners use: enabled definitions (local
     # or packaged) are checked; selection errors and malformed or incomplete

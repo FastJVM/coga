@@ -9,7 +9,7 @@ description: "For whoever runs one firing of a recurring task — agent or the t
 repo-local `coga/recurring/<parent-name>/`, or the bundled job in the
 installed package (its supporting files stay there; `coga recurring list`
 shows which). The creator attaches this context to every
-run ticket; promotion strips it back out. Your
+run ticket, so a template never lists it. Your
 ref is `recurring/<parent-name>` and your directory
 `coga/tasks/recurring/<parent-name>/` is a disposable copy: when you finish,
 the `exit` step script publishes its removal and deletes it. If you cannot

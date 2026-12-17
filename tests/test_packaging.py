@@ -56,9 +56,6 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md",
     "coga/resources/templates/coga/bootstrap/orient/ticket.md",
     "coga/resources/templates/coga/bootstrap/resolve-conflicts/ticket.md",
-    "coga/resources/templates/coga/bootstrap/recurring-promote/promotion.py",
-    "coga/resources/templates/coga/bootstrap/recurring-promote/ticket.md",
-    "coga/resources/templates/coga/bootstrap/recurring-promote/ticket.py",
     "coga/resources/templates/coga/bootstrap/retire/ticket.md",
     "coga/resources/templates/coga/bootstrap/retire/ticket.py",
     "coga/resources/templates/coga/bootstrap/close-merged/ticket.md",
@@ -1456,40 +1453,39 @@ assert '"recurring/' not in result.output or "bad-recurring-template" not in res
 # The alias reaches the installed command ticket and then a complete local fork.
 import shutil
 
-def promote(slug):
+def retire(slug):
     source = Path("coga/tasks", slug, "ticket.md")
     source.parent.mkdir(parents=True)
     source.write_text(
-        "---\ntitle: Wheel promotion\nstatus: active\n---\n\n"
-        "## Description\n\nPromote this task.\n\n<!-- coga:blackboard -->\n",
+        "---\ntitle: Wheel retire\nstatus: done\n---\n\n"
+        "## Description\n\nRetire this task.\n\n<!-- coga:blackboard -->\n",
         encoding="utf-8",
     )
     result = subprocess.run(
-        [sys.executable, "-m", "coga.cli", "promote-recurring", slug,
-         "--schedule", "0 9 * * 1"],
+        [sys.executable, "-m", "coga.cli", "retire", slug],
         text=True, capture_output=True, timeout=15,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert not source.parent.exists()
-    return Path("coga/recurring", slug, "ticket.md").read_text(encoding="utf-8")
+    return result.stdout
 
-assert "Wheel promotion" in promote("from-wheel")
-bundled = resolve_bootstrap(cfg, "bootstrap/recurring-promote").path
-fork = Path("coga/bootstrap/recurring-promote")
-shutil.copytree(bundled, fork, copy_function=shutil.copyfile)
+assert "Retire: target task" in retire("from-wheel")
+bundled = resolve_bootstrap(cfg, "bootstrap/retire").path
+fork = Path("coga/bootstrap/retire")
+shutil.copytree(bundled, fork, copy_function=shutil.copyfile,
+                ignore=shutil.ignore_patterns("__pycache__"))
 # copytree copies the read-only installed directory modes; a fork is writable.
 for directory in [fork, *fork.rglob("*")]:
     if directory.is_dir():
         directory.chmod(0o755)
-implementation = fork / "promotion.py"
+implementation = fork / "ticket.py"
 implementation.write_text(
     implementation.read_text(encoding="utf-8").replace(
-        "The cross-run state for this recurring task goes here.",
-        "Local fork initialized the blackboard.",
+        'f"Retire: target task', 'f"Local fork retire: target task',
     ),
     encoding="utf-8",
 )
-assert "Local fork initialized the blackboard." in promote("from-fork")
+assert "Local fork retire: target task" in retire("from-fork")
 
 print("installed init and recurring scripts passed")
 '''

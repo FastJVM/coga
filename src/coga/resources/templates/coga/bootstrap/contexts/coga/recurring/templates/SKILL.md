@@ -1,6 +1,6 @@
 ---
 name: coga/recurring/templates
-description: How to author or promote a recurring template — fields, parking, the template-to-run transform, first-firing behavior, cross-run state surfaces, and the ticket.py completion and reporting contract.
+description: How to author a recurring template by hand — fields, parking, the template-to-run transform, first-firing behavior, cross-run state surfaces, and the ticket.py completion and reporting contract.
 ---
 
 # Recurring templates
@@ -98,8 +98,10 @@ An absent or repeated fence requires repair. [State publication](../SKILL.md#pub
 
 - `state_keys` — list of parent-blackboard keys a run must advance (see
   [coga/period-task](../../period-task/SKILL.md)).
-- Rejected: top-level `slug`, `human`, `assignee`, `watchers`
-  (`bad-recurring-template`, before any period is created or reused). A
+- Rejected: top-level `slug`, `human`, `assignee`, `watchers`, and the
+  run-ticket keys `status`, `step` and `created`, which each firing's task
+  creator sets (`bad-recurring-template`, before any period is created or
+  reused). A
   leftover `period_generation` or `launch_generation` on a ticket earns
   validate's `obsolete-key` warning.
 
@@ -131,11 +133,24 @@ contexts on workflow steps ([coga/workflows](../../workflows/SKILL.md)).
 `coga validate` resolves every step context of each template and compiles its `ticket.py` before a period
 exists.
 
-## Promotion
+## Authoring
 
-Use `coga promote-recurring <task> --schedule "<cron>" [--name <name>]`.
-The [promotion command ticket](../../../../recurring-promote/ticket.md) owns
-the move, validation and recovery procedure.
+Write templates by hand; no command creates one.
+
+1. Create `coga/recurring/<name>/ticket.md`. The name starts with a letter
+   or digit and holds only letters, digits, `.`, `_` and `-`; `coga validate`
+   reports any other directory as `invalid-recurring-name`. Give the fields
+   above. Name the `workflow` by name; never paste a frozen snapshot. Leave
+   `coga/period-task` out of `contexts`, since each firing appends it.
+2. The body above the fence is the template: each run gets a verbatim copy.
+   Below the fence, keep only cross-run state. Start it empty when the
+   template comes from a task.
+3. Put supporting files beside `ticket.md`. When copying a task's
+   attachments, skip `.state-snapshot.json` and `events.log`.
+4. Run `coga validate`, then commit the directory like any other repo
+   definition; Coga's session publish does not carry it.
+5. If the template came from a task, finish that task with the normal
+   commands: `coga retire` or `coga delete`.
 
 ## First firing is retroactive
 

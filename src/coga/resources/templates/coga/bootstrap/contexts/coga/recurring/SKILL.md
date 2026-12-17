@@ -186,13 +186,14 @@ disabled entries and repo aliases that still launch a missing job. It checks
 alias targets against local and bundled definitions even when `jobs.toml`
 contains an invalid value.
 
-`coga promote-recurring` creates a template from a task. What each spelling does is in
+Templates are written by hand ([authoring](templates/SKILL.md#authoring)).
+What each spelling does is in
 [scheduling](scheduling/SKILL.md#variants); flags are `coga recurring --help`'s.
 
 ## Where each part is specified
 
 - [coga/recurring/templates](templates/SKILL.md) — template fields, parking,
-  the template-to-run transform, promotion, cross-run state surfaces, the
+  the template-to-run transform, hand authoring, cross-run state surfaces, the
   `ticket.py` authoring and reporting contract.
 - [coga/recurring/scheduling](scheduling/SKILL.md) — period keys and the
   serviced period, sweep order, the command variants

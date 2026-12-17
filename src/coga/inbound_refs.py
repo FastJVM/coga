@@ -1,7 +1,7 @@
 """Find live links to a task before a command removes it.
 
-`coga delete`, `coga retire` on a done ticket and `coga promote-recurring`
-remove a task's directory for good, which breaks any doc that still links to
+`coga delete` and `coga retire` on a done ticket remove a task's directory
+for good, which breaks any doc that still links to
 its live path. This module finds those links so each command can warn after
 it deletes. It never refuses and never edits a file.
 
