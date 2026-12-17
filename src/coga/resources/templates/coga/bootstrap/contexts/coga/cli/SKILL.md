@@ -38,6 +38,7 @@ output. State files use UTF-8 and LF.
 | `delete` | [coga/tickets/discovery](../tickets/discovery/SKILL.md#deleting-a-task) |
 | `promote-recurring` → `launch bootstrap/recurring-promote --` | packaged `bootstrap/recurring-promote/ticket.md` |
 | `retire` → `launch bootstrap/retire --` | packaged `bootstrap/retire/ticket.md` |
+| `close-merged` → `launch bootstrap/close-merged --` (closes the owner's final-gate tickets whose PR merged; `--dry-run` previews) | [command ticket](../../../close-merged/ticket.md) |
 | `resolve-conflicts`, `address-pr-comments` → `launch bootstrap/...` | [coga/git](../git/SKILL.md) |
 | `launch bootstrap/migrate -- [--apply]` (no alias; after an upgrade, in every checkout: converts loose tickets, keeps `created:` and recurring serviced periods from `coga/log.md`, then deletes it) | [command ticket](../../../migrate/ticket.md) |
 
