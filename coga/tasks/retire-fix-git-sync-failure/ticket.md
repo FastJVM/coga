@@ -114,3 +114,21 @@ The blackboard is a notepad to be written to often as the human and agent works 
 The source predates per-ticket event logs. Its owner recorded the cancellation
 in the old shared log. Read it with
 `git show 8a3b20f8a^:coga/log.md | grep -F '[fix-git-sync-failure]' | grep 'canceled ('`.
+
+## Disposition (2026-12-16)
+
+Source canceled 2026-09-20 as superseded by `simplify-git-sync`. That ticket is
+done and merged as #848 (`1210b7c39`). No branch, commits or notes were produced
+by the source; its blackboard was empty.
+
+- Lasting knowledge: none to move. The ticket targeted the old core
+  `git.refresh_coga_state_from_control` / `_sync_paths_on_control_branch_strict`
+  in `src/coga/git.py`, which no longer exists. Git sync is now edge code
+  (`bootstrap/workflows/_scripts/git/`), and `coga/git` ("Session publish",
+  "Catch-up", "Fail loud") owns the current contract. The publisher no longer
+  makes the local-first commit that left an ahead or diverged control branch.
+- Residuals checked: `recurring_runner._rebase_checked_out_branch_onto` (the
+  "third integrate routine" note) no longer exists. The orphaned stashes in
+  `~/Code/multiply` are leftovers in another repo, outside Coga's
+  scope, and the stash-based sync that made them is gone.
+- Follow-ups filed: none.
