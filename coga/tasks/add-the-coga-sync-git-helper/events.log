@@ -1,1 +1,2 @@
 2026-12-10 16:05 v1 [add-the-coga-sync-git-helper] [system] migrated (draft → active): the draft status was removed
+2026-12-18 12:54 v1 [add-the-coga-sync-git-helper] [human:nicktoper] canceled (active → canceled): Superseded: coga sync is a built-in with a different design (#1310, d898472dc); the name is reserved.
