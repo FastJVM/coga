@@ -35,7 +35,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -387,3 +387,69 @@ The owner chose all four recommendations, answered in session: sweep plus
 validate as the trigger, an `attended: true` flag, record-and-stop on
 failure, and skip inactive repos. They are recorded under
 `### Owner decisions` in the Description.
+
+## Evaluator review
+
+**Needs revision before implementation.** The body sections compose correctly,
+the frozen workflow matches `bootstrap/workflows/code/design-then-implement.md`,
+and the shared parser and edge runner fit one PR. The main gap is what
+“once” guarantees when execution and publication happen separately.
+
+### Must fix
+
+1. **Define when a job can run again.** In `src/coga/recurring_checkout.py`,
+   `run_in_worktree` starts from the fetched base. A rejected push leaves
+   neither success nor failure there. Two sweeps can also read the same
+   base. An atomic ledger write cannot prevent either replay. See
+   `tests/test_format_bridge.py::test_a_rejected_sweep_push_leaves_the_checkout_and_a_retry_lands_once`.
+   Recommend promising no automatic rerun *after the entry reaches the
+   base*, requiring idempotent jobs and documenting recovery before the
+   next sweep. Strict at-most-once execution would need coordination
+   before launch. Test a rejected push followed by another sweep.
+2. **Keep changes and ledger together.** Ordinary manual launch runs the
+   session exit even on failure (`src/coga/cli.py::_run_with_session`).
+   In a scratch repo, `bootstrap/workflows/_scripts/git/session-exit/session_publish.py::state_candidates`
+   selected the edited ticket alone. The next sweep can see migrated
+   tickets without their ledger. Specify how manual apply keeps both for
+   the human to commit and push from an up-to-date base. Separately,
+   `recurring_checkout._commit` force-adds only logs. With `once.toml`
+   ignored, it committed the ticket alone too. Require the new ledger
+   to be tracked or refuse before running. Test both publication paths.
+3. **Decide what failure publishes.** `run_in_worktree` calls `_publish`
+   even on exit 2. A job that edits a ticket then exits 1 publishes the
+   partial edit alongside `failed`. The next sweep schedules against it.
+   Require jobs to leave usable, retryable state on failure or specify
+   rollback. Test a write then failure against the remote, including the
+   next sweep. This affects the scheduling choice under Open Questions.
+4. **Keep sweep notices out of inactivity.** In a 14-day probe using
+   `src/coga/recurring_activity.py::check_activity`, a day-13
+   `[bootstrap/once]` notice kept the repo active on day 14. Repeated
+   exit-3 notices can do that forever. Use a sweep ref under `recurring/`
+   or exclude the automated events explicitly. Test the boundary in
+   `tests/test_recurring_activity.py`.
+5. **Retire only completed jobs.** Under Ledger, `failed` is both recorded
+   and pending. The Context retirement rule would permit deleting its
+   retry and silently releasing later jobs. Require `ran` or fresh-repo
+   `skipped` in every known repo. Preserve retired entries on rewrites.
+6. **Finish the runner contract.** Runner assigns no exit to a successful
+   report with pending jobs. Suggest 0. Reject read-only apply as in
+   `tests/test_migrate.py::test_read_only_launch_can_report_and_refuses_apply`.
+   Specify whether a local runner wins during sweeps. `src/coga/paths.py::bootstrap_path`
+   always selects the package, while `src/coga/tasks.py::resolve_bootstrap`
+   honors the override. Test the chosen behavior and ensure the sweep
+   passes the selected `COGA_COGA_OS_ROOT` explicitly since
+   `recurring_checkout.detach_from_invoker` clears it.
+
+### Optional recommendations
+
+- Define how the sweep gets the failing or waiting id after earlier jobs
+  succeed. Test a second-job failure with empty stderr, an exit-2
+  configuration error, and a forced sweep after bridge admission.
+- Include `jobs/README.md` in the required resources. The wheel fixture
+  `tests/test_packaging.py::_pristine_source` copies files only. Let the
+  ledger writer accept a root path for `copy_fresh_templates`, which
+  runs before init writes local config.
+
+Verified against the current code with temporary activity and Git probes
+and 12 passing focused tests covering inactivity, rejected pushes, bridge
+admission, read-only migration and session exit. No implementation changes.
