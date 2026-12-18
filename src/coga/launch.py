@@ -420,7 +420,7 @@ class _LaunchInvocation:
                 _bail(refusal)
 
         if self.format_bridge and isinstance(self.ref, TaskRef):
-            # Temporary (simplify/13): removed by simplify/9 after 2027-03-09.
+            # Temporary (simplify/13): removed by simplify/9 after 2027-01-31.
             # Only the outermost ordinary launch checks; ownership was fixed
             # when the CLI began its session.
             from coga.session import owns_session

@@ -332,7 +332,7 @@ from.
 ## Format migration bridge
 
 Temporary: simplify/13 added it, and simplify/9 removes it after
-**2027-03-09**. It runs once at the start of an outermost ordinary task launch, a
+**2027-01-31**. It runs once at the start of an outermost ordinary task launch, a
 named recurring launch and every recurring sweep (each repo of
 `recurring --all`). Bootstrap targets, `--read-only`, prompt reports, nested
 launches and the periods a sweep launches skip it.
