@@ -46,7 +46,7 @@ over several releases. The design step turns this into acceptance criteria.
 ### Related
 
 simplify/13 is a concrete, time-boxed bridge for the three existing
-migrations; it auto-runs them in old-format repos until 2027-03-09. Its
+migrations; it auto-runs them in old-format repos until 2027-01-31. Its
 design is a useful input here, but this ticket is the general mechanism.
 
 ### Provenance
