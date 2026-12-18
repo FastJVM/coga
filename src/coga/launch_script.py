@@ -639,6 +639,7 @@ def run_launch_hook(cfg: Config, ref: TaskRef, script: Path, tmp_scope: TmpScope
 
 def run_hook_script(
     cfg: Config, script: Path, env: dict[str, str], tmp_scope: TmpScope,
+    args: Sequence[str] = (),
 ) -> int:
     """Run a copied step script from the host repo root; return its exit code.
 
@@ -652,7 +653,7 @@ def run_hook_script(
         env.pop(key, None)
     env = apply_tmp_env(env, tmp_scope)
     completed = subprocess.run(
-        [sys.executable, str(script)],
+        [sys.executable, str(script), *args],
         cwd=host_repo_root(cfg),
         env=env, check=False,
     )

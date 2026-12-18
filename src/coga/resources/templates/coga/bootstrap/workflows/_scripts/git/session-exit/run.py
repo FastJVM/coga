@@ -5,8 +5,11 @@ The outermost `coga` process runs this with no arguments when it finishes
 argument runs it on demand. It publishes, as one commit on `<remote>/<base>`,
 the Coga state paths that differ from `HEAD`: ticket files and logs under
 `<coga root>/tasks/` and session and retired logs under `<coga root>/log/`.
-It never commits, pushes or switches code, and never moves `HEAD` or the
-current branch. `coga/git` ("Session publish") owns the contract.
+It never commits or pushes code. Without arguments it never moves `HEAD` or
+the current branch. With `--leave` (`coga sync` run from a shell passes it),
+a successful publish on a feature branch is followed by a switch to the
+base: blocking files the local base already holds are dropped, anything
+else refuses with exit 1. `coga/git` ("Session publish") owns the contract.
 
 Exit 0 when everything is published, nothing needed publishing, or the
 checkout cannot publish (not Git, no commit, no remote: one note on stderr
@@ -21,18 +24,19 @@ import os
 import sys
 from pathlib import Path
 
-from session_publish import SessionPublishError, publish_session
+from session_publish import LeaveRefused, SessionPublishError, leave_branch, publish_session
 
 PREFIX = "session-exit"
 HINT = "state left unpublished — run `coga sync` to retry"
 
 
 def main(argv: list[str]) -> int:
-    if argv:
-        print("usage: run.py", file=sys.stderr)
+    if argv not in ([], ["--leave"]):
+        print("usage: run.py [--leave]", file=sys.stderr)
         return 2
     try:
-        result = publish_session(Path(os.environ["COGA_COGA_OS_ROOT"]))
+        root = Path(os.environ["COGA_COGA_OS_ROOT"])
+        result = publish_session(root, leaving=bool(argv))
     except SessionPublishError as exc:
         print(f"{PREFIX}: {exc}; {HINT}", file=sys.stderr)
         return 1
@@ -46,6 +50,21 @@ def main(argv: list[str]) -> int:
         print(f"{PREFIX}: {note}", file=sys.stderr)
     for warning in result.warnings:
         print(f"{PREFIX}: warning: {warning}", file=sys.stderr)
+    if argv and result.warnings:
+        print(f"{PREFIX}: state is published; not switching: the local base did not "
+              f"catch up; fix the warning above, then run `coga sync` again", file=sys.stderr)
+        return 1
+    if argv:
+        try:
+            note = leave_branch(root)
+        except LeaveRefused as exc:
+            print(f"{PREFIX}: state is published; not switching: {exc}", file=sys.stderr)
+            return 1
+        except (SessionPublishError, OSError) as exc:
+            print(f"{PREFIX}: state is published; switching failed: {exc}", file=sys.stderr)
+            return 1
+        if note:
+            print(f"{PREFIX}: {note}", file=sys.stderr)
     return 0
 
 

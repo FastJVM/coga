@@ -22,6 +22,7 @@ import secrets
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Sequence
 
 from coga.config import Config
 
@@ -139,8 +140,8 @@ def _report(message: str) -> None:
           file=sys.stderr)
 
 
-def run_session_exit(cfg: Config) -> int:
-    """Run the `[session] exit` script now; return its exit code.
+def run_session_exit(cfg: Config, args: Sequence[str] = ()) -> int:
+    """Run the `[session] exit` script now with `args`; return its exit code.
 
     0 when `[session] exit` is empty. A failure before the script starts
     (tmp scope, resolving or copying the script) is reported on stderr and
@@ -160,7 +161,7 @@ def run_session_exit(cfg: Config) -> int:
         with launch_tmp_scope(cfg) as tmp_scope:
             script = prepare_launch_hook(cfg, ref, tmp_scope)
             env = session_exit_env(cfg)
-            return run_hook_script(cfg, script, env, tmp_scope)
+            return run_hook_script(cfg, script, env, tmp_scope, args)
     except KeyboardInterrupt:
         _report("interrupted")
         return 130

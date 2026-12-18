@@ -24,6 +24,11 @@ step. `coga/git` ("Session publish") owns the contract.
    when it cannot. On another branch the published paths still differ from
    `HEAD` and block `git switch <base>`; a note gives the command that
    discards them.
+5. With `--leave` (passed only by `coga sync` run from a shell), it then
+   switches a feature branch to the local base instead of printing that
+   note. It drops only files the local base holds byte for byte, and
+   refuses with exit 1, naming the paths, over staged changes, a change the
+   base lacks, or a failed catch-up.
 
 Outside a Git work tree it does nothing. With no commit or no remote it says
 the state is unpublished and exits 0. A failure exits non-zero with

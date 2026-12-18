@@ -24,7 +24,9 @@ def sync(
 
     With no argument, run the `[session] exit` script (default
     `git/session-exit`) now and exit with its code, even inside another
-    `coga` process: it is the retry after a failed session publish.
+    `coga` process: it is the retry after a failed session publish. Run from
+    a shell on a ticket branch, it then switches to the base, dropping only
+    files the base already holds.
 
     With a ticket, run its workflow `exit` script as a step change would: the
     manual publish path, for example after a rejected push or offline work.
@@ -37,12 +39,14 @@ def sync(
             cfg = load_config(require_user=False)
         except ConfigError as exc:
             _bail(str(exc))
-        from coga.session import run_session_exit
+        from coga.session import owns_session, run_session_exit
 
         if not cfg.session_exit:
             typer.echo("[session] exit is empty; session publication is disabled.")
             return
-        code = run_session_exit(cfg)
+        # Only a sync run from a shell leaves the branch; one nested in a
+        # launch must not pull a working agent off its ticket branch.
+        code = run_session_exit(cfg, ("--leave",) if owns_session() else ())
         if code:
             raise typer.Exit(code)
         return

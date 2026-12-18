@@ -164,17 +164,68 @@ def test_create_on_a_feature_branch_publishes_without_touching_the_branch(sx):
     assert _status(sx) == ""
 
 
-def test_sync_on_a_feature_branch_repeats_the_switch_hint_after_publication(sx):
+def test_nested_sync_on_a_feature_branch_repeats_the_switch_hint(sx):
     sx.git("checkout", "-qb", "feature")
     assert _stub(sx).returncode == 0
     remote_head = _remote_head(sx)
     # Nothing is left to push, but the published paths still block `git switch main`.
-    result = _coga(sx, "sync")
+    result = _coga(sx, "sync", COGA_SESSION_ROOT=str(sx.coga_os.resolve()))
     assert result.returncode == 0, result.stderr
     assert _remote_head(sx) == remote_head
     assert "session-exit: published" not in result.stderr, result.stderr
     hint = next(line for line in result.stderr.splitlines() if "git switch main" in line)
     assert "`feature` still shows 2 published path(s)" in hint, hint
+    assert sx.git("branch", "--show-current").strip() == "feature"
+
+
+def test_sync_leaves_a_stranded_ticket_branch_for_the_base(sx, tmp_path):
+    (sx.root / "context.md").write_text("v1\n", encoding="utf-8")
+    sx.git("add", "context.md")
+    sx.git("commit", "-qm", "context v1")
+    sx.git("push", "-q", "origin", "main")
+    sx.git("checkout", "-qb", "feature")
+    (sx.root / "scratch.txt").write_text("mine\n", encoding="utf-8")
+    assert _stub(sx).returncode == 0
+    # The same context edit lands on the base from elsewhere, as when an
+    # agent commits to the base without leaving the ticket branch.
+    (sx.root / "context.md").write_text("v2\n", encoding="utf-8")
+    _commit_in(_clone(sx, tmp_path), "context.md", "v2\n")
+    sx.git("fetch", "-q", "origin")
+    sx.git("branch", "-f", "main", "origin/main")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert "switched from `feature` to `main`" in result.stderr, result.stderr
+    assert "git switch main" not in result.stderr, result.stderr
+    assert sx.git("branch", "--show-current").strip() == "main"
+    assert (sx.root / "context.md").read_text(encoding="utf-8") == "v2\n"
+    # An untracked file the base lacks travels with the switch.
+    assert (sx.root / "scratch.txt").read_text(encoding="utf-8") == "mine\n"
+    assert _status(sx) == ""
+
+
+def test_sync_refuses_to_leave_over_a_change_the_base_lacks(sx):
+    (sx.root / "code.py").write_text("x = 1\n", encoding="utf-8")
+    sx.git("add", "code.py")
+    sx.git("commit", "-qm", "code")
+    sx.git("push", "-q", "origin", "main")
+    sx.git("checkout", "-qb", "feature")
+    assert _stub(sx).returncode == 0
+    (sx.root / "code.py").write_text("x = 2\n", encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert "state is published; not switching" in result.stderr, result.stderr
+    assert "code.py" in result.stderr and "/a-stub/" not in result.stderr, result.stderr
+    assert sx.git("branch", "--show-current").strip() == "feature"
+    assert (sx.root / "code.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert any(p.endswith("/a-stub/ticket.md") for p in _remote_files(sx))
+
+
+def test_sync_on_the_base_does_not_switch(sx):
+    assert _stub(sx).returncode == 0
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert "switched" not in result.stderr, result.stderr
+    assert sx.git("branch", "--show-current").strip() == "main"
 
 
 # --- 2, 18: session logs -----------------------------------------------------------
@@ -542,10 +593,11 @@ def _recording_hook(sx, tmp_path) -> Path:
     script = sx.coga_os / "workflows" / "_scripts" / "rec" / "hook"
     script.mkdir(parents=True)
     (script / "run.py").write_text(
-        "import os\n"
+        "import os, sys\n"
         f"with open({str(record)!r}, 'a') as f:\n"
         "    keys = sorted(k for k in os.environ if k.startswith('COGA_TASK') or k == 'SECRET_X')\n"
-        "    f.write(','.join(keys) + '|' + os.environ.get('COGA_COGA_OS_ROOT', '') + '\\n')\n",
+        "    args = ''.join('|' + a for a in sys.argv[1:])\n"
+        "    f.write(','.join(keys) + '|' + os.environ.get('COGA_COGA_OS_ROOT', '') + args + '\\n')\n",
         encoding="utf-8")
     with (sx.coga_os / "coga.toml").open("a", encoding="utf-8") as stream:
         stream.write('\n[session]\nexit = "rec/hook"\n')
@@ -565,6 +617,9 @@ def test_nested_calls_skip_and_explicit_sync_runs(sx, tmp_path):
     assert sync.returncode == 0, sync.stderr
     lines = record.read_text().splitlines()
     assert lines == [f"|{root}", f"|{root}"]
+    # Only a sync run from a shell asks the script to leave the branch.
+    assert _coga(sx, "sync").returncode == 0
+    assert record.read_text().splitlines()[-1] == f"|{root}|--leave"
 
 
 def test_read_only_and_clean_commands_make_no_network_call(sx, tmp_path):
@@ -865,12 +920,17 @@ def test_local_ref_lock_after_push_warns_and_allows_catch_up_on_retry(sx):
     lock = sx.root / ".git/refs/heads/main.lock"
     lock.touch()
     try:
-        result = _coga(sx, "sync")
+        result = _coga(sx, "sync", COGA_SESSION_ROOT=str(sx.coga_os.resolve()))
         assert result.returncode == 0, result.stderr
         assert "published" in result.stderr and "local catch-up failed" in result.stderr
         assert "state left unpublished" not in result.stderr
         landed = _remote_head(sx)
         assert landed != old and sx.git("rev-parse", "main").strip() == old
+        # From a shell, sync will not switch onto a base that missed the publish.
+        refused = _coga(sx, "sync")
+        assert refused.returncode == 1, refused.stderr
+        assert "not switching: the local base did not catch up" in refused.stderr
+        assert sx.git("branch", "--show-current").strip() == "feature"
     finally:
         lock.unlink()
     assert _publish(sx).commit is None

@@ -145,6 +145,19 @@ as described in [step scripts](../workflows/SKILL.md#step-scripts).
 now and exits with its code. It is the retry after a failed session publish
 and runs even inside another `coga` process.
 
+Run from a shell (the outermost `coga` process), it also leaves a feature
+branch: it passes `--leave` to the `[session] exit` script, which, after a
+successful publish on a branch other than the base, switches to the local
+base. Every file in the way is dropped only when the local base holds the
+same bytes: published Coga state, and any other file already committed to
+the base. Untracked files the base lacks stay and travel with the switch.
+Staged changes, a change the base lacks, or a local base that missed the
+publish refuse with exit 1, name the cause, and switch nothing; the state
+stays published. On the base it does not switch. Nested in a launch it never
+passes `--leave`, so an agent's `coga sync` keeps it on its ticket branch.
+Run `coga launch` (whose `enter` switches back) to resume branch work. A
+custom `[session] exit` script must accept `--leave`, even if it ignores it.
+
 `coga sync <ticket>` runs the ticket workflow's `exit` script now, with the
 same ticket environment the kernel gives it after a step change. Use it
 after a rejected push, after offline work, or to publish blackboard and body
@@ -241,10 +254,9 @@ so on a branch other than the base the published paths still differ from
 `HEAD`, and Git refuses `git switch <base>` over them. Whenever such paths
 remain there, whether this run pushed them or an earlier session did, the
 script prints a note with a command that discards them (`git restore` for
-tracked paths, `git clean -fx` for new ones) and then switches; so `coga
-sync` on a stranded ticket branch says how to leave it. The note covers only
-Coga state: a copy of a context or code file that equals the base still
-blocks the switch, and Git names it.
+tracked paths, `git clean -fx` for new ones) and then switches. `coga sync`
+run from a shell does this itself ([manual publish](#manual-publish-coga-sync))
+and prints no note.
 [Megalaunch](../megalaunch/SKILL.md) does this itself from a `coga/*`
 ticket branch.
 
