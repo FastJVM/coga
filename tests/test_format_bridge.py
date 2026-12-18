@@ -1,4 +1,4 @@
-"""The temporary format bridge (simplify/13; removed by simplify/9 after 2027-03-09).
+"""The temporary format bridge (simplify/13; removed by simplify/9 after 2027-01-31).
 
 Subprocess CLI runs against a real checkout and a bare remote, plus focused
 in-process checks of the detection budget and the attended launch prompt.

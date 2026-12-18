@@ -1,7 +1,7 @@
 """Temporary bridge for repos still holding pre-current-format state.
 
 simplify/13 added it; simplify/9 deletes it, together with the packaged
-`git/migration-publish` script, after **2027-03-09**. Until then an ordinary
+`git/migration-publish` script, after **2027-01-31**. Until then an ordinary
 outermost task launch, a named recurring launch and a recurring sweep call
 `admit` once before doing any work:
 
@@ -53,7 +53,7 @@ from coga.ticket import TicketError
 from coga.validate import stale_workflow_reason
 from coga.workflow import WorkflowError
 
-REMOVE_AFTER = "2027-03-09"
+REMOVE_AFTER = "2027-01-31"
 STEP_SCRIPTS_COMMAND = "coga launch bootstrap/migrate-step-scripts"
 STATUS_COMMAND = "coga launch bootstrap/migrate-in-progress -- --apply"
 REMOVED_COMMAND = "coga launch bootstrap/migrate-removed-statuses -- --apply"

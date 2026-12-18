@@ -20,7 +20,7 @@ What changes for operators:
   `coga unblock`. Each ticket keeps its step. A stepped ticket with no
   `agent:` gets the configured default agent. Parked `_`-prefixed trees are
   migrated too. Review and commit the result.
-- **The format bridge runs it for you until 2027-03-09.** If discovered
+- **The format bridge runs it for you until 2027-01-31.** If discovered
   tickets still carry `draft` or `paused`, an active repo's sweep applies the
   migration and publishes it with the other format migrations. An attended
   launch asks first ([format migration bridge](format-migration-bridge.md)).

@@ -1,6 +1,6 @@
 ---
 name: git/migration-publish
-description: Temporary (simplify/13, removed by simplify/9 after 2027-03-09) — check, commit and publish the automatic format migration as one base commit.
+description: Temporary (simplify/13, removed by simplify/9 after 2027-01-31) — check, commit and publish the automatic format migration as one base commit.
 ---
 
 `coga.format_bridge` runs this script; do not list it as a workflow step or

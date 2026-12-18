@@ -1060,7 +1060,7 @@ def run_recurring_named(
     except RunStateError as exc:
         typer.echo(str(exc), err=True)
         return 2
-    # Temporary (simplify/13): removed by simplify/9 after 2027-03-09.
+    # Temporary (simplify/13): removed by simplify/9 after 2027-01-31.
     if os.environ.get(NESTED_ENV) != "1":
         bridged = admit_format(cfg, sweep=False)
         if bridged is not None:

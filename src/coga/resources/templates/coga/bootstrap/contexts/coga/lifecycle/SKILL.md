@@ -66,7 +66,7 @@ sessions before applying either. `-- --path <ticket>` limits a run to one
 ticket. Both command tickets are temporary.
 Review and commit the ticket and audit log changes.
 
-Until 2027-03-09 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
+Until 2027-01-31 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
 runs these status rewrites for you. An active repo's sweep applies it, and an attended
 launch asks first. Each rewritten ticket gains one `system` event in its own
 `events.log`.

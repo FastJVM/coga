@@ -1,6 +1,6 @@
 """Temporary format-migration publisher (simplify/13).
 
-Removed by simplify/9 after 2027-03-09, together with `coga.format_bridge`.
+Removed by simplify/9 after 2027-01-31, together with `coga.format_bridge`.
 See README.md for the two subcommands and `coga/git` for the contract.
 """
 

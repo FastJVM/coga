@@ -2,7 +2,7 @@
 
 This release adds a temporary bridge that brings repos still holding older
 Coga state up to the current formats. simplify/9 removes it after
-**2027-03-09**. [coga/git](../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#format-migration-bridge)
+**2027-01-31**. [coga/git](../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#format-migration-bridge)
 owns the contract.
 
 What changes for operators:

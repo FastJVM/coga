@@ -111,7 +111,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   process owns the session (`owns_session`) and lets the format bridge skip
   the exit (`suppress_session_exit`).
 - `format_bridge.py` is temporary (simplify/13; simplify/9 deletes it after
-  2027-03-09). It holds the one admission check that ordinary launch, named
+  2027-01-31). It holds the one admission check that ordinary launch, named
   recurring launch and the sweep share. It detects stale workflows,
   `in_progress` tickets and unmigrated ledgers, runs the two packaged
   migration workers, and hands Git to the packaged `git/migration-publish`
