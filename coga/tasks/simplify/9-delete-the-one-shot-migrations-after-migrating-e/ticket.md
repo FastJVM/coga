@@ -1,9 +1,32 @@
 ---
 title: 9-Delete the one-shot migrations after migrating every repo
-status: active
+status: blocked
 owner: nicktoper
 created: 2026-12-07 11:54
-workflow: code/with-review
+workflow:
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    contexts:
+    - coga/steps/code/address-pr-comments
+    assignee: owner
+step: 1 (implement)
+agent: claude
 ---
 
 ## Description
@@ -11,9 +34,12 @@ workflow: code/with-review
 simplify/2 (done) moved three one-shot migrations into packaged command
 tickets: `bootstrap/migrate-step-scripts`, `bootstrap/migrate-in-progress` and
 `bootstrap/migrate-recurring-state`. Each ticket says it is "kept until every
-repo has run it". simplify/13 adds a bridge until 2027-03-09: Coga
+repo has run it". simplify/13 adds a bridge until 2027-01-31: Coga
 auto-runs the migrations in old-format repos. **Do not launch this ticket
-before 2027-03-09, or before simplify/13 is done.** After that date it
+before 2027-01-31, or before simplify/13 is done.** The owner moved the
+date from 2027-03-09 to 2027-01-31 on 2026-12-17; that change shipped
+separately in https://github.com/FastJVM/coga/pull/1373 (branch
+`coga/shorten-format-bridge-to-2027-01-31`). After that date it
 deletes the three tickets and the simplify/13 bridge. That includes their
 tests and every piece of code or documentation that exists only to detect
 unmigrated state and point at them.
@@ -54,7 +80,7 @@ maintained. Each must be fully migrated before this ticket launches:
 
 The owner runs `coga launch bootstrap/migrate-step-scripts -- --apply` in
 solarmonero; an agent may not launch it or write to that repo without a
-grant. Every other repo is left to the simplify/13 bridge until 2027-03-09.
+grant. Every other repo is left to the simplify/13 bridge until 2027-01-31.
 patents and admin are Zach's, coga-installed is a clone of coga, and
 case-report, multiply, tablet, thinkpick and demo-hackathon are inactive.
 A repo still in the old format after this ships loses its fail-loud
@@ -248,6 +274,12 @@ ordinary ticket.
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
 
+## Dev
+
+branch: coga/simplify-9-delete-the-one-shot-migrations-after-
+base: main
+remote: origin
+
 ## Production notes
 
 Migration run (2026-12-09, authoring session): report mode only, with the
@@ -258,3 +290,26 @@ owner's go-ahead.
 - The owner then narrowed the scope to coga, magicator and solarmonero
   (see Context). Config fixes in the other repos were not made.
 - No `--apply` has been run anywhere.
+
+## Precondition check (2026-12-17, implement step)
+
+Nothing deleted. Checks failed:
+- Date: 2026-12-17 is before the bridge expiry.
+- solarmonero: still needs the owner's
+  `coga launch bootstrap/migrate-step-scripts -- --apply` (6 tickets).
+- simplify/13 and simplify/11: done (pass).
+
+Owner decision (2026-12-17): shorten the bridge to 2027-01-31 and block this
+ticket until then. The date change is PR
+https://github.com/FastJVM/coga/pull/1373 (string-only: `REMOVE_AFTER`,
+topics, release notes, comments; pytest 3195 passed / 27 skipped; validate
+66 pre-existing issues, unchanged). The bridge has no runtime timer: it
+ends only when this ticket deletes it. On resume: confirm #1373 merged,
+re-run the three checks, then re-grep the inventory (dates now read
+2027-01-31).
+
+---
+
+## Blockers
+
+- [ ] [2026-12-17 21:33] [agent:claude] id=20261217T213330 Wait until 2027-01-31 (bridge expiry, shortened in PR #1373). Before resuming: merge #1373 and run 'coga launch bootstrap/migrate-step-scripts -- --apply' in solarmonero (6 tickets).
