@@ -1,6 +1,6 @@
 ---
 title: Warn when coga delete or coga retire leaves a live link to the deleted ticket
-status: active
+status: done
 owner: nicktoper
 created: 2026-11-12 02:27
 workflow:
@@ -41,7 +41,6 @@ workflow:
     - coga/steps/code/address-pr-comments
     assignee: owner
     checkout: reuse-required
-step: 7 (review)
 agent: claude
 ---
 
