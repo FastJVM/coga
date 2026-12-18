@@ -8,7 +8,30 @@ workflow: null
 
 ## Description
 
+Add per-user token usage to Coga's recurring usage reporting, so the team can
+see weekly who spent how many tokens, on which agents and models.
 
+### Today
+
+`coga/recurring/usage-report` reports usage weekly, but records carry no
+per-person field, so usage is not attributed to anyone
+(`coga/recurring/usage-report/ticket.md`, `report.py:55`). Session records in
+each ticket's `events.log` are written by `[system]` and name the agent,
+model and tokens, but not the human who launched the session.
+
+### Done when
+
+- Every session usage record names the Coga user who launched it (the
+  configured `user` of the launching checkout). For a recurring or unattended
+  run, it names the owner the run is credited to. Older records without the
+  field are reported as "unattributed", not guessed.
+- The recurring usage report, or a new recurring job if that reads better,
+  breaks the period's tokens (input, output, cache read/write) down per user,
+  and within each user per agent/model, with totals.
+- The read API ([coga/usage](context:coga/usage)) exposes the user field so
+  `coga usage` can filter or group by user.
+- Tests cover attributed, unattributed and recurring-run records. The usage
+  topic and the report template are updated in the same PR.
 
 ## Context
 

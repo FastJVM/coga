@@ -8,9 +8,49 @@ workflow: null
 
 ## Description
 
+`coga show <ticket>` is hard to read and leaves out what the owner wants to see.
+Rewrite its report (`src/coga/resources/templates/coga/bootstrap/show/ticket.py`,
+the command ticket's own `ticket.py`) so one call answers "where is this ticket,
+what did it cost, and is it healthy".
 
+### Problems today
+
+- **Frontmatter is mangled.** The whole `ticket.md`, YAML header included, is
+  passed through `rich.markdown.Markdown`. The header collapses into a paragraph
+  (`title: … status: … owner: …` on one line), and nested workflow steps merge
+  keys (`name: design contexts:`, `assignee: owner step: 3 (review-design)
+  agent: claude`). Fields look missing because they are buried mid-line.
+- **The raw event log is dumped.** Every `events.log` line is printed verbatim.
+  Session records are multi-KB JSON objects (`[system] {"agent": …,
+  "cache_read_input_tokens": …}`), so the useful history drowns in noise.
+- **Token usage is missing.** Those same records carry input, output and cache
+  tokens, model, elapsed time and turns, but show never totals them.
+- **No health check.** Show does not say whether the ticket validates.
+
+### Done when
+
+- Frontmatter renders as a structured header: title, status, owner, operator
+  (derived), agent, created, current step, and the frozen workflow's steps
+  with assignee and gate, the current step marked. Every frontmatter field
+  present in the file is shown; none is dropped or merged.
+- Body and blackboard still render as Markdown, frontmatter excluded.
+- The event log is summarised, not dumped: one short line per event (time,
+  actor, what happened, step), with session records reduced to agent, model,
+  step, exit kind and elapsed time.
+- A usage section totals tokens (input, output, cache read/write) per step and
+  per agent/model, plus overall, using the shared usage read API
+  ([coga/usage](context:coga/usage)) rather than re-parsing JSON by hand.
+- Ideally, a validation section lists `coga validate --task <ticket>` findings
+  for this ticket, or says it is clean.
+- Tests cover a live ticket with a frozen workflow and session records, a
+  draft, and a `bootstrap/<name>` target. The `coga show` report docs are
+  updated in the same PR.
 
 ## Context
+
+Reproduce with `coga show v1/08-make-coga-s-built-in-commands-agent-agnostic`
+(frontmatter mangling) and any ticket with session records, such as
+`simplify/9-…` (raw JSON log). `coga/cli` points `show` at its report ticket.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
