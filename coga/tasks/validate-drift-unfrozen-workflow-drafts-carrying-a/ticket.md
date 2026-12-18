@@ -1,6 +1,6 @@
 ---
 title: 'validate-drift: unfrozen-workflow — stop warning on unlaunched tickets'
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-07 13:29
 workflow:
@@ -25,7 +25,6 @@ workflow:
     assignee: owner
     contexts:
     - coga/steps/code/address-pr-comments
-step: 4 (review)
 agent: claude
 ---
 
