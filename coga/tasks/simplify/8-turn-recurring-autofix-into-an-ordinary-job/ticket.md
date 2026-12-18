@@ -1,6 +1,6 @@
 ---
 title: 8 Turn recurring autofix into an ordinary job
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-04 14:54
 contexts:
@@ -27,7 +27,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
