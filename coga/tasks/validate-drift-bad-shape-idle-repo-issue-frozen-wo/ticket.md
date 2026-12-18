@@ -14,7 +14,7 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 1 (brief-and-hand-off)
+step: 2 (human-executes)
 ---
 
 ## Description
@@ -114,3 +114,29 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Brief (brief-and-hand-off, 2026-12-18)
+
+**Goal.** Make `coga validate --task idle-repo-issue --json` report no
+`bad-shape` / `missing-step-instructions` issues by converting the four retired
+`skills:` keys in `coga/tasks/idle-repo-issue/ticket.md`'s frozen workflow to
+`contexts:`. Live check (2026-12-18): idle-repo-issue is the only class member
+repo-wide; 5 errors (4 bad-shape + 1 missing-step-instructions, same root cause).
+
+**Steps (owner, by hand — agents may not edit frozen frontmatter).**
+1. In `coga/tasks/idle-repo-issue/ticket.md` frontmatter, under `workflow.steps`:
+   - `implement`: `skills: [code/implement]` -> `contexts:` + `- coga/steps/code/implement`
+   - `peer-review`: `skills: [code/peer-review]` -> `contexts:` + `- coga/steps/code/peer-review`
+   - `push-and-open-pr`: delete `skills: []`
+   - `review`: `skills: [code/address-pr-comments]` -> `contexts:` + `- coga/steps/code/address-pr-comments`
+   Keep every other field and the order. All three target contexts exist under
+   `src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/`, and
+   the result matches the current package `code/with-review` definition.
+2. Run `coga validate --task idle-repo-issue --json`; expect no issues for it.
+3. Commit the ticket edit, then `coga bump` this ticket to verify-read-only.
+
+**Irreversible action.** None. It's a plain tracked-file edit; `git checkout` reverts it.
+Don't use `coga bump --to` or relaunch idle-repo-issue as part of this fix.
+
+**Done check.** `coga validate --json` shows no `bad-shape` or
+`missing-step-instructions` issue for any task. The verify step re-runs this read-only.
