@@ -8,6 +8,7 @@ Upgrade notes for adopting repos, one file per change.
 - [Dissolve `coga_edge`](dissolve-coga-edge.md)
 - [Automatic format migration](format-migration-bridge.md)
 - [Package-owned definitions](package-definitions.md)
+- [`coga promote-recurring` removed](promote-recurring-removed.md)
 - [Recurring clone scope](recurring-clone-scope.md)
 - [Recurring work in a temporary worktree](recurring-worktree.md)
 - [Draft and paused status migration](removed-statuses.md)

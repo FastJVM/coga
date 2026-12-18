@@ -236,10 +236,6 @@ the base, and run `coga sync`; Coga does not merge. Consequences:
   published, so run it on the base;
 - a hand edit to `ticket.md` on a `coga/` ticket branch after the final
   step exit refuses, because `HEAD`'s copy is stale there by design.
-- `coga promote-recurring` deletes the task and writes
-  `coga/recurring/<name>/`; the session publish pushes the deletion, but
-  `recurring/` is not session state, so the remote lacks the template until
-  someone commits it. Commit the new template promptly.
 
 **Commit and push.** One commit, `coga: session state`, built in a
 temporary index from the remote tip, pushed as `<oid>:refs/heads/<base>`.
@@ -395,7 +391,7 @@ Coga commands append events; agents and humans never edit a log.
   ticket. It is a CLI-written [attachment](../tickets/SKILL.md) and
   publishes with the ticket at each step exit.
 - **Retired log**: deleting or retiring a ticket (`coga delete`,
-  `coga retire`, recurring cleanup and promotion) first moves each
+  `coga retire`, recurring cleanup) first moves each
   `events.log` in its tree to `coga/log/retired/<ref>.log`, appending when
   the file exists. A failed move leaves the rest in place; a retry finishes
   it with each record once. Pending files under `coga/log/` are carried

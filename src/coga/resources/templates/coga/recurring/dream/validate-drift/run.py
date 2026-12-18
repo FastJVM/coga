@@ -286,6 +286,7 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
         "conflicting-delegate-script",
         "invalid-delegate-owner",
         "invalid-period-generation-owner",
+        "invalid-recurring-name",
         "invalid-recurring-schedule",
         "script-backed-delegate-target",
         "unknown-delegate-target",
@@ -295,8 +296,8 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             action=ACTION_PR_PROPOSAL,
             remediation=(
                 "Open a small PR after reading the recurring template and its "
-                "referenced workflow. Repair the schedule, execution shape, or "
-                "reference without inventing a cadence or behavior the "
+                "referenced workflow. Repair the directory name, schedule, "
+                "execution shape, or reference without inventing a cadence or behavior the "
                 "template does not establish."
             ),
         )

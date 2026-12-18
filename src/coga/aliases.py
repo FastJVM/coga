@@ -68,7 +68,6 @@ DEFAULT_ALIASES: dict[str, str] = {
     "address-pr-comments": "launch bootstrap/address-pr-comments",
     "unblock": "launch bootstrap/unblock --",
     "retire": "launch bootstrap/retire --",
-    "promote-recurring": "launch bootstrap/recurring-promote --",
     "slack": "launch bootstrap/slack --",
     "close-merged": "launch bootstrap/close-merged --",
 }

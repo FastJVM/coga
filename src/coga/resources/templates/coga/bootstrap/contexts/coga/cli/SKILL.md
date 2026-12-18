@@ -36,7 +36,6 @@ output. State files use UTF-8 and LF.
 | `unblock` → `launch bootstrap/unblock --` | [command ticket](../../../unblock/ticket.md) |
 | `sync` (no argument: publish unpublished Coga state now and, from a shell, leave a feature branch for the base; `sync <ticket>`: rerun the ticket workflow's `exit` script) | [coga/git](../git/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
 | `delete` | [coga/tickets/discovery](../tickets/discovery/SKILL.md#deleting-a-task) |
-| `promote-recurring` → `launch bootstrap/recurring-promote --` | packaged `bootstrap/recurring-promote/ticket.md` |
 | `retire` → `launch bootstrap/retire --` | packaged `bootstrap/retire/ticket.md` |
 | `close-merged` → `launch bootstrap/close-merged --` (closes the owner's final-gate tickets whose PR merged; `--dry-run` previews) | [command ticket](../../../close-merged/ticket.md) |
 | `resolve-conflicts`, `address-pr-comments` → `launch bootstrap/...` | [coga/git](../git/SKILL.md) |

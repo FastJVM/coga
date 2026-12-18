@@ -68,6 +68,11 @@ from coga.workflow import Workflow, WorkflowError, WorkflowNotFoundError
 # removed `clone`) is a template error.
 OBSOLETE_SCOPE_REPO = "repo"
 
+# Lifecycle keys a run ticket gets from the task creator at each firing. A
+# template is a definition, not a task, so one of them on a template is a
+# leftover from a ticket copied by hand.
+RUN_TICKET_KEYS: frozenset[str] = frozenset({"status", "step", "created"})
+
 _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", re.DOTALL)
 class RecurringError(Exception):
     pass
@@ -393,6 +398,13 @@ class Template:
                 f"format removed: {rejected}. Delete these keys; use owner "
                 "for the human of record and optional agent for the main "
                 "agent choice. Workflow step roles derive the operator."
+            )
+        run_keys = sorted(set(fm) & RUN_TICKET_KEYS)
+        if run_keys:
+            raise RecurringError(
+                f"recurring template carries run-ticket keys {run_keys}. "
+                "Delete them: each firing's task creator sets them on the run "
+                "ticket."
             )
         if "schedule" not in fm:
             raise RecurringError("`schedule` is required")

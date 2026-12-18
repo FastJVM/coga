@@ -91,8 +91,8 @@ a `done` or `canceled` ticket.
 
 ### Live-link warning
 
-`coga delete`, `coga retire` on a `done` ticket and `coga promote-recurring`
-each remove a task for good. Each warns on stderr about lines that still link
+`coga delete` and `coga retire` on a `done` ticket each remove a task for
+good. Each warns on stderr about lines that still link
 to the task's live path. The warning lists `<file>:<line>: <text>` rows and
 never changes the exit code or stops the removal. A line counts when one of
 its tokens names `<tasks-root>/<ref>` (or a path under it) relative to the

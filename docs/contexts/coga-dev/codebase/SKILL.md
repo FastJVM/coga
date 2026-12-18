@@ -96,7 +96,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   optional root resolver) and the edge entry sequence `run_entry`
   (report, then bump).
 - `inbound_refs.py` finds live links to a task before `coga delete` or the
-  retire and promote-recurring `ticket.py` files remove it (Git-free walk).
+  retire `ticket.py` removes it (Git-free walk).
 - `oscompat.py` provides owned process trees for recurring and the Windows
   supervisor. Its interactive mode runs `_nt_session_wrapper.py`.
   `system_tmpdir()` is where Coga's own temp files go inside a launch.
@@ -139,8 +139,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   resolution for other refs (`resolve_context_path`, `local_definition_entry`,
   and whole-directory `resolve_script_library` / `script_library` for
   `workflows/_scripts/<ref>/`) is in `paths.py`;
-  `launch_script.resolve_step_script` uses `resolve_script_library`. Task-to-template promotion lives in the packaged
-  `bootstrap/recurring-promote` command ticket.
+  `launch_script.resolve_step_script` uses `resolve_script_library`.
 - `dependencies.py` (supporting-tool install manifest, supported agent CLI
   scan order, and the shared missing-agent requirement).
 - `notification/`,
