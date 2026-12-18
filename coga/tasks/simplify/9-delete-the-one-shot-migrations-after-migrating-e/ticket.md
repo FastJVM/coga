@@ -313,3 +313,9 @@ re-run the three checks, then re-grep the inventory (dates now read
 ## Blockers
 
 - [ ] [2026-12-17 21:33] [agent:claude] id=20261217T213330 Wait until 2027-01-31 (bridge expiry, shortened in PR #1373). Before resuming: merge #1373 and run 'coga launch bootstrap/migrate-step-scripts -- --apply' in solarmonero (6 tickets).
+
+---
+
+## Blocker reminders
+
+- aa5ac949451c last_reminded: 2026-12-18 10:17
