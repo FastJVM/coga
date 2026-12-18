@@ -31,16 +31,24 @@ step: 1 (implement)
 
 ## Description
 
-Reported from solarmonero, 2026-12-18. Ticket \`attach-the-slices-native-route-context-to-the-open\` (workflow \`code/with-review\`) only edited other tickets' \`contexts:\` and bodies under \`coga/tasks/**\`. As \`coga/git\` "Branch to merge" says since PR #1311, such work has no PR diff: \`git/ticket-exit\` publishes it to the base, and the ticket branch ends at the base commit.
+Reported from solarmonero, 2026-12-18. Ticket `attach-the-slices-native-route-context-to-the-open` (workflow `code/with-review`) only edited other tickets' `contexts:` and bodies under `coga/tasks/**`. As `coga/git` "Branch to merge" says since PR #1311, such work has no PR diff: `git/ticket-exit` publishes it to the base, and the ticket branch ends at the base commit.
 
-Step 3 (\`run: git/push-and-open-pr\`, \`requires: pr\`) then pushed the branch and \`gh pr create\` failed with \`GraphQL: No commits between main and coga/... (createPullRequest)\`. Script exit 1, with no explanation of what the human should do next. The owner had to \`coga mark done\` by hand, then switch to the base and delete the empty branch locally and on the remote. This is the second case after \`refresh-the-v1-microkernel-task-readmes-after-the\` (W49). Dream-filed "attach the context" tickets hit it every time.
+Step 3 (`run: git/push-and-open-pr`, `requires: pr`) then pushed the branch and `gh pr create` failed with `GraphQL: No commits between main and coga/... (createPullRequest)`. Script exit 1, with no explanation of what the human should do next. The owner had to `coga mark done` by hand, then switch to the base and delete the empty branch locally and on the remote. This is the second case after `refresh-the-v1-microkernel-task-readmes-after-the` (W49). Dream-filed "attach the context" tickets hit it every time.
 
-Target: \`src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py\` (and its README). Before pushing, detect that the branch has no commits outside \`<coga root>/tasks/**\` and \`<coga root>/log/**\` relative to the merge base with \`<remote>/<base>\`. Pick one behavior and document it. Options:
-- (a) Fail early with exit 2 and an actionable message: the deliverables are already on the base. Name the exact \`coga mark done <slug> --message ...\` and branch-cleanup commands. This is the smallest change, but a human is still needed.
-- (b) Close the ticket automatically: record that there is no PR on the blackboard, \`coga mark done\` the ticket and delete the empty branch. This skips the owner's \`review\` step, which is still the only place the owner sees body edits made to other tickets.
-- (c) Advance to the owner's \`review\` step without a PR. This needs the \`requires: pr\` gate to accept an explicit "no diff" record. It keeps the owner gate but widens the gate contract.
+Target: `src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py` and its README.
 
-Also check whether \`implement\` or \`peer-review\` should flag a tasks-only deliverable earlier, so the push step is never reached. Add a test for the empty-branch case.
+### Decision (owner, 2026-12-18): close automatically
+
+When the branch has no PR diff, `push-and-open-pr` closes the ticket itself instead of failing. Why: `git/ticket-exit` publishes `coga/tasks/**` edits to the base at every step change, so by step 3 the deliverables are already live and peer review has checked them. The owner's `review` step would gate nothing.
+
+Requirements:
+- **Detect conservatively.** Before pushing, fetch, then compare HEAD against its merge base with `<remote>/<base>`. Close automatically only when no commit on the branch touches a path outside `<coga root>/tasks/**` and `<coga root>/log/**`. Anything else continues on the normal path: push, then open the PR. If the PR still cannot be created there, fail with an actionable message, never a bare `gh` error.
+- **Record and close.** Write a blackboard note under `## Dev` (for example `pr: none (no diff; deliverables on <base>)`, or another field that `coga/git` documents). Then `coga mark done <slug> --message "no PR diff; deliverables already on <base>; see blackboard"`. First verify that `mark done` works from a workflow `run:` script the way the current `coga bump` call does: supervisor sentinel and done marker, `exit` script publication, and the return to the base. If it does not, fix that or choose the closest supported path, and record which.
+- **Keep owner decisions visible.** The done notification must say there was no PR and point to the blackboard, so open owner choices recorded there are not lost.
+- **Delete the empty branch,** locally and on the remote, only after the check above passes and after `exit` has switched to the base. If the delete fails, warn; do not fail the close.
+- **Docs and tests.** Update the script README, and `coga/git` "Branch to merge", to state this behavior. Add tests for the empty-branch close, for the case where a branch with a non-state commit is not closed, and for the delete-failure warning.
+
+Also check whether `implement` or `peer-review` should note a tasks-only deliverable earlier.
 
 ## Context
 
