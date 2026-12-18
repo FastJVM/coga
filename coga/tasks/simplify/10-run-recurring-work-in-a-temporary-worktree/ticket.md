@@ -1,6 +1,6 @@
 ---
 title: 10 Run recurring work in a temporary worktree
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-07 11:55
 workflow:
@@ -25,7 +25,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
