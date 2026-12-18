@@ -164,6 +164,19 @@ def test_create_on_a_feature_branch_publishes_without_touching_the_branch(sx):
     assert _status(sx) == ""
 
 
+def test_sync_on_a_feature_branch_repeats_the_switch_hint_after_publication(sx):
+    sx.git("checkout", "-qb", "feature")
+    assert _stub(sx).returncode == 0
+    remote_head = _remote_head(sx)
+    # Nothing is left to push, but the published paths still block `git switch main`.
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert _remote_head(sx) == remote_head
+    assert "session-exit: published" not in result.stderr, result.stderr
+    hint = next(line for line in result.stderr.splitlines() if "git switch main" in line)
+    assert "`feature` still shows 2 published path(s)" in hint, hint
+
+
 # --- 2, 18: session logs -----------------------------------------------------------
 
 

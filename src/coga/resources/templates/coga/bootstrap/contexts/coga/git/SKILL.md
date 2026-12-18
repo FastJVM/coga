@@ -238,9 +238,13 @@ stops at once. Publishers sharing a Git common dir are serialized by
 
 **Leaving a feature branch.** Publishing never changes the current branch,
 so on a branch other than the base the published paths still differ from
-`HEAD`, and Git refuses `git switch <base>` over them. After a commit there,
-the script prints a note with a command that discards them (`git restore`
-for tracked paths, `git clean -fx` for new ones) and then switches.
+`HEAD`, and Git refuses `git switch <base>` over them. Whenever such paths
+remain there, whether this run pushed them or an earlier session did, the
+script prints a note with a command that discards them (`git restore` for
+tracked paths, `git clean -fx` for new ones) and then switches; so `coga
+sync` on a stranded ticket branch says how to leave it. The note covers only
+Coga state: a copy of a context or code file that equals the base still
+blocks the switch, and Git names it.
 [Megalaunch](../megalaunch/SKILL.md) does this itself from a `coga/*`
 ticket branch.
 

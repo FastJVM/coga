@@ -524,7 +524,7 @@ def publish_session(coga_root: Path) -> PublishResult:
         except (SessionPublishError, OSError) as exc:
             result.warnings.append(f"state is on `{remote}/{base}`, local catch-up failed: {exc}")
         branch = _out(top, "branch", "--show-current")
-        if result.commit and published and branch and branch != base:
+        if published and branch and branch != base:
             result.notes.append(switch_hint(branch, base, published, head))
     return result
 
