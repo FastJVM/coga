@@ -1,6 +1,6 @@
 ---
 title: autoclose ticket
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-12-16 14:19
 workflow: null

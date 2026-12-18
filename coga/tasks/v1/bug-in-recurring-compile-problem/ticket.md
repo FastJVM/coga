@@ -1,6 +1,6 @@
 ---
 title: bug in recurring compile problem
-status: active
+status: canceled
 owner: nicktoper
 workflow: null
 ---

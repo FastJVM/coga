@@ -1,1 +1,2 @@
 2026-12-16 14:19 v1 [autoclose-ticket] [human:nicktoper] created (status=active)
+2026-12-18 12:54 v1 [autoclose-ticket] [human:nicktoper] canceled (active → canceled): Duplicate of done v1/close-tickets-whose-pr-merged (coga close-merged, #1371); empty body.

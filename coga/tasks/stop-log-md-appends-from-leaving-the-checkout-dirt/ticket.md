@@ -1,6 +1,6 @@
 ---
 title: Stop log.md appends from leaving the checkout dirty and blocking branch switches
-status: active
+status: canceled
 owner: nicktoper
 workflow: null
 ---

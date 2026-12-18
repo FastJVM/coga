@@ -1,1 +1,2 @@
 2026-12-10 16:05 v1 [stop-log-md-appends-from-leaving-the-checkout-dirt] [system] migrated (draft → active): the draft status was removed
+2026-12-18 12:54 v1 [stop-log-md-appends-from-leaving-the-checkout-dirt] [human:nicktoper] canceled (active → canceled): Obsolete: coga/log.md was retired (#1363, #1364); events go to per-ticket events.log.
