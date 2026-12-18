@@ -11,3 +11,4 @@
 2026-12-17 11:58 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [system] launched as a script (run.py)
 2026-12-17 11:58 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [system] advanced to step 4 (review) → nicktoper
 2026-12-17 11:58 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [system] script exited with code 0
+2026-12-18 12:46 v1 [simplify/log/publish-the-recurring-template-when-promoting-a-ta] [human:nicktoper] task done — PR merged: https://github.com/FastJVM/coga/pull/1372

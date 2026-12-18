@@ -1,6 +1,6 @@
 ---
 title: Remove promote-recurring; author recurring templates by hand
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-08 15:10
 workflow:
@@ -25,7 +25,6 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
