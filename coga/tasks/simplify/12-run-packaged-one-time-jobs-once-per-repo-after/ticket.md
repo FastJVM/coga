@@ -35,7 +35,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -213,6 +213,7 @@ ordinary ticket.
 branch: coga/simplify-12-run-packaged-one-time-jobs-once-per-
 base: main
 remote: origin
+reviewed: 117ee8b117674c6271c962674d59e665d344c3c6
 
 ## Owner review (2026-12-18)
 
@@ -241,93 +242,131 @@ earlier design are retained below.
 
 ## Implement handoff (2026-12-18)
 
-Commit `83823c951` adds `docs/contexts/coga-dev/migration/SKILL.md`, indexes
-it under "Develop Coga" in `docs/README.md` and links it from
-`coga-dev/project-stage` (bounded migrations). The topic is the procedure for
-every migration. Each rollout ticket supplies the change, targets, grants,
-target version and retirement scope. Nothing outside docs changed.
+Claude added the local migration topic and both entry points in
+`83823c9516c26d6c329534230be306de269c50b2` against
+`1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8`. Historical Linux receipt on
+Pop!_OS 24.04 LTS, Python 3.12.12 with TERM=dumb from implementation
+(`PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -x -p no:cacheprovider`)
+was 3184 passed, 27 skipped, 0 failed in 247s. Local resolution passed.
+`PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json` exited
+1 with 148 ok, 57 warnings and five errors on `idle-repo-issue`.
 
-Design choices:
-- The read-only check must also work against a ref (`git grep … <remote>/<base>`).
-  That way the remote base, not the blackboard, decides whether a target is
-  published.
-- `git ls-remote` reads a target's base without writing. Fetching into
-  another repo counts as a write and needs a grant.
-- Publication covers three behaviors: commands that push, commands that only
-  write, and the session publish that any outermost `coga` command runs.
-- Resume is a table keyed on remote/local state: current, stale-unchanged,
-  stale-moved, lost, conflicting.
+## Peer review (2026-12-18)
 
-Walkthrough (recorded as the topic's "Worked example"): a hypothetical
-`priority:` → `rank:` rename. alpha is current and left untouched. beta is
-converted and committed locally, but its push is rejected. gamma is deferred
-by an owner freeze. On resume, the next agent re-reads the remote: it moved
-and gained one more stale ticket. The agent rebases the unpublished commit,
-so the three edits are not reapplied, converts only the new ticket and
-pushes. It marks beta converted only after `ls-remote` and the check against
-`origin/main` confirm it. gamma blocks retirement until an owner decision.
+Codex reproduced early publication in a seeded fixture with a disposable
+bare remote. Outermost validation published a pending task file and left
+a recurring file behind. With the owner's approval, `117ee8b11` moves
+session protection ahead of inspection and requires positive evidence
+for each affected ref. The documented command kept both files local.
+The owner's separate repair ticket covers the five validation errors
+on `idle-repo-issue`, identical on an export of `origin/main` at `ec2d64675`.
 
-Checks: `coga-dev/migration` resolves to the local file
-(`paths.resolve_context_path`). Repo-wide `coga validate --json` still has
-only the 5 existing errors on the unrelated `idle-repo-issue`, which was left
-unchanged. Full suite passed (see `## PR`).
+Walkthrough verified on paper. Alpha has two ranks and stays untouched.
+Beta's rejected push leaves three local renames and no published revision.
+A new session renews grants and compares the checked paths and values
+on both sides. The local commit survives the rebase, so only the fourth
+ticket needs editing. All four values must match at the fetched and
+advertised tip before recording publication. A missing key or changed
+value fails the check. Gamma remains deferred and blocks retirement
+pending verification or explicit owner acceptance. No migration was run.
 
-Limitations: the walkthrough is a desk exercise against the text. No real
-repo was migrated, which is out of scope.
+The packaged rebase replayed the implementation commit. Merging the
+published branch tip back changed no files and preserved a fast-forward
+handoff. Only the three documentation files differ from the base.
+
+An earlier run of the same peer-review suite command on Pop!_OS 24.04
+LTS with Python 3.12.12 started at
+`83823c9516c26d6c329534230be306de269c50b2` and passed 3184 with 27 skips
+and 0 failures in 239.81s. The checkout changed while it ran. Only the
+fresh run at the approved commit below counts for review.
 
 ## PR
 
 ```yaml
-title: Add coga-dev/migration rollout procedure
+title: Document how to roll out and resume Coga format migrations
 author: claude
-author_evidence: Implement step session ran Claude Opus 5.5 (coga launch, attended).
-head: 83823c9516c26d6c329534230be306de269c50b2
-base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
-depth: skim
+author_evidence: >-
+  The implement session ran Claude Opus 5.5. Codex wrote the reviewed
+  safety corrections during peer review after owner confirmation.
+head: 117ee8b117674c6271c962674d59e665d344c3c6
+base: ec2d64675f9c6629d966ad79766b23e53bba5969
+depth: deep
 rationale: >-
-  Docs-only local procedure topic; no code, packaging or CLI change. Read the
-  description for the resume table and the publication-behavior note, which
-  encode the evaluator's disposition.
+  Inspect the publication safeguards and the rejected push example.
+  The Linux suite passed. Repo validation still fails on an unrelated
+  frozen workflow, with the same five errors on the base.
 implementation: >-
-  New local procedure context coga-dev/migration with a checklist (define,
-  inventory, inspect, apply and verify, stop and resume, handoff) and a worked
-  three-repo example; indexed under Develop Coga and linked from project-stage.
+  A maintainer attaches coga-dev/migration to a rollout ticket. The
+  checklist covers reader compatibility, scope, grants, conversion,
+  verification and recovery. The handoff distinguishes current,
+  unpublished and deferred targets.
 deviations: >-
-  None from the approved description. Also linked the topic from
-  coga-dev/project-stage's bounded-migration bullet for discoverability.
+  The project-stage topic also links to the procedure. No runtime,
+  packaging or bridge behavior changed.
 limitations: >-
-  The walkthrough is hypothetical; no repository was migrated (out of scope).
-  Native Windows and macOS verification deferred to release.
+  The three-repo walkthrough is hypothetical. The publication probe used
+  a disposable local remote. Python 3.11 was outside the checkout test
+  environment. Native Windows and macOS checks are deferred to release.
 files:
-  docs/contexts/coga-dev/migration/SKILL.md: "The new rollout procedure topic and worked example."
-  docs/README.md: "Index the topic under Develop Coga with its contexts ref."
-  docs/contexts/coga-dev/project-stage/SKILL.md: "Point the bounded-migration bullet at the procedure."
+  docs/contexts/coga-dev/migration/SKILL.md: "Local checklist and worked handoff."
+  docs/README.md: "Index the topic under Develop Coga."
+  docs/contexts/coga-dev/project-stage/SKILL.md: "Link from bounded migrations."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the next workflow step (peer-review).
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 117ee8b117674c6271c962674d59e665d344c3c6
+  base: ec2d64675f9c6629d966ad79766b23e53bba5969
+  detail: >-
+    Codex had no overlap with Claude's implementation session. I read
+    both full diffs, traced the CLI session exit and migration commands,
+    reproduced early publication and walked the rejection and retry.
+    I wrote and rechecked the corrections myself. They isolate validation,
+    verify replacement values and affected refs, and require fresh grants
+    on resume. No unresolved findings on this change.
 checks:
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -x -p no:cacheprovider
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: 83823c9516c26d6c329534230be306de269c50b2
-    base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
+    head: 117ee8b117674c6271c962674d59e665d344c3c6
+    base: ec2d64675f9c6629d966ad79766b23e53bba5969
     detail: >-
-      3184 passed, 27 skipped in 247s; Pop!_OS 24.04 LTS, Python 3.12.12,
-      TERM=dumb. Python 3.11 not used for this per-change run.
+      Linux Pop!_OS 24.04 LTS, Python 3.12.12. 3184 passed, 27 skipped, 0 failed in 238.15s.
   - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
     status: failed
-    head: 83823c9516c26d6c329534230be306de269c50b2
-    base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
+    head: 117ee8b117674c6271c962674d59e665d344c3c6
+    base: ec2d64675f9c6629d966ad79766b23e53bba5969
     detail: >-
-      Exit 1 from 5 existing errors on the unrelated idle-repo-issue frozen
-      workflow (legacy skills keys, missing step instructions), identical
-      before this change; 148 ok, 57 warnings, none from this change.
-  - command: resolve_context_path(load_config(coga root), "coga-dev/migration")
+      Exit 1. 148 ok, 57 warnings, 5 errors. All issues also appear in
+      the base export. Four legacy skills keys and one missing step
+      instruction on idle-repo-issue account for all errors.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --task "$COGA_TASK_SLUG" --json
     status: passed
-    head: 83823c9516c26d6c329534230be306de269c50b2
-    base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
-    detail: "Resolves to docs/contexts/coga-dev/migration/SKILL.md."
+    head: 117ee8b117674c6271c962674d59e665d344c3c6
+    base: ec2d64675f9c6629d966ad79766b23e53bba5969
+    detail: "One ticket validated with zero issues."
+  - command: >-
+      PYTHONPATH=$PWD/src .venv/bin/python -c 'from pathlib import Path; from coga.config import load_config; from coga.paths import resolve_context_path; assert resolve_context_path(load_config(), "coga-dev/migration") == Path("docs/contexts/coga-dev/migration/SKILL.md").resolve()'
+    status: passed
+    head: 117ee8b117674c6271c962674d59e665d344c3c6
+    base: ec2d64675f9c6629d966ad79766b23e53bba5969
+    detail: >-
+      Local context resolution passed. Also verified the example contexts
+      list and the destinations of both incoming and four outgoing links.
+  - command: >-
+      COGA_SESSION_ROOT="$PWD" PYTHONPATH="$candidate/src"
+      "$candidate/.venv/bin/python" -m coga.cli validate --json
+    status: passed
+    head: 117ee8b117674c6271c962674d59e665d344c3c6
+    base: ec2d64675f9c6629d966ad79766b23e53bba5969
+    detail: >-
+      Ran from the seeded fixture's Coga root with candidate set to the
+      checkout. Both pending files stayed local and git ls-remote showed
+      an unchanged base on the disposable bare remote.
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 117ee8b117674c6271c962674d59e665d344c3c6
+    base: ec2d64675f9c6629d966ad79766b23e53bba5969
+    detail: "No whitespace errors in the three-file documentation diff."
 ```
 
 ## Superseded designs
