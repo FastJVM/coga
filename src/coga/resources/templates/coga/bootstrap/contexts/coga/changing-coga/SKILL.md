@@ -21,10 +21,9 @@ Follow the expansion:
   [address-pr-comments](../../../../recurring/address-pr-comments/ticket.md)
   does).
 - `launch <slug>` → a task (`build` → `coga-build`).
-- Any other built-in → core code in `src/coga/`. Some built-ins still run
-  packaged tickets: `coga ticket` runs
-  [bootstrap/ticket](../../../ticket/ticket.md), and `coga recurring list`
-  runs [bootstrap/recurring-list](../../../recurring-list/ticket.md).
+- Any other built-in → core code in `src/coga/`. One built-in still runs a
+  packaged ticket: `coga recurring list` runs
+  [bootstrap/recurring-list](../../../recurring-list/ticket.md).
 
 From a ticket, follow its `workflow` and `contexts`, and a sibling
 `ticket.py` if there is one. From a workflow, follow each step's `contexts`
