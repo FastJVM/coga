@@ -1,2 +1,4 @@
 2026-12-09 14:10 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [human:nicktoper] created (status=draft)
 2026-12-09 14:11 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [human:nicktoper] activated (draft → active)
+2026-12-18 23:56 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [megalaunch] launched by megalaunch (agent: claude)
+2026-12-19 00:10 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [agent:claude] advanced to step 2 (peer-review) → codex — Publish base replaces branch HEAD as the session-publish reference; full suite green; deep review advised
