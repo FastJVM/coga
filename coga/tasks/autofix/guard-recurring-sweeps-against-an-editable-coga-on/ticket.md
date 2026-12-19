@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -174,3 +174,62 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/autofix-guard-recurring-sweeps-against-an-editab
+base: main
+remote: origin
+
+## Findings
+
+- Confirmed against run-log.md: the 2026-12-07 sweep reported phone-home as
+  "neither a local … nor a bundled definition" while the repo had a valid
+  carrier; root cause is the editable install on a feature branch, as described.
+- Decision: implemented requirement 1 (the error names the searched package
+  directory and says bundled definitions come from the running install, telling
+  an editable user to check its branch) and requirement 4 (doc note in the
+  coga/recurring Commands section). Did NOT add the git preflight (requirement 2)
+  or editable/branch detection (1b): coga-dev/principles "Fail loud" and
+  coga/context.md forbid code that detects or diagnoses a rare case. The error
+  naming the cause (a path inside a source checkout) is the sanctioned remedy.
+  Requirement 3's test was adapted: the existing
+  tests/test_recurring_state.py::test_removed_job_reports_stale_schedule_and_alias
+  already covers carrier + enabled + no bundled definition; it now asserts the
+  package path and editable hint appear. If the owner still wants the preflight,
+  that is a principles exception for a follow-up ticket.
+
+## PR
+
+```yaml
+title: Name the searched package directory in the missing bundled recurring job error
+author: claude
+author_evidence: Implement session ran Claude Opus 5.5 under coga launch (COGA_EXPECTED_AGENT=claude).
+head: d9060b3391345e0372b888b49a6420dc08e70263
+base: 02b474d227277041f0c2a41290e99808a77d96cc
+depth: skim
+rationale: Error-message and doc-only change; read the deviation, which drops the ticket's requested git preflight on principle.
+implementation: template_source_for_selection's missing-definition error now names packaged_recurring_dir()/<name> and says bundled definitions come from the running coga install, so an editable checkout on a feature branch is identifiable; coga/recurring documents keeping an editable install on its base branch during sweeps.
+deviations: No sweep-start git preflight and no editable/branch detection (ticket requirements 2 and 1b); coga-dev/principles Fail loud forbids rare-case detection code. The test extends the existing carrier/enabled/no-definition scan test instead of building a temp git repo on a non-default branch.
+limitations: The error does not itself report the checkout's branch; the operator reads it from the named path.
+files:
+  src/coga/recurring.py: Name the searched package directory and the editable-install hint in the missing bundled definition error.
+  tests/test_recurring_state.py: Assert the error names the package path and the editable-checkout hint.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Document that bundled definitions come from the running install and an editable install must stay on its base branch during sweeps.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Implement step; the workflow's review step owns review.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: d9060b3391345e0372b888b49a6420dc08e70263
+    base: 02b474d227277041f0c2a41290e99808a77d96cc
+    detail: 3184 passed, 27 skipped (run before commit on identical tree; rebase was a no-op).
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: d9060b3391345e0372b888b49a6420dc08e70263
+    base: 02b474d227277041f0c2a41290e99808a77d96cc
+    detail: No new issues; 62 issues identical with and without the change, errors only in unrelated ticket idle-repo-issue.
+```
