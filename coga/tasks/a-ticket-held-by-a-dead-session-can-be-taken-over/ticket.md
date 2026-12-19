@@ -36,7 +36,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 ---
 
 ## Description
@@ -434,6 +434,73 @@ review-design.
    Recommended: not here. Keep no-line-merge, and file a separate ticket if
    wanted, since this design already surfaces the conflict before an agent
    runs.
+
+## Evaluator review
+
+**Needs revision before implementation.** The body sections compose correctly,
+the frozen workflow fits, and the shared check plus Git edge script make one
+coherent PR. The existing prefix check can reject a second clone's competing
+append if the claim actually reaches the same remote log.
+
+### Must resolve, highest impact first
+
+1. **Make publication verifiable.** Proposed shape §3 passes a Coga-root-relative
+   `tasks/group/x`, while §4 prepends `tasks_rel` (already `coga/tasks` in
+   `git/session-exit/session_publish.py:StatePaths.for_root`). The resulting
+   empty selection returns success and silently admits both clones. Specify one
+   convention, e.g. `--ticket group/x`, and require the selected log to be
+   published on a configured remote. Exclude nested tickets as
+   `git/_lib/ticket_git.py:_task_files` does. Test a nested slug, dirty child
+   and unrelated ticket from inside the agent. State the local-only exceptions
+   in acceptance too. `publish_session` also succeeds outside Git, without a
+   commit or without a remote.
+2. **Make refusal side effects explicit.** In `src/coga/cli.py:_run_with_session`,
+   even a launch bail runs the unrestricted exit script in `finally`. A refused
+   relaunch in A can publish its stranded notes and change Git status before
+   the owner intervenes. Specify suppression on held and invalid takeover
+   refusals (see `src/coga/session.py:suppress_session_exit`) and decide whether
+   a failed claim may trigger a second, unfiltered publish. Test with pre-existing
+   dirt and assert local status, remote tip and hook calls after CLI exit.
+3. **Define the rollback boundary.** The snapshot in `src/coga/launch.py:
+   spawn_agent_session` follows `_commit_launch_preparation`, which already
+   writes the ticket and an event. `src/coga/launch_script.py:run_script_phase`
+   can also log and advance before spawn. Restoring the snapshot cannot promise
+   pre-launch bytes for these paths or later chain steps. Prefer preserving
+   completed work and undoing only this attempt's takeover and claim. Test
+   a bare workflow and a script-to-agent handoff with a rejected push. Decide
+   whether a held script-only step may run with `--take-over` when no spawn
+   would ever log that takeover.
+4. **Cover branch workflows.** `git/ticket-enter/run.py:enter` creates a local
+   branch and writes `## Dev`. The proposed publish exposes that record before
+   `git/ticket-exit/run.py:exit_` first pushes the branch. Kill A on its first
+   step and B's takeover fails in `enter` for a missing branch. Specify the
+   manual recovery or supported takeover behavior and test it. Also settle
+   which remote/base owns the claim when the recorded base differs from the
+   remote default (`session_publish._remote_for` and
+   `src/coga/recurring_checkout.py:_expected_base`). Claim and step exit
+   must agree or refuse before spawn.
+5. **Guard megalaunch before mutation.** In `bootstrap/megalaunch/ticket.py`,
+   `_drain_satisfied_blockers` can rewrite the ticket and log via
+   `_release_for_launch` before `_launch_chain`. The chain itself runs
+   `run_enter_before_step` before `_write_preparation`. Check before release
+   and enter. Test a held dependency retry retaining its open ask and a held
+   branch ticket followed by a runnable item. Preserve the existing queue stop
+   on a publish failure after enter (`stops_run=entered`).
+
+### Recommendations
+
+- Document the open-claim fallback after a successful push but failed spawn.
+  `spawn_agent_session` resets `spawn_started` on `FileNotFoundError`, and
+  `src/coga/usage.py:capture_session` can fail to append. Test normal closure
+  from another clone as well as the kill case.
+- Update `tests/test_session_exit.py:test_a_launch_publishes_its_late_usage_line_in_one_session_commit`.
+  Its hook double accepts only `cfg` and it asserts one call and one session
+  commit. For the SIGKILL test, give B its own user config (`_clone` omits
+  ignored files) and bound the fake agent's lifetime. `src/coga/repl_supervisor.py:
+  run_with_done_marker` uses `pty.fork()` in a separate session.
+
+Verification against current behavior, 7 passed with
+`PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q tests/test_session_exit.py -k 'failed_command_keeps or late_append_on_an_old_branch or edit_the_remote_also_changed or a_launch_publishes_its_late_usage or no_remote_warns or unborn_branch_warns or megalaunch_notes'`.
 
 ## Dev
 
