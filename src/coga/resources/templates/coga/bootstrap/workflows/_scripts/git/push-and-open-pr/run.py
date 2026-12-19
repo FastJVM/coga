@@ -366,17 +366,37 @@ def _create_pr(
             ) from exc
 
 
+def _git_paths(cwd: str, *args: str) -> set[str]:
+    # NUL is the only separator. Even a leading newline can be part of a path.
+    raw = subprocess.check_output(
+        ["git", *args, "--name-only", "--no-renames", "--ignore-submodules=none", "-z", "--"],
+        cwd=cwd,
+    )
+    return {os.fsdecode(path) for path in raw.split(b"\0") if path}
+
+
 def _state_only_branch(cwd: str, remote: str, base: str, state_prefixes: tuple[str, ...]) -> bool:
-    """Whether no commit since the fetched base touches a path outside ticket state."""
+    """Require a PR for any non-state commit. Refuse to discard unpublished state."""
+    base_ref = f"refs/remotes/{remote}/{base}"
     subprocess.run(
-        ["git", "fetch", "--quiet", "--", remote, f"+refs/heads/{base}:refs/remotes/{remote}/{base}"],
+        ["git", "fetch", "--quiet", "--", remote, f"+refs/heads/{base}:{base_ref}"],
         cwd=cwd, check=True,
     )
-    merge_base = git_output("merge-base", f"refs/remotes/{remote}/{base}", "HEAD", cwd=cwd)
-    touched = git_output(
-        "log", "--format=", "--name-only", "--no-renames", "-m", "-z", f"{merge_base}..HEAD", cwd=cwd,
-    ).split("\x00")
-    return all(p.startswith(state_prefixes) for p in (p.strip("\n") for p in touched) if p)
+    merge_base = git_output("merge-base", base_ref, "HEAD", cwd=cwd)
+    touched = _git_paths(cwd, "log", "--format=", "-m", f"{merge_base}..HEAD")
+    if any(not path.startswith(state_prefixes) for path in touched):
+        return False
+    # Session exit publishes working edits, never another ticket's commits.
+    # Ignore paths changed only on the base and edits reverted on this branch.
+    changed = _git_paths(cwd, "diff", merge_base, "HEAD")
+    if changed:
+        unpublished = changed & _git_paths(cwd, "diff", base_ref, "HEAD")
+        if unpublished:
+            raise OpenPrError(
+                f"Committed ticket state differs from {remote}/{base}: {', '.join(sorted(unpublished))}. "
+                f"Reconcile and publish these changes on {base}, then rerun the PR step."
+            )
+    return True
 
 
 def _close_without_pr(cwd: str, path: Path, slug: str, branch: str, remote: str, base: str) -> None:
@@ -391,7 +411,10 @@ def _close_without_pr(cwd: str, path: Path, slug: str, branch: str, remote: str,
          "--message", f"no PR diff; deliverables already on {base}; see blackboard"],
         cwd=cwd, env={**os.environ, SENTINEL_ENV: ""}, check=True,
     )
-    for argv in (["git", "branch", "-D", "--", branch], ["git", "push", "--quiet", remote, "--delete", branch]):
+    for argv in (
+        ["git", "branch", "-D", "--", branch],
+        ["git", "push", "--quiet", "--delete", "--", remote, f"refs/heads/{branch}"],
+    ):
         if subprocess.run(argv, cwd=cwd).returncode:
             print(f"push-and-open-pr: warning: `{' '.join(argv)}` failed; delete `{branch}` by hand", file=sys.stderr)
 
@@ -417,6 +440,8 @@ def run() -> int:
         current = git_output("branch", "--show-current", cwd=cwd)
         if current != branch:
             raise OpenPrError(f"Current branch {current!r} disagrees with recorded branch {branch!r}")
+        if branch == base:
+            raise OpenPrError("The recorded ticket branch and base must be different")
         # Ticket state lives on the base, never on the code branch: any
         # ticket's edit or an event log is not this branch's work.
         tasks_prefix = (coga_root / "tasks").relative_to(cwd).as_posix() + "/"
@@ -427,14 +452,12 @@ def run() -> int:
         )
         if dirty:
             raise OpenPrError("Commit your work first: " + ", ".join(dirty))
-        if _state_only_branch(cwd, remote, base, (tasks_prefix, logs_prefix)):
-            # Ticket-state deliverables are already on the base: `exit`
-            # publishes them at every step change, so a PR would be empty.
-            _close_without_pr(cwd, path, slug, branch, remote, base)
-            return 0
         push_urls = git_output("remote", "get-url", "--push", "--all", remote, cwd=cwd).splitlines()
         if len(push_urls) != 1:
             raise OpenPrError(f"Expected one push URL for {remote!r}")
+        if _state_only_branch(cwd, remote, base, (tasks_prefix, logs_prefix)):
+            _close_without_pr(cwd, path, slug, branch, remote, base)
+            return 0
         gh_env = dict(os.environ)
         repository = github_repository_identity(push_urls[0])
         if repository is not None:

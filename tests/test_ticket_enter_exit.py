@@ -1169,8 +1169,9 @@ Review it.
 """
 
 
-def test_pr_step_closes_a_ticket_state_only_branch_and_deletes_it(te, monkeypatch):
-    """Tasks-only deliverables have no PR diff: the PR step closes the ticket."""
+@pytest.mark.parametrize("committed", [False, True])
+def test_pr_step_closes_only_when_ticket_state_survives_branch_deletion(te, monkeypatch, capfd, committed):
+    """Session exit can publish a working edit, but never another ticket's branch commit."""
     repo, _, other_ref = te
     (repo.coga_os / "workflows" / "te-pr.md").write_text(PR_WORKFLOW, encoding="utf-8")
     cfg = load_config(repo.coga_os)
@@ -1189,12 +1190,26 @@ def test_pr_step_closes_a_ticket_state_only_branch_and_deletes_it(te, monkeypatc
         # The deliverable is another ticket's body: ticket state only.
         text = other_ref.ticket_path.read_text(encoding="utf-8")
         other_ref.ticket_path.write_text(text.replace("Do the work.", "Do the attached work."), encoding="utf-8")
+        if committed:
+            repo.git("commit", "-m", "Edit another ticket", "--", str(other_ref.ticket_path))
         _bump_from(env, ref.id_slug)
         return ReplOutcome(0, "natural")
 
     _agent(monkeypatch, action)
-    assert launch(ref.id_slug).exit_code == 0
+    if committed:
+        with pytest.raises(launch_module.LaunchBail) as failure:
+            launch(ref.id_slug)
+        assert failure.value.code == 2
+        assert "Committed ticket state differs from origin/main: coga/tasks/other-work/ticket.md" in capfd.readouterr().err
+        branch = observed["branch"]
+        assert _branch(repo) == branch
+        assert _remote_ticket(repo, ref).status == read_ticket(ref).status == "active"
+        assert "pr: none" not in read_blackboard(ref.ticket_path)
+        assert "Do the attached work." in _show(repo, f"origin/{branch}", other_ref.ticket_path)
+        assert "Do the attached work." not in _show(repo, "origin/main", other_ref.ticket_path)
+        return
 
+    assert launch(ref.id_slug).exit_code == 0
     branch = observed["branch"]
     assert _branch(repo) == "main"
     published = _remote_ticket(repo, ref)

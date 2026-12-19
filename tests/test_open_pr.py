@@ -327,12 +327,14 @@ def test_push_and_open_pr(git_ticket, monkeypatch, mode):
 @pytest.mark.parametrize("condition, message", [
     ("missing", "Missing ## Dev fields"),
     ("mismatch", "disagrees with recorded branch"),
+    ("same-base", "ticket branch and base must be different"),
     ("dirty", "Commit your work first"),
 ])
 def test_pr_script_refuses_before_mutating(git_ticket, condition, message, capsys):
     repo, ref = git_ticket
     if condition != "missing":
-        _dev(ref, branch="other" if condition == "mismatch" else "main", base="base", remote="origin")
+        _dev(ref, branch="other" if condition == "mismatch" else "main",
+             base="main" if condition == "same-base" else "base", remote="origin")
     if condition == "dirty":
         (repo.root / "dirty.txt").write_text("local edit", encoding="utf-8")
     head = repo.git("rev-parse", "HEAD")
@@ -373,12 +375,13 @@ def test_pr_script_closes_a_state_only_branch_and_warns_on_failed_delete(git_tic
     repo, ref = git_ticket
     repo.git("switch", "-c", "work")
     _dev(ref, branch="work", base="main", remote="origin")
-    # A committed edit to another ticket is still ticket state.
+    # The same state was published separately. Only the fetch sees it.
     other = repo.coga_os / "tasks" / "other-ticket" / "ticket.md"
     other.parent.mkdir(parents=True)
     other.write_text("---\ntitle: Other\n---\n", encoding="utf-8")
     repo.git("add", str(other))
     repo.git("commit", "-m", "Edit another ticket")
+    repo.push_competing_commit(other.relative_to(repo.root).as_posix(), other.read_text(encoding="utf-8"))
     calls = _gh_calls(monkeypatch, delete_fails=True)
     assert _script("git/push-and-open-pr").main() == 0
     assert read_ticket(ref).status == "done"
@@ -389,7 +392,7 @@ def test_pr_script_closes_a_state_only_branch_and_warns_on_failed_delete(git_tic
     # the local delete fails too; both failures only warn.
     err = capsys.readouterr().err
     assert "warning: `git branch -D -- work` failed" in err
-    assert "warning: `git push --quiet origin --delete work` failed" in err
+    assert "warning: `git push --quiet --delete -- origin refs/heads/work` failed" in err
     log = (ref.path / "events.log").read_text(encoding="utf-8")
     assert "no PR diff; deliverables already on main; see blackboard" in log
 
@@ -418,6 +421,22 @@ def test_pr_script_opens_a_pr_when_any_commit_leaves_ticket_state(git_ticket, mo
     else:
         assert code == 0
         assert read_dev_fields(read_blackboard(ref.ticket_path))["pr"] == _PR_URL
+
+
+def test_pr_script_preserves_a_leading_newline_in_a_non_state_path(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    repo.git("switch", "-c", "work")
+    _dev(ref, branch="work", base="main", remote="origin")
+    # Use the index so the host filesystem need not support this filename.
+    path = "\ncoga/tasks/file"
+    blob = repo.git("hash-object", "-w", str(ref.ticket_path)).strip()
+    repo.git("update-index", "--add", "--cacheinfo", "100644", blob, path)
+    repo.git("commit", "-m", "Add a path outside Coga")
+    repo.git("update-index", "--force-remove", "--", path)
+    repo.git("commit", "-m", "Remove that path")
+    calls = _gh_calls(monkeypatch)
+    assert _script("git/push-and-open-pr").main() == 0
+    assert calls == ["view", "create"]
 
 
 def test_merge_script_checks_every_post_review_commit(git_ticket):

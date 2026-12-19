@@ -15,8 +15,8 @@ and checks GitHub for a PR on the recorded branch. It reuses an open PR on the
 recorded base and readies a draft. A closed PR, wrong base, or failed Git or
 GitHub operation stops the step. An already pushed branch or open PR can be
 reused when retrying a partial run. Configure push access and authenticate
-`gh` beforehand. A branch whose commits touch only ticket state has no PR
-diff; the script closes the ticket instead of opening a PR, as
+`gh` beforehand. If the branch contains only ticket state, the script
+checks for unpublished commits before closing without a PR, as
 [coga/git](../git/SKILL.md#branch-to-merge) describes.
 
 For a new PR the script renders the ticket's request, actual files changed,
