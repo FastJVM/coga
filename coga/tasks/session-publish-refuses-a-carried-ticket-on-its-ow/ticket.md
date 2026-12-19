@@ -172,3 +172,24 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+### Recurrence (solarmonero, coga 0.4.1, 2026-12-18/19)
+
+Same false conflict, reached through megalaunch, and this time Coga created the divergence itself:
+
+1. An attended `coga chat` on 21:21 ran `coga unblock randomx/49-…`. Its session exit published the unblock
+   to `origin/main` as `61df3f44` ("coga: session state"), changing status from blocked to active, resolving the
+   blocker and adding `events.log`. The checkout kept the same edit uncommitted.
+2. At 22:24 megalaunch launched 49. `ticket-enter` put the checkout on `coga/randomx-49-…`, whose HEAD copy of
+   the ticket (`c6af7b95`) predates `61df3f44`. The live file carried the unblock, and the session added
+   blackboard progress.
+3. At session exit (and on every later `coga sync`) the publisher refused:
+   `ticket.md (changed on the remote since this checkout's HEAD)`. The remote's change (`ea1a85b2..61df3f44`) is
+   byte-for-byte a subset of the local diff, so a 3-way merge with base=HEAD would apply cleanly.
+4. The same trap followed. `coga launch <other>` was refused for being on the ticket branch. `git switch main` was refused
+   because of the dirty `ticket.md` and the untracked `events.log`, which exists on main. Neither message
+   points to the other.
+
+Extra data point for the fix: when the remote's change since HEAD is already contained in the live copy (here,
+it came from this very checkout's earlier publish), the publisher could accept it without recording a carry base.
+A `git merge-file` with base=HEAD, ours=live, theirs=tip that merges cleanly is a sufficient test.
