@@ -725,15 +725,10 @@ def run_recurring_scan(
         )
     # A refusal by the format bridge must leave nothing to publish.
     package_root = recurring.packaged_recurring_dir()
-    warning = package_source(package_root, unstable_only=True)
-    if warning:
-        message = f"Warning: unstable coga package at {package_root} ({warning})"
-        typer.echo(message, err=True)
-        try:
-            append_session_log(cfg, "recurring/_sweep", SWEEP_ACTOR, message)
-        except OSError as exc:
-            typer.echo(f"Cannot record package warning: {exc}", err=True)
-            return 2
+    issue = package_source(package_root, unstable_only=True)
+    if issue:
+        warning = f"Warning: unstable coga package at {package_root} ({issue})"
+        typer.echo(warning, err=True)
     pub = _Publication()
     agent_refusal = None if interactive_stdio_has_tty() else _AGENT_NEEDS_TTY
     scan = scan_due(
@@ -744,6 +739,13 @@ def run_recurring_scan(
         legacy=legacy,
         package_root=package_root,
     )
+    # An inactive repo with only inactivity skips must stay untouched.
+    if issue and (not activity.inactive or scan.tasks or scan.errors or scan.agent_refusals):
+        try:
+            append_session_log(cfg, "recurring/_sweep", SWEEP_ACTOR, warning)
+        except OSError as exc:
+            pub.log_failed = True
+            typer.echo(f"Cannot record package warning: {exc}", err=True)
     problem = _report_scan(cfg, scan, pub)
     due = scan.due
     if not due:

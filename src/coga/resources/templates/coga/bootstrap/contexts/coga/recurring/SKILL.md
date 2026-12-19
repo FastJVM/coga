@@ -191,7 +191,8 @@ install, keep its source checkout clean and on its base branch throughout
 the sweep, even when sweeping another repository. Each sweep checks the
 package directory before scanning. A different branch, detached HEAD,
 merge, rebase, dirty tree or unverifiable base produces a warning on stderr
-and in the sweep's session log. The sweep continues. It uses one package
+and in the sweep's session log. An inactive repository with only inactivity
+skips gets the stderr warning alone. The sweep continues. It uses one package
 path but reads live files, so switching branches mid-sweep can still change
 or hide jobs. A missing-definition error includes the searched path and,
 for a source checkout, its current branch.
