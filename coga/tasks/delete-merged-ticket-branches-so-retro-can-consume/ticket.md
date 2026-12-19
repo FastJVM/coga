@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -133,3 +133,83 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/delete-merged-ticket-branches-so-retro-can-consu
+base: main
+remote: origin
+
+## Decision
+
+Remedy: option 3 — a recorded branch whose every tip is an ancestor of
+`<remote>/<base>` is **merged**, not live, for Dream Phase 4 eligibility. Why:
+needs no repo-settings change or branch deletion, works for any repo that keeps
+head branches (coga, magicator2), and loses nothing since a merged tip has no
+unique work. Squash/rebase merges stay live (tip not an ancestor) — the
+conservative side. Coga still does not delete merged branches; `coga/git`
+"Branch to merge" now says so and calls deletion optional hygiene.
+
+Evidence (2026-12-18, `git fetch origin`): of 28 done tickets in this repo whose
+recorded branch is still on origin, 27 have tips that are ancestors of
+`origin/main` (this repo merges with merge commits). The one exception is
+`warn-when-coga-delete-or-coga-retire-leaves-a-live` (its branch is not in main,
+so it is correctly live).
+
+Coordination: `retire-canceled-tickets-automatically-dream-phase` (PR at review)
+rewrites Phase 4 around the live-checkout bullet but leaves that bullet's
+text unchanged. This change edits only that bullet plus one line in the
+knowledge-scan `source: done` rule, so the two PRs should conflict little or not at all.
+
+## Remaining work (outside this PR)
+
+- magicator2's repo-local Dream override `coga/recurring/dream/ticket.md`
+  Phase 4 needs the same "live unless merged" text. It is in another repo, so
+  the owner or an agent there must apply it.
+- One-time cleanup of the existing merged heads (~33) is no longer needed for
+  Retro. Deleting them on origin is optional, outward-facing hygiene for the
+  owner (or turn on "Automatically delete head branches").
+- magicator2's `repo-maintenance/enable-the-recurring-autofix-job` (no branch,
+  no marker, kept) is unexplained by this rule; check it on the next Dream run there.
+
+## PR
+
+```yaml
+title: Treat merged ticket branches as not live for Dream Retro
+author: claude
+author_evidence: Implement step run by Claude Opus 5.5 under coga launch (megalaunch).
+head: b4886448c1cf4ab44e8b01f9057f386f58664e36
+base: 4557a2d939f0fbad4d362918819ac53d697fc843
+depth: skim
+rationale: >-
+  Template/context wording change that widens Dream Phase 4 eligibility to merged
+  branches; read the Phase 4 bullet and the coga/git paragraph. No Python behavior changes.
+implementation: >-
+  Dream Phase 4 counts a recorded branch found locally or on the remote as live
+  unless every tip is an ancestor of the fetched <remote>/<base> (git merge-base
+  --is-ancestor, recorded remote/base or configured defaults). The knowledge-scan
+  source: done rule and coga/git Branch to merge state the same rule; coga/git
+  says Coga does not delete merged branches and deletion is optional.
+deviations: >-
+  Chose the ancestor rule over deleting branches or a repo-settings change, so
+  the existing merged heads need no cleanup for Retro.
+limitations: >-
+  Squash- or rebase-merged branches stay live. magicator2's repo-local Dream
+  override is not updated here. Native Windows/macOS verification deferred to release.
+files:
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: Phase 4 live-checkout rule exempts merged branches.
+  src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md: source done classification matches the merged rule.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Records that Coga keeps merged branches and treats them as not live.
+  tests/test_dream_worker_templates.py: Pins the merged-branch rule in Dream, knowledge scan and coga/git.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the next workflow step (peer-review).
+checks:
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: b4886448c1cf4ab44e8b01f9057f386f58664e36
+    base: 4557a2d939f0fbad4d362918819ac53d697fc843
+    detail: "Ubuntu (Linux 7.2.15), Python 3.12.12: 3185 passed, 27 skipped in 223.5s."
+```
