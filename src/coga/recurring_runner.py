@@ -830,7 +830,8 @@ def _unfinished_reason(
         return f"timed out after {int(elapsed)}s"
     if code and kind == "script-failed":
         reason = f"{SCRIPT_ENTRY_POINT} exited {code}"
-        return f"{reason}: {_one_line(detail)}" if detail else reason
+        # The script chain already supplied one redacted line from the audit report.
+        return f"{reason}: {detail}" if detail else reason
     if detail:
         return _one_line(detail)
     if code:

@@ -172,13 +172,15 @@ The script runs as `[sys.executable, "<task>/ticket.py"]` with no operands and
 must close its own step: shell out to `coga bump` / `coga mark done` (via
 `python -m coga.cli`, not the Typer function), or `coga block` for a missing
 prerequisite. Chaining is specified in [coga/script-tickets](../../script-tickets/SKILL.md).
-Outcomes: closed step — done, no agent, run deleted; non-zero exit — the
-runner blocks the run with the ask `ticket.py exited <n>: <failure line>`,
-the last line of the stderr report its `events.log` audit line records (for
-a traceback, the exception line); **exit 0 with the step open
-hands the same run to an agent**, which a sweep without a terminal refuses, so
-the runner blocks the run — the commonest authoring mistake. `coga block`
-records a missing prerequisite as the ask instead.
+
+- Closing the final step deletes the run without starting an agent.
+- On a nonzero exit, the runner blocks an unfinished run with the ask
+  `ticket.py exited <n>`. If the script wrote a stderr report, the ask
+  appends `: <failure line>` using the last nonempty line recorded in
+  `events.log`, typically the exception line of a traceback.
+- **Exit 0 with the step open hands the same run to an agent.** A sweep
+  without a terminal refuses that handoff and blocks the run. Use
+  `coga block` to record a missing prerequisite as the ask.
 
 A blocked run retains its blackboard for diagnosis. A finished run is
 deleted. Registered recipes record failures under `## Recipe Failure`.

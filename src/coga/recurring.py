@@ -842,7 +842,7 @@ class DueTask:
     `## Recurring` / `serviced_period:` covers it). `open_run` marks a run
     ticket that already existed: the template is skipped and its owner
     notified until a human finishes or deletes that run. `detail` explains an
-    open run that needs more than its status (a pending exit handoff).
+    open run that needs more than its status (an ask or pending exit handoff).
     """
 
     template: str
@@ -1219,15 +1219,14 @@ def run_status(cfg: Config, ref: TaskRef) -> tuple[str, str]:
     """
     try:
         status = read_ticket(ref).status
+        asks = open_blockers(ref.ticket_path) if status == "blocked" else []
     except (TicketError, TaskFileError, OSError, UnicodeError) as exc:
         return "unknown", f"unreadable ticket: {exc}"
     if not isinstance(status, str) or not status:
         status = "unknown"
     details: list[str] = []
-    if status == "blocked":
-        asks = open_blockers(ref.ticket_path)
-        if asks:
-            details.append(f"Open ask: {asks[0].reason}")
+    if asks:
+        details.append(f"Open ask: {asks[0].reason}")
     failure = exit_failure(cfg, ref)
     if failure:
         details.append(failure)

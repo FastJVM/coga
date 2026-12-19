@@ -31,7 +31,9 @@ from coga.launch import LaunchBail, LaunchResult
 from coga.config import RECURRING_WORKTREE_ENV, Config, load_config, parse_inline_secrets
 from coga.create import create_task
 from coga.logfile import append_log, task_log_lines
-from coga.blackboard import append_blackboard_report, append_blocker_text, open_blockers
+from coga.blackboard import (
+    append_blackboard_report, append_blocker_text, open_blockers, resolve_open_blockers_text,
+)
 from coga.paths import log_path, tasks_dir
 from coga.period_state import write_snapshot
 from coga.recurring import (
@@ -3992,7 +3994,10 @@ def test_open_run_skip_alert_names_the_blocked_runs_failure_line(
         <!-- coga:blackboard -->
         """,
     )
-    _write_recurring_script(repo, "script-check", "import coga_edge.blocker_reminders\n")
+    _write_recurring_script(
+        repo, "script-check",
+        """raise ModuleNotFoundError("No module named 'coga_edge.blocker_reminders'")\n""",
+    )
     monkeypatch.chdir(repo)
     monkeypatch.setattr("coga.recurring_runner.interactive_stdio_has_tty", lambda: False)
     _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
@@ -4006,6 +4011,11 @@ def test_open_run_skip_alert_names_the_blocked_runs_failure_line(
     assert ticket.status == "blocked"
     [ask] = open_blockers(ticket_path)
     assert ask.reason == f"ticket.py exited 1: {failure}"
+    [audit] = [
+        line for line in ticket_log_text(ticket_path.parent).splitlines()
+        if "script exited with code 1" in line
+    ]
+    assert audit.endswith(failure)
 
     alerts: list[str] = []
     monkeypatch.setattr(
@@ -4027,20 +4037,42 @@ def test_open_run_skip_alert_names_the_blocked_runs_failure_line(
     )
 
 
-def test_run_status_names_the_oldest_open_ask_of_a_blocked_run(repo: Path) -> None:
-    ref = create_named(
-        load_config(repo), "weekly-check", now=datetime(2026, 4, 22, 10, 0, 0)
-    ).ref
+def test_scan_keeps_a_blocked_run_with_an_unreadable_blackboard_open(repo: Path) -> None:
+    cfg, ref = _in_progress_period(repo)
     ticket = Ticket.read(ref.ticket_path)
-    assert run_status(load_config(repo), ref) == (ticket.status, "")
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(ref.ticket_path)
+    _strip_fence(ref.ticket_path)
+
+    [run] = scan_due(cfg, now=datetime(2026, 4, 29, 10)).open_runs
+    assert run.status == "unknown"
+    assert "missing its blackboard fence" in run.detail
+
+
+def test_run_status_names_the_oldest_open_ask_of_a_blocked_run(repo: Path) -> None:
+    cfg, ref = _in_progress_period(repo)
+    ticket = Ticket.read(ref.ticket_path)
+    assert run_status(cfg, ref) == (ticket.status, "")
     ticket.frontmatter["status"] = "blocked"
     region = split_body(ticket.body)[1] or ""
+    region = append_blocker_text(region, "human:marc", "closed ask")[0]
+    region = resolve_open_blockers_text(region, "human:marc", "resolved")
     region = append_blocker_text(region, "system:recurring", "first ask")[0]
     region = append_blocker_text(region, "human:marc", "second ask")[0]
     ticket.body = with_blackboard(ticket.body, region)
     ticket.write(ref.ticket_path)
 
-    assert run_status(load_config(repo), ref) == ("blocked", "Open ask: first ask")
+    assert run_status(cfg, ref) == ("blocked", "Open ask: first ask")
+
+
+def test_script_blocker_preserves_the_audited_exception_line(repo: Path) -> None:
+    _, ref = _in_progress_period(repo)
+    failure = "ValueError: " + "x" * 300 + "  invalid"
+    reason = recurring_cmd._unfinished_reason(
+        ref, kind="script-failed", code=1, detail=failure, elapsed=0.0,
+        agent_spawn_refusal=None,
+    )
+    assert reason == f"ticket.py exited 1: {failure}"
 
 
 def test_a_launch_refused_before_ticket_py_is_not_reported_as_its_exit(

@@ -39,9 +39,8 @@ is parked and ignored.
   removal, yourself. When a step hands off to a human, the open ask
   names the person whose action the workflow needs.
 - While a run ticket exists in any status, the template is an **open run**:
-  the sweep skips it with a notification and a `skipped (open run
-  (<status>))` outcome line that name why the run is stuck, such as a
-  blocked run's open ask ([alert contract](scheduling/SKILL.md#what-a-sweep-does-per-template)).
+  the sweep skips it and reports its status and any open ask or pending
+  exit handoff in the [alert and outcome line](scheduling/SKILL.md#what-a-sweep-does-per-template).
   `--force` does not override this.
 - `serviced_period:` is sweep-owned. A run may rewrite the rest of its
   template's blackboard (its `state_keys` cursors), but if it changes that
