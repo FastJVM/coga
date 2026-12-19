@@ -35,7 +35,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -53,40 +53,40 @@ change and scope. The skill explains how to carry it out and verify it.
 
 ### Acceptance criteria
 
-- [ ] **Find and use the skill.** Index it under “Develop Coga” in
+- [x] **Find and use the skill.** Index it under “Develop Coga” in
   `docs/README.md`. Show how to attach it with `contexts:` and what the
   rollout ticket must supply. Keep the procedure local to Coga development.
-- [ ] **Define the change.** Start with a concrete old state, desired state,
+- [x] **Define the change.** Start with a concrete old state, desired state,
   read-only check, applicable conversion and recovery path. Specify when
   it is safe to upgrade the reader relative to changing the data. If the
   new reader rejects old state, explain how to inspect and convert it
   before relying on that reader.
-- [ ] **Inventory the rollout.** Establish the owner's target list, the
+- [x] **Inventory the rollout.** Establish the owner's target list, the
   selected Coga root and authoritative branch for each repo. Distinguish
   multiple clones of one remote from independent repos. Identify any
   checkout-local work separately. Record deferred or inaccessible targets
   and why. Discovery alone grants no permission to edit or publish.
-- [ ] **Inspect before writing.** Check the current base and local changes,
+- [x] **Inspect before writing.** Check the current base and local changes,
   then use the migration's own evidence to distinguish already current,
   needs conversion and ambiguous or conflicting state. Leave current
   targets untouched. Preserve unrelated work and stop on uncertainty.
   Honor session grants for other repos and for any branch rewrites.
-- [ ] **Apply and verify.** Use the smallest suitable edit or existing
+- [x] **Apply and verify.** Use the smallest suitable edit or existing
   migration command. Review the intended diff, repeat the detection check,
   and validate the result with the target Coga version. Show how to verify
   the complete change on the intended remote base when publication is
   required. Account for the command's own publication behavior.
-- [ ] **Stop and resume.** On partial writes, failed verification or a
+- [x] **Stop and resume.** On partial writes, failed verification or a
   rejected push, stop and record the actual local and remote state. Keep
   the work recoverable. Recheck both before deciding whether to finish
   publication, repair the change or retry. Never infer completion from
   a previous attempt or blindly repeat a destructive step.
-- [ ] **Leave a handoff.** Include a compact example table for the rollout
+- [x] **Leave a handoff.** Include a compact example table for the rollout
   ticket's blackboard with target, before/after evidence, outcome, published
   revision where applicable, and remaining action. A deferred repo stays
   visible. State what evidence supports retiring temporary migration code
   and surface any uncovered repos for an explicit owner decision.
-- [ ] **Exercise the instructions.** Walk through a hypothetical migration
+- [x] **Exercise the instructions.** Walk through a hypothetical migration
   with one current repo, one stale repo whose push is rejected, and one
   deferred repo. Show the next agent how to resume without reapplying a
   local edit or claiming a failed push landed. Record the walkthrough,
@@ -239,12 +239,96 @@ Disposition of the runner review after the scope change, in original order.
 The sweep and ledger questions no longer apply. The complete review and
 earlier design are retained below.
 
-## Review checks
+## Implement handoff (2026-12-18)
 
-Targeted `coga validate --json --task simplify/12-run-packaged-one-time-jobs-once-per-repo-after`
-passed. Repo-wide `coga validate --json` reported five errors on the
-unrelated `idle-repo-issue` frozen workflow (legacy `skills:` and missing
-step instructions). Left that ticket unchanged.
+Commit `83823c951` adds `docs/contexts/coga-dev/migration/SKILL.md`, indexes
+it under "Develop Coga" in `docs/README.md` and links it from
+`coga-dev/project-stage` (bounded migrations). The topic is the procedure for
+every migration. Each rollout ticket supplies the change, targets, grants,
+target version and retirement scope. Nothing outside docs changed.
+
+Design choices:
+- The read-only check must also work against a ref (`git grep … <remote>/<base>`).
+  That way the remote base, not the blackboard, decides whether a target is
+  published.
+- `git ls-remote` reads a target's base without writing. Fetching into
+  another repo counts as a write and needs a grant.
+- Publication covers three behaviors: commands that push, commands that only
+  write, and the session publish that any outermost `coga` command runs.
+- Resume is a table keyed on remote/local state: current, stale-unchanged,
+  stale-moved, lost, conflicting.
+
+Walkthrough (recorded as the topic's "Worked example"): a hypothetical
+`priority:` → `rank:` rename. alpha is current and left untouched. beta is
+converted and committed locally, but its push is rejected. gamma is deferred
+by an owner freeze. On resume, the next agent re-reads the remote: it moved
+and gained one more stale ticket. The agent rebases the unpublished commit,
+so the three edits are not reapplied, converts only the new ticket and
+pushes. It marks beta converted only after `ls-remote` and the check against
+`origin/main` confirm it. gamma blocks retirement until an owner decision.
+
+Checks: `coga-dev/migration` resolves to the local file
+(`paths.resolve_context_path`). Repo-wide `coga validate --json` still has
+only the 5 existing errors on the unrelated `idle-repo-issue`, which was left
+unchanged. Full suite passed (see `## PR`).
+
+Limitations: the walkthrough is a desk exercise against the text. No real
+repo was migrated, which is out of scope.
+
+## PR
+
+```yaml
+title: Add coga-dev/migration rollout procedure
+author: claude
+author_evidence: Implement step session ran Claude Opus 5.5 (coga launch, attended).
+head: 83823c9516c26d6c329534230be306de269c50b2
+base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
+depth: skim
+rationale: >-
+  Docs-only local procedure topic; no code, packaging or CLI change. Read the
+  description for the resume table and the publication-behavior note, which
+  encode the evaluator's disposition.
+implementation: >-
+  New local procedure context coga-dev/migration with a checklist (define,
+  inventory, inspect, apply and verify, stop and resume, handoff) and a worked
+  three-repo example; indexed under Develop Coga and linked from project-stage.
+deviations: >-
+  None from the approved description. Also linked the topic from
+  coga-dev/project-stage's bounded-migration bullet for discoverability.
+limitations: >-
+  The walkthrough is hypothetical; no repository was migrated (out of scope).
+  Native Windows and macOS verification deferred to release.
+files:
+  docs/contexts/coga-dev/migration/SKILL.md: "The new rollout procedure topic and worked example."
+  docs/README.md: "Index the topic under Develop Coga with its contexts ref."
+  docs/contexts/coga-dev/project-stage/SKILL.md: "Point the bounded-migration bullet at the procedure."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the next workflow step (peer-review).
+checks:
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -x -p no:cacheprovider
+    status: passed
+    head: 83823c9516c26d6c329534230be306de269c50b2
+    base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
+    detail: >-
+      3184 passed, 27 skipped in 247s; Pop!_OS 24.04 LTS, Python 3.12.12,
+      TERM=dumb. Python 3.11 not used for this per-change run.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    status: failed
+    head: 83823c9516c26d6c329534230be306de269c50b2
+    base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
+    detail: >-
+      Exit 1 from 5 existing errors on the unrelated idle-repo-issue frozen
+      workflow (legacy skills keys, missing step instructions), identical
+      before this change; 148 ok, 57 warnings, none from this change.
+  - command: resolve_context_path(load_config(coga root), "coga-dev/migration")
+    status: passed
+    head: 83823c9516c26d6c329534230be306de269c50b2
+    base: 1cb7e03edfd49c6ddba2cfb171f5707d7eedc1a8
+    detail: "Resolves to docs/contexts/coga-dev/migration/SKILL.md."
+```
 
 ## Superseded designs
 
