@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -138,3 +138,100 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/make-push-and-open-pr-handle-a-ticket-branch-wit
+base: main
+remote: origin
+
+## Implement handoff
+
+- `mark done` from a `run:` script was verified to behave like the old
+  `coga bump` call. It checks `exit` first, runs `exit` after the
+  transition (publishing the ticket and returning to the base), and credits
+  the close to `system` because `SCRIPT_TASK_ENV` is set. With
+  `SENTINEL_ENV=""` it emits no done marker of its own; the script's
+  `main()` emits it. It bypasses the `requires: pr` gate, and
+  `launch_script` stops the chain on the terminal status. The end-to-end
+  test `test_pr_step_closes_a_ticket_state_only_branch_and_deletes_it`
+  covers this through `coga launch`.
+- `pr: none (...)` is safe to write: `blackboard._normalize_dev_field` drops
+  any non-URL `pr:` value, so `close-merged`, the step gate and reruns all
+  read it as "no PR".
+- Earlier note: implement now tells agents that a tasks-only deliverable
+  leaves nothing to commit, and that any decision the owner still owes goes
+  on the blackboard. Peer review needed no change, because it reviews
+  whatever the diff is.
+- `coga validate --json` reports errors only on the unrelated ticket
+  `idle-repo-issue` (legacy `skills:` step keys); they predate this work.
+- Native Windows/macOS runs are deferred to release, per coga-dev/testing.
+
+## PR
+
+```yaml
+title: Close a ticket-state-only branch in push-and-open-pr instead of failing
+author: claude
+author_evidence: >-
+  Attended implement session run by Claude Code (claude-opus-5-5); owner
+  approved the plan in-session.
+head: d61edcce872320aac9adaea54d05b8ff0809c68a
+base: 220b8391e33cc2e9564ce3afd48eda169dc9352a
+depth: skim
+rationale: >-
+  Bounded change to one workflow script. Read the detection rule: per commit,
+  any path outside coga/tasks/** or coga/log/** keeps the normal PR path. Also
+  read how the close reuses `coga mark done` and the `exit` script.
+implementation: >-
+  Before pushing, push-and-open-pr fetches <remote>/<base>. It then lists the
+  paths touched by every commit since the merge base (git log --name-only
+  --no-renames -m). If all of them are ticket state, it records
+  `pr: none (no diff; deliverables on <base>)` under ## Dev and runs
+  `coga mark done` with a message saying there was no PR and pointing to the
+  blackboard; `exit` publishes the ticket and switches to the base. It then
+  deletes the branch locally and on the remote, warning if either delete
+  fails. On the normal path, a failed `gh pr create` now raises an
+  OpenPrError that names the rerun and mark-done options.
+deviations: >-
+  None. The closest-supported-path fallback was not needed, because
+  `mark done` works from a run script.
+limitations: >-
+  A branch that adds a code change and later reverts it still takes the PR
+  path. This is deliberate, conservative behavior. Native Windows and macOS
+  runs are deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py: >-
+    Detect a ticket-state-only branch, close the ticket without a PR, delete
+    the branch, and make a failed `gh pr create` actionable.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/README.md: >-
+    Document the no-diff close.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
+    State the no-diff close in "Branch to merge".
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/SKILL.md: >-
+    Point to the no-diff close.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/implement/SKILL.md: >-
+    Tell implement how to hand off a tasks-only deliverable.
+  tests/test_open_pr.py: >-
+    Cover the state-only close with the delete-failure warnings, the
+    non-state-commit path (PR opened, or an actionable failure), and the
+    retry-create exit code.
+  tests/test_ticket_enter_exit.py: >-
+    End-to-end launch through ticket-enter/exit: the run step closes the
+    ticket, publishes it and deletes the branch.
+review:
+  kind: none
+  detail: Peer review is the next workflow step.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: d61edcce872320aac9adaea54d05b8ff0809c68a
+    base: 220b8391e33cc2e9564ce3afd48eda169dc9352a
+    detail: 3188 passed, 27 skipped (Linux).
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: d61edcce872320aac9adaea54d05b8ff0809c68a
+    base: 220b8391e33cc2e9564ce3afd48eda169dc9352a
+    detail: >-
+      Only errors on the unrelated ticket idle-repo-issue (legacy skills
+      keys), which predate this change.
+```
