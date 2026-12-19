@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -144,6 +144,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/apply-dream-2026-w50-doc-corrections-that-overla
 base: main
 remote: origin
+reviewed: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
 
 ## Implementation notes
 
@@ -152,8 +153,8 @@ PR #1339 merged 2026-12-09; each finding re-checked against main `eae0a8725`.
 - Applied: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 (one commit `a5c533309`).
 - 2: #1339 had already moved the period to `## Recurring`; only "cleaned up by
   Dream" stayed stale. Now names `serviced_period:` and `git/recurring-exit`.
-- 8: section 2 already said "unfinished and blocked periods"; it now says open
-  (blocked or active) run tickets under `coga/tasks/recurring/`.
+- 8: section 2 covers all open runs under `coga/tasks/recurring/`, including
+  blocked and active tickets.
 - 10: the extra `recurring-error` notifies (`_publish_recurring_state`,
   `_sweep_identity`, `_prepare_checkout`) no longer exist under those names;
   after #1339 they are one helper, `recurring_checkout._alert`, called from
@@ -162,66 +163,105 @@ PR #1339 merged 2026-12-09; each finding re-checked against main `eae0a8725`.
   "Explicit local forks" section, and a fork is now a full directory copy
   whose `ticket.py` carries its own implementation, so there is no module
   to copy over `ticket.py`.
-- `coga validate --json` reports errors only for unrelated ticket
-  `idle-repo-issue` (stale `skills:` step keys); this diff touches no
-  task or workflow.
+
+## Peer review
+
+Codex reviewed Claude's implementation independently. The review commit
+corrects three points against the current source.
+
+- Item 1. Only `without_stock_placeholder` calls `_stock_placeholder()`.
+  `_is_stock_blackboard` is gone. The same section now names the current
+  comment and blocker helpers.
+- Item 8. `existing_run` also counts canceled tickets and pending exit
+  failures as open. The sweep writes `serviced_period:` before launch.
+- Item 10. `mark.py` sends `done` and `canceled`. Only the recurring
+  callers in this list send `recurring-error`.
+
+Also clarified the default alias expansion and the current step's assignee.
+Confirmed item 13 is obsolete. Reconciled the published branch with
+`origin/main`, preserving other tickets' edits outside the PR. The base and
+head produced identical validation reports in scratch checkouts, including
+the five errors on `idle-repo-issue`.
 
 ## PR
 
 ```yaml
 title: Apply Dream 2026-W50 doc corrections deferred behind PR 1339
 author: claude
-author_evidence: Implement step run in a Claude Code session (Opus 5.5) under coga megalaunch.
-head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
-base: eae0a8725f0216e18a928999a3dae7af4ee091d4
-depth: skim
+author_evidence: >-
+  Claude Code (Opus 5.5) implemented the changes in megalaunch. Codex made
+  corrections during peer review.
+head: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
+base: ab7b81b0f7d964d4d5c51f8f6e9c1cff3a4a798b
+depth: deep
 rationale: >-
-  Documentation-only corrections across ten topic and template files, each
-  re-verified against merged code. Read the implementation notes for item 13
-  (skipped) and for items 2, 8 and 10, which were adjusted to post-#1339 names.
+  The nine documentation files match the current code. Repository validation
+  failed on a separate ticket, which warrants a visible check failure. Clean
+  exports of the base and head produced identical results apart from timestamps.
 implementation: >-
-  Applies twelve of the thirteen Dream W50 findings to the merged text: fixes
-  stale symbol names, headings and retired behaviors, adds changing-coga to the
-  architecture topic map, records the 2026-12-03 doc-only discovery decision,
-  and adds the one-session-per-checkout note to coga/git.
+  Applies findings 1 through 12. Updates prompt composition, recurring state,
+  notification callers, workflow references, ticket ownership, command discovery,
+  the checkout policy and Dream's instructions for copying task directories.
 deviations: >-
-  Item 13 skipped because the coga_edge module-copy gotcha no longer applies
-  after #1339. Item 10 names recurring_checkout._alert and its callers instead
-  of the pre-#1339 function names in the finding.
+  Item 13 became obsolete when PR 1339 moved the implementation into ticket.py.
+  Item 1 drops the removed _is_stock_blackboard helper. Item 8 covers all open
+  runs, including canceled runs and pending exit failures. Item 10 follows the
+  current recurring_checkout._alert call sites.
 limitations: >-
-  No independent review yet; the review step follows. Repo validate errors
-  exist on the unrelated ticket idle-repo-issue.
+  The unrelated idle-repo-issue workflow still has legacy skills keys.
+  Native Windows and macOS verification is deferred to release. Linux checks
+  used Pop!_OS 24.04 LTS, Python 3.12.12, the checkout .venv, TERM=dumb
+  and PYTHONPATH=$PWD/src.
 files:
   docs/contexts/coga-dev/current-direction/SKILL.md: "Items 2 and 3: serviced period location, run deletion, workflows heading."
-  docs/contexts/coga-dev/internals/compose/SKILL.md: "Item 1: _stock_placeholder() replaces nonexistent _stock_templates."
+  docs/contexts/coga-dev/internals/compose/SKILL.md: "Item 1: Current helper names and order of prompt projections."
   docs/contexts/coga-dev/internals/notifications/SKILL.md: "Items 9 and 10: blackboard-size producer and real recurring-error callers."
   docs/contexts/coga-dev/microkernel/objectives/SKILL.md: "Item 7: dated doc-only discovery decision replaces the one-command goal."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: "Items 4 and 5: lock/status sentence and changing-coga in the topic map."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: "Item 6: coga ticket is an alias, not a built-in."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: "Item 6: The default ticket alias and the recurring list built-in."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Item 12: one live session per checkout assumption."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Item 8: open run tickets and serviced_period replace periods and the ledger."
   src/coga/resources/templates/coga/recurring/dream/ticket.md: "Item 11: only the complete task directory shape remains."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; the workflow's review step performs review.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
+  base: ab7b81b0f7d964d4d5c51f8f6e9c1cff3a4a798b
+  detail: >-
+    Codex was separate from Claude's implementation session. Reviewed the
+    full base-to-head diff against the CLI, source, shipped workflows and
+    owner decision. Checked failure paths, run state compatibility and all
+    seven links on added lines. Re-read the final diff after my own fixes.
+    No unresolved findings or changes to code, fixtures or stored data.
 checks:
   - command: python -m pytest tests/test_packaging.py
     status: passed
-    head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
-    base: eae0a8725f0216e18a928999a3dae7af4ee091d4
-    detail: "41 passed (temporary venv with .[test])."
+    head: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
+    base: ab7b81b0f7d964d4d5c51f8f6e9c1cff3a4a798b
+    detail: "41 passed, 0 skipped, 0 failed in 14.23s."
   - command: python -m pytest
     status: passed
-    head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
-    base: eae0a8725f0216e18a928999a3dae7af4ee091d4
-    detail: "3184 passed, 27 skipped in 481s (temporary venv with .[test])."
+    head: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
+    base: ab7b81b0f7d964d4d5c51f8f6e9c1cff3a4a798b
+    detail: "3184 passed, 27 skipped, 0 failed in 235.26s."
   - command: coga validate --json
-    status: passed
-    head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
-    base: eae0a8725f0216e18a928999a3dae7af4ee091d4
+    status: failed
+    head: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
+    base: ab7b81b0f7d964d4d5c51f8f6e9c1cff3a4a798b
     detail: >-
-      No findings on changed files; only errors are pre-existing bad-shape and
-      missing-step-instructions on unrelated ticket idle-repo-issue.
+      Exit 1 in 0.51s with 153 OK, 57 warnings and five errors, all errors on
+      idle-repo-issue (four bad-shape, one missing-step-instructions). The
+      same errors occur on the base. Neither revision introduces a difference
+      in the clean export comparison.
+  - command: coga validate --task apply-dream-2026-w50-doc-corrections-that-overlap --json
+    status: passed
+    head: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
+    base: ab7b81b0f7d964d4d5c51f8f6e9c1cff3a4a798b
+    detail: "One ticket OK, zero issues in 0.13s."
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 47af4ef18e8810ed9c19e3af9eb99538c05aab9d
+    base: ab7b81b0f7d964d4d5c51f8f6e9c1cff3a4a798b
+    detail: "No whitespace errors."
 ```
