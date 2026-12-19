@@ -78,6 +78,8 @@ The local-only Coga-dev topics cover implementation:
   [packaging](contexts/coga-dev/packaging/SKILL.md),
   [releasing](contexts/coga-dev/releasing/SKILL.md), and
   [verifying a recurring job change](contexts/coga-dev/recurring/verify/SKILL.md).
+- [Rolling out a format migration](contexts/coga-dev/migration/SKILL.md)
+  across known repositories: attach `coga-dev/migration` to the rollout ticket.
 - This repo's posture (dated, local to this repo):
   [current direction](contexts/coga-dev/current-direction/SKILL.md),
   [project stage](contexts/coga-dev/project-stage/SKILL.md).
