@@ -10,11 +10,9 @@ rebase keep its base, and a session publish records what it pushed as the
 path's new base.
 
 Records live in `<git dir>/coga-publish-bases.json`, one file per worktree,
-never shared: `{path: {"head": entry, "base": entry}}`, each entry
-`[mode, oid]` or null. A record counts only while `HEAD`'s entry for its path
-still equals its `head`. Any other move of `HEAD` (a manual switch, a pull)
-falls back to `HEAD`'s entry, so a lost file only makes the publisher
-stricter. `coga/git` ("Session publish") owns the contract.
+never shared. Scope them to the checkout (switching away and back can
+restore a stale file at the same commit) and to each path's HEAD entry
+(ordinary code commits leave it alone). See `coga/git` ("Session publish").
 """
 
 from __future__ import annotations
@@ -48,28 +46,43 @@ def _store(top: Path) -> Path:
     return path if path.is_absolute() else top / path
 
 
+def _checkout(store: Path) -> list[int]:
+    # Git replaces the worktree's HEAD file on switch, even when returning
+    # to the same branch and commit. A commit on a branch updates its ref
+    # without replacing HEAD.
+    head = (store.parent / "HEAD").stat()
+    return [head.st_ino, head.st_mtime_ns]
+
+
 def _entry(value: object) -> Entry:
-    return None if value is None else (str(value[0]), str(value[1]))  # type: ignore[index]
+    if value is None:
+        return None
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
+        return value[0], value[1]
+    raise PublishBaseError(f"invalid tree entry: {value!r}")
 
 
 def _load(store: Path) -> dict[str, tuple[Entry, Entry]]:
     try:
         raw = json.loads(store.read_text(encoding="utf-8"))
-        return {rel: (_entry(item["head"]), _entry(item["base"])) for rel, item in raw.items()}
+        if raw["checkout"] != _checkout(store):
+            return {}
+        return {rel: (_entry(item["head"]), _entry(item["base"]))
+                for rel, item in raw["paths"].items()}
     except FileNotFoundError:
         return {}
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
         raise PublishBaseError(
-            f"{store} is not a publish-base record ({exc}); delete it and run `coga sync`"
+            f"{store} is not a publish-base record ({exc}); reconcile with the base before retrying"
         ) from exc
 
 
-def _head_entries(top: Path, rev: str, rels: Iterable[str]) -> dict[str, tuple[str, str]]:
+def _head_entries(top: Path, rels: Iterable[str]) -> dict[str, tuple[str, str]]:
     rels = sorted(set(rels))
     if not rels:
         return {}
     entries: dict[str, tuple[str, str]] = {}
-    listed = _git(top, "ls-tree", "-r", "-z", "--full-tree", rev, "--", *rels)
+    listed = _git(top, "--literal-pathspecs", "ls-tree", "-rz", "--full-tree", "HEAD", "--", *rels)
     for record in filter(None, listed.split("\0")):
         meta, _, rel = record.partition("\t")
         mode, _, oid = meta.split()
@@ -78,18 +91,18 @@ def _head_entries(top: Path, rev: str, rels: Iterable[str]) -> dict[str, tuple[s
 
 
 def bases(
-    top: Path, rels: Iterable[str], rev: str = "HEAD",
+    top: Path, rels: Iterable[str],
     head: Mapping[str, tuple[str, str]] | None = None,
 ) -> dict[str, Entry]:
-    """Each path's publish base while `rev` is checked out.
+    """Each path's publish base in this checkout.
 
-    `head`, when given, holds `rev`'s entries for at least `rels`; it saves
+    `head`, when given, holds `HEAD`'s entries for at least `rels`; it saves
     listing them again.
     """
     rels = sorted(set(rels))
     records = _load(_store(top))
     if head is None:
-        head = _head_entries(top, rev, rels)
+        head = _head_entries(top, rels)
     found: dict[str, Entry] = {}
     for rel in rels:
         record = records.get(rel)
@@ -110,7 +123,7 @@ def record(
     store = _store(top)
     records = _load(store)
     if head is None:
-        head = _head_entries(top, "HEAD", [*records, *new])
+        head = _head_entries(top, [*records, *new])
     kept = {rel: item for rel, item in records.items() if item[0] == head.get(rel)}
     kept.update({rel: (head.get(rel), base) for rel, base in new.items()})
     kept = {rel: item for rel, item in kept.items() if item[1] != item[0]}
@@ -118,7 +131,8 @@ def record(
         store.unlink(missing_ok=True)
         return
     text = json.dumps(
-        {rel: {"head": head_entry, "base": base} for rel, (head_entry, base) in sorted(kept.items())},
+        {"checkout": _checkout(store),
+         "paths": {rel: {"head": entry, "base": base} for rel, (entry, base) in sorted(kept.items())}},
         indent=1,
     )
     scratch = store.with_name(f"{store.name}.{os.getpid()}.tmp")

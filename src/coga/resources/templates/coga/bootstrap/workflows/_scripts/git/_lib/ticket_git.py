@@ -223,10 +223,10 @@ def require_unstaged_carried_paths(paths: TicketPaths) -> None:
 def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
     """Switch branches with the live ticket, attachments and pending logs."""
     require_unstaged_carried_paths(paths)
-    start = out("rev-parse", "HEAD")
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
         carried = save_carried_files(paths, backup)
+        bases = carried_bases(paths, carried)
         switched = False
         try:
             clear_carried_changes(paths, carried)
@@ -234,19 +234,23 @@ def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
             switched = True
         finally:
             restore_carried_files(paths, backup, carried, switched=switched)
-    keep_publish_bases(paths, start, carried)
+    keep_publish_bases(paths, bases)
 
 
-def keep_publish_bases(paths: TicketPaths, start: str, carried: tuple[str, ...]) -> None:
-    """Record, against the new `HEAD`, the publish bases the carried files had at `start`.
+def _non_logs(paths: TicketPaths, carried: tuple[str, ...]) -> list[str]:
+    return [rel for rel in carried if not rel.startswith(f"{paths.logs_rel}/")
+            and rel.rpartition("/")[2] != TICKET_LOG_NAME]
 
-    Logs publish by prefix and need no base.
-    """
-    rels = [
-        rel for rel in dict.fromkeys((*carried, *paths.carried))
-        if not rel.startswith(f"{paths.logs_rel}/") and rel.rpartition("/")[2] != TICKET_LOG_NAME
-    ]
-    publish_base.record(paths.top, publish_base.bases(paths.top, rels, start))
+
+def carried_bases(paths: TicketPaths, carried: tuple[str, ...]) -> dict[str, publish_base.Entry]:
+    """Capture each file's base before leaving this checkout."""
+    return publish_base.bases(paths.top, _non_logs(paths, carried))
+
+
+def keep_publish_bases(paths: TicketPaths, bases: dict[str, publish_base.Entry]) -> None:
+    """A destination-only attachment was absent from the source."""
+    current = _non_logs(paths, paths.carried)
+    publish_base.record(paths.top, {rel: bases.get(rel) for rel in current})
 
 
 def save_carried_files(paths: TicketPaths, backup: Path) -> tuple[str, ...]:
@@ -606,6 +610,7 @@ def fast_forward_base(
 __all__ = [
     "TicketGitError",
     "TicketPaths",
+    "carried_bases",
     "clear_carried_changes",
     "current_branch",
     "dev_record",

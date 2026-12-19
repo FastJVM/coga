@@ -17,7 +17,7 @@ contract; in short:
   other candidate publishes only when the tip still has its publish base:
   the version the working file was derived from (`publish_base`). That is
   `HEAD`'s entry unless a carry across a branch switch or rebase, or an
-  earlier publish, recorded another while this `HEAD` was checked out. Any
+  earlier publish, recorded another in this checkout for that entry. Any
   conflict refuses, naming every path, before anything is pushed; on a
   feature branch the refusal names the way back to the base.
 - **Commit**: only candidate entries are written into a temporary index read
@@ -218,6 +218,7 @@ def _trusts_exec_bit(top: Path) -> bool:
 
 def snapshot(
     paths: StatePaths, candidates: list[str], head: dict[str, tuple[str, str]],
+    bases: dict[str, Entry],
 ) -> dict[str, Entry]:
     """Each candidate's working entry, written to the object store once."""
     top = paths.top
@@ -251,7 +252,7 @@ def snapshot(
                 file_mode = "100755" if mode & stat.S_IXUSR else "100644"
             else:
                 # Git ignores the working-tree executable bit. Preserve its mode.
-                previous_mode = head.get(rel, ("100644", ""))[0]
+                previous_mode = (bases.get(rel) or ("100644", ""))[0]
                 file_mode = "100755" if previous_mode == "100755" else "100644"
             entries[rel] = (file_mode, oid)
         else:
@@ -444,12 +445,10 @@ def _refusal(top: Path, remote: str, base: str, tip: str, refused: list[str]) ->
     branch = _out(top, "branch", "--show-current")
     if branch and branch != base:
         return text + (
-            f"Coga state is never committed on `{branch}`, so reconcile on the base: "
-            f"keep a copy of your files, `git restore` and `git clean` them as `git status` "
-            f"lists them, `git switch {base} && git merge --ff-only {remote}/{base}`, "
-            f"reapply your change, then run `coga sync`. Or run `coga sync <ticket>` "
-            f"to publish this checkout's ticket over `{remote}/{base}`'s, dropping the "
-            "remote's change")
+            f"Save a copy of your local changes on `{branch}` before switching. "
+            "Move aside untracked files in the way and restore only the tracked files "
+            f"you saved. Run `git switch {base} && git merge --ff-only {remote}/{base}`, "
+            "reconcile your changes with the updated files, then run `coga sync`")
     return text + (
         _unpushed_hint(top, remote, base, tip)
         + f"Bring `{remote}/{base}`'s version in, reapply the change on "
@@ -520,7 +519,8 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
     with publish_lock(top):
         head_oid = _out(top, "rev-parse", "HEAD")
         head = _tree_entries(top, head_oid, paths)
-        work = {rel: entry for rel, entry in snapshot(paths, candidates, head).items()
+        bases = publish_base.bases(top, candidates, head)
+        work = {rel: entry for rel, entry in snapshot(paths, candidates, head, bases).items()
                 if entry != head.get(rel)}
         if not work:
             return result
@@ -537,7 +537,6 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
         # Keep this subset fixed across fetches. Already-published work on
         # a feature branch must not undo a newer upstream edit or deletion.
         if pending:
-            bases = publish_base.bases(top, pending, head_oid, head)
             tip, known = _push_pending(paths, remote, base, tracking, bases, pending, result)
         assert tip is not None
         # Stage only paths for which the target still holds our snapshot.
@@ -558,7 +557,7 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
         if new_bases:
             try:
                 publish_base.record(top, new_bases, _tree_entries(top, "HEAD", paths))
-            except (publish_base.PublishBaseError, OSError) as exc:
+            except (publish_base.PublishBaseError, SessionPublishError, OSError) as exc:
                 result.warnings.append(f"could not record the published state's base: {exc}")
         branch = _out(top, "branch", "--show-current")
         if not leaving and published and branch and branch != base:

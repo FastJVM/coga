@@ -29,8 +29,9 @@ root with the ticket environment. The script fetches and saves the exact live
 ticket, attachments, and logs in Git before clearing the carried changes. After
 rebasing onto `<remote>/<base>` it restores the snapshot, including untracked
 attachments and deletions, then removes only its own recovery ref. The
-restored files keep the publish base they had before the rebase, even when
-the rebase brings a newer ticket copy into `HEAD`.
+recovery commit records each non-log file's publish base in its message.
+Both a clean rebase and `run.py restore` keep that base even when the
+rebase brings a newer ticket copy into `HEAD`.
 The restore handles file and directory changes at carried paths. If an
 unrelated file or link blocks a replacement, the restore stops and keeps
 the recovery ref.

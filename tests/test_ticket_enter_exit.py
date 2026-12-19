@@ -1140,3 +1140,39 @@ def test_exit_checks_retired_prefix_before_committing_code(te, monkeypatch, capf
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
     assert not repo.git("ls-remote", "origin", f"refs/heads/{branch}").strip()
     assert not repo.git("ls-tree", "HEAD", "--", "feature.txt")
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_rebase_keeps_the_pre_rebase_publish_base(te, recover):
+    from packaged.session_publish import PublishRefused, publish_session
+
+    repo, ref, _ = te
+    entered = _rebase_script(repo, ref)
+    assert entered.returncode == 0, entered.stderr
+    branch = _branch(repo)
+    repo.git("switch", "main")
+    repo.git("commit", "-qam", "Record ticket branch")
+    repo.git("push", "-q", "origin", "main")
+    entered = _rebase_script(repo, ref)
+    assert entered.returncode == 0, entered.stderr
+    # Another checkout changes the ticket after the carry.
+    repo.push_competing_commit(_rel(repo, ref.ticket_path), "upstream edit\n")
+    if recover:
+        feature = repo.root / "feature.txt"
+        feature.write_text("local\n", encoding="utf-8")
+        repo.git("add", "feature.txt")
+        repo.git("commit", "-qm", "Local feature")
+        repo.push_competing_commit("feature.txt", "remote\n")
+    result = _rebase_script(repo, ref, "rebase")
+    if recover:
+        assert result.returncode == 1, result.stderr
+        recovery = re.search(r"`(refs/coga/rebase/[0-9a-f]{32})`", result.stderr)
+        assert recovery, result.stderr
+        repo.git("rebase", "--skip")
+        result = _rebase_script(repo, ref, "restore", recovery.group(1))
+    assert result.returncode == 0, result.stderr
+    assert _branch(repo) == branch
+    assert _show(repo, "HEAD", ref.ticket_path) == "upstream edit\n"
+    assert "## Dev" in ref.ticket_path.read_text(encoding="utf-8")
+    with pytest.raises(PublishRefused, match="ticket.md"):
+        publish_session(repo.coga_os)

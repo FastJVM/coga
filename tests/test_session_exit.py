@@ -999,7 +999,8 @@ def test_a_carried_ticket_publishes_from_its_branch_when_the_base_kept_it(sx):
     result = _publish(sx)
     assert result.published == ["coga/tasks/carried/ticket.md"]
     assert "step 2 half done" in _remote_show(sx, "coga/tasks/carried/ticket.md")
-    # What it pushed is the next publish's base.
+    # The record must survive code commits on the same branch.
+    sx.git("commit", "--allow-empty", "-qm", "Feature work")
     _replace(d / "ticket.md", "step 2 half done", "step 2 done")
     assert _publish(sx).published == ["coga/tasks/carried/ticket.md"]
     assert "Progress: step 2 done." in _remote_show(sx, "coga/tasks/carried/ticket.md")
@@ -1020,7 +1021,7 @@ def test_a_carried_ticket_the_base_changed_after_the_carry_refuses(sx, tmp_path)
     assert "coga/tasks/carried/ticket.md (changed on the remote since this checkout took it)" \
         in message, message
     assert "git switch main && git merge --ff-only origin/main" in message, message
-    assert "coga sync <ticket>" in message, message
+    assert "Save a copy" in message and "run `coga sync`" in message, message
     assert _remote_head(sx) == before
     assert "half done" in (d / "ticket.md").read_text(encoding="utf-8")
 
@@ -1048,3 +1049,31 @@ def test_a_head_move_drops_the_carried_base(sx):
     _replace(d / "ticket.md", "rewritten by hand", "rewritten by hand, then edited")
     with pytest.raises(PublishRefused, match="changed on the remote since this checkout took it"):
         _publish(sx)
+
+
+def test_returning_without_a_carry_cannot_publish_a_stale_copy(sx):
+    d = _stale_ticket_branch(sx)
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert sx.git("branch", "--show-current").strip() == "main"
+    before = _remote_head(sx)
+    sx.git("switch", "coga/carried")
+    _replace(d / "ticket.md", "Progress: none.", "Progress: stale edit.")
+    with pytest.raises(PublishRefused, match="carried/ticket.md"):
+        _publish(sx)
+    assert _remote_head(sx) == before
+
+
+def test_carried_executable_keeps_its_mode_when_git_ignores_filemode(sx):
+    d = _ticket(sx, "mode")
+    sx.git("branch", "coga/mode")
+    tool = d / "tool.sh"
+    tool.write_text("echo first\n", encoding="utf-8")
+    sx.git("add", "--chmod=+x", _rel(sx, tool))
+    sx.git("commit", "-qm", "new executable on the base")
+    sx.git("push", "-q", "origin", "main")
+    sx.git("config", "core.filemode", "false")
+    _carry_to(sx, d, "coga/mode")
+    tool.write_text("echo second\n", encoding="utf-8")
+    _publish(sx)
+    assert _remote(sx, "ls-tree", "main", "--", _rel(sx, tool)).startswith("100755 blob")

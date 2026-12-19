@@ -16,9 +16,10 @@ step. `coga/git` ("Session publish") owns the contract.
    `<remote>/<base>` and checks them against the tip: a log publishes when
    the tip's bytes are a prefix of the local ones; any other path only when
    the tip still has its publish base (`git/_lib/publish_base.py`): `HEAD`'s
-   version, or the one a carry or an earlier publish recorded while this
-   `HEAD` was checked out. A conflict refuses by name and pushes nothing; on
-   a feature branch it names the way back to the base.
+   version, or the one a carry or an earlier publish recorded in this
+   checkout while the path's `HEAD` entry stayed the same.
+   A conflict names the paths and pushes nothing. On a feature branch the
+   refusal explains how to return to the base.
 3. It writes only those entries into a temporary index read from the tip,
    commits `coga: session state` and pushes `<oid>:<base>`, rebuilding from
    a fresh fetch after a non-fast-forward rejection (three attempts).
