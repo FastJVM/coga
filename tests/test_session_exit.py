@@ -228,6 +228,93 @@ def test_sync_on_the_base_does_not_switch(sx):
     assert sx.git("branch", "--show-current").strip() == "main"
 
 
+def _merged_branch(sx, tmp_path) -> tuple[Path, Path, Path]:
+    """A ticket branch whose PR merged; the base then moved on.
+
+    Return the clone that moved the base and two tickets, which this branch
+    and the base have both changed since the branch's last commit.
+    """
+    spec = _ticket(sx, "spec") / "ticket.md"
+    log = _ticket(sx, "done") / "events.log"
+    sx.git("checkout", "-qb", "coga/feature")
+    (sx.root / "code.py").write_text("x = 1\n", encoding="utf-8")
+    sx.git("add", "code.py")
+    sx.git("commit", "-qm", "feature work")
+    sx.git("push", "-q", "origin", "HEAD:main")  # the PR merged
+    other = _clone(sx, tmp_path)
+    _commit_in(other, _rel(sx, spec),
+               _set_field(spec.read_text(encoding="utf-8"), "status: active",
+                          "created: 2026-01-01 00:00"))
+    _commit_in(other, _rel(sx, log), log.read_text(encoding="utf-8")
+               + LINE.format(day=6, slug="done", text="task done"))
+    _commit_in(other, "later.py", "y = 2\n", message="later code")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(LINE.format(day=7, slug="done", text="slack: late"))
+    return other, spec, log
+
+
+def test_sync_carries_state_from_a_merged_branch_to_the_base(sx, tmp_path):
+    _, spec, log = _merged_branch(sx, tmp_path)
+    spec.write_text(spec.read_text(encoding="utf-8").replace("Body.", "Local spec."),
+                    encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert "merged the remote's changes into" in result.stderr, result.stderr
+    assert "switched from `coga/feature` to `main`" in result.stderr, result.stderr
+    assert sx.git("branch", "--show-current").strip() == "main"
+    assert sx.git("rev-parse", "HEAD").strip() == _remote_head(sx)
+    assert (sx.root / "later.py").exists()
+    remote_spec = _remote_show(sx, _rel(sx, spec))
+    assert "created: 2026-01-01 00:00" in remote_spec and "Local spec." in remote_spec
+    assert _remote_show(sx, _rel(sx, log)).endswith("task done\n"
+                                                     + LINE.format(day=7, slug="done",
+                                                                   text="slack: late"))
+    assert _status(sx) == ""
+
+
+def test_sync_from_a_merged_branch_names_the_way_out_of_a_real_conflict(sx, tmp_path):
+    other, spec, _ = _merged_branch(sx, tmp_path)
+    _commit_in(other, _rel(sx, spec), (other / _rel(sx, spec)).read_text(encoding="utf-8")
+               .replace("Body.", "Remote spec."))
+    spec.write_text(spec.read_text(encoding="utf-8").replace("Body.", "Local spec."),
+                    encoding="utf-8")
+    before = _remote_head(sx)
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert _remote_head(sx) == before
+    assert sx.git("branch", "--show-current").strip() == "coga/feature"
+    rel = _rel(sx, spec)
+    assert f"{rel} (changed on the remote since this checkout's HEAD" in result.stderr
+    assert "`coga/feature` is merged or stale" in result.stderr, result.stderr
+    steps = f"git --literal-pathspecs restore --source=origin/main --worktree -- {rel}"
+    assert f"run `{steps}` and `coga sync`" in result.stderr, result.stderr
+    # The steps it names work as given.
+    subprocess.run(steps, shell=True, cwd=sx.root, check=True)
+    again = _coga(sx, "sync")
+    assert again.returncode == 0, again.stderr
+    assert sx.git("branch", "--show-current").strip() == "main"
+    assert "Remote spec." in _remote_show(sx, rel)
+    assert _status(sx) == ""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shell quoting")
+def test_stale_recovery_restores_only_the_named_attachment(sx, tmp_path):
+    other, spec, _ = _merged_branch(sx, tmp_path)
+    path = spec.parent / "spec [1].txt"
+    rel = _rel(sx, path)
+    _commit_in(other, rel, "remote\n")
+    path.write_bytes(b"local\n")
+    sibling = path.with_name("spec 1.txt")
+    sibling.write_bytes(b"keep\n")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    steps = result.stderr.split("then run `", 1)[1].split("`", 1)[0]
+    subprocess.run(steps, shell=True, cwd=sx.root, check=True)
+    assert path.read_bytes() == b"remote\n"
+    assert sibling.read_bytes() == b"keep\n"
+    assert _coga(sx, "sync").returncode == 0
+
+
 # --- 2, 18: session logs -----------------------------------------------------------
 
 
@@ -290,18 +377,207 @@ def test_a_malformed_inherited_id_never_names_a_log_outside_log_dir(sx, monkeypa
 # --- 6, 7: the remote is the truth --------------------------------------------------
 
 
-def test_stale_ticket_log_refuses_by_name(sx, tmp_path):
-    d = _ticket(sx, "stale")
+LINE = "2026-01-0{day} 00:00 v1 [{slug}] [system] {text}\n"
+
+
+def _diverged_logs(sx, tmp_path, slug: str) -> tuple[Path, str]:
+    """A ticket log that both the remote and this old branch extended.
+
+    Return the log and the line both copies share after `HEAD`'s copy.
+    """
+    d = _ticket(sx, slug)
     sx.git("checkout", "-qb", "old")
-    other = _clone(sx, tmp_path)
-    _commit_in(other, "coga/tasks/stale/events.log",
-               (d / "events.log").read_text() + "2026-01-02 00:00 v1 [stale] [system] newer\n")
-    before = _remote_head(sx)
+    shared = LINE.format(day=2, slug=slug, text="shared")
+    _commit_in(_clone(sx, tmp_path), f"coga/tasks/{slug}/events.log",
+               (d / "events.log").read_text() + shared
+               + LINE.format(day=3, slug=slug, text="remote"))
     with (d / "events.log").open("a", encoding="utf-8") as stream:
-        stream.write("2026-01-03 00:00 v1 [stale] [system] late\n")
-    with pytest.raises(PublishRefused, match="coga/tasks/stale/events.log"):
+        stream.write(shared + LINE.format(day=4, slug=slug, text="late"))
+    return d / "events.log", shared
+
+
+def test_diverged_ticket_logs_merge_theirs_then_ours(sx, tmp_path):
+    log, shared = _diverged_logs(sx, tmp_path, "stale")
+    result = _publish(sx)
+    assert result.published == result.merged == ["coga/tasks/stale/events.log"]
+    remote = _remote_show(sx, "coga/tasks/stale/events.log")
+    assert remote.endswith(shared + LINE.format(day=3, slug="stale", text="remote")
+                           + LINE.format(day=4, slug="stale", text="late")), remote
+    assert log.read_text(encoding="utf-8") == remote
+
+
+def test_diverged_logs_keep_only_local_additions_in_order(sx, tmp_path):
+    log, _ = _diverged_logs(sx, tmp_path, "stale")
+    rel = _rel(sx, log)
+    before = _remote_show(sx, rel)
+    late = LINE.format(day=4, slug="stale", text="late")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(LINE.format(day=3, slug="stale", text="remote") + late)
+    assert _publish(sx).merged == [rel]
+    assert _remote_show(sx, rel) == before + late + late
+    assert log.read_text(encoding="utf-8") == before + late + late
+
+
+def test_write_back_failure_reports_the_successful_push(sx, tmp_path, monkeypatch):
+    log, _ = _diverged_logs(sx, tmp_path, "stale")
+    mine = log.read_bytes()
+
+    def fail(path: Path, data: bytes) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(session_publish, "atomic_write_bytes", fail)
+    result = _publish(sx)
+    assert result.commit == _remote_head(sx)
+    assert not result.merged and "disk full" in result.warnings[0]
+    assert log.read_bytes() == mine
+
+
+def test_merged_log_keeps_an_append_during_the_push(sx, tmp_path, monkeypatch):
+    log, _ = _diverged_logs(sx, tmp_path, "stale")
+    push = session_publish._push
+    tail = LINE.format(day=5, slug="stale", text="after snapshot")
+
+    def append_then_push(*args: str) -> bool:
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write(tail)
+        return push(*args)
+
+    monkeypatch.setattr(session_publish, "_push", append_then_push)
+    rel = _rel(sx, log)
+    assert _publish(sx).merged == [rel]
+    remote = _remote_show(sx, rel)
+    assert tail not in remote
+    assert log.read_text(encoding="utf-8") == remote + tail
+
+
+def test_a_log_that_rewrites_a_remote_line_still_refuses(sx, tmp_path):
+    log, _ = _diverged_logs(sx, tmp_path, "stale")
+    log.write_text(log.read_text(encoding="utf-8").replace("created", "rewritten"),
+                   encoding="utf-8")
+    before, mine = _remote_head(sx), log.read_text(encoding="utf-8")
+    with pytest.raises(PublishRefused, match=r"coga/tasks/stale/events\.log \(the remote "
+                       r"log has lines this checkout lacks, and this checkout's copy drops"):
         _publish(sx)
     assert _remote_head(sx) == before
+    assert log.read_text(encoding="utf-8") == mine
+
+
+def _set_field(text: str, after: str, line: str) -> str:
+    return text.replace(f"{after}\n", f"{after}\n{line}\n", 1)
+
+
+def test_ticket_frontmatter_merges_by_field_and_the_body_as_text(sx, tmp_path):
+    ticket = _ticket(sx, "spec") / "ticket.md"
+    sx.git("checkout", "-qb", "old")
+    original = ticket.read_text(encoding="utf-8")
+    # The base adds `created:` (a migration); this branch rewrites the
+    # adjacent `status:` field and the body. Text merge would conflict.
+    _commit_in(_clone(sx, tmp_path), "coga/tasks/spec/ticket.md",
+               _set_field(original, "status: active", "created: 2026-01-01 00:00")
+               .replace("<!-- coga:blackboard -->\n", "<!-- coga:blackboard -->\n\nRemote note.\n"))
+    ticket.write_text(original.replace("status: active", "status: blocked")
+                      .replace("Body.", "Rewritten spec."), encoding="utf-8")
+    result = _publish(sx)
+    assert result.merged == ["coga/tasks/spec/ticket.md"]
+    remote = _remote_show(sx, "coga/tasks/spec/ticket.md")
+    assert remote.startswith("---\ntitle: spec\nstatus: blocked\ncreated: 2026-01-01 00:00\n"
+                             "owner: marc\n---\n"), remote
+    assert "Rewritten spec." in remote and remote.endswith("Remote note.\n"), remote
+    assert ticket.read_text(encoding="utf-8") == remote
+
+
+def test_a_local_superset_of_the_remote_edit_publishes_as_is(sx, tmp_path):
+    ticket = _ticket(sx, "superset") / "ticket.md"
+    sx.git("checkout", "-qb", "old")
+    original = ticket.read_text(encoding="utf-8")
+    added = _set_field(original, "status: active", "created: 2026-01-01 00:00")
+    _commit_in(_clone(sx, tmp_path), "coga/tasks/superset/ticket.md", added)
+    mine = added.replace("status: active", "status: done").replace("Body.", "New spec.")
+    ticket.write_text(mine, encoding="utf-8")
+    assert _publish(sx).published == ["coga/tasks/superset/ticket.md"]
+    assert _remote_show(sx, "coga/tasks/superset/ticket.md") == mine
+
+
+def test_a_merge_on_a_base_behind_the_remote_fast_forwards_it_clean(sx, tmp_path):
+    ticket = _ticket(sx, "behind") / "ticket.md"
+    original = ticket.read_text(encoding="utf-8")
+    _commit_in(_clone(sx, tmp_path), "coga/tasks/behind/ticket.md",
+               _set_field(original, "status: active", "created: 2026-01-01 00:00"))
+    ticket.write_text(original.replace("Body.", "Local body."), encoding="utf-8")
+    result = _publish(sx)
+    assert result.merged == ["coga/tasks/behind/ticket.md"] and not result.warnings
+    assert sx.git("rev-parse", "HEAD").strip() == _remote_head(sx)
+    assert "created: 2026-01-01" in ticket.read_text(encoding="utf-8")
+    assert _status(sx) == ""
+
+
+def test_both_sides_changing_one_ticket_field_still_refuses(sx, tmp_path):
+    ticket = _ticket(sx, "clash") / "ticket.md"
+    sx.git("checkout", "-qb", "old")
+    original = ticket.read_text(encoding="utf-8")
+    _commit_in(_clone(sx, tmp_path), "coga/tasks/clash/ticket.md",
+               original.replace("status: active", "status: done"))
+    mine = original.replace("status: active", "status: blocked")
+    ticket.write_text(mine, encoding="utf-8")
+    before = _remote_head(sx)
+    with pytest.raises(PublishRefused, match=r"coga/tasks/clash/ticket\.md \(changed on the "
+                       r"remote since this checkout's HEAD, and the changes do not merge\)"):
+        _publish(sx)
+    assert _remote_head(sx) == before
+    assert ticket.read_text(encoding="utf-8") == mine
+
+
+def test_ambiguous_ticket_fields_cannot_fall_back_to_a_text_merge(sx, tmp_path):
+    ticket = _ticket(sx, "clash") / "ticket.md"
+    original = ticket.read_text(encoding="utf-8")
+    _commit_in(_clone(sx, tmp_path), _rel(sx, ticket),
+               _set_field(original, "title: clash", "agent: claude"))
+    mine = _set_field(original, "owner: marc", '"agent": codex')
+    ticket.write_text(mine, encoding="utf-8")
+    before = _remote_head(sx)
+    with pytest.raises(PublishRefused, match="changes do not merge"):
+        _publish(sx)
+    assert _remote_head(sx) == before
+    assert ticket.read_text(encoding="utf-8") == mine
+
+
+def _retire_upstream(sx, tmp_path, slug: str) -> None:
+    other = _clone(sx, tmp_path)
+    log = (other / "coga/tasks" / slug / "events.log").read_text(encoding="utf-8")
+    subprocess.run(["git", "-C", str(other), "rm", "-rq", f"coga/tasks/{slug}"], check=True)
+    _commit_in(other, f"coga/log/retired/{slug}.log", log, message="retire")
+
+
+def test_retired_log_protects_a_ticket_the_branch_predates(sx, tmp_path):
+    sx.git("checkout", "-qb", "old")
+    _commit_in(_clone(sx, tmp_path), "coga/log/retired/group/gone.log", "history\n")
+    path = sx.coga_os / "tasks/group/gone/events.log"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"late\n")
+    before = _remote_head(sx)
+    with pytest.raises(PublishRefused, match="group/gone/events.log .*was retired"):
+        _publish(sx)
+    assert _remote_head(sx) == before
+    assert path.read_bytes() == b"late\n"
+
+
+def test_a_late_line_for_a_ticket_retired_upstream_refuses_by_name(sx, tmp_path):
+    log = _ticket(sx, "retired") / "events.log"
+    sx.git("checkout", "-qb", "old")
+    _retire_upstream(sx, tmp_path, "retired")
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(LINE.format(day=5, slug="retired", text="slack: late"))
+    before = _remote_head(sx)
+    with pytest.raises(PublishRefused, match=r"coga/tasks/retired/events\.log \(ticket retired "
+                       r"was retired on the remote and its log is at "
+                       r"coga/log/retired/retired\.log; the local change can be discarded: "
+                       r"`rm -f -- coga/tasks/retired/events\.log`\)"):
+        _publish(sx)
+    assert _remote_head(sx) == before
+    assert not any(p.startswith("coga/tasks/retired/") for p in _remote_files(sx))
+    # Discarding as told leaves nothing to publish for it.
+    (log).unlink()
+    assert _publish(sx).commit is None
 
 
 def test_late_append_on_an_old_branch_keeps_the_owners_newer_body(sx, tmp_path):

@@ -13,10 +13,14 @@ step. `coga/git` ("Session publish") owns the contract.
    included even when ignored) and pending files under `<coga root>/log/`.
    With none, it stops without another Git call.
 2. It snapshots them, drops those the remote base already has, fetches
-   `<remote>/<base>` and checks them against the tip: a log publishes when
-   the tip's bytes are a prefix of the local ones; any other path only when
-   the tip still has `HEAD`'s version. A conflict refuses by name and pushes
-   nothing.
+   `<remote>/<base>` and checks them against the tip. A path of a ticket
+   the tip has retired refuses. A log publishes when the tip's bytes are a
+   prefix of the local ones, or as the tip's copy plus the local new lines
+   missing there when both extend `HEAD`'s copy. Any other path
+   publishes when the tip still has `HEAD`'s version, or as a clean
+   three-way merge with it (`ticket.md` frontmatter field by field). A
+   merge is written back to the working file. A conflict refuses by name
+   and pushes nothing.
 3. It writes only those entries into a temporary index read from the tip,
    commits `coga: session state` and pushes `<oid>:<base>`, rebuilding from
    a fresh fetch after a non-fast-forward rejection (three attempts).
