@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -144,6 +144,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/make-push-and-open-pr-handle-a-ticket-branch-wit
 base: main
 remote: origin
+reviewed: d5e6716fca653bc58940a7b64e286c7138f6eb29
 
 ## Implement handoff
 
@@ -151,10 +152,11 @@ remote: origin
   `coga bump` call. It checks `exit` first, runs `exit` after the
   transition (publishing the ticket and returning to the base), and credits
   the close to `system` because `SCRIPT_TASK_ENV` is set. With
-  `SENTINEL_ENV=""` it emits no done marker of its own; the script's
-  `main()` emits it. It bypasses the `requires: pr` gate, and
+  `SENTINEL_ENV=""` set by `launch_script`, both the command and the
+  script's `main()` request a marker but neither writes a sentinel file.
+  It bypasses the `requires: pr` gate, and
   `launch_script` stops the chain on the terminal status. The end-to-end
-  test `test_pr_step_closes_a_ticket_state_only_branch_and_deletes_it`
+  test `test_pr_step_closes_only_when_ticket_state_survives_branch_deletion`
   covers this through `coga launch`.
 - `pr: none (...)` is safe to write: `blackboard._normalize_dev_field` drops
   any non-URL `pr:` value, so `close-merged`, the step gate and reruns all
@@ -167,71 +169,128 @@ remote: origin
   `idle-repo-issue` (legacy `skills:` step keys); they predate this work.
 - Native Windows/macOS runs are deferred to release, per coga-dev/testing.
 
+## Peer review findings
+
+- Codex independently reviewed Claude's seven-file diff at d61edcce.
+  The 28 focused tests passed. Repeating the launch test with the other
+  ticket committed before the first bump reproduced data loss. The ticket
+  became done and both branch refs disappeared, but origin/main retained
+  the other ticket's old body. Step exit publishes only this ticket and
+  session exit publishes uncommitted changes. Neither publishes another
+  ticket committed exclusively to the branch.
+- Confirmed in a scratch repo that the NUL-delimited original history scan stripped
+  a literal leading newline from `\ncoga/tasks/file` and misclassified the
+  path as ticket state.
+- Scoped validation passed. Repository validation exited 1 with five errors
+  in idle-repo-issue and 57 warnings. The implement receipt incorrectly
+  described that validation as passed.
+- The owner approved stopping on unpublished state, literal path handling,
+  the ticket-enter rebase and a push lease pinned to d61edcce. The rebase
+  preserved the ticket, events and log byte for byte. Commit d5e6716fc
+  fixes both reproductions. The two affected test modules passed (71 tests).
+  Scratch Git checks covered a nested root, published and unpublished log
+  deletions, unrelated base changes, a merged non-state path, a rename into
+  state, and an unpublished mode change.
+- The pinned push updated only the ticket branch from d61edcce to d5e6716fc.
+  The repository validation findings match the base. A scratch export of
+  41d252846 with its own validator reported only one additional warning
+  because the export lacked the untracked user config. Native Windows and
+  macOS verification remains deferred to release.
+
 ## PR
 
 ```yaml
-title: Close a ticket-state-only branch in push-and-open-pr instead of failing
+title: Close tickets without a PR when all branch work is published ticket state
 author: claude
 author_evidence: >-
-  Attended implement session run by Claude Code (claude-opus-5-5); owner
-  approved the plan in-session.
-head: d61edcce872320aac9adaea54d05b8ff0809c68a
-base: 220b8391e33cc2e9564ce3afd48eda169dc9352a
-depth: skim
+  Claude Code (claude-opus-5-5) implemented the change in an attended
+  session. Codex made the review corrections in d5e6716fc.
+head: d5e6716fca653bc58940a7b64e286c7138f6eb29
+base: 41d252846de7edaa82724d17c75e274b7d63f24f
+depth: deep
 rationale: >-
-  Bounded change to one workflow script. Read the detection rule: per commit,
-  any path outside coga/tasks/** or coga/log/** keeps the normal PR path. Also
-  read how the close reuses `coga mark done` and the `exit` script.
+  Review the decision to bypass owner review and delete both branch refs.
+  The original implementation could discard a committed edit to another
+  ticket. The regression test now verifies that both refs survive that case.
 implementation: >-
-  Before pushing, push-and-open-pr fetches <remote>/<base>. It then lists the
-  paths touched by every commit since the merge base (git log --name-only
-  --no-renames -m). If all of them are ticket state, it records
-  `pr: none (no diff; deliverables on <base>)` under ## Dev and runs
-  `coga mark done` with a message saying there was no PR and pointing to the
-  blackboard; `exit` publishes the ticket and switches to the base. It then
-  deletes the branch locally and on the remote, warning if either delete
-  fails. On the normal path, a failed `gh pr create` now raises an
-  OpenPrError that names the rerun and mark-done options.
+  The PR step fetches the base and checks literal paths in every branch
+  commit. Any non-state path keeps the normal PR flow, even after a revert.
+  Failed PR creation gives retry and manual closure instructions. For
+  state-only history, each path changed between the merge base and HEAD
+  must match the fetched base. The script then records the no-PR outcome
+  under `## Dev` and marks the ticket done with a pointer to the blackboard.
+  After step exit publishes the ticket and returns to the base, it deletes
+  the local and remote branches. Cleanup failures warn.
 deviations: >-
-  None. The closest-supported-path fallback was not needed, because
-  `mark done` works from a run script.
+  The owner approved stopping on unpublished committed state after review
+  reproduced data loss. The script names the differing paths and leaves
+  the ticket active for reconciliation.
 limitations: >-
-  A branch that adds a code change and later reverts it still takes the PR
-  path. This is deliberate, conservative behavior. Native Windows and macOS
-  runs are deferred to release.
+  A newer base edit to a path changed by a state-only branch also requires
+  reconciliation. Other tickets' working edits rely on session publication.
+  GitHub calls were stubbed. Native Windows and macOS runs are deferred
+  to release.
 files:
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py: >-
-    Detect a ticket-state-only branch, close the ticket without a PR, delete
-    the branch, and make a failed `gh pr create` actionable.
+    Check branch history and publication, close and clean up eligible branches,
+    and explain failed PR creation.
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/README.md: >-
-    Document the no-diff close.
+    Document the close, refusal and recovery paths.
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
-    State the no-diff close in "Branch to merge".
+    Explain step and session publication, the no-PR record and branch cleanup.
   src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/SKILL.md: >-
-    Point to the no-diff close.
+    Link the no-PR case to the Git contract.
   src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/implement/SKILL.md: >-
-    Tell implement how to hand off a tasks-only deliverable.
+    Record outstanding owner decisions before a tasks-only handoff.
   tests/test_open_pr.py: >-
-    Cover the state-only close with the delete-failure warnings, the
-    non-state-commit path (PR opened, or an actionable failure), and the
-    retry-create exit code.
+    Exercise a fresh fetch, cleanup warnings, invalid branch records, literal
+    paths, reverted code, PR creation failure and retry.
   tests/test_ticket_enter_exit.py: >-
-    End-to-end launch through ticket-enter/exit: the run step closes the
-    ticket, publishes it and deletes the branch.
+    Exercise the launch chain with working edits and branch-only commits
+    to another ticket against a bare Git remote.
 review:
-  kind: none
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: d5e6716fca653bc58940a7b64e286c7138f6eb29
+  base: 41d252846de7edaa82724d17c75e274b7d63f24f
+  detail: >-
+    Codex reviewed the full seven-file diff and traced script dispatch,
+    completion signaling, publication and cleanup. No overlap with Claude's
+    implementation session. Codex authored and self-reviewed the corrections,
+    reran both reproductions and reviewed the final diff. No outstanding
+    findings on this change.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: 'TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider'
     status: passed
-    head: d61edcce872320aac9adaea54d05b8ff0809c68a
-    base: 220b8391e33cc2e9564ce3afd48eda169dc9352a
-    detail: 3188 passed, 27 skipped (Linux).
-  - command: .venv/bin/coga validate --json
-    status: passed
-    head: d61edcce872320aac9adaea54d05b8ff0809c68a
-    base: 220b8391e33cc2e9564ce3afd48eda169dc9352a
+    head: d5e6716fca653bc58940a7b64e286c7138f6eb29
+    base: 41d252846de7edaa82724d17c75e274b7d63f24f
     detail: >-
-      Only errors on the unrelated ticket idle-repo-issue (legacy skills
-      keys), which predate this change.
+      Pop!_OS 24.04 LTS on Linux, Python 3.12.12. 3191 passed, 27 skipped,
+      0 failed in 246.45s.
+  - command: 'PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_ticket_enter_exit.py tests/test_open_pr.py'
+    status: passed
+    head: d5e6716fca653bc58940a7b64e286c7138f6eb29
+    base: 41d252846de7edaa82724d17c75e274b7d63f24f
+    detail: >-
+      Pop!_OS 24.04 LTS on Linux, Python 3.12.12. 71 passed, 0 skipped,
+      0 failed in 28.75s on the identical tree before commit.
+  - command: 'git diff --check origin/main...HEAD'
+    status: passed
+    head: d5e6716fca653bc58940a7b64e286c7138f6eb29
+    base: 41d252846de7edaa82724d17c75e274b7d63f24f
+    detail: "No whitespace errors."
+  - command: 'PYTHONPATH=$PWD/src .venv/bin/coga validate --task "$COGA_TASK_SLUG" --json'
+    status: passed
+    head: d5e6716fca653bc58940a7b64e286c7138f6eb29
+    base: 41d252846de7edaa82724d17c75e274b7d63f24f
+    detail: "One ticket validated with no issues."
+  - command: 'PYTHONPATH=$PWD/src .venv/bin/coga validate --json'
+    status: failed
+    head: d5e6716fca653bc58940a7b64e286c7138f6eb29
+    base: 41d252846de7edaa82724d17c75e274b7d63f24f
+    detail: >-
+      Exit 1. Five errors on idle-repo-issue (four legacy skills keys and
+      missing implement instructions), 57 warnings. All were reproduced
+      with the validator and ticket tree from the base. No new issues.
 ```
