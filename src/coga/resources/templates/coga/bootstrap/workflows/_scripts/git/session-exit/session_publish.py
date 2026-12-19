@@ -14,11 +14,16 @@ contract; in short:
   staging step and push retry uses that snapshot.
 - **The remote is the truth.** A log file (`events.log`, anything under
   `log/`) publishes when the tip's bytes are a prefix of the snapshot's. Any
-  other candidate publishes only when the tip still has `HEAD`'s entry. Any
-  conflict refuses, naming every path, before anything is pushed.
+  other candidate publishes only when the tip still has its publish base:
+  the version the working file was derived from (`publish_base`). That is
+  `HEAD`'s entry unless a carry across a branch switch or rebase, or an
+  earlier publish, recorded another while this `HEAD` was checked out. Any
+  conflict refuses, naming every path, before anything is pushed; on a
+  feature branch the refusal names the way back to the base.
 - **Commit**: only candidate entries are written into a temporary index read
   from the fetched tip; tip-only files survive. A non-fast-forward rejection
-  is rebuilt from a fresh fetch, at most three attempts in all.
+  is rebuilt from a fresh fetch, at most three attempts in all. Every path
+  the tip then holds as the snapshot has it is recorded as its new base.
 - **Catch-up**: the local base follows the published commit without
   rewriting any working file. On the base the candidates' target entries are
   staged and `merge --ff-only` runs; elsewhere `update-ref` moves the base.
@@ -36,6 +41,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -44,13 +50,16 @@ from pathlib import Path
 from typing import Iterator
 
 from coga.oscompat import lock_fd, unlock_fd
-from coga.paths import TICKET_LOG_NAME
+from coga.paths import TICKET_LOG_NAME, script_library
 from coga.recurring_checkout import (
     RecurringCheckoutError,
     _expected_base,
     fetch_base,
     inside_work_tree,
 )
+
+sys.path.insert(0, str(script_library("git/_lib")))
+import publish_base  # noqa: E402
 
 PUSH_ATTEMPTS = 3
 LOCK_TIMEOUT_SECONDS = 60.0
@@ -258,10 +267,10 @@ def _blob(top: Path, oid: str) -> bytes:
 
 
 def conflicts(
-    paths: StatePaths, work: dict[str, Entry], head: dict[str, tuple[str, str]],
+    paths: StatePaths, work: dict[str, Entry], bases: dict[str, Entry],
     tip: dict[str, tuple[str, str]],
 ) -> list[str]:
-    """Candidates the remote changed since this checkout's `HEAD`, with the rule."""
+    """Candidates the remote changed since their publish base, with the rule."""
     found: list[str] = []
     for rel, mine in sorted(work.items()):
         theirs = tip.get(rel)
@@ -272,8 +281,8 @@ def conflicts(
                 continue
             found.append(f"{rel} (the remote log has lines this checkout lacks)")
             continue
-        if theirs != head.get(rel):
-            found.append(f"{rel} (changed on the remote since this checkout's HEAD)")
+        if theirs != bases.get(rel):
+            found.append(f"{rel} (changed on the remote since this checkout took it)")
     return found
 
 
@@ -429,9 +438,27 @@ def _unpushed_hint(top: Path, remote: str, base: str, tip: str) -> str:
             f"Push them or rebase them onto `{remote}/{base}` first. ")
 
 
+def _refusal(top: Path, remote: str, base: str, tip: str, refused: list[str]) -> str:
+    """What a refusal says to do, from the base or from a feature branch."""
+    text = f"nothing was pushed: {'; '.join(refused)}. "
+    branch = _out(top, "branch", "--show-current")
+    if branch and branch != base:
+        return text + (
+            f"Coga state is never committed on `{branch}`, so reconcile on the base: "
+            f"keep a copy of your files, `git restore` and `git clean` them as `git status` "
+            f"lists them, `git switch {base} && git merge --ff-only {remote}/{base}`, "
+            f"reapply your change, then run `coga sync`. Or run `coga sync <ticket>` "
+            f"to publish this checkout's ticket over `{remote}/{base}`'s, dropping the "
+            "remote's change")
+    return text + (
+        _unpushed_hint(top, remote, base, tip)
+        + f"Bring `{remote}/{base}`'s version in, reapply the change on "
+        "the base, then run `coga sync`")
+
+
 def _push_pending(
     paths: StatePaths, remote: str, base: str, tracking: str,
-    head: dict[str, tuple[str, str]], pending: dict[str, Entry], result: PublishResult,
+    bases: dict[str, Entry], pending: dict[str, Entry], result: PublishResult,
 ) -> tuple[str, dict[str, Entry]]:
     """Return the published revision and its entries, rechecking each fetched tip."""
     top = paths.top
@@ -446,7 +473,7 @@ def _push_pending(
                    if entry != known.get(rel)}
         if not changes:
             return tip, known
-        refused = conflicts(paths, changes, head, known)
+        refused = conflicts(paths, changes, bases, known)
         tree = _build_tree(paths, tip, changes)
         # Git's index resolves file/directory collisions by silently
         # removing the other entries. Check the entire proposed tree,
@@ -456,12 +483,7 @@ def _push_pending(
         refused.extend(f"{rel} (displaced by a file/directory change)"
                        for rel in changed if rel not in changes)
         if refused:
-            raise PublishRefused(
-                f"nothing was pushed: {'; '.join(refused)}. "
-                + _unpushed_hint(top, remote, base, tip)
-                + f"Bring `{remote}/{base}`'s version in, reapply the change on "
-                "the base, then run `coga sync`"
-            )
+            raise PublishRefused(_refusal(top, remote, base, tip, refused))
         commit = _out(top, "commit-tree", tree, "-p", tip, "-m", COMMIT_MESSAGE)
         if _push(top, remote, base, commit):
             result.commit = commit
@@ -515,7 +537,8 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
         # Keep this subset fixed across fetches. Already-published work on
         # a feature branch must not undo a newer upstream edit or deletion.
         if pending:
-            tip, known = _push_pending(paths, remote, base, tracking, head, pending, result)
+            bases = publish_base.bases(top, pending, head_oid, head)
+            tip, known = _push_pending(paths, remote, base, tracking, bases, pending, result)
         assert tip is not None
         # Stage only paths for which the target still holds our snapshot.
         # Other upstream changes pass through Git's ordinary merge checks.
@@ -529,6 +552,14 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
                 result.warnings.append(warning)
         except (SessionPublishError, OSError) as exc:
             result.warnings.append(f"state is on `{remote}/{base}`, local catch-up failed: {exc}")
+        # The working files now extend what the tip holds. Record that after
+        # catch-up, which can move `HEAD`.
+        new_bases = {rel: work[rel] for rel in published if not paths.is_log(rel)}
+        if new_bases:
+            try:
+                publish_base.record(top, new_bases, _tree_entries(top, "HEAD", paths))
+            except (publish_base.PublishBaseError, OSError) as exc:
+                result.warnings.append(f"could not record the published state's base: {exc}")
         branch = _out(top, "branch", "--show-current")
         if not leaving and published and branch and branch != base:
             result.notes.append(switch_hint(branch, base, published, head))

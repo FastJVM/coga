@@ -4,7 +4,9 @@ Ticket state (`<coga root>/tasks/**` and `<coga root>/log/**`) never lands
 on a code branch: it lives on the base, and each step change publishes only
 the current ticket and its `events.log` there. The checkout carries the live
 ticket files and pending `coga/log/` files across each branch switch,
-including attachment additions and deletions.
+including attachment additions and deletions, and keeps each carried file's
+publish base (`publish_base`) so the session publish compares the remote
+with the version the live file came from, not the branch's stale copy.
 
 Ticket logs have one writer, so they are never merged. Every publication
 accounts for each ticket log the base holds under the tree it touches
@@ -30,6 +32,8 @@ from coga.logfile import retired_bytes, ticket_log_dirs
 from coga.paths import TICKET_LOG_NAME
 from coga.taskfile import TaskFileError, split_body
 from coga.ticket import Ticket, TicketError
+
+import publish_base
 
 
 class TicketGitError(Exception):
@@ -219,6 +223,7 @@ def require_unstaged_carried_paths(paths: TicketPaths) -> None:
 def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
     """Switch branches with the live ticket, attachments and pending logs."""
     require_unstaged_carried_paths(paths)
+    start = out("rev-parse", "HEAD")
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
         carried = save_carried_files(paths, backup)
@@ -229,6 +234,19 @@ def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
             switched = True
         finally:
             restore_carried_files(paths, backup, carried, switched=switched)
+    keep_publish_bases(paths, start, carried)
+
+
+def keep_publish_bases(paths: TicketPaths, start: str, carried: tuple[str, ...]) -> None:
+    """Record, against the new `HEAD`, the publish bases the carried files had at `start`.
+
+    Logs publish by prefix and need no base.
+    """
+    rels = [
+        rel for rel in dict.fromkeys((*carried, *paths.carried))
+        if not rel.startswith(f"{paths.logs_rel}/") and rel.rpartition("/")[2] != TICKET_LOG_NAME
+    ]
+    publish_base.record(paths.top, publish_base.bases(paths.top, rels, start))
 
 
 def save_carried_files(paths: TicketPaths, backup: Path) -> tuple[str, ...]:
@@ -594,6 +612,7 @@ __all__ = [
     "fast_forward_base",
     "git",
     "is_ancestor",
+    "keep_publish_bases",
     "out",
     "publish_ticket",
     "check_ticket_log",

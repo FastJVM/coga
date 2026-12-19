@@ -15,13 +15,16 @@ step. `coga/git` ("Session publish") owns the contract.
 2. It snapshots them, drops those the remote base already has, fetches
    `<remote>/<base>` and checks them against the tip: a log publishes when
    the tip's bytes are a prefix of the local ones; any other path only when
-   the tip still has `HEAD`'s version. A conflict refuses by name and pushes
-   nothing.
+   the tip still has its publish base (`git/_lib/publish_base.py`): `HEAD`'s
+   version, or the one a carry or an earlier publish recorded while this
+   `HEAD` was checked out. A conflict refuses by name and pushes nothing; on
+   a feature branch it names the way back to the base.
 3. It writes only those entries into a temporary index read from the tip,
    commits `coga: session state` and pushes `<oid>:<base>`, rebuilding from
    a fresh fetch after a non-fast-forward rejection (three attempts).
 4. It catches the local base up without rewriting working files, and warns
-   when it cannot. On another branch the published paths still differ from
+   when it cannot, and records what it pushed as each path's new publish
+   base. On another branch the published paths still differ from
    `HEAD` and block `git switch <base>`; a note gives the command that
    discards them.
 5. With `--leave` (passed only by `coga sync` run from a shell), it then

@@ -18,8 +18,9 @@ list it as a workflow step. See `coga/git` ("Branch step scripts").
   current branch is another ticket's `coga/*` branch, so a ticket never
   stacks on unrelated work.
 - The live ticket files (`events.log` included) and pending `coga/log/`
-  files accompany the switch. Git names
-  any other modified file that blocks the switch.
+  files accompany the switch, each keeping the publish base the session
+  publish compares the remote against (`coga/git`, "Session publish"). Git
+  names any other modified file that blocks the switch.
 
 ## Rebase onto the base
 
@@ -27,7 +28,9 @@ Run the local or packaged `git/ticket-enter/run.py rebase` from the repository
 root with the ticket environment. The script fetches and saves the exact live
 ticket, attachments, and logs in Git before clearing the carried changes. After
 rebasing onto `<remote>/<base>` it restores the snapshot, including untracked
-attachments and deletions, then removes only its own recovery ref.
+attachments and deletions, then removes only its own recovery ref. The
+restored files keep the publish base they had before the rebase, even when
+the rebase brings a newer ticket copy into `HEAD`.
 The restore handles file and directory changes at carried paths. If an
 unrelated file or link blocks a replacement, the restore stops and keeps
 the recovery ref.

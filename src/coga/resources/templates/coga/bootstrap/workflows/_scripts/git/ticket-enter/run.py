@@ -40,6 +40,7 @@ from ticket_git import (
     current_branch,
     dev_record,
     is_ancestor,
+    keep_publish_bases,
     out,
     ref_tip,
     require_unstaged_carried_paths,
@@ -276,12 +277,16 @@ def rebase() -> int:
     require_unstaged_carried_paths(paths)
     run_op(f"git fetch {remote} {base}", "fetch", "--quiet", remote, base)
     carried = paths.carried
+    start = out("rev-parse", "HEAD")
     recovery_ref, commit = _save_rebase_snapshot(paths, carried)
     try:
         clear_carried_changes(paths, carried)
         run_op(f"git rebase {remote}/{base}", "rebase", f"{remote}/{base}")
         _restore_rebase_snapshot(paths, commit)
         out("update-ref", "-d", recovery_ref, commit)
+        # The rebase can bring the base's newer ticket into `HEAD`; the live
+        # files still extend what they extended before it.
+        keep_publish_bases(paths, start, carried)
     except (OSError, TicketGitError, KeyboardInterrupt) as exc:
         detail = str(exc) or "rebase interrupted"
         raise TicketGitError(

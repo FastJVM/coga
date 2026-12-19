@@ -73,7 +73,8 @@ retrying.
 
 `git/ticket-enter` runs before each step starts. It switches to the recorded
 branch and carries the checkout's live ticket, attachments and pending
-`coga/log/` files across the switch, including any attachment deletions.
+`coga/log/` files across the switch, including any attachment deletions,
+keeping each carried file's [publish base](#session-publish).
 
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
@@ -219,11 +220,31 @@ mode read once (the snapshot), the publisher fetches
 - a log (`events.log`, any file under `coga/log/`) publishes when the
   remote has no copy or its bytes are a prefix of the local ones;
 - any other path, a deletion included, publishes only when the remote still
-  has `HEAD`'s version.
+  has the path's **publish base**: the version the working file was derived
+  from.
+
+The publish base is `HEAD`'s version unless one was recorded for the path
+while the current `HEAD` was checked out. On a ticket branch `HEAD`'s copy
+of the ticket is frozen at branch creation, because Coga state is never
+committed there, while the live ticket is carried in from the base. So
+`git/ticket-enter` and `ticket-exit`, which carry a file across a switch,
+and `run.py rebase` keep the base it had before. A publish records what it
+pushed as the path's new base. A ticket carried from the base and edited on
+its branch therefore publishes unless the base changed it after the carry,
+and a ticket created from a ticket branch can be edited and published
+again. Records live in `<git dir>/coga-publish-bases.json`, per worktree.
+A record counts only while `HEAD`'s version of its path is the one it was
+recorded against; after any other `HEAD` move (a manual commit, switch or
+pull) `HEAD`'s version is the base again. A lost record only makes the
+check stricter.
 
 Any conflict refuses before anything is pushed, names every path, and
-changes no local file. Bring the remote version in, reapply the change on
-the base, and run `coga sync`; Coga does not merge. Consequences:
+changes no local file; Coga does not merge. On the base, bring the remote
+version in, reapply the change and run `coga sync`. On a feature branch the
+refusal names the way back: keep a copy of the files, discard them, `git
+switch <base> && git merge --ff-only <remote>/<base>`, reapply, and run
+`coga sync`; or run `coga sync <ticket>`, whose `exit` publishes this
+checkout's ticket over the remote's change. Consequences:
 
 - the publisher never pushes commits. A local commit on the base that
   touches Coga state makes `HEAD` differ from the remote, so those paths
@@ -234,8 +255,9 @@ the base, and run `coga sync`; Coga does not merge. Consequences:
 - `coga delete` publishes the removal and the retired log;
 - deleting a ticket the branch never had is not a change and is not
   published, so run it on the base;
-- a hand edit to `ticket.md` on a `coga/` ticket branch after the final
-  step exit refuses, because `HEAD`'s copy is stale there by design.
+- a hand edit to `ticket.md` on a `coga/` ticket branch publishes while
+  the base still holds the copy this checkout carried or last published;
+  after another checkout changed it, it refuses.
 
 **Commit and push.** One commit, `coga: session state`, built in a
 temporary index from the remote tip, pushed as `<oid>:refs/heads/<base>`.

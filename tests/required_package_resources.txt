@@ -141,6 +141,7 @@ src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py
+src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/publish_base.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/git_workflow.py
 src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py
 src/coga/resources/templates/coga/recurring/dream/cleanup-orphan-markers/run.py
