@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -138,3 +138,90 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/apply-dream-2026-w50-doc-corrections-that-overla
+base: main
+remote: origin
+
+## Implementation notes
+
+PR #1339 merged 2026-12-09; each finding re-checked against main `eae0a8725`.
+
+- Applied: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 (one commit `a5c533309`).
+- 2: #1339 had already moved the period to `## Recurring`; only "cleaned up by
+  Dream" stayed stale. Now names `serviced_period:` and `git/recurring-exit`.
+- 8: section 2 already said "unfinished and blocked periods"; it now says open
+  (blocked or active) run tickets under `coga/tasks/recurring/`.
+- 10: the extra `recurring-error` notifies (`_publish_recurring_state`,
+  `_sweep_identity`, `_prepare_checkout`) no longer exist under those names;
+  after #1339 they are one helper, `recurring_checkout._alert`, called from
+  `run_in_worktree`, `_publish` and `_preserve`. The list names those.
+- 13 skipped (no longer applies): `coga_edge` is gone, edge-code has no
+  "Explicit local forks" section, and a fork is now a full directory copy
+  whose `ticket.py` carries its own implementation, so there is no module
+  to copy over `ticket.py`.
+- `coga validate --json` reports errors only for unrelated ticket
+  `idle-repo-issue` (stale `skills:` step keys); this diff touches no
+  task or workflow.
+
+## PR
+
+```yaml
+title: Apply Dream 2026-W50 doc corrections deferred behind PR 1339
+author: claude
+author_evidence: Implement step run in a Claude Code session (Opus 5.5) under coga megalaunch.
+head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
+base: eae0a8725f0216e18a928999a3dae7af4ee091d4
+depth: skim
+rationale: >-
+  Documentation-only corrections across ten topic and template files, each
+  re-verified against merged code. Read the implementation notes for item 13
+  (skipped) and for items 2, 8 and 10, which were adjusted to post-#1339 names.
+implementation: >-
+  Applies twelve of the thirteen Dream W50 findings to the merged text: fixes
+  stale symbol names, headings and retired behaviors, adds changing-coga to the
+  architecture topic map, records the 2026-12-03 doc-only discovery decision,
+  and adds the one-session-per-checkout note to coga/git.
+deviations: >-
+  Item 13 skipped because the coga_edge module-copy gotcha no longer applies
+  after #1339. Item 10 names recurring_checkout._alert and its callers instead
+  of the pre-#1339 function names in the finding.
+limitations: >-
+  No independent review yet; the review step follows. Repo validate errors
+  exist on the unrelated ticket idle-repo-issue.
+files:
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Items 2 and 3: serviced period location, run deletion, workflows heading."
+  docs/contexts/coga-dev/internals/compose/SKILL.md: "Item 1: _stock_placeholder() replaces nonexistent _stock_templates."
+  docs/contexts/coga-dev/internals/notifications/SKILL.md: "Items 9 and 10: blackboard-size producer and real recurring-error callers."
+  docs/contexts/coga-dev/microkernel/objectives/SKILL.md: "Item 7: dated doc-only discovery decision replaces the one-command goal."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md: "Items 4 and 5: lock/status sentence and changing-coga in the topic map."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: "Item 6: coga ticket is an alias, not a built-in."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Item 12: one live session per checkout assumption."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md: "Item 8: open run tickets and serviced_period replace periods and the ledger."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Item 11: only the complete task directory shape remains."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Implement step; the workflow's review step performs review.
+checks:
+  - command: python -m pytest tests/test_packaging.py
+    status: passed
+    head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
+    base: eae0a8725f0216e18a928999a3dae7af4ee091d4
+    detail: "41 passed (temporary venv with .[test])."
+  - command: python -m pytest
+    status: passed
+    head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
+    base: eae0a8725f0216e18a928999a3dae7af4ee091d4
+    detail: "3184 passed, 27 skipped in 481s (temporary venv with .[test])."
+  - command: coga validate --json
+    status: passed
+    head: a5c533309a1f9f40b0d195a0fb928c7add6adb6a
+    base: eae0a8725f0216e18a928999a3dae7af4ee091d4
+    detail: >-
+      No findings on changed files; only errors are pre-existing bad-shape and
+      missing-step-instructions on unrelated ticket idle-repo-issue.
+```
