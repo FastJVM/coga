@@ -29,7 +29,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 ---
 
 ## Description
@@ -135,6 +135,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1384
 reviewed: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
 branch: coga/name-the-blocking-reason-in-the-recurring-open-r
 base: main
