@@ -503,6 +503,73 @@ def test_rebase_keeps_the_live_ticket(te, monkeypatch):
     assert _branch(repo) == branch
 
 
+def _published_then_next_step(repo, ref, monkeypatch, next_step) -> None:
+    """Implement and publish the branch, then run `next_step(env)` before the polish bump."""
+    calls: list[str] = []
+
+    def action(env):  # type: ignore[no-untyped-def]
+        calls.append(_branch(repo))
+        if len(calls) == 1:
+            (repo.root / "feature.txt").write_text("feature\n", encoding="utf-8")
+            repo.git("add", "feature.txt")
+            repo.git("commit", "-qm", "Feature")
+        else:
+            next_step(env)
+        return ReplOutcome(0, "natural") if _invoke("bump", ref.id_slug, env=dict(env)).exit_code == 0 \
+            else ReplOutcome(1, "natural")
+
+    _agent(monkeypatch, action)
+    try:
+        launch(ref.id_slug)
+    except launch_module.LaunchBail:
+        pass
+    assert len(calls) == 2
+
+
+def test_exit_replaces_the_published_tip_after_a_rebase(te, monkeypatch):
+    repo, ref, _ = te
+
+    def rebase_then_bump(env):  # type: ignore[no-untyped-def]
+        repo.push_competing_commit("upstream.txt", "upstream\n")
+        rebased = subprocess.run(
+            [sys.executable, str(_SCRIPTS / "git/ticket-enter/run.py"), "rebase"],
+            cwd=repo.root, env=dict(env), capture_output=True, text=True,
+        )
+        assert rebased.returncode == 0, rebased.stderr
+
+    _published_then_next_step(repo, ref, monkeypatch, rebase_then_bump)
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    assert read_ticket(ref).step == "3 (review)"
+    repo.git("fetch", "-q", "origin")
+    # The rebased branch replaced its published tip; nothing was merged back in.
+    assert repo.git("rev-parse", f"origin/{branch}") == repo.git("rev-parse", branch)
+    assert repo.git("rev-list", "--merges", f"origin/main..origin/{branch}") == ""
+    assert "upstream" in repo.git("show", f"origin/{branch}:upstream.txt")
+    assert "feature" in repo.git("show", f"origin/{branch}:feature.txt")
+
+
+def test_exit_lease_rejects_a_branch_push_it_has_not_seen(te, monkeypatch):
+    repo, ref, _ = te
+    rival = repo.origin.parent / "rival-branch"
+
+    def rival_pushes_then_bump(env):  # type: ignore[no-untyped-def]
+        branch = _branch(repo)
+        repo.git("clone", "-q", "-b", branch, str(repo.origin), str(rival), cwd=repo.origin.parent)
+        (rival / "rival.txt").write_text("rival\n", encoding="utf-8")
+        for args in (("add", "rival.txt"), ("-c", "user.name=Rival", "-c", "user.email=r@example.com",
+                     "commit", "-qm", "Rival"), ("push", "-q", "origin", branch)):
+            repo.git(*args, cwd=rival)
+        (repo.root / "polish.txt").write_text("polish\n", encoding="utf-8")
+
+    _published_then_next_step(repo, ref, monkeypatch, rival_pushes_then_bump)
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    # The bump was written locally, but exit refused to overwrite the rival push.
+    assert read_ticket(ref).step == "3 (review)"
+    assert repo.git("rev-parse", f"origin/{branch}") != repo.git("rev-parse", branch)
+    remote_tip = repo.git("ls-remote", "origin", f"refs/heads/{branch}").split()[0]
+    assert repo.git("log", "-1", "--format=%s", remote_tip, cwd=rival).strip() == "Rival"
+
+
 def _rebase_script(repo, ref, *args: str):
     from coga.task_env import apply_task_env
 

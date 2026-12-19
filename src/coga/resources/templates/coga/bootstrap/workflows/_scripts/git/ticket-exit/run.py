@@ -5,7 +5,9 @@ Coga runs this after every step change (`coga bump`, `coga mark done|canceled`,
 
 1. On the ticket branch, check that the base's copy of the ticket's
    `events.log` is one this checkout extends, then commit everything except
-   `<coga root>/tasks/**` and `<coga root>/log/**`, and push the branch.
+   `<coga root>/tasks/**` and `<coga root>/log/**`, and push the branch,
+   leased on the last seen `<remote>/<branch>` so a rebased branch replaces
+   its published tip.
 2. Switch back to the base, carrying the live ticket and pending `coga/log/`
    files.
 3. Publish only this ticket and its `events.log`: one commit on
@@ -101,10 +103,14 @@ def exit_() -> int:
                 check_ticket_log(paths, parent)
             commit_code(paths, slug)
             # Push only what the remote lacks: after a merge the host may have
-            # deleted the branch, and a no-op push would recreate it.
-            if ref_tip(f"refs/heads/{branch}") != ref_tip(f"refs/remotes/{remote}/{branch}"):
-                run_op(f"git push {remote} {branch}", "push", "-u", "--", remote,
-                       f"refs/heads/{branch}")
+            # deleted the branch, and a no-op push would recreate it. The lease
+            # lets a rebased branch replace the tip this checkout last saw and
+            # rejects anyone else's push.
+            published = ref_tip(f"refs/remotes/{remote}/{branch}")
+            if ref_tip(f"refs/heads/{branch}") != published:
+                run_op(f"git push {remote} {branch}", "push", "-u",
+                       f"--force-with-lease=refs/heads/{branch}:{published or ''}",
+                       "--", remote, f"refs/heads/{branch}")
             switch_carrying(paths, base, "--", base)
             print(f"{PREFIX}: pushed `{branch}` and returned to `{base}`", file=sys.stderr)
         elif start != base:
