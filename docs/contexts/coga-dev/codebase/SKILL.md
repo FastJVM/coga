@@ -76,7 +76,8 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `git/ticket-enter`, `git/ticket-exit`, `git/push-and-open-pr` and
   `code/merge-pr` (`git/open-branch` remains for older snapshots). They
   import shared helpers from `bootstrap/workflows/_scripts/git/_lib/`
-  (`ticket_git.py`, `git_workflow.py`), found
+  (`ticket_git.py`, `git_workflow.py`, and `publish_base.py`, which
+  `git/session-exit` also imports), found
   with `paths.script_library("git/_lib")`. `_lib` has no `run.py` and is
   not a step script ref. The temporary `bootstrap/migrate-step-scripts` command
   ticket rewrites the older Git workflow snapshots documented in
