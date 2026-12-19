@@ -39,7 +39,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 ---
 
 ## Description
@@ -286,6 +286,25 @@ ordinary ticket.
 ## Design notes
 
 - The spec was written against `main` at 5090dac21. Overnight/1's design is on its own branch and not merged. The implement step should rebase onto overnight/1's final `_approved` / `_launch_chain` shape.
+
+## Evaluator review
+
+**Needs revision before implementation.** The requirements compose under Description and Context. The frozen `code/design-then-implement` workflow and attached topics fit. The packaged workflow, thin script and ordered path in `bootstrap/megalaunch/ticket.py` fit one PR. Keep the queue policy there. Overnight/1 is at owner review and overnight/2 is still at design, so neither approval nor loop behavior is available to test on this base.
+
+### Must fix
+
+1. **Preserve a checkout stop across the nested CLI.** In `bootstrap/megalaunch/ticket.py`, `_launch_until_stop` deliberately leaves a stopped checkout for recovery. Exit 1 loses the distinction between that stop and an ordinary failed entry. Outer `_launch_chain` sets `stops_run=entered` on script failure, which is false for the proposed workflow without `enter`. The outer queue can switch branches and launch another ticket. A stop can even be a `completed` row after enter. Define a distinct stop signal or conservatively stop on batch failure. Test a nested failed handoff with another outer ticket queued. Require no further launch or drain until recovery, even if all entries now appear settled. Specify where to record outcomes if the stopped branch lacks the batch or has an older copy. Do not write over stale ticket state.
+2. **Define settlement independently of the displayed operator.** `src/coga/bump.py::resolve_operator` returns the owner for every stepless live ticket. A workflow-less stub or a bare agent-first ref beyond the budget would therefore count as settled and could finish the batch without running. Require terminal status or a genuine owner step, using `src/coga/readiness.py::prepared_copy` for bare refs without persisting preparation. Specify precedence for blocked or asked owner steps (recommend open), stubs and unreadable or removed entries. `_launch_chain` permits removal by a script. Test a stub alone, a budget cut before a bare agent step, an owner-first bare ref and a missing final reread. Require failure to take precedence over settlement.
+3. **Enforce entry restrictions at dispatch.** Initial validation cannot prevent an earlier entry changing a later one into a batch. In `_launch_chain` the post-enter reread goes straight to preparation, and an unchanged step after `run_script_phase` can fall through to the agent. Require the batch path to recheck nesting, blocked status and open asks on fresh views before more work, while bypassing only owner and approval filters. Test a changed later workflow and an ask added during a script. Define a row for a change after work began, since a no-write exit 2 is then impossible.
+4. **Scope the lifecycle and interrupt guarantees to the actual launcher.** `src/coga/commands/common.py::completion_identity` credits a script bump to system. `src/coga/commands/block.py::block` uses the routed operator instead. Accept that attribution or explicitly scope a shared change. `src/coga/launch_script.py::run_script_phase` logs stateful script start and exit even on refusal. Limit the untouched-log criterion to direct batch validation and test the outer audit separately. Require failed bump/block commands to propagate failure so `run_script_chain` cannot fall through to an agent. For Ctrl-C, `_run_teeing_stderr` kills the stateful child on interruption. Only the stateless wait defers interrupts. Test interruption after a real branch switch and verify cleanup finishes before the caller returns, or narrow the guarantee and specify recovery.
+
+### Recommendations
+
+- For Open Questions 1 and 3, explicitly acknowledge that approval covers future edits, including cross-owner additions, and that a single outer attempt can overrun overnight/2's proposed deadline. Reconcile this with its final loop contract before implementation.
+- Use `src/coga/taskfile.py::body_sections` and `markdown_lines` after `split_body`. Require one real Entries heading and test a fenced example. Reject conflicting flags before `_resolve_selection` can open the picker.
+- Extend `MegalaunchOutcome`, `MegalaunchRun.counts` and `render_run_summary` together. The counter indexes by outcome, so an unregistered `not-reached` raises before reporting. Test both cuts through the CLI. Include literal `--workflow megalaunch/batch` in shipped docs for `tests/test_packaging.py::test_shipped_workflow_refs_resolve_without_a_seeded_copy`.
+
+Baseline at `5090dac21` passed 18 focused cases in `tests/test_megalaunch.py`, `tests/test_launch_script.py` and `tests/test_packaging.py`. Two disposable fixture probes confirmed that a sweep ran both no-enter scripts after the first exited 1, and that raw operator resolution returned human for both a stub and a bare agent-first ref. These checks cover current behavior only.
 
 ## Dev
 
