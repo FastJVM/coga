@@ -88,8 +88,8 @@ file see the comment.
 
 The blackboard region passes through, in order:
 `blackboard.without_stock_placeholder` (before the archive pointer exists, so
-a placeholder leading the stored region is still recognized; candidates come
-from `_stock_templates`, shared with `_is_stock_blackboard`);
+a placeholder leading the stored region is still recognized; the stub comes
+from `_stock_placeholder()`, shared with `_is_stock_blackboard`);
 `blackboard_for_prompt`, which replaces the exact `## Superseded designs`
 content with a pointer and feeds the blocker preamble; then, only when the
 preamble layer composes, `blackboard.without_open_blockers`, which removes

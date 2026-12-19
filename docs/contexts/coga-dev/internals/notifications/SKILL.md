@@ -103,12 +103,15 @@ down, so grep for the real call before editing a producer row:
   `bootstrap/slack/ticket.py`; `bump.py` `advance_step` (`notify_slack=True`);
   `launch_script.py`; Dream's `validate-drift/run.py`;
   `bootstrap/megalaunch/ticket.py`;
+  `recurring/blackboard-size/ticket.py` (`fatal=False`);
   the repo-local `coga/recurring/usage-report/ticket.py` (`important=True,
   fatal=False`).
   Downstream sweeps on `src/coga/reminders.py` ride `coga slack`.
-- Outcome: `mark.py` `mark_done` and `mark_canceled`; `recurring_runner._report_scan_notes`
-  (skipped templates, `kind="recurring-error"`) and `run_recurring_scan`
-  (open-run skips and watchdog re-escalation, `kind="recurring-error"`).
+- Outcome: `mark.py` `mark_done` and `mark_canceled`; `recurring_runner._report_scan`
+  (skipped templates) and `_report_open_run` (open-run skips and
+  re-escalation); `recurring_checkout._alert`, called from
+  `run_in_worktree`, `_publish` and `_preserve` (run, publish and
+  interrupted-run failures). All use `kind="recurring-error"`.
 
 **Accounting rule.** The inventory counts event kinds, not templates: one
 template may span surfaces (Dream's drift report posts a live summary and
