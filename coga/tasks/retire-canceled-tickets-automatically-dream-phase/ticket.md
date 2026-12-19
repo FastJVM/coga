@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -161,6 +161,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/retire-canceled-tickets-automatically-dream-phas
 base: main
 remote: origin
+reviewed: fa75b1f14390004519066305ae1d017dcde52a22
 
 ## Decisions (implement, 2026-12-18)
 
@@ -184,6 +185,22 @@ remote: origin
   eligibility is prose that the Dream agent runs; there is no Python
   selector, even for done tickets.
 
+## Peer review
+
+- Codex found that Retro could push a deletion while follow-ups existed only
+  in disposable scratch. Owner approved keeping filing in Dream. Phase 6
+  publishes follow-up-only deletions with their tickets in the recurring
+  commit. Knowledge and reference-pin PRs carry full follow-up text.
+- The Phase 4 checklist and Retro guard cover every open PR touching
+  the ticket directory, including an attachment-only edit.
+- Rebased onto 9f92a9018 and merged the published tip back with no tree
+  change to preserve fast-forward publication. Restored unrelated work.
+- Approved the corrected head after reviewing the full diff and verifying
+  the publication paths. The initial run spanned edits (3181 passed, 27
+  skipped, 4 failed in 546.73s on Pop!_OS 24.04, Python 3.12.12, same pytest
+  command as below). Three assertions still expected the prior prompt and
+  one PTY test read an empty receipt. All passed on the final head.
+
 ## Remaining work
 
 - magicator2's repo-local Dream override (`coga/recurring/dream/ticket.md`)
@@ -193,66 +210,112 @@ remote: origin
 ## PR
 
 ```yaml
-title: Retire canceled tickets in Dream's Phase 4
+title: 'Retire canceled tickets in Dream''s Phase 4'
 author: claude
-author_evidence: >-
-  Implement step ran in an attended Claude Code session (Opus 5.5); owner
-  approved the plan before code was written.
-head: 77603092c90d86f7ad55ef2854272122d2bd8d25
-base: c8a90e45e6df2184ee7eb67dbbad96d73a552ecc
+author_evidence: 'Claude Code (Opus 5.5) implemented the owner-approved approach. Codex made the owner-approved
+  follow-up and PR gate fixes during peer review.'
+head: fa75b1f14390004519066305ae1d017dcde52a22
+base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
 depth: deep
-rationale: >-
-  Changes what Dream deletes on its scheduled run: canceled tickets are now
-  retired automatically. Prompt-only change, but the deletion scope widens
-  and the follow-up handoff is new, so read the Phase 4 and Retro diff.
-implementation: >-
-  Dream Phase 4 now selects eligible done and canceled tickets with the same
-  gates and passes both to Retro. Retro reviews canceled tickets with the
-  retire.md rules and writes follow-up receipts plus files in the run
-  directory. Dream copies those into Findings as gap findings, which Phase 6
-  files. Phase 6 extract routing adds canceled+checkout and treats canceled
-  like done. Lifecycle, cli, discovery, blackboard, the retire command
-  ticket, and current-direction now describe Dream as the scheduled path.
-deviations: >-
-  None from the owner-chosen option 1. The retro-done-ticket.md file name is
-  kept even though it now covers canceled tickets too.
-limitations: >-
-  Eligibility is prose run by the Dream agent, so tests assert template text
-  rather than executing a selector. No live Dream run was exercised.
-  magicator2's local Dream override is not updated here. Native Windows and
-  macOS verification is deferred to release.
+rationale: 'Review the deletion paths closely. The weekly run can now retire canceled tickets, and agents
+  enforce the gates from prose.'
+implementation: 'Phase 4 checks done and canceled tickets for live checkouts and open PRs before Retro
+  reviews them. Phase 6 reconciles remaining work with open tickets. For sources with follow-ups, a deletion
+  PR carries their full text or Dream publishes the deletion with the follow-ups in the recurring commit.
+  Manual single-ticket retirement is unchanged.'
+deviations: 'The owner chose Dream Phase 4 and confirmed the Phase 6 handoff during review. The existing
+  retro-done-ticket.md filename stays in use.'
+limitations: 'Eligibility tests check the prompts. A scripted recurring job exercised publication in temporary
+  repositories, with no live agent-driven Dream run. Deletions proposed in PRs await merge. The magicator2
+  override needs a separate update after landing. Native Windows and macOS checks are deferred to release.
+  The test environment used Python 3.12.12 because the Python 3.11 interpreter lacked pytest.'
 files:
-  docs/contexts/coga-dev/current-direction/SKILL.md: Replace the 2026-12-01 canceled-retirement posture with the 2026-12-18 owner decision.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: Point flagged canceled tickets at Dream's retirement split.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Describe retire as the manual single-ticket path beside Dream.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Add the retirement rule for done and canceled tickets.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: Name Dream as routine cleanup and retire as the sooner path.
-  src/coga/resources/templates/coga/bootstrap/retire/ticket.md: Note Dream retires terminal tickets on schedule.
-  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: Accept canceled tickets, add review rules and follow-up receipts.
-  src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md: Split source canceled into canceled and canceled+checkout.
-  src/coga/resources/templates/coga/recurring/dream/ticket.md: Phase 4 canceled eligibility and follow-up handoff; Phase 6 routing and summary.
-  tests/test_dream_retro_template.py: Replace the retire-only canceled test with Retro and Dream canceled-review assertions.
-  tests/test_dream_worker_templates.py: Update routing assertions and add the canceled eligibility-gate test.
+  docs/contexts/coga-dev/current-direction/SKILL.md: 'Replace the 2026-12-01 canceled-retirement posture
+    with the 2026-12-18 owner decision.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md: 'Point flagged canceled
+    tickets at Dream''s retirement split.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: 'Describe retire as the manual
+    single-ticket path beside Dream.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: 'Add the retirement rule
+    for done and canceled tickets.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: 'Name Dream as
+    routine cleanup and retire as the sooner path.'
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.md: 'Note Dream retires terminal tickets on
+    schedule.'
+  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: 'Review cancellations, preserve
+    follow-up text in PRs and defer unreferenced follow-up-only deletions.'
+  src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md: 'Split source canceled into
+    canceled and canceled+checkout.'
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: 'Share eligibility gates, verify receipts
+    and publish pending deletions with follow-ups.'
+  tests/test_dream_retro_template.py: 'Cover canceled review, PR text, and the order of filing and deletion.'
+  tests/test_dream_worker_templates.py: 'Cover shared eligibility, attachment edits, unavailable PR checks
+    and reporting.'
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; the workflow's review step follows.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: 'Codex reviewed the full base-to-head diff independently of the Claude implementation session.
+    Traced discovery, cancellation logs, manual retire, Retro, recurring publication, interruption and
+    PR paths. Codex authored and re-reviewed the corrections to follow-up durability and the open-PR gate.
+    No unresolved findings on this head.'
 checks:
-  - command: .venv/bin/python -m pytest
-    status: passed
-    head: 77603092c90d86f7ad55ef2854272122d2bd8d25
-    base: c8a90e45e6df2184ee7eb67dbbad96d73a552ecc
-    detail: >-
-      3185 passed, 27 skipped in 422.54s; Pop!_OS 24.04 LTS, Python 3.12.12
-      (3.11 not used). Run on the working tree committed unchanged as head;
-      the ticket-enter rebase was a no-op.
-  - command: .venv/bin/coga validate --json
-    status: passed
-    head: 77603092c90d86f7ad55ef2854272122d2bd8d25
-    base: c8a90e45e6df2184ee7eb67dbbad96d73a552ecc
-    detail: >-
-      152 ok, 57 warn, 5 errors. All 5 errors are in the unrelated
-      idle-repo-issue ticket's frozen workflow and are identical with the
-      change stashed.
+- command: '.venv/bin/python -m pytest'
+  status: passed
+  head: 77603092c90d86f7ad55ef2854272122d2bd8d25
+  base: c8a90e45e6df2184ee7eb67dbbad96d73a552ecc
+  detail: '3185 passed, 27 skipped in 422.54s; Pop!_OS 24.04 LTS, Python 3.12.12 (3.11 not used). Run
+    on the working tree committed unchanged as head; the ticket-enter rebase was a no-op.'
+- command: '.venv/bin/coga validate --json'
+  status: failed
+  head: 77603092c90d86f7ad55ef2854272122d2bd8d25
+  base: c8a90e45e6df2184ee7eb67dbbad96d73a552ecc
+  detail: 'Implementation run reported 152 OK, 57 warnings and 5 errors on idle-repo-issue. Reclassified
+    as failed because validation reported errors. The peer review separately compared the issues with
+    the base.'
+- command: 'git diff --check origin/main...HEAD'
+  status: passed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: 'No whitespace errors.'
+- command: 'PYTHONPATH=$PWD/src .venv/bin/coga validate --task "$COGA_TASK_SLUG" --json'
+  status: passed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: '1 OK, no issues.'
+- command: 'PYTHONPATH=$PWD/src .venv/bin/coga validate --json'
+  status: failed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: 'Exit 1 with 152 OK, 57 warnings and 5 errors. The entire issues array matches a separate export
+    of the recorded base. All errors belong to idle-repo-issue, with four obsolete skills keys and missing
+    instructions on its frozen implement step.'
+- command: 'PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_dream_{retro_template,worker_templates}.py
+    --tb=short'
+  status: passed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: 'Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 29 passed, 0 skipped, 0 failed in 0.42s.'
+- command: 'PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python -m pytest -q -p conftest "$TMPDIR/test_dream_publication.py"'
+  status: passed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: 'Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 3 passed, 0 skipped, 0 failed in 5.49s. Disposable
+    test using the test_recurring_worktree fixture and a script job. Checked one commit for creation,
+    deletion and log retirement, and source retention when filing was skipped or rejected.'
+- command: 'PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q ''tests/test_ticket.py::test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state[validation]'''
+  status: passed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: 'Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 1 passed, 0 skipped, 0 failed in 2.14s. The initial
+    suite overlapped template and test edits and read an empty cancel-exit.json in this unrelated case.
+    The isolated and final suite runs passed.'
+- command: 'PYTHONPATH=$PWD/src .venv/bin/python -m pytest'
+  status: passed
+  head: fa75b1f14390004519066305ae1d017dcde52a22
+  base: 9f92a9018e5f02378d6ece954a7e41d10009b1a3
+  detail: 'Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 3186 passed, 27 skipped in 538.09s, 0 failed on the
+    committed tree.'
 ```
