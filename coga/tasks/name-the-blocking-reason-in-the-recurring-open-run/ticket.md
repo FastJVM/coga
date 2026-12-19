@@ -29,7 +29,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -135,6 +135,7 @@ ordinary ticket.
 
 ## Dev
 
+reviewed: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
 branch: coga/name-the-blocking-reason-in-the-recurring-open-r
 base: main
 remote: origin
@@ -159,62 +160,106 @@ remote: origin
   `idle-repo-issue` ticket (legacy `skills:` workflow keys), which predates
   this change.
 
+## Peer review notes
+
+Codex reproduced two failures on the implementation. A missing blackboard
+fence escaped the sweep's unreadable-ticket handling, and a second 300-character
+cap cut off the audited exception line in the ask. The fixes keep the read
+inside the existing error handler and preserve the already redacted line.
+The crash fixture now raises the exception explicitly because a clean checkout
+lacks the untracked `src/coga_edge/` namespace directory.
+
+The rebase and merge retained the published implementation as an ancestor.
+The resolved tree matches the saved corrections at `1565741e3` exactly.
+Checked legacy asks, an absent ask and a pending exit handoff with and
+without an ask. The existing `open run (blocked)` substring still matches.
+Logs with detail no longer contain the exact `skipped (open run (blocked))`.
+Native Windows and macOS checks are deferred to release.
+
 ## PR
 
 ```yaml
 title: Name the blocking reason in the recurring open-run skip alert
 author: claude
-author_evidence: Implement step ran in a Claude Code session (claude-opus-5-5) under coga megalaunch.
-head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
-base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
-depth: skim
+author_evidence: >-
+  The implement session ran Claude Code (claude-opus-5-5) per events.log.
+  Codex made corrections during peer review.
+head: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
+base: 3288a23b34edaafb9c9ce85c601cdb876aa2f537
+depth: deep
 rationale: >-
-  Bounded change to alert and blocker-ask wording plus one stop_reason value. Read the
-  description for the outcome-line format change, which makes existing
-  `skipped (open run (blocked))` greps match only as a prefix.
+  Repository validation fails on an unrelated frozen workflow. The base validator
+  reported the same issues. The full Linux suite and scoped validation passed.
 implementation: >-
-  run_status returns a blocked run's oldest open ## Blockers ask, and _report_open_run adds
-  it to the alert and the outcome reason. run_script_chain returns the last line of a failed
-  ticket.py's stderr tail as stop_reason, so the runner's ask reads
-  `ticket.py exited <n>: <failure line>`.
+  Sweeps and named launches include the oldest unresolved ask in a blocked
+  run's skip alert and log, followed by any pending exit handoff. A failed
+  ticket.py supplies the last nonempty line from its redacted stderr report
+  to the runner's ask. A silent failure retains the exit code alone.
 deviations: >-
-  None. No stale-edge-code detection was added.
+  None. No stale-code detection or inference from historical logs.
 limitations: >-
-  `coga launch` of a failing stateful ticket.py now prints the failure line once more (red)
-  after "Script exited with N.". Native Windows/macOS verification is deferred to release.
-  Ran on Python 3.12.12, not the 3.11 floor.
+  Session log reasons retain their 300-character limit. A stateful script
+  failure can print the final stderr line again after the exit code.
+  Existing asks are unchanged. Native Windows and macOS checks are deferred
+  to release. Python 3.11 coverage was focused.
 files:
-  src/coga/recurring.py: run_status names a blocked run's oldest open ask.
-  src/coga/recurring_runner.py: Open-run outcome reason carries the detail.
-  src/coga/launch_script.py: A failed ticket.py's failure line becomes the chain stop reason.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: Owns the open-run alert contract.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Overview summary linking the alert contract.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: ticket.py failure ask now includes the failure line.
+  src/coga/recurring.py: "Read the oldest open ask inside the existing unreadable-ticket handler."
+  src/coga/recurring_runner.py: "Log skip details and preserve the audited line in the blocker ask."
+  src/coga/launch_script.py: "Pass the failure line to the caller as the script stop reason."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Specify skip alerts and log details."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Link the alert contract from the lifecycle overview."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Explain script failures with and without stderr."
   tests/test_recurring.py: >-
-    New end-to-end test of the ticket.py crash ask and skip alert, a run_status unit test,
-    and updated outcome-line assertions.
-  tests/test_recurring_enter_exit.py: Outcome-line assertion now expects the open ask.
+    Exercise the audited failure, next sweep, named launch, blocker selection,
+    malformed blackboard and long exception line.
+  tests/test_recurring_enter_exit.py: "Verify the open ask survives worktree publication."
 review:
-  reviewer: claude
-  kind: self
+  reviewer: codex
+  kind: independent
   status: passed
-  head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
-  base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
+  head: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
+  base: 3288a23b34edaafb9c9ce85c601cdb876aa2f537
   detail: >-
-    Self-review by the implementing session. Independent review is left to the
-    workflow's review step.
+    Codex reviewed the full base-to-head diff in a separate session from Claude,
+    traced sweep and named launch, stderr redaction, blocker parsing and autofix
+    compatibility, and reviewed the final diff again. Codex authored and checked
+    the review fixes for unreadable blackboards, truncated asks and a fixture
+    dependent on a local namespace directory. No unresolved findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
-    base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
-    detail: 3186 passed, 27 skipped in 219s (Linux, Python 3.12.12).
-  - command: .venv/bin/coga validate --json
-    status: failed
-    head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
-    base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
+    head: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
+    base: 3288a23b34edaafb9c9ce85c601cdb876aa2f537
     detail: >-
-      Errors only on the unrelated idle-repo-issue ticket (legacy `skills:` workflow keys,
-      which predate this change). None come from files this change touches.
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. 3188 passed, 27 skipped,
+      0 failed in 237.58s.
+  - command: >-
+      PYTHONPATH=$PWD/src "$TMPDIR/py311/bin/python" -m pytest -q -p no:cacheprovider
+      tests/test_recurring.py tests/test_launch_script.py -k 'unreadable_blackboard or audited_exception_line or oldest_open_ask or skip_alert_names or failed_script or long_script_traceback or pending_exit_handoff or ticket_py_failed'
+    status: passed
+    head: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
+    base: 3288a23b34edaafb9c9ce85c601cdb876aa2f537
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.11.15 in a clean export of tracked
+      sources and tests. 11 passed, 0 skipped, 0 failed, 325 deselected in 1.77s.
+  - command: PYTHONPATH=$PWD/src .venv/bin/coga validate --task name-the-blocking-reason-in-the-recurring-open-run --json
+    status: passed
+    head: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
+    base: 3288a23b34edaafb9c9ce85c601cdb876aa2f537
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12. One ticket passed with no issues in 0.14s."
+  - command: PYTHONPATH=$PWD/src .venv/bin/coga validate --json
+    status: failed
+    head: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
+    base: 3288a23b34edaafb9c9ce85c601cdb876aa2f537
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. 153 OK, 57 warnings, 5 errors in
+      0.53s. All errors are on idle-repo-issue (four obsolete skills keys and
+      missing step instructions). Running PYTHONPATH="$TMPDIR/base/src"
+      .venv/bin/coga validate --json with origin/main sources produced the
+      identical 62 issues in 0.73s.
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 5ce5a4f6370a2a5710c1b772f81f7c22a1f4ff7d
+    base: 3288a23b34edaafb9c9ce85c601cdb876aa2f537
+    detail: "No whitespace errors."
 ```
-
