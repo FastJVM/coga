@@ -23,8 +23,13 @@ a shipped behavior, obtain an editable copy in their repository, and change
 the behavior there. Surrounding execution machinery should keep working when
 the user changes the procedure, workflow, or instructions.
 
-One command should make the effective source and the path to customization
-discoverable. Follow the whole path from the command or alias to its ticket,
+The effective source and the path to customization should be discoverable.
+Owner decision, 2026-12-03: discovery is documentation-only, through
+[coga/changing-coga](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md),
+and a change goes upstream as a PR to Coga; the proposed `bootstrap/fork`
+command was dropped (done ticket
+`v1/microkernel/add-coga-fork-to-find-and-copy-packaged-behavior`,
+"Superseded designs"). Follow the whole path from the command or alias to its ticket,
 workflow, contexts, and implementation as needed. The user should be able to
 tell which file Coga actually uses and where their change belongs.
 
