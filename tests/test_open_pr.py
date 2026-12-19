@@ -465,3 +465,60 @@ def test_pr_preparation_ignores_a_trailing_section_separator():
     data = _script("git/push-and-open-pr")._preparation(region, "")
 
     assert data == {"title": "Fix it", "author": "claude"}
+
+
+def _presentation(changes, description="Do the work.\n"):
+    from types import SimpleNamespace
+
+    files = {path: "Changed." for _, names in changes for path in names}
+    blackboard = "## PR\n\n```yaml\n" + yaml.safe_dump({"title": "Change", "files": files}) + "```\n"
+    above = f"## Description\n\n{description}"
+    return _script("git/push-and-open-pr")._pr_presentation(
+        SimpleNamespace(title="Ticket"), blackboard, above, "v1/ticket",
+        head="h" * 40, base="b" * 40, changes=changes,
+    )
+
+
+def test_pr_file_table_lists_every_path_up_to_fifty():
+    _, body = _presentation([("M", ["src/a.py"]), ("R100", ["old.md", "docs/new.md"])])
+
+    assert "## Changed files\n\n| Path | Change |\n| --- | --- |\n" in body
+    assert "| <code>src/a.py</code> | M |" in body
+    assert "| <code>old.md</code> | R100 |\n| <code>docs/new.md</code> | R100 |" in body
+    assert "lists every path" not in body
+
+
+def test_pr_file_table_groups_long_diffs_by_directory():
+    changes = [("A", [f"pkg{d}/f{i}.txt"]) for d in range(3) for i in range(20)]
+
+    _, body = _presentation(changes + [("M", ["pkg0/z.txt"])])
+
+    assert f"61 paths, grouped by directory; `git diff --name-status {'b' * 40}...{'h' * 40}`" in body
+    assert "| <code>pkg0/</code> | 21 (A×20, M×1) |" in body
+    assert "| <code>pkg2/</code> | 20 (A×20) |" in body
+    assert "pkg0/f0.txt" not in body.partition("## Changed files")[2]
+
+
+def test_pr_file_table_is_omitted_when_grouping_stays_long():
+    """~2,000 paths under ~1,100 leaf directories plus a ~40 KB snapshot."""
+    changes = [
+        ("A", [f"results/campaign-{run % 7}/fork-{run:04d}/{name}"])
+        for run in range(1100) for name in ("summary.json", "raw.log")[: 1 + (run < 900)]
+    ]
+    assert len(changes) == 2000
+
+    _, body = _presentation(changes, "x" * 40_000 + "\n")
+
+    assert len(body) <= 65536
+    assert "2000 paths in 1100 directories; table omitted. `git diff --name-status" in body
+    assert "fork-0001" not in body
+    assert body.startswith("<!-- coga:pr:v1 title=") and body.endswith("<!-- /coga:pr -->\n")
+
+
+def test_pr_body_over_the_limit_names_its_largest_part():
+    with pytest.raises(ValueError) as raised:
+        _presentation([("M", ["a.py"])], "x" * 70_000 + "\n")
+
+    message = str(raised.value)
+    assert "GitHub allows 65536. Largest part: the ticket snapshot (title, Description and Context)" in message
+    assert "Shorten the ticket snapshot (title, Description and Context) and rerun." in message

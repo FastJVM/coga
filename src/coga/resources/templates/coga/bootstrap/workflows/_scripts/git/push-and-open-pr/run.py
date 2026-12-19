@@ -32,6 +32,7 @@ class OpenPrError(ValueError):
 _STATUSES = {"passed", "failed", "pending", "not-run"}
 _TITLE_LIMIT = 256
 _BODY_LIMIT = 65536  # GitHub rejects longer PR bodies.
+_TABLE_ROWS = 50  # Longer file tables are grouped, then omitted.
 _MANAGED_END = "<!-- /coga:pr -->"
 
 
@@ -132,12 +133,17 @@ def _grouped_file_rows(changes: list[tuple[str, list[str]]]) -> list[str]:
     return rows
 
 
-def _pr_body(ticket: Ticket, above: str, slug: str, content: str) -> str:
-    """Append the literal request snapshot, never frontmatter or blackboard."""
+def _snapshot(ticket: Ticket, above: str, slug: str) -> str:
+    """The literal request: title, Description and Context, never frontmatter or blackboard."""
     sections = _sections(above)
-    snapshot = f"# {ticket.title or slug}\n\n" + "".join(
+    return f"# {ticket.title or slug}\n\n" + "".join(
         sections.get(name, "") for name in ("description", "context")
     )
+
+
+def _pr_body(ticket: Ticket, above: str, slug: str, content: str) -> str:
+    """Append the literal request snapshot."""
+    snapshot = _snapshot(ticket, above, slug)
     return (
         f"{content}\n\n<details>\n<summary>Ticket as requested</summary>\n\n"
         f"{snapshot}" + ("" if snapshot.endswith("\n") else "\n")
@@ -272,36 +278,44 @@ def _pr_presentation(
         f"## Deviations and limitations\n\n{prose['deviations']}\n\n{prose['limitations']}\n\n"
     )
 
-    def assemble(files_section: str) -> str:
-        body = _pr_body(
-            ticket, above, slug,
-            content + files_section + "\n\n## Checks\n\n" + "\n\n".join(check_items),
+    # The per-path table is the only part that grows with the diff and is
+    # recoverable from git, so a long one is grouped by directory, then
+    # omitted; the literal ticket snapshot is never shortened.
+    pointer = f"`git diff --name-status {base}...{head}` lists every path."
+    grouped = _grouped_file_rows(changes)
+    if len(file_rows) <= _TABLE_ROWS:
+        files_section = "| Path | Change |\n| --- | --- |\n" + "\n".join(file_rows)
+    elif len(grouped) <= _TABLE_ROWS:
+        files_section = (
+            f"{len(file_rows)} paths, grouped by directory; {pointer}\n\n"
+            "| Directory | Paths (by change) |\n| --- | --- |\n" + "\n".join(grouped)
         )
-        marker = f"<!-- coga:pr:v1 title={_digest(title)} body={_digest(body)} -->\n"
-        return marker + body + _MANAGED_END + "\n"
-
-    full = assemble(
-        "## Changed files\n\n| Path | Change |\n| --- | --- |\n" + "\n".join(file_rows)
+    else:
+        files_section = (
+            f"{len(file_rows)} paths in {len(grouped)} directories; table omitted. {pointer}"
+        )
+    files_section = "## Changed files\n\n" + files_section
+    body = _pr_body(
+        ticket, above, slug,
+        content + files_section + "\n\n## Checks\n\n" + "\n\n".join(check_items),
     )
-    if len(full) <= _BODY_LIMIT:
-        return title, full
-    # GitHub refuses the whole body past its limit. The per-path table is the
-    # only part that grows with the diff and is recoverable from git, so it
-    # alone is grouped; the literal ticket snapshot is never shortened.
-    grouped = assemble(
-        "## Changed files\n\n"
-        f"Grouped by directory to fit GitHub's {_BODY_LIMIT}-character body limit; "
-        f"`git diff --name-status {base}...{head}` lists every path.\n\n"
-        "| Directory | Paths (by change) |\n| --- | --- |\n"
-        + "\n".join(_grouped_file_rows(changes))
-    )
-    if len(grouped) > _BODY_LIMIT:
+    marker = f"<!-- coga:pr:v1 title={_digest(title)} body={_digest(body)} -->\n"
+    body = marker + body + _MANAGED_END + "\n"
+    if len(body) > _BODY_LIMIT:
+        snapshot = len(_snapshot(ticket, above, slug))
+        parts = {
+            "ticket snapshot (title, Description and Context)": snapshot,
+            "changed-files section": len(files_section),
+            "preparation prose and check receipts": len(body) - snapshot - len(files_section),
+        }
+        largest = max(parts, key=parts.get)
         raise OpenPrError(
-            f"PR presentation: the generated body is {len(grouped)} characters even with "
-            f"changed files grouped by directory; GitHub allows {_BODY_LIMIT}. Shorten the "
-            "preparation prose or check receipts and rerun."
+            f"PR presentation: the generated body is {len(body)} characters; GitHub allows "
+            f"{_BODY_LIMIT}. Largest part: the {largest}. Sizes: "
+            + ", ".join(f"{name} {size}" for name, size in parts.items())
+            + f". Shorten the {largest} and rerun."
         )
-    return title, grouped
+    return title, body
 
 
 def _digest(value: str) -> str:

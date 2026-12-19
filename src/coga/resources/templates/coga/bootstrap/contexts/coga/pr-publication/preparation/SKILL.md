@@ -113,12 +113,14 @@ and the complete Description and Context as Markdown, preserving their source
 text, excluding frontmatter, blackboard and PR preparation. The snapshot has no
 outer code fence: its headings, lists, links and own code blocks render normally.
 Snapshot extraction happens at publication.
-GitHub rejects a body over 65,536 characters. When the full body would exceed
-that, only the file table changes: it groups paths by parent directory with
-per-status counts and names the `git diff --name-status` command that lists
-every path. Preparation coverage is still checked per path, and the snapshot
-stays literal. If the grouped body still exceeds the limit, publication refuses
-before creating the PR. Shorten the preparation prose or receipts.
+The file table lists at most 50 rows. A longer diff groups its paths by
+parent directory with per-status counts; when that still exceeds 50 rows, the
+table is omitted and only the path and directory counts remain. Both forms
+name the `git diff --name-status` command that lists every path. Preparation
+coverage is still checked per path, and the snapshot stays literal. GitHub
+rejects a body over 65,536 characters: publication then refuses before
+creating the PR, naming the sizes of the snapshot, the file section and the
+preparation prose with receipts, so the largest can be shortened.
 The closure marker remains machine-readable outside that snapshot.
 A branch workflow's PR carries no ticket state. If an older branch's diff
 includes the current ticket's `ticket.md`, that file needs no per-file
