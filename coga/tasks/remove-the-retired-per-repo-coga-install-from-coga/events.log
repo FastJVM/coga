@@ -1,1 +1,3 @@
 2026-12-10 16:05 v1 [remove-the-retired-per-repo-coga-install-from-coga] [system] migrated (draft → active): the draft status was removed
+2026-12-18 22:53 v1 [remove-the-retired-per-repo-coga-install-from-coga] [megalaunch] launched by megalaunch (agent: claude)
+2026-12-18 22:57 v1 [remove-the-retired-per-repo-coga-install-from-coga] [agent:claude] advanced to step 2 (evaluate-design) → codex — Spec written. Owner input needed: c9fd8c247 set the opposite policy for .coga/ (Q1), plus principle wording (Q2)

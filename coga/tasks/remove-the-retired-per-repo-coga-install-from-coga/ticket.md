@@ -36,7 +36,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 agent: claude
 ---
 
@@ -44,38 +44,237 @@ agent: claude
 
 Found in magicator on 2026-12-04: coga/.coga still held a full per-repo Coga install from 2026-07-14 (src/, a 171 MB .venv/, bin/coga, COGA_PIN pinned to 1bf1ce3a, pyproject.toml, README.md, requirements.txt) next to the live state (megalaunch-selection.json, recurring-runs/, dream-scans/). Nothing used it: the coga on PATH is the uv tool. No current Coga version detects it: src/coga has no reference to COGA_PIN, and run_state.legacy_state only inventories .coga/data and .coga/tmp, so coga validate reported 242 bytes of legacy state and missed 173 MB. The owner deleted it by hand.
 
-### 1. Remove the retired install
+Since that report, commit `c9fd8c247` ("Retire the hidden coga/.coga state
+directory", same day) went further. It deleted `run_state.legacy_state()` and
+the `legacy-state` validate warning. It moved the megalaunch selection and
+Dream scans out of `.coga/`, and the recurring redesign stopped reading
+`recurring-runs/` and `recurring-clone/`. **Coga now writes nothing under
+`.coga/`; every entry there is retired.** That commit also set the opposite
+policy: retired `.coga/` contents are "never read, reported or removed"
+(pinned by a test), and leftovers are deleted by hand. This ticket reverses
+that policy so no upgrade leaves files behind silently. The owner confirms
+the reversal in `review-design` (Open Questions, Q1).
 
-- Detect every file and directory an earlier Coga version placed in the `.coga/` state directory
-  (at least `src/`, `.venv/`, `bin/`, `COGA_PIN`, `pyproject.toml`, `README.md`,
-  `requirements.txt`, `data/`, `tmp/`), and report it in `coga validate` with its size.
-- Remove it with `coga validate --fix` (or the existing legacy-state cleanup path), never touching
-  live state: the megalaunch selection, `recurring-runs/`, `recurring-clone/`, `dream-scans/`,
-  run records. Keep the existing rule for pending handoff markers.
-- Test with a fixture holding both a retired install and live state.
+The ticket has three parts: (1) report and remove retired `.coga/` content,
+(2) a principle in `coga-dev/principles`, in the owner's wording, and
+(3) one inventory of everything Coga writes, which `validate` reads.
 
-### 2. Principle: Coga accounts for everything it writes (owner wording)
+### Acceptance criteria
 
-Propose to the owner a principle for `coga-dev/principles`, next to "Coga is stateless": every
-path Coga writes, in the repo or in its state directory, has a declared owner (a module and a
-version range) and a removal path. When a version stops writing a path, the same change teaches
-`validate` to detect it and `--fix` to remove it, so no upgrade leaves files behind silently.
-The owner decides the wording; record the decision on the blackboard.
+- [ ] A new inventory (proposed `src/coga/footprint.py`, see Proposed shape)
+      declares every path Coga writes today and every path an earlier version
+      wrote under `.coga/`. Each entry has an owner (module), a version range
+      (`since`, and `until` for a retired path) and a removal rule.
+- [ ] Repo-wide `coga validate` (`validate.run()`) reports each top-level
+      entry of `<coga root>/.coga/` as a `retired-state` warning (severity
+      `warn`, task `(state)`). The message names the path, its size on disk,
+      the Coga versions that wrote it and what to do. Size is computed with
+      `lstat` and never follows a link or a Windows reparse point.
+      `validate_task()` (single-ticket validate) does not report it.
+- [ ] `coga validate --fix` removes the entries whose removal rule is `fix`:
+      `src/`, `.venv/`, `bin/`, `COGA_PIN`, `pyproject.toml`, `README.md`,
+      `requirements.txt`, `tmp/`, `megalaunch-selection.json`, `dream-scans/`.
+      It records one `Fix(kind="retired-state", task="(state)", path=...)` per
+      removed entry. A failed removal becomes a `retired-state` issue naming the
+      failure, and the run continues.
+- [ ] `data/` keeps the existing pending-handoff rule. `--fix` removes it only
+      when no `step-exit-failed` file and no `rebase-saved/` directory exist
+      anywhere under it. Otherwise it stays, and the warning lists those paths
+      and says to finish the handoff or inspect the backup, then delete
+      `data/` by hand.
+- [ ] Entries whose removal rule is `report` (`recurring-runs/` and
+      `recurring-clone/`, pending Q1) and any entry the inventory does not list
+      are reported and never removed. An unlisted entry is reported as "not
+      written by any known Coga version; inspect it and delete it by hand".
+- [ ] When `--fix` leaves `.coga/` empty, it removes the directory itself.
+- [ ] Live state survives `--fix`: tickets under `tasks/`, `recurring/`,
+      `coga.local.toml` and a live launch scratch token. The existing
+      `orphan-tmp` sweep behaves as before.
+- [ ] Test (new, in `tests/test_run_state.py` or a new `tests/test_footprint.py`):
+      a fixture repo holds the July 2026 install (`src/`, `.venv/`, `bin/coga`,
+      `COGA_PIN`, `pyproject.toml`, `README.md`, `requirements.txt`), `tmp/`,
+      `data/` in both the clean and the pending variants, `dream-scans/`,
+      `megalaunch-selection.json`, `recurring-runs/`, an unlisted entry, a
+      symlink pointing outside `.coga/`, and live state. Assert the report
+      (every entry with a size), what `--fix` removes and keeps, that the
+      symlink target survives, and that a second `validate` reports only the
+      kept entries.
+- [ ] `tests/test_run_state.py::test_validate_ignores_retired_areas_and_only_repairs_new_orphans`
+      is rewritten for the new policy. Its `orphan-tmp` assertions stay, and
+      its pending `step-exit-failed` marker must survive `--fix`.
+- [ ] Inventory consistency test: run `coga init` into a temp repo; every path
+      it creates under the Coga root and the host root matches a current
+      inventory entry. Every ignore line in the template
+      `src/coga/resources/templates/coga/.gitignore` and in
+      `commands/update.py` `_HOST_GITIGNORE_BODY` matches an inventory
+      `gitignore` entry, and vice versa. Every retired entry has a removal rule
+      and an `until`.
+- [ ] Dream's `validate-drift/run.py` `MACHINE_LOCAL_FIX_KINDS` includes
+      `retired-state`, so Dream never tries to commit the fix.
+- [ ] `coga-dev/principles` has the new principle next to "Coga is
+      stateless", in the wording the owner chose in `review-design` (recorded
+      on the blackboard). Implement does not reword it.
+- [ ] Docs updated in the same PR: `docs/release-notes/retired-coga-state.md`
+      (its "Upgrading leaves existing `.coga/` files in place" paragraph is
+      replaced with the validate/--fix behavior), the user topic that
+      documents `orphan-tmp` (`coga/launch`, "Run state") or the topic that
+      owns validate findings, `coga-dev/codebase` (new module in the source
+      map), and `coga-dev/packaging` (points to the inventory for
+      machine-local artifacts instead of restating the list).
+- [ ] `python -m pytest` passes; `coga validate --json` in this repo is clean
+      apart from pre-existing findings.
 
-### 3. Consequence: one inventory
+### Proposed shape
 
-Write the inventory of everything Coga writes today (tracked files under the Coga root,
-machine-local state under `.coga/`, the gitignored files `coga init` adds) in one place that
-`validate` reads, rather than another hand-kept list. Check it against
-`coga-dev/packaging` and the `tests/test_packaging.py` exceptions.
+1. **Inventory module: `src/coga/footprint.py`** (new, shared core; Q3 covers
+   placement). Pure data plus small helpers, standard library only:
 
-### Exit
+   ```python
+   @dataclass(frozen=True)
+   class Written:
+       path: str                 # POSIX-relative to its anchor; trailing "/" = directory
+       anchor: str               # "coga-root" | "host-root" | "work-dir"
+       owner: str                # writing module, e.g. "coga.commands.init"
+       since: str                # first version that wrote it, e.g. "0.2.0"
+       until: str | None = None  # last version that wrote it; None = still written
+       removal: str = "uninstall"  # "uninstall" | "fix" | "fix-unless-pending" | "report" | "check:<kind>"
+       tracked: bool = True      # committed to Git, or machine-local
+       gitignore: bool = False   # init adds an ignore line for it
+       note: str = ""
+   WRITTEN: tuple[Written, ...]
+   def retired_state_entries() -> dict[str, Written]   # top-level names under ".coga/"
+   ```
 
-- In a repo carrying the July 2026 install, `coga validate` reports it and `--fix` removes it.
-- Live state survives.
-- The principle is in `coga-dev/principles` in the owner's wording.
+   Current entries (implement confirms each against the code):
+   - Coga root, tracked, from `commands/init.py` `_do_init` copying
+     `resources/templates/coga/`: `coga.toml`, `context.md`, `.gitignore`,
+     `tasks/`, `recurring/`, `workflows/`, `bootstrap/`, the layout contexts
+     directory (see `config.resolve_layout_contexts_path`). From
+     `paths.logs_dir()` and `paths.ticket_log_path()`: `log/` and per-task
+     `events.log`.
+   - Coga root, machine-local, ignored: `coga.local.toml`
+     (`init.render_local_toml`) and the `.coga/` ignore line, kept so that
+     leftovers are never committed.
+   - Host root: `CLAUDE.md` and `AGENTS.md` (`init._write_agent_guides`), and
+     the host `.gitignore` managed block (`update.ensure_host_gitignore`).
+   - Work dir (outside the checkout): `coga-<repo>-<hash8>/`
+     (`run_state`; removal = the `orphan-tmp` sweep).
+   - The template ignore patterns `**/_template/` and `**/_template.md`, as
+     `gitignore` entries.
+
+   Retired entries under `.coga/` (`anchor="coga-root"`, path `.coga/<name>`):
+
+   | name | owner | written | removal |
+   |---|---|---|---|
+   | `src/`, `COGA_PIN`, `pyproject.toml`, `README.md`, `requirements.txt` | `coga.commands.init` (git-clone vendoring) | 0.2.0 (#454) – #590 | fix |
+   | `.venv/`, `bin/` | `coga.commands.init` (vendored CLI) | 0.2.0 – #759, before 0.4.0 | fix |
+   | `tmp/` | `coga.run_state` | – 4e83d6cfc | fix |
+   | `data/` | `coga.run_state` / step scripts (`COGA_TASK_DATA_DIR`, `step-exit-failed`, `rebase-saved/`) | – 4e83d6cfc | fix-unless-pending |
+   | `megalaunch-selection.json` | `coga_edge.megalaunch` | – c9fd8c247 | fix |
+   | `dream-scans/` | Dream scan protocol | – c9fd8c247 | fix |
+   | `recurring-runs/` | recurring runner | – recurring redesign | report (Q1) |
+   | `recurring-clone/` | recurring `scope: clone` | – recurring-clone-scope | report (Q1) |
+
+   Implement turns the commit and PR references into package versions
+   (from `git tag --contains` and the `pyproject.toml` version at each commit)
+   where they exist. Q4 asks whether ranges should be versions or dates. The
+   existing retired checks (`validate._check_legacy_shared_log` for
+   `coga/log.md`, `validate._check_retired_resources_dir` for `resources/`)
+   get inventory entries with `removal="check:legacy-shared-log"` and
+   `"check:retired-resource-overrides"`. Their code is unchanged.
+
+2. **Detection and removal: `src/coga/run_state.py`.** Add
+   `retired_state(cfg) -> list[RetiredEntry]` (path, size, matched `Written`
+   or `None`, pending paths for `data/`). Use the deleted
+   `legacy_state()` walk as a model: `lstat`, `_is_reparse_point`, never
+   follow links. Add `remove_retired(entry) -> list[str]`, which reuses
+   `_remove_tree()` (it already handles read-only trees and never follows
+   links) and `_summarize()`. Add a small `_human_size(n)` (for example
+   `173.4 MB`).
+
+3. **Reporting: `src/coga/validate.py` `_check_run_state()`.** After the
+   orphan sweep, call `run_state.retired_state(cfg)`. Without `fix`, append one
+   `Issue` per entry. With `fix`, remove entries whose rule allows it, append a
+   `Fix` for each, re-report the rest, then remove `.coga/` if empty. Update its
+   docstring, which currently says "report the retired areas read-only".
+
+4. **Dream:** add `"retired-state"` to `MACHINE_LOCAL_FIX_KINDS` in
+   `src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py`.
+
+5. **Tests:** the acceptance tests above. Keep `GENERATED_TEMPLATE_DIRS` in
+   `tests/test_packaging.py` as is, since it lists build artifacts and not only
+   Coga writes. Add a comment there that points to the inventory for the
+   `.coga` entry.
+
+6. **Docs:** the principle (owner wording), the release note, the user
+   topic, `coga-dev/codebase` and `coga-dev/packaging`, as listed in the
+   acceptance criteria.
+
+Order: inventory, then detection, validate, tests, Dream kind, docs and
+principle.
+
+### Out of scope
+
+- Refactoring `_check_legacy_shared_log` and `_check_retired_resources_dir`
+  into the generic retired check. They only get inventory entries.
+- Making `coga uninstall` or `coga init` read their path lists from the
+  inventory. The consistency test is the guard for now; a follow-up ticket can
+  remove the duplication.
+- Inventorying every file inside `tasks/`, `recurring/` and other directories
+  that contain files. The inventory works at the level of top-level paths and
+  named files.
+- Anything outside the checkout other than the launch work area: agent CLI
+  session files, uv tool installs, `~/.claude`.
+- Reading or migrating content from retired files (for example recovering a
+  `rebase-saved/` backup). Validate only reports it.
+- A `--fix` mode that removes `report`-rule or unlisted entries.
 
 ## Context
+
+### Code facts
+
+- `src/coga/run_state.py`: `sweep_orphans()` and `find_orphans()` handle
+  the launch work area. `_remove_tree()` removes a tree, retries once with
+  owner-writable directories and never follows links. `_is_reparse_point()`
+  is the Windows link guard. `legacy_state()`, `LegacyArea` and
+  `legacy_exit_marker()` were deleted in `c9fd8c247`; `git show
+  c9fd8c247 -- src/coga/run_state.py` has the old walk to use as a model.
+- `src/coga/validate.py`: `run()` calls `_check_run_state(cfg, report,
+  fix=fix)` last; `validate_task()` does not call it. `Issue`, `Fix` and
+  `Report` are the dataclasses near the top. `_check_legacy_shared_log()` and
+  `_check_retired_resources_dir()` are the existing one-off retired-path checks.
+- `src/coga/step_scripts.py` `exit_failure()` no longer reads
+  `.coga/data/tasks/<slug>/step-exit-failed` (removed in `c9fd8c247`). A
+  marker there is a handoff that was unfinished at upgrade. `rebase-saved/`
+  backups lived under `$COGA_TASK_DATA_DIR`, which was `.coga/data/...`
+  until `4e83d6cfc` ("Move launch scratch outside the checkout").
+- `src/coga/commands/update.py` `_HOST_GITIGNORE_BODY` and
+  `src/coga/resources/templates/coga/.gitignore` both ignore `.coga/` ("Keep
+  local recurring state and backups from earlier versions out of Git").
+- `src/coga/commands/init.py` `_do_init()` copies the template tree,
+  writes `coga.local.toml`, and calls `_write_agent_guides()` (CLAUDE.md,
+  AGENTS.md). `src/coga/commands/uninstall.py` `_Plan` lists the same
+  footprint for removal.
+- The vendored install: `d0645a197` (#454, 2026-06-26, v0.2.0 era) wrote
+  `COGA_PIN`, `requirements.txt` and the clone. `a96c3e1e0` (#590, 2026-07-17)
+  switched to vendoring the installed package. `38019f7c0` (#759,
+  2026-09-08) deleted the vendored venv and `bin/` wrapper. `v0.4.0` is
+  `7cccb27e4` (2026-10-02). magicator's `1bf1ce3a` is 2026-07-14.
+- `tests/test_run_state.py::test_validate_ignores_retired_areas_and_only_repairs_new_orphans`
+  pins the current "never read, reported or removed" policy. This ticket
+  changes it.
+- `tests/test_packaging.py` `GENERATED_TEMPLATE_DIRS` (`.coga`, `.venv`,
+  `.claude`, `.codex`, `__pycache__`) and the local-installation fixture paths
+  (`.coga/.venv/bin/activate`, `.coga/bin/coga`) treat these paths as
+  machine-local artifacts outside the definition inventory.
+  `docs/contexts/coga-dev/packaging/SKILL.md` restates this.
+- Dream `validate-drift/run.py` `MACHINE_LOCAL_FIX_KINDS = {"orphan-tmp"}`
+  filters out fixes that do not need a commit.
+- Release notes: `docs/release-notes/retired-coga-state.md` (current
+  "delete by hand" guidance) and `recurring-clone-scope.md`
+  (`recurring-clone/` "can be deleted by hand").
+- Principles: `docs/contexts/coga-dev/principles/SKILL.md`, bullet
+  "**Coga is stateless.**" under `## Principles`.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -163,3 +362,55 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/remove-the-retired-per-repo-coga-install-from-co
+base: main
+remote: origin
+
+## Open Questions
+
+**Q1. Reverse the `c9fd8c247` policy?** That commit (2026-12-04, after this
+ticket was written) chose "retired `.coga/` contents are never read, reported
+or removed" and told operators to delete them by hand. This spec reports all
+of `.coga/` and lets `--fix` remove the safe entries. Recommendation: reverse
+it as specified. `fix` covers the install, `tmp/`, `megalaunch-selection.json`
+and `dream-scans/`. `data/` is removed only when it has no `step-exit-failed`
+marker and no `rebase-saved/` backup. `recurring-runs/`, `recurring-clone/` and
+unlisted entries are report-only. The ticket's original wording treated
+`recurring-runs/` and `recurring-clone/` as live state; no current code reads
+them. Should `--fix` remove them too? (The `recurring-clone-scope` release
+note already says that directory can be deleted by hand.)
+
+**Q2. Principle wording (owner decides).** The draft goes next to "Coga is
+stateless". "State directory" is changed to "`.coga/`", which is now only a
+retired area:
+
+> - **Coga accounts for everything it writes.** Every path Coga writes, in the
+>   repo, in `.coga/` or in launch scratch, has a declared owner (a module and
+>   the versions that write it) and a removal path. When a version stops
+>   writing a path, the same change teaches `coga validate` to report it and
+>   `--fix` to remove it, so no upgrade leaves files behind silently.
+
+Owner decision: _(pending, review-design)_
+
+**Q3. Where does the inventory live?** The microkernel rule wants at least two
+real consumers for a new core module. With uninstall/init reuse out of scope,
+`validate` (through `run_state`) is the only production reader; the
+consistency test is the other user. Options: (a) new `src/coga/footprint.py`
+(recommended: it names the concept, and uninstall/init can become consumers
+later); (b) a `WRITTEN` table inside `run_state.py`.
+
+**Q4. Version ranges as package versions or commits/dates?** Several retired
+paths stopped between tags (#590, #759, `4e83d6cfc`, `c9fd8c247`).
+Recommendation: package versions where a tag brackets the change, otherwise
+"before <next tag>" with the commit in `note`.
+
+## Design notes
+
+- Investigated 2026-12-18 against `main` at `dabc16a4b`. No code in
+  `src/coga` writes under `.coga/`; `grep -rn '\.coga' src/coga` finds only
+  the gitignore lines.
+- `data/` can contain unique work (`rebase-saved/` backups as well as
+  `step-exit-failed` markers), so the pending-handoff rule covers both.
