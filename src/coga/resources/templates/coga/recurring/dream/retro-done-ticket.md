@@ -13,10 +13,10 @@ partitions the tickets that hold new knowledge into coherent themes and opens
 one reviewable PR per theme with the knowledge edits and, for each contributing
 source on the base, its `## Retro` marker and deletion. For a source on the
 base carrying no new durable knowledge, use the reference-pin PR if
-**Inbound references** finds a reference. For an unreferenced source, run
+**Inbound references** finds a reference. For an unreferenced source with no
+new knowledge, leave deletion to Dream when follow-ups remain. Otherwise run
 `coga delete <slug>` in the isolated checkout and record the deletion through
-ordinary Git. Recovery for sources
-on the base is via `git restore`.
+ordinary Git. Recovery for sources on the base is via `git restore`.
 
 Retro runs only inside a subagent that works in a dedicated isolated
 checkout: its cwd, or, when the agent's subagents take no cwd (Codex), the
@@ -27,7 +27,7 @@ caller-created linked worktree. If the managed sandbox makes the caller's
 real remote. The caller fetches the configured base branch first and bases a
 unique temporary branch on that fresh tip. It also passes a read-only snapshot
 of the live Retro inputs, then explicitly removes the isolated checkout after
-every mutation is durable. Every knowledge-PR branch switch and direct delete
+every mutation is durable. Every Retro branch switch and direct delete
 happens inside that boundary, never in the caller's or operator's primary
 checkout.
 
@@ -35,10 +35,8 @@ checkout.
 
 - Purpose: extract durable knowledge from one terminal ticket or every
   eligible done and canceled ticket in a single run, hand a canceled
-  ticket's remaining work to the caller as follow-ups, and delete every processed source task on the base — a
-  knowledge-bearing ticket through its reviewable knowledge PR, a
-  no-durable-knowledge ticket through a reference-pin PR when needed, otherwise
-  directly via `coga delete`.
+  ticket's remaining work to Dream, and determine how to delete every processed source task
+  under step 9.
 - Runs: one subagent that reads this file and processes
   `<task-slug> [<task-slug> ...]`, with a dedicated isolated checkout as its
   cwd, after a human chooses one exact terminal
@@ -60,15 +58,14 @@ checkout.
   task (see **Inbound references**).
 - Action: `pr-required` for knowledge edits and the source-task deletions
   bundled with them and for reference repoints; `direct-delete` for
-  unreferenced no-durable-knowledge source tasks.
+  unreferenced no-durable-knowledge source tasks without follow-ups.
+  Return `pending-delete` for those with follow-ups.
   Every Retro knowledge edit lands in a reviewable PR; the caller's knowledge
   files stay unchanged. Review the scoped diff before committing each batch.
-- Idempotency: for each source task on the base, the task directory is gone, or an open PR
-  is deleting the source task directory: a knowledge PR that also adds its
-  `## Retro` marker, or the run's reference-pin PR. A
-  no-durable-knowledge ticket without inbound references is direct-deleted
-  during the run, so afterward its directory is simply gone. A processed `## Retro` marker on a still-present
-  directory does not settle the task — Retro re-picks it for deletion.
+- Idempotency: skip absent sources and sources touched by open PRs. A
+  pending deletion stays on the base until Dream publishes the follow-ups
+  and deletion together. If interrupted, the source remains eligible.
+  A processed `## Retro` marker alone does not settle the task.
 - Stop and ask: the cwd is not a verified linked worktree or independent clone
   distinct from the caller's checkout, the caller did not supply a complete
   evidence snapshot and caller repo root, the isolated checkout lacks a valid
@@ -78,8 +75,8 @@ checkout.
   outside the allowed files or the exact source task directories.
 - Output: one coherent PR per knowledge theme, each with knowledge edits and
   the deletion of contributing sources on the base;
-  no-durable-knowledge tickets removed by direct `coga delete` with no PR,
-  except those with inbound references, which leave in one reference-pin PR.
+  one reference-pin PR for referenced sources without knowledge edits,
+  and direct deletions or pending deletions for the rest.
 - Progress: an append-only `progress.md` beside the read-only `evidence/`
   snapshot in a unique, writable caller-owned run directory outside every
   checkout. Verify it is writable before any remote mutation. It carries one
@@ -112,11 +109,8 @@ Do:
 - for a knowledge-bearing source task on the base, append or update exactly one `## Retro`
   marker in its `ticket.md` blackboard region and delete its directory in the same knowledge
   PR;
-- for a no-durable-knowledge source task on the base, delete its directory directly with
-  `coga delete <slug>` from a linked worktree, or
-  ordinary `coga delete <slug>` from an independent clone — no marker or PR,
-  and no mutation of the operator's checkout — unless a tracked file still
-  references it (see **Inbound references**);
+- for a source without new knowledge, check **Inbound references** and
+  follow step 9 to choose reference-pin PR, pending or direct deletion;
 - before deleting any source task on the base, repoint every live-tree reference to it in
   the same change;
 - open one PR per coherent knowledge theme with the knowledge edits and
@@ -130,8 +124,7 @@ Do not:
   to this run;
 - delete local or remote git branches;
 - open a delete-only PR, fold a deletion into a `## Pruned` section, or open any
-  PR for a no-durable-knowledge ticket other than the run's reference-pin PR —
-  those on the base are direct-deleted via `coga delete`;
+  PR for a no-durable-knowledge ticket other than the run's reference-pin PR;
 - land a deletion that leaves a live-tree reference to the deleted task;
 - open a marker-only PR — a PR whose only change is a blackboard `## Retro`
   marker with the source task directory left in place;
@@ -241,8 +234,9 @@ blackboard. Classify what it holds:
 
 Skip **Done is a status, not a receipt** for a canceled ticket: it claims
 nothing shipped. A canceled ticket with knowledge takes the knowledge-PR
-route; one with only follow-ups, or nothing, takes the no-durable-knowledge
-route once its follow-up receipts are written.
+route. Check inbound references before choosing a route for the rest.
+Never direct-delete a source with follow-ups. The caller files them in
+Phase 6, so scratch receipts cannot be the only record left after deletion.
 
 ### Inbound references
 
@@ -294,7 +288,7 @@ Where the repoint lands depends on the source:
   repointed doc needs review like any other edit. Collect every such source in
   the run into one reference-pin PR. That PR repoints their references and
   deletes those source tasks, and changes nothing else. It carries no `## Retro`
-  marker. A source with no references is direct-deleted as usual.
+  marker. For a source without references use step 9.
 
 ## Isolation boundary
 
@@ -418,6 +412,7 @@ not batched at the end:
 start — <slug>[, <slug> ...]
 read <slug> — <extract | delete>
 follow-up <slug> — follow-ups/<slug>-<n>.md
+pending-delete <slug>
 pr <theme | pin-references> — <url> — <slug>[, <slug> ...]
 deleted <slug>
 complete — <N> PRs, <M> direct deletes, <K> tickets
@@ -426,11 +421,13 @@ complete — <N> PRs, <M> direct deletes, <K> tickets
 `read` is written when a ticket's classification is settled (step 6).
 `follow-up` is written once per piece of a canceled ticket's remaining work,
 after `read` and before any deletion of that source: first write
-`<run-dir>/follow-ups/<slug>-<n>.md`, holding a `title:` line, a `target:`
+`<run-dir>/follow-ups/<slug>-<n>.md`, holding a slash-free `title:` line, a `target:`
 line naming the path or area the work touches, and a plain-prose
 description with no `## ` heading that states the work, why it still
-matters and the source's cancellation reason. Then append the receipt. `pr`
-when its branch is pushed and the PR exists (step 11), naming every source
+matters and the source's cancellation reason. Then append the receipt.
+For a source left to Phase 6, append `pending-delete` after all its follow-up
+receipts. Count it in the ticket total only, never as a direct delete.
+Append `pr` when its branch is pushed and the PR exists (step 11), naming every source
 task it deletes or carries knowledge from; `deleted` after each direct
 `coga delete` lands (step 9);
 `complete` as the run's last action before its final message, only after every
@@ -486,8 +483,8 @@ any snapshot task is neither `status: done` nor `status: canceled`, any
 required evidence file is missing,
 a selected source task does not exist in the isolated base, a
 single coherent theme cannot be kept within
-the per-PR hard limits, or there is already an open PR adding a `## Retro`
-marker for the same source task.
+the per-PR hard limits, or an open PR touches any file under the resolved
+task directory. Stop if open PR coverage cannot be verified.
 
 ## Workflow
 
@@ -544,7 +541,7 @@ marker for the same source task.
    extracted and not bundled into any knowledge PR. Run the **Inbound
    references** search for every source task on the base. For a
    no-durable-knowledge source on the base, use the reference-pin PR when
-   referenced or direct `coga delete <slug>` otherwise (step 9).
+   referenced. Otherwise follow step 9.
 
 6. **Classify each candidate.**
    Use this table:
@@ -599,8 +596,14 @@ marker for the same source task.
    that records its `## Retro` marker, after recording that marker — in its
    theme's knowledge PR, together with the repoint of its inbound references.
    A no-durable-knowledge source task with inbound references is deleted in the
-   reference-pin PR, together with those repoints. Any other source task with
-   no new durable knowledge is deleted
+   reference-pin PR, together with those repoints. Include every follow-up
+   for a PR source in that PR's body (see **PR Body**).
+
+   For an unreferenced source with no new durable knowledge but remaining
+   work, record `pending-delete <slug>` and leave the source intact. Dream
+   deletes it in Phase 6 once all its follow-ups have owners.
+
+   Only an unreferenced source with neither new knowledge nor follow-ups is deleted
    **directly** from a clean, unique temporary branch based on the freshly
    fetched base. Run `coga delete <slug>` (it moves each `events.log` in the
    task directory to `coga/log/retired/<ref>.log`, removes the directory and
@@ -618,7 +621,7 @@ marker for the same source task.
    reference repoints, unless the human explicitly asked for something else.
    Confirm every knowledge-bearing source on the base is deleted in exactly
    one PR, every no-durable-knowledge source on the base is routed to direct
-   deletion or the reference-pin PR. Re-run
+   deletion, pending deletion or the reference-pin PR. Re-run
    the inbound-reference search against each branch, and against the tree before
    each direct delete. It must find no live-tree reference to any task that the
    branch or delete removes.
@@ -638,9 +641,8 @@ marker for the same source task.
    referenced no-durable-knowledge tickets, open the reference-pin PR the same
    way, from a unique `codex/retro-pin-references-<run-id>` branch, titled
    `Pin links to deleted tickets`. Never reuse another run's branch. After
-   pushing the knowledge branches, remove the remaining unreferenced
-   no-durable-knowledge sources on the base from the isolated checkout's
-   clean temporary branch using step 9. Never branch-switch or refresh the
+   pushing the knowledge branches, perform only step 9's direct deletions
+   from the isolated checkout's clean temporary branch. Never branch-switch or refresh the
    caller's checkout.
 
 12. **Hand PR FYIs to the caller.**
@@ -681,6 +683,10 @@ Knowledge PR — use this shape:
   inventory, and the per-PR coherence limits.
 ```
 
+For both PR types, include a `Follow-ups` section whenever any source has
+remaining work. Copy each follow-up's full title, target and description
+under its source slug into the PR body at creation. Never link to scratch.
+
 Include the applicable Source bullets. The reference-pin PR uses the same shape. Its Summary names the
 no-durable-knowledge tickets, its Source omits the Markers bullet (there are no
 markers), and its Classification lists only the `Repointed references`. Its
@@ -695,6 +701,6 @@ Each knowledge PR should make future task prompts better, and must stay small
 enough to review and describe with one clear title — that is what the per-PR
 limits protect. Splitting a run into several focused PRs is correct; a single
 sprawling PR is not. A ticket with no new durable knowledge contributes no
-knowledge edit. A source on the base leaves via direct `coga delete` when
-unreferenced or through the reference-pin PR when referenced. Never open a
+knowledge edit. It leaves via direct or pending deletion when unreferenced
+or through the reference-pin PR when referenced. Never open a
 marker-only PR.

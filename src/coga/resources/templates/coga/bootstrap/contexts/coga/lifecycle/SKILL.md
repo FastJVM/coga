@@ -50,10 +50,10 @@ whole session. Status therefore never says whether a session is live;
   [coga/knowledge](../knowledge/SKILL.md) names, before or with the cancel,
   and let the cancellation reason point there. Dream's knowledge scan is the
   backstop for one that did not land.
-- A terminal ticket stays on disk until it is retired. Dream's Phase 4 retires
-  every eligible `done` and `canceled` ticket on its weekly run: it carries
-  forward durable knowledge and, for a canceled ticket, files its remaining
-  work as follow-up tickets, then deletes the source. A ticket with a live
+- A terminal ticket stays on disk until it is retired. Dream's weekly run reviews
+  eligible `done` and `canceled` tickets in Phase 4. It preserves durable
+  knowledge in PRs and files remaining work from canceled tickets in Phase 6.
+  Sources retire directly or when their deletion PRs merge. A ticket with a live
   recorded checkout or an open PR editing its directory is skipped and listed
   in the run summary until a later run can retire it. `coga retire <slug>`
   retires one ticket sooner by hand. The

@@ -139,8 +139,8 @@ def test_dream_documents_the_contract_audit_phase() -> None:
     assert "never read them whole" in doc_norm
     # Phase 6 disposition routes `drift` findings to a proposal PR.
     assert (
-        "Every Phase 1 `pr-proposal` or `human-needed` issue and every Phase 2 "
-        "and Phase 3 finding gets a durable home"
+        "Every Phase 1 `pr-proposal` or `human-needed` issue, Phase 2 or 3 finding "
+        "and Phase 4 follow-up gets a durable home"
     ) in " ".join(text.split())
     assert "- `drift` — open a proposal PR" in text
 
@@ -187,10 +187,10 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     assert "Open no PR and file no carrier ticket" in norm
     assert "launches a task to review the source and carry forward lasting knowledge" in norm
     assert "`coga retire` deletes a done ticket without Retro, so this finding is the only route" in norm
-    assert "`done` or `canceled` — already handled by Phase 4" in norm
+    assert "`done` or `canceled` — use the actual Phase 4 disposition" in norm
     assert "`canceled+checkout` — the source ticket is retirement debt" in norm
     assert "`canceled` — the source ticket is retirement debt" not in norm
-    assert "Phase 4 Retro reviews and retires it this run" in scan_norm
+    assert "Phase 4 checks eligibility before Retro reviews it" in scan_norm
     assert "Open a proposal PR that edits the target context with the durable fact" in norm
     assert "a done or canceled ticket holds durable knowledge" in scan_norm
     assert "abandoned design is not durable knowledge" in scan_norm
@@ -230,7 +230,10 @@ def test_dream_phase4_selects_canceled_tickets_by_the_done_ticket_gates() -> Non
     assert "its resolved task directory under `coga/tasks/` still exists" in phase4
     assert "records no live checkout" in phase4
     assert "A probe that cannot answer (an unreadable branch list, an unreachable remote) counts as live" in phase4
-    assert "no open PR is adding its `## Retro` marker or deleting that resolved task directory" in phase4
+    assert "no open PR touches any file under that resolved task directory" in phase4
+    assert "including attachments, renames and deletions" in phase4
+    assert "If PR coverage cannot be verified, skip and report the ticket" in phase4
+    assert "each open-PR skip with its PR" in phase4
     assert "it is not a recurring run (`recurring/<name>`)" in phase4
     assert "Eligibility gates are the same for both statuses" in phase4
     # Skipped tickets: left on disk, listed, never retired from Dream by hand.

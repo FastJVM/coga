@@ -150,7 +150,32 @@ def test_canceled_tickets_retire_through_dream_retro_and_retire_md() -> None:
     assert "copy each one into this task's `## Findings` as a `gap` finding" in dream
     assert "every `follow-up` receipt is copied into `## Findings`" in dream
     assert (
-        "A `gap` with `follow-up-of: <source-slug>` is a retired canceled ticket's remaining work"
+        "A `gap` with `follow-up-of: <source-slug>` is a canceled ticket's remaining work"
         in dream
     )
     assert "Phase 4 also leaves canceled tickets for retirement" not in dream
+    assert "an open PR touches any file under the resolved task directory" in retro
+
+
+def test_dream_preserves_follow_ups_before_publishing_deletion() -> None:
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
+    dream = " ".join((DREAM / "ticket.md").read_text(encoding="utf-8").split())
+    phase4 = dream[dream.index("### Phase 4 — Retro") : dream.index("### Phase 5")]
+    phase6 = dream[dream.index("### Phase 6 — disposition") :]
+
+    # A knowledge or reference-pin PR can merge before Phase 6 files anything.
+    assert "For both PR types, include a `Follow-ups` section" in retro
+    assert "full title, target and description under its source slug" in retro
+    assert "its body includes every follow-up in full" in phase4
+
+    # Without a PR, only Dream can publish the source deletion with the tickets.
+    assert "Never direct-delete a source with follow-ups" in retro
+    assert "record `pending-delete <slug>` and leave the source intact" in retro
+    assert "Copy that receipt alongside its findings" in phase4
+    assert "every Phase 4 follow-up by class" in phase6
+    pending = phase6[phase6.index("May change — pending deletions") :]
+    assert pending.index("existing or newly created open ticket") < pending.index("coga delete")
+    assert "Recheck Phase 4's eligibility gates" in pending
+    assert "If any check fails, leave the source in place" in pending
+    assert "commit the deletion and retired log together with any new tickets" in pending
+    assert "Never delete a PR source here" in pending
