@@ -2,7 +2,7 @@
 
 It is the corpus read of the run: across its shards the scan covers every ticket
 body and blackboard, and every context and workflow file, and compares
-them. Running it in the decide half, before Phase 4 deletes any done ticket,
+them. Running it in the decide half, before Phase 4 deletes any terminal ticket,
 means no evidence is lost.
 
 The scan runs as **bounded shards, not one sweep**. Dream partitions the corpus
@@ -121,20 +121,24 @@ inside the subagent. Classify each finding as exactly one of:
     remote, and every recorded `worktree:` directory is gone (or is a primary
     checkout). A foreign primary is exempt only from directory debt; check its
     branches in that clone. Unknown probes count as live. A written line
-    naming a deleted branch is not live. Phase 4 Retro extracts
-    it this run.
+    naming a deleted branch is not live. Phase 4 checks the other gates before extraction.
   - `source: done+checkout` — `status: done` with a live `## Dev` checkout.
     This is retirement debt that Phase 4 skips, and `coga retire <slug>`
     deletes it without Retro, so Phase 6 opens the proposal PR for it.
-  - `source: canceled` — `status: canceled`. This is retirement debt:
-    `coga retire <slug>` launches a review task to carry forward lasting
-    knowledge or file follow-ups before removing the source, so Phase 6
-    lists the finding under retirement debt rather than opening a PR. A canceled ticket's abandoned design
+  - `source: canceled` — `status: canceled` with no live `## Dev` checkout,
+    by the same rule as `source: done`. Phase 4 checks eligibility before Retro
+    reviews it. A canceled ticket's abandoned design
     is not durable knowledge; only a reusable fact it discovered along the
     way — a gotcha, a verified behavior, a measured limit — qualifies.
     So does an owner decision *not* to act that the ticket recorded (what was
     declined, why, and what would reopen it) when the topic owning that
     subject does not already state it; `coga/knowledge` owns where it lands.
+  - `source: canceled+checkout` — `status: canceled` with a live `## Dev`
+    checkout. This is retirement debt that Phase 4 skips until the checkout
+    is gone; `coga retire <slug>` launches a review task to carry forward
+    lasting knowledge or file follow-ups before removing the source, so
+    Phase 6 lists the finding under retirement debt rather than opening a PR.
+    The same qualification rules apply.
 
   Read `status:` and `## Dev` from the ticket itself; the index entry alone is
   not evidence. A ticket in any other status holds working state, not

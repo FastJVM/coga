@@ -141,10 +141,10 @@ before/after layer sizes on the blackboard. A moved section leaves a
 same-named heading holding only the pointer, so references to it (an
 evaluator review citing `## Design`) still resolve.
 
-The remedy is for live tickets. A flagged `done` ticket is not trimmed: one
-with no live recorded checkout is left to Dream's retro pass, and one with a
-live checkout is retirement debt that `coga retire <slug>` deletes without
-Retro ([Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) owns that split). A section a writer rewrites
+The remedy is for live tickets. A flagged `done` or `canceled` ticket is not
+trimmed: one with no live recorded checkout is left to Dream's retro pass, and
+one with a live checkout is retirement debt that a later Dream run retires once
+the checkout is gone, or `coga retire <slug>` retires sooner ([Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) owns that split). A section a writer rewrites
 every run (a recurring template's state, Dream's own per-run report) is not
 trimmed by hand either: the next run overwrites the edit, and
 [coga/period-task](../period-task/SKILL.md) says to touch only your own keys.

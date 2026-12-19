@@ -127,15 +127,16 @@ is `coga status` and the ticket bodies; stage posture is
   Retro-first, and every processed done ticket is deleted — in a knowledge PR
   when it holds durable knowledge, otherwise directly. Contract:
   [`coga/recurring/dream/ticket.md`](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md).
-- **Canceled retirement stays a review, not Retro (2026-12-01).** `coga
-  retire <slug>` on a canceled ticket creates the `retire.md` review task; it
-  does not delegate to Retro, whose removal from this path in `91c688048` was
-  deliberate (restoring it re-adds the isolated-checkout PR machinery). Dream
-  therefore lists `source: canceled` extracts as retirement debt rather than
-  opening a PR. Reopen when canceled retirement becomes deterministic with no
-  agent (parked `_v2/add-a-failed-terminal-status`): the no-PR rationale then
-  lapses. Contract:
-  [`bootstrap/retire/ticket.md`](../../../../src/coga/resources/templates/coga/bootstrap/retire/ticket.md).
+- **Dream retires canceled tickets too (owner, 2026-12-18).** Nobody ran
+  `coga retire` once per canceled ticket, so they piled up (38 in one client
+  repo). Dream's Phase 4 now passes eligible canceled tickets to Retro with
+  the `retire.md` review rules, behind the same gates as done tickets, and
+  Retro hands remaining work back as `follow-up` receipts that Phase 6 files.
+  A bulk `coga retire` was rejected: it stays manual, so the debt returns.
+  `coga retire <slug>` itself is unchanged and still does not delegate to
+  Retro (removed in `91c688048`; restoring it would duplicate the
+  isolated-checkout PR machinery in a second caller). Contract:
+  [`recurring/dream/ticket.md`](../../../../src/coga/resources/templates/coga/recurring/dream/ticket.md).
 - **Ticket metadata is cut to what is read; routing is derived.** Operators
   come from the frozen step's role (`owner` | `agent` | `other-agent`) through
   one pure resolver; `agent:` is frozen when the step is first seeded;
