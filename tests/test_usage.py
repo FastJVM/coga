@@ -1053,6 +1053,8 @@ def test_load_schema_two_record_without_exit_fields_reads_null(
     older = json.loads(dataclasses.replace(interrupted, slug="old-work").to_json())
     del older["exit_code"]
     del older["exit_kind"]
+    del older["failure_output"]
+    del older["failure_exception"]
     _write(
         _legacy_log(coga_os),
         "2026-10-15 12:00 [old-work] [system] "
@@ -1067,6 +1069,8 @@ def test_load_schema_two_record_without_exit_fields_reads_null(
 
     assert old_record.exit_code is None
     assert old_record.exit_kind is None
+    assert old_record.failure_output is None
+    assert old_record.failure_exception is None
     assert new_record == interrupted
     with pytest.raises(ValueError, match="exit_kind"):
         UsageRecord.from_json(
@@ -1751,3 +1755,149 @@ def test_load_records_reads_every_log_once_per_record(tmp_path: Path) -> None:
     retired.write_text(_record_line(two) + _record_line(three), encoding="utf-8")
 
     assert load_records(cfg) == [one, two, three]
+
+
+def _failure_capture_setup(tmp_path: Path, monkeypatch) -> Path:
+    coga_os = tmp_path / "coga"
+    _write(
+        coga_os / "coga.toml",
+        """
+        version = 1
+        [agents.codex]
+        cli = "codex"
+        file = "AGENTS.md"
+        """,
+    )
+    _write(coga_os / "coga.local.toml", 'user = "marc"\n')
+    monkeypatch.setattr(
+        "coga.usage.parse_session",
+        lambda *args, **kwargs: ParsedUsage(
+            provider="openai",
+            model=None,
+            session_id=None,
+            input_tokens=None,
+            cache_creation_input_tokens=None,
+            cache_read_input_tokens=None,
+            output_tokens=None,
+            usage_status="unknown",
+            reason="codex rollout not found for cwd: /x",
+        ),
+    )
+    return coga_os
+
+
+def _capture_failure(coga_os: Path, **kwargs) -> None:
+    start, end = _window()
+    capture_session(
+        cfg=load_config(coga_os),
+        title="Work",
+        slug="work",
+        step="implement",
+        agent="codex",
+        cli="codex",
+        cwd=coga_os,
+        session_id=None,
+        pre_existing=None,
+        window_start=start,
+        window_end=end,
+        **kwargs,
+    )
+
+
+def test_capture_records_and_prints_failure_output_and_exception(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+
+    _capture_failure(
+        coga_os,
+        secret_values=("s3cr3t",),
+        outcome_status="failed",
+        exit_code=1,
+        exit_kind="natural",
+        failure_output="Error: token s3cr3t rejected",
+        failure_exception="OSError: s3cr3t",
+    )
+
+    record = load_records(load_config(coga_os))[0]
+    assert record.failure_output == "Error: token [REDACTED] rejected"
+    assert record.failure_exception == "OSError: [REDACTED]"
+    err = capsys.readouterr().err
+    assert "Error: token [REDACTED] rejected" in err
+    assert "supervisor error: OSError: [REDACTED]" in err
+    assert "s3cr3t" not in err
+
+
+@pytest.mark.parametrize(
+    ("secret", "text", "truncated"),
+    [
+        ("testkey-abcdef", "testkey-abcdef" + "x" * 4080, False),
+        ("testkey-abcdef", "key-abcdef\nagent", True),
+        ("ab", "ab" * 2048, False),
+        ("testkey-abcdef ", "testkey-abcdef \n", False),
+    ],
+    ids=["text-cut", "raw-cut", "marker-expansion", "trailing-space"],
+)
+def test_failure_output_redacts_before_clipping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    secret: str, text: str, truncated: bool,
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+    _write(coga_os / "tasks/work/ticket.md", "Work")
+    _capture_failure(
+        coga_os,
+        secret_values=(secret,),
+        outcome_status="failed",
+        failure_output=text + " failed",
+        failure_output_truncated=truncated,
+    )
+    record, = load_records(load_config(coga_os))
+    assert record.failure_output and record.failure_output.endswith("failed")
+    assert len(record.failure_output) <= 4096
+    log = (coga_os / "tasks/work/events.log").read_text(encoding="utf-8")
+    err = capsys.readouterr().err
+    assert record.failure_output in err
+    assert "abcdef" not in log + err
+    assert "abab" not in log + err
+
+
+def test_failure_output_short_secret_cannot_expand_a_cut_secret() -> None:
+    assert usage._bounded_failure_output(
+        "BCDEF1234 request failed", ("ABCDEF1234", "BC"), truncated=True
+    ) == "request failed"
+
+
+def test_capture_drops_failure_fields_for_completed_session(
+    tmp_path: Path, monkeypatch
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+
+    _capture_failure(
+        coga_os,
+        outcome_status="completed",
+        exit_code=0,
+        exit_kind="natural",
+        failure_output="Bye",
+    )
+
+    record = load_records(load_config(coga_os))[0]
+    assert record.failure_output is None
+    assert record.failure_exception is None
+
+
+def test_capture_drops_failure_output_when_redaction_is_unknown(
+    tmp_path: Path, monkeypatch
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+
+    _capture_failure(
+        coga_os,
+        secret_values=None,
+        outcome_status="failed",
+        failure_output="maybe a secret",
+        failure_exception="RuntimeError: boom",
+    )
+
+    record = load_records(load_config(coga_os))[0]
+    assert record.failure_output is None
+    assert record.failure_exception == "RuntimeError: boom"

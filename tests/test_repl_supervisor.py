@@ -3,6 +3,7 @@ sentinel-file done signal."""
 
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import sys
@@ -18,6 +19,8 @@ from coga.repl_supervisor import (
     _TIMEOUT_EXIT_CODE,
     _TTY_SANITIZE,
     AgentCliNotFound,
+    OutputTail,
+    _forward_input,
     _classify_exit,
     _sentinel_signals_done,
     ReplOutcome,
@@ -750,3 +753,97 @@ def test_terminal_ticket_backstop_waits_for_a_live_pending_command(
     assert (outcome.kind, outcome.done_signalled) == ("done", False)
     assert outcome.reason == "ticket-terminal (done; done signal not observed)"
     assert seen and all(seen)
+
+
+@posix_pty_only
+def test_output_tail_keeps_error_of_child_that_exits_quickly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A TUI that prints its error on the alternate screen and exits 1 within
+    a second leaves nothing on the terminal; the tail still holds it."""
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    tail = OutputTail()
+    devnull_out = os.open(os.devnull, os.O_WRONLY)
+    devnull_in = os.open(os.devnull, os.O_RDONLY)
+    script = (
+        "printf '\\033[?1049h\\033[1;31mError:\\033[0m config is invalid\\r\\n';"
+        "printf '\\033[?1049l'; exit 1"
+    )
+    started = time.monotonic()
+    try:
+        outcome = run_with_done_marker(
+            ["bash", "-c", script],
+            env={"PATH": os.environ.get("PATH", "")},
+            output_fd=devnull_out,
+            input_fd=devnull_in,
+            output_tail=tail,
+        )
+    finally:
+        os.close(devnull_out)
+        os.close(devnull_in)
+    assert time.monotonic() - started < 5
+    assert (outcome.exit_code, outcome.kind) == (1, "natural")
+    assert tail.text().strip() == "Error: config is invalid"
+    assert not tail.truncated
+
+
+def test_output_tail_is_bounded_and_stripped() -> None:
+    tail = OutputTail()
+    for index in range(2000):
+        tail.feed(f"\x1b[2K\x1b]0;title\x07line {index}\r\n".encode())
+    text = tail.text()
+    assert tail.truncated
+    assert len(text) <= 16384
+    assert text.rstrip().endswith("line 1999")
+    assert "\x1b" not in text and "\r" not in text and "title" not in text
+
+
+def test_output_tail_without_printable_output_is_blank() -> None:
+    tail = OutputTail()
+    tail.feed(b"\x1b[?1049h\x1b[?1049l\r\n")
+    assert not tail.text().strip()
+
+
+def test_stdin_write_propagates_unexpected_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def write(fd: int, data: bytes) -> int:
+        raise OSError(errno.EBADF, "bad descriptor")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "write", write)
+        with pytest.raises(OSError, match="bad descriptor"):
+            _forward_input(42, b"keys")
+
+
+@posix_pty_only
+def test_stdin_write_after_child_exit_ends_through_eof(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keystrokes that arrive after the child died fail with EIO on the
+    master; the loop must drop them and end through EOF and waitpid."""
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    real_write = os.write
+    failed: list[int] = []
+
+    def write(fd: int, data: bytes) -> int:
+        if data == b"keys":
+            failed.append(fd)
+            raise OSError(5, "Input/output error")
+        return real_write(fd, data)
+
+    monkeypatch.setattr("coga.repl_supervisor.os.write", write)
+    read_fd, write_fd = os.pipe()
+    real_write(write_fd, b"keys")
+    os.close(write_fd)
+    devnull_out = os.open(os.devnull, os.O_WRONLY)
+    try:
+        outcome = run_with_done_marker(
+            ["bash", "-c", "sleep 0.3; exit 3"],
+            env={"PATH": os.environ.get("PATH", "")},
+            output_fd=devnull_out,
+            input_fd=read_fd,
+        )
+    finally:
+        os.close(devnull_out)
+        os.close(read_fd)
+    assert failed
+    assert (outcome.exit_code, outcome.kind) == (3, "natural")
