@@ -5,8 +5,8 @@ owner: nicktoper
 created: 2026-12-18 10:27
 agent: claude
 contexts:
-  - coga/recurring
-  - coga-dev/principles
+- coga/recurring
+- coga-dev/principles
 workflow:
   name: code/with-review
   enter: git/ticket-enter
@@ -29,7 +29,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -133,4 +133,88 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+branch: coga/name-the-blocking-reason-in-the-recurring-open-r
+base: main
+remote: origin
+
+## Implementation notes
+
+- `run_status` (`src/coga/recurring.py`) now returns `Open ask: <oldest open
+  ## Blockers reason>` for a blocked run, then any pending exit handoff. Both
+  the scan path and `run_recurring_named` use it, so `_report_open_run`
+  (`src/coga/recurring_runner.py`) gets the ask for the alert and appends it
+  to the outcome reason: `skipped (open run (blocked): Open ask: ...)`. The
+  `open run (<status>)` prefix is unchanged, so autofix's `_SWEEP_PROBLEM`
+  regex and older greps still match.
+- `run_script_chain` (`src/coga/launch_script.py`) now returns
+  `last_line(stderr_tail)` as `stop_reason` when `ticket.py` exits non-zero.
+  `_exit_failed_script` passes it on as `LaunchBail.reason`, and
+  `_unfinished_reason` already formats `ticket.py exited <n>: <detail>`. The
+  line is the last line of the text `events.log` records. Side effect:
+  `coga launch` prints that line once more in red after "Script exited with N."
+- No stale-edge-code detection was added.
+- `coga validate --json` errors come only from the unrelated
+  `idle-repo-issue` ticket (legacy `skills:` workflow keys), which predates
+  this change.
+
+## PR
+
+```yaml
+title: Name the blocking reason in the recurring open-run skip alert
+author: claude
+author_evidence: Implement step ran in a Claude Code session (claude-opus-5-5) under coga megalaunch.
+head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
+base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
+depth: skim
+rationale: >-
+  Bounded change to alert and blocker-ask wording plus one stop_reason value. Read the
+  description for the outcome-line format change, which makes existing
+  `skipped (open run (blocked))` greps match only as a prefix.
+implementation: >-
+  run_status returns a blocked run's oldest open ## Blockers ask, and _report_open_run adds
+  it to the alert and the outcome reason. run_script_chain returns the last line of a failed
+  ticket.py's stderr tail as stop_reason, so the runner's ask reads
+  `ticket.py exited <n>: <failure line>`.
+deviations: >-
+  None. No stale-edge-code detection was added.
+limitations: >-
+  `coga launch` of a failing stateful ticket.py now prints the failure line once more (red)
+  after "Script exited with N.". Native Windows/macOS verification is deferred to release.
+  Ran on Python 3.12.12, not the 3.11 floor.
+files:
+  src/coga/recurring.py: run_status names a blocked run's oldest open ask.
+  src/coga/recurring_runner.py: Open-run outcome reason carries the detail.
+  src/coga/launch_script.py: A failed ticket.py's failure line becomes the chain stop reason.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: Owns the open-run alert contract.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Overview summary linking the alert contract.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: ticket.py failure ask now includes the failure line.
+  tests/test_recurring.py: >-
+    New end-to-end test of the ticket.py crash ask and skip alert, a run_status unit test,
+    and updated outcome-line assertions.
+  tests/test_recurring_enter_exit.py: Outcome-line assertion now expects the open ask.
+review:
+  reviewer: claude
+  kind: self
+  status: passed
+  head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
+  base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
+  detail: >-
+    Self-review by the implementing session. Independent review is left to the
+    workflow's review step.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
+    base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
+    detail: 3186 passed, 27 skipped in 219s (Linux, Python 3.12.12).
+  - command: .venv/bin/coga validate --json
+    status: failed
+    head: 1f86490f11b0c4fbcee8930ec71ae430298d35d6
+    base: 435489e66e4ad6576df5d2be23f1fe3069f488b0
+    detail: >-
+      Errors only on the unrelated idle-repo-issue ticket (legacy `skills:` workflow keys,
+      which predate this change). None come from files this change touches.
+```
+
