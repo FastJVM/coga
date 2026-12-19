@@ -736,8 +736,11 @@ def template_source_for_selection(
                 definition_dir=None, origin=None, selection=SELECTION_ERROR,
                 error=(
                     f"{jobs} enables {name!r}, but neither a local "
-                    f"recurring/{name}/ticket.md nor a bundled definition exists. "
-                    "Remove the stale entry or provide a local definition."
+                    f"recurring/{name}/ticket.md nor a bundled definition at "
+                    f"{packaged} exists. Bundled definitions come from the running "
+                    "coga install; if it is an editable checkout, check which "
+                    "branch it has checked out. Otherwise remove the stale entry "
+                    "or provide a local definition."
                 ),
             )
         return source(definition_dir=definition, origin=origin, selection=SELECTION_ENABLED)
