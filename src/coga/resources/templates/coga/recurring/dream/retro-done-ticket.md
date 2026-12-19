@@ -1,12 +1,12 @@
 # Retro Done Ticket
 
 Retro is Dream's Phase 4 procedure, a prompt-only knowledge-extraction gate
-for done-ticket cleanup. This file sits in Dream's definition directory; the
+for retiring done and canceled tickets. This file sits in Dream's definition directory; the
 caller passes its absolute path to the Retro subagent, which reads it whole
-before starting. Dream may call it for eligible completed tasks, but Retro
+before starting. Dream may call it for eligible terminal tasks, but Retro
 is not Dream, not a Python worker, and not a cleanup command. Its job is to
-read one completed ticket — or every eligible done ticket Dream passes in a
-single run — compare the evidence against the repo's context corpus,
+read one terminal ticket — or every eligible done and canceled ticket Dream
+passes in a single run — compare the evidence against the repo's context corpus,
 and decide whether each task contains durable knowledge worth adding to Coga.
 A run loads the corpus once and processes every slug it was given. It then
 partitions the tickets that hold new knowledge into coherent themes and opens
@@ -33,15 +33,16 @@ checkout.
 
 ## Retro Contract
 
-- Purpose: extract durable knowledge from one done ticket or every eligible
-  done ticket in a single run, and delete every processed source task on the base — a
+- Purpose: extract durable knowledge from one terminal ticket or every
+  eligible done and canceled ticket in a single run, hand a canceled
+  ticket's remaining work to the caller as follow-ups, and delete every processed source task on the base — a
   knowledge-bearing ticket through its reviewable knowledge PR, a
   no-durable-knowledge ticket through a reference-pin PR when needed, otherwise
   directly via `coga delete`.
 - Runs: one subagent that reads this file and processes
   `<task-slug> [<task-slug> ...]`, with a dedicated isolated checkout as its
-  cwd, after a human chooses one exact done
-  ticket or Dream passes every eligible done ticket in one run. Native
+  cwd, after a human chooses one exact terminal
+  ticket or Dream passes every eligible done and canceled ticket in one run. Native
   `isolation: worktree`, a caller-created `git worktree add` checkout, and the
   independent-clone fallback provide the boundary. The run partitions the
   tickets into coherent PR batches itself.
@@ -71,8 +72,8 @@ checkout.
 - Stop and ask: the cwd is not a verified linked worktree or independent clone
   distinct from the caller's checkout, the caller did not supply a complete
   evidence snapshot and caller repo root, the isolated checkout lacks a valid
-  machine-local config copy, any slug is ambiguous, any task is not
-  `status: done`, any required evidence file is missing, a single coherent
+  machine-local config copy, any slug is ambiguous, any task is neither
+  `status: done` nor `status: canceled`, any required evidence file is missing, a single coherent
   theme still exceeds the per-PR hard limits, or the diff would touch anything
   outside the allowed files or the exact source task directories.
 - Output: one coherent PR per knowledge theme, each with knowledge edits and
@@ -91,7 +92,8 @@ checkout.
 
 Do:
 
-- read the done ticket directory for each slug passed to this run;
+- read the done or canceled ticket directory for each slug passed to this
+  run;
 - resolve `<contexts-dir>` once from `[layout] contexts` in `coga.toml`,
   anchored at the checkout root; when the key is unset it is `coga/contexts/`;
   read every local `<contexts-dir>/**/SKILL.md` and package
@@ -215,8 +217,32 @@ never as unshipped scope, a local context edit, or a knowledge PR.
 
 ### Canceled tickets
 
-For a canceled ticket, use `coga retire <slug>` to launch the retirement
-review task from `retire.md`. Retro accepts only done tickets from Dream.
+Dream passes canceled tickets alongside done ones, and Retro retires them in
+the same run with the review rules of `coga retire`'s `retire.md`. Read the
+cancellation reason in the ticket's `events.log` (the `canceled` line's
+message) before anything else, then the original request and the whole
+blackboard. Classify what it holds:
+
+- **Abandoned design** — the approach the ticket set out to build. It is not
+  durable knowledge, and neither is its plan or partial implementation notes.
+- **Rejected approach and why** — when the ticket tried or weighed an approach
+  and found a concrete reason it fails (a measured limit, a contract it
+  breaks), that reason is durable knowledge for the topic owning the subject.
+- **Owner decision not to act** — what was declined, why, and what would
+  reopen it, when the owning topic does not already state it.
+  `coga/knowledge` owns where it lands.
+- **Discovered facts** — a gotcha, a verified behavior or an adjacent bug
+  found along the way; **Unresolved adjacent bugs** applies unchanged.
+- **Remaining work** — scope that still matters, but no longer under this
+  ticket. When the reason is `Superseded by <new>`, the successor owns it:
+  record nothing. Otherwise write one follow-up per coherent piece of work
+  (see **Progress on disk**). Do not file it yourself: the caller reconciles
+  and files it from its own checkout.
+
+Skip **Done is a status, not a receipt** for a canceled ticket: it claims
+nothing shipped. A canceled ticket with knowledge takes the knowledge-PR
+route; one with only follow-ups, or nothing, takes the no-durable-knowledge
+route once its follow-up receipts are written.
 
 ### Inbound references
 
@@ -391,12 +417,19 @@ not batched at the end:
 ```
 start — <slug>[, <slug> ...]
 read <slug> — <extract | delete>
+follow-up <slug> — follow-ups/<slug>-<n>.md
 pr <theme | pin-references> — <url> — <slug>[, <slug> ...]
 deleted <slug>
 complete — <N> PRs, <M> direct deletes, <K> tickets
 ```
 
-`read` is written when a ticket's classification is settled (step 6); `pr`
+`read` is written when a ticket's classification is settled (step 6).
+`follow-up` is written once per piece of a canceled ticket's remaining work,
+after `read` and before any deletion of that source: first write
+`<run-dir>/follow-ups/<slug>-<n>.md`, holding a `title:` line, a `target:`
+line naming the path or area the work touches, and a plain-prose
+description with no `## ` heading that states the work, why it still
+matters and the source's cancellation reason. Then append the receipt. `pr`
 when its branch is pushed and the PR exists (step 11), naming every source
 task it deletes or carries knowledge from; `deleted` after each direct
 `coga delete` lands (step 9);
@@ -422,13 +455,13 @@ paths. A final message alone cannot replace the receipt or justify cleanup.
 
 ## Inputs
 
-The caller passes one or more exact done ticket slugs. The
+The caller passes one or more exact done or canceled ticket slugs. The
 delegation prompt must also carry the caller's absolute repo root and the
 absolute read-only evidence-snapshot path at `<run-dir>/evidence/`, with its
 writable sibling `<run-dir>/progress.md`. Work from the isolated repo root.
 Resolve each slug to its actual task path; every task is a `<slug>/`
 directory holding `ticket.md`, at any depth under `coga/tasks/`. Dream passes every eligible done
-ticket in one run. In that run, Retro partitions them into
+and canceled ticket in one run. In that run, Retro partitions them into
 coherent PR batches.
 
 Required files:
@@ -449,7 +482,8 @@ python -c "from importlib.resources import files; print(files('coga.resources').
 
 Stop and ask if the isolated-checkout preflight or machine-local config setup
 fails, the caller root or snapshot path is missing, any task slug is ambiguous,
-any snapshot task is not `status: done`, any required evidence file is missing,
+any snapshot task is neither `status: done` nor `status: canceled`, any
+required evidence file is missing,
 a selected source task does not exist in the isolated base, a
 single coherent theme cannot be kept within
 the per-PR hard limits, or there is already an open PR adding a `## Retro`
@@ -479,8 +513,9 @@ marker for the same source task.
    Extract candidate durable knowledge: domain facts, repo conventions, sharp
    gotchas, durable decisions, corrected assumptions, known failure modes, and
    boundaries future agents should inherit. Apply **Unresolved adjacent bugs**
-   above to parked follow-up findings, and **Done is a status, not a receipt**
-   to each claimed fix, before classifying any ticket as carrying no new
+   above to parked follow-up findings, **Done is a status, not a receipt**
+   to each claimed fix of a done ticket, and **Canceled tickets** to each
+   canceled ticket, before classifying any ticket as carrying no new
    durable knowledge. Read the ticket files themselves —
    do not consult git history, prior PRs, or old revisions for any of this.
 
@@ -556,7 +591,8 @@ marker for the same source task.
 
 9. **Delete processed sources on the base.**
    Before any deletion, verify that every unresolved adjacent bug and every
-   unshipped scope is preserved as required above. A source with an uncovered
+   unshipped scope is preserved as required above, and that every piece of a
+   canceled source's remaining work has its `follow-up` receipt. A source with an uncovered
    bug or unshipped scope cannot take the direct-delete path, even when it
    contains no other durable knowledge.
    A source task that contributed new durable knowledge is deleted inside the PR
@@ -614,8 +650,8 @@ marker for the same source task.
    in `progress.md` is the handoff. If Slack is configured, the caller posts
    one short message per PR from its own checkout, useful without opening
    GitHub: `<PR title>. PR: <url>`.
-   Append `complete`. Include the direct-deleted tickets and any
-   reference-pin PR in the result.
+   Append `complete`. Include the direct-deleted tickets, any
+   reference-pin PR and every follow-up file in the result.
 
 ## PR Body
 
@@ -623,7 +659,7 @@ Knowledge PR — use this shape:
 
 ```markdown
 ## Summary
-- Extracted durable knowledge from done ticket(s): `<slug>`, ...
+- Extracted durable knowledge from done or canceled ticket(s): `<slug>`, ...
 - Updated/created/deleted: <short file list, including deleted source tasks>.
 
 ## Source

@@ -176,15 +176,21 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
 
     # Hole 2: `extract` routes on the source ticket's Retro standing, which
     # the shard records, and retirement debt is reported, not re-copied.
-    for source in ("`source: done`", "`source: done+checkout`", "`source: canceled`"):
+    for source in (
+        "`source: done`",
+        "`source: done+checkout`",
+        "`source: canceled`",
+        "`source: canceled+checkout`",
+    ):
         assert source in scan_text
     assert "`done+checkout` — the source ticket is retirement debt" in norm
     assert "Open no PR and file no carrier ticket" in norm
-    assert "`coga retire` launches a task to review the source" in norm
-    assert "retirement is its consumer" in norm
-    assert "a second copy decays while the source stays fresh" in norm
+    assert "launches a task to review the source and carry forward lasting knowledge" in norm
     assert "`coga retire` deletes a done ticket without Retro, so this finding is the only route" in norm
-    assert "`canceled` — the source ticket is retirement debt" in norm
+    assert "`done` or `canceled` — already handled by Phase 4" in norm
+    assert "`canceled+checkout` — the source ticket is retirement debt" in norm
+    assert "`canceled` — the source ticket is retirement debt" not in norm
+    assert "Phase 4 Retro reviews and retires it this run" in scan_norm
     assert "Open a proposal PR that edits the target context with the durable fact" in norm
     assert "a done or canceled ticket holds durable knowledge" in scan_norm
     assert "abandoned design is not durable knowledge" in scan_norm
@@ -206,7 +212,36 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     assert "Dream never files into a parked (`_`-prefixed) directory" in norm
     assert "so a later run can find the owner by grep" in norm
     assert "every `already ticketed as` line" in norm
-    assert "the retirement-debt list with the `extract` findings each retirement unlocks" in norm
+    assert (
+        "the retirement-debt list (live-checkout tickets only) with the `extract` "
+        "findings each retirement unlocks" in norm
+    )
+
+
+def test_dream_phase4_selects_canceled_tickets_by_the_done_ticket_gates() -> None:
+    """Phase 4 retires canceled tickets on the same eligibility gates as done
+    ones; a live checkout or an open PR skips and lists either status."""
+    norm = " ".join(DREAM_PROMPT.read_text(encoding="utf-8").replace("**", "").split())
+    phase4 = norm[norm.index("### Phase 4 — Retro") : norm.index("### Phase 5")]
+
+    assert "every eligible done and canceled ticket in a single run" in phase4
+    assert "A done or canceled ticket is eligible when it passes the source checks below" in phase4
+    # The gates themselves, shared by both statuses.
+    assert "its resolved task directory under `coga/tasks/` still exists" in phase4
+    assert "records no live checkout" in phase4
+    assert "A probe that cannot answer (an unreadable branch list, an unreachable remote) counts as live" in phase4
+    assert "no open PR is adding its `## Retro` marker or deleting that resolved task directory" in phase4
+    assert "it is not a recurring run (`recurring/<name>`)" in phase4
+    assert "Eligibility gates are the same for both statuses" in phase4
+    # Skipped tickets: left on disk, listed, never retired from Dream by hand.
+    assert (
+        "A done or canceled ticket with a live checkout, or with an open PR editing "
+        "its directory, is skipped, not Retro input" in phase4
+    )
+    assert "do not invoke `coga retire` from Dream" in phase4
+    assert "List each skipped live-checkout ticket, with its status and the live branch or path" in phase4
+    # Canceled tickets are no longer parked for a human.
+    assert "leaves canceled tickets for retirement" not in norm
 
 
 def test_dream_routes_blackboard_cleanup_to_owner_state_edits() -> None:
@@ -216,7 +251,7 @@ def test_dream_routes_blackboard_cleanup_to_owner_state_edits() -> None:
     assert "`large-blackboard` is a `human-needed` owner-directed state edit" in norm
     assert "`brief-for-human` ticket with no branch or PR requirement" in norm
     assert "ordinary Git" in norm
-    assert "done tickets follow Phase 4's Retro/retirement split" in norm
+    assert "done and canceled tickets follow Phase 4's Retro/retirement split" in norm
     assert "a recurring writer's own state goes to that writer's owner" in norm
     assert "even when an older recipe lists it in `PR Proposal`" in norm
 

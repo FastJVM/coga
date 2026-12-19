@@ -126,15 +126,20 @@ inside the subagent. Classify each finding as exactly one of:
   - `source: done+checkout` — `status: done` with a live `## Dev` checkout.
     This is retirement debt that Phase 4 skips, and `coga retire <slug>`
     deletes it without Retro, so Phase 6 opens the proposal PR for it.
-  - `source: canceled` — `status: canceled`. This is retirement debt:
-    `coga retire <slug>` launches a review task to carry forward lasting
-    knowledge or file follow-ups before removing the source, so Phase 6
-    lists the finding under retirement debt rather than opening a PR. A canceled ticket's abandoned design
+  - `source: canceled` — `status: canceled` with no live `## Dev` checkout,
+    by the same rule as `source: done`. Phase 4 Retro reviews and retires it
+    this run. A canceled ticket's abandoned design
     is not durable knowledge; only a reusable fact it discovered along the
     way — a gotcha, a verified behavior, a measured limit — qualifies.
     So does an owner decision *not* to act that the ticket recorded (what was
     declined, why, and what would reopen it) when the topic owning that
     subject does not already state it; `coga/knowledge` owns where it lands.
+  - `source: canceled+checkout` — `status: canceled` with a live `## Dev`
+    checkout. This is retirement debt that Phase 4 skips until the checkout
+    is gone; `coga retire <slug>` launches a review task to carry forward
+    lasting knowledge or file follow-ups before removing the source, so
+    Phase 6 lists the finding under retirement debt rather than opening a PR.
+    The same qualification rules apply.
 
   Read `status:` and `## Dev` from the ticket itself; the index entry alone is
   not evidence. A ticket in any other status holds working state, not
