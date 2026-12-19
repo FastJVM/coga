@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -180,56 +180,110 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/autofix-guard-recurring-sweeps-against-an-editab
 base: main
 remote: origin
+reviewed: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
 
 ## Findings
 
-- Confirmed against run-log.md: the 2026-12-07 sweep reported phone-home as
-  "neither a local … nor a bundled definition" while the repo had a valid
-  carrier; root cause is the editable install on a feature branch, as described.
-- Decision: implemented requirement 1 (the error names the searched package
-  directory and says bundled definitions come from the running install, telling
-  an editable user to check its branch) and requirement 4 (doc note in the
-  coga/recurring Commands section). Did NOT add the git preflight (requirement 2)
-  or editable/branch detection (1b): coga-dev/principles "Fail loud" and
-  coga/context.md forbid code that detects or diagnoses a rare case. The error
-  naming the cause (a path inside a source checkout) is the sanctioned remedy.
-  Requirement 3's test was adapted: the existing
-  tests/test_recurring_state.py::test_removed_job_reports_stale_schedule_and_alias
-  already covers carrier + enabled + no bundled definition; it now asserts the
-  package path and editable hint appear. If the owner still wants the preflight,
-  that is a principles exception for a follow-up ticket.
+- The 2026-12-07 run log confirms the missing phone-home definition. It
+  lacks the source branch, so the ticket's reflog evidence matters. The
+  current runner already logs the skip as a failed scan.
+- Codex found the path-only implementation missed changed jobs that still
+  exist and left the operator guessing the branch. Treat the running
+  package as a sweep input. Warn without switching branches or repairing
+  anything. Use local Git metadata to avoid contacting a package remote.
+- The first verification runs caught unwanted writes on format refusals
+  and inactive sweeps. Check the package after admission, print before
+  scanning and log before reporting outcomes. Preserve inactivity-only
+  skips without writing a log. Tests for both cases now pass in isolation.
+- Rebased onto origin/main. Retained the published implementation history
+  with no tree changes so the exit script can fast-forward the branch.
 
 ## PR
 
 ```yaml
-title: Name the searched package directory in the missing bundled recurring job error
+title: Warn recurring sweeps when the running Coga checkout is unstable
 author: claude
-author_evidence: Implement session ran Claude Opus 5.5 under coga launch (COGA_EXPECTED_AGENT=claude).
-head: d9060b3391345e0372b888b49a6420dc08e70263
-base: 02b474d227277041f0c2a41290e99808a77d96cc
-depth: skim
-rationale: Error-message and doc-only change; read the deviation, which drops the ticket's requested git preflight on principle.
-implementation: template_source_for_selection's missing-definition error now names packaged_recurring_dir()/<name> and says bundled definitions come from the running coga install, so an editable checkout on a feature branch is identifiable; coga/recurring documents keeping an editable install on its base branch during sweeps.
-deviations: No sweep-start git preflight and no editable/branch detection (ticket requirements 2 and 1b); coga-dev/principles Fail loud forbids rare-case detection code. The test extends the existing carrier/enabled/no-definition scan test instead of building a temp git repo on a non-default branch.
-limitations: The error does not itself report the checkout's branch; the operator reads it from the named path.
+author_evidence: >-
+  The implement event records Claude Opus 5.5. Codex added the sweep guard,
+  branch reporting, regression tests and documentation changes during review.
+head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+base: 31cdefa44824886479bc9b8a3a3207294623d571
+depth: deep
+rationale: >-
+  Review the warning and log publication paths. The reviewer implemented
+  the guard after finding the original path-only change incomplete.
+implementation: >-
+  Check the package checkout locally before scanning and report its path
+  and branch. Print instability on stderr and log it under recurring/_sweep
+  before the job outcomes. Use a single package directory for catalog
+  selection. Preserve refusal and inactivity rules and existing exit codes
+  for missing jobs.
+deviations: >-
+  Chose the warning option so healthy jobs continue. A sweep with only
+  inactivity skips warns on stderr alone to preserve the no-write guarantee.
+limitations: >-
+  A fixed directory path still exposes live edits during a sweep. Git
+  metadata is local, so an unknown remote HEAD can trigger a warning.
+  Native Windows and macOS verification is deferred to release.
 files:
-  src/coga/recurring.py: Name the searched package directory and the editable-install hint in the missing bundled definition error.
-  tests/test_recurring_state.py: Assert the error names the package path and the editable-checkout hint.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: Document that bundled definitions come from the running install and an editable install must stay on its base branch during sweeps.
+  src/coga/recurring.py: "Reuse the scan's package path and identify the source in missing-job errors."
+  src/coga/recurring_checkout.py: "Inspect checkout state using local Git metadata without fetching or changing branches."
+  src/coga/recurring_runner.py: "Check the source after admission and report the warning before job outcomes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Explain editable checkout requirements and live resource reads."
+  tests/test_recurring_state.py: "Exercise clean, dirty, off-base, merging and rebasing package checkouts with real Git."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; the workflow's review step owns review.
+  reviewer: codex
+  kind: self
+  status: passed
+  head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+  base: 31cdefa44824886479bc9b8a3a3207294623d571
+  detail: >-
+    Codex reviewed the full origin/main diff, traced bare and --all sweeps,
+    selection, validation and log publication, and rechecked the final head.
+    Separate from Claude's implement session. Codex self-reviewed its own
+    corrections. Earlier test runs exposed writes on admission refusal
+    and inactivity-only skips. Both are fixed. No outstanding findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: 'PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider'
     status: passed
-    head: d9060b3391345e0372b888b49a6420dc08e70263
-    base: 02b474d227277041f0c2a41290e99808a77d96cc
-    detail: 3184 passed, 27 skipped (run before commit on identical tree; rebase was a no-op).
-  - command: .venv/bin/coga validate --json
+    head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+    base: 31cdefa44824886479bc9b8a3a3207294623d571
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. 3188 passed, 27 skipped in 254.15s (0:04:14) (0 failed).
+  - command: 'PYTHONPATH=$PWD/src "$TMPDIR/py311/bin/python" -m pytest -q -p no:cacheprovider tests/test_recurring_state.py --tb=short'
     status: passed
-    head: d9060b3391345e0372b888b49a6420dc08e70263
-    base: 02b474d227277041f0c2a41290e99808a77d96cc
-    detail: No new issues; 62 issues identical with and without the change, errors only in unrelated ticket idle-repo-issue.
+    head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+    base: 31cdefa44824886479bc9b8a3a3207294623d571
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.11.15. 28 passed, 0 skipped, 0 failed in 1.34s in a scratch venv.
+  - command: 'PYTHONPATH=$PWD/src .venv/bin/coga validate --task "$COGA_TASK_SLUG" --json'
+    status: passed
+    head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+    base: 31cdefa44824886479bc9b8a3a3207294623d571
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. 1 ticket passed, 0 issues in 0.16s.
+  - command: 'PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python "$TMPDIR/verify-sweeps.py"'
+    status: passed
+    head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+    base: 31cdefa44824886479bc9b8a3a3207294623d571
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. 2 scratch CLI cases passed in 1.21s. Bare and --all published one source warning before the missing phone-home failure to a local bare remote.
+  - command: 'PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python "$TMPDIR/verify-source.py"'
+    status: passed
+    head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+    base: 31cdefa44824886479bc9b8a3a3207294623d571
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. Scratch Git checks passed in 0.35s including detached HEAD, interrupted operations, a linked checkout and a missing package directory.
+  - command: 'bash "$TMPDIR/verify-wheel.sh"'
+    status: passed
+    head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+    base: 31cdefa44824886479bc9b8a3a3207294623d571
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12. Scratch wheel check passed in 1.25s. Installing into site-packages inside a feature branch did not attribute the outer branch to the wheel.
+  - command: 'git diff --check origin/main...HEAD'
+    status: passed
+    head: c3ca4b9f79d2787df00207ca8bfc994512f5fc91
+    base: 31cdefa44824886479bc9b8a3a3207294623d571
+    detail: >-
+      No whitespace errors.
 ```
