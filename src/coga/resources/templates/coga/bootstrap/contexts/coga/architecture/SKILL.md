@@ -41,9 +41,9 @@ Links never load content; only attached refs compose.
 
 `coga launch` runs a ticket's `ticket.py` phase, if any, then composes one
 prompt and supervises one agent session per step. There is no lock or
-live-session registry; status says whether work happens, the current step
-says who holds it ([lifecycle](../lifecycle/SKILL.md)). What a session learns survives only in
-files.
+live-session registry. Status says whether work happens. The current step's
+assignee says who holds the ticket ([lifecycle](../lifecycle/SKILL.md)).
+What a session learns survives only in files.
 
 ## The correction loop
 
