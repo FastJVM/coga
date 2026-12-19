@@ -49,8 +49,9 @@ keep local paths because they are diagnostics. Capture drops `failure_output`
 when safe redaction is unknown. It redacts before trimming whitespace and
 applying the final character limit so the cutoff cannot split a secret and
 replacement markers count toward the limit. When the raw buffer rolls over,
-capture also discards a prefix one character shorter than the longest
-configured secret to cover a possible partial value at the start.
+capture also discards a prefix that could contain a partial secret. The
+maximum overlap is the longest configured value in UTF-8 bytes minus one,
+applied conservatively as a character count before expanding redaction markers.
 `coga launch` prints both to stderr after the
 REPL exits. `usage_reason`, `exit_code`, `exit_kind`, `failure_output` and
 `failure_exception` were added without a schema bump, so records written
@@ -84,7 +85,7 @@ and megalaunch children each emit exactly one record.
 
 - **Agent sessions only.** Deterministic scripts and recipes (Dream workers,
   blackboard-size) have no transcript and write nothing; neither does
-  missing agent executable (`AgentCliNotFound`). A `FileNotFoundError`
+  a missing agent executable (`AgentCliNotFound`). A `FileNotFoundError`
   elsewhere in the supervisor is recorded as a failure.
 - **Never raises.** A missing or unparseable transcript, or an append
   failure, becomes a stderr note and unknown/null fields; capture cannot

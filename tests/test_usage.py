@@ -1861,6 +1861,12 @@ def test_failure_output_redacts_before_clipping(
     assert "abab" not in log + err
 
 
+def test_failure_output_short_secret_cannot_expand_a_cut_secret() -> None:
+    assert usage._bounded_failure_output(
+        "BCDEF1234 request failed", ("ABCDEF1234", "BC"), truncated=True
+    ) == "request failed"
+
+
 def test_capture_drops_failure_fields_for_completed_session(
     tmp_path: Path, monkeypatch
 ) -> None:

@@ -1150,24 +1150,30 @@ def _finalize_activity(
     )
 
 
-def _redact_secrets(text: str, secret_values: tuple[str, ...]) -> str:
+def _redact_secrets(
+    text: str, secret_values: tuple[str, ...], replacement: str = "[REDACTED]"
+) -> str:
     values = sorted(
         {value for value in secret_values if value}, key=len, reverse=True
     )
     for value in values:
-        text = text.replace(value, "[REDACTED]")
+        text = text.replace(value, replacement)
     return text
 
 
 def _bounded_failure_output(
     text: str, secret_values: tuple[str, ...], truncated: bool
 ) -> str | None:
-    text = _redact_secrets(text, secret_values)
+    # OutputTail strips NUL. Use it as a one-character marker so replacing
+    # a short secret cannot expand a longer secret's fragment past the cut.
+    text = _redact_secrets(text, secret_values, replacement="\0")
     if truncated and secret_values:
-        # A secret cut by the raw buffer can leave up to this many characters
-        # at the start. Drop them only after replacing intact secrets.
-        overlap = max(len(value) for value in secret_values) - 1
-        text = text[max(0, overlap):]
+        # The first retained byte can also be inside a UTF-8 character.
+        longest = max(
+            len(value.encode("utf-8", errors="replace")) for value in secret_values
+        )
+        text = text[max(0, longest - 1):]
+    text = text.replace("\0", "[REDACTED]")
     lines = (line.rstrip() for line in text.split("\n"))
     cleaned = "\n".join(line for line in lines if line).strip()
     return cleaned[-MAX_FAILURE_OUTPUT_CHARS:] or None
