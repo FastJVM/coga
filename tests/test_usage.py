@@ -1053,6 +1053,8 @@ def test_load_schema_two_record_without_exit_fields_reads_null(
     older = json.loads(dataclasses.replace(interrupted, slug="old-work").to_json())
     del older["exit_code"]
     del older["exit_kind"]
+    del older["failure_output"]
+    del older["failure_exception"]
     _write(
         _legacy_log(coga_os),
         "2026-10-15 12:00 [old-work] [system] "
@@ -1067,6 +1069,8 @@ def test_load_schema_two_record_without_exit_fields_reads_null(
 
     assert old_record.exit_code is None
     assert old_record.exit_kind is None
+    assert old_record.failure_output is None
+    assert old_record.failure_exception is None
     assert new_record == interrupted
     with pytest.raises(ValueError, match="exit_kind"):
         UsageRecord.from_json(
@@ -1822,6 +1826,39 @@ def test_capture_records_and_prints_failure_output_and_exception(
     assert "Error: token [REDACTED] rejected" in err
     assert "supervisor error: OSError: [REDACTED]" in err
     assert "s3cr3t" not in err
+
+
+@pytest.mark.parametrize(
+    ("secret", "text", "truncated"),
+    [
+        ("testkey-abcdef", "testkey-abcdef" + "x" * 4080, False),
+        ("testkey-abcdef", "key-abcdef\nagent", True),
+        ("ab", "ab" * 2048, False),
+        ("testkey-abcdef ", "testkey-abcdef \n", False),
+    ],
+    ids=["text-cut", "raw-cut", "marker-expansion", "trailing-space"],
+)
+def test_failure_output_redacts_before_clipping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    secret: str, text: str, truncated: bool,
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+    _write(coga_os / "tasks/work/ticket.md", "Work")
+    _capture_failure(
+        coga_os,
+        secret_values=(secret,),
+        outcome_status="failed",
+        failure_output=text + " failed",
+        failure_output_truncated=truncated,
+    )
+    record, = load_records(load_config(coga_os))
+    assert record.failure_output and record.failure_output.endswith("failed")
+    assert len(record.failure_output) <= 4096
+    log = (coga_os / "tasks/work/events.log").read_text(encoding="utf-8")
+    err = capsys.readouterr().err
+    assert record.failure_output in err
+    assert "abcdef" not in log + err
+    assert "abab" not in log + err
 
 
 def test_capture_drops_failure_fields_for_completed_session(

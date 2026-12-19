@@ -18,6 +18,7 @@ from coga.logfile import append_log, decode_log_message, log_files, log_lines
 
 USAGE_SCHEMA = 2
 MAX_ACTIVITY_CHARS = 500
+MAX_FAILURE_OUTPUT_CHARS = 4096
 TRUNCATION_MARKER = "…"
 
 UsageStatus = Literal["ok", "unknown"]
@@ -289,12 +290,13 @@ def capture_session(
     exit_code: int | None = None,
     exit_kind: ExitKind | None = None,
     failure_output: str | None = None,
+    failure_output_truncated: bool = False,
     failure_exception: str | None = None,
     launch_marker: str | None = None,
 ) -> None:
     """Parse the session's transcript and append its usage record.
 
-    `failure_output` (the supervisor's stripped output tail) and
+    `failure_output` (the supervisor's ANSI-stripped output tail) and
     `failure_exception` are kept only when `outcome_status` is not
     `completed`. Both are printed to stderr and have configured secret values
     replaced; the output is dropped when safe redaction is unknown
@@ -332,13 +334,12 @@ def capture_session(
     if outcome_status == "completed":
         failure_output = failure_exception = None
     failure_output = (
-        _redact_secrets(failure_output, secret_values)
+        _bounded_failure_output(failure_output, secret_values, failure_output_truncated)
         if failure_output and secret_values is not None
         else None
     )
     if failure_exception:
         failure_exception = _redact_secrets(failure_exception, secret_values or ())
-    if failure_exception:
         print(f"coga launch: supervisor error: {failure_exception}", file=sys.stderr)
     if failure_output:
         print(
@@ -1156,6 +1157,20 @@ def _redact_secrets(text: str, secret_values: tuple[str, ...]) -> str:
     for value in values:
         text = text.replace(value, "[REDACTED]")
     return text
+
+
+def _bounded_failure_output(
+    text: str, secret_values: tuple[str, ...], truncated: bool
+) -> str | None:
+    text = _redact_secrets(text, secret_values)
+    if truncated and secret_values:
+        # A secret cut by the raw buffer can leave up to this many characters
+        # at the start. Drop them only after replacing intact secrets.
+        overlap = max(len(value) for value in secret_values) - 1
+        text = text[max(0, overlap):]
+    lines = (line.rstrip() for line in text.split("\n"))
+    cleaned = "\n".join(line for line in lines if line).strip()
+    return cleaned[-MAX_FAILURE_OUTPUT_CHARS:] or None
 
 
 def _bounded_activity_text(

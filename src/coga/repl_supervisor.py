@@ -242,9 +242,7 @@ _TTY_SANITIZE = (
 )
 
 
-# How much child output `OutputTail` keeps. The raw buffer is larger than the
-# text bound because a TUI stream is mostly escape sequences.
-_TAIL_TEXT_CHARS = 4096
+# Keep extra history because a TUI stream is mostly escape sequences.
 _TAIL_RAW_BYTES = 16384
 
 # CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL|ST`), DCS/SOS/PM/APC strings,
@@ -262,30 +260,35 @@ class OutputTail:
     """A bounded tail of the child's PTY output, kept for failure diagnosis.
 
     The caller owns the instance, so the tail survives an exception raised by
-    the supervisor itself. `text()` returns at most `_TAIL_TEXT_CHARS`
-    characters with ANSI sequences and control characters stripped; secret
-    redaction is the caller's job.
+    the supervisor itself. Leave whitespace and the final character limit
+    to usage capture so neither can split a secret before redaction.
     """
 
     def __init__(self) -> None:
         self._raw = bytearray()
+        self.truncated = False
 
     def feed(self, chunk: bytes) -> None:
         self._raw += chunk
         excess = len(self._raw) - _TAIL_RAW_BYTES
         if excess > 0:
+            self.truncated = True
             del self._raw[:excess]
 
-    def text(self) -> str | None:
+    def text(self) -> str:
         decoded = self._raw.decode("utf-8", errors="replace")
         decoded = _ANSI_RE.sub("", decoded)
         decoded = decoded.replace("\r\n", "\n").replace("\r", "\n")
-        decoded = _CONTROL_RE.sub("", decoded)
-        lines = [line.rstrip() for line in decoded.split("\n")]
-        cleaned = "\n".join(line for line in lines if line).strip()
-        if not cleaned:
-            return None
-        return cleaned[-_TAIL_TEXT_CHARS:]
+        return _CONTROL_RE.sub("", decoded)
+
+
+def _forward_input(master_fd: int, data: bytes) -> None:
+    """A dead child's PTY can reject late keys. Let EOF and waitpid finish."""
+    try:
+        os.write(master_fd, data)
+    except OSError as exc:
+        if exc.errno != errno.EIO:
+            raise
 
 
 def _sentinel_signals_done(path: str, session_id: str | None) -> bool:
@@ -583,13 +586,7 @@ def run_with_done_marker(
                     except OSError:
                         data = b""
                     if data:
-                        # Keystrokes can arrive after the child has died; the
-                        # master then fails with EIO. Drop them and let the
-                        # next read reach EOF and the waitpid below.
-                        try:
-                            os.write(master_fd, data)
-                        except OSError:
-                            pass
+                        _forward_input(master_fd, data)
                         last_activity = time.monotonic()
         finally:
             if old_attrs is not None:

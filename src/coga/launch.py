@@ -2022,7 +2022,7 @@ def spawn_agent_session(
     except KeyboardInterrupt:
         outcome_status = "interrupted"
         raise
-    except FileNotFoundError:
+    except AgentCliNotFound:
         spawn_started = False
         raise
     except BaseException as exc:
@@ -2061,6 +2061,7 @@ def spawn_agent_session(
                 exit_code=outcome.exit_code if outcome is not None else None,
                 exit_kind=outcome.kind if outcome is not None else None,
                 failure_output=output_tail.text(),
+                failure_output_truncated=output_tail.truncated,
                 failure_exception=failure_exception,
                 launch_marker=launch_marker,
             )

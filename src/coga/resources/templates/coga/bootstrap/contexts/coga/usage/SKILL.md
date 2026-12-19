@@ -86,11 +86,12 @@ attributed; they count as sessions but contribute zero tokens, so a high
 unknown count means the totals are a floor, not a measurement. Each unknown
 record carries a path-redacted `usage_reason` saying why; a session that provably never
 reached the API is recorded `ok` with zero tokens rather than unknown.
-A session that did not complete also carries `failure_output`, the agent
-CLI's last terminal output with secrets redacted (POSIX only), and
-`failure_exception` when Coga's own supervisor raised; `coga launch` prints
-both when the REPL exits. A `codex rollout not found` reason usually means
-the CLI died before its first turn, and `failure_output` says why.
+For an incomplete session, check `failure_output` for the agent CLI's last
+terminal output (interactive POSIX sessions only) and `failure_exception`
+for supervisor errors. For example, when `usage_reason` says `codex rollout
+not found`, the tail may contain the CLI's startup error. Coga prints the
+available diagnostics to stderr and stores them in the Git-tracked log.
+Configured ticket secrets are redacted when known. Local paths remain visible.
 Codex rollouts are looked up under `$CODEX_HOME/sessions` when `CODEX_HOME`
 is set and non-empty in the environment Coga runs in (used exactly as written,
 no `~` expansion), else under `~/.codex/sessions`; a rollout missing from that

@@ -199,15 +199,15 @@ also supply `launch._terminal_status_probe` through the supervisor's
 Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 The POSIX PTY loop also feeds every chunk of child output to the caller's
-`OutputTail` (`output_tail=`), a 16 KiB raw rolling buffer whose `text()`
-returns at most 4096 characters with ANSI sequences and control characters
-stripped. `spawn_agent_session` owns the instance, so the tail survives an
-exception raised inside the supervisor; what reaches the record is owned by
+`OutputTail` (`output_tail=`), a 16 KiB raw rolling buffer. Its `text()`
+strips ANSI sequences and control characters and normalizes line endings.
+`spawn_agent_session` owns the instance, so the tail survives a supervisor
+exception. It passes the text and whether the buffer rolled over to
 [activity-capture](../activity-capture/SKILL.md#record-schema-usage_schema--2).
 The non-TTY fallback and the Windows supervisor leave the child on inherited
-stdio and feed nothing. Keystrokes forwarded after the child has died fail
-on the master with EIO; the loop drops them and ends through the PTY's EOF
-and `waitpid` like any other exit.
+stdio and feed nothing. If the master rejects late keystrokes with EIO,
+the loop drops them and ends through the PTY's EOF and `waitpid`.
+Other input write errors propagate as supervisor failures.
 
 `ReplOutcome.kind`: `natural` (own exit, own code), `done` (0, with sentinel
 or terminal-ticket trigger in `reason`), `timeout`

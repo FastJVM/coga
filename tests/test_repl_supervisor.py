@@ -3,6 +3,7 @@ sentinel-file done signal."""
 
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import sys
@@ -19,6 +20,7 @@ from coga.repl_supervisor import (
     _TTY_SANITIZE,
     AgentCliNotFound,
     OutputTail,
+    _forward_input,
     _classify_exit,
     _sentinel_signals_done,
     ReplOutcome,
@@ -781,7 +783,8 @@ def test_output_tail_keeps_error_of_child_that_exits_quickly(
         os.close(devnull_in)
     assert time.monotonic() - started < 5
     assert (outcome.exit_code, outcome.kind) == (1, "natural")
-    assert tail.text() == "Error: config is invalid"
+    assert tail.text().strip() == "Error: config is invalid"
+    assert not tail.truncated
 
 
 def test_output_tail_is_bounded_and_stripped() -> None:
@@ -789,16 +792,26 @@ def test_output_tail_is_bounded_and_stripped() -> None:
     for index in range(2000):
         tail.feed(f"\x1b[2K\x1b]0;title\x07line {index}\r\n".encode())
     text = tail.text()
-    assert text is not None
-    assert len(text) <= 4096
-    assert text.endswith("line 1999")
+    assert tail.truncated
+    assert len(text) <= 16384
+    assert text.rstrip().endswith("line 1999")
     assert "\x1b" not in text and "\r" not in text and "title" not in text
 
 
-def test_output_tail_without_printable_output_is_none() -> None:
+def test_output_tail_without_printable_output_is_blank() -> None:
     tail = OutputTail()
     tail.feed(b"\x1b[?1049h\x1b[?1049l\r\n")
-    assert tail.text() is None
+    assert not tail.text().strip()
+
+
+def test_stdin_write_propagates_unexpected_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def write(fd: int, data: bytes) -> int:
+        raise OSError(errno.EBADF, "bad descriptor")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "write", write)
+        with pytest.raises(OSError, match="bad descriptor"):
+            _forward_input(42, b"keys")
 
 
 @posix_pty_only
