@@ -19,6 +19,10 @@ description: Implement and verify the change on the ticket branch.
    `git/ticket-enter/run.py rebase` with the ticket environment, which keeps
    the live ticket across the rebase; otherwise fetch the recorded remote
    and rebase. Preserve unique changes and repeat checks after rebasing.
+   When every deliverable lives under `coga/tasks/**`, there is nothing to
+   commit: say so in the handoff, and put any decision the owner still owes
+   on the blackboard. The PR step will close the ticket with no PR
+   ([coga/git](../../../git/SKILL.md#branch-to-merge)).
 4. Record the actual implementing agent, tested head, diff base, check
    receipts and review-depth rationale in the live ticket's `## PR`.
    Follow `coga/pr-publication/preparation` for the schema. Name any

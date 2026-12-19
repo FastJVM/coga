@@ -51,7 +51,15 @@ When all deliverables live under `coga/tasks/**`, the workflow produces no
 PR diff because `exit` excludes them from branch commits, publishes the
 current ticket and its [attachments](#branch-step-scripts) to the base, and
 leaves files outside that task, such as a project `README.md`, for a separate
-commit on the base.
+commit on the base. The PR script detects this case before pushing: when no
+branch commit touches a path outside `coga/tasks/**` and `coga/log/**`, it
+records `pr: none (no diff; deliverables on <base>)` under `## Dev`, closes the
+ticket with `coga mark done`, whose message says there was no PR and points to
+the blackboard, and deletes the empty branch locally and on the remote
+([script](../../../workflows/_scripts/git/push-and-open-pr/README.md)). The
+owner's review step is skipped: peer review has already checked the published
+deliverables, so record any decision the owner still has to make on the
+blackboard.
 
 The PR script pushes the branch, opens or updates the PR, records the URL and
 bumps as its last action. The owner reviews and merges the PR; the final bump

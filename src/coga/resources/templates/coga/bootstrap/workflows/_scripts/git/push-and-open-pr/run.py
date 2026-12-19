@@ -353,10 +353,47 @@ def _create_pr(
     with tempfile.TemporaryDirectory(prefix="coga-pr-") as directory:
         body_path = Path(directory) / "body.md"
         body_path.write_text(body, encoding="utf-8", newline="\n")
-        return subprocess.check_output(
-            ["gh", "pr", "create", "--head", branch, "--base", base, "--title", title, "--body-file", str(body_path)],
-            cwd=cwd, env=gh_env, text=True,
-        ).strip()
+        try:
+            return subprocess.check_output(
+                ["gh", "pr", "create", "--head", branch, "--base", base, "--title", title, "--body-file", str(body_path)],
+                cwd=cwd, env=gh_env, text=True,
+            ).strip()
+        except subprocess.CalledProcessError as exc:
+            raise OpenPrError(
+                f"`gh pr create` failed for `{branch}` into `{base}` (see gh's message above); "
+                f"the branch is pushed. Fix the cause and rerun the step with `coga launch {slug}`. "
+                f"If the work needs no PR, close the ticket with `coga mark done {slug}`."
+            ) from exc
+
+
+def _state_only_branch(cwd: str, remote: str, base: str, state_prefixes: tuple[str, ...]) -> bool:
+    """Whether no commit since the fetched base touches a path outside ticket state."""
+    subprocess.run(
+        ["git", "fetch", "--quiet", "--", remote, f"+refs/heads/{base}:refs/remotes/{remote}/{base}"],
+        cwd=cwd, check=True,
+    )
+    merge_base = git_output("merge-base", f"refs/remotes/{remote}/{base}", "HEAD", cwd=cwd)
+    touched = git_output(
+        "log", "--format=", "--name-only", "--no-renames", "-m", "-z", f"{merge_base}..HEAD", cwd=cwd,
+    ).split("\x00")
+    return all(p.startswith(state_prefixes) for p in (p.strip("\n") for p in touched) if p)
+
+
+def _close_without_pr(cwd: str, path: Path, slug: str, branch: str, remote: str, base: str) -> None:
+    """Record that there is no PR, mark the ticket done, then drop the empty branch."""
+    replace_blackboard(path, set_dev_fields(
+        read_blackboard(path), pr=f"none (no diff; deliverables on {base})",
+    ))
+    # `mark done` runs the workflow's `exit` script, which publishes the
+    # ticket and switches the checkout to the base.
+    subprocess.run(
+        [sys.executable, "-m", "coga.cli", "mark", "done", slug,
+         "--message", f"no PR diff; deliverables already on {base}; see blackboard"],
+        cwd=cwd, env={**os.environ, SENTINEL_ENV: ""}, check=True,
+    )
+    for argv in (["git", "branch", "-D", "--", branch], ["git", "push", "--quiet", remote, "--delete", branch]):
+        if subprocess.run(argv, cwd=cwd).returncode:
+            print(f"push-and-open-pr: warning: `{' '.join(argv)}` failed; delete `{branch}` by hand", file=sys.stderr)
 
 
 def run() -> int:
@@ -390,6 +427,11 @@ def run() -> int:
         )
         if dirty:
             raise OpenPrError("Commit your work first: " + ", ".join(dirty))
+        if _state_only_branch(cwd, remote, base, (tasks_prefix, logs_prefix)):
+            # Ticket-state deliverables are already on the base: `exit`
+            # publishes them at every step change, so a PR would be empty.
+            _close_without_pr(cwd, path, slug, branch, remote, base)
+            return 0
         push_urls = git_output("remote", "get-url", "--push", "--all", remote, cwd=cwd).splitlines()
         if len(push_urls) != 1:
             raise OpenPrError(f"Expected one push URL for {remote!r}")

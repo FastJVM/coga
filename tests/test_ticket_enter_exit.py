@@ -1140,3 +1140,69 @@ def test_exit_checks_retired_prefix_before_committing_code(te, monkeypatch, capf
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
     assert not repo.git("ls-remote", "origin", f"refs/heads/{branch}").strip()
     assert not repo.git("ls-tree", "HEAD", "--", "feature.txt")
+
+
+PR_WORKFLOW = """---
+name: te-pr
+description: Enter/exit test workflow with a PR step.
+enter: git/ticket-enter
+exit: git/ticket-exit
+steps:
+  - name: implement
+    assignee: agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    assignee: owner
+---
+
+## implement
+Implement it.
+
+## push-and-open-pr
+Open the PR.
+
+## review
+Review it.
+"""
+
+
+def test_pr_step_closes_a_ticket_state_only_branch_and_deletes_it(te, monkeypatch):
+    """Tasks-only deliverables have no PR diff: the PR step closes the ticket."""
+    repo, _, other_ref = te
+    (repo.coga_os / "workflows" / "te-pr.md").write_text(PR_WORKFLOW, encoding="utf-8")
+    cfg = load_config(repo.coga_os)
+    created = create_task(
+        cfg=cfg, title="Attach a context", workflow_name="te-pr", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active", description="Do the work.",
+    )
+    ref = resolve_task(cfg, created["slug"])
+    repo.git("add", "-A")
+    repo.git("commit", "-m", "Seed PR ticket")
+    repo.git("push", "origin", "main")
+    observed: dict = {}
+
+    def action(env):  # type: ignore[no-untyped-def]
+        observed["branch"] = _branch(repo)
+        # The deliverable is another ticket's body: ticket state only.
+        text = other_ref.ticket_path.read_text(encoding="utf-8")
+        other_ref.ticket_path.write_text(text.replace("Do the work.", "Do the attached work."), encoding="utf-8")
+        _bump_from(env, ref.id_slug)
+        return ReplOutcome(0, "natural")
+
+    _agent(monkeypatch, action)
+    assert launch(ref.id_slug).exit_code == 0
+
+    branch = observed["branch"]
+    assert _branch(repo) == "main"
+    published = _remote_ticket(repo, ref)
+    assert published.status == "done"
+    assert "pr: none (no diff; deliverables on main)" in published.body
+    log = _show(repo, "origin/main", ref.path / "events.log")
+    assert "task done — no PR diff; deliverables already on main; see blackboard" in log
+    assert "Do the attached work." in _show(repo, "origin/main", other_ref.ticket_path)
+    # The empty branch is gone locally and on the remote.
+    assert not repo.git("branch", "--list", branch).strip()
+    assert not repo.git("ls-remote", "--heads", "origin", branch).strip()
