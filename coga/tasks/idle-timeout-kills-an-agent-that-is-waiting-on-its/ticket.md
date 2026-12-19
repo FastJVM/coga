@@ -10,6 +10,29 @@ workflow: null
 
 The REPL supervisor's idle-timeout (megalaunch default 900s, `repl_supervisor.py` around line 494) treats a REPL with no output as hung. An agent that has correctly started a multi-hour background job and is waiting for its completion notification is quiet by design. The watcher then SIGTERMs the whole process group (`os.killpg`, around line 431), which also kills the background job, and the run is reported as failed (exit 124). Expected: an agent that is waiting on a live background child it spawned is not idle, or at least the work it started is not killed with it.
 
+### Observed (solarmonero, coga 0.4.1, 2026-12-18)
+
+- `coga megalaunch` launched `randomx/49-…` (step implement). The agent froze the protocol, then started a chain of
+  gem5 timing phases (baseline, shifts, grid, traced, about 3 h at 10 jobs) as a Claude Code background shell. It
+  checked the first rows and said it would write the report when the chain finished.
+- It then went quiet, as it should have. At 900 s the watcher stopped the REPL with `idle-timeout (no REPL activity
+  for 900s)`, sent SIGTERM to the process group and reported exit 124. Megalaunch counted 49 as `failed`.
+- The SIGTERM also killed the timing chain. Baseline (48 rows) and shifts (108) had finished. The 47-cell grid
+  died partway (`build/pipeline-rx/logs/timing-grid.log` stops at `hw-core2-m16/S-sb/7`). The traced runs never started.
+- The ticket stays `active` with a frozen protocol and a half-finished post-freeze campaign. The next session has
+  to work out what ran.
+
+### Done when
+
+- An agent that is waiting on a live background job it started is not torn down by idle-timeout. For example,
+  REPL descendants still running count as activity, or the backstop has a separate, longer limit while they run.
+  max-session remains the hard cap.
+- If the watcher does stop a session, the launch report and the ticket's events say whether background work was
+  killed, so the next session doesn't have to work it out.
+- Decide, and document in `coga/launch` or `coga/megalaunch`, whether tearing down a session also kills the
+  detached work it started. Long campaigns need either to survive or to be told up front to detach
+  (`setsid`/`nohup`) and record a pid.
+
 ## Context
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.

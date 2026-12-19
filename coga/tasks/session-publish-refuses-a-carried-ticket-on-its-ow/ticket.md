@@ -193,3 +193,9 @@ Same false conflict, reached through megalaunch, and this time Coga created the 
 Extra data point for the fix: when the remote's change since HEAD is already contained in the live copy (here,
 it came from this very checkout's earlier publish), the publisher could accept it without recording a carry base.
 A `git merge-file` with base=HEAD, ours=live, theirs=tip that merges cleanly is a sufficient test.
+
+Live repro, same night, in the coga repo itself (checkout on `coga/apply-dream-2026-w50-…`): `coga create` published
+a new ticket to main (`ab7b81b0f`). Editing that ticket's body and running `coga sync` was then refused with
+"changed on the remote since this checkout's HEAD". HEAD has no entry for the path (it is None), the tip has the copy this checkout
+just published, and the live file extends it. So any ticket created from a ticket branch cannot be edited again without
+a branch switch.
