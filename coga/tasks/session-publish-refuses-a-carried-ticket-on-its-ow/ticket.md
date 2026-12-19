@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -271,6 +271,7 @@ checks:
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1383
 branch: coga/session-publish-refuses-a-carried-ticket-on-its-
 base: main
 remote: origin
