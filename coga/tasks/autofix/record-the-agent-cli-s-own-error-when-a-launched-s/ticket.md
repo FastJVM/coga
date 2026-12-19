@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -141,6 +141,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/autofix-record-the-agent-cli-s-own-error-when-a-
 base: main
 remote: origin
+reviewed: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
 
 ## Decisions
 
@@ -151,10 +152,11 @@ remote: origin
 
 ## Peer review
 
-Owner approved all three review fixes and a merge to preserve the published
+Owner approved the three corrections and a merge to preserve the published
 tip. Rebased onto `90559fd56` with ticket-enter and merged `0e137f61a`
-without tree changes. Test both redaction boundaries and marker expansion,
-unexpected stdin errors, and supervisor FileNotFoundError vs missing CLI.
+without tree changes. Fixed redaction at both cutoffs, restricted ignored
+input errors to EIO and retained missing-file diagnostics from the supervisor.
+The separate prompt discussion lives in `clarify-when-peer-reviewers-can-fix-findings`.
 
 ## PR
 
@@ -162,87 +164,91 @@ unexpected stdin errors, and supervisor FileNotFoundError vs missing CLI.
 title: Record the agent CLI's own error when a launched session fails
 author: claude
 author_evidence: >-
-  Implement step run by Claude Code (claude-opus-5-5) in an attended coga launch session.
-head: f04c4d1cc9986f359377f2d85e99ab06c72bc410
-base: c2875f090f304a8c6e8bc4f98265496826b00ad1
-depth: deep
+  Claude Code (claude-opus-5-5) implemented the change. Codex made review
+  corrections in 6dfabcec3 and 9310a628e during a separate attended session.
+head: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
+base: 90559fd564d69027381d2ba48993835b435f61cc
+depth: skim
 rationale: >-
-  The Linux suite passed, but configured secrets can leak at the cutoff.
-  Correct the redaction order and the supervisor error handling before approval.
+  Check the disclosure tradeoff for Git-tracked logs. Local paths remain visible
+  and the tail can include any terminal text, including input echoed by the CLI.
+  The Linux suite and targeted PTY, redaction and schema checks cover the change.
 implementation: >-
-  repl_supervisor gains OutputTail (16 KiB raw rolling buffer, text() returns at most 4096
-  ANSI/control-stripped chars) fed from the POSIX PTY read loop, and guards the stdin-branch
-  os.write(master_fd) so EIO after child death ends through EOF and waitpid. launch.spawn_agent_session
-  owns the tail and records "<type>: <message>" of any exception escaping the spawn path.
-  usage.capture_session stores failure_output / failure_exception on non-completed sessions,
-  redacts configured secrets, drops the output when redaction is unknown, and prints both to stderr.
+  An interactive POSIX launch retains the last 16 KiB of raw PTY output.
+  On incomplete sessions Coga strips terminal escapes, redacts configured
+  ticket secrets and keeps up to 4096 characters. A conservative cut at the
+  start of a rolled buffer can discard extra text to avoid exposing a partial
+  secret. Coga prints the diagnostics to stderr and adds optional fields to
+  schema 2. Supervisor errors include the exception type and message.
+  Late input that encounters EIO now finishes through EOF and waitpid.
+  Other write errors propagate. Missing agent CLIs retain their startup handling.
 deviations: >-
-  Each record follows existing log routing to ticket events.log or the session log for refs
-  without a ticket directory. This avoids duplicating usage events.
+  One usage record follows the existing routing to ticket events.log or
+  the session log for refs without a ticket directory.
 limitations: >-
-  No output capture on native Windows or the non-TTY fallback (child owns inherited stdio).
-  Root cause of the codex 1 s deaths is not shown; this makes the next occurrence explain itself.
-  No live codex reproduction; the PTY test uses a bash child that prints on the alternate screen
-  and exits 1. Native Windows/macOS verification deferred to release.
+  Native Windows and inherited non-TTY stdio provide no output tail.
+  If configured values are unavailable, capture omits output and retains the
+  exception text without secret substitution. KeyboardInterrupt retains the
+  interrupted classification. The original Codex failures remain unexplained.
+  Tests use synthetic children, including POSIX-only PTY cases. Native Windows
+  and macOS checks are deferred to release.
 files:
-  src/coga/repl_supervisor.py: >-
-    OutputTail collector, output_tail parameter, guarded stdin write to the master.
-  src/coga/launch.py: >-
-    Own the OutputTail, capture the escaping exception, pass both to usage capture.
-  src/coga/usage.py: >-
-    failure_output / failure_exception record fields, redaction, stderr print.
-  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: >-
-    Document OutputTail and the EIO stdin handling.
-  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: >-
-    Document the two new usage record fields.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: >-
-    User-facing note on the failure fields.
-  tests/test_repl_supervisor.py: >-
-    Quick exit-1 child with alternate-screen error, tail bounding/stripping, write to master after child exit.
-  tests/test_launch.py: >-
-    Supervisor exception reaches capture with its type/message and the output tail.
-  tests/test_usage.py: >-
-    Failure fields recorded, redacted and printed; dropped for completed sessions and unknown redaction.
+  src/coga/repl_supervisor.py: "Collect PTY output and ignore only EIO when forwarding input."
+  src/coga/launch.py: "Keep diagnostics across supervisor failures and distinguish a missing CLI."
+  src/coga/usage.py: "Redact, bound, print, persist and read the optional failure fields."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Describe the PTY buffer and input handling."
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: "Specify failure fields, capture gates and redaction limits."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: "Explain how to find startup errors and what the log retains."
+  tests/test_repl_supervisor.py: "Exercise a fast alternate-screen exit, tail handling, EIO and unexpected write errors."
+  tests/test_launch.py: "Check exception capture, buffer rollover and the missing-CLI exemption."
+  tests/test_usage.py: "Verify old records, both log destinations, output bounds and redaction."
 review:
   reviewer: codex
   kind: independent
-  status: failed
-  head: f04c4d1cc9986f359377f2d85e99ab06c72bc410
-  base: c2875f090f304a8c6e8bc4f98265496826b00ad1
+  status: passed
+  head: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
+  base: 90559fd564d69027381d2ba48993835b435f61cc
   detail: >-
-    Codex reviewed the complete nine-file diff independently of Claude's implementation
-    session. Traced PTY and fallback execution, failure classification, capture, log routing
-    and schema compatibility. Synthetic output reproduced a configured key suffix in the
-    cropped text and expansion beyond 4096 characters. The write guard swallows all OS
-    errors and the missing-CLI exemption also drops supervisor FileNotFoundError.
+    Codex independently reviewed Claude's nine-file diff, traced the shared spawn
+    and capture paths and reviewed the resulting head. Codex authored and
+    self-reviewed the corrections to boundary redaction, stdin error handling and
+    FileNotFoundError capture. No unresolved findings. An additional synthetic
+    check covered 49 UTF-8 byte and character cutoffs with overlapping values.
 checks:
   - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
     status: passed
-    head: f04c4d1cc9986f359377f2d85e99ab06c72bc410
-    base: c2875f090f304a8c6e8bc4f98265496826b00ad1
+    head: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
+    base: 90559fd564d69027381d2ba48993835b435f61cc
     detail: >-
-      Linux Pop!_OS 24.04 LTS, Python 3.12.12. 3192 passed, 27 skipped,
-      0 failed in 229.04s. No native platform or Python 3.11 claim.
+      Linux Pop!_OS 24.04 LTS, Python 3.12.12. 3200 passed, 27 skipped, 0 failed in 258.24s.
   - command: >-
-      PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_repl_supervisor.py
-      tests/test_launch.py tests/test_usage.py -k 'output_tail or stdin_write or failure_output or failure_fields or spawn_captures'
+      PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_repl_supervisor.py tests/test_launch.py tests/test_usage.py -k 'output_tail or stdin_write or failure_output or failure_fields or spawn_captures or schema_two_record_without_exit_fields or missing_agent_cli'
     status: passed
-    head: f04c4d1cc9986f359377f2d85e99ab06c72bc410
-    base: c2875f090f304a8c6e8bc4f98265496826b00ad1
+    head: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
+    base: 90559fd564d69027381d2ba48993835b435f61cc
     detail: >-
-      Linux Pop!_OS 24.04 LTS, Python 3.12.12. 21 passed, 0 skipped, 0 failed,
-      254 deselected in 0.89s.
+      Linux Pop!_OS 24.04 LTS, Python 3.12.12. 31 passed, 252 deselected, 0 skipped, 0 failed in 0.67s.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python "$TMPDIR/peer_pty.py"
+    status: passed
+    head: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
+    base: 90559fd564d69027381d2ba48993835b435f61cc
+    detail: >-
+      Linux Pop!_OS 24.04 LTS, Python 3.12.12. Two disposable integration checks
+      passed, zero skipped or failed. A shell child on the real POSIX supervisor
+      cleared the alternate screen and exited 1 in 0.006s per run. Verified stderr,
+      redacted synthetic token, preserved path, record readback and correct
+      destination for a task and a bootstrap ref.
   - command: PYTHONPATH=$PWD/src .venv/bin/coga validate --task "$COGA_TASK_SLUG" --json
     status: passed
-    head: f04c4d1cc9986f359377f2d85e99ab06c72bc410
-    base: c2875f090f304a8c6e8bc4f98265496826b00ad1
+    head: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
+    base: 90559fd564d69027381d2ba48993835b435f61cc
     detail: "One ticket validated with no issues."
   - command: git diff --check origin/main...HEAD
     status: passed
-    head: f04c4d1cc9986f359377f2d85e99ab06c72bc410
-    base: c2875f090f304a8c6e8bc4f98265496826b00ad1
+    head: 9310a628e4a3df15239c3e1e0e822a4592c3b53a
+    base: 90559fd564d69027381d2ba48993835b435f61cc
     detail: "No whitespace errors."
   - command: native Windows and macOS full suite
     status: not-run
-    detail: "Deferred to release per coga-dev/testing."
+    detail: "Deferred to release per coga-dev/testing. This run provides no Python 3.11 floor evidence."
 ```
