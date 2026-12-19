@@ -12,10 +12,18 @@ contract; in short:
   stay out.
 - **Snapshot**: each candidate's blob and mode are written once; every check,
   staging step and push retry uses that snapshot.
-- **The remote is the truth.** A log file (`events.log`, anything under
-  `log/`) publishes when the tip's bytes are a prefix of the snapshot's. Any
-  other candidate publishes only when the tip still has `HEAD`'s entry. Any
-  conflict refuses, naming every path, before anything is pushed.
+- **The remote is the truth.** A path under a ticket directory whose
+  `ticket.md` `HEAD` has and the tip lacks refuses: the ticket was retired.
+  A log file (`events.log`, anything under `log/`) publishes when the tip's
+  bytes are a prefix of the snapshot's; when both extend `HEAD`'s copy and
+  their new lines are disjoint, it publishes the tip's copy plus the local
+  lines after the shared prefix. Any other candidate publishes when the tip
+  still has `HEAD`'s entry, or else when a three-way merge with `HEAD`'s
+  entry as base is clean (`reconcile`): only when the merge-base commit has
+  that entry too, `ticket.md` frontmatter field by field. A merge is written
+  back to the working file after the push (`write_back`). Any refusal names
+  every path before anything is pushed; on a merged or stale branch it
+  gives the exact commands.
 - **Commit**: only candidate entries are written into a temporary index read
   from the fetched tip; tip-only files survive. A non-fast-forward rejection
   is rebuilt from a fresh fetch, at most three attempts in all.
@@ -34,13 +42,14 @@ contract; in short:
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterator
 
 from coga.oscompat import lock_fd, unlock_fd
@@ -56,6 +65,7 @@ PUSH_ATTEMPTS = 3
 LOCK_TIMEOUT_SECONDS = 60.0
 LOCK_NAME = "coga-session-publish.lock"
 COMMIT_MESSAGE = "coga: session state"
+TICKET_FILE_NAME = "ticket.md"
 
 Entry = tuple[str, str] | None
 """A tree entry `(mode, oid)`, or None when the path is absent."""
@@ -77,6 +87,8 @@ class PublishResult:
     published: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    merged: list[str] = field(default_factory=list)
+    """Published paths whose working file now holds a merge with the tip."""
 
 
 # --- Git ---------------------------------------------------------------------
@@ -147,6 +159,9 @@ class StatePaths:
             ) from exc
         rel = "" if rel == "." else rel
         return cls(top=top, tasks_rel=_join(rel, "tasks"), logs_rel=_join(rel, "log"))
+
+    def is_ticket(self, rel: str) -> bool:
+        return rel.startswith(f"{self.tasks_rel}/") and rel.rpartition("/")[2] == TICKET_FILE_NAME
 
     def is_log(self, rel: str) -> bool:
         return rel.startswith(f"{self.logs_rel}/") or (
@@ -257,24 +272,221 @@ def _blob(top: Path, oid: str) -> bytes:
     return completed.stdout
 
 
-def conflicts(
-    paths: StatePaths, work: dict[str, Entry], head: dict[str, tuple[str, str]],
-    tip: dict[str, tuple[str, str]],
-) -> list[str]:
-    """Candidates the remote changed since this checkout's `HEAD`, with the rule."""
-    found: list[str] = []
+@dataclass(frozen=True)
+class Refusal:
+    """A candidate that cannot be published, and why."""
+
+    rel: str
+    reason: str
+    theirs: Entry = None
+    """The tip's entry: what taking the base's version restores."""
+
+    def __str__(self) -> str:
+        return f"{self.rel} ({self.reason})"
+
+
+@dataclass
+class Reconciled:
+    """What `reconcile` makes of the pending entries against one fetched tip."""
+
+    changes: dict[str, Entry] = field(default_factory=dict)
+    merged: dict[str, Entry] = field(default_factory=dict)
+    """Paths whose published entry is a merge, not the snapshot."""
+    refused: list[Refusal] = field(default_factory=list)
+
+
+_FIELD = re.compile(rb"[A-Za-z_][A-Za-z0-9_-]*:(?=[ \t]|\r?\n|$)")
+_REGULAR = ("100644", "100755")
+
+
+def _merge_text(top: Path, base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
+    """`git merge-file` of three blobs; None on any conflict, binary included."""
+    with tempfile.TemporaryDirectory() as tmp:
+        names = []
+        for name, data in (("ours", ours), ("base", base), ("theirs", theirs)):
+            (Path(tmp) / name).write_bytes(data)
+            names.append(str(Path(tmp) / name))
+        merged = _git(top, "merge-file", "-p", "--quiet", *names)
+    return merged.stdout if merged.returncode == 0 else None
+
+
+def _front_fields(data: bytes) -> tuple[list[tuple[bytes, bytes]], bytes] | None:
+    """A ticket's top-level frontmatter fields, in order, and its body.
+
+    Each field is its key line plus every following line that does not
+    start another key (list items, indented values). None when the file has
+    no frontmatter block, a line before the first key, or a repeated key.
+    """
+    if not data.startswith(b"---\n"):
+        return None
+    end = data.find(b"\n---\n", 3)
+    if end < 0:
+        return None
+    fields: list[tuple[bytes, bytes]] = []
+    for line in data[4:end + 1].splitlines(keepends=True):
+        key = _FIELD.match(line)
+        if key:
+            name = key.group()[:-1]
+            if any(name == seen for seen, _ in fields):
+                return None
+            fields.append((name, line))
+        elif fields:
+            fields[-1] = (fields[-1][0], fields[-1][1] + line)
+        else:
+            return None
+    return fields, data[end + 5:]
+
+
+def _merge_ticket(top: Path, base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
+    """Merge `ticket.md` frontmatter field by field and its body as text.
+
+    A field merges when at most one side changed it, or both made the same
+    change; both changing it differently is a conflict. Frontmatter that
+    does not parse as top-level fields falls back to a whole-file text merge.
+    """
+    split = [_front_fields(data) for data in (base, ours, theirs)]
+    if any(part is None for part in split):
+        return _merge_text(top, base, ours, theirs)
+    (b_fields, b_body), (o_fields, o_body), (t_fields, t_body) = split  # type: ignore[misc]
+    b, o, t = dict(b_fields), dict(o_fields), dict(t_fields)
+    chosen: dict[bytes, bytes | None] = {}
+    for key in {*b, *o, *t}:
+        mine, theirs_, was = o.get(key), t.get(key), b.get(key)
+        if mine == theirs_ or theirs_ == was:
+            chosen[key] = mine
+        elif mine == was:
+            chosen[key] = theirs_
+        else:
+            return None
+    order = [key for key, _ in o_fields if chosen[key] is not None]
+    for index, (key, _) in enumerate(t_fields):
+        if key in order or chosen[key] is None:
+            continue
+        before = [k for k, _ in t_fields[:index] if k in order]
+        order.insert(order.index(before[-1]) + 1 if before else 0, key)
+    body = _merge_text(top, b_body, o_body, t_body)
+    if body is None:
+        return None
+    return b"---\n" + b"".join(chosen[key] or b"" for key in order) + b"---\n" + body
+
+
+def _merge_log(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
+    """Theirs plus our lines after the shared prefix, or None.
+
+    Both copies must extend `base` (empty when it is absent), and the lines
+    each added after their common prefix must be disjoint: a shared line out
+    of step means one side dropped or rewrote it.
+    """
+    if not (ours.startswith(base) and theirs.startswith(base)):
+        return None
+    if theirs and not theirs.endswith(b"\n"):
+        return None
+    o, t = ours.splitlines(keepends=True), theirs.splitlines(keepends=True)
+    common = 0
+    while common < min(len(o), len(t)) and o[common] == t[common]:
+        common += 1
+    if set(o[common:]) & set(t[common:]):
+        return None
+    return theirs + b"".join(o[common:])
+
+
+def _retired_ticket(paths: StatePaths, rel: str, bases: dict[str, Entry],
+                    tip: dict[str, tuple[str, str]]) -> str | None:
+    """The ticket directory holding `rel` when the tip has removed it.
+
+    That is the nearest directory above `rel` whose `ticket.md` this
+    checkout's base has and the tip lacks.
+    """
+    if not rel.startswith(f"{paths.tasks_rel}/"):
+        return None
+    for parent in PurePosixPath(rel).parents:
+        directory = parent.as_posix()
+        if directory == paths.tasks_rel or not directory.startswith(f"{paths.tasks_rel}/"):
+            return None
+        ticket = f"{directory}/{TICKET_FILE_NAME}"
+        if bases.get(ticket) is not None:
+            return directory if ticket not in tip else None
+    return None
+
+
+def reconcile(
+    paths: StatePaths, work: dict[str, Entry], bases: dict[str, Entry],
+    tip: dict[str, tuple[str, str]], mergeable: dict[str, Entry],
+) -> Reconciled:
+    """Decide each pending entry against the tip: publish, merge or refuse.
+
+    `bases` holds each path's version this checkout started from (`HEAD`'s
+    entry). `mergeable` holds the merge-base commit's entries: a three-way
+    merge of a non-log path is sound only when its base is also that
+    commit's version, so the tip descends from it.
+    """
+    top = paths.top
+    out = Reconciled()
     for rel, mine in sorted(work.items()):
         theirs = tip.get(rel)
+        was = bases.get(rel)
         if mine == theirs:
+            out.changes[rel] = mine
+            continue
+        retired = _retired_ticket(paths, rel, bases, tip) if mine is not None else None
+        if retired is not None:
+            ref = retired.removeprefix(f"{paths.tasks_rel}/")
+            log = f"{paths.logs_rel}/retired/{ref}.log"
+            where = f"its log is at {log}" if log in tip else "it is gone"
+            out.refused.append(Refusal(
+                rel, f"ticket {ref} was retired on the remote and {where}; "
+                f"the local change can be discarded: `rm -f -- {rel}`"))
             continue
         if mine is not None and paths.is_log(rel):
-            if theirs is None or _blob(paths.top, mine[1]).startswith(_blob(paths.top, theirs[1])):
+            if theirs is None:
+                out.changes[rel] = mine
                 continue
-            found.append(f"{rel} (the remote log has lines this checkout lacks)")
+            ours_bytes, theirs_bytes = _blob(top, mine[1]), _blob(top, theirs[1])
+            if ours_bytes.startswith(theirs_bytes):
+                out.changes[rel] = mine
+                continue
+            merged = _merge_log(_blob(top, was[1]) if was else b"", ours_bytes, theirs_bytes)
+            if merged is None:
+                out.refused.append(Refusal(
+                    rel, "the remote log has lines this checkout lacks, and this "
+                    "checkout's copy drops or rewrites one", theirs))
+                continue
+            out.changes[rel] = out.merged[rel] = (mine[0], _out(
+                top, "hash-object", "-w", "--stdin", input=merged))
             continue
-        if theirs != head.get(rel):
-            found.append(f"{rel} (changed on the remote since this checkout's HEAD)")
-    return found
+        if theirs == was:
+            out.changes[rel] = mine
+            continue
+        merged_entry = _merge_entry(paths, rel, was, mine, theirs, mergeable)
+        if merged_entry is None:
+            out.refused.append(Refusal(
+                rel, "changed on the remote since this checkout's HEAD, and the "
+                "changes do not merge", theirs))
+            continue
+        out.changes[rel] = out.merged[rel] = merged_entry
+    return out
+
+
+def _merge_entry(paths: StatePaths, rel: str, was: Entry, mine: Entry, theirs: Entry,
+                 mergeable: dict[str, Entry]) -> Entry:
+    """The three-way merge of a changed regular file, or None."""
+    if was is None or mine is None or theirs is None or mergeable.get(rel) != was:
+        return None
+    if not all(entry[0] in _REGULAR for entry in (was, mine, theirs)):
+        return None
+    if mine[0] == was[0] or mine[0] == theirs[0]:
+        mode = theirs[0]
+    elif theirs[0] == was[0]:
+        mode = mine[0]
+    else:
+        return None
+    top = paths.top
+    blobs = (_blob(top, was[1]), _blob(top, mine[1]), _blob(top, theirs[1]))
+    merge = _merge_ticket if paths.is_ticket(rel) else _merge_text
+    merged = merge(top, *blobs)
+    if merged is None:
+        return None
+    return mode, _out(top, "hash-object", "-w", "--stdin", input=merged)
 
 
 # --- lock --------------------------------------------------------------------
@@ -429,11 +641,39 @@ def _unpushed_hint(top: Path, remote: str, base: str, tip: str) -> str:
             f"Push them or rebase them onto `{remote}/{base}` first. ")
 
 
+def _take_theirs(remote: str, base: str, refusal: Refusal) -> str:
+    """The command that replaces a refused path with the base's version."""
+    if refusal.theirs is None:
+        return f"rm -f -- {refusal.rel}"
+    return f"git show {remote}/{base}:{refusal.rel} > {refusal.rel}"
+
+
+def _refusal_message(top: Path, remote: str, base: str, tip: str,
+                     refused: list[Refusal]) -> str:
+    text = f"nothing was pushed: {'; '.join(map(str, refused))}. "
+    branch = _out(top, "branch", "--show-current")
+    if branch and branch != base and _is_ancestor(top, "HEAD", tip):
+        steps = " && ".join(_take_theirs(remote, base, r) for r in refused)
+        return text + (
+            f"`{branch}` is merged or stale: `{remote}/{base}` already has all its "
+            "commits. From the repository root, save any local copy of these paths "
+            f"you want to keep outside the repository, then run `{steps}` and "
+            f"`coga sync`, which publishes the rest and switches to `{base}`. "
+            f"Reapply what you saved there and run `coga sync` again")
+    return text + (
+        _unpushed_hint(top, remote, base, tip)
+        + f"Bring `{remote}/{base}`'s version in, reapply the change on "
+        "the base, then run `coga sync`")
+
+
 def _push_pending(
     paths: StatePaths, remote: str, base: str, tracking: str,
-    head: dict[str, tuple[str, str]], pending: dict[str, Entry], result: PublishResult,
-) -> tuple[str, dict[str, Entry]]:
-    """Return the published revision and its entries, rechecking each fetched tip."""
+    bases: dict[str, Entry], pending: dict[str, Entry], result: PublishResult,
+) -> tuple[str, dict[str, Entry], dict[str, Entry]]:
+    """Return the published revision, its entries and the merged entries.
+
+    Every fetched tip is reconciled afresh from the same snapshot.
+    """
     top = paths.top
     for _ in range(PUSH_ATTEMPTS):
         try:
@@ -445,32 +685,67 @@ def _push_pending(
         changes = {rel: entry for rel, entry in pending.items()
                    if entry != known.get(rel)}
         if not changes:
-            return tip, known
-        refused = conflicts(paths, changes, head, known)
-        tree = _build_tree(paths, tip, changes)
+            return tip, known, {}
+        merge_base = _out(top, "merge-base", "HEAD", tip)
+        decided = reconcile(paths, changes, bases, known,
+                            _tree_entries(top, merge_base, paths))
+        refused = decided.refused
+        changes = {rel: entry for rel, entry in decided.changes.items()
+                   if entry != known.get(rel)}
+        tree = _build_tree(paths, tip, changes) if changes else _out(
+            top, "rev-parse", f"{tip}^{{tree}}")
         # Git's index resolves file/directory collisions by silently
         # removing the other entries. Check the entire proposed tree,
         # including parents outside the state roots, before pushing.
         changed = _z(_out(top, "diff-tree", "-r", "--no-renames", "--name-only",
                           "-z", tip, tree))
-        refused.extend(f"{rel} (displaced by a file/directory change)"
+        refused.extend(Refusal(rel, "displaced by a file/directory change", known.get(rel))
                        for rel in changed if rel not in changes)
         if refused:
-            raise PublishRefused(
-                f"nothing was pushed: {'; '.join(refused)}. "
-                + _unpushed_hint(top, remote, base, tip)
-                + f"Bring `{remote}/{base}`'s version in, reapply the change on "
-                "the base, then run `coga sync`"
-            )
+            raise PublishRefused(_refusal_message(top, remote, base, tip, refused))
+        if not changes:  # every merge came out as the tip's version
+            return tip, known, decided.merged
         commit = _out(top, "commit-tree", tree, "-p", tip, "-m", COMMIT_MESSAGE)
         if _push(top, remote, base, commit):
             result.commit = commit
             result.published = sorted(changes)
-            return commit, {**known, **changes}
+            return commit, {**known, **changes}, decided.merged
     raise SessionPublishError(
         f"`{remote}/{base}` kept moving: the push was rejected as non-fast-forward "
         f"{PUSH_ATTEMPTS} times"
     )
+
+
+def write_back(paths: StatePaths, snap: dict[str, Entry],
+               merged: dict[str, Entry]) -> tuple[dict[str, Entry], list[str]]:
+    """Put each published merge into its working file; return those written.
+
+    A file is rewritten only while it still holds its snapshot. A log that
+    grew since keeps its new tail after the merged bytes. Anything else
+    that changed is left alone, with a warning.
+    """
+    top = paths.top
+    written: dict[str, Entry] = {}
+    warnings: list[str] = []
+    for rel, entry in sorted(merged.items()):
+        before, path = snap[rel], top / rel
+        assert entry is not None and before is not None  # merges are of files
+        current = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        old, data = _blob(top, before[1]), _blob(top, entry[1])
+        if current is not None and current != old and paths.is_log(rel) \
+                and current.startswith(old):
+            data += current[len(old):]
+        elif current is None or _out(top, "hash-object", f"--path={rel}", "--", rel) != before[1]:
+            warnings.append(f"{rel} changed during the publish; the remote has the merge, "
+                            "the working file keeps its own bytes")
+            continue
+        path.write_bytes(data)
+        if entry[0] != before[0]:  # the merge took the remote's executable bit
+            bits = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+            mode = path.stat().st_mode
+            path.chmod(mode | bits if entry[0] == "100755" else mode & ~bits)
+        written[rel] = entry
+    return written, warnings
 
 
 def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
@@ -515,7 +790,13 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
         # Keep this subset fixed across fetches. Already-published work on
         # a feature branch must not undo a newer upstream edit or deletion.
         if pending:
-            tip, known = _push_pending(paths, remote, base, tracking, head, pending, result)
+            bases: dict[str, Entry] = dict(head)
+            tip, known, merged = _push_pending(paths, remote, base, tracking, bases,
+                                               pending, result)
+            written, warnings = write_back(paths, work, merged)
+            work.update(written)
+            result.merged = sorted(written)
+            result.warnings.extend(warnings)
         assert tip is not None
         # Stage only paths for which the target still holds our snapshot.
         # Other upstream changes pass through Git's ordinary merge checks.
@@ -628,8 +909,9 @@ __all__ = [
     "StatePaths",
     "LeaveRefused",
     "catch_up_base",
-    "conflicts",
+    "reconcile",
     "leave_branch",
+    "write_back",
     "publish_lock",
     "publish_session",
     "snapshot",
