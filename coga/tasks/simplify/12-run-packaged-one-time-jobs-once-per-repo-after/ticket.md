@@ -35,7 +35,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -210,6 +210,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1374
 branch: coga/simplify-12-run-packaged-one-time-jobs-once-per-
 base: main
 remote: origin
