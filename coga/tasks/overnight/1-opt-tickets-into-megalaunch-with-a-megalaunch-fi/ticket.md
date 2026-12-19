@@ -38,7 +38,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -216,6 +216,24 @@ The blackboard is a notepad to be written to often as the human and agent works 
 2. **Assist sessions.** The spec refuses whenever `COGA_SUPERVISED` is set, which includes an owner-step assist agent (e.g. during `review-design`) that the owner asks to "approve this for tonight". Should an assist session on that ticket's owner step be allowed, since the owner is present and asked? Spec assumes no: the owner runs it from their own shell, which keeps "agents never write it" literal.
 3. **Unapproved blocked tickets.** The spec drops them from the sweep and drain entirely, with no `skipped-unresolved-blocker` row and no auto-answer, treating approval as a scope filter like `owner`. The alternative keeps their row for visibility, or still auto-resolves finished-dependency asks without launching.
 4. **Fail-loud on upgrade.** The day this ships, every overnight sweep runs nothing until tickets are approved. Should the summary print a one-line count, e.g. `3 active ticket(s) in scope not approved for megalaunch`? The ticket asks for "ignored silently"; the spec honours that and only documents the upgrade.
+
+## Evaluator review
+
+Needs owner decisions before implementation. The spec composes correctly and fits the frozen `code/design-then-implement` workflow and attached contexts. One PR is reasonable. The canonical boolean, direct writer and edge filter fit the existing boundaries. `src/coga/validate.py::_check_frontmatter_schema` requires declared extensions to be present and strings, and `src/coga/launch_script.py::run_script_phase` strips `COGA_SUPERVISED`.
+
+### Must fix
+
+1. **Close two paths that can still launch after withdrawal.** In `src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py::_launch_chain`, the proposed owner-adjacent check runs only at loop entry. After `run_enter_before_step`, a fresh ticket goes straight to preparation. After `run_script_phase`, a same-step `phase.ticket` can go straight to the agent. Require non-explicit checks on both fresh views before starting more work. Test withdrawal during enter (no script or agent) and during a script that leaves its step open (no agent). Preserve `stops_run=True` when enter ran without a handoff, per coga/megalaunch “Sessions”. Keep explicit picks exempt.
+2. **Define who may approve or withdraw.** “Owner-only” conflicts with a writer that accepts any unsupervised human. `src/coga/commands/owner.py::owner` checks session identity, never equality with the recorded owner. `tests/test_owner.py::test_owner_reassigns_non_terminal_ticket` even uses different humans. As proposed, Marc can approve Zach's ticket for Zach's next sweep. If owner-only is literal, require `cfg.current_user == ticket.owner` for both forms and test refusal without writes. Otherwise document and test that any human operator may act. Specify whether reassignment retains the previous owner's approval.
+3. **Correct the budget test.** Proposed shape §4 expects no slot consumed between chained steps. Acceptance limits that exemption to cases where nothing launched. Both `_run_sweep` and `_drain_satisfied_blockers` count a skipped result when `result.launched` is true. Preserve `launched=launched` on withdrawal. With two ready tasks and `--max-tasks 1`, withdrawal before the first launch leaves room for task two. Withdrawal after a script or agent ran consumes the slot and prevents task two.
+
+### Recommendations
+
+- Specify the withdrawal guarantee at snapshot boundaries. In the same queue file, `_resolve_partial_dependency_blockers` rereads the blackboard without checking approval and `_release_for_launch` writes a prepared copy that can restore a stale true value. Document the single-writer assumption or require a changed snapshot to abort before either write. Test a withdrawal visible at drain capture with no answers or release.
+- Include approval in the `megalaunch()` CLI help for repeatable directory batches. Qualify the upgrade note for local forks. Under coga/edge-code “Local-first resolution”, an older `coga/bootstrap/megalaunch/` still runs its old sweep until updated.
+- `tests/test_config.py::test_ticket_fields_reject_reserved_name` already iterates all canonical keys. `tests/test_megalaunch.py::repo` builds a temporary repo, so opt in its sweep cases and keep picks unapproved. I found no seeded-repo sweep requiring edits. Add the promised block/unblock and launch-preparation persistence cases alongside the owner-gate bump.
+
+Baseline verification passed 15 existing cases covering reserved keys, cross-owner reassignment, launch budgets and explicit selection. These checks exercise current behavior only.
 
 ## Dev
 
