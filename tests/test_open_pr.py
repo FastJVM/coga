@@ -310,7 +310,7 @@ def test_push_and_open_pr(git_ticket, monkeypatch, mode):
         assert script.main() == 1
         assert read_ticket(ref).step == "1 (execute)"
     if mode == "retry-create":
-        assert script.main() == 1
+        assert script.main() == 2
         assert read_ticket(ref).step == "1 (execute)"
     assert script.main() == 0
     assert read_dev_fields(read_blackboard(ref.ticket_path))["pr"] == _PR_URL
@@ -327,18 +327,116 @@ def test_push_and_open_pr(git_ticket, monkeypatch, mode):
 @pytest.mark.parametrize("condition, message", [
     ("missing", "Missing ## Dev fields"),
     ("mismatch", "disagrees with recorded branch"),
+    ("same-base", "ticket branch and base must be different"),
     ("dirty", "Commit your work first"),
 ])
 def test_pr_script_refuses_before_mutating(git_ticket, condition, message, capsys):
     repo, ref = git_ticket
     if condition != "missing":
-        _dev(ref, branch="other" if condition == "mismatch" else "main", base="base", remote="origin")
+        _dev(ref, branch="other" if condition == "mismatch" else "main",
+             base="main" if condition == "same-base" else "base", remote="origin")
     if condition == "dirty":
         (repo.root / "dirty.txt").write_text("local edit", encoding="utf-8")
     head = repo.git("rev-parse", "HEAD")
     assert _script("git/push-and-open-pr").main() == 2
     assert message in capsys.readouterr().err
     assert repo.git("rev-parse", "HEAD") == head
+
+
+def _gh_calls(monkeypatch, *, create_fails=False, delete_fails=False):
+    """Stub `gh` and a failing remote branch delete; record what ran."""
+    real_run, real_output = subprocess.run, subprocess.check_output
+    calls = []
+
+    def run(args, *positional, **kwargs):
+        if args[:3] == ["gh", "pr", "view"]:
+            calls.append("view")
+            return subprocess.CompletedProcess(args, 1, "", 'no pull requests found for branch "work"')
+        if args[:2] == ["git", "push"] and "--delete" in args:
+            calls.append("delete-remote")
+            if delete_fails:
+                return subprocess.CompletedProcess(args, 1)
+        return real_run(args, *positional, **kwargs)
+
+    def output(args, *positional, **kwargs):
+        if args[:3] == ["gh", "pr", "create"]:
+            calls.append("create")
+            if create_fails:
+                raise subprocess.CalledProcessError(1, args)
+            return _PR_URL + "\n"
+        return real_output(args, *positional, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "check_output", output)
+    return calls
+
+
+def test_pr_script_closes_a_state_only_branch_and_warns_on_failed_delete(git_ticket, monkeypatch, capsys):
+    repo, ref = git_ticket
+    repo.git("switch", "-c", "work")
+    _dev(ref, branch="work", base="main", remote="origin")
+    # The same state was published separately. Only the fetch sees it.
+    other = repo.coga_os / "tasks" / "other-ticket" / "ticket.md"
+    other.parent.mkdir(parents=True)
+    other.write_text("---\ntitle: Other\n---\n", encoding="utf-8")
+    repo.git("add", str(other))
+    repo.git("commit", "-m", "Edit another ticket")
+    repo.push_competing_commit(other.relative_to(repo.root).as_posix(), other.read_text(encoding="utf-8"))
+    calls = _gh_calls(monkeypatch, delete_fails=True)
+    assert _script("git/push-and-open-pr").main() == 0
+    assert read_ticket(ref).status == "done"
+    assert "pr: none (no diff; deliverables on main)" in read_blackboard(ref.ticket_path)
+    assert "view" not in calls and "create" not in calls
+    assert not repo.git("ls-remote", "--heads", "origin", "work").strip()
+    # This workflow has no `exit` script, so the checkout stays on `work` and
+    # the local delete fails too; both failures only warn.
+    err = capsys.readouterr().err
+    assert "warning: `git branch -D -- work` failed" in err
+    assert "warning: `git push --quiet --delete -- origin refs/heads/work` failed" in err
+    log = (ref.path / "events.log").read_text(encoding="utf-8")
+    assert "no PR diff; deliverables already on main; see blackboard" in log
+
+
+@pytest.mark.parametrize("create_fails", [False, True])
+def test_pr_script_opens_a_pr_when_any_commit_leaves_ticket_state(git_ticket, monkeypatch, capsys, create_fails):
+    repo, ref = git_ticket
+    repo.git("switch", "-c", "work")
+    _dev(ref, branch="work", base="main", remote="origin")
+    # The net diff is empty, but a commit touched code: not closed.
+    (repo.root / "change.txt").write_text("change", encoding="utf-8")
+    repo.git("add", "change.txt")
+    repo.git("commit", "-m", "Add change")
+    repo.git("rm", "-q", "change.txt")
+    repo.git("commit", "-m", "Revert change")
+    calls = _gh_calls(monkeypatch, create_fails=create_fails)
+    code = _script("git/push-and-open-pr").main()
+    assert calls[:2] == ["view", "create"]
+    assert "delete-remote" not in calls
+    if create_fails:
+        assert code == 2
+        assert read_ticket(ref).status == "active"
+        err = capsys.readouterr().err
+        assert "`gh pr create` failed for `work` into `main`" in err
+        assert f"coga mark done {ref.id_slug}" in err
+    else:
+        assert code == 0
+        assert read_dev_fields(read_blackboard(ref.ticket_path))["pr"] == _PR_URL
+
+
+def test_pr_script_preserves_a_leading_newline_in_a_non_state_path(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    repo.git("switch", "-c", "work")
+    _dev(ref, branch="work", base="main", remote="origin")
+    # Use the index so the host filesystem need not support this filename.
+    path = "\ncoga/tasks/file"
+    blob = repo.git("hash-object", "-w", str(ref.ticket_path)).strip()
+    repo.git("update-index", "--add", "--cacheinfo", "100644", blob, path)
+    repo.git("commit", "-m", "Add a path outside Coga")
+    repo.git("update-index", "--force-remove", "--", path)
+    repo.git("commit", "-m", "Remove that path")
+    calls = _gh_calls(monkeypatch)
+    assert _script("git/push-and-open-pr").main() == 0
+    assert calls == ["view", "create"]
 
 
 def test_merge_script_checks_every_post_review_commit(git_ticket):

@@ -47,13 +47,26 @@ on the base. Commit implementation and review changes without
 `coga/tasks/**` or `coga/log/**`, so a PR carries no ticket
 state and another ticket's edits never block it. The `exit` script publishes the ticket at every
 step change, so `coga status` on a fresh clone of the base shows it current.
-When all deliverables live under `coga/tasks/**`, the workflow produces no
-PR diff because `exit` excludes them from branch commits, publishes the
-current ticket and its [attachments](#branch-step-scripts) to the base, and
-leaves files outside that task, such as a project `README.md`, for a separate
-commit on the base.
+Leave edits under `coga/tasks/**` uncommitted. Step exit publishes the
+current ticket and its [attachments](#branch-step-scripts). The
+[session publisher](#session-publish) handles working edits to other tickets.
 
-The PR script pushes the branch, opens or updates the PR, records the URL and
+Before pushing, the [PR script](../../../workflows/_scripts/git/push-and-open-pr/README.md)
+fetches the base and checks every branch commit since the merge base. When
+none touches a path outside `coga/tasks/**` and `coga/log/**`, the script
+checks that each net change committed on the branch matches the fetched
+base. A mismatch stops the step with both branches intact. Reconcile the
+named paths on the base and publish them before retrying.
+
+With no PR diff, the script records `pr: none (no diff; deliverables on <base>)`
+under `## Dev` and runs `coga mark done`. The message says there was no PR
+and points to the blackboard. Record pending owner decisions there because
+this skips owner review. After step exit returns to the base, the script
+deletes the ticket branch locally and on the remote. A failed delete warns
+and leaves the ticket done.
+
+For a branch with any non-state commit, even one later reverted, the PR
+script pushes the branch, opens or updates the PR, records the URL and
 bumps as its last action. The owner reviews and merges the PR; the final bump
 publishes `status: done` to the base, before or after the merge. After merging,
 `coga close-merged`, run on the base, closes each of the owner's tickets
