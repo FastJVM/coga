@@ -33,6 +33,17 @@ agent: claude
 
 Filed by Dream run recurring/dream, period 2026-W50, Phase 4/6, class gap. In this repo GitHub's `delete_branch_on_merge` is false, and no Coga context or skill (coga/git "Branch to merge", code/merge-pr) deletes a ticket's branch after its PR merges. Merged heads therefore stay on origin. Examples: coga/remove-the-in-progress-status (PR #1307 merged 2026-12-01), coga/simplify-6-remove-recurring-clone-scope (#1333), fix-google-skills-helper-paths (#1277). Dream's Phase 4 eligibility rule treats any recorded `branch:` still on the remote as a live checkout. In W50 every one of the 33 done tickets was ineligible, Retro consumed none, and all became `done+checkout` retirement debt. Decide the remedy. Options: enable "Automatically delete head branches" on the repo, which is a repo-settings change the owner makes; have the final bump / merge step or code/merge-pr delete the merged remote branch; or let Retro treat a branch whose PR is merged and whose tip is an ancestor of the base as not live. Then record the rule in coga/git and, if it changes eligibility, in the Dream template and retro/done-ticket. Related open draft: v1/close-tickets-whose-pr-merged. After the fix, the existing merged heads (about 33) still need a one-time cleanup.
 
+### Second repo: magicator2 (2026-12-18)
+
+The same thing happens in `manycore-com/magicator2`, which also has `delete_branch_on_merge` off. A Dream run on 2026-12-18 (repo-local template, already using the live-checkout rule from magicator2 PR #1135) deleted 63 of 84 done tickets and kept 21:
+
+- **11 kept only because their recorded branch is still on origin, although its tip is already an ancestor of `origin/main`** (fully merged). Examples: `core/0-gate/3-run-the-gate-as-a-workflow-step` (`coga/core-0-gate-3-run-the-gate-as-a-workflow-step`), `core/0-gate/2-weekly-slow-suite-on-aws`, `slice-eval/attribute-retained-gains-against-conventional-pred` (`claude/slice-c2-regression-cause`), `autofix/fix-blocker-reminders-ticket-py-import-of-removed`.
+- 8 have a processed `## Retro` marker and are waiting for their knowledge PRs (expected).
+- 1 has an unmerged branch on origin, so it is really live (`core/0-gate/check-the-weekly-full-suite-report-every-monday-as`).
+- 1 has no branch and no marker, and it is unclear why it was kept (`repo-maintenance/enable-the-recurring-autofix-job`). Worth checking when you change eligibility.
+
+The third option (a branch whose tip is an ancestor of the base is not live) would have cleared all 11 without a repo-settings change or a branch deletion, and it also covers repos whose owner leaves auto-delete off. Whatever remedy is chosen, magicator2's repo-local Dream override, `coga/recurring/dream/ticket.md` Phase 4, needs the same change. Note that `retire-canceled-tickets-automatically-dream-phase` is editing Dream's Phase 4 at the same time: rebase on it, or coordinate with it.
+
 ## Context
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
