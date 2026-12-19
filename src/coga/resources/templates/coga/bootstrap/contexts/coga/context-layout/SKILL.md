@@ -50,6 +50,12 @@ Coga-dev topic. Optional navigation to development detail uses an absolute
 GitHub URL, not a relative link or a required context ref. Source comments
 and docstrings serve developers and do not make a topic a user dependency.
 
+Shipped prose (packaged contexts, workflows, bootstrap tickets and recurring
+templates) speaks about the reader's repo, not Coga's own checkout. It never
+cites a path, context, skill or pack that exists only in the Coga source repo
+as if the reader had it; it uses generic examples instead, and a note about
+Coga's own repo belongs in a Coga-dev topic.
+
 ## Local first, then bundled
 
 Resolution is per ref. Coga reads `<contexts-root>/<ref>/SKILL.md` and, only
