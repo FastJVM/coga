@@ -1,1 +1,3 @@
 2026-12-18 10:12 v1 [autofix/record-the-agent-cli-s-own-error-when-a-launched-s] [human:nicktoper] created (status=active)
+2026-12-18 18:07 v1 [autofix/record-the-agent-cli-s-own-error-when-a-launched-s] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-18 18:26 v1 [autofix/record-the-agent-cli-s-own-error-when-a-launched-s] [agent:claude] advanced to step 2 (peer-review) → codex
