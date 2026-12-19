@@ -178,7 +178,11 @@ def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
     _write(repo / "recurring/skill-update/ticket.md", render_carrier("\nsaved report\n"))
     [(name, diagnostic)] = scan_due(cfg, now=NOW).errors
     assert name == "skill-update"
-    assert "jobs.toml" in diagnostic and "Remove the stale entry" in diagnostic
+    assert "jobs.toml" in diagnostic and "remove the stale entry" in diagnostic
+    # The error names the package directory it searched: an editable install
+    # on a feature branch is otherwise indistinguishable from a removed job.
+    assert str(packaged_template_path("recurring", "skill-update")) in diagnostic
+    assert "editable checkout" in diagnostic
     assert any(issue.message == diagnostic for issue in _check_recurring_templates(cfg))
 
     _jobs(repo, "[jobs]\nskill-update = false\n")

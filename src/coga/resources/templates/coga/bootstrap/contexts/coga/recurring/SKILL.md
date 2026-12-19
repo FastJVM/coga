@@ -186,6 +186,13 @@ disabled entries and repo aliases that still launch a missing job. It checks
 alias targets against local and bundled definitions even when `jobs.toml`
 contains an invalid value.
 
+Bundled definitions come from the running coga install, read when the job
+is resolved. The missing-definition error names the package directory it
+searched. With an editable install, that directory is the source checkout's
+working tree. Keep that checkout on its base branch while sweeps run: a
+feature branch or a rebase in progress can hide bundled jobs or change them
+mid-sweep.
+
 Templates are written by hand ([authoring](templates/SKILL.md#authoring)).
 What each spelling does is in
 [scheduling](scheduling/SKILL.md#variants); flags are `coga recurring --help`'s.
