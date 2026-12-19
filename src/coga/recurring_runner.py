@@ -482,6 +482,8 @@ def _report_open_run(
     """Skip a template whose run ticket already exists: notify once, log once."""
     assert task.ref is not None
     reason = f"open run ({task.status})"
+    if task.detail:
+        reason += f": {task.detail}"
     detail = (
         f"{task.ref.id_slug} is {task.status}; the sweep creates no new run "
         "until a human finishes or deletes it"

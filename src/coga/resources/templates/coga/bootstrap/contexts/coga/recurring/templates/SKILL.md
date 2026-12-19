@@ -173,7 +173,9 @@ must close its own step: shell out to `coga bump` / `coga mark done` (via
 `python -m coga.cli`, not the Typer function), or `coga block` for a missing
 prerequisite. Chaining is specified in [coga/script-tickets](../../script-tickets/SKILL.md).
 Outcomes: closed step — done, no agent, run deleted; non-zero exit — the
-runner blocks the run (`ticket.py exited <n>`); **exit 0 with the step open
+runner blocks the run with the ask `ticket.py exited <n>: <failure line>`,
+the last line of the stderr report its `events.log` audit line records (for
+a traceback, the exception line); **exit 0 with the step open
 hands the same run to an agent**, which a sweep without a terminal refuses, so
 the runner blocks the run — the commonest authoring mistake. `coga block`
 records a missing prerequisite as the ask instead.
