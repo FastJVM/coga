@@ -87,7 +87,7 @@ def base_remote(branch: str, cwd: Path | None = None) -> str | None:
     return "origin" if "origin" in _out(cwd, "remote").split() else None
 
 
-def _expected_base(remote: str | None, cwd: Path | None) -> str:
+def _local_base(remote: str | None, cwd: Path | None) -> str | None:
     if remote is None:
         # A local-only repository has no remote HEAD to consult.
         configured = _git(cwd, "config", "--get", "init.defaultBranch")
@@ -96,6 +96,14 @@ def _expected_base(remote: str | None, cwd: Path | None) -> str:
     target = _git(cwd, "symbolic-ref", "--quiet", f"{prefix}HEAD").stdout.strip()
     if target.startswith(prefix):
         return target.removeprefix(prefix)
+    return None
+
+
+def _expected_base(remote: str | None, cwd: Path | None) -> str:
+    base = _local_base(remote, cwd)
+    if base is not None:
+        return base
+    assert remote is not None
     # Repositories connected with `git remote add` may lack the local symref.
     for line in _out(cwd, "ls-remote", "--symref", remote, "HEAD").splitlines():
         ref, _, name = line.partition("\t")
@@ -105,6 +113,42 @@ def _expected_base(remote: str | None, cwd: Path | None) -> str:
         f"cannot determine the base branch for `{remote}`; set it with "
         f"`git remote set-head {remote} <base>`"
     )
+
+
+def package_source(directory: Path, *, unstable_only: bool = False) -> str:
+    """Describe a source install for a missing job, or warn once before a sweep.
+
+    Inspect only local Git state. A wheel in a repo's virtualenv belongs
+    to the environment, even when Git discovery would find the outer repo.
+    """
+    if "site-packages" in directory.parts or "dist-packages" in directory.parts:
+        return ""
+    # A branch can remove the entire recurring directory.
+    cwd = directory if directory.is_dir() else directory.parent
+    try:
+        if not inside_work_tree(cwd):
+            return ""
+        branch = current_branch(cwd)
+        source = f"source checkout on {branch or 'detached HEAD'}"
+        if not unstable_only:
+            return source
+        git_dir = Path(_out(cwd, "rev-parse", "--absolute-git-dir"))
+        if any((git_dir / name).exists() for name in ("rebase-merge", "rebase-apply")):
+            return f"{source}, rebase in progress"
+        if (git_dir / "MERGE_HEAD").exists():
+            return f"{source}, merge in progress"
+        if not branch:
+            return source
+        base = _local_base(base_remote(branch, cwd), cwd)
+        if not base:
+            return f"{source}, unknown default branch"
+        if branch != base:
+            return f"{source}, expected {base}"
+        if _out(cwd, "--no-optional-locks", "status", "--porcelain"):
+            return f"{source}, dirty working tree"
+        return ""
+    except (OSError, RecurringCheckoutError) as exc:
+        return f"cannot inspect package checkout ({exc})"
 
 
 def require_base_branch(start: str, remote: str | None, cwd: Path | None = None) -> None:
