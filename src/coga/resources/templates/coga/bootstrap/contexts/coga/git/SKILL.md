@@ -158,6 +158,15 @@ passes `--leave`, so an agent's `coga sync` keeps it on its ticket branch.
 Run `coga launch` (whose `enter` switches back) to resume branch work. A
 custom `[session] exit` script must accept `--leave`, even if it ignores it.
 
+This is also the way off a merged or stale ticket branch, one whose commits
+`<remote>/<base>` already has. The publish merges the branch's Coga state
+with the base's newer copies, as described in
+[the remote is the truth](#session-publish), and then switches. When a real
+conflict refuses there, the message calls the branch merged or stale and
+gives the exact commands: replace each refused path with the base's version,
+run `coga sync` to publish the rest and switch, then reapply the saved
+change on the base.
+
 `coga sync <ticket>` runs the ticket workflow's `exit` script now, with the
 same ticket environment the kernel gives it after a step change. Use it
 after a rejected push, after offline work, or to publish blackboard and body
@@ -216,26 +225,53 @@ possible, so the remote is authoritative. With every candidate's blob and
 mode read once (the snapshot), the publisher fetches
 `+refs/heads/<base>:refs/remotes/<remote>/<base>` and checks each path:
 
+- a path under a ticket directory whose `ticket.md` `HEAD` has and the
+  remote no longer has refuses, unless the local change deletes it. The
+  ticket was retired (the message names its retired log) or removed, so
+  publishing would recreate a stray file. The local change can be
+  discarded, and the message gives the `rm` command;
 - a log (`events.log`, any file under `coga/log/`) publishes when the
-  remote has no copy or its bytes are a prefix of the local ones;
-- any other path, a deletion included, publishes only when the remote still
-  has `HEAD`'s version.
+  remote has no copy or its bytes are a prefix of the local ones. When
+  both copies extend `HEAD`'s copy (or `HEAD` has none) and the lines each
+  added after their common prefix are disjoint, it publishes the remote's
+  copy followed by the local lines after that prefix. Otherwise the local
+  copy dropped or rewrote a line, and it refuses;
+- any other path, a deletion included, publishes when the remote still
+  has `HEAD`'s version. When the remote changed it too, the publisher
+  tries a three-way merge, with `HEAD`'s version as the merge base. It does
+  so only when the merge-base commit of `HEAD` and the remote tip holds
+  the same version, so the remote's copy descends from it, and only for
+  regular files on all three sides. A `ticket.md` merges its frontmatter
+  field by field: a top-level field changed on one side, or changed alike
+  on both, takes that change, and fields added on the remote keep their
+  place. Its body merges as text. Frontmatter that does not parse as
+  top-level fields merges as text with the rest. Any other file merges as
+  text with `git merge-file`. A field both sides changed differently, or
+  a textual conflict, refuses. A deletion or addition on either side never
+  merges.
 
-Any conflict refuses before anything is pushed, names every path, and
+A merge publishes the merged bytes and writes them back to the working
+file, so the checkout keeps what the remote has. A log that grew during
+the publish keeps its new lines after the merged bytes; any other file
+that changed during the publish keeps its own bytes, with a warning.
+
+Any refusal happens before anything is pushed, names every path, and
 changes no local file. Bring the remote version in, reapply the change on
-the base, and run `coga sync`; Coga does not merge. Consequences:
+the base, and run `coga sync`. On a merged or stale branch the message
+gives the [exact commands](#manual-publish-coga-sync). Consequences:
 
 - the publisher never pushes commits. A local commit on the base that
   touches Coga state makes `HEAD` differ from the remote, so those paths
   refuse. On the base the refusal names the unpushed commits; push or
   rebase them, then run `coga sync`. Agents leave Coga state uncommitted
   and let the session publish it;
-- an edit to a stale ticket copy refuses;
+- an edit to a stale ticket copy merges when it does not conflict;
 - `coga delete` publishes the removal and the retired log;
 - deleting a ticket the branch never had is not a change and is not
   published, so run it on the base;
 - a hand edit to `ticket.md` on a `coga/` ticket branch after the final
-  step exit refuses, because `HEAD`'s copy is stale there by design.
+  step exit usually refuses. `HEAD`'s copy is stale there by design, so the
+  merge sees the step exits' changes and the edit as overlapping.
 
 **Commit and push.** One commit, `coga: session state`, built in a
 temporary index from the remote tip, pushed as `<oid>:refs/heads/<base>`.
