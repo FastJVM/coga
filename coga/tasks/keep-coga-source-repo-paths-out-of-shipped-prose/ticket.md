@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -122,3 +122,54 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/keep-coga-source-repo-paths-out-of-shipped-prose
+base: main
+remote: origin
+
+## Implementation notes
+
+- Rule added as one paragraph at the end of coga/context-layout "## Context audiences"; no other surface restates it (per coga/knowledge).
+- Optional packaging test added: `test_shipped_prose_never_cites_coga_source_only_names` in `tests/test_packaging.py`, with a deliberately small denylist `COGA_SOURCE_ONLY_NAMES` (the three names from PRs #1297/#1315). Extend it when a Dream scan finds a new source-only name.
+- `coga validate --json` errors are pre-existing and only on unrelated task `idle-repo-issue`.
+
+## PR
+
+```yaml
+title: Keep Coga-source-only paths out of shipped prose
+author: claude
+author_evidence: Implement session ran under Claude (COGA_EXPECTED_AGENT=claude).
+head: 3ff7775673a3f8837b7d4be8c8d85de15178598b
+base: c1e88a5a7a633d9c257a743310bccc34b0253a1b
+depth: skim
+rationale: One authoring-rule paragraph plus a denylist packaging test; no runtime behavior changes.
+implementation: States in coga/context-layout Context audiences that shipped prose must not cite Coga-source-only paths, contexts, skills or packs as the reader's, and adds a packaging test that rejects the known source-only names in shipped resources.
+deviations: None.
+limitations: The test only catches the listed names, not new source-only references. Native Windows and macOS verification is deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: Owning statement of the shipped-prose authoring rule.
+  tests/test_packaging.py: Denylist test over shipped resources for known Coga-source-only names.
+review:
+  reviewer: other-agent
+  kind: independent
+  status: pending
+  detail: Peer-review step follows.
+checks:
+  - command: .venv/bin/python -m pytest -q tests/test_packaging.py
+    status: passed
+    head: 3ff7775673a3f8837b7d4be8c8d85de15178598b
+    base: c1e88a5a7a633d9c257a743310bccc34b0253a1b
+    detail: 42 passed.
+  - command: .venv/bin/python -m pytest -q -x -n auto
+    status: passed
+    head: 3ff7775673a3f8837b7d4be8c8d85de15178598b
+    base: c1e88a5a7a633d9c257a743310bccc34b0253a1b
+    detail: 3185 passed, 27 skipped on Linux.
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: 3ff7775673a3f8837b7d4be8c8d85de15178598b
+    base: c1e88a5a7a633d9c257a743310bccc34b0253a1b
+    detail: No new issues; existing errors only on unrelated task idle-repo-issue.
+```
