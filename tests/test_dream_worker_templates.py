@@ -654,3 +654,22 @@ def test_dream_phase4_defers_inbound_reference_rule_to_retro() -> None:
     assert "Retro also searches tracked files for durable references" in norm
     assert "leaves in the run's reference-pin PR, not by direct delete" in norm
     assert "The Retro file's **Inbound references** section owns the rule." in norm
+
+
+def test_dream_treats_a_merged_recorded_branch_as_not_live() -> None:
+    """Repos that keep head branches after merge leave every merged ticket
+    branch on the remote; Retro must still consume those done tickets."""
+    text = DREAM_PROMPT.read_text(encoding="utf-8")
+    start = text.index("### Phase 4 — Retro")
+    section = " ".join(text[start:].replace("**", "").split())
+
+    assert "either place is live unless it is merged" in section
+    assert "`git merge-base --is-ancestor <tip> <remote>/<base>`" in section
+    assert "squash- or rebase-merged branch is not an ancestor and stays live" in section
+
+    scan = " ".join((SCAN / "knowledge-scan.md").read_text(encoding="utf-8").split())
+    assert "remote or merged (each tip an ancestor of `<remote>/<base>`)" in scan
+
+    git = " ".join((CONTEXTS / "git" / "SKILL.md").read_text(encoding="utf-8").replace("**", "").split())
+    assert "Coga does not delete a ticket's branch after its PR merges." in git
+    assert "when its tip is an ancestor of `<remote>/<base>`" in git

@@ -289,7 +289,14 @@ A done ticket is eligible when it passes the source checks below and:
   real `branch:` line. Use `git for-each-ref --format='%(refname)' refs/heads`
   and compare exact `refs/heads/<branch>` names. For the configured remote,
   use `git ls-remote --heads <remote> refs/heads/<branch>`. A branch found in
-  either place is live. For an older ticket with a `worktree:` line, resolve
+  either place is live unless it is **merged**: every tip found is an
+  ancestor of the fetched `<remote>/<base>`, by
+  `git merge-base --is-ancestor <tip> <remote>/<base>` with the ticket's
+  recorded `remote:` and `base:` (the configured remote and base when
+  absent). Fetch the tip of a remote-only branch first. A merged head left
+  on the remote, which happens whenever the repo does not delete head
+  branches on merge, holds no unique work and does not block Retro. A
+  squash- or rebase-merged branch is not an ancestor and stays live. For an older ticket with a `worktree:` line, resolve
   the path relative to this repository's root. An existing path blocks
   Retro unless it is a primary checkout. Use `git -C <path> worktree list
   --porcelain` to identify the primary checkout and check exact local branch
