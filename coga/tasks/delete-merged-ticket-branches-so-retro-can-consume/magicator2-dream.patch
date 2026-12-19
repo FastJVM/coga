@@ -1,0 +1,30 @@
+--- a/coga/recurring/dream/ticket.md
++++ b/coga/recurring/dream/ticket.md
+@@ -163,10 +163,21 @@
+ - its resolved task directory under `coga/tasks/` still exists; and
+ - its blackboard `## Dev` section records no **live checkout**. Check every
+-  real `branch:` line: run `git fetch --prune <remote>`, then compare exact
+-  `refs/heads/<branch>` names against `git for-each-ref --format='%(refname)'
+-  refs/heads` and `git ls-remote --heads <remote> refs/heads/<branch>`. A
+-  branch found in either place is live. A recorded branch found in neither
+-  (deleted after its PR merged or closed) does not block Retro. For an older
+-  ticket with a `worktree:` line, an existing path blocks Retro unless it is
++  real `branch:` line. For these probes use the ticket's recorded `remote:`
++  and `base:`, defaulting each missing field to Dream's configured value.
++  Collect the OIDs for the exact `refs/heads/<branch>` from both
++  `git for-each-ref --format='%(objectname) %(refname)' refs/heads` and
++  `git ls-remote --heads <remote> refs/heads/<branch>`. A branch absent
++  from both places does not block Retro.
++
++  A branch found in either place is live unless **every tip** is an
++  ancestor of the freshly fetched `<remote>/<base>`. Fetch any missing
++  remote tip and run `git merge-base --is-ancestor <tip> <base-oid>` for
++  each distinct OID, even when local and remote tips differ. Only exit 0
++  proves ancestry. An unmerged tip or a failed probe blocks Retro.
++  A merged head left on the remote holds no unique work. A squash or
++  rebase often leaves the original tip outside the base history, so it
++  stays live.
++
++  For an older ticket with a `worktree:` line, an existing path blocks Retro unless it is
+   this clone's own primary checkout. Absent, empty, and placeholder values
+   such as `(not yet created)` do not block Retro. A probe that cannot answer

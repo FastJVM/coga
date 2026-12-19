@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -139,77 +139,127 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/delete-merged-ticket-branches-so-retro-can-consu
 base: main
 remote: origin
+reviewed: 954d12e867f3ed0d7d620e5f8c2dbb1e6a7f85fe
 
 ## Decision
 
-Remedy: option 3 — a recorded branch whose every tip is an ancestor of
-`<remote>/<base>` is **merged**, not live, for Dream Phase 4 eligibility. Why:
-needs no repo-settings change or branch deletion, works for any repo that keeps
-head branches (coga, magicator2), and loses nothing since a merged tip has no
-unique work. Squash/rebase merges stay live (tip not an ancestor) — the
-conservative side. Coga still does not delete merged branches; `coga/git`
-"Branch to merge" now says so and calls deletion optional hygiene.
+Use the ancestor rule for Dream Phase 4. A branch is harmless only when
+all local and remote tips are in the fetched base history. No branch
+deletions, PR lookup for merge status or repository setting changes are
+needed. Squash and rebase merges can leave the original tip live.
 
-Evidence (2026-12-18, `git fetch origin`): of 28 done tickets in this repo whose
-recorded branch is still on origin, 27 have tips that are ancestors of
-`origin/main` (this repo merges with merge commits). The one exception is
-`warn-when-coga-delete-or-coga-retire-leaves-a-live` (its branch is not in main,
-so it is correctly live).
+## Peer review
 
-Coordination: `retire-canceled-tickets-automatically-dream-phase` (PR at review)
-rewrites Phase 4 around the live-checkout bullet but leaves that bullet's
-text unchanged. This change edits only that bullet plus one line in the
-knowledge-scan `source: done` rule, so the two PRs should conflict little or not at all.
+Codex reviewed Claude's implementation at b4886448 against 4557a2d9.
+The original branch lookup could miss a live tip on a recorded remote
+different from the default. The correction uses the same remote for both
+probes, requires ancestry for every distinct tip and clarifies that Dream
+selects sources before Retro isolation. Rebased onto 54d34892. The rebase
+duplicated the published patch under a new OID. Resolved the history merge
+against the published parent by verifying its src and tests match 1d2157f0
+and keeping the reviewed files. The resulting tree matches 4a54a01e8
+exactly and the published branch can fast-forward.
 
-## Remaining work (outside this PR)
+Read-only census of unparked done tickets including nested groups at
+54d34892, using the first Dev branch per ticket and exact local and
+ls-remote OIDs against recorded bases. Of 51 with a remote head, 48 pass
+the branch gate and 3 stay live. Of 6 local-only, 1 passes and 5 stay live.
+For v1/no-weird-state-in-personal-dir the local tip a0ecf861 is in main
+and remote dec902b1 is outside it, so the branch stays live. These are
+branch checks only. Worktrees, open PRs and source presence still matter.
 
-- magicator2's repo-local Dream override `coga/recurring/dream/ticket.md`
-  Phase 4 needs the same "live unless merged" text. It is in another repo, so
-  the owner or an agent there must apply it.
-- One-time cleanup of the existing merged heads (~33) is no longer needed for
-  Retro. Deleting them on origin is optional, outward-facing hygiene for the
-  owner (or turn on "Automatically delete head branches").
-- magicator2's `repo-maintenance/enable-the-recurring-autofix-job` (no branch,
-  no marker, kept) is unexplained by this rule; check it on the next Dream run there.
+Coordination with retire-canceled-tickets-automatically-dream-phase at
+fa75b1f1: git merge-tree produced 05bccf11 without conflicts. On a scratch
+export of that combined tree, the two Dream template test files passed
+(30 passed in 0.15s, Pop!_OS 24.04, Python 3.12.12) once the export included
+the required coga/tasks/_v2/README.md fixture.
+
+Implementation receipt retained for b4886448c1cf4ab44e8b01f9057f386f58664e36
+against 4557a2d939f0fbad4d362918819ac53d697fc843. Claude reported
+`TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider`
+on Linux 7.2.15, Python 3.12.12, 3185 passed, 27 skipped in 223.5s.
+The PR record below covers the final reviewed revision.
+
+## magicator2 follow-up
+
+No grant to write a sibling checkout in this launch. Attached
+`magicator2-dream.patch` for that repository's local override. Verified
+`git apply --check` and applied it to a scratch copy of the template,
+blob b9b957970a5b5a069a9336c2486f6b72924d21f2 on main at 856caa72.
+Against the local snapshot 66096491 the reported 11 merged and one
+unmerged remote branch reproduce. No branch cleanup is required for Retro.
+
+The owner follow-up at `repo-maintenance/retire-dream-2026-12-18-retirement-debt-and-unbloc`
+explains the autofix ticket. A citation in owner-controlled `coga/coga.toml`
+line 156 needs an owner decision before deletion. This is independent of
+branch eligibility.
 
 ## PR
 
 ```yaml
-title: Treat merged ticket branches as not live for Dream Retro
+title: Let Dream process done tickets with fully merged branches
 author: claude
-author_evidence: Implement step run by Claude Opus 5.5 under coga launch (megalaunch).
-head: b4886448c1cf4ab44e8b01f9057f386f58664e36
-base: 4557a2d939f0fbad4d362918819ac53d697fc843
+author_evidence: >-
+  Claude Opus 5.5 implemented the change in the implement session.
+  Codex corrected the remote selection, Retro handoff and tests during review.
+head: 954d12e867f3ed0d7d620e5f8c2dbb1e6a7f85fe
+base: 54d34892af04c60dde6097b6586a256fef5b8974
 depth: skim
 rationale: >-
-  Template/context wording change that widens Dream Phase 4 eligibility to merged
-  branches; read the Phase 4 bullet and the coga/git paragraph. No Python behavior changes.
+  Review the ancestry rule because it widens the set of tickets Retro can
+  delete. The Linux suite, template contracts and read-only checks of actual
+  Git tips cover this prompt change. No Python runtime behavior changed.
 implementation: >-
-  Dream Phase 4 counts a recorded branch found locally or on the remote as live
-  unless every tip is an ancestor of the fetched <remote>/<base> (git merge-base
-  --is-ancestor, recorded remote/base or configured defaults). The knowledge-scan
-  source: done rule and coga/git Branch to merge state the same rule; coga/git
-  says Coga does not delete merged branches and deletion is optional.
+  Dream checks every distinct local and remote branch tip against the freshly
+  fetched base, using the ticket's recorded remote and base with defaults for
+  missing fields. Any unmerged tip or failed probe blocks Retro. Other
+  eligibility checks still apply. Retro leaves the branches intact.
 deviations: >-
-  Chose the ancestor rule over deleting branches or a repo-settings change, so
-  the existing merged heads need no cleanup for Retro.
+  Used ancestry alone for the branch check. No PR merge lookup, automatic
+  branch deletion or repository setting change is required.
 limitations: >-
-  Squash- or rebase-merged branches stay live. magicator2's repo-local Dream
-  override is not updated here. Native Windows/macOS verification deferred to release.
+  Squash and rebase merges can leave tips outside the base history. The
+  magicator2 override needs a separate change. Its patch is attached to the
+  ticket. No live Dream cleanup was run. Windows and macOS checks are deferred
+  to release.
 files:
-  src/coga/resources/templates/coga/recurring/dream/ticket.md: Phase 4 live-checkout rule exempts merged branches.
-  src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md: source done classification matches the merged rule.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Records that Coga keeps merged branches and treats them as not live.
-  tests/test_dream_worker_templates.py: Pins the merged-branch rule in Dream, knowledge scan and coga/git.
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Defines branch eligibility and failed probe handling in Phase 4."
+  src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md: "Aligns knowledge routing with Phase 4."
+  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: "Explains why the isolated worker accepts merged branches."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Explains branch retention and links to Dream."
+  tests/test_dream_worker_templates.py: "Checks the rule across the four prompt surfaces."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the next workflow step (peer-review).
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 954d12e867f3ed0d7d620e5f8c2dbb1e6a7f85fe
+  base: 54d34892af04c60dde6097b6586a256fef5b8974
+  detail: >-
+    Codex reviewed the full diff against main in a separate session with no
+    implementation-session overlap. Found and corrected the configured versus
+    recorded remote mismatch and missing Retro guidance, then re-reviewed
+    those edits and the resulting tree. Checked divergent local and remote tips,
+    legacy defaults, worktree and open PR exclusions, and failed probes.
+    No unresolved findings on this diff.
 checks:
-  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider"
     status: passed
-    head: b4886448c1cf4ab44e8b01f9057f386f58664e36
-    base: 4557a2d939f0fbad4d362918819ac53d697fc843
-    detail: "Ubuntu (Linux 7.2.15), Python 3.12.12: 3185 passed, 27 skipped in 223.5s."
+    head: 954d12e867f3ed0d7d620e5f8c2dbb1e6a7f85fe
+    base: 54d34892af04c60dde6097b6586a256fef5b8974
+    detail: "Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 3185 passed, 27 skipped in 236.16s (0:03:56), 0 failures."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_dream_worker_templates.py tests/test_dream_retro_template.py"
+    status: passed
+    head: 954d12e867f3ed0d7d620e5f8c2dbb1e6a7f85fe
+    base: 54d34892af04c60dde6097b6586a256fef5b8974
+    detail: "Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 28 passed, 0 skipped, 0 failed in 0.14s."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 954d12e867f3ed0d7d620e5f8c2dbb1e6a7f85fe
+    base: 54d34892af04c60dde6097b6586a256fef5b8974
+    detail: "No whitespace errors."
+  - command: "git merge-tree --write-tree HEAD origin/coga/retire-canceled-tickets-automatically-dream-phas"
+    status: passed
+    head: 954d12e867f3ed0d7d620e5f8c2dbb1e6a7f85fe
+    base: 54d34892af04c60dde6097b6586a256fef5b8974
+    detail: "Merged cleanly in memory with fa75b1f14390004519066305ae1d017dcde52a22."
 ```
