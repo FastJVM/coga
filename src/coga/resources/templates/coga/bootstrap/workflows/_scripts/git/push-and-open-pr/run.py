@@ -278,29 +278,36 @@ def _pr_presentation(
         f"## Deviations and limitations\n\n{prose['deviations']}\n\n{prose['limitations']}\n\n"
     )
 
-    # The per-path table is the only part that grows with the diff and is
-    # recoverable from git, so a long one is grouped by directory, then
-    # omitted; the literal ticket snapshot is never shortened.
+    def assemble(files_section: str) -> str:
+        body = _pr_body(
+            ticket, above, slug,
+            content + files_section + "\n\n## Checks\n\n" + "\n\n".join(check_items),
+        )
+        marker = f"<!-- coga:pr:v1 title={_digest(title)} body={_digest(body)} -->\n"
+        return marker + body + _MANAGED_END + "\n"
+
+    heading = "## Changed files\n\n"
+    if len(file_rows) <= _TABLE_ROWS:
+        full = assemble(heading + "| Path | Change |\n| --- | --- |\n" + "\n".join(file_rows))
+        if len(full) <= _BODY_LIMIT:
+            return title, full
+        # Preserve the original overflow fallback, including its managed body digest.
+        reason = f"Grouped by directory to fit GitHub's {_BODY_LIMIT}-character body limit"
+    else:
+        reason = f"{len(file_rows)} paths, grouped by directory"
+
     pointer = f"`git diff --name-status {base}...{head}` lists every path."
     grouped = _grouped_file_rows(changes)
-    if len(file_rows) <= _TABLE_ROWS:
-        files_section = "| Path | Change |\n| --- | --- |\n" + "\n".join(file_rows)
-    elif len(grouped) <= _TABLE_ROWS:
+    if len(grouped) <= _TABLE_ROWS:
         files_section = (
-            f"{len(file_rows)} paths, grouped by directory; {pointer}\n\n"
+            f"{heading}{reason}; {pointer}\n\n"
             "| Directory | Paths (by change) |\n| --- | --- |\n" + "\n".join(grouped)
         )
     else:
         files_section = (
-            f"{len(file_rows)} paths in {len(grouped)} directories; table omitted. {pointer}"
+            f"{heading}{len(file_rows)} paths in {len(grouped)} directories; table omitted. {pointer}"
         )
-    files_section = "## Changed files\n\n" + files_section
-    body = _pr_body(
-        ticket, above, slug,
-        content + files_section + "\n\n## Checks\n\n" + "\n\n".join(check_items),
-    )
-    marker = f"<!-- coga:pr:v1 title={_digest(title)} body={_digest(body)} -->\n"
-    body = marker + body + _MANAGED_END + "\n"
+    body = assemble(files_section)
     if len(body) > _BODY_LIMIT:
         snapshot = len(_snapshot(ticket, above, slug))
         parts = {

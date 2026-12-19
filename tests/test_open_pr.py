@@ -488,6 +488,24 @@ def test_pr_file_table_lists_every_path_up_to_fifty():
     assert "lists every path" not in body
 
 
+def test_pr_fifty_paths_keep_the_original_body_size_fallback():
+    changes = [("A", [f"pkg/file{i}.txt"]) for i in range(50)]
+    _, sample = _presentation(changes, "\n")
+    description = "x" * (65536 - len(sample))
+
+    _, full = _presentation(changes, description + "\n")
+    assert len(full) == 65536
+    assert "| Path | Change |" in full
+
+    _, grouped = _presentation(changes, description + "x\n")
+    assert len(grouped) <= 65536
+    assert (
+        "## Changed files\n\nGrouped by directory to fit GitHub's 65536-character body limit; "
+        f"`git diff --name-status {'b' * 40}...{'h' * 40}` lists every path.\n\n"
+        "| Directory | Paths (by change) |\n| --- | --- |\n| <code>pkg/</code> | 50 (A×50) |"
+    ) in grouped
+
+
 def test_pr_file_table_groups_long_diffs_by_directory():
     changes = [("A", [f"pkg{d}/f{i}.txt"]) for d in range(3) for i in range(20)]
 
@@ -521,4 +539,7 @@ def test_pr_body_over_the_limit_names_its_largest_part():
 
     message = str(raised.value)
     assert "GitHub allows 65536. Largest part: the ticket snapshot (title, Description and Context)" in message
+    assert "Sizes: ticket snapshot (title, Description and Context) " in message
+    assert ", changed-files section " in message
+    assert ", preparation prose and check receipts " in message
     assert "Shorten the ticket snapshot (title, Description and Context) and rerun." in message
