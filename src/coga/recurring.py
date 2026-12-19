@@ -15,6 +15,7 @@ import tomllib
 
 import yaml
 
+from coga.blackboard import open_blockers
 from coga.create import create_task
 from coga.config import Config, ConfigError
 from coga.delete_task import DeleteTaskError, run_delete_task
@@ -1212,7 +1213,9 @@ def serviced_period(
 def run_status(cfg: Config, ref: TaskRef) -> tuple[str, str]:
     """`(status, detail)` of an existing run ticket, for the open-run row.
 
-    `detail` names a pending exit handoff; an unreadable ticket is `unknown`.
+    `detail` says why the run is stuck: a blocked run's oldest open
+    `## Blockers` ask, then any pending exit handoff. An unreadable ticket
+    is `unknown`.
     """
     try:
         status = read_ticket(ref).status
@@ -1220,8 +1223,15 @@ def run_status(cfg: Config, ref: TaskRef) -> tuple[str, str]:
         return "unknown", f"unreadable ticket: {exc}"
     if not isinstance(status, str) or not status:
         status = "unknown"
+    details: list[str] = []
+    if status == "blocked":
+        asks = open_blockers(ref.ticket_path)
+        if asks:
+            details.append(f"Open ask: {asks[0].reason}")
     failure = exit_failure(cfg, ref)
-    return status, failure or ""
+    if failure:
+        details.append(failure)
+    return status, " ".join(details)
 
 
 def existing_run(

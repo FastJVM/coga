@@ -47,6 +47,11 @@ For each enabled template, in order:
    it is deleted (and its removal published with the sweep's state commit).
 2. Any other run ticket, in any status, is an open run: skip, notify, and log
    `skipped (open run (<status>))`. Nothing is resumed, replaced or reactivated.
+   The alert and the line name why the run is stuck, as
+   `skipped (open run (<status>): <detail>)`: for a blocked run, its oldest
+   unresolved `## Blockers` ask (`Open ask: <ask>`), then any pending exit
+   handoff. A blocked run without an open ask has no detail. The detail is
+   read from the run ticket as written; the sweep does not diagnose the run.
 3. A period already serviced is not due (no outcome line).
 4. Otherwise the run ticket is created, `serviced_period:` written, and the
    run launched ([run lifecycle](../SKILL.md#run-lifecycle)).
