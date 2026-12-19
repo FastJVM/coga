@@ -1,2 +1,4 @@
 2026-12-10 15:42 v1 [overnight/1-opt-tickets-into-megalaunch-with-a-megalaunch-fi] [human:nicktoper] created (status=draft)
 2026-12-10 16:05 v1 [overnight/1-opt-tickets-into-megalaunch-with-a-megalaunch-fi] [system] migrated (draft → active): the draft status was removed
+2026-12-19 00:19 v1 [overnight/1-opt-tickets-into-megalaunch-with-a-megalaunch-fi] [megalaunch] launched by megalaunch (agent: claude)
+2026-12-19 00:22 v1 [overnight/1-opt-tickets-into-megalaunch-with-a-megalaunch-fi] [agent:claude] advanced to step 2 (evaluate-design) → codex — Spec written: megalaunch as core canonical bool, edge policy in megalaunch ticket.py, writer coga mark megalaunch; 4 open questions on the blackboard
