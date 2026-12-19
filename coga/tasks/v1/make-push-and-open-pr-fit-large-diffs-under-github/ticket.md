@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -49,15 +49,18 @@ Occurrences in FastJVM/solarmonero (all hand-opened with the script's own `_pr_p
 
 ### Fix
 
-- When the per-path table does not fit, coarsen grouping hierarchically: try the deepest useful prefix depth, then shallower ones, until the body fits (rows like `results/x/raw/**` with per-status counts). Keep the `git diff --name-status base...head` pointer.
-- Only if even a top-level grouping does not fit, fail. The error must name the actual dominant part (snapshot size vs table size) instead of advising to shorten preparation prose, which is usually ~1.5 KB and irrelevant.
+Owner decision (2026-12-18), replacing hierarchical coarsening: cap the file table at 50 rows.
+
+- Up to 50 paths: the per-path table, unchanged.
+- More: group by parent directory (the existing per-status rows); if that still exceeds 50 rows, omit the table and keep only the path/directory counts. Both forms keep the `git diff --name-status base...head` pointer.
+- If the body still exceeds 65,536 characters, fail and name the sizes of the snapshot, the file section and the preparation prose with receipts, advising to shorten the largest.
 - Keep the managed markers and digests unchanged so refresh and adoption of the PR still work.
-- Optional: consider whether a deterministic failure of this step should stop megalaunch from re-picking the ticket on each pass.
+- Optional (not done): stopping megalaunch from re-picking a deterministically failing step.
 
 ### Acceptance
 
-- A unit test with ~2,000 paths under ~1,100 leaf directories plus a ~40 KB snapshot produces a body ≤ 65,536 characters with grouped rows.
-- Existing small-diff and one-level-grouping cases render byte-for-byte as before.
+- A unit test with ~2,000 paths under ~1,100 leaf directories plus a ~40 KB snapshot produces a body ≤ 65,536 characters with the table omitted and the pointer kept.
+- Bodies with at most 50 paths render byte-for-byte as before.
 - A test for the fit-impossible case asserts the improved error message.
 
 ## Context
@@ -146,4 +149,89 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+branch: coga/v1-make-push-and-open-pr-fit-large-diffs-under-g
+base: main
+remote: origin
+
+## Decisions
+
+- 2026-12-18, owner (attended): instead of hierarchical coarsening, cap the
+  file table at 50 rows: per-path table up to 50 paths, else one-level
+  directory grouping if that is at most 50 rows, else omit the table (counts
+  plus the `git diff --name-status` pointer). Ticket Fix/Acceptance updated
+  to match. Optional megalaunch re-pick change not done.
+
+## PR
+
+```yaml
+title: Cap the PR file table at 50 rows so large diffs fit GitHub's body limit
+author: claude
+author_evidence: >-
+  Attended implement session (Claude Opus 5.5, coga-launch
+  4d088809-f8ab-4ef1-a5cf-2c9c70487780) with the owner choosing the design.
+head: 802c0491d56d31ba6521b721235dbebc2dba3590
+base: cf919e06831bddfba109c7ac36ccabb18481d8db
+depth: skim
+rationale: >-
+  One fallback branch in a workflow script plus tests and its doc paragraph;
+  read the 50-row thresholds and the over-limit error wording.
+implementation: >-
+  _pr_presentation now chooses the Changed files section by row count, not
+  body size: the per-path table up to 50 paths, else the existing per-directory
+  grouping if it is at most 50 rows, else a one-line summary (path and
+  directory counts). Both shortened forms keep the git diff --name-status
+  pointer. A body still over 65,536 characters raises an OpenPrError naming
+  the sizes of the ticket snapshot, the file section and the preparation
+  prose with receipts, and advising to shorten the largest. A _snapshot helper
+  is split out of _pr_body (output unchanged); markers and digests are
+  unchanged.
+deviations: >-
+  Owner-approved departure from the ticket's original hierarchical
+  coarsening: grouping stays one level and long groupings drop the table.
+  Diffs of 51+ paths that used to fit as a full table now render grouped.
+limitations: >-
+  Megalaunch still re-picks a ticket whose PR step fails deterministically
+  (optional item, not done). A snapshot alone over the limit still fails;
+  the error names it.
+files:
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py: >-
+    The 50-row table cap, omission fallback and size-naming error.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md: >-
+    Canonical description of the new file-table and over-limit behavior.
+  tests/test_open_pr.py: >-
+    Per-path, grouped, omitted (2,000 paths in 1,100 dirs plus 40 KB snapshot)
+    and over-limit error cases.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 802c0491d56d31ba6521b721235dbebc2dba3590
+    base: cf919e06831bddfba109c7ac36ccabb18481d8db
+    detail: 3188 passed, 27 skipped.
+  - command: .venv/bin/python -m pytest tests/test_open_pr.py -q -p no:cacheprovider
+    status: passed
+    head: 802c0491d56d31ba6521b721235dbebc2dba3590
+    base: cf919e06831bddfba109c7ac36ccabb18481d8db
+    detail: 28 passed, including the four new presentation tests.
+  - command: >-
+      .venv/bin/python script comparing _pr_presentation of main's run.py
+      (git show main:...) with the new one for 0, 1, 7 and 50 paths, with and
+      without preparation
+    status: passed
+    head: 802c0491d56d31ba6521b721235dbebc2dba3590
+    base: cf919e06831bddfba109c7ac36ccabb18481d8db
+    detail: Byte-for-byte identical bodies and titles.
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: 802c0491d56d31ba6521b721235dbebc2dba3590
+    base: cf919e06831bddfba109c7ac36ccabb18481d8db
+    detail: >-
+      No issues for this ticket; pre-existing errors only in the unrelated
+      idle-repo-issue ticket (unknown skills key).
+```
