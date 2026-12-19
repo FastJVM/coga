@@ -36,7 +36,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -414,3 +414,75 @@ Recommendation: package versions where a tag brackets the change, otherwise
   the gitignore lines.
 - `data/` can contain unique work (`rebase-saved/` backups as well as
   `step-exit-failed` markers), so the pending-handoff rule covers both.
+
+## Evaluator review
+
+**Needs revision before implementation.** The body sections compose correctly
+and the frozen design workflow fits. The main risk is deleting durable work
+on an ordinary repair pass. Dream's `validate-drift/run.py` defaults to fixing.
+
+### Must resolve
+
+1. **Protect durable data beyond the two markers (Q1).** At `4e83d6cfc^`,
+   `src/coga/resources/prompt.md` (“Unversioned state”) directed agents to
+   keep keys, evidence and run records in task data and shared state in
+   `data/_shared/`. The shipped `coga/launch` “Run state” promised no automatic
+   deletion. A marker-free tree can contain the only copy. Prefer report-only
+   for populated data, or define an allowlist of disposable scaffolding.
+   Test a marker-free task attachment and shared file, plus each pending
+   marker independently. Keep actionable warnings for the latter.
+2. **Require positive identification before removal.** In
+   `c9fd8c247^:src/coga/run_state.py`, `legacy_state` silently skips
+   `OSError`. That can hide a backup which the permission retry then deletes.
+   Warn and retain an incompletely inspected tree. Check `.coga` itself
+   before enumeration (a linked root exposes outside children), match name
+   and type, and retain mismatches. A scratch probe confirmed `_remove_tree`
+   uses `shutil.rmtree` and leaves a regular `COGA_PIN` in place. Unlink
+   regular files separately. The chmod retry in `_make_owner_writable`
+   checks only `S_ISLNK`, missing Windows directory junctions. Require no
+   traversal on retry too. Test a linked root, nested link or junction,
+   unreadable subtree and failed removal alongside a successful sibling.
+3. **Correct the historical inventory (Q4).** At `c634bad38`,
+   `src/coga/git.py::_save_pending` wrote `.coga/pending-publication.json`
+   and `src/coga/review_conflict.py::_save` wrote `.coga/human-review.json`.
+   Both were removed in `1099f14c3`. List and test them as known, preferably
+   report-only. Also account for checkout-root `.coga/worktrees/`
+   (`6bb191750`, `git._launch_worktree_base_dir`) separately from the
+   Coga-root scan. `commands/update.py::write_pin` still wrote `COGA_PIN`
+   after #590 through `38019f7c0^`. Use commit bounds when tags cannot
+   distinguish writers. Both `c9fd8c247` and today's tree declare 0.4.1.
+4. **Define what counts as a current write.** A fresh scaffold probe and
+   `tests/test_init.py::test_init_into_empty_dir` confirm `bootstrap/` is
+   absent. Use `commands/update.py::FRESH_SCAFFOLDS` and
+   `_write_fresh_job_selection` for init, and cite separate runtime writers.
+   Define directory coverage, compare ignore patterns per anchor (both
+   blocks ignore `.coga/`), and distinguish ignore-only rules from writes.
+   Configured contexts can be outside the init target per
+   `test_init_materializes_configured_contexts_at_checkout_root`. Give them
+   a checkout-relative anchor. Also `run_state._tokens` only selects token
+   names and locks. The checkout record and `format_bridge._admit` migration
+   journal need their own dispositions. The orphan sweep leaves both alone.
+5. **Cover Dream warnings as well as fixes.** A sample `retired-state`
+   warning reached the unknown-kind fallback in `validate-drift/run.py`.
+   Adding only the fix filter will fail
+   `tests/test_dream_validate_drift.py::test_classifier_explicitly_covers_every_emitted_validator_kind`.
+   Require an explicit human-needed branch in `classify_issue` and test
+   that local fixes skip Git.
+6. **Settle Q2 and Q3 consistently.** The draft principle promises automatic
+   removal even for report-only entries. Allow documented manual removal.
+   Under `coga-dev/microkernel` (“Count callers of one symbol”, “Settled
+   read/report placements”), keep the table private to the reviewed
+   validation contract unless a second production consumer ships with it.
+   A consistency test and future reuse do not establish shared infrastructure.
+
+### Optional recommendations
+
+- Attach `coga-dev/principles` for the wording change per `coga/context.md`.
+  Specify logical bytes (sum of leaf `lstat().st_size`, as in the old walk)
+  if that is what the warning should display.
+
+### Verification
+
+Five focused Linux tests passed against the current behavior (retired
+state and orphan repair, fresh and relocated init, Dream classification
+coverage and local fix filtering). These are baseline checks only.
