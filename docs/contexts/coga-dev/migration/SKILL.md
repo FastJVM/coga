@@ -1,216 +1,154 @@
 ---
 name: coga-dev/migration
-description: Roll out one Coga format change across a maintainer's known repositories — define the change, inventory targets, inspect before writing, apply and verify on the remote base, stop and resume from actual state, and leave a per-repo handoff on the rollout ticket.
+description: Plan, verify and resume one Coga format change across a maintainer's known repositories.
 ---
 
 # Roll out a format migration
 
-Use this procedure when a Coga change needs existing repositories' state
-converted. A maintainer starts each rollout explicitly from a ticket.
-Nothing here runs by itself. It is local to Coga development: adopting
-repos get a conversion through its owning command and the
-[release notes](../../../release-notes/README.md), not through this topic.
-
-## Start a rollout
-
-Create one ticket per migration and attach this topic:
+A maintainer starts a rollout explicitly. Attach this local procedure to
+one Coga development ticket per migration.
 
 ```yaml
 contexts:
   - coga-dev/migration
 ```
 
-The ticket body supplies what this topic leaves open:
+## Before the first write
 
-- **Change**: the five items under [Define the change](#define-the-change).
-- **Targets**: the owner's list of repositories, and any exclusions.
-- **Grants**: which repos the session may edit, whether it may push, and
-  whether it may rewrite published branches. Record each grant on the
-  blackboard, as the base prompt requires for writes outside this repo.
-- **Target Coga version**: the package that reads the new format.
-- **Retirement**: the temporary code this rollout lets someone delete, if
-  any, and the ticket that deletes it.
+Put the following in the ticket body.
 
-The inventory and per-repo results live on that ticket's blackboard. A new
-migration needs a new ticket, not an edit to this topic.
+- **Change.** Show old and desired bytes, affected paths and refs, and
+  the target Coga version. Give a read-only check for both a work tree
+  and a commit. It must identify stale items and prove the expected
+  replacements, including preserved values. Save the before evidence.
+- **Conversion and recovery.** Link the owning command or describe the
+  smallest edit. List side effects, what to save and how to recover
+  partial work. Keep recovery material beyond the launch's temporary
+  directory.
+- **Reader order.** If the new reader accepts both formats, upgrade first.
+  If it rejects old data, inspect with Git, a compatible version or an
+  independent report, convert and repeat the check before relying on it.
+  If old readers reject new data, retire them before conversion. When
+  neither version reads both, arrange a pause with the owner covering
+  launches and sweeps through conversion, upgrade and verification.
+- **Scope.** Name the owner's targets, exclusions, required publication,
+  and any temporary code and retirement ticket.
 
-## Define the change
+**Control publication before running Coga.** An outermost command in
+another repo, even `validate` or a failed apply, can
+[publish pending tasks and logs](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#session-publish)
+while leaving other edits local. For versions supporting
+[session nesting](../testing/SKILL.md), run from the selected Coga root
+and scope the environment to each command, including reports and apply.
+For example, set `candidate` to the absolute checkout path containing the
+target version and its test environment.
 
-Write these in the ticket before touching any repo:
+```sh
+COGA_SESSION_ROOT="$PWD" PYTHONPATH="$candidate/src" \
+  "$candidate/.venv/bin/python" -m coga.cli validate --json
+```
 
-1. **Old state.** Concrete paths, keys and an example of the old bytes.
-2. **Desired state.** The same paths after conversion.
-3. **Read-only check.** A command that classifies a tree as *current*,
-   *needs conversion* or *ambiguous* and writes nothing: the owning
-   command's report mode, a `coga validate` issue kind, or a `git grep`.
-   It must run against a ref (`git grep <pattern> <remote>/<base> --`)
-   as well as a work tree, so it can judge the remote base.
-4. **Conversion.** The owning command, linked to its ticket (for example
-   [bootstrap/migrate](../../../../src/coga/resources/templates/coga/bootstrap/migrate/ticket.md)),
-   or the smallest hand edit. Note whether it commits, pushes or rewrites
-   branches itself.
-5. **Recovery.** How to undo a partial write: the files to restore, a ref
-   the command keeps, or the command's own recovery section.
+Stop if you cannot isolate session publication. Nesting still allows
+the command's own Git operations.
 
-Then state the **reader order**, the safe order between upgrading Coga and
-changing the data:
+## Inventory and inspect
 
-- **The new reader accepts both formats.** Upgrade first and convert in
-  any order.
-- **The new reader rejects old state.** Do not rely on it in a repo until
-  that repo is converted. Run the read-only check first: a report mode or
-  `--read-only` launch, the old package, or `git grep`. Convert and
-  verify, then run the new reader. A sweep or launch on an upgraded
-  machine meets the old state too, and this procedure cannot pause
-  recurring work. Convert before that machine upgrades, or record the
-  refusals it will produce until conversion.
-- **The old reader rejects new state.** Convert only after every machine
-  and clone that launches or sweeps the repo runs the new version.
-
-## Inventory
-
-Record one row per target on the blackboard:
-
-- **Checkout and Coga root.** The path, and the directory holding
-  `coga.toml` that commands select there.
-- **Authoritative base.** `<remote>/<base>`, where ticket state lives
-  ([coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#branch-to-merge)).
-  `git -C <path> remote -v` and `git ls-remote <remote> refs/heads/<base>`
-  read it without writing.
-- **Clones and repos.** Clones of one remote URL form one target: convert
-  and publish once, then have the other clones pull and recheck. Repos with
-  different remotes, or none, are separate targets.
-- **Checkout-local work.** List uncommitted changes, unpushed commits,
-  ticket branches, `coga.local.toml` and local-only state separately. The
-  base does not hold them, so the conversion does not reach them.
-- **Deferred or inaccessible.** Keep the row and give the reason.
-
-Finding a repo on disk grants nothing. Editing, fetching into it and
-pushing need the owner's grant for that repo.
-
-## Inspect before writing
-
-For each target:
-
-1. Read its state: current branch, `git status --porcelain`, the local base
-   against the remote base OID, and unpushed commits.
-2. Run the read-only check against the remote base and the checkout.
-3. Classify:
-   - **Current.** Record the evidence and leave the repo untouched.
-   - **Ambiguous.** Mixed or conflicting state, an unknown shape, or a
-     check error. Stop on this target, record it and ask the owner.
-   - **Needs conversion.** Continue only with a grant for this repo, and
-     with a separate grant if the conversion rewrites published branches.
-4. Work only on a tree at the remote base: the checkout's base when it is
-   clean and equal to the remote, otherwise a temporary worktree at
-   `<remote>/<base>` once a grant covers it. Never stash, reset or discard
-   unrelated work to make room.
+1. On the blackboard record each checkout, selected Coga root (directory
+   containing `coga.toml`), remote (omit credentials) and authoritative
+   base. Group clones of one repo by relative root and base, allowing for URL
+   aliases. Publish shared state once. Track independent repos separately.
+   List each clone's unpublished work, local settings and follow-up.
+   Keep inaccessible and deferred rows with reasons.
+2. Discovery grants no permission. Obtain and record this session's grants
+   for writes to other repos (including fetch), publication and any branch
+   rewrites separately. Renew them on resume. Check command side effects
+   even in report mode.
+3. Inspect the branch, `git status --porcelain`, index and local commits.
+   Compare the local base and tracking ref to
+   `git ls-remote <remote> refs/heads/<base>`. Record the OIDs of all
+   affected refs. Run the read-only check on the advertised revisions
+   and the checkout. If objects are missing, fetch with permission
+   or defer. For local-only targets name the authoritative local state
+   and verify it in place without claiming publication.
+4. Leave current targets untouched. Stop and ask about mixed, unknown or
+   conflicting state or a failed check. For confirmed stale data work on
+   a clean base matching the checked revision. Preserve unrelated work,
+   using a separate authorized checkout if needed.
 
 ## Apply and verify
 
-1. Run the conversion's report mode and review the plan.
-2. Apply it with the command or the smallest edit.
-3. Review the diff (`git status --porcelain`, `git diff`): only the
-   intended paths changed.
-4. Repeat the read-only check: the tree is now current.
-5. Validate from that Coga root with the target version, for example
-   `PYTHONPATH=<candidate>/src python -m coga.cli validate --json`. Record
-   unrelated existing errors; do not fix them here.
-6. Publish according to the command's own behavior:
-   - A command that commits and pushes (as
-     [bootstrap/migrate-step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.md)
-     does) needs no second commit.
-   - A command that only writes (as `bootstrap/migrate` does) needs an
-     ordinary commit and a fast-forward push to the base.
-   - Any outermost `coga` command also runs the
-     [session publish](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#session-publish),
-     which may push changed `coga/tasks/` and `coga/log/` paths by itself,
-     and refuses when an unpushed local commit touches them. Read the
-     resulting Git state; do not assume it.
-7. Verify on the remote: `git ls-remote <remote> refs/heads/<base>` names
-   the commit you expect, and the read-only check against the fetched
-   remote base reports *current* for every path the migration changes.
+1. Review the planned paths and values, using report mode when available.
+   For a command that publishes, verify the destination and planned ref
+   updates before apply. Plan to check its published trees even if the
+   checkout stays behind. For example,
+   [migrate-step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/migrate-step-scripts/ticket.md)
+   fetches even to report and can push the base and ticket branches
+   together. Verify its results without a second push.
+2. Apply once. Review status, untracked files, staged and unstaged diffs
+   and any committed changes against the saved revisions. Repeat the
+   check and validate the resulting tree with the target version.
+   For local edits such as
+   [bootstrap/migrate](../../../../src/coga/resources/templates/coga/bootstrap/migrate/ticket.md),
+   stage only the intended changes and review the complete staged diff.
+   Commit them together and push to the intended base by fast-forward
+   if publication is required.
+3. For publication, read each affected remote ref again with `git ls-remote`.
+   Fetch as authorized. Match the advertised, fetched and expected OIDs.
+   Repeat the check at those commits, including any required branch
+   cleanup. A successful command alone cannot establish publication.
 
 ## Stop and resume
 
-Stop the target on a partial write, a failed check or validation, an
-unexpected diff, a command error or a rejected push. Do not retry, reset,
-force-push or rerun the apply.
+On partial writes, unexpected diffs, failed verification, command errors
+or rejected pushes, stop. Record the error, local HEAD and base, status,
+recovery refs and observed remote OIDs (or unknown). Preserve the work.
+On resume renew grants, repeat inspection and compare both sides with
+the saved evidence before choosing an action.
 
-Record what is actually there: local HEAD and base OIDs, `git status
---porcelain`, the remote base OID, any ref or scratch the command kept, and
-the exit code and message. Leave the work recoverable: keep the local
-commit or working tree, and keep anything the command retained.
+| Verified state | Next action |
+|---|---|
+| All required refs current | Record verified revisions. Preserve and report any divergent local work. |
+| Base stale and unchanged, complete local change | Review and validate again. Publish the missing change only. |
+| Base advanced, local conversion unpublished | Reconcile with the new base, check what remains, convert only those items and repeat verification. |
+| Partial, lost or conflicting work | Identify what survived locally and remotely. Agree on repair or recovery before retrying. |
 
-To resume, read both sides again and decide from that evidence:
-
-| Remote base | Local | Next action |
-|---|---|---|
-| Check reports current | any | Published. Record the remote OID; fast-forward the clone. |
-| Stale, unchanged since the attempt | Holds the converted commit | Re-verify the commit and push it again. |
-| Stale, moved since the attempt | Holds the converted commit | Rebase the commit, rerun the check on the result, convert only what the new base added, validate, push. |
-| Stale | Conversion lost or partial | Restore with the recovery path, then start again from the report. |
-| Conflicts with the change | any | Ambiguous: stop and ask the owner. |
-
-The blackboard records evidence. It never shows that a conversion was
-committed or pushed: only the check against the remote base does. A
-destructive step, such as a branch rewrite, force push or deletion, is
-never repeated without rechecking its target and holding its grant.
-
-## Handoff
-
-Keep one table on the rollout ticket's blackboard and update rows in
-place:
-
-```markdown
-| Target | Root / base | Before | After | Outcome | Published | Next |
-|---|---|---|---|---|---|---|
-| alpha | ~/src/alpha · origin/main | check: current @ a1b2c3d | — | current | — | none |
-| beta | ~/src/beta · origin/main | check: 3 stale @ 4d5e6f7, 4 @ 7777777 | check: current @ 9a8b7c6 | converted | 9a8b7c6 | none |
-| gamma | ~/src/gamma · origin/trunk | not inspected | — | deferred: owner freeze until 01-15 | — | owner decision |
-```
-
-Only verified rows count as done. A deferred or inaccessible repo keeps
-its row until the owner decides it.
-
-Temporary migration code (a one-shot command, a bridge or a compatibility
-read) may retire when every listed target is verified current on its
-remote base or explicitly accepted by the owner as uncovered. Name any
-deferred, inaccessible or unlisted repos in one line for that decision.
-The retirement itself belongs to the ticket that owns the code.
+Never repeat a destructive step without rechecking its target and grant.
+Keep the table below on the ticket. Count only verified outcomes. Before
+retiring temporary code, surface deferred, inaccessible and newly discovered
+repos and outstanding local work. Require verification across the scope
+or an explicit owner decision accepting each gap.
 
 ## Worked example
 
-Hypothetical change: ticket frontmatter key `priority:` becomes `rank:`,
-and the target version rejects `priority:`. Read-only check:
-`git grep -l '^priority:' <ref> -- coga/tasks`. Conversion: a hand edit of
-the key. Recovery: `git restore` the listed files. Reader order: convert
-before relying on the new reader in each repo. Grants: edit and push alpha
-and beta, no branch rewrites. Targets: alpha, beta and gamma.
+Suppose every ticket requires one integer field. Rename `priority: 2` to
+`rank: 2` by hand before upgrading to a reader that rejects `priority`.
+The old reader accepts both. From the checkout root, find every
+`ticket.md` in the output of
+`git ls-tree -r --name-only <oid> -- coga/tasks`. Read frontmatter via
+`git show <oid>:<path>` and compare with the working files. Record each
+path and value. Require exactly one of the two keys per ticket,
+then only `rank` with the same values and all paths accounted for. Missing
+or duplicate keys stop the rollout. Undo an uncommitted rename by
+reversing only the reviewed hunk against the saved original.
 
-**alpha.** The check against `origin/main` at `a1b2c3d` lists nothing.
-Outcome: current. Nothing is written.
+The owner grants inspection, local edits and fast-forward pushes for
+alpha and beta. Both checkouts start clean on their remote bases. Alpha
+already has matching ranks. In beta the agent renames three keys, checks
+the diff and values, validates with session publication suppressed and
+commits `c0ffee1`. The push fails. Record the handoff immediately.
 
-**beta.** The checkout is clean on `main`, equal to `origin/main` at
-`4d5e6f7`. The check lists three tickets. The agent edits them, sees three
-one-line diffs, reruns the check (empty), validates with the target
-version and commits `c0ffee1`. The push is rejected as non-fast-forward.
-The agent stops and records:
-`local main c0ffee1 (parent 4d5e6f7); origin/main 7777777; not published`.
+| Target / Coga root / base | Before | After | Outcome | Published | Next |
+|---|---|---|---|---|---|
+| alpha · ~/alpha/coga · origin/main | 2 ranks at a1b2c3d | unchanged | current | — | none |
+| beta · ~/beta/coga · origin/main | 3 priorities at 4d5e6f7 | 3 matching ranks on clean main c0ffee1 | non-fast-forward, remote now 7777777 | — | compare both tips |
+| gamma · ~/gamma/coga · origin/trunk | uninspected | — | deferred for release freeze | — | owner decision |
 
-**gamma.** The owner froze it for a release. Recorded as deferred.
-
-**Resume.** A new agent reads the beta row and does not trust it. It
-fetches `origin/main` (now `7777777`), runs the check there and finds
-`priority:` in four tickets. Three are the ones converted in `c0ffee1`.
-The fourth was added upstream since. The local commit still holds the
-conversion, so the row "stale, moved since the attempt" applies. The agent
-rebases `c0ffee1` onto `7777777`. The three edits come along and are
-not reapplied. It runs the check on the rebased tree, which now lists one
-ticket, and edits only that one. It amends, validates and pushes
-`9a8b7c6`. `git ls-remote` returns `9a8b7c6`, and the check against
-`origin/main` is empty. Only now does the row say converted.
-
-The rollout is not finished: gamma stays deferred. The bridge may not
-retire until the owner accepts gamma as uncovered or a later session
-converts it.
+The next agent renews edit and push grants and gets permission to fetch
+and rebase the unpublished commit. A fresh check at `7777777` shows the
+original three priorities and a fourth in a new ticket. Local `main` still
+holds the three verified edits based on `4d5e6f7`. Rebase that unpublished
+commit onto `7777777`. Recheck the tree. Only the fourth key needs editing.
+Review all four changes, repeat the check, validate, commit and push.
+Once the advertised and fetched tips agree at `9a8b7c6` and all four ranks
+match there, update beta's row to converted with that published revision
+and no remaining action. Gamma still blocks retirement.
