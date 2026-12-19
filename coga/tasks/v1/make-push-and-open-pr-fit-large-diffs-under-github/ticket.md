@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -51,7 +51,7 @@ Occurrences in FastJVM/solarmonero (all hand-opened with the script's own `_pr_p
 
 Owner decision (2026-12-18), replacing hierarchical coarsening: cap the file table at 50 rows.
 
-- Up to 50 paths: the per-path table, unchanged.
+- Up to 50 paths, keep the per-path table and the existing directory grouping fallback if the full body exceeds 65,536 characters.
 - More: group by parent directory (the existing per-status rows); if that still exceeds 50 rows, omit the table and keep only the path/directory counts. Both forms keep the `git diff --name-status base...head` pointer.
 - If the body still exceeds 65,536 characters, fail and name the sizes of the snapshot, the file section and the preparation prose with receipts, advising to shorten the largest.
 - Keep the managed markers and digests unchanged so refresh and adoption of the PR still work.
@@ -154,6 +154,7 @@ ordinary ticket.
 branch: coga/v1-make-push-and-open-pr-fit-large-diffs-under-g
 base: main
 remote: origin
+reviewed: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
 
 ## Decisions
 
@@ -162,6 +163,18 @@ remote: origin
   directory grouping if that is at most 50 rows, else omit the table (counts
   plus the `git diff --name-status` pointer). Ticket Fix/Acceptance updated
   to match. Optional megalaunch re-pick change not done.
+- In peer review the owner confirmed that up to 50 paths must retain the
+  old overflow fallback. A 50-path body at 65,537 characters previously
+  fit by grouping to 64,239. The strict row rule broke that case.
+  Commit 5717fdcc3 restores the original output and adds a regression test.
+
+## Peer review
+
+The base advanced only for ticket state. Merge 90f646049 keeps the
+published branch history and matches the tree from ticket-enter rebase.
+The original diff passed the Linux suite (3,188 passed, 27 skipped), but
+the new regression test failed before the correction. Current receipts
+below cover the corrected head.
 
 ## PR
 
@@ -169,69 +182,89 @@ remote: origin
 title: Cap the PR file table at 50 rows so large diffs fit GitHub's body limit
 author: claude
 author_evidence: >-
-  Attended implement session (Claude Opus 5.5, coga-launch
-  4d088809-f8ab-4ef1-a5cf-2c9c70487780) with the owner choosing the design.
-head: 802c0491d56d31ba6521b721235dbebc2dba3590
-base: cf919e06831bddfba109c7ac36ccabb18481d8db
+  Claude Opus 5.5 implemented the cap in session
+  4d088809-f8ab-4ef1-a5cf-2c9c70487780. Codex restored the small-diff
+  overflow fallback and added the boundary test during peer review.
+head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
 depth: skim
 rationale: >-
-  One fallback branch in a workflow script plus tests and its doc paragraph;
-  read the 50-row thresholds and the over-limit error wording.
+  The change affects presentation only. Check the tradeoff for larger
+  diffs and the small-diff fallback. Boundary tests and comparisons
+  against the base cover both, including the managed digests.
 implementation: >-
-  _pr_presentation now chooses the Changed files section by row count, not
-  body size: the per-path table up to 50 paths, else the existing per-directory
-  grouping if it is at most 50 rows, else a one-line summary (path and
-  directory counts). Both shortened forms keep the git diff --name-status
-  pointer. A body still over 65,536 characters raises an OpenPrError naming
-  the sizes of the ticket snapshot, the file section and the preparation
-  prose with receipts, and advising to shorten the largest. A _snapshot helper
-  is split out of _pr_body (output unchanged); markers and digests are
-  unchanged.
+  Up to 50 paths retain the original table and directory grouping fallback
+  on overflow. Larger diffs group by parent directory with per-status
+  counts. Above 50 directories, the table gives way to path and directory
+  counts. Both shortened forms include the git diff command. If the body
+  still exceeds 65,536 characters, the error reports three section sizes
+  and suggests shortening the largest. The ticket snapshot stays literal.
 deviations: >-
-  Owner-approved departure from the ticket's original hierarchical
-  coarsening: grouping stays one level and long groupings drop the table.
-  Diffs of 51+ paths that used to fit as a full table now render grouped.
+  The owner chose one level of grouping and a row cap over hierarchical
+  grouping. Diffs above 50 paths lose individual rows even if they would fit.
 limitations: >-
-  Megalaunch still re-picks a ticket whose PR step fails deterministically
-  (optional item, not done). A snapshot alone over the limit still fails;
-  the error names it.
+  Large snapshots or evidence gaps can still overflow the limit. Megalaunch
+  retry behavior is unchanged. Native Windows and macOS verification is
+  deferred to release.
 files:
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py: >-
-    The 50-row table cap, omission fallback and size-naming error.
+    Limit the table and report which part of an oversized body is largest.
   src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md: >-
-    Canonical description of the new file-table and over-limit behavior.
+    Document the row cap, overflow fallback and size diagnostics.
   tests/test_open_pr.py: >-
-    Per-path, grouped, omitted (2,000 paths in 1,100 dirs plus 40 KB snapshot)
-    and over-limit error cases.
+    Exercise the three presentations, the exact body limit and the error.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: self
+  status: passed
+  head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+  base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
+  detail: >-
+    Codex (GPT-6) independently reviewed Claude's implementation, then
+    wrote and self-reviewed the compatibility correction. Reviewed the
+    full diff against origin/main and traced Git path and rename handling,
+    preparation coverage, PR creation and reuse, snapshot extraction,
+    digests and refusal before gh. The 50-path regression is fixed.
+    Approved the corrected head with no unresolved findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: 802c0491d56d31ba6521b721235dbebc2dba3590
-    base: cf919e06831bddfba109c7ac36ccabb18481d8db
-    detail: 3188 passed, 27 skipped.
-  - command: .venv/bin/python -m pytest tests/test_open_pr.py -q -p no:cacheprovider
+    head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+    base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
+    detail: "Linux (Pop!_OS 24.04 LTS), Python 3.12.12. 3,189 passed, 27 skipped, 0 failed in 232.34s."
+  - command: COGA_SESSION_ROOT=$PWD/coga PYTHONPATH=$PWD/src .venv/bin/coga validate --task "$COGA_TASK_SLUG" --json
     status: passed
-    head: 802c0491d56d31ba6521b721235dbebc2dba3590
-    base: cf919e06831bddfba109c7ac36ccabb18481d8db
-    detail: 28 passed, including the four new presentation tests.
-  - command: >-
-      .venv/bin/python script comparing _pr_presentation of main's run.py
-      (git show main:...) with the new one for 0, 1, 7 and 50 paths, with and
-      without preparation
+    head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+    base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
+    detail: "One ticket validated with no issues."
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_open_pr.py
     status: passed
-    head: 802c0491d56d31ba6521b721235dbebc2dba3590
-    base: cf919e06831bddfba109c7ac36ccabb18481d8db
-    detail: Byte-for-byte identical bodies and titles.
-  - command: .venv/bin/coga validate --json
+    head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+    base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
+    detail: "Linux (Pop!_OS 24.04 LTS), Python 3.12.12. 29 passed, 0 skipped, 0 failed in 4.73s."
+  - command: PYTHONPATH=$PWD/src "$TMPDIR/review311/bin/python" -m pytest -q -p no:cacheprovider tests/test_open_pr.py
     status: passed
-    head: 802c0491d56d31ba6521b721235dbebc2dba3590
-    base: cf919e06831bddfba109c7ac36ccabb18481d8db
+    head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+    base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
+    detail: "Linux (Pop!_OS 24.04 LTS), Python 3.11.15. 29 passed, 0 skipped, 0 failed in 5.70s."
+  - command: PYTHONPATH=$PWD/src .venv/bin/python "$TMPDIR/peer_presentation.py"
+    status: passed
+    head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+    base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
     detail: >-
-      No issues for this ticket; pre-existing errors only in the unrelated
-      idle-repo-issue ticket (unknown skills key).
+      Disposable comparison on Linux (Pop!_OS 24.04 LTS), Python 3.12.12.
+      109 passed, 0 skipped, 0 failed in 0.71s. Matched origin/main byte
+      for byte at 0 through 50 paths with and without preparation and for
+      the 64,239-character overflow fallback. Checked digests, 50 and 51
+      directories, the large example and all three largest-part diagnostics.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python "$TMPDIR/peer_create.py"
+    status: passed
+    head: 5717fdcc358bccfba9d4ddda0d25b45eacf8e133
+    base: afd0e6c1b142a33c19c6be0f9f08c2b7eb7ff64a
+    detail: >-
+      Disposable local Git repo with a stub for gh pr create on Linux
+      (Pop!_OS 24.04 LTS), Python 3.12.12. 2 passed, 0 skipped, 0 failed
+      in 0.95s. 2,000 paths under 1,100 directories with 40,000 description
+      characters produced a 40,873-character body with the diff command.
+      A 70,000-character description failed before calling gh.
 ```
