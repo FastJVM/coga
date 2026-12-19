@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 ---
 
 ## Description
@@ -151,6 +151,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1376
 branch: coga/v1-make-push-and-open-pr-fit-large-diffs-under-g
 base: main
 remote: origin
