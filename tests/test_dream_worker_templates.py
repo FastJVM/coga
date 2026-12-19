@@ -661,15 +661,24 @@ def test_dream_treats_a_merged_recorded_branch_as_not_live() -> None:
     branch on the remote; Retro must still consume those done tickets."""
     text = DREAM_PROMPT.read_text(encoding="utf-8")
     start = text.index("### Phase 4 — Retro")
-    section = " ".join(text[start:].replace("**", "").split())
+    end = text.index("### Phase 5", start)
+    section = " ".join(text[start:end].replace("**", "").split())
 
-    assert "either place is live unless it is merged" in section
-    assert "`git merge-base --is-ancestor <tip> <remote>/<base>`" in section
-    assert "squash- or rebase-merged branch is not an ancestor and stays live" in section
+    assert "recorded `remote:` and `base:`, defaulting each missing field" in section
+    assert "git ls-remote --heads <remote> refs/heads/<branch>" in section
+    assert "every tip is an ancestor of the freshly fetched `<remote>/<base>`" in section
+    assert "`git merge-base --is-ancestor <tip> <base-oid>`" in section
+    assert "each distinct OID, even when local and remote tips differ" in section
+    assert "An unmerged tip or a failed probe blocks Retro" in section
 
     scan = " ".join((SCAN / "knowledge-scan.md").read_text(encoding="utf-8").split())
-    assert "remote or merged (each tip an ancestor of `<remote>/<base>`)" in scan
+    assert "all local and remote tips are ancestors of the current remote base" in scan
+    assert "Unknown probes count as live" in scan
 
-    git = " ".join((CONTEXTS / "git" / "SKILL.md").read_text(encoding="utf-8").replace("**", "").split())
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
+    assert "A recorded branch whose tips are all merged can still exist" in retro
+    assert "Leave the recorded branches intact" in retro
+
+    git = " ".join((CONTEXTS / "git" / "SKILL.md").read_text(encoding="utf-8").split())
     assert "Coga does not delete a ticket's branch after its PR merges." in git
-    assert "when its tip is an ancestor of `<remote>/<base>`" in git
+    assert "all local and remote tips of its recorded branch are ancestors" in git

@@ -117,8 +117,10 @@ inside the subagent. Classify each finding as exactly one of:
   touches, and add a `source:` line that says who can consume it:
   - `source: done` — `status: done` and the blackboard's `## Dev` section
     records no live checkout, by the Dream template's Phase 4 rule: every
-    recorded `branch:` is gone from its owning repository and the configured
-    remote or merged (each tip an ancestor of `<remote>/<base>`), and every recorded `worktree:` directory is gone (or is a primary
+    recorded `branch:` is gone or merged (all local and remote tips are
+    ancestors of the current remote base). Use the recorded `remote:` and
+    `base:` with Dream's defaults for missing fields. Every recorded
+    `worktree:` directory must be gone (or be a primary
     checkout). A foreign primary is exempt only from directory debt; check its
     branches in that clone. Unknown probes count as live. A written line
     naming a deleted branch is not live. Phase 4 Retro extracts

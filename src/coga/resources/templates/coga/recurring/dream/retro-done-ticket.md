@@ -431,6 +431,12 @@ directory holding `ticket.md`, at any depth under `coga/tasks/`. Dream passes ev
 ticket in one run. In that run, Retro partitions them into
 coherent PR batches.
 
+Dream checks for live checkouts in [Phase 4](ticket.md#phase-4--retro)
+before delegation. A recorded branch whose tips are all merged can still
+exist. Accept that source without repeating branch discovery in the
+isolated checkout, which may lack the caller's local branches. Leave the
+recorded branches intact.
+
 Required files:
 
 - snapshot copy of each selected task's complete resolved artifact, including
