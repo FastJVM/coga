@@ -28,7 +28,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 ---
 
 ## Description
@@ -203,6 +203,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1385
 branch: coga/session-publish-refuses-mergeable-state-on-a-sta
 base: main
 remote: origin
