@@ -61,6 +61,12 @@ waiting at its final owner gate whose PR merged, through `coga mark done`
 and the workflow's `exit` script ([command ticket](../../../close-merged/ticket.md)). The
 agent-merge workflow merges and then bumps in its merge script.
 
+Coga does not delete a ticket's branch after its PR merges. Deleting merged
+heads is optional. [Dream Phase 4](../../../../recurring/dream/ticket.md#phase-4--retro)
+lets Retro process a done ticket when all local and remote tips of its
+recorded branch are ancestors of the fetched base. A squash or rebase can
+leave the original tip outside that history, keeping the branch live.
+
 Before handing off code, reconcile with the base: run the local or packaged
 `git/ticket-enter/run.py rebase` with the ticket environment, which rebases
 the branch onto `<remote>/<base>` and keeps the live ticket files and logs across it.

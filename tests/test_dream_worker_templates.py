@@ -654,3 +654,31 @@ def test_dream_phase4_defers_inbound_reference_rule_to_retro() -> None:
     assert "Retro also searches tracked files for durable references" in norm
     assert "leaves in the run's reference-pin PR, not by direct delete" in norm
     assert "The Retro file's **Inbound references** section owns the rule." in norm
+
+
+def test_dream_treats_a_merged_recorded_branch_as_not_live() -> None:
+    """Repos that keep head branches after merge leave every merged ticket
+    branch on the remote; Retro must still consume those done tickets."""
+    text = DREAM_PROMPT.read_text(encoding="utf-8")
+    start = text.index("### Phase 4 — Retro")
+    end = text.index("### Phase 5", start)
+    section = " ".join(text[start:end].replace("**", "").split())
+
+    assert "recorded `remote:` and `base:`, defaulting each missing field" in section
+    assert "git ls-remote --heads <remote> refs/heads/<branch>" in section
+    assert "every tip is an ancestor of the freshly fetched `<remote>/<base>`" in section
+    assert "`git merge-base --is-ancestor <tip> <base-oid>`" in section
+    assert "each distinct OID, even when local and remote tips differ" in section
+    assert "An unmerged tip or a failed probe blocks Retro" in section
+
+    scan = " ".join((SCAN / "knowledge-scan.md").read_text(encoding="utf-8").split())
+    assert "all local and remote tips are ancestors of the current remote base" in scan
+    assert "Unknown probes count as live" in scan
+
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
+    assert "A recorded branch whose tips are all merged can still exist" in retro
+    assert "Leave the recorded branches intact" in retro
+
+    git = " ".join((CONTEXTS / "git" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "Coga does not delete a ticket's branch after its PR merges." in git
+    assert "all local and remote tips of its recorded branch are ancestors" in git

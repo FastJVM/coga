@@ -286,11 +286,24 @@ A done ticket is eligible when it passes the source checks below and:
 
 - its resolved task directory under `coga/tasks/` still exists; and
 - its blackboard `## Dev` section records no **live checkout**. Check every
-  real `branch:` line. Use `git for-each-ref --format='%(refname)' refs/heads`
-  and compare exact `refs/heads/<branch>` names. For the configured remote,
-  use `git ls-remote --heads <remote> refs/heads/<branch>`. A branch found in
-  either place is live. For an older ticket with a `worktree:` line, resolve
-  the path relative to this repository's root. An existing path blocks
+  real `branch:` line. For these probes use the ticket's recorded `remote:`
+  and `base:`, defaulting each missing field to Dream's configured value.
+  Collect the OIDs for the exact `refs/heads/<branch>` from both
+  `git for-each-ref --format='%(objectname) %(refname)' refs/heads` and
+  `git ls-remote --heads <remote> refs/heads/<branch>`. A branch absent
+  from both places does not block Retro.
+
+  A branch found in either place is live unless **every tip** is an
+  ancestor of the freshly fetched `<remote>/<base>`. Fetch any missing
+  remote tip and run `git merge-base --is-ancestor <tip> <base-oid>` for
+  each distinct OID, even when local and remote tips differ. Only exit 0
+  proves ancestry. An unmerged tip or a failed probe blocks Retro.
+  A merged head left on the remote holds no unique work. A squash or
+  rebase often leaves the original tip outside the base history, so it
+  stays live.
+
+  For an older ticket with a `worktree:` line, resolve the path relative
+  to this repository's root. An existing path blocks
   Retro unless it is a primary checkout. Use `git -C <path> worktree list
   --porcelain` to identify the primary checkout and check exact local branch
   names in that repository too, including when it is a separate clone.
