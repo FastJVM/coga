@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -171,31 +171,88 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+### Recurrence evidence (solarmonero, coga 0.4.1, 2026-12-18/19)
 
-### Recurrence (solarmonero, coga 0.4.1, 2026-12-18/19)
+Same false conflict via megalaunch: a `coga unblock` published from `main` (`61df3f44`), then `ticket-enter`
+carried that copy onto `coga/randomx-49-…`, whose HEAD copy predated it; every later publish refused. Also
+reproduced in this repo: a ticket created from a ticket branch could not be edited and published again (HEAD
+has no entry, tip has the copy this checkout published). Both are covered by the fix below.
 
-Same false conflict, reached through megalaunch, and this time Coga created the divergence itself:
+## Implementation (implement step, 2026-12-19)
 
-1. An attended `coga chat` on 21:21 ran `coga unblock randomx/49-…`. Its session exit published the unblock
-   to `origin/main` as `61df3f44` ("coga: session state"), changing status from blocked to active, resolving the
-   blocker and adding `events.log`. The checkout kept the same edit uncommitted.
-2. At 22:24 megalaunch launched 49. `ticket-enter` put the checkout on `coga/randomx-49-…`, whose HEAD copy of
-   the ticket (`c6af7b95`) predates `61df3f44`. The live file carried the unblock, and the session added
-   blackboard progress.
-3. At session exit (and on every later `coga sync`) the publisher refused:
-   `ticket.md (changed on the remote since this checkout's HEAD)`. The remote's change (`ea1a85b2..61df3f44`) is
-   byte-for-byte a subset of the local diff, so a 3-way merge with base=HEAD would apply cleanly.
-4. The same trap followed. `coga launch <other>` was refused for being on the ticket branch. `git switch main` was refused
-   because of the dirty `ticket.md` and the untracked `events.log`, which exists on main. Neither message
-   points to the other.
+Decision: record a per-path **publish base** (the remote version a working file extends) instead of
+using HEAD's frozen copy. Rejected the `git merge-file` base=HEAD test from the recurrence notes: the
+first observation's session edited the same section the base changed, so that merge conflicts too, and
+it cannot cover the created-on-branch case.
 
-Extra data point for the fix: when the remote's change since HEAD is already contained in the live copy (here,
-it came from this very checkout's earlier publish), the publisher could accept it without recording a carry base.
-A `git merge-file` with base=HEAD, ours=live, theirs=tip that merges cleanly is a sufficient test.
+- `git/_lib/publish_base.py` (new): `<git dir>/coga-publish-bases.json`, per worktree,
+  `{path: {head, base}}`. `bases()` returns the record's base only while HEAD's entry equals the recorded
+  `head`, else HEAD's entry (so a manual commit/switch/pull falls back to the old rule; a lost file is
+  only stricter). `record()` prunes stale and redundant records.
+- `ticket_git.switch_carrying` (enter and exit carries) and `ticket-enter/run.py rebase` call
+  `keep_publish_bases`: bases at the start HEAD, recorded against the new HEAD. Logs skipped.
+- `session_publish`: `conflicts()` compares the tip against `bases`; after catch-up, records every
+  published non-log path's snapshot as its new base. Refusal on a feature branch (`_refusal`) names
+  `git restore`/`git clean`, `git switch <base> && git merge --ff-only <remote>/<base>`, and
+  `coga sync <ticket>` (stated as overwriting the remote's change, since `publish_ticket` stages over the tip).
+- Docs: `coga/git` "Session publish" (+ enter bullet), session-exit and ticket-enter READMEs,
+  `coga-dev/microkernel` and `coga-dev/codebase` lib lists. `test_edge_distribution` treats
+  `session_publish.py` as a Git-lib consumer.
+- Tests (`tests/test_session_exit.py`, new section "carried tickets on a ticket branch"): carried ticket
+  publishes (then publishes again from the recorded base); base changed after the carry refuses with the
+  new message and pushes nothing; ticket created on a feature branch edits and syncs; a HEAD move drops
+  the record. Verified the first and third fail when `bases()` ignores records.
 
-Live repro, same night, in the coga repo itself (checkout on `coga/apply-dream-2026-w50-…`): `coga create` published
-a new ticket to main (`ab7b81b0f`). Editing that ticket's body and running `coga sync` was then refused with
-"changed on the remote since this checkout's HEAD". HEAD has no entry for the path (it is None), the tip has the copy this checkout
-just published, and the live file extends it. So any ticket created from a ticket branch cannot be edited again without
-a branch switch.
+Limitations: no dedicated test for the rebase path (same `keep_publish_bases` as the switch path).
+Megalaunch's "switch to the base" refusal text is unchanged; the publisher's refusal now gives the switch
+commands. Native Windows/macOS runs deferred to release per `coga-dev/testing`.
+
+## PR
+
+```yaml
+title: Compare carried tickets with their publish base at session exit
+author: claude
+author_evidence: Implement session ran on Claude Opus 5.5 (claude-opus-5-5) under coga launch.
+head: 52f01f7b44d8501f4b0e6dab7f146b725a27b9d3
+base: 983704353f789d47ab43b390b50aa9baa935d975
+depth: deep
+rationale: Changes the session publisher's conflict rule (what may overwrite remote ticket state) and adds machine-local state in the Git dir; inspect the soundness argument and the HEAD guard.
+implementation: Records a per-path publish base on carries, rebases and publishes; the publisher compares the remote tip against it instead of the ticket branch HEAD's frozen copy, and the feature-branch refusal names the way back to the base.
+deviations: The base is recorded by switch_carrying (enter and exit) and by every successful session publish, not only at enter/rebase, so tickets created on a branch are covered too.
+limitations: No dedicated rebase-path test; megalaunch refusal text unchanged; native Windows and macOS runs deferred to release.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: List publish_base.py among the Git library modules.
+  docs/contexts/coga-dev/microkernel/SKILL.md: Name publish_base.py and its session-exit consumer.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Session publish contract now uses the publish base; refusal guidance on a feature branch.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/publish_base.py: New per-worktree publish-base record.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py: switch_carrying keeps carried files' publish bases.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md: Describe the base check and recording.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py: Compare against publish bases, record them after publishing, branch-aware refusal.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md: Carry and rebase keep the publish base.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/run.py: Rebase keeps the carried files' publish bases.
+  tests/required_package_resources.txt: Require the packaged publish_base.py.
+  tests/test_edge_distribution.py: Allow publish_base imports and treat session_publish.py as a Git-lib consumer.
+  tests/test_session_exit.py: Regression tests for carried, conflicting, branch-created and HEAD-moved tickets.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Implement step; peer review follows in the workflow.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 52f01f7b44d8501f4b0e6dab7f146b725a27b9d3
+    base: 983704353f789d47ab43b390b50aa9baa935d975
+    detail: 3189 passed, 27 skipped (Linux), run on the committed tree before the no-op rebase.
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_session_exit.py -k "carried or created_on_a_feature or head_move"
+    status: passed
+    head: 52f01f7b44d8501f4b0e6dab7f146b725a27b9d3
+    base: 983704353f789d47ab43b390b50aa9baa935d975
+    detail: 4 passed; with bases() forced to HEAD's entry the carried and branch-created tests fail.
+```
+
+## Dev
+
+branch: coga/session-publish-refuses-a-carried-ticket-on-its-
+base: main
+remote: origin
