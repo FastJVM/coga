@@ -32,9 +32,24 @@ even when the child then died by signal, and a crash code names the signal,
 not who sent it. On native Windows `exit_code` is the agent's unsigned
 32-bit DWORD (an NTSTATUS crash such as `3221225477` for 0xC0000005, a
 `natural` code up to 0xFFFFFFFF), never the signed value the CLI passes to
-Python 3.11's `SystemExit`. `usage_reason`, `exit_code`, and `exit_kind` were added
-without a schema bump, so records written before them read back with them
-null. Schema-1 records stay readable with activity fields null and roll up
+Python 3.11's `SystemExit`.
+
+`failure_output` and `failure_exception` explain a session whose
+`outcome_status` is anything but `completed`, and are null for a completed
+one. `failure_output` is the supervisor's `OutputTail` text (at most 4096
+characters of the child's last PTY output, ANSI-stripped; see
+[agent-spawn](../agent-spawn/SKILL.md#the-supervisor)), so it keeps an error a
+terminal UI printed on its alternate screen and cleared on exit. It is null on
+native Windows and in the non-TTY fallback, which capture no output.
+`failure_exception` is `"<type>: <message>"` of an exception that escaped the
+spawn path after the agent was started (the supervisor itself raising);
+`KeyboardInterrupt` is recorded only as `interrupted`. Both have configured
+secret values replaced with `[REDACTED]`, like `request` and `outcome`, and
+keep local paths because they are diagnostics; `failure_output` is dropped
+when safe redaction is unknown. `coga launch` prints both to stderr after the
+REPL exits. `usage_reason`, `exit_code`, `exit_kind`, `failure_output` and
+`failure_exception` were added without a schema bump, so records written
+before them read back with them null. Schema-1 records stay readable with activity fields null and roll up
 unchanged.
 
 `outcome_status` describes how the process ended, independent of token

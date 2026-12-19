@@ -28,6 +28,7 @@ if os.name == "posix":
     import termios
     import tty
 
+import re
 import signal
 import struct
 import sys
@@ -241,6 +242,52 @@ _TTY_SANITIZE = (
 )
 
 
+# How much child output `OutputTail` keeps. The raw buffer is larger than the
+# text bound because a TUI stream is mostly escape sequences.
+_TAIL_TEXT_CHARS = 4096
+_TAIL_RAW_BYTES = 16384
+
+# CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL|ST`), DCS/SOS/PM/APC strings,
+# and the remaining two-byte escapes.
+_ANSI_RE = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]"
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?"
+    r"|\x1b[PX^_][^\x1b]*(?:\x1b\\)?"
+    r"|\x1b[ -/]*[0-~]?"
+)
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+class OutputTail:
+    """A bounded tail of the child's PTY output, kept for failure diagnosis.
+
+    The caller owns the instance, so the tail survives an exception raised by
+    the supervisor itself. `text()` returns at most `_TAIL_TEXT_CHARS`
+    characters with ANSI sequences and control characters stripped; secret
+    redaction is the caller's job.
+    """
+
+    def __init__(self) -> None:
+        self._raw = bytearray()
+
+    def feed(self, chunk: bytes) -> None:
+        self._raw += chunk
+        excess = len(self._raw) - _TAIL_RAW_BYTES
+        if excess > 0:
+            del self._raw[:excess]
+
+    def text(self) -> str | None:
+        decoded = self._raw.decode("utf-8", errors="replace")
+        decoded = _ANSI_RE.sub("", decoded)
+        decoded = decoded.replace("\r\n", "\n").replace("\r", "\n")
+        decoded = _CONTROL_RE.sub("", decoded)
+        lines = [line.rstrip() for line in decoded.split("\n")]
+        cleaned = "\n".join(line for line in lines if line).strip()
+        if not cleaned:
+            return None
+        return cleaned[-_TAIL_TEXT_CHARS:]
+
+
 def _sentinel_signals_done(path: str, session_id: str | None) -> bool:
     """True when the sentinel file says *this* session is done.
 
@@ -277,6 +324,7 @@ def run_with_done_marker(
     max_session: float | None = None,
     output_fd: int | None = None,
     input_fd: int | None = None,
+    output_tail: OutputTail | None = None,
 ) -> ReplOutcome:
     """Spawn `cmd` in a PTY, proxy stdio, SIGTERM the child on done signal.
 
@@ -314,6 +362,11 @@ def run_with_done_marker(
 
     `output_fd` / `input_fd` exist for tests; production callers leave them
     None and the supervisor proxies the real stdio.
+
+    `output_tail`, when given, receives every chunk of child PTY output so the
+    caller can report what a failed session printed, even if the terminal UI
+    cleared it on exit. Only the POSIX PTY path feeds it: the non-TTY
+    fallback and native Windows leave the child on the inherited stdio.
     """
     if os.name == "nt":
         from coga import repl_supervisor_nt
@@ -518,6 +571,8 @@ def run_with_done_marker(
                     if not chunk:
                         break
                     last_activity = time.monotonic()
+                    if output_tail is not None:
+                        output_tail.feed(chunk)
                     try:
                         os.write(out_fd, chunk)
                     except OSError:
@@ -528,7 +583,13 @@ def run_with_done_marker(
                     except OSError:
                         data = b""
                     if data:
-                        os.write(master_fd, data)
+                        # Keystrokes can arrive after the child has died; the
+                        # master then fails with EIO. Drop them and let the
+                        # next read reach EOF and the waitpid below.
+                        try:
+                            os.write(master_fd, data)
+                        except OSError:
+                            pass
                         last_activity = time.monotonic()
         finally:
             if old_attrs is not None:
@@ -788,6 +849,7 @@ __all__ = [
     "EXPECTED_TASK_ENV",
     "_TIMEOUT_EXIT_CODE",
     "_TTY_SANITIZE",
+    "OutputTail",
     "ReplOutcome",
     "build_supervised_step_env",
     "completion_pending",

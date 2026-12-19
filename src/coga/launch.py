@@ -92,6 +92,7 @@ from coga.notification import post, preflight_post
 from coga.repl_supervisor import (
     ASSIST_AGENT_ENV,
     AgentCliNotFound,
+    OutputTail,
     ReplOutcome,
     build_supervised_step_env,
     run_with_done_marker,
@@ -1952,6 +1953,8 @@ def spawn_agent_session(
     spawn_started = False
     outcome_status: usage_tracking.OutcomeStatus = "unknown"
     outcome: ReplOutcome | None = None
+    output_tail = OutputTail()
+    failure_exception: str | None = None
 
     try:
         if windows_plan is not None:
@@ -2006,6 +2009,7 @@ def spawn_agent_session(
             ),
             idle_timeout=idle_timeout,
             max_session=max_session,
+            output_tail=output_tail,
         )
         outcome_status = _session_outcome_status(outcome)
         return AgentSessionResult(
@@ -2021,8 +2025,9 @@ def spawn_agent_session(
     except FileNotFoundError:
         spawn_started = False
         raise
-    except BaseException:
+    except BaseException as exc:
         outcome_status = "failed"
+        failure_exception = f"{type(exc).__name__}: {exc}"
         raise
     finally:
         usage_window_end = datetime.now(timezone.utc)
@@ -2055,6 +2060,8 @@ def spawn_agent_session(
                 outcome_status=outcome_status,
                 exit_code=outcome.exit_code if outcome is not None else None,
                 exit_kind=outcome.kind if outcome is not None else None,
+                failure_output=output_tail.text(),
+                failure_exception=failure_exception,
                 launch_marker=launch_marker,
             )
         try:

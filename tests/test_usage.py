@@ -1751,3 +1751,110 @@ def test_load_records_reads_every_log_once_per_record(tmp_path: Path) -> None:
     retired.write_text(_record_line(two) + _record_line(three), encoding="utf-8")
 
     assert load_records(cfg) == [one, two, three]
+
+
+def _failure_capture_setup(tmp_path: Path, monkeypatch) -> Path:
+    coga_os = tmp_path / "coga"
+    _write(
+        coga_os / "coga.toml",
+        """
+        version = 1
+        [agents.codex]
+        cli = "codex"
+        file = "AGENTS.md"
+        """,
+    )
+    _write(coga_os / "coga.local.toml", 'user = "marc"\n')
+    monkeypatch.setattr(
+        "coga.usage.parse_session",
+        lambda *args, **kwargs: ParsedUsage(
+            provider="openai",
+            model=None,
+            session_id=None,
+            input_tokens=None,
+            cache_creation_input_tokens=None,
+            cache_read_input_tokens=None,
+            output_tokens=None,
+            usage_status="unknown",
+            reason="codex rollout not found for cwd: /x",
+        ),
+    )
+    return coga_os
+
+
+def _capture_failure(coga_os: Path, **kwargs) -> None:
+    start, end = _window()
+    capture_session(
+        cfg=load_config(coga_os),
+        title="Work",
+        slug="work",
+        step="implement",
+        agent="codex",
+        cli="codex",
+        cwd=coga_os,
+        session_id=None,
+        pre_existing=None,
+        window_start=start,
+        window_end=end,
+        **kwargs,
+    )
+
+
+def test_capture_records_and_prints_failure_output_and_exception(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+
+    _capture_failure(
+        coga_os,
+        secret_values=("s3cr3t",),
+        outcome_status="failed",
+        exit_code=1,
+        exit_kind="natural",
+        failure_output="Error: token s3cr3t rejected",
+        failure_exception="OSError: s3cr3t",
+    )
+
+    record = load_records(load_config(coga_os))[0]
+    assert record.failure_output == "Error: token [REDACTED] rejected"
+    assert record.failure_exception == "OSError: [REDACTED]"
+    err = capsys.readouterr().err
+    assert "Error: token [REDACTED] rejected" in err
+    assert "supervisor error: OSError: [REDACTED]" in err
+    assert "s3cr3t" not in err
+
+
+def test_capture_drops_failure_fields_for_completed_session(
+    tmp_path: Path, monkeypatch
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+
+    _capture_failure(
+        coga_os,
+        outcome_status="completed",
+        exit_code=0,
+        exit_kind="natural",
+        failure_output="Bye",
+    )
+
+    record = load_records(load_config(coga_os))[0]
+    assert record.failure_output is None
+    assert record.failure_exception is None
+
+
+def test_capture_drops_failure_output_when_redaction_is_unknown(
+    tmp_path: Path, monkeypatch
+) -> None:
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+
+    _capture_failure(
+        coga_os,
+        secret_values=None,
+        outcome_status="failed",
+        failure_output="maybe a secret",
+        failure_exception="RuntimeError: boom",
+    )
+
+    record = load_records(load_config(coga_os))[0]
+    assert record.failure_output is None
+    assert record.failure_exception == "RuntimeError: boom"
