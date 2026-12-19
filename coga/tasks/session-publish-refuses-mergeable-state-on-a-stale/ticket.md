@@ -28,7 +28,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -201,4 +201,111 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+branch: coga/session-publish-refuses-mergeable-state-on-a-sta
+base: main
+remote: origin
+
+## Decisions (implement)
+
+- **Merge base.** `HEAD`'s entry, used only when the merge-base commit of
+  `HEAD` and the tip holds the same entry. Without that guard, an unpushed
+  local commit on the base would be silently reverted by the merge
+  (`test_an_unpushed_local_commit_on_the_base_is_named_as_the_cause` keeps
+  refusing). On a merged or stale branch the merge base is `HEAD`, so the
+  guard always passes.
+- **Ticket frontmatter: structured merge per top-level field**, body by
+  `git merge-file`. A plain text merge conflicts on observed case 1, where
+  the local `step:` edit sits next to the base's added `created:` line
+  (verified). A field changed by both sides differently refuses. A
+  conservative rule (result must equal one side's frontmatter) was
+  rejected: it would refuse the common migration case, where the base adds
+  `created:` and the local edit lacks it.
+- **Logs.** Both copies must extend `HEAD`'s copy (empty when absent). The
+  lines each side added after their common prefix must be disjoint. The
+  result is theirs plus our tail.
+- **Retired ticket.** The nearest ticket directory above the path has
+  `ticket.md` in `HEAD` and not in the tip, and the local entry is not a
+  deletion. This refuses and gives `rm -f -- <path>`. It names the retired
+  log when the tip has one.
+- **Merged or stale branch sync.** Implemented as publish (merge against
+  `HEAD`), then the existing `--leave` switch, not as switch, then merge,
+  then publish. The outcome is the same, because publication is built from
+  the remote tip either way, and it avoids a stash-and-carry dance. A
+  refusal there says "`<branch>` is merged or stale" and gives
+  `git show <remote>/<base>:<p> > <p>` (or `rm -f`) per path, then
+  `coga sync`, then reapply. A test runs those exact steps.
+- **Write-back.** Happens after the push, only while the working file
+  still holds its snapshot. A log that grew keeps its new tail. Any other
+  file that changed gets a warning and keeps its own bytes.
+
+## Sibling PR overlap
+
+`session-publish-refuses-a-carried-ticket-on-its-ow` (at review, unmerged)
+replaces `head` with `publish_base.bases(...)` in the same functions and adds
+its own `_refusal`. This branch names the mapping `bases` (built from `head`
+in `publish_session`) so that whichever merges second swaps in
+`publish_base.bases`, drops the merge-base guard for carried entries (their
+base is not `HEAD`) and merges the two refusal messages. Expect a textual
+conflict in `session_publish.py`, `coga/git` "Session publish" and
+`tests/test_session_exit.py`. The publish-base fix also covers the known
+limitation below.
+
+## PR
+
+```yaml
+title: Merge stale-branch Coga state at session publish instead of refusing
+author: claude
+author_evidence: "Claude Opus 5.5 implemented 546a813c0 in the implement step."
+head: 546a813c0c25e670e9b8a321e6819a16d723d2ea
+base: 878b2919d3e761586913f7816d10126f396218b8
+depth: deep
+rationale: >-
+  Changes publication semantics: the publisher now writes merged bytes to
+  the remote and to working files, where it used to refuse. A wrong merge
+  silently corrupts ticket state, so the merge rules deserve a careful read.
+implementation: >-
+  reconcile() replaces conflicts(). It refuses paths of tickets the tip
+  retired. It merges diverged logs as theirs plus our tail. For other
+  paths it three-way merges with HEAD as base, guarded by the merge-base
+  commit, with ticket.md frontmatter merged per field. write_back() puts
+  merges in the working files. A refusal on a merged or stale branch names
+  it and gives exact commands, and `coga sync` then publishes and leaves.
+deviations: >-
+  The stale-branch sync publishes first and then switches through the
+  existing --leave path, rather than switching first. The result is the
+  same.
+limitations: >-
+  A text body merge refuses when both sides added identical lines and the
+  local side appended more right after them, because git merge-file treats
+  that as a conflict. So a hand edit to ticket.md on a ticket branch after
+  its final step exit usually still refuses, as documented. The sibling
+  publish-base PR fixes that case. Native Windows and macOS checks are
+  deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py: "reconcile/merge helpers, retired-ticket check, stale-branch refusal message, write_back."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/run.py: "Report merged paths."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md: "Describe the merge and retired rules."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Session publish and coga sync contract for merges, retired tickets and merged branches."
+  tests/test_session_exit.py: "Cases 1-3, stale base, merged-branch sync, each with a refusing counterpart."
+review:
+  reviewer: none
+  kind: none
+  status: pending
+  detail: "peer-review is the next workflow step."
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 546a813c0c25e670e9b8a321e6819a16d723d2ea
+    base: 878b2919d3e761586913f7816d10126f396218b8
+    detail: "3192 passed, 27 skipped in 225s (Linux, Python 3.12.12)."
+  - command: python -m pyflakes src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/*.py tests/test_session_exit.py
+    status: passed
+    head: 546a813c0c25e670e9b8a321e6819a16d723d2ea
+    base: 878b2919d3e761586913f7816d10126f396218b8
+    detail: "No findings."
+  - command: "revert session_publish.py and run.py to HEAD~1, then .venv/bin/python -m pytest -q tests/test_session_exit.py"
+    status: passed
+    detail: "The 9 new tests fail against the old publisher (44 others pass), so they exercise the change."
+```
