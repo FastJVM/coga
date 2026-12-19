@@ -16,7 +16,7 @@ step. `coga/git` ("Session publish") owns the contract.
    `<remote>/<base>` and checks them against the tip. A path of a ticket
    the tip has retired refuses. A log publishes when the tip's bytes are a
    prefix of the local ones, or as the tip's copy plus the local new lines
-   when both extend `HEAD`'s copy without sharing a new line. Any other path
+   missing there when both extend `HEAD`'s copy. Any other path
    publishes when the tip still has `HEAD`'s version, or as a clean
    three-way merge with it (`ticket.md` frontmatter field by field). A
    merge is written back to the working file. A conflict refuses by name

@@ -13,14 +13,15 @@ contract; in short:
 - **Snapshot**: each candidate's blob and mode are written once; every check,
   staging step and push retry uses that snapshot.
 - **The remote is the truth.** A path under a ticket directory whose
-  `ticket.md` `HEAD` has and the tip lacks refuses: the ticket was retired.
+  `ticket.md` the tip lacks refuses if `HEAD` has the ticket or the tip
+  holds its retired log. Local deletions do not recreate retired tickets.
   A log file (`events.log`, anything under `log/`) publishes when the tip's
-  bytes are a prefix of the snapshot's; when both extend `HEAD`'s copy and
-  their new lines are disjoint, it publishes the tip's copy plus the local
-  lines after the shared prefix. Any other candidate publishes when the tip
-  still has `HEAD`'s entry, or else when a three-way merge with `HEAD`'s
-  entry as base is clean (`reconcile`): only when the merge-base commit has
-  that entry too, `ticket.md` frontmatter field by field. A merge is written
+  bytes are a prefix of the snapshot's. When both extend `HEAD`'s copy,
+  publish the tip plus local additions still missing there, in order.
+  Other candidates publish when the tip still has `HEAD`'s entry, or after
+  a clean three-way merge using that entry as base if the merge-base commit
+  has it too. Merge `ticket.md` frontmatter field by field and refuse
+  ambiguous keys. A merge is written
   back to the working file after the push (`write_back`). Any refusal names
   every path before anything is pushed; on a merged or stale branch it
   gives the exact commands.
@@ -43,15 +44,18 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import stat
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterator
 
+from coga.atomicio import atomic_write_bytes
 from coga.oscompat import lock_fd, unlock_fd
 from coga.paths import TICKET_LOG_NAME
 from coga.recurring_checkout import (
@@ -60,6 +64,7 @@ from coga.recurring_checkout import (
     fetch_base,
     inside_work_tree,
 )
+from coga.ticket import Ticket, TicketError
 
 PUSH_ATTEMPTS = 3
 LOCK_TIMEOUT_SECONDS = 60.0
@@ -334,6 +339,14 @@ def _front_fields(data: bytes) -> tuple[list[tuple[bytes, bytes]], bytes] | None
             fields[-1] = (fields[-1][0], fields[-1][1] + line)
         else:
             return None
+    # Refuse when the raw slices don't match the keys Coga actually reads
+    # (for example, a quoted top-level key among unquoted keys).
+    try:
+        parsed = Ticket.parse(data.decode("utf-8")).frontmatter
+    except (TicketError, UnicodeDecodeError):
+        return None
+    if list(parsed) != [name.decode("ascii") for name, _ in fields]:
+        return None
     return fields, data[end + 5:]
 
 
@@ -341,12 +354,12 @@ def _merge_ticket(top: Path, base: bytes, ours: bytes, theirs: bytes) -> bytes |
     """Merge `ticket.md` frontmatter field by field and its body as text.
 
     A field merges when at most one side changed it, or both made the same
-    change; both changing it differently is a conflict. Frontmatter that
-    does not parse as top-level fields falls back to a whole-file text merge.
+    change. Refuse ambiguous fields. A whole-file text merge could silently
+    introduce duplicate keys at different positions.
     """
     split = [_front_fields(data) for data in (base, ours, theirs)]
     if any(part is None for part in split):
-        return _merge_text(top, base, ours, theirs)
+        return None
     (b_fields, b_body), (o_fields, o_body), (t_fields, t_body) = split  # type: ignore[misc]
     b, o, t = dict(b_fields), dict(o_fields), dict(t_fields)
     chosen: dict[bytes, bytes | None] = {}
@@ -367,35 +380,36 @@ def _merge_ticket(top: Path, base: bytes, ours: bytes, theirs: bytes) -> bytes |
     body = _merge_text(top, b_body, o_body, t_body)
     if body is None:
         return None
-    return b"---\n" + b"".join(chosen[key] or b"" for key in order) + b"---\n" + body
+    merged = b"---\n" + b"".join(chosen[key] or b"" for key in order) + b"---\n" + body
+    return merged if _front_fields(merged) is not None else None
 
 
 def _merge_log(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
-    """Theirs plus our lines after the shared prefix, or None.
+    """Append local additions missing from the tip, matching each event once.
 
-    Both copies must extend `base` (empty when it is absent), and the lines
-    each added after their common prefix must be disjoint: a shared line out
-    of step means one side dropped or rewrote it.
+    The same event text can occur several times within one timestamp.
+    Count only additions so the shared history cannot absorb a new event.
     """
     if not (ours.startswith(base) and theirs.startswith(base)):
         return None
     if theirs and not theirs.endswith(b"\n"):
         return None
-    o, t = ours.splitlines(keepends=True), theirs.splitlines(keepends=True)
-    common = 0
-    while common < min(len(o), len(t)) and o[common] == t[common]:
-        common += 1
-    if set(o[common:]) & set(t[common:]):
-        return None
-    return theirs + b"".join(o[common:])
+    remote = Counter(theirs[len(base):].splitlines(keepends=True))
+    missing = []
+    for line in ours[len(base):].splitlines(keepends=True):
+        if remote[line]:
+            remote[line] -= 1
+        else:
+            missing.append(line)
+    return theirs + b"".join(missing)
 
 
 def _retired_ticket(paths: StatePaths, rel: str, bases: dict[str, Entry],
                     tip: dict[str, tuple[str, str]]) -> str | None:
     """The ticket directory holding `rel` when the tip has removed it.
 
-    That is the nearest directory above `rel` whose `ticket.md` this
-    checkout's base has and the tip lacks.
+    A retired log can be the only evidence on a branch cut before creation.
+    A live ticket at the tip takes precedence over an earlier retirement.
     """
     if not rel.startswith(f"{paths.tasks_rel}/"):
         return None
@@ -404,8 +418,11 @@ def _retired_ticket(paths: StatePaths, rel: str, bases: dict[str, Entry],
         if directory == paths.tasks_rel or not directory.startswith(f"{paths.tasks_rel}/"):
             return None
         ticket = f"{directory}/{TICKET_FILE_NAME}"
-        if bases.get(ticket) is not None:
-            return directory if ticket not in tip else None
+        if ticket in tip:
+            return None
+        ref = directory.removeprefix(f"{paths.tasks_rel}/")
+        if bases.get(ticket) is not None or f"{paths.logs_rel}/retired/{ref}.log" in tip:
+            return directory
     return None
 
 
@@ -435,7 +452,7 @@ def reconcile(
             where = f"its log is at {log}" if log in tip else "it is gone"
             out.refused.append(Refusal(
                 rel, f"ticket {ref} was retired on the remote and {where}; "
-                f"the local change can be discarded: `rm -f -- {rel}`"))
+                f"the local change can be discarded: `rm -f -- {shlex.quote(rel)}`"))
             continue
         if mine is not None and paths.is_log(rel):
             if theirs is None:
@@ -444,6 +461,9 @@ def reconcile(
             ours_bytes, theirs_bytes = _blob(top, mine[1]), _blob(top, theirs[1])
             if ours_bytes.startswith(theirs_bytes):
                 out.changes[rel] = mine
+                continue
+            if any(entry and entry[0] not in _REGULAR for entry in (was, mine, theirs)):
+                out.refused.append(Refusal(rel, "cannot merge a non-regular log", theirs))
                 continue
             merged = _merge_log(_blob(top, was[1]) if was else b"", ours_bytes, theirs_bytes)
             if merged is None:
@@ -643,9 +663,11 @@ def _unpushed_hint(top: Path, remote: str, base: str, tip: str) -> str:
 
 def _take_theirs(remote: str, base: str, refusal: Refusal) -> str:
     """The command that replaces a refused path with the base's version."""
+    path = shlex.quote(refusal.rel)
     if refusal.theirs is None:
-        return f"rm -f -- {refusal.rel}"
-    return f"git show {remote}/{base}:{refusal.rel} > {refusal.rel}"
+        return f"rm -f -- {path}"
+    source = shlex.quote(f"{remote}/{base}")
+    return f"git --literal-pathspecs restore --source={source} --worktree -- {path}"
 
 
 def _refusal_message(top: Path, remote: str, base: str, tip: str,
@@ -653,7 +675,7 @@ def _refusal_message(top: Path, remote: str, base: str, tip: str,
     text = f"nothing was pushed: {'; '.join(map(str, refused))}. "
     branch = _out(top, "branch", "--show-current")
     if branch and branch != base and _is_ancestor(top, "HEAD", tip):
-        steps = " && ".join(_take_theirs(remote, base, r) for r in refused)
+        steps = " && ".join(dict.fromkeys(_take_theirs(remote, base, r) for r in refused))
         return text + (
             f"`{branch}` is merged or stale: `{remote}/{base}` already has all its "
             "commits. From the repository root, save any local copy of these paths "
@@ -699,8 +721,17 @@ def _push_pending(
         # including parents outside the state roots, before pushing.
         changed = _z(_out(top, "diff-tree", "-r", "--no-renames", "--name-only",
                           "-z", tip, tree))
-        refused.extend(Refusal(rel, "displaced by a file/directory change", known.get(rel))
-                       for rel in changed if rel not in changes)
+        # Recovery must move aside the local obstruction, not restore a
+        # remote file through a conflicting local file or directory.
+        for displaced in changed:
+            if displaced in changes:
+                continue
+            blockers = [rel for rel in changes if rel.startswith(displaced + "/")
+                        or displaced.startswith(rel + "/")]
+            if not blockers:
+                raise PublishRefused(f"nothing was pushed: unexpected change to {displaced}")
+            refused.extend(Refusal(rel, f"file/directory change displaces {displaced}")
+                           for rel in blockers)
         if refused:
             raise PublishRefused(_refusal_message(top, remote, base, tip, refused))
         if not changes:  # every merge came out as the tip's version
@@ -730,20 +761,27 @@ def write_back(paths: StatePaths, snap: dict[str, Entry],
     for rel, entry in sorted(merged.items()):
         before, path = snap[rel], top / rel
         assert entry is not None and before is not None  # merges are of files
-        current = path.read_bytes() if path.is_file() and not path.is_symlink() else None
-        old, data = _blob(top, before[1]), _blob(top, entry[1])
-        if current is not None and current != old and paths.is_log(rel) \
-                and current.startswith(old):
-            data += current[len(old):]
-        elif current is None or _out(top, "hash-object", f"--path={rel}", "--", rel) != before[1]:
-            warnings.append(f"{rel} changed during the publish; the remote has the merge, "
-                            "the working file keeps its own bytes")
+        try:
+            data = _blob(top, entry[1])
+            old = _blob(top, before[1])
+            if any((top / parent).is_symlink() for parent in Path(rel).parents):
+                raise OSError("a parent directory is now a symlink")
+            current = path.read_bytes() if not path.is_symlink() and path.is_file() else None
+            if current is not None and paths.is_log(rel) and current.startswith(old):
+                data += current[len(old):]
+            elif current is None or _out(top, "hash-object", f"--path={rel}", "--stdin",
+                                         input=current) != before[1]:
+                warnings.append(f"{rel} changed during the publish; the remote has the merge, "
+                                "the working file keeps its own bytes")
+                continue
+            atomic_write_bytes(path, data)
+            if entry[0] != before[0]:  # the merge took the remote's executable bit
+                bits = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+                mode = path.stat().st_mode
+                path.chmod(mode | bits if entry[0] == "100755" else mode & ~bits)
+        except (OSError, SessionPublishError) as exc:
+            warnings.append(f"the remote has the merge, but local write-back failed for {rel}: {exc}")
             continue
-        path.write_bytes(data)
-        if entry[0] != before[0]:  # the merge took the remote's executable bit
-            bits = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
-            mode = path.stat().st_mode
-            path.chmod(mode | bits if entry[0] == "100755" else mode & ~bits)
         written[rel] = entry
     return written, warnings
 

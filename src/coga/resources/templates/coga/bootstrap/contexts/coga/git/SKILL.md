@@ -225,17 +225,20 @@ possible, so the remote is authoritative. With every candidate's blob and
 mode read once (the snapshot), the publisher fetches
 `+refs/heads/<base>:refs/remotes/<remote>/<base>` and checks each path:
 
-- a path under a ticket directory whose `ticket.md` `HEAD` has and the
-  remote no longer has refuses, unless the local change deletes it. The
-  ticket was retired (the message names its retired log) or removed, so
-  publishing would recreate a stray file. The local change can be
-  discarded, and the message gives the `rm` command;
+- when the remote lacks a ticket's `ticket.md`, a local edit under that
+  directory refuses if `HEAD` has the ticket or the remote holds its
+  retired log. This protects tickets created and retired after the branch
+  split. A live ticket on the remote takes precedence over an earlier
+  retirement at the same path. The message names the retired log when
+  present and gives the command to discard the local change. Deletions
+  can still publish.
 - a log (`events.log`, any file under `coga/log/`) publishes when the
-  remote has no copy or its bytes are a prefix of the local ones. When
-  both copies extend `HEAD`'s copy (or `HEAD` has none) and the lines each
-  added after their common prefix are disjoint, it publishes the remote's
-  copy followed by the local lines after that prefix. Otherwise the local
-  copy dropped or rewrote a line, and it refuses;
+  remote has no copy or its bytes are a prefix of the local ones.
+  Otherwise both copies must extend `HEAD`'s copy (empty if absent).
+  The publisher keeps the remote log and appends local additions in order,
+  skipping each line already added remotely once per matching occurrence.
+  A rewritten or truncated shared history refuses, as does a remote log
+  without a final newline when merging.
 - any other path, a deletion included, publishes when the remote still
   has `HEAD`'s version. When the remote changed it too, the publisher
   tries a three-way merge, with `HEAD`'s version as the merge base. It does
@@ -244,16 +247,18 @@ mode read once (the snapshot), the publisher fetches
   regular files on all three sides. A `ticket.md` merges its frontmatter
   field by field: a top-level field changed on one side, or changed alike
   on both, takes that change, and fields added on the remote keep their
-  place. Its body merges as text. Frontmatter that does not parse as
-  top-level fields merges as text with the rest. Any other file merges as
-  text with `git merge-file`. A field both sides changed differently, or
-  a textual conflict, refuses. A deletion or addition on either side never
-  merges.
+  place. Its body merges as text. Ambiguous frontmatter refuses if the
+  publisher cannot match the unquoted top-level fields to the YAML keys
+  Coga reads. Other files merge as text with `git merge-file`. Publication
+  refuses a field changed differently on both sides or a textual conflict.
+  A deletion or addition on either side never merges.
 
 A merge publishes the merged bytes and writes them back to the working
 file, so the checkout keeps what the remote has. A log that grew during
 the publish keeps its new lines after the merged bytes; any other file
 that changed during the publish keeps its own bytes, with a warning.
+If local write-back fails after the push, the warning names the file.
+The remote has the merge and `coga sync` leaves the branch in place.
 
 Any refusal happens before anything is pushed, names every path, and
 changes no local file. Bring the remote version in, reapply the change on
@@ -461,9 +466,9 @@ sweep outcomes and the recorded history of bootstrap commands. The `coga status`
 column reads the displayed tickets' logs. Hidden terminal
 tickets do not contribute log reads.
 
-Each ticket log has one writer: only one checkout holds a ticket at a time,
-so ticket logs are never merged. As a backstop, every publication accounts
-for each ticket log the base holds under the tree it touches. A log that
+Only one checkout holds a ticket at a time. A [session publish](#session-publish)
+can still reconcile late appends from a stale checkout. Ticket step exits
+account for each ticket log the base holds under the tree they touch. A log that
 stays must extend the base's bytes. A log that leaves the base (removed,
 or an earlier run at a reused recurring path) must occur in the retired log
 staged in the same commit, and that retired log must extend the base's copy.
