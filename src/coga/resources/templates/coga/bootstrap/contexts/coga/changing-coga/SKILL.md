@@ -16,6 +16,8 @@ Follow the expansion:
 
 - `launch bootstrap/<name>` and `launch --read-only bootstrap/<name>` both
   lead to the command ticket at `coga/bootstrap/<name>/` or its packaged copy.
+  For example, the default `ticket` alias expands to `launch bootstrap/ticket --`
+  and runs [bootstrap/ticket](../../../ticket/ticket.md).
 - `recurring launch <name>` → the recurring job `recurring/<name>/`, and its
   `delegate:` target if its ticket has one (as
   [address-pr-comments](../../../../recurring/address-pr-comments/ticket.md)
