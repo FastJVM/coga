@@ -107,6 +107,8 @@ class UsageRecord:
     usage_reason: str | None = None
     exit_code: int | None = None
     exit_kind: ExitKind | None = None
+    failure_output: str | None = None
+    failure_exception: str | None = None
     schema: int = USAGE_SCHEMA
 
     def to_json(self) -> str:
@@ -159,6 +161,10 @@ class UsageRecord:
                 usage_reason=_optional_str_value(data.get("usage_reason")),
                 exit_code=_optional_int_value(data.get("exit_code")),
                 exit_kind=_exit_kind(data.get("exit_kind")),
+                failure_output=_optional_str_value(data.get("failure_output")),
+                failure_exception=_optional_str_value(
+                    data.get("failure_exception")
+                ),
                 schema=schema,
             )
         except KeyError as exc:
@@ -282,8 +288,18 @@ def capture_session(
     outcome_status: OutcomeStatus = "unknown",
     exit_code: int | None = None,
     exit_kind: ExitKind | None = None,
+    failure_output: str | None = None,
+    failure_exception: str | None = None,
     launch_marker: str | None = None,
 ) -> None:
+    """Parse the session's transcript and append its usage record.
+
+    `failure_output` (the supervisor's stripped output tail) and
+    `failure_exception` are kept only when `outcome_status` is not
+    `completed`. Both are printed to stderr and have configured secret values
+    replaced; the output is dropped when safe redaction is unknown
+    (`secret_values` is None).
+    """
     provider_key = parser_key_for_cli(cli)
     try:
         parsed = parse_session(
@@ -312,6 +328,24 @@ def capture_session(
         )
     if parsed.usage_status == "unknown" and parsed.reason:
         print(f"coga usage: {parsed.reason}", file=sys.stderr)
+
+    if outcome_status == "completed":
+        failure_output = failure_exception = None
+    failure_output = (
+        _redact_secrets(failure_output, secret_values)
+        if failure_output and secret_values is not None
+        else None
+    )
+    if failure_exception:
+        failure_exception = _redact_secrets(failure_exception, secret_values or ())
+    if failure_exception:
+        print(f"coga launch: supervisor error: {failure_exception}", file=sys.stderr)
+    if failure_output:
+        print(
+            "coga launch: last output from the agent CLI before it ended "
+            f"({outcome_status}):\n{failure_output}",
+            file=sys.stderr,
+        )
 
     record = UsageRecord(
         ts=_format_ts(window_end),
@@ -347,6 +381,8 @@ def capture_session(
         ),
         exit_code=exit_code,
         exit_kind=exit_kind,
+        failure_output=failure_output,
+        failure_exception=failure_exception or None,
     )
     try:
         append_record(cfg, record)
@@ -1113,14 +1149,19 @@ def _finalize_activity(
     )
 
 
-def _bounded_activity_text(
-    text: str, secret_values: tuple[str, ...]
-) -> str | None:
+def _redact_secrets(text: str, secret_values: tuple[str, ...]) -> str:
     values = sorted(
         {value for value in secret_values if value}, key=len, reverse=True
     )
     for value in values:
         text = text.replace(value, "[REDACTED]")
+    return text
+
+
+def _bounded_activity_text(
+    text: str, secret_values: tuple[str, ...]
+) -> str | None:
+    text = _redact_secrets(text, secret_values)
     normalized = " ".join(text.split())
     if not normalized:
         return None
