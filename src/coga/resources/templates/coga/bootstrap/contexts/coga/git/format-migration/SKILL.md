@@ -5,8 +5,6 @@ description: The temporary launch-time bridge that refuses stale workflows and a
 
 # Format migration bridge
 
-## Format migration bridge
-
 Temporary: simplify/13 added it, and simplify/9 removes it after
 **2027-01-31**. It runs once at the start of an outermost ordinary task launch, a
 named recurring launch and every recurring sweep (each repo of

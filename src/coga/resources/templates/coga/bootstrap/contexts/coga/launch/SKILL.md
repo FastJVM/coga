@@ -17,7 +17,7 @@ the attended path: a human typed it. Queue draining is `coga megalaunch`
 A frozen recurring delegate routes through its bootstrap target.
 
 Launch works in the invoking checkout. A workflow can use an explicit Git
-script to switch branches. [Git](../git/SKILL.md) owns those steps.
+script to switch branches. See [Git step scripts](../git/step-scripts/SKILL.md#branch-step-scripts).
 
 ## Read-only command dispatch
 

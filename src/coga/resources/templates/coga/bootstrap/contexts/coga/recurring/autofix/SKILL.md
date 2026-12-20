@@ -85,8 +85,8 @@ message, and the exact command for `draft.py`. It exits 0 with the step open.
 4. finishes with `coga mark done`.
 
 It does not investigate or change code (finding the fix is the draft's work),
-edit the tickets it reads, open a PR or push. The session-end publish
-([coga/git](../../git/SKILL.md)) commits the drafts and the appended notes.
+edit the tickets it reads, open a PR or push. The [recurring runner](../SKILL.md#publication)
+commits the drafts and the appended notes.
 
 The agent half needs a TTY. Run unattended with problem lines, the agent
 phase is refused and the runner blocks the run with that reason, keeping the

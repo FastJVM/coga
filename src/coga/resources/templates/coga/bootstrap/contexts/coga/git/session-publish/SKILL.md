@@ -5,8 +5,6 @@ description: How the session exit script publishes ticket state and logs to the 
 
 # Session publish
 
-## Session publish
-
 Step exits publish a ticket while it moves. Everything else a session
 leaves — new tickets from `coga create`, events written after a ticket's last
 step exit (usage, `script exited`, `coga owner`, Slack, unblock), session

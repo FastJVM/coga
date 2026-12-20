@@ -12,4 +12,4 @@ finished ticket to the base.
 
 If Git or the PR checks fail before merge, resolve the reported failure in the
 ticket branch and rerun the merge step. If the final bump writes `done` but fails
-to publish, follow the exit recovery in `coga/git`.
+to publish, follow the exit recovery in `coga/git/step-scripts`.

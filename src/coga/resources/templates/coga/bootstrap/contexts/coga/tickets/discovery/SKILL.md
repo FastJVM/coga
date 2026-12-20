@@ -20,7 +20,7 @@ Discovery walks `coga/tasks/` at any depth:
   Convert the tree with `coga launch bootstrap/migrate -- --apply`
   ([`bootstrap/migrate`](../../../../migrate/ticket.md)). On a `coga/*`
   ticket branch cut before the conversion, the refusal names the
-  switch-back-or-rebase recovery instead (see [coga/git](../../git/SKILL.md)).
+  switch-back-or-rebase recovery instead (see [branch step scripts](../../git/step-scripts/SKILL.md#branch-step-scripts)).
 - `README.md` is never a task; it documents its directory. Names starting
   with `_` are skipped at every level: `_template` is reserved (below), and
   any other `_`-prefixed directory is **parked**.

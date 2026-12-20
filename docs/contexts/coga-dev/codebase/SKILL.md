@@ -80,7 +80,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   with `paths.script_library("git/_lib")`. `_lib` has no `run.py` and is
   not a step script ref. The temporary `bootstrap/migrate-step-scripts` command
   ticket rewrites the older Git workflow snapshots documented in
-  [coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md);
+  [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#recurring-step-scripts);
   `bootstrap/migrate-in-progress` applies the status migration from
   [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md),
   and `bootstrap/migrate-recurring-state` the recurring state migration from
