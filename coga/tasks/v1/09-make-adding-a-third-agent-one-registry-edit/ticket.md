@@ -33,7 +33,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -176,3 +176,15 @@ remote: origin
 
 - `_AGENT_SKILL_DIRS` was removed in de15d942a; `git log -S_AGENT_SKILL_DIRS -- src` confirms it.
 - The remaining hardcoded agent names outside the registry are `launch.DEFAULT_DISCUSSION_TEMPLATES` (a legacy fallback), `usage.parser_key_for_cli` (real per-agent code), `init._INIT_IGNORE`, and `init._AGENT_GUIDE_FILES`. The guide-file set gets the parity check; the rest are out of scope (see Description).
+
+## Evaluator review
+
+**Ready for owner review.** No must-fix findings for the stated parity test. The requirements compose under Description and fit one test-and-documentation PR. The packaged tables already match in order, CLI and guide. Order matters twice. `src/coga/commands/init.py::_configure_agent_tables` checks the rewritten names against registry order, and `src/coga/config.py::Config.default_agent` takes the first table when no override is set. `tests/test_init.py::test_configure_agent_tables_declares_what_the_scan_found` already checks that the shipped override stays unset.
+
+### Optional recommendations
+
+1. Correct “no test fails” to “no test directly checks registry/table parity.” Appending `AgentCLI("gizmo")` in memory broke three existing tests in `tests/test_init.py`. Two scan tests expect Codex last and `test_configure_agent_tables_configures_an_agent_added_to_the_registry` adds gizmo again. Even inserting a distinct name before Codex broke `test_agent_scan_still_prints_when_every_cli_is_found`, which supplies only two binaries. Run the negative check by the new test's node ID and report its missing-table message. An unrelated failure proves nothing about parity.
+2. Keep the proposed scope. One registry decision still means authoring a table and, for a new guide basename, extending `init._AGENT_GUIDE_FILES` shared with `src/coga/commands/uninstall.py`. Init rewrites the repo copy after `copy_fresh_templates`, so preserving the annotated template is a maintenance choice. Leave `_INIT_IGNORE` separate since a CLI name does not specify its state directory. A future third-agent change also needs to address ambiguous peers when all three are live (`src/coga/bump.py::resolve_other_agent`).
+3. Use explicit checks or `.get()` for missing `agents`, `cli` and `file` so a bare `KeyError` cannot bypass the requested repair message.
+
+Focused baseline on `564efcf8c6e30f3eb118eac57450002cd09849b3`, Linux Pop!_OS 24.04, Python 3.12.12. `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/test_dependencies.py tests/test_init.py -k 'agent_scan or configure_agent_tables or test_dependencies'` passed 26, 99 deselected. Both probes changed only the in-memory registry before test collection.
