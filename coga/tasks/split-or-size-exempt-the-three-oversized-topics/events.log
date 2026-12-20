@@ -1,0 +1,2 @@
+2026-12-19 20:38 v1 [split-or-size-exempt-the-three-oversized-topics] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-19 23:16 v1 [split-or-size-exempt-the-three-oversized-topics] [agent:claude] advanced to step 2 (peer-review) → codex — Split coga-dev/testing (4 leaves) and coga/git (3 leaves); configuration already under threshold. Full suite green.
