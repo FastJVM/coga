@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -123,6 +123,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1386
 branch: coga/reconcile-an-already-published-ticket-branch-wit
 base: main
 remote: origin
