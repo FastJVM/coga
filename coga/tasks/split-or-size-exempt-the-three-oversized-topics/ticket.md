@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -130,6 +130,7 @@ ordinary ticket.
 branch: coga/split-or-size-exempt-the-three-oversized-topics
 base: main
 remote: origin
+reviewed: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
 
 ## Decisions
 
@@ -139,17 +140,32 @@ remote: origin
   - coga/git: core keeps checkout policy, Git record, branch to merge, logs;
     new leaves git/step-scripts (branch scripts, coga sync, recurring
     scripts), git/session-publish, git/format-migration.
-- coga/configuration needs nothing: #1339 merged 2026-12-09 and the topic is
-  now 9,676 bytes / ~2,420 tokens / 174 lines, under every threshold.
+- After #1339 and the link update, coga/configuration fits all thresholds
+  at 9,678 bytes, 2,419 estimated tokens and 174 lines.
 - Owner approved one more testing leaf (environment) so the parent fell under
   threshold, and adding coga/git/session-publish to the two active
   session-publish tickets that attached coga/git.
+- During peer review the owner confirmed keeping both additions and using
+  the branch package until the installed CLI includes the new topic. The
+  owner authorized a push leased against the verified remote ticket tip
+  df7cbd2afd144903fa65d2a76044614233148e0f after the required rebase.
 
 ## Handoff
 
-Implementation committed at the `## PR` head; rebased on origin/main (no-op).
-Peer review: check leaf boundaries, the parent child maps, and that each
-moved section is verbatim apart from link depth and cross-reference wording.
+The required rebase preserved the implementation patch. Codex reviewed
+f547b978d7c2c6ed42495db5a4f84223c101dfd3 on base
+07d80ab179b178b2369813c082da1ac9c8bb7418 and ran
+`COGA_SESSION_ROOT=$PWD/coga TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q`
+on Pop!_OS 24.04 LTS, Linux 7.2.15, Python 3.12.12. The run took 288.50s
+with 3,184 passed, 27 skipped and 0 failed. Review commit 7a5b2f9cc
+corrects seven references and removes two duplicate headings. The explicit
+lease succeeded. The remote branch matches the approved head in `## Dev`.
+
+For the two session-publish tickets, export `src/coga` from 7a5b2f9cc to
+scratch with `git archive` and set `PYTHONPATH` to the extracted absolute
+`src` path for the launch. This keeps the package available across branch
+switches. Both scoped checks passed with that package. The installed CLI
+alone reported `broken-context` for each.
 
 ## PR
 
@@ -157,34 +173,32 @@ moved section is verbatim apart from link depth and cross-reference wording.
 title: Split the oversized coga-dev/testing and coga/git topics into leaves
 author: claude
 author_evidence: "Attended implement session run by Claude Opus 5.5 (coga launch 22fd8a3c)."
-head: df7cbd2afd144903fa65d2a76044614233148e0f
-base: 8946b75e3efcebee77931593100535f451847197
-depth: skim
+head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+depth: deep
 rationale: >-
-  Documentation restructure with no behavior change: sections move verbatim
-  into leaves, with only link depth and cross-reference wording adjusted.
-  Code files change only in comments and docstrings. Skim the leaf boundaries
-  and the parent child maps; the full suite and a link check cover the rest.
+  Repo-wide validation still fails on idle-repo-issue. A separate check
+  on the base reproduced all five errors. Review the package dependency
+  for the two tickets that use the new session publishing topic.
 implementation: >-
-  coga-dev/testing moves its environment, verification, known-failures and
-  reviewer-environment sections into child topics (parent 362 to 145 lines).
-  coga/git keeps checkout policy, Git record, branch to merge and logs and
-  moves step-scripts (with coga sync and recurring scripts), session-publish
-  and format-migration into packaged child topics (434 to 129 lines). Every
-  leaf is under 200 lines, 10,000 bytes and 2,500 tokens. Inbound anchors,
-  context: links, contract pointers and packaging registries follow.
+  Split coga-dev/testing into a 145-line parent and four local topics
+  covering environment, verification, known failures and reviewer runs.
+  Split coga/git into a 129-line parent and three packaged topics covering
+  step scripts, session publishing and format migration. Updated the
+  indexes, links, contract references and packaging tests. All three
+  original topics and seven new topics fit the size limits.
 deviations: >-
-  Owner chose splits over size exceptions for both topics, plus one extra
-  testing leaf (environment) so the parent fell under threshold.
-  coga/configuration needed no change: after #1339 it is 9,678 bytes, 174
-  lines, about 2,420 tokens.
+  The owner chose an additional testing environment topic to keep the
+  parent within limits. Configuration needed only a link update after
+  #1339. Review also corrected the autofix reference to the recurring
+  runner that actually publishes those changes.
 limitations: >-
-  reviewer-environment is a 13-line leaf, below the 60-line target, kept as
-  the owner chose. Two active tickets
-  (session-publish-refuses-a-carried-ticket-on-its-ow,
-  session-publish-refuses-mergeable-state-on-a-stale) attach coga/git and
-  now get only the core; the owner approved adding coga/git/session-publish
-  to their contexts (done in the working tree, published with ticket state).
+  Known failures (38 lines) and reviewer environment (13 lines) are
+  below the suggested length. Native Windows and macOS checks are
+  deferred to release. The installed CLI lacks coga/git/session-publish.
+  The owner chose to keep the new ref on session-publish-refuses-a-carried-ticket-on-its-ow
+  and session-publish-refuses-mergeable-state-on-a-stale and use the branch
+  package for those launches. Both tickets validate with that package.
 files:
   AGENTS.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   docs/README.md: "Index the new leaves."
@@ -196,29 +210,35 @@ files:
   docs/contexts/coga-dev/releasing/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   docs/contexts/coga-dev/testing/SKILL.md: "Parent keeps commands and test-writing rules plus a child map."
   docs/contexts/coga-dev/testing/clean-install/macos-aws/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
-  docs/contexts/coga-dev/testing/environment/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
-  docs/contexts/coga-dev/testing/known-failures/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
-  docs/contexts/coga-dev/testing/reviewer-environment/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
-  docs/contexts/coga-dev/testing/verification/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
+  docs/contexts/coga-dev/testing/environment/SKILL.md: "New local development topic split from coga-dev/testing."
+  docs/contexts/coga-dev/testing/known-failures/SKILL.md: "New local development topic split from coga-dev/testing."
+  docs/contexts/coga-dev/testing/reviewer-environment/SKILL.md: "New local development topic split from coga-dev/testing."
+  docs/contexts/coga-dev/testing/verification/SKILL.md: "New local development topic split from coga-dev/testing."
   docs/release-notes/format-migration-bridge.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   docs/release-notes/retired-shared-log.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/format_bridge.py: "Contract pointer comment names the new owning leaf."
   src/coga/resources/templates/coga/bootstrap/close-merged/ticket.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md: "Direct workflow script readers to the step scripts topic."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Core keeps checkout policy, Git record, branch to merge and logs plus a child map."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/format-migration/SKILL.md: "New leaf split from coga/git."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md: "New leaf split from coga/git."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: "New leaf split from coga/git."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Point branch switching guidance to the step scripts topic."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md: "Point to the recurring runner that publishes autofix changes."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: "Link pre-conversion branch recovery to the step scripts topic."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/migrate-removed-statuses/ticket.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/migrate/ticket.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/code/merge-pr/README.md: "Point failed exit recovery to the step scripts topic."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/migration-publish/README.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/migration-publish/run.py: "Name the format migration topic in the module docstring."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-enter/README.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exit/README.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md: "Inbound link or contract pointer retargeted to the leaf that now owns the section."
@@ -237,24 +257,62 @@ files:
   tests/test_packaging.py: "Require the three new packaged coga/git leaves."
   tests/test_recurring_enter_exit.py: "Contract pointer comment names the new owning leaf."
 review:
-  reviewer: none
-  kind: none
-  status: pending
-  detail: "Peer-review step not yet run."
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+  base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+  detail: >-
+    Codex (GPT-6) reviewed the full 56-file diff independently of Claude's
+    implementation session. Codex wrote and rechecked the documentation
+    corrections in 7a5b2f9cc. Compared every moved section with the base,
+    inspected recovery links, context lookup, package inventory, Python
+    syntax trees and workflow metadata. No unresolved findings in the
+    branch diff. The unrelated validation failures also occur on the base.
 checks:
   - command: "COGA_SESSION_ROOT=$PWD/coga TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q"
     status: passed
-    head: df7cbd2afd144903fa65d2a76044614233148e0f
-    base: 8946b75e3efcebee77931593100535f451847197
-    detail: "Pop!_OS 24.04 (Linux 7.2.15), Python 3.12.12: 3184 passed, 27 skipped in 260s. Native Windows/macOS deferred to release."
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Pop!_OS 24.04 LTS (Linux 7.2.15), Python 3.12.12. 3,184 passed, 27 skipped, 0 failed in 297.11s. Python 3.11 floor and native Windows and macOS evidence deferred to release."
+  - command: "git diff --check origin/main..HEAD"
+    status: passed
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "No whitespace errors."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/peer_compare.py\""
+    status: passed
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Scratch section comparison and size audit. All ten topics resolve with valid names and descriptions. No substantive loss in moved sections. Configuration measures 174 lines, 9,678 bytes and 2,419 estimated tokens."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/peer_links.py\""
+    status: passed
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Scratch link checker resolved 407 links in 47 changed Markdown files, including 113 anchors and 10 context refs."
+  - command: "COGA_SESSION_ROOT=$PWD/coga PYTHONPATH=$PWD/src .venv/bin/python -m coga.validate --json"
+    status: failed
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Only idle-repo-issue failed. Its frozen workflow uses four legacy skills keys and lacks implement instructions. The same five errors reproduced on the base."
+  - command: ".venv/bin/python \"$TMPDIR/peer_diff.py\""
+    status: passed
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Scratch comparison confirmed matching base validation errors, unchanged workflow metadata and unchanged executable Python apart from the three required context names in the packaging test."
   - command: "COGA_SESSION_ROOT=$PWD/coga PYTHONPATH=$PWD/src .venv/bin/python -m coga.validate --json --task split-or-size-exempt-the-three-oversized-topics"
     status: passed
-    head: df7cbd2afd144903fa65d2a76044614233148e0f
-    base: 8946b75e3efcebee77931593100535f451847197
-    detail: "No issues. Repo-wide run shows pre-existing errors only on ticket idle-repo-issue (legacy skills: keys)."
-  - command: "Ad-hoc relative-link and anchor checker over every changed Markdown file (scratch script)"
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Branch package returned no issues."
+  - command: "COGA_SESSION_ROOT=$PWD/coga PYTHONPATH=$PWD/src .venv/bin/python -m coga.validate --json --task session-publish-refuses-a-carried-ticket-on-its-ow"
     status: passed
-    head: df7cbd2afd144903fa65d2a76044614233148e0f
-    base: 8946b75e3efcebee77931593100535f451847197
-    detail: "All relative links and anchors resolve; context: refs checked by hand."
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Branch package returned no issues."
+  - command: "COGA_SESSION_ROOT=$PWD/coga PYTHONPATH=$PWD/src .venv/bin/python -m coga.validate --json --task session-publish-refuses-mergeable-state-on-a-stale"
+    status: passed
+    head: 7a5b2f9cce24d4180b7de47593a7fe2b01305323
+    base: 07d80ab179b178b2369813c082da1ac9c8bb7418
+    detail: "Branch package returned no issues."
 ```
