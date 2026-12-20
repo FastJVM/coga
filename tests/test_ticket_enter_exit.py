@@ -503,27 +503,29 @@ def test_rebase_keeps_the_live_ticket(te, monkeypatch):
     assert _branch(repo) == branch
 
 
-def _published_then_next_step(repo, ref, monkeypatch, next_step) -> None:
+def _published_then_next_step(repo, ref, monkeypatch, next_step) -> int:
     """Implement and publish the branch, then run `next_step(env)` before the polish bump."""
-    calls: list[str] = []
+    codes: list[int] = []
 
     def action(env):  # type: ignore[no-untyped-def]
-        calls.append(_branch(repo))
-        if len(calls) == 1:
+        if not codes:
             (repo.root / "feature.txt").write_text("feature\n", encoding="utf-8")
             repo.git("add", "feature.txt")
             repo.git("commit", "-qm", "Feature")
         else:
             next_step(env)
-        return ReplOutcome(0, "natural") if _invoke("bump", ref.id_slug, env=dict(env)).exit_code == 0 \
-            else ReplOutcome(1, "natural")
+        result = _invoke("bump", ref.id_slug, env=dict(env))
+        codes.append(result.exit_code)
+        return ReplOutcome(result.exit_code, "natural")
 
     _agent(monkeypatch, action)
     try:
         launch(ref.id_slug)
     except launch_module.LaunchBail:
-        pass
-    assert len(calls) == 2
+        if codes != [0, 1]:
+            raise
+    assert len(codes) == 2 and codes[0] == 0
+    return codes[1]
 
 
 def test_exit_replaces_the_published_tip_after_a_rebase(te, monkeypatch):
@@ -537,7 +539,7 @@ def test_exit_replaces_the_published_tip_after_a_rebase(te, monkeypatch):
         )
         assert rebased.returncode == 0, rebased.stderr
 
-    _published_then_next_step(repo, ref, monkeypatch, rebase_then_bump)
+    assert _published_then_next_step(repo, ref, monkeypatch, rebase_then_bump) == 0
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
     assert read_ticket(ref).step == "3 (review)"
     repo.git("fetch", "-q", "origin")
@@ -548,7 +550,8 @@ def test_exit_replaces_the_published_tip_after_a_rebase(te, monkeypatch):
     assert "feature" in repo.git("show", f"origin/{branch}:feature.txt")
 
 
-def test_exit_lease_rejects_a_branch_push_it_has_not_seen(te, monkeypatch):
+@pytest.mark.parametrize("fetch_rival", [False, True])
+def test_exit_lease_rejects_an_unincorporated_branch_push(te, monkeypatch, fetch_rival):
     repo, ref, _ = te
     rival = repo.origin.parent / "rival-branch"
 
@@ -559,15 +562,19 @@ def test_exit_lease_rejects_a_branch_push_it_has_not_seen(te, monkeypatch):
         for args in (("add", "rival.txt"), ("-c", "user.name=Rival", "-c", "user.email=r@example.com",
                      "commit", "-qm", "Rival"), ("push", "-q", "origin", branch)):
             repo.git(*args, cwd=rival)
-        (repo.root / "polish.txt").write_text("polish\n", encoding="utf-8")
+        if fetch_rival:
+            # Even without a local edit, exit used to rewind the fetched branch.
+            repo.git("fetch", "-q", "origin")
+        else:
+            (repo.root / "polish.txt").write_text("polish\n", encoding="utf-8")
 
-    _published_then_next_step(repo, ref, monkeypatch, rival_pushes_then_bump)
+    assert _published_then_next_step(repo, ref, monkeypatch, rival_pushes_then_bump) == 1
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
     # The bump was written locally, but exit refused to overwrite the rival push.
     assert read_ticket(ref).step == "3 (review)"
     assert repo.git("rev-parse", f"origin/{branch}") != repo.git("rev-parse", branch)
     remote_tip = repo.git("ls-remote", "origin", f"refs/heads/{branch}").split()[0]
-    assert repo.git("log", "-1", "--format=%s", remote_tip, cwd=rival).strip() == "Rival"
+    assert remote_tip == repo.git("rev-parse", "HEAD", cwd=rival).strip()
 
 
 def _rebase_script(repo, ref, *args: str):

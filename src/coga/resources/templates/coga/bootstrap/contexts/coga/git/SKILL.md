@@ -64,9 +64,9 @@ agent-merge workflow merges and then bumps in its merge script.
 Before handing off code, reconcile with the base: run the local or packaged
 `git/ticket-enter/run.py rebase` with the ticket environment, which rebases
 the branch onto `<remote>/<base>` and keeps the live ticket files and logs across it.
-Rebase even when the branch is already pushed: the `exit` script's leased
-push replaces the published tip. Do not merge the old tip back in; a later
-rebase would replay it.
+Rebase even when the branch is already pushed. The `exit` script can replace
+the published tip with the rebased one. Do not merge the old tip back in
+because a later rebase would replay it.
 Inspect staged, unstaged and committed work separately. Preserve unique
 changes on both sides. If Git reports a conflict, a failed push, or
 unexpected dirt, keep local state, report the failure, and resolve it before
@@ -115,9 +115,13 @@ changes to those paths before creating the branch.
    ([logs](#logs)). It then commits everything except `coga/tasks/**` and
    `coga/log/**` as `<slug>: handoff at <step>`, pushes
    the branch when the remote lacks its tip, and switches back to the base
-   with the live ticket files and logs. The push is leased on the
-   `<remote>/<branch>` tip this checkout last saw: a rebased branch replaces
-   it, and a push from elsewhere rejects. Other tickets' staged changes stay staged. Unstage any
+   with the live ticket files and logs. The branch push uses
+   `--force-with-lease=refs/heads/<branch> --force-if-includes`. Git checks
+   the remote tip against the tracking ref and uses the local branch's
+   reflog to check that the branch incorporated that tip before rewriting it.
+   Fetching someone else's push alone cannot authorize replacing it.
+   Missing reflog history can prevent a rewrite.
+   Other tickets' staged changes stay staged. Unstage any
    changes to the carried ticket files before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
