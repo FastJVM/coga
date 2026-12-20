@@ -6,7 +6,7 @@ description: Enter the ticket branch with the ticket files and logs. Run `run.py
 A workflow that declares `enter: git/ticket-enter` makes Coga run this
 directory's `run.py` (no argument) before each step it starts: the first step of
 a launch, each step the supervisor chains, and each megalaunch step. Do not
-list it as a workflow step. See `coga/git` ("Branch step scripts").
+list it as a workflow step. See `coga/git/step-scripts` ("Branch step scripts").
 
 - With a `branch:` recorded under `## Dev`, it switches there (tracking
   `<remote>/<branch>` when only the remote ref exists). Already on it, it

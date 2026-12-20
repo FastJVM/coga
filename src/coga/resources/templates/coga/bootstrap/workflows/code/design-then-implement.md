@@ -53,7 +53,7 @@ A ticket frozen with this earlier step predates the step scripts: run
 `coga launch bootstrap/migrate-step-scripts -- --path <ticket>`, which drops the
 step and adds `enter`/`exit`, then launch again. Current snapshots open the
 branch in the `git/ticket-enter` step script. See
-[coga/git](../../contexts/coga/git/SKILL.md#branch-step-scripts).
+[coga/git/step-scripts](../../contexts/coga/git/step-scripts/SKILL.md#branch-step-scripts).
 
 ## push-and-open-pr
 

@@ -42,7 +42,7 @@ Target Python 3.11+, use 4-space indentation, `from __future__ import annotation
 ## Testing Guidelines
 Tests use `pytest` and follow `tests/test_*.py`. Name tests after the command or module they cover, for example `tests/test_launch.py`. When you change prompt composition, workflow freezing, config loading, or task creation, update the seeded `tests/fixtures/seeded-repo/` repo or related fixtures so the smoke path remains representative.
 
-There is no hosted test CI. Follow [coga-dev/testing](docs/contexts/coga-dev/testing/SKILL.md#verification-tiers-and-receipts) for per-change Linux verification, release-only Windows and macOS checks, and the required receipts.
+There is no hosted test CI. Follow [coga-dev/testing/verification](docs/contexts/coga-dev/testing/verification/SKILL.md) for per-change Linux verification, release-only Windows and macOS checks, and the required receipts.
 
 ## Commit & Pull Request Guidelines
 Use branches in the current checkout under the [Coga checkout policy](src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#checkout-policy).

@@ -152,7 +152,7 @@ recovery launcher.
   gitignore removal; marker constants remain shared with init's writer in
   `commands.update`, and the guide template remains shared with init.
 
-The owner restored [`coga sync`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#manual-publish-coga-sync)
+The owner restored [`coga sync`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#manual-publish-coga-sync)
 on 2026-11-25. The command uses the same isolated exit-script runner as a
 step transition. A retry must reach that runner while the exit-failure
 record blocks ordinary launch. The kernel clears its recovery gate after

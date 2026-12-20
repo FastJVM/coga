@@ -30,7 +30,7 @@ The command runs `coga mark done` from the selected Coga root, even when
 the checkout contains several workspaces. It writes `status: done`,
 logs the event and runs the workflow's `exit` script. With
 `git/ticket-exit` that publishes the ticket to `<remote>/<base>`
-([branch step scripts](context:coga/git)); a workflow without an `exit`
+([branch step scripts](context:coga/git/step-scripts)); a workflow without an `exit`
 script publishes nothing until the session ends. The script itself never
 writes a ticket.
 

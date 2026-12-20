@@ -56,7 +56,7 @@ and commit. `coga validate` warns `legacy-shared-log` until it has run
 
 The migration does not rewrite ticket branches. A branch cut before the
 conversion is refused by `git/ticket-enter`, which names the recovery
-([coga/git](context:coga/git)).
+([coga/git/step-scripts](context:coga/git/step-scripts)).
 
 Copy this entire directory to `coga/bootstrap/migrate/` to customize it
 locally. A local definition wins over the wheel and stops receiving upstream

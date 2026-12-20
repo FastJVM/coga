@@ -20,7 +20,7 @@ API token is created, stored, or pasted anywhere.
 - It is the only workflow and runs no tests; Coga has no hosted test CI.
   The pre-tag gate under "Real release" is the release's only behavioral
   check, a procedure run by whoever releases, not a mechanical block.
-  [Verification tiers](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/testing/SKILL.md#verification-tiers-and-receipts)
+  [Verification tiers](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/testing/verification/SKILL.md)
   owns the tiers and receipt fields. Because it builds from a
   pristine checkout it can catch the wheel collision described in
   [wheel packaging](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/packaging/SKILL.md), but only at release time.
@@ -74,7 +74,7 @@ PyPI, so it catches packaging problems before the PyPI upload.
    exactly that commit. The workflow runs no tests, so this is the only
    behavioral check before an immutable upload. The release verification requirements,
    platform list, Python 3.11 floor evidence and receipt
-   fields are owned by [verification tiers](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/testing/SKILL.md#verification-tiers-and-receipts):
+   fields are owned by [verification tiers](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/testing/verification/SKILL.md):
    - the full suite at that SHA on Linux, Windows
      through the [Windows AWS harness](../testing/clean-install/windows-aws/SKILL.md#long-native-runs),
      and macOS through the [macOS AWS harness](../testing/clean-install/macos-aws/SKILL.md#full-suite-at-a-commit)

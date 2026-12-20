@@ -6,7 +6,7 @@ description: Session-end script — publish every unpublished Coga state path (t
 `[session] exit` in `coga.toml` names this script by default. The outermost
 `coga` process for a repository runs its `run.py` once when it finishes, and
 `coga sync` with no argument runs it on demand. Do not list it as a workflow
-step. `coga/git` ("Session publish") owns the contract.
+step. `coga/git/session-publish` owns the contract.
 
 1. It lists the Coga state paths that differ from `HEAD`: changed, deleted
    and untracked files under `<coga root>/tasks/` (every `events.log`

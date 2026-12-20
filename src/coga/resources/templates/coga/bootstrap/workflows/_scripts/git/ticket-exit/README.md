@@ -6,7 +6,7 @@ description: Step-change script for branch workflows; commit and push the code b
 A workflow that declares `exit: git/ticket-exit` makes Coga run this directory's
 `run.py` after every step change: `coga bump` (including the final bump to
 `done` and a human rewind), `coga mark done`, `coga mark canceled` and
-`coga block`. Do not list it as a workflow step. `coga/git`
+`coga block`. Do not list it as a workflow step. `coga/git/step-scripts`
 ("Branch step scripts") owns the contract.
 
 1. On the recorded ticket branch, it fetches the base and refuses when the

@@ -38,7 +38,7 @@ whole session. Status therefore never says whether a session is live;
   `coga mark done|canceled` and `coga block` then run the workflow's `exit`
   step script, if any ([coga/workflows](../workflows/SKILL.md#step-scripts));
   on the branch workflows it publishes the ticket to the base
-  ([coga/git](../git/SKILL.md#branch-step-scripts)). A failed `exit` keeps
+  ([coga/git/step-scripts](../git/step-scripts/SKILL.md#branch-step-scripts)). A failed `exit` keeps
   the local write and makes the command exit non-zero.
 - Mark abandoned or superseded work `canceled` with the reason.
 - A terminal transition is a verdict about the ticket, never a repair of
@@ -66,7 +66,7 @@ sessions before applying either. `-- --path <ticket>` limits a run to one
 ticket. Both command tickets are temporary.
 Review and commit the ticket and audit log changes.
 
-Until 2027-01-31 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
+Until 2027-01-31 the temporary format bridge ([coga/git/format-migration](../git/format-migration/SKILL.md))
 runs these status rewrites for you. An active repo's sweep applies it, and an attended
 launch asks first. Each rewritten ticket gains one `system` event in its own
 `events.log`.

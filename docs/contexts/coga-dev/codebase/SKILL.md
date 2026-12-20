@@ -115,7 +115,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   recurring launch and the sweep share. It detects stale workflows,
   `in_progress` tickets and unmigrated ledgers, runs the two packaged
   migration workers, and hands Git to the packaged `git/migration-publish`
-  script ([coga/git](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#format-migration-bridge)).
+  script ([coga/git/format-migration](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/format-migration/SKILL.md)).
 - `migration_files.py` records the two format workers’ file changes in
   invocation scratch for verified publication and byte-preserving rollback.
 - `launch.py` owns launch supervision and writes the preparation
@@ -176,15 +176,16 @@ in [coga-dev/codebase/gotchas](gotchas/SKILL.md).
 - **Commits and PRs.** Short factual subjects; a ticket prefix only when a
   ticket exists. A PR explains the behavior change, names fixture and doc
   touchpoints, and lists the exact verification commands and counts
-  ([coga-dev/testing](../testing/SKILL.md)).
+  ([coga-dev/testing/verification](../testing/verification/SKILL.md)).
 - **Legibility.** Changes that hide state, move logic into opaque services,
   or blur the correction loop are usually wrong
   ([coga/architecture](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md)).
 
 ## Related topics
 
-- [coga-dev/testing](../testing/SKILL.md): running the suite, environment
-  pitfalls, verification tiers (no hosted CI), receipts.
+- [coga-dev/testing](../testing/SKILL.md): running the suite and
+  test-writing rules; its children own environment pitfalls, verification
+  tiers (no hosted CI), receipts and known suite failures.
 - [coga-dev/packaging](../packaging/SKILL.md): package owners, state exceptions, wheel.
 - [coga-dev/releasing](../releasing/SKILL.md): PyPI release and install gate.
 - [coga/context-layout](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md): context and workflow-script resolution.

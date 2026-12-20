@@ -9,7 +9,7 @@ It never commits or pushes code. Without arguments it never moves `HEAD` or
 the current branch. With `--leave` (`coga sync` run from a shell passes it),
 a successful publish on a feature branch is followed by a switch to the
 base: blocking files the local base already holds are dropped, anything
-else refuses with exit 1. `coga/git` ("Session publish") owns the contract.
+else refuses with exit 1. `coga/git/session-publish` owns the contract.
 
 Exit 0 when everything is published, nothing needed publishing, or the
 checkout cannot publish (not Git, no commit, no remote: one note on stderr

@@ -26,7 +26,7 @@ is parked and ignored.
   written to `serviced_period:` after the run is fully created and before
   launch; a failed creation deletes the partial run and records nothing.
 - A run that finishes is deleted at completion by its `exit` step script,
-  [`git/recurring-exit`](../git/SKILL.md#recurring-step-scripts); the
+  [`git/recurring-exit`](../git/step-scripts/SKILL.md#recurring-step-scripts); the
   worktree's push publishes the removal. A `done` leftover (one finished by
   hand without that script) is deleted by the next sweep unless it carries
   a `## Step exit failure` record; `coga sync <ref>` retries that handoff.
@@ -116,7 +116,7 @@ commit and publish the result. Until a template is migrated, the sweep, a
 named launch and `coga validate` refuse it rather than re-fire a
 serviced period.
 
-Until 2027-01-31 the temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
+Until 2027-01-31 the temporary format bridge ([coga/git/format-migration](../git/format-migration/SKILL.md))
 runs this migration with `--apply` at the start of a sweep in an active repo.
 The sweep then schedules from the migrated periods in the same invocation.
 The bridge uses the same selection rules: it keeps a higher existing value,

@@ -56,7 +56,7 @@ git push
 ```
 
 The migration script itself makes no Git commits. The normal
-[session publisher](../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#session-publish)
+[session publisher](../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md)
 can publish ticket changes at the end of the launch. Review the remaining
 changes before committing. A second run prints `Nothing to do.`.
 `coga validate` warns `legacy-shared-log` while

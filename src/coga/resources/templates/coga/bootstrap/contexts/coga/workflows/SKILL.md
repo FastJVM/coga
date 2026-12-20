@@ -85,10 +85,10 @@ step, with the ticket environment and no secrets.
 
 The kernel only runs the named scripts; the Git work lives in them. The
 shipped `code/*` and `docs/with-review` workflows declare `git/ticket-enter`
-and `git/ticket-exit` ([coga/git](../git/SKILL.md#branch-step-scripts)).
+and `git/ticket-exit` ([coga/git/step-scripts](../git/step-scripts/SKILL.md#branch-step-scripts)).
 Recurring templates cannot use that pair; the shipped recurring workflows
 declare `git/recurring-enter` and `git/recurring-exit`
-([coga/git](../git/SKILL.md#recurring-step-scripts)). The removed `git:` launch
+([coga/git/step-scripts](../git/step-scripts/SKILL.md#recurring-step-scripts)). The removed `git:` launch
 mode is a load error except for its old `main` default.
 
 ## Frozen snapshot, live content
