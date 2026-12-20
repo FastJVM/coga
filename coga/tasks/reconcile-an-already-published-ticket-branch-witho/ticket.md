@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -122,3 +122,102 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/reconcile-an-already-published-ticket-branch-wit
+base: main
+remote: origin
+
+## Decision (owner, 2026-12-19, attended)
+
+Keep rebase as the only reconcile, even on an already-pushed branch. The owner
+does not care whether the branch is published, nor about guarding `main`
+("we can revert"). So: no `run.py merge`, no rebase refusal, no main-ancestry
+check. Root cause of the two peer-review struggles: `git/ticket-exit` pushed
+plainly, so a rebased published branch was rejected; reviewers merged the old
+tip back in, and a later rebase replayed it.
+
+Fix: `git/ticket-exit` pushes with
+`--force-with-lease=refs/heads/<branch>:<last seen remote-tracking tip>`
+(empty when none), so a rebased branch replaces its published tip and a push
+from elsewhere rejects. Docs: `coga/git` ("Branch to merge", exit step 1) and
+the ticket-enter README say rebase even when pushed and never merge the old tip
+back. PR #1339 already merged; nothing to coordinate.
+
+Kept deliberately: the stale-tree recovery's "or merge once pushed" advice in
+`coga/git` and `refuse_stale_tree` — that path rebases by hand with no exit push
+before the next `enter`, whose `refuse_diverged` would refuse a rebased branch.
+
+`coga/steps/code/address-pr-comments` §3 still requires an ancestor proof
+before its own push. Owner decision (2026-12-19): delete address-pr-comments
+entirely (step context, command ticket and alias, recurring job), keep an inline
+owner `review` gate, in a separate ticket:
+`delete-address-pr-comments-step-context-command-ti`. Left unchanged here.
+Its replacement, one sweep over every open PR that addresses comments, verifies
+checks, reviews and merges, runnable as a daily recurring job, is filed as
+`add-a-command-that-addresses-comments-verifies-rev`.
+
+## PR
+
+```yaml
+title: Let ticket-exit replace a rebased branch's published tip
+author: claude
+author_evidence: >-
+  Implement session ran as Claude (claude-opus-5-5) under coga launch
+  73cad168-1987-4829-9691-9ddb90d1e715, attended by the owner, who chose the design.
+head: c6b4f687ca2278433db6e5df52cde3759bcb9d5b
+base: 84f51fcbad9b8bf71aff828bfd3928ec204ac881
+depth: deep
+rationale: >-
+  Changes the exit script's branch push from a plain push to a force-with-lease
+  push, so it now overwrites a published branch tip. Small diff, but it changes
+  overwrite rules; inspect the lease expression and the docs' new rebase guidance.
+implementation: >-
+  git/ticket-exit pushes the ticket branch with
+  --force-with-lease=refs/heads/<branch>:<last seen remote-tracking tip> (empty
+  expectation when no tracking ref exists), still only when the remote lacks the
+  local tip. coga/git and the ticket-enter README now say to rebase even when the
+  branch is already pushed and never to merge the old tip back in.
+deviations: >-
+  The ticket proposed merging <remote>/<base> into a published branch; the owner
+  rejected that in session (publication does not matter, and main can be
+  reverted), so rebase stays the only reconcile and exit replaces the tip.
+limitations: >-
+  The stale-tree recovery advice keeps "or merge once pushed", because that path
+  rebases by hand and enter's divergence refusal runs before any exit push.
+  address-pr-comments still requires an ancestor proof before its own push; the
+  owner chose to delete that step in the separate ticket
+  delete-address-pr-comments-step-context-command-ti.
+files:
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: >-
+    Leased branch push that lets a rebased branch replace its published tip.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
+    Reconcile guidance rebases even when pushed; exit step 1 documents the lease.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md: >-
+    Rebase section says to rebase a pushed branch and not merge the old tip back.
+  tests/test_ticket_enter_exit.py: >-
+    Rebase after publish replaces the remote tip with no merge commit; the lease
+    rejects a branch push this checkout has not seen.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "The code/with-review peer-review step follows this handoff."
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: c6b4f687ca2278433db6e5df52cde3759bcb9d5b
+    base: 84f51fcbad9b8bf71aff828bfd3928ec204ac881
+    detail: >-
+      3186 passed, 27 skipped (run on the identical tree before commit; the
+      rebase onto origin/main was a no-op). The new replace-tip test fails
+      against the old plain push.
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: c6b4f687ca2278433db6e5df52cde3759bcb9d5b
+    base: 84f51fcbad9b8bf71aff828bfd3928ec204ac881
+    detail: >-
+      153 ok; the only errors are pre-existing on the unrelated ticket
+      idle-repo-issue (legacy skills keys), untouched by this change.
+```
