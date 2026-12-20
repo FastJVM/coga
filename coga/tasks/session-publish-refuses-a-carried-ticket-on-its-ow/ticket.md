@@ -5,6 +5,7 @@ owner: nicktoper
 created: 2026-12-09 14:10
 contexts:
 - coga/git
+- coga/git/session-publish
 workflow:
   name: code/with-review
   enter: git/ticket-enter

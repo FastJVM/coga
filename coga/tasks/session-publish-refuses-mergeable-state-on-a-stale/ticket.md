@@ -6,6 +6,7 @@ created: 2026-12-18 19:09
 agent: claude
 contexts:
 - coga/git
+- coga/git/session-publish
 workflow:
   name: code/with-review
   enter: git/ticket-enter
