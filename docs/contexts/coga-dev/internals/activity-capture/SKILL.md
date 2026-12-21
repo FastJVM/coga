@@ -46,7 +46,9 @@ spawn path after the agent was started (the supervisor itself raising);
 `KeyboardInterrupt` is recorded only as `interrupted`. Both have configured
 secret values replaced with `[REDACTED]`, like `request` and `outcome`, and
 keep local paths because they are diagnostics. Capture drops `failure_output`
-when safe redaction is unknown. It redacts before trimming whitespace and
+when safe redaction is unknown. It matches each secret after the same
+`terminal_text` normalization as the tail, so a multiline value is found
+whatever line endings the PTY produced. It redacts before trimming whitespace and
 applying the final character limit so the cutoff cannot split a secret and
 replacement markers count toward the limit. When the raw buffer rolls over,
 capture also discards a prefix that could contain a partial secret. The

@@ -5,6 +5,7 @@ from report_helpers import report_cli
 import dataclasses
 import json
 import os
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +19,7 @@ from typer.testing import CliRunner
 from coga.cli import app
 from coga import usage
 from coga.config import load_config
+from coga.repl_supervisor import OutputTail, run_with_done_marker
 from coga.usage import (
     ParsedUsage,
     UsageRecord,
@@ -1865,6 +1867,47 @@ def test_failure_output_short_secret_cannot_expand_a_cut_secret() -> None:
     assert usage._bounded_failure_output(
         "BCDEF1234 request failed", ("ABCDEF1234", "BC"), truncated=True
     ) == "request failed"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX PTY supervisor")
+@pytest.mark.parametrize("newline", ["\r\n", "\n", "\r"])
+@pytest.mark.parametrize("raw_tty", [False, True])
+def test_failure_output_redacts_multiline_secret_from_a_real_pty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    newline: str, raw_tty: bool,
+) -> None:
+    """The PTY rewrites line endings, so the tail never holds the exact value."""
+    coga_os = _failure_capture_setup(tmp_path, monkeypatch)
+    _write(coga_os / "tasks/work/ticket.md", "Work")
+    secret = newline.join(["first-half", "second-half"])
+    script = "import os, sys, tty\n"
+    if raw_tty:
+        script += "tty.setraw(1)\n"
+    script += "os.write(1, b'key ' + os.environb[b'KEY'] + b' rejected'); sys.exit(1)"
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    tail = OutputTail()
+    out_fd, in_fd = os.open(os.devnull, os.O_WRONLY), os.open(os.devnull, os.O_RDONLY)
+    try:
+        outcome = run_with_done_marker(
+            [sys.executable, "-c", script],
+            env={"PATH": os.environ.get("PATH", ""), "KEY": secret},
+            output_fd=out_fd, input_fd=in_fd, output_tail=tail,
+        )
+    finally:
+        os.close(out_fd)
+        os.close(in_fd)
+    assert outcome.exit_code == 1
+    _capture_failure(
+        coga_os,
+        secret_values=(secret,),
+        outcome_status="failed",
+        failure_output=tail.text(),
+        failure_output_truncated=tail.truncated,
+    )
+    record, = load_records(load_config(coga_os))
+    assert record.failure_output == "key [REDACTED] rejected"
+    log = (coga_os / "tasks/work/events.log").read_text(encoding="utf-8")
+    assert "-half" not in log + capsys.readouterr().err
 
 
 def test_capture_drops_failure_fields_for_completed_session(

@@ -200,7 +200,8 @@ Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 The POSIX PTY loop also feeds every chunk of child output to the caller's
 `OutputTail` (`output_tail=`), a 16 KiB raw rolling buffer. Its `text()`
-strips ANSI sequences and control characters and normalizes line endings.
+strips ANSI sequences and control characters and normalizes line endings
+(`terminal_text`).
 `spawn_agent_session` owns the instance, so the tail survives a supervisor
 exception. It passes the text and whether the buffer rolled over to
 [activity-capture](../activity-capture/SKILL.md#record-schema-usage_schema--2).

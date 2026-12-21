@@ -14,6 +14,7 @@ from typing import Literal
 
 from coga.config import Config
 from coga.logfile import append_log, decode_log_message, log_files, log_lines
+from coga.repl_supervisor import terminal_text
 
 
 USAGE_SCHEMA = 2
@@ -1166,7 +1167,10 @@ def _bounded_failure_output(
 ) -> str | None:
     # OutputTail strips NUL. Use it as a one-character marker so replacing
     # a short secret cannot expand a longer secret's fragment past the cut.
-    text = _redact_secrets(text, secret_values, replacement="\0")
+    # The tail is terminal text, so match each secret in that form.
+    text = _redact_secrets(
+        text, tuple(map(terminal_text, secret_values)), replacement="\0"
+    )
     if truncated and secret_values:
         # The first retained byte can also be inside a UTF-8 character.
         longest = max(

@@ -254,6 +254,17 @@ _ANSI_RE = re.compile(
     r"|\x1b[ -/]*[0-~]?"
 )
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# The PTY writes each LF as CRLF, so a printed CRLF arrives as CRCRLF.
+_NEWLINE_RE = re.compile(r"\r*\n|\r")
+
+
+def terminal_text(text: str) -> str:
+    """Strip escapes and controls; reduce every newline form to one LF.
+
+    Redaction applies this to secrets too, so a value matches the captured
+    output whether or not the PTY translated its line endings.
+    """
+    return _CONTROL_RE.sub("", _NEWLINE_RE.sub("\n", _ANSI_RE.sub("", text)))
 
 
 class OutputTail:
@@ -276,10 +287,7 @@ class OutputTail:
             del self._raw[:excess]
 
     def text(self) -> str:
-        decoded = self._raw.decode("utf-8", errors="replace")
-        decoded = _ANSI_RE.sub("", decoded)
-        decoded = decoded.replace("\r\n", "\n").replace("\r", "\n")
-        return _CONTROL_RE.sub("", decoded)
+        return terminal_text(self._raw.decode("utf-8", errors="replace"))
 
 
 def _forward_input(master_fd: int, data: bytes) -> None:
@@ -850,6 +858,7 @@ __all__ = [
     "ReplOutcome",
     "build_supervised_step_env",
     "completion_pending",
+    "terminal_text",
     "deferred_done_marker",
     "emit_done_marker",
     "run_with_done_marker",
