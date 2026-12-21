@@ -12,7 +12,7 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 2 (human-executes)
+step: 3 (verify-read-only)
 agent: claude
 ---
 
