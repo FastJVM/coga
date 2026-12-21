@@ -24,7 +24,7 @@ workflow:
     assignee: owner
     contexts:
     - coga/steps/code/address-pr-comments
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -188,15 +188,22 @@ ordinary ticket.
 branch: coga/idle-repo-issue
 base: main
 remote: origin
+reviewed: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
 
 ## Implement handoff
 
 - Plan confirmed by the owner in the attended session before any code was written.
 - A repo with no non-recurring activity is now inactive (`recurring_activity.check_activity`). A fresh `coga init` already writes a `coga-build` created event, so new repos stay active with no extra code.
-- `recurring_runner.run_recurring_scan` refuses (exit 2) while `coga/log.md` exists. The check runs after the owner and agent checks, before the worktree is created and whatever `--force` says. The message is `validate.LEGACY_SHARED_LOG_MESSAGE`, shared with the validate warning.
+- `recurring_runner.run_recurring_scan` refuses (exit 2) while `coga/log.md` exists in the tree being swept, including with `--force`. The message is `validate.LEGACY_SHARED_LOG_MESSAGE`, shared with the validate warning.
 - Consequence: the format bridge's in-sweep `migrate-recurring-state` path is now unreachable, because `LegacyLedger` reads only `coga/log.md`. Docs in `coga/recurring`, `coga/git` and the `format_bridge` docstring now say so. The bridge code was left in place, since it is deleted after 2027-01-31 (simplify/9), and named launches still use it.
 - Tests: the sweep fixtures that are not about the gate seed one recent event via `conftest.seed_recent_activity` (a retired log). Format-bridge sweep tests use `_legacy(..., ledger=False)`. `test_failure_outside_git_restores_the_first_workers_changes` now admits the bridge directly, because a sweep refuses first.
-- Native Windows/macOS verification is deferred to release, per coga-dev/testing. Interpreter: Python 3.12.12; the 3.11 floor was not exercised.
+
+## Peer review
+
+- Owner approved both corrections before edits. Codex reproduced silent inactivity on permission denial and invalid UTF-8. The sweep now warns and stays active even if other logs are old. Status still tolerates missing timestamps.
+- The original checkout check blocked migrated repos with a stale local log. The refusal now runs after worktree handoff. Verified with disposable Git remotes that a checkout-only log has no effect and a base-only log refuses even after local deletion. Outside Git the check runs in place.
+- Corrected in abe62b466. Reconciled via ticket-enter rebase and retained published history without a force push. Verified the merge did not alter the corrected tree.
+- Both repo-wide validation errors reproduce on base 4a8c24567. The active tickets session-publish-refuses-a-carried-ticket-on-its-ow and session-publish-refuses-mergeable-state-on-a-stale reference coga/git/session-publish, absent on both trees. Left those tickets untouched.
 
 ## PR
 
@@ -204,55 +211,81 @@ remote: origin
 title: Treat repos with no recorded activity as inactive for recurring sweeps
 author: claude
 author_evidence: >-
-  Implement step run by Claude Code (claude-opus-5-5) in an attended session; see Implement handoff.
-head: 7695f676d9bef3fa0bf8906d5375207948535ed8
-base: 96a2e4b8040e9ea06ddb99dc6247f2132097145f
-depth: skim
+  Claude Code (claude-opus-5-5) implemented the change. Codex made the two
+  owner-approved corrections in abe62b466 during peer review.
+head: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
+base: 4a8c2456746d58d9b4aa35887e0ecf8bfabdf8b5
+depth: deep
 rationale: >-
-  Small behavior change in one gate plus a fail-loud refusal. Read the description for the
-  tradeoff: sweeps no longer auto-migrate coga/log.md ledgers, so the operator runs bootstrap/migrate.
+  Repo-wide validation fails on the same two unrelated context references as the base.
+  Review the read-error fallback and the scope of the migration refusal. An unreadable
+  activity log permits ordinary jobs even when all readable activity is old.
 implementation: >-
-  check_activity marks a repo with no non-recurring activity inactive since "never".
-  run_recurring_scan refuses with exit 2, --force included, while coga/log.md exists, and
-  names coga launch bootstrap/migrate -- --apply through a message shared with coga validate.
+  No ordinary activity means inactive since "never". Sweeps refuse a retired coga/log.md
+  even with --force and name coga launch bootstrap/migrate -- --apply. Git sweeps check
+  the fetched base. Outside Git they check the working directory. Read or decode errors
+  produce a warning and keep the repo active.
 deviations: >-
-  Beyond the ticket's doc list, coga/recurring "Upgrading from the log ledger", the coga/git
-  format bridge bullet, the format_bridge docstring and coga-dev/internals/recurring-admission
-  changed, because they claimed a sweep runs migrate-recurring-state.
+  The review fixed silent read failures in logfile.py and moved the refusal after worktree
+  handoff with owner confirmation. Updated the format bridge documentation to explain why
+  sweeps can no longer migrate the ledger automatically.
 limitations: >-
-  Named recurring launches (coga recurring launch / coga launch recurring/x) do not refuse on
-  coga/log.md; the ticket scoped the refusal to the sweep. The now-unreachable sweep ledger branch
-  of the format bridge is left for simplify/9 to delete. Python 3.11 floor not exercised locally.
+  Named recurring launches retain the temporary format bridge. Native Windows and macOS
+  verification is deferred to release. Python 3.11 verification covers the affected tests.
 files:
-  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "Record where the coga/log.md sweep refusal sits and why."
-  src/coga/format_bridge.py: "Docstring: a sweep never reaches the ledger case."
-  src/coga/recurring_activity.py: "No recorded non-recurring activity is inactive."
-  src/coga/recurring_runner.py: "Refuse every sweep, --force included, while coga/log.md exists."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Format bridge: sweeps no longer run migrate-recurring-state."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Upgrading from the log ledger: sweep refuses; bridge covers named launches."
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md: "Owner topic: no-activity rule, init, read errors, coga/log.md refusal."
-  src/coga/validate.py: "Share LEGACY_SHARED_LOG_MESSAGE with the runner."
-  tests/conftest.py: "seed_recent_activity helper for sweep fixtures not about the gate."
-  tests/test_create.py: "Seed activity in the silent-create sweep test."
-  tests/test_format_bridge.py: "Sweep refusal with and without --force; other sweep tests avoid coga/log.md."
-  tests/test_init.py: "A freshly initialized repo is active."
-  tests/test_recurring.py: "Refusal with/without --force; no activity and recurring-only skip; recent ticket activity runs."
-  tests/test_recurring_activity.py: "No recorded activity is inactive since never."
-  tests/test_recurring_worktree.py: "Seed activity in the nested --all second repo."
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "Locate the refusal and read-error handling in the sweep."
+  src/coga/format_bridge.py: "Explain why sweeps never reach ledger migration."
+  src/coga/logfile.py: "Surface activity read and decode failures while preserving status timestamps for readable tickets."
+  src/coga/recurring_activity.py: "Mark empty history inactive and report read failures for both callers."
+  src/coga/recurring_runner.py: "Refuse the shared log in the tree being swept and explain how to publish the migration."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Correct the format bridge migration list for sweeps."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Distinguish sweeps from named launches during ledger migration."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/inactivity/SKILL.md: "Document empty history, initialization, read failures and migration."
+  src/coga/validate.py: "Share the migration message with the runner."
+  tests/conftest.py: "Provide a recent ordinary activity fixture."
+  tests/test_create.py: "Keep the silent-create sweep active."
+  tests/test_format_bridge.py: "Cover a base-only shared log, forced migration checks and rollback."
+  tests/test_init.py: "Verify fresh initialization produces ordinary activity."
+  tests/test_logfile.py: "Check that an unreadable ticket log affects the sweep and leaves other status timestamps available."
+  tests/test_recurring.py: "Exercise refusal, empty and recurring-only histories, recent activity and real reader failures."
+  tests/test_recurring_activity.py: "Check inactivity since never."
+  tests/test_recurring_worktree.py: "Prove a local-only shared log cannot block the base and seed the nested sweep."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: "Implement step; the workflow review step performs review."
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
+  base: 4a8c2456746d58d9b4aa35887e0ecf8bfabdf8b5
+  detail: >-
+    Codex reviewed the full 17-file diff against the merge base and traced the CLI,
+    scan recipe, --all, worktree, format bridge and log readers. No overlap with Claude's
+    implementation session. Codex wrote and self-reviewed the two peer-review corrections.
+    Reproduced both findings before the fixes and verified both on the corrected tree
+    with disposable Git remotes and unreadable files. No unresolved findings in this diff.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: 7695f676d9bef3fa0bf8906d5375207948535ed8
-    base: 96a2e4b8040e9ea06ddb99dc6247f2132097145f
-    detail: "3189 passed, 27 skipped (Linux, Python 3.12.12), after rebasing onto origin/main."
-  - command: .venv/bin/coga validate --json
+    head: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
+    base: 4a8c2456746d58d9b4aa35887e0ecf8bfabdf8b5
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, 3192 passed, 27 skipped, 0 failed in 295.15s."
+  - command: TERM=dumb PYTHONPATH=$PWD/src "$TMPDIR/py311/bin/python" -m pytest -q -p no:cacheprovider tests/test_recurring_activity.py tests/test_logfile.py tests/test_recurring.py tests/test_recurring_worktree.py tests/test_format_bridge.py tests/test_init.py::test_freshly_initialized_repo_is_active_for_recurring tests/test_views.py
     status: passed
-    head: 7695f676d9bef3fa0bf8906d5375207948535ed8
-    base: 96a2e4b8040e9ea06ddb99dc6247f2132097145f
-    detail: "No errors; only pre-existing warnings (55 obsolete-key, 2 large-blackboard)."
+    head: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
+    base: 4a8c2456746d58d9b4aa35887e0ecf8bfabdf8b5
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.11.15 in a temporary uv environment, 331 passed, 0 skipped, 0 failed in 50.60s."
+  - command: COGA_SESSION_ROOT="$PWD/coga" PYTHONPATH="$PWD/src" .venv/bin/coga validate --task idle-repo-issue --json
+    status: passed
+    head: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
+    base: 4a8c2456746d58d9b4aa35887e0ecf8bfabdf8b5
+    detail: "One ticket checked, no issues."
+  - command: COGA_SESSION_ROOT="$PWD/coga" PYTHONPATH="$PWD/src" .venv/bin/coga validate --json
+    status: failed
+    head: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
+    base: 4a8c2456746d58d9b4aa35887e0ecf8bfabdf8b5
+    detail: "Two broken-context errors on unrelated session-publish tickets reproduced on the base, plus 55 obsolete-key and 2 large-blackboard warnings."
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 5ed52a1951ad5ce2169ba576de18bc48164f7ead
+    base: 4a8c2456746d58d9b4aa35887e0ecf8bfabdf8b5
+    detail: "No whitespace errors."
 ```
