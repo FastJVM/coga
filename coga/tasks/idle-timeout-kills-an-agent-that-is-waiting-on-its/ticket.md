@@ -3,7 +3,40 @@ title: Idle-timeout kills an agent that is waiting on its own background job
 status: active
 owner: nicktoper
 created: 2026-12-18 23:12
-workflow: code/design-then-implement
+workflow:
+  name: code/design-then-implement
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: design
+    contexts:
+    - coga/steps/code/design
+    assignee: agent
+  - name: evaluate-design
+    contexts:
+    - coga/steps/code/review-design
+    assignee: other-agent
+  - name: review-design
+    assignee: owner
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    contexts:
+    - coga/steps/code/address-pr-comments
+    assignee: owner
+step: 2 (evaluate-design)
+agent: claude
 ---
 
 ## Description
@@ -65,6 +98,159 @@ way to detach work that must outlive the session. Tests cover each case.
   the 47-cell grid stopped partway, and the traced runs never started. The
   ticket stayed `active` with a half-finished campaign.
 
+### Acceptance criteria
+
+Limits:
+
+- [ ] A quiet agent with a live background job survives the ordinary idle limit
+  and is stopped at the longer one, measured from last REPL activity.
+- [ ] A quiet agent whose only descendants share its session (a stdio MCP
+  server) is stopped at the ordinary limit.
+- [ ] After the job ends, whether before or after the ordinary limit would have
+  expired, a quiet agent gets one full ordinary idle interval, give or take one
+  sampling interval.
+- [ ] If the ordinary limit is larger than the longer one, the ordinary one
+  wins. With the longer limit disarmed, a live job holds the session until
+  max-session. Max-session still fires with a live job.
+- [ ] Megalaunch and recurring resolve the longer limit as
+  `COGA_REPL_BACKGROUND_IDLE_TIMEOUT` > `[launch].background_idle_timeout` >
+  21600; zero or less disarms. The config key is shared-only, like its
+  siblings. `coga launch --idle-timeout` uses 21600 and reads neither.
+
+Report, on an idle or max-session stop with background work running:
+
+- [ ] Each job is named with its pid as died or still alive, checked after the
+  agent has exited.
+- [ ] The text appears in the launch's `Agent timed out:` line, the megalaunch
+  `failed` detail, the recurring blocker reason and outcome line, and the
+  ticket's `events.log`. For a delegated recurring run it reaches the period
+  ticket's `events.log`.
+- [ ] Declared secret values are redacted from it.
+- [ ] A liveness stop with no background work also writes its reason to
+  `events.log`. A `done` or natural exit writes nothing new.
+
+Docs and prompts:
+
+- [ ] `coga/launch` states the teardown rule, the detach recipe and where the
+  recipe does not work. Both queue conduct layers carry the short rule.
+- [ ] A test runs the documented recipe and shows the work survives a
+  supervisor teardown.
+- [ ] On Linux, `python -m pytest` passes and `coga validate --json` reports no
+  new errors (on 2026-12-21 it already reported two `broken-context` errors for
+  other tickets). The recipe and the process listing are on the macOS release
+  check.
+
+### Proposed shape
+
+**1. Telling a job from a helper.** A job is a live (non-zombie) descendant of
+the agent whose session id differs from the agent's. `pty.fork()` makes the
+agent a session leader, so its session id is its pid. Both agents start tool
+commands in a new session and keep MCP servers in their own (evidence in
+`## Context`).
+
+Add `src/coga/background_work.py`, used by the supervisor and by launch:
+
+- `BackgroundProcess(pid, command, alive)`, a frozen dataclass.
+- `running(agent_pid) -> list[BackgroundProcess]`: walk parent links from the
+  agent, keep the processes in another session. On Linux read `/proc/<pid>/stat`
+  and `cmdline`; elsewhere run `ps -A -o pid=,ppid=,stat=,command=` and call
+  `os.getsid(pid)` on descendants (macOS `ps` does not print a usable session
+  id). Skip a process that vanishes mid-read.
+- `recheck(processes)`: the same list with `alive` set from a fresh listing,
+  matching pid and command.
+- `describe(processes, secrets) -> str`: name the leaves, which are the real
+  work, plus any wrapper that survived. Redact with `text.redact_values`
+  *before* truncating each command to 120 characters. Example:
+  ``background work: `python3 grid.py` (pid 812) died; `gem5 run` (pid 815)
+  still alive``.
+
+**2. Supervisor** (`src/coga/repl_supervisor.py::run_with_done_marker`). Add
+`background_idle_timeout: float | None`, defaulting to the 6-hour constant.
+
+- While an idle limit is armed and the REPL is quiet, sample `running()` every
+  `min(5, idle_timeout / 4)` seconds, and once more when the ordinary limit is
+  about to fire. Sampling before expiry is what makes the full interval hold
+  for a job that ends at, say, 800 s of 900. When a sample finds work, set
+  `last_background = now`.
+- Work live: stop when `now - last_activity >= max(idle_timeout,
+  background_idle_timeout)`; never, if the longer limit is disarmed. The reason
+  is `background-idle-timeout (no REPL activity for 21600s with background work
+  running)`.
+- No work: stop when `now - max(last_activity, last_background) >=
+  idle_timeout`, with today's reason text.
+- Before a `timeout` `_trigger_term`, keep the current list. After `waitpid`,
+  poll `recheck` until all are gone or `_KILL_GRACE_SECONDS` passes. Put the
+  result in a new `ReplOutcome.background` tuple. Signals do not change.
+
+**3. Limits.** Add `BACKGROUND_IDLE_TIMEOUT_SECONDS = 21600.0` and
+`resolve_background_idle_timeout(cfg)` to `src/coga/session_limits.py`. Add the
+key to `config._LAUNCH_LIMIT_KEYS` and `config._parse_launch`, with a presence
+flag as `idle_timeout` has. Thread the value beside `idle_timeout` from
+`_run_megalaunch_from` and `recurring_runner._launch_period` down to
+`launch.spawn_agent_session`. No new CLI flag.
+
+**4. Carrying the report.**
+
+- `launch.spawn_agent_session`: on a `timeout` outcome, build the text with
+  `describe(outcome.background, usage_secret_values)`, return it as
+  `AgentSessionResult.background_report`, and when `record_launch` is set call
+  `append_log(cfg, ref.id_slug, actor, "session stopped: <reason>; <report>")`.
+  This one write covers launch, megalaunch and ordinary recurring runs.
+- `launch._supervise_steps` adds the report to its `Agent timed out:` line and
+  returns reason plus report in a new `LaunchResult.detail`. `_prepare_target`
+  passes a delegated run's detail through as well.
+- Megalaunch's `_launch_chain` adds the report to the `failed` detail.
+- `recurring_runner._run_delegated_task`: the shared write goes to the bootstrap
+  ref's session log, so on `timeout` also append the detail to the period
+  ticket, and return it in `DelegatedRunResult.detail`. `_launch_period` takes
+  `detail` from both paths. `_unfinished_reason` becomes
+  `timed out after Ns: <detail>`.
+
+**5. Windows.** `run_with_done_marker` does not forward the new limit.
+On a max-session stop the report is the fixed sentence `any background work
+ended with the session (Windows does not list it)`; the kill-on-close Job makes
+that true. No process enumeration.
+
+**6. Docs and prompts.** Update the topics listed under "Docs to update". Put
+the rule in a new `## Background work` section of `coga/launch`, covering:
+
+- Ending a session ends its background work, on `coga bump` as well as on a
+  limit. A job can survive if the agent had to be SIGKILLed.
+- The recipe, which prints the pid to record on the blackboard:
+
+  ```sh
+  python3 -c 'import subprocess, sys; print(subprocess.Popen(sys.argv[2:], stdin=subprocess.DEVNULL, stdout=open(sys.argv[1], "ab"), stderr=subprocess.STDOUT, start_new_session=True).pid)' job.log COMMAND ARGS...
+  ```
+
+- Detached work is not a descendant. It neither extends the idle limit nor
+  appears in the report, so do not sit waiting for it: record it and hand off.
+- It does not work inside Codex's Linux sandbox or on Windows. Keep the job as
+  a normal background command there; the longer limit protects it.
+
+Add one bullet to `prompt-megalaunch.md` and `prompt-queue.md`: background work
+ends with the session and extends the idle limit only while it runs; detach
+only what must outlive the session, as `coga/launch` "Background work" shows,
+and record its pid.
+
+**7. Tests.** In `tests/test_repl_supervisor.py`, use a Python stand-in agent
+that starts `sleep` with or without `start_new_session=True`, and sub-second
+limits: each limit case above, a job that dies with the agent, a job that
+survives, and the recipe. Test `describe` and the `ps` branch (on Linux too) in
+`tests/test_background_work.py`. Cover resolution, config and reporting in the
+existing config, megalaunch, recurring (which holds the resolver tests) and NT
+supervisor tests.
+
+Order: 1, 2 with tests, 3, 4, 5, 6.
+
+### Out of scope
+
+- Keeping background work alive across teardown, resuming it, or killing a job
+  that survives.
+- Tracking detached or reparented processes.
+- Adding idle detection or process listing on Windows, or a default
+  max-session.
+- Repairing the solarmonero campaign.
+
 ## Context
 
 ### Current code
@@ -88,35 +274,39 @@ way to detach work that must outlive the session. Tests cover each case.
 - Tests: `tests/test_repl_supervisor.py`, `tests/test_repl_supervisor_nt.py`,
   `tests/test_megalaunch.py`.
 
-### Questions the design must settle
+### Teardown evidence (Linux, 2026-12-21)
 
-- **What actually kills the job.** Do not assume it is `killpg`. In a Claude
-  Code session inspected on Linux on 2026-12-21, the Bash tool's shell ran in
-  its own session and process group, outside the group the supervisor signals.
-  The likely cause is Claude Code stopping its own shells on SIGTERM; this is
-  untested. If so, a job could also be orphaned when the agent is SIGKILLed.
-  Reproduce the teardown and check whether Codex behaves the same way, so
-  the "was it killed" report is checked after exit, not assumed.
-- **Telling a job from a helper.** Any live descendant is too broad: a local
-  MCP server lives as long as the agent and would switch off the ordinary
-  limit. Pick a simple rule that works for Claude Code and Codex, and state
-  what it misclassifies. A job already detached and reparented is not a
-  descendant; decide whether it is simply out of scope.
-- **Finding descendants on Linux and macOS.** macOS has no `/proc`, and
-  `psutil` is not a dependency. Keep polling cheap: the check matters only
-  once the ordinary idle limit has expired.
-- **A detach recipe that works**, tested for Linux and macOS. `nohup` alone is
-  not enough: it ignores SIGHUP but neither leaves the process group nor blocks
-  SIGTERM. Stock macOS has no `setsid` command. On Windows the supervisor's
-  kill-on-close Job ends everything on every exit, so document that there is
-  no way to detach there.
-- **Carrying the report.** `logfile.append_log` can write it, but nothing
-  writes the timeout reason to `events.log` today. `launch.LaunchResult` has
-  only `kind` and `exit_code`, and `recurring_runner._unfinished_reason` writes
-  its own text, so recurring loses the detail. A delegated recurring run
-  launches a bootstrap target; its line must reach the period ticket.
-- **Windows reporting.** If it needs its own process enumeration, propose a
-  sibling ticket instead of growing this one.
+Run through the real `run_with_done_marker` with a short idle limit, Claude Code
+2.1.354 and codex-cli 0.179.0 (`--no-daemon`), a probe stdio MCP server and a
+job that logs who signals it.
+
+| Case | Claude Code | Codex (its sandbox on) |
+|---|---|---|
+| MCP server's session | the agent's | the agent's (own process group) |
+| Background command's session | its own | its own |
+| Agent stopped by SIGTERM | job gets SIGTERM **from the agent**, dies before it exits | job dies, no signal logged |
+| Agent frozen, then SIGKILLed | **job orphaned, still running** | job dies |
+| Detach recipe | survives | dies when the command returns |
+
+- So `killpg` does not kill the job; the agent does. This is why the report must
+  check after exit.
+- Compare session ids, not process groups: Codex gives MCP servers and its
+  `codex-code-mode-host` helper their own process group.
+- Codex's Linux sandbox gives each command its own PID namespace, so nothing
+  started in it can outlive it. Codex without the sandbox was not tested.
+- Plain `nohup ... &` also survived under Claude, because Claude's shell already
+  has its own session. Do not document it: that depends on the agent.
+- A `/proc` scan of 481 processes took 11 ms and `ps` 23 ms.
+- Not tested: macOS. The claim that `os.getsid` works there on other sessions'
+  processes needs the release check.
+
+### What the job rule misclassifies
+
+- Counted as a job though it is not: a helper that starts its own session, such
+  as a browser launched by an MCP server, or a dev server the agent left
+  running. The cost is a wait of up to 6 hours, never lost work.
+- Not counted: work with no local process (cloud jobs, in-process subagents) and
+  detached or reparented processes. The ordinary limit applies.
 
 ### Related work
 
@@ -148,95 +338,35 @@ in full.
   `coga/launch`. Candidates: `prompt-megalaunch.md` and `prompt-queue.md` under
   `src/coga/resources/`.
 
-### Out of scope
-
-- Keeping background work alive across teardown, or resuming it.
-- Adding idle detection on Windows, or a default max-session.
-- Repairing the solarmonero campaign.
-
-<!-- Ticket guide — keep this comment when filling in or updating the ticket.
-It documents field shapes; these are examples, not values to copy into every
-ticket. Omit optional fields and sections until needed. Editing rules come
-from the base prompt; body regions from coga/tickets; blackboard conventions
-(superseded designs, stale notes, oversized notes) from coga/blackboard.
-Write requirements under ### subheadings of Description or Context; any other
-level-two heading above the fence does not reach the launch prompt.
-
-FRONTMATTER
-The real values are in this ticket's YAML header. Required ordinary-ticket
-keys are title, status, owner, and workflow. A minimal stub has workflow: null.
-
-    title: Fix retry diagnostics           # What the work is called; identity comes from the file path.
-    status: active                         # CLI state: active, blocked, done, canceled.
-    owner: human-name                      # Accountable human; receives notifications and owner gates.
-    created: 2026-12-05 22:41              # Set by `coga create`; CLI-owned.
-    agent: codex                           # Optional configured main agent; launch supplies the default if absent.
-    contexts:                              # Optional knowledge to include in every launch; attach only what is needed.
-      - service/retries
-    workflow: code/with-review             # Bare reference or null; launch freezes it into the mapping below.
-    secrets:                               # Optional environment names mapped to references, never credentials.
-      - API_TOKEN: env:LOCAL_API_TOKEN
-      - SERVICE_KEY: op://automation-vault/service/api-key
-
-The agent choice is not the current operator or the ticket interviewer.
-Omit empty contexts and secrets lists. Each secrets entry has exactly
-one unique name (no COGA_ prefix); env: reads the operator's environment and
-op:// reads a 1Password item at launch, exposing the value under the left-hand
-name. An unavailable reference prevents launch. Never put a literal secret here.
-
-A workflow and a non-empty Description must be in place before launch.
-Creation with --workflow, or launching with a bare reference, freezes its steps. CLI transitions manage step;
-do not rewrite a live snapshot or advance it by editing YAML. Frozen example:
-
-    workflow:
-      name: code/with-review                # Selected workflow name.
-      enter: git/ticket-enter              # Optional step scripts: run.py before each step,
-      exit: git/ticket-exit                #   and after each step change.
-      steps:
-        - name: implement                  # Ordered step name.
-          contexts:                        # Optional procedure contexts for this step; else its inline section.
-            - coga/steps/code/implement
-          assignee: agent                  # Role: owner, agent, or other-agent (the configured peer).
-          requires: branch                 # Optional completion gate: branch or pr.
-    step: 1 (implement)                      # One-based position plus name; CLI removes this on completion.
-
-An omitted step assignee inherits the previous role; the first defaults to
-owner. The current step determines who holds the ticket. There is no top-level
-assignment field. Removed keys slug, human, assignee, and watchers are invalid.
-A workflow run: selects a script for its step. A sibling ticket.py supplies the default script phase.
-
-Repo extensions are string fields declared under [ticket.fields.<name>] in
-coga.toml: description explains the field, values restricts its choices,
-default seeds it, and required prevents launch while it is empty. Actual
-values live below the extensions marker comment in the YAML header. Preserve
-them; do not invent extension fields or change their definitions in config.
-
-The recurring runner writes delegate on recurring run tickets. It
-names the parent template's frozen bootstrap/<name> target.
-
-BLACKBOARD (BELOW THE FENCE)
-Keep current decisions and their reasons, verification, next actions, and
-blockers here. Update current values in place instead of appending stale copies.
-
-Optional ## Dev records branch:, base:, remote:, reviewed: (the commit OID),
-and pr: (the full /pull/ URL). Write one field per line and omit unknown
-values. coga/git owns the fields and the workflow that writes them.
-
-Optional ## PR: one fenced YAML mapping of PR-preparation receipts (title,
-author, head/base OIDs, review depth, files, review, checks). Record only actual
-implementation and evidence, never placeholders; coga/pr-publication/
-preparation owns the fields and the publishing workflow the review rules.
-
-Optional ## Blockers, ## Blocker reminders and ## Blocker checks are
-CLI-maintained. Preserve blocker IDs, timestamps, actor names, resolved
-answers, reminder fingerprints with last_reminded timestamps, and ask keys
-with last_checked timestamps; use lifecycle commands to block or resolve them.
-
-Recurring parents (coga/recurring/<name>/ticket.md) take schedule and related
-template settings owned by coga/recurring/templates; do not add them to an
-ordinary ticket.
--->
-
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/idle-timeout-kills-an-agent-that-is-waiting-on-i
+base: main
+remote: origin
+
+## Design handoff
+
+Spec is in the ticket body; the experiments behind it are in `## Context`
+("Teardown evidence"). No code was written. macOS behaviour and Codex without
+its sandbox are untested.
+
+## Open Questions
+
+Each has a default the spec already uses; the owner can overrule it in
+`review-design`.
+
+1. **Command lines in Git.** `events.log` is committed, and the report puts up
+   to 120 characters of each job's command line in it. Declared secrets are
+   redacted, but a credential typed directly into a command would not be.
+   Default: include the command, since "`python3` (pid 812)" says little. The
+   alternative is program name and pid only.
+2. **Windows report.** Default: one fixed sentence saying background work ended
+   with the session, without naming it. Naming it needs process enumeration and
+   would be a sibling ticket. Is the sentence enough?
+3. **Codex on Linux cannot detach** work from inside its sandbox. Default:
+   document it and rely on the 6-hour limit. Work longer than that needs a
+   raised limit, a Claude step, or a human to start it.

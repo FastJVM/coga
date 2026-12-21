@@ -1,2 +1,5 @@
 2026-12-18 23:12 v1 [idle-timeout-kills-an-agent-that-is-waiting-on-its] [human:nicktoper] created (status=active)
 2026-12-21 12:15 v1 [idle-timeout-kills-an-agent-that-is-waiting-on-its] [human:nicktoper] ticket authoring launched (interviewer=claude, agent=claude)
+2026-12-21 14:19 v1 [idle-timeout-kills-an-agent-that-is-waiting-on-its] [human:nicktoper] prepared for launch (workflow code/design-then-implement frozen, step 1 (design), agent claude)
+2026-12-21 14:19 v1 [idle-timeout-kills-an-agent-that-is-waiting-on-its] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-21 14:25 v1 [idle-timeout-kills-an-agent-that-is-waiting-on-its] [agent:claude] advanced to step 2 (evaluate-design) → codex
