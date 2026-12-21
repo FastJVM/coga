@@ -1,6 +1,6 @@
 ---
 title: Refresh the v1 queue README
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-07 13:29
 workflow:
@@ -12,7 +12,6 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 3 (verify-read-only)
 agent: claude
 ---
 
@@ -135,3 +134,12 @@ Steps for the owner, working on `main` (this is ticket state under coga/tasks/ a
 Irreversible action: none really. It is one commit to tracked ticket state on main, and `git revert` undoes it. If the commit is pushed, that publishes it.
 
 Done check (step 3 verifies this read-only): every link in the Execution order table resolves to a ticket whose status is not done or canceled. Every open ticket from `coga status v1 --order-by slug` appears in the table. The README no longer says "after 03" or claims 03 is still pending.
+
+### Verify (step 3, 2026-12-21)
+
+Read back `coga/tasks/v1/README.md` at 21ff4d06e (on main, clean). Matches the task:
+- All 11 table links resolve to open tickets (active or blocked). None are done or canceled.
+- The table lists all 11 open tickets from `coga status v1 --order-by slug`, including the unnumbered `make-push-and-open-pr-fit-large-diffs-under-github`.
+- Rows 05 and 06 are gone. The two W50 drafts are correctly absent: they are now canceled or done.
+- The README no longer has "after 03" or "03/04". The 03 dependency is restated as satisfied (1a90dded7).
+- Row 11 uses the current title, without the legacy "44-" prefix.
