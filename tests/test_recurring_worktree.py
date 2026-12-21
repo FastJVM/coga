@@ -19,9 +19,10 @@ from typer.testing import CliRunner
 from coga.cli import app
 from coga.config import load_config
 from coga.create import create_task
-from coga.tasks import resolve_task
+from coga.taskfile import replace_blackboard
+from coga.tasks import read_ticket, resolve_task
 
-from conftest import init_git_repo
+from conftest import init_git_repo, write_executable
 from test_recurring import _seed_period_task_context, _write_recurring, _write_recurring_script
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -143,6 +144,48 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
     assert re.search(r"\[recurring/watermark\] \[system:recurring\] run \S+ ok", _origin_session_logs(repo))
     assert repo.origin_tracks("coga/log/retired/recurring/watermark.log")
     assert _worktrees(repo) == [f"worktree {repo.root.resolve()}"]
+
+
+def test_close_merged_publishes_matching_owner_gates_with_the_run(
+    repo, capfd, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Exercise real mark and ticket-exit in the detached recurring checkout."""
+    write_executable(tmp_path / "gh", """\
+import json, sys
+assert sys.argv[1:3] == ["pr", "view"]
+print(json.dumps({"state": "MERGED"}))
+""")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    cfg = load_config(repo.coga_os)
+    paths = []
+    for number, (remote, base) in enumerate(
+        [("origin", "main"), ("other", "main"), ("origin", "release")], 1,
+    ):
+        task = create_task(
+            cfg=cfg, title=f"Review {number}", workflow_name="code/with-self-review",
+            contexts=[], owner=cfg.current_user, status="active", description="Review.",
+        )
+        ref = resolve_task(cfg, task["slug"])
+        ticket = read_ticket(ref)
+        ticket.frontmatter["step"] = "4 (review)"
+        ticket.write(ref.ticket_path)
+        replace_blackboard(
+            ref.ticket_path,
+            f"\n\n## Dev\n\nbranch: coga/review-{number}\nbase: {base}\nremote: {remote}\n"
+            f"pr: https://github.com/o/r/pull/{number}\n",
+        )
+        paths.append(_rel(repo, ref.ticket_path))
+    _seed_job(repo, "subprocess.run([sys.executable, '-m', 'coga.cli', 'close-merged'], check=True)")
+    before = _owner_state(repo)
+    result = CliRunner().invoke(app, ["recurring", "launch", "watermark"])
+    output = _output(result, capfd)
+    assert result.exit_code == 0, output
+    assert "status: done" in _origin_text(repo, paths[0]), output
+    assert "task done" in _origin_text(repo, paths[0].replace("ticket.md", "events.log"))
+    for path in paths[1:]:
+        assert "status: active" in _origin_text(repo, path)
+    assert repo.git("rev-list", "--count", "main..origin/main").strip() == "1"
+    assert _owner_state(repo) == before
 
 
 def test_named_launch_runs_in_a_worktree_too(repo, capfd):

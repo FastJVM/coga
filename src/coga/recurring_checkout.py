@@ -25,7 +25,9 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from coga.config import LOCAL_CONFIG_ENV, RECURRING_WORKTREE_ENV, Config, local_config_path
+from coga.config import (
+    LOCAL_CONFIG_ENV, RECURRING_WORKTREE_ENV, Config, in_recurring_worktree, local_config_path,
+)
 from coga.notification import notify
 from coga.run_state import RunStateError, launch_tmp_scope
 from coga.task_env import TASK_ENV_KEYS
@@ -36,6 +38,15 @@ TICKET_BRANCH_PREFIX = "coga/"
 
 #: The subject of the commit that publishes a recurring run's changes.
 COMMIT_MESSAGE = "coga: recurring run"
+
+
+def recurring_target(root: Path) -> tuple[str, str] | None:
+    """Return the parent runner's (remote, base) only in its own Coga root."""
+    if not in_recurring_worktree(root):
+        return None
+    remote = os.environ.get("COGA_RECURRING_REMOTE")
+    base = os.environ.get("COGA_RECURRING_BASE")
+    return (remote, base) if remote and base else None
 
 
 class RecurringCheckoutError(Exception):
@@ -200,6 +211,8 @@ def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:
                 env = {
                     **os.environ,
                     RECURRING_WORKTREE_ENV: str(tree / coga_rel),
+                    "COGA_RECURRING_REMOTE": remote,
+                    "COGA_RECURRING_BASE": base,
                     LOCAL_CONFIG_ENV: str(local_config_path(root)),
                 }
                 child = subprocess.Popen(

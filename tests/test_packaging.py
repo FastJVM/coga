@@ -1149,7 +1149,7 @@ def test_merge_prs_recurring_wrapper_delegates_to_command_ticket() -> None:
     assert "usage: coga merge-prs [PR]" in command.body
     # Self-contained: the step context the retired sweep borrowed is not cited.
     assert "coga/steps/code/address-pr-comments" not in command.body
-    assert "There is no attending human" in command.body
+    assert "there is no attending human" in command.body
     # Re-run guards are fixed markers; the retired sweep's replies still count.
     assert "<!-- coga:merge-prs reply-to:" in command.body
     assert "<!-- coga:address-pr-comments reply-to:<id> -->" in command.body
@@ -1157,6 +1157,12 @@ def test_merge_prs_recurring_wrapper_delegates_to_command_ticket() -> None:
     assert "resolveReviewThread" in command.body
     # Merges the verified head like code/merge-pr, only past the owner gate.
     assert "--match-head-commit <verified-head>" in command.body
+    assert "--force-with-lease=refs/heads/<head-ref>:<verified-remote-oid>" in command.body
+    assert "across head changes" in command.body
+    assert "temporary detached worktree" in command.body
+    assert "Immediately before merging, repeat preflight" in command.body
+    assert "gh pr view <url> --json state,headRefOid" in command.body
+    assert "Queue admission" in command.body
     assert "skipped-in-progress" in command.body
     assert "coga close-merged" in command.body
     assert "coga slack --task bootstrap/merge-prs" in command.body

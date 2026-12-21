@@ -21,14 +21,8 @@ Run the stateless `coga merge-prs` command once a day, so every open PR is
 taken as far as it can go within a day: review comments addressed, the head
 verified and reviewed, and the PR merged once both pass.
 
-This recurring entry owns only the schedule. The command ticket under
-`bootstrap/merge-prs` owns the operation: enumerate open PRs targeting `main`,
-skip those whose owning ticket is still working, address unresolved threads and
-unanswered comments from any author with the reply marker that keeps the next
-day's sweep from answering itself, push under an exact lease, run the
-repository's required checks, review the change, merge it the way
-`code/merge-pr` does or leave a verdict comment, run `coga close-merged`, print
-one line per PR, and post the final Slack roll-up.
+This entry owns the schedule. The [command ticket](../../bootstrap/merge-prs/ticket.md)
+owns the sweep, including the final `coga close-merged` and Slack roll-up.
 
 The `delegate:` field above is the whole delegation. Creation freezes it into
 the run ticket, so sweeps, named retries, and direct

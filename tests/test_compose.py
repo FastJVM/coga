@@ -107,6 +107,25 @@ def repo(tmp_path: Path) -> Path:
     return company
 
 
+@pytest.mark.parametrize("conduct", ["attended", "recurring"])
+def test_merge_prs_prompt_preserves_markers_and_merge_order(repo: Path, conduct: str) -> None:
+    cfg = load_config(repo)
+    ref = resolve_bootstrap(cfg, "merge-prs")
+    prompt = compose_prompt(cfg, ref, read_ticket(ref), launch_context=conduct)
+    assert "<!-- coga:merge-prs reply-to:<thread-or-comment-id> -->" in prompt
+    assert "<!-- coga:address-pr-comments reply-to:<id> -->" in prompt
+    assert "<!-- coga:merge-prs verdict head:<remote-head-oid> -->" in prompt
+    steps = [
+        "**Verify.**", "git push --force-with-lease=", "addPullRequestReviewThreadReply(",
+        "gh pr checks", "Immediately before merging", "--match-head-commit",
+        "gh pr view <url> --json state,headRefOid", "### Close merged tickets",
+        "coga slack --task bootstrap/merge-prs", "coga mark done bootstrap/merge-prs",
+    ]
+    position = 0
+    for step in steps:
+        position = prompt.index(step, position) + len(step)
+
+
 def test_compose_includes_all_sections(repo: Path) -> None:
     cfg = load_config(repo)
     create_task(
