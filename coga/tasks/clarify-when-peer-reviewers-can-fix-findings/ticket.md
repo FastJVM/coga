@@ -36,7 +36,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 ---
 
 ## Description
@@ -54,11 +54,11 @@ The owner approved the wording below in the attended design session on 2026-12-2
 - [ ] In `src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/peer-review/SKILL.md`, the sentence "Apply and commit must-fix corrections, then review and verify the resulting head." is replaced by the approved wording in *Proposed shape*. Small copyedits are fine; the meaning must not change.
 - [ ] The wording tells the reviewer to fix a must-fix finding without asking when the ticket, its recorded decisions and its contexts already require the correction. The example is a reproduced leak past an approved redaction rule.
 - [ ] The wording tells the reviewer to ask the owner through session conduct before a fix that settles an open question or changes a settled one. The examples are changing the approved redaction policy, widening scope, and altering a contract the ticket did not mention.
-- [ ] The wording separates permission to correct code from permission to rewrite history. Without the owner's explicit approval, the reviewer must not rebase, amend, squash or force-push commits already on the remote. Corrections are added as new commits, and the reviewer reconciles with the base by merging `<remote>/<base>`, not rebasing.
+- [ ] The wording separates permission to correct code from dropping commits. Corrections are added as new commits; the reviewer does not amend or squash commits the remote already has. The reviewer reconciles with `git/ticket-enter/run.py rebase` (which keeps the live ticket), pushes with `git push --force-with-lease`, and asks the owner before a rebase or push that would discard a commit on the remote branch or the base. (Amended by the owner on 2026-12-20, replacing the earlier merge-only rule.)
 - [ ] The rest of the file is unchanged: the frontmatter, reading `coga/git`, the `## PR` receipt, `reviewed:` and the authorship disclosure.
 - [ ] No other file changes behavior. That covers `src/coga/resources/prompt-attended.md` and the other conduct resources, other step contexts, workflows, `coga/git`, and prompt assembly in `src/coga/compose.py`. The only additions allowed are a test and, if needed, the same-PR doc fix described under *Out of scope*.
-- [ ] `tests/test_bootstrap_workflow_review_sections.py` gets assertions, in the style of `test_peer_review_context_carries_the_authorship_caveat()`, that the context contains a whitespace-normalized phrase for each of these: fix without asking, ask the owner, the history rule, and merging the base.
-- [ ] The implementer composes the peer-review prompt for a ticket on a shipped workflow, for example with `coga prompt` or the `_conduct_step_task()` path in `tests/test_compose.py`. They confirm the new text appears under the current-step layer and that the attended conduct layer is unchanged. The result is recorded on the blackboard.
+- [ ] `tests/test_bootstrap_workflow_review_sections.py` gets assertions, in the style of `test_peer_review_context_carries_the_authorship_caveat()`, that the context contains a whitespace-normalized phrase for each of these: fix without asking, ask the owner, the history rule, and reconciling with the base.
+- [ ] The implementer composes the peer-review prompt for a ticket on a shipped workflow, for example with the `_conduct_step_task()` path in `tests/test_compose.py`. They confirm the new text appears under the current-step layer and that the attended conduct layer is unchanged. The result is recorded on the blackboard.
 - [ ] `python -m pytest` passes on Linux. The existing compose and conduct tests in `tests/test_compose.py` and `tests/test_bootstrap_workflow_review_sections.py` pass unmodified, which shows the other steps keep their behavior.
 
 ### Proposed shape
@@ -67,7 +67,7 @@ Edit only the step body of `peer-review/SKILL.md`. Replace the sentence named ab
 
 > Fix a must-fix finding without asking when the correction only makes the change do what the ticket, its recorded decisions and its contexts already require. For example, a reproduced leak past an approved redaction rule is a defect: fix it. Ask the owner through session conduct before a fix that settles a question those sources leave open, or that changes something they settled. Examples are changing what the approved redaction policy keeps or drops, widening scope, or altering a contract the ticket did not mention. Commit each correction, then review and verify the resulting head.
 >
-> Permission to correct code is not permission to rewrite history. The handoff has already pushed this branch. Do not rebase, amend, squash or force-push commits the remote already has unless the owner explicitly approves it. Add corrections as new commits, and reconcile with the base by merging `<remote>/<base>` rather than rebasing.
+> Permission to correct code does not extend to dropping commits. Add corrections as new commits, and do not amend or squash commits the remote already has. To reconcile with the base, run the local or packaged `git/ticket-enter/run.py rebase` with the ticket environment, which keeps the live ticket. Then push with `git push --force-with-lease`, so a remote commit you have not fetched stops the push instead of being lost. If a rebase or push would discard a commit on the remote branch or the base, stop and ask the owner. Review and verify the rebased head before recording `reviewed:` and `## PR`.
 
 The existing "Discuss blockers through session conduct." sentence can stay before the new paragraphs. Then add the test assertions and run the suite.
 
@@ -82,9 +82,9 @@ The existing "Discuss blockers through session conduct." sentence can stay befor
 
 ### Codebase facts
 
-- Every packaged workflow with a peer-review step (`bootstrap/workflows/code/with-review.md`, `code/agent-merge.md`, `code/design-then-implement.md`) composes the `coga/steps/code/peer-review` context. The inline `## peer-review` section in those workflows only carries the authorship caveat, so changing the context changes the fix rule everywhere.
+- The three packaged `code/*` workflows with a peer-review step (`bootstrap/workflows/code/with-review.md`, `code/agent-merge.md`, `code/design-then-implement.md`) compose the `coga/steps/code/peer-review` context. The inline `## peer-review` section in those workflows only carries the authorship caveat, so changing the context changes the fix rule everywhere.
 - The attended conduct layer (`src/coga/resources/prompt-attended.md`) says "State a one- or two-sentence plan and its tradeoff, then let the human confirm or redirect before you write code." The new step wording narrows when a reviewer's fix counts as already decided. It doesn't touch that layer. `tests/test_compose.py` (`_ATTENDED_CLAUSES`, `test_compose_selects_exactly_one_session_conduct_layer()`) builds a peer-review prompt on `code/with-review` and pins the conduct clauses.
-- `git/ticket-exit` (`coga/git`, "Branch step scripts") pushes the ticket branch at each handoff when the remote lacks its tip. The branch is therefore already published when peer review starts, so a `run.py rebase` there rewrites pushed commits. `coga/git` already recommends `git merge <remote>/<base>` "once the branch's PR is pushed" in its loose-ticket recovery note.
+- `git/ticket-exit` (`coga/git`, "Branch step scripts") pushes the ticket branch at each handoff when the remote lacks its tip. The branch is therefore already published when peer review starts, so a `run.py rebase` there rewrites pushed commits. `ticket-exit/run.py` pushes with a plain `git push` (no force), so after that rebase the reviewer must push with `--force-with-lease` before bumping or the exit push is rejected.
 - The incident: the `autofix/record-the-agent-cli-s-own-error-when-a-launched-s` blackboard, under "Peer review", records the owner approving the corrections and, separately, "a merge to preserve the published tip".
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
@@ -183,7 +183,8 @@ remote: origin
 ## Design decisions
 
 - 2026-12-20, attended: the owner approved the proposed fix/ask wording and the history paragraph ("sound good").
-- Reconcile by merging the base, not rebasing. This was the recommendation the owner accepted, and it matches the incident's approved merge and `coga/git`'s guidance for a pushed branch.
+- 2026-12-20, attended (implement): after the evaluator showed a plain merge collides with the carried live ticket, the owner replaced merge-only with "rebase is ok unless we lost commits": reconcile with `run.py rebase` (keeps the live ticket, resolving the evaluator must-fix), push with `--force-with-lease`, ask before discarding any remote or base commit, no amend/squash of pushed commits. Tradeoff accepted: routine force-pushes of the review branch.
+- Evaluator optional corrections applied: Context narrowed to the three `code/*` workflows (`docs/with-review` keeps its own inline rule, untouched); `coga prompt` example dropped.
 - Unattended runs: "ask the owner through session conduct" becomes `coga block` under the queue conduct layer. This was presented with the proposal and accepted with it, and needs no step-specific text.
 
 ## Open Questions
@@ -209,3 +210,55 @@ Checked the existing `code/with-review` fixture in attended, megalaunch and recu
 
 - `.venv/bin/python -m pytest -q tests/test_bootstrap_workflow_review_sections.py tests/test_compose.py` — 132 passed.
 - `.venv/bin/python -m pytest -q tests/test_ticket_enter_exit.py -k 'first_step_branches or enter_carries_published or rebase_keeps_the_live_ticket'` — 3 passed.
+
+## Verification
+
+- Composed-prompt check (scratch test using `tests/test_compose.py::_conduct_step_task` + `compose_prompt_report`, `code/with-review` step 2): in attended, megalaunch and recurring, the layers are header, base_prompt, ticket_loop, session_conduct, repo_context, ticket_context, step_context, blackboard; `step_context` is `coga/steps/code/peer-review` and carries the fix-without-asking, ask-the-owner and `--force-with-lease` text. The attended prompt contains `src/coga/resources/prompt-attended.md` verbatim (whitespace-normalized). 1 passed.
+- No topic outside the step restates the fix rule (grep of `docs/contexts` and `src/coga/resources` for the old sentence: none).
+- `tests/test_compose.py` and the existing review-section tests are unmodified and pass in the full suite.
+
+## PR
+
+```yaml
+title: Clarify when peer reviewers can fix findings
+author: claude
+author_evidence: >-
+  Attended implement session on Claude Code (Opus 5.5), wording co-designed
+  with the owner in that session.
+head: 8cd85e1e23d685f95f5c6690fd22ece277110cf1
+base: 80c2a91aa2535bd1b0c9c44175fb1a6baba8a2d4
+depth: skim
+rationale: >-
+  Agent-instruction wording in one step context plus a test; read the
+  history paragraph, which the owner amended to allow rebase with
+  --force-with-lease.
+implementation: >-
+  Replaces the peer-review step's "apply and commit must-fix corrections"
+  sentence with a fix-versus-ask boundary (redaction examples) and a
+  history rule. Reviewers reconcile with the live-ticket-preserving
+  run.py rebase, push with --force-with-lease and ask before dropping any
+  remote or base commit.
+deviations: >-
+  The ticket's original merge-only history rule was replaced at the owner's
+  direction in the implement session, because a plain merge collides with
+  the carried live ticket (evaluator must-fix).
+limitations: >-
+  Prompt behavior is checked by composition and phrase tests only; no live
+  peer-review session was run against the new wording.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/peer-review/SKILL.md: >-
+    New fix/ask boundary and history rule for peer reviewers.
+  tests/test_bootstrap_workflow_review_sections.py: >-
+    Pin the fix-without-asking, ask-the-owner, history and rebase phrases.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step.
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 8cd85e1e23d685f95f5c6690fd22ece277110cf1
+    base: 80c2a91aa2535bd1b0c9c44175fb1a6baba8a2d4
+    detail: 3185 passed, 27 skipped on Linux, after rebasing onto origin/main.
+```
