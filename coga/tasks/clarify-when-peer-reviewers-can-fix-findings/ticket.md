@@ -36,7 +36,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 ---
 
 ## Description
@@ -179,6 +179,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/clarify-when-peer-reviewers-can-fix-findings
 base: main
 remote: origin
+reviewed: e941e85cde16099a11380c7cf65376a615077d1c
 
 ## Design decisions
 
@@ -186,10 +187,6 @@ remote: origin
 - 2026-12-20, attended (implement): after the evaluator showed a plain merge collides with the carried live ticket, the owner replaced merge-only with "rebase is ok unless we lost commits": reconcile with `run.py rebase` (keeps the live ticket, resolving the evaluator must-fix), push with `--force-with-lease`, ask before discarding any remote or base commit, no amend/squash of pushed commits. Tradeoff accepted: routine force-pushes of the review branch.
 - Evaluator optional corrections applied: Context narrowed to the three `code/*` workflows (`docs/with-review` keeps its own inline rule, untouched); `coga prompt` example dropped.
 - Unattended runs: "ask the owner through session conduct" becomes `coga block` under the queue conduct layer. This was presented with the proposal and accepted with it, and needs no step-specific text.
-
-## Open Questions
-
-None. Both questions raised in design were answered in the attended session (see Design decisions).
 
 ## Evaluator review
 
@@ -216,6 +213,13 @@ Checked the existing `code/with-review` fixture in attended, megalaunch and recu
 - Composed-prompt check (scratch test using `tests/test_compose.py::_conduct_step_task` + `compose_prompt_report`, `code/with-review` step 2): in attended, megalaunch and recurring, the layers are header, base_prompt, ticket_loop, session_conduct, repo_context, ticket_context, step_context, blackboard; `step_context` is `coga/steps/code/peer-review` and carries the fix-without-asking, ask-the-owner and `--force-with-lease` text. The attended prompt contains `src/coga/resources/prompt-attended.md` verbatim (whitespace-normalized). 1 passed.
 - No topic outside the step restates the fix rule (grep of `docs/contexts` and `src/coga/resources` for the old sentence: none).
 - `tests/test_compose.py` and the existing review-section tests are unmodified and pass in the full suite.
+- Implementation receipt before the review rebase (head `8cd85e1e23d685f95f5c6690fd22ece277110cf1`, base `80c2a91aa2535bd1b0c9c44175fb1a6baba8a2d4`): `.venv/bin/python -m pytest -q -p no:cacheprovider` passed on Linux with 3185 passed and 27 skipped.
+
+### Peer review
+
+- Codex reviewed the complete two-file diff independently of Claude's implementation. The context matches the approved substitution after whitespace normalization. The new test covers both decision paths, published commits, the lease and the rebase helper. No corrections needed.
+- Rebased with the packaged `git/ticket-enter/run.py rebase` onto the ticket-state commit `75617e44c`. SHA-256 checks confirmed the ticket and event log survived unchanged. `git range-diff 80c2a91aa..8cd85e1e2 origin/main..HEAD` matched the single patch exactly. Pushed `e941e85cd` with an explicit lease on the published `8cd85e1e2`.
+- Compared base and head using `_conduct_step_task` and `compose_prompt_report` with the base context substituted in memory. Across all steps of the three code workflows and `docs/with-review` in attended, megalaunch and recurring modes, only the nine code peer-review prompts changed, solely in `step_context`. The other 48 prompts matched byte for byte. Attended conduct matched the base resource.
 
 ## PR
 
@@ -225,13 +229,13 @@ author: claude
 author_evidence: >-
   Attended implement session on Claude Code (Opus 5.5), wording co-designed
   with the owner in that session.
-head: 8cd85e1e23d685f95f5c6690fd22ece277110cf1
-base: 80c2a91aa2535bd1b0c9c44175fb1a6baba8a2d4
+head: e941e85cde16099a11380c7cf65376a615077d1c
+base: 75617e44c5b2bb7e0820152de50c22d21c4e7aaa
 depth: skim
 rationale: >-
-  Agent-instruction wording in one step context plus a test; read the
-  history paragraph, which the owner amended to allow rebase with
-  --force-with-lease.
+  The prompt comparison isolates the change to code peer review and the
+  Linux suite passed. Skim the owner-approved history rule, which allows
+  rebasing a published branch and pushing with --force-with-lease.
 implementation: >-
   Replaces the peer-review step's "apply and commit must-fix corrections"
   sentence with a fix-versus-ask boundary (redaction examples) and a
@@ -243,22 +247,49 @@ deviations: >-
   direction in the implement session, because a plain merge collides with
   the carried live ticket (evaluator must-fix).
 limitations: >-
-  Prompt behavior is checked by composition and phrase tests only; no live
-  peer-review session was run against the new wording.
+  Composition checks verify the text agents receive. No live agent trial
+  measured how reviewers interpret it. Native Windows and macOS checks
+  are deferred to release.
 files:
   src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/peer-review/SKILL.md: >-
     New fix/ask boundary and history rule for peer reviewers.
   tests/test_bootstrap_workflow_review_sections.py: >-
     Pin the fix-without-asking, ask-the-owner, history and rebase phrases.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: e941e85cde16099a11380c7cf65376a615077d1c
+  base: 75617e44c5b2bb7e0820152de50c22d21c4e7aaa
+  detail: >-
+    Codex independently reviewed the full rebased diff with no overlap
+    with Claude's implementation session. Compared the approved text,
+    composed prompts and Git handoff behavior. No unresolved findings.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
     status: passed
-    head: 8cd85e1e23d685f95f5c6690fd22ece277110cf1
-    base: 80c2a91aa2535bd1b0c9c44175fb1a6baba8a2d4
-    detail: 3185 passed, 27 skipped on Linux, after rebasing onto origin/main.
+    head: e941e85cde16099a11380c7cf65376a615077d1c
+    base: 75617e44c5b2bb7e0820152de50c22d21c4e7aaa
+    detail: >-
+      Linux (Pop!_OS 24.04 LTS), Python 3.12.12. Full suite passed in
+      234.55s with 3185 passed, 27 skipped and 0 failed.
+  - command: PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python -m pytest -q -p no:cacheprovider "$TMPDIR/test_peer_prompts.py" --maxfail=1
+    status: passed
+    head: e941e85cde16099a11380c7cf65376a615077d1c
+    base: 75617e44c5b2bb7e0820152de50c22d21c4e7aaa
+    detail: >-
+      Linux (Pop!_OS 24.04 LTS), Python 3.12.12. Temporary composition
+      checks using _conduct_step_task and compose_prompt_report ran in
+      0.61s with 13 passed, 0 skipped and 0 failed. Of 57 prompts, only
+      the nine code peer-review prompts changed. Attended conduct matched
+      the base resource in every attended prompt.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider "$TMPDIR/test_peer_lease.py"
+    status: passed
+    head: e941e85cde16099a11380c7cf65376a615077d1c
+    base: 75617e44c5b2bb7e0820152de50c22d21c4e7aaa
+    detail: >-
+      Linux (Pop!_OS 24.04 LTS), Python 3.12.12, Git 2.43.0. Temporary
+      two-clone check ran in 0.16s with 1 passed, 0 skipped and 0 failed.
+      Fetching only main and rebasing left the ticket lease stale. Git
+      rejected the push and preserved the other clone's remote commit.
 ```
