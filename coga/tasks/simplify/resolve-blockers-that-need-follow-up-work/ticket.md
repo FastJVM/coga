@@ -575,3 +575,10 @@ checks:
   detail: >-
     Deferred to release per coga-dev/testing.
 ```
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: a stray resolved line can answer the wrong blocker
