@@ -7,7 +7,7 @@ import pytest
 
 from typer.testing import CliRunner
 
-from conftest import derived_operator, event_log_text, seed_direct_body_workflow
+from conftest import derived_operator, event_log_text, seed_direct_body_workflow, seed_recent_activity
 from coga.cli import app
 from coga.launch import LaunchResult
 from coga.create import create_task
@@ -776,6 +776,7 @@ def test_recurring_creates_silently(
         <!-- coga:blackboard -->
         """,
     )
+    seed_recent_activity(repo_with_bootstrap_ticket)
     monkeypatch.chdir(repo_with_bootstrap_ticket)
 
     slack_msgs: list[str] = []

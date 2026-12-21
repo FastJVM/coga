@@ -232,16 +232,18 @@ def _missing_user_issue(cfg: Config) -> Issue | None:
     )
 
 
+LEGACY_SHARED_LOG_MESSAGE = (
+    "coga/log.md is retired; run `coga launch bootstrap/migrate -- --apply` "
+    "in this checkout to backfill created:, seed recurring ledgers and delete it"
+)
+
+
 def _check_legacy_shared_log(cfg: Config) -> Issue | None:
     """Warn while the retired shared log `coga/log.md` still exists."""
     if not os.path.lexists(log_path(cfg)):
         return None
     return Issue(
-        kind="legacy-shared-log", task="(repo)",
-        message=(
-            "coga/log.md is retired; run `coga launch bootstrap/migrate -- --apply` "
-            "in this checkout to backfill created:, seed recurring ledgers and delete it"
-        ),
+        kind="legacy-shared-log", task="(repo)", message=LEGACY_SHARED_LOG_MESSAGE,
         severity="warn",
     )
 

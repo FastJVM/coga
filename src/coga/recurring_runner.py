@@ -52,7 +52,8 @@ from coga.step_scripts import (
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
-from coga.validate import TaskValidationError, assert_task_valid
+from coga.paths import log_path
+from coga.validate import LEGACY_SHARED_LOG_MESSAGE, TaskValidationError, assert_task_valid
 from coga.workspace_discovery import discover_coga_repos
 
 
@@ -692,6 +693,10 @@ def run_recurring_scan(
     failed, after every remaining due job has run; otherwise 0.
     """
     if _refuse_non_owner(cfg) or not _valid_agent_override(cfg, agent_override):
+        return 2
+    if os.path.lexists(log_path(cfg)):
+        # Its history is invisible to the inactivity gate; `--force` does not bypass this.
+        typer.secho(f"Recurring sweep refused: {LEGACY_SHARED_LOG_MESSAGE}.", fg=typer.colors.RED, err=True)
         return 2
     argv = ["run", "recurring-scan"]
     if force:

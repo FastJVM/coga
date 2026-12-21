@@ -13,7 +13,8 @@ outermost task launch, a named recurring launch and a recurring sweep call
   `coga/log.md` ledger are converted by the packaged `migrate-in-progress`,
   `migrate-removed-statuses` and `migrate-recurring-state` workers.
   A sweep applies them when the repo is active and skips an inactive repo
-  without changing it. A launch asks first when attended and otherwise
+  without changing it; it never reaches the ledger case, because
+  `recurring_runner.run_recurring_scan` refuses while `coga/log.md` exists. A launch asks first when attended and otherwise
   refuses with the commands. The result lands as one base commit through
   `git/migration-publish` before any other work.
 

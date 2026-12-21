@@ -26,7 +26,10 @@ environment. The recipe does this before argparse can exit and cause
 `run_reported` to append a failure to that ticket.
 
 The configured recurring owner applies across entry points. After the
-owner and agent checks, `_worktree_run` calls
+owner and agent checks, `run_recurring_scan` refuses while `paths.log_path`
+exists (`validate.LEGACY_SHARED_LOG_MESSAGE`), before `--force` matters,
+because `recurring_activity.check_activity` reads no activity from that file
+and treats no activity as inactive. Then `_worktree_run` calls
 `recurring_checkout.run_in_worktree`, which creates the worktree and starts
 a child with `COGA_RECURRING_WORKTREE` set to its absolute Coga root and
 `COGA_LOCAL_CONFIG` set to the operator's file. Only that root uses the

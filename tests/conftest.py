@@ -541,6 +541,21 @@ class GitRepo:
         self.git("push", "origin", "main", cwd=clone)
 
 
+def seed_recent_activity(coga_os: Path) -> Path:
+    """Record one ordinary event dated now, so the recurring inactivity gate reads active.
+
+    A repo with no recorded activity is inactive and its sweep skips ordinary
+    templates; sweep tests that are not about that gate seed this retired log.
+    """
+    from datetime import datetime
+
+    path = coga_os / "log" / "retired" / "fixture-activity.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    path.write_text(f"{stamp} v1 [fixture-activity] [human:marc] created\n", encoding="utf-8", newline="\n")
+    return path
+
+
 def init_git_repo(tmp_path: Path) -> GitRepo:
     """Create a git working tree + bare `origin`, seeded with a coga layout.
 

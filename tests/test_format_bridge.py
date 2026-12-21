@@ -94,11 +94,20 @@ def _ticket(repo, slug: str, status: str, workflow: str = CURRENT_WORKFLOW,
     return directory
 
 
-def _legacy(repo, *, done_run: bool = True, in_progress: bool = True) -> None:
-    """Add both auto-convertible conditions and commit them to the remote."""
-    with (repo.coga_os / "log.md").open("a", encoding="utf-8", newline="\n") as stream:
-        stream.write(f"2026-01-05 09:00 v1 [recurring/weekly] [system] "
-                     f"created recurring/weekly for {_current_period()}\n")
+def _legacy(repo, *, done_run: bool = True, in_progress: bool = True, ledger: bool = True) -> None:
+    """Add both auto-convertible conditions and commit them to the remote.
+
+    `ledger=False` records the serviced period in `## Recurring` instead of
+    `coga/log.md`, whose presence refuses every sweep.
+    """
+    if ledger:
+        with (repo.coga_os / "log.md").open("a", encoding="utf-8", newline="\n") as stream:
+            stream.write(f"2026-01-05 09:00 v1 [recurring/weekly] [system] "
+                         f"created recurring/weekly for {_current_period()}\n")
+    else:
+        from coga.recurring_state import write_serviced_period
+
+        write_serviced_period(load_config(repo.coga_os), "weekly", _current_period())
     if in_progress:
         _ticket(repo, "legacy", "in_progress")
     if done_run:
@@ -172,7 +181,7 @@ def _ticket_status(repo, slug: str) -> str:
 
 
 def test_a_stale_workflow_refuses_the_whole_sweep_before_any_conversion(bx):
-    _legacy(bx)
+    _legacy(bx, ledger=False)
     _ticket(bx, "old-branch", "active", STALE_WORKFLOW)
     _commit(bx, "stale workflow")
     head = _remote_head(bx)
@@ -229,16 +238,29 @@ def test_bootstrap_targets_and_terminal_tickets_are_exempt(bx):
 # --- sweep conversion ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize("in_progress,ledger", [(True, True), (True, False), (False, True)])
-def test_an_active_sweep_migrates_publishes_one_commit_and_continues(bx, in_progress, ledger):
-    if ledger:
-        _legacy(bx, in_progress=in_progress)
-    else:
-        from coga.recurring_state import write_serviced_period
+@pytest.mark.parametrize("args", [(), ("--force",)])
+def test_a_sweep_refuses_while_the_shared_log_exists(bx, args):
+    """Its history is invisible to the inactivity gate; the migration is one command."""
+    _legacy(bx)
+    head = _remote_head(bx)
 
-        write_serviced_period(load_config(bx.coga_os), "weekly", _current_period())
-        _ticket(bx, "legacy", "in_progress")
-        _commit(bx, "legacy ticket")
+    result = _coga(bx, "recurring", *args)
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "coga/log.md is retired" in result.stderr
+    assert "coga launch bootstrap/migrate -- --apply" in result.stderr
+    assert "Created recurring/weekly" not in result.stdout
+    assert _remote_head(bx) == head
+    assert _status(bx) == ""
+    assert _ticket_status(bx, "legacy") == "status: in_progress"
+
+
+def test_an_active_sweep_migrates_publishes_one_commit_and_continues(bx):
+    from coga.recurring_state import write_serviced_period
+
+    write_serviced_period(load_config(bx.coga_os), "weekly", _current_period())
+    _ticket(bx, "legacy", "in_progress")
+    _commit(bx, "legacy ticket")
     head = _remote_head(bx)
 
     result = _coga(bx, "recurring")
@@ -250,21 +272,12 @@ def test_an_active_sweep_migrates_publishes_one_commit_and_continues(bx, in_prog
     [oid] = _sweep_commits(bx)
     assert _remote(bx, "rev-parse", f"{oid}^").strip() == head
     changed = _changed(bx, oid)
-    if in_progress:
-        assert "legacy: active" in out
-        assert "status: active" in _remote(bx, "show", f"{oid}:coga/tasks/legacy/ticket.md")
-        assert "step: 1 (implement)" in _remote(bx, "show", f"{oid}:coga/tasks/legacy/ticket.md")
-        events = _remote(bx, "show", f"{oid}:coga/tasks/legacy/events.log")
-        assert events.count("migrated (in_progress → active)") == 1
-        assert {"coga/tasks/legacy/ticket.md", "coga/tasks/legacy/events.log"} <= changed
-    if ledger:
-        period = _current_period()
-        assert f"serviced_period: {period}" in _remote(bx, "show", f"{oid}:coga/recurring/weekly/ticket.md")
-        assert "coga/tasks/recurring/weekly/ticket.md" in changed
-        assert "coga/tasks/recurring/weekly/ticket.md" not in _remote_files(bx, oid)
-        assert any(path.startswith("coga/log/retired/") for path in changed)
-        # The serviced period is not re-fired.
-        assert "Created recurring/weekly" not in out
+    assert "legacy: active" in out
+    assert "status: active" in _remote(bx, "show", f"{oid}:coga/tasks/legacy/ticket.md")
+    assert "step: 1 (implement)" in _remote(bx, "show", f"{oid}:coga/tasks/legacy/ticket.md")
+    events = _remote(bx, "show", f"{oid}:coga/tasks/legacy/events.log")
+    assert events.count("migrated (in_progress → active)") == 1
+    assert {"coga/tasks/legacy/ticket.md", "coga/tasks/legacy/events.log"} <= changed
     assert all(path.startswith("coga/") for path in changed)
 
     published = set(_sweep_commits(bx))
@@ -328,7 +341,7 @@ def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx, args):
             f"{old} v1 [{slug}] [marc] created\n", encoding="utf-8")
     _ticket(bx, "legacy", "in_progress", stamp=old)
     _commit(bx, "old activity")
-    _legacy(bx, in_progress=False)
+    _legacy(bx, in_progress=False, ledger=False)
     head = _remote_head(bx)
 
     result = _coga(bx, "recurring", *args)
@@ -342,7 +355,7 @@ def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx, args):
 
 
 def test_a_sweep_migrates_beside_a_dirty_owner_checkout_without_its_edits(bx):
-    _legacy(bx)
+    _legacy(bx, ledger=False)
     _ticket(bx, "pending", "draft")
     before = _status(bx)
 
@@ -357,7 +370,7 @@ def test_a_sweep_migrates_beside_a_dirty_owner_checkout_without_its_edits(bx):
 
 @pytest.mark.skipif(os.name != "posix", reason="shell hook")
 def test_a_rejected_sweep_push_leaves_the_checkout_and_a_retry_lands_once(bx):
-    _legacy(bx)
+    _legacy(bx, ledger=False)
     head = _remote_head(bx)
     ticket = bx.coga_os / "tasks/legacy/ticket.md"
     original = ticket.read_bytes().replace(b"\n", b"\r\n")
@@ -390,7 +403,7 @@ def test_a_rejected_sweep_push_leaves_the_checkout_and_a_retry_lands_once(bx):
 
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="directory permissions")
 def test_a_worker_failing_after_a_write_restores_and_starts_nothing(bx):
-    _legacy(bx, done_run=False)
+    _legacy(bx, done_run=False, ledger=False)
     blocked = _ticket(bx, "z-blocked", "in_progress")
     _commit(bx, "second legacy ticket")
     head = _remote_head(bx)
@@ -427,7 +440,7 @@ def test_a_linked_target_refuses_before_any_write(bx, tmp_path):
 
 
 def test_a_local_only_repo_refuses_the_sweep_before_migrating(bx):
-    _legacy(bx)
+    _legacy(bx, ledger=False)
     head = bx.git("rev-parse", "HEAD").strip()
     bx.git("remote", "remove", "origin")
 
@@ -440,7 +453,7 @@ def test_a_local_only_repo_refuses_the_sweep_before_migrating(bx):
 
 
 def test_a_same_root_all_sweep_child_stop_suppresses_the_parent_publish(bx):
-    _legacy(bx)
+    _legacy(bx, ledger=False)
     _ticket(bx, "old-branch", "active", STALE_WORKFLOW)
     _commit(bx, "stale workflow")
     head = _remote_head(bx)
@@ -626,7 +639,7 @@ def test_worker_receipts_preserve_concurrent_files_and_staging(bx, monkeypatch, 
 
 @pytest.mark.parametrize("all_repos", [False, True])
 def test_a_sweep_never_publishes_the_owners_pending_edits(bx, all_repos):
-    _legacy(bx)
+    _legacy(bx, ledger=False)
     pending = bx.coga_os / "tasks/recent/ticket.md"
     with pending.open("a", encoding="utf-8") as stream:
         stream.write("\npending edit\n")
@@ -646,7 +659,15 @@ def test_failure_outside_git_restores_the_first_workers_changes(bx):
     ledger.write_text(ledger.read_text().replace(_current_period(), "malformed"))
     saved[Path("log.md")] = ledger.read_bytes()
     (bx.root / ".git").rename(bx.root.parent / "saved.git")
-    result = _coga(bx, "recurring")
+    # A sweep refuses while coga/log.md exists, so admit the bridge directly.
+    result = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; from pathlib import Path; from coga import format_bridge; "
+         "from coga.config import load_config; "
+         "sys.exit(format_bridge.admit(load_config(Path(sys.argv[1])), sweep=True) or 0)",
+         str(bx.coga_os)],
+        cwd=bx.coga_os, env=_env(), encoding="utf-8", capture_output=True, stdin=subprocess.DEVNULL,
+    )
     assert result.returncode != 0
     assert "the checkout was restored" in result.stderr
     for path, data in saved.items():

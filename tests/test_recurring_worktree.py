@@ -21,7 +21,7 @@ from coga.config import load_config
 from coga.create import create_task
 from coga.tasks import resolve_task
 
-from conftest import init_git_repo
+from conftest import init_git_repo, seed_recent_activity
 from test_recurring import _seed_period_task_context, _write_recurring, _write_recurring_script
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -356,6 +356,7 @@ def test_scan_recipe_missing_user_does_not_publish_pending_state(repo):
 def test_nested_all_uses_the_second_repos_worktree_and_local_settings(repo, tmp_path):
     second = init_git_repo(tmp_path / "second")
     _seed_period_task_context(second.coga_os)
+    seed_recent_activity(second.coga_os)
     with (second.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write("\n[notification.slack]\nenabled = false\n")
     _seed_job(second, "Path('settings').write_text(os.environ['COGA_LOCAL_CONFIG'], encoding='utf-8')")

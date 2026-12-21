@@ -343,9 +343,12 @@ launches and the periods a sweep launches skip it.
   [coga/lifecycle](../lifecycle/SKILL.md#status-whether-work-happens))
   and recurring templates whose serviced period is only in the legacy
   `coga/log.md` ledger ([coga/recurring](../recurring/SKILL.md#upgrading-from-the-log-ledger)).
-  A sweep runs the packaged `migrate-in-progress`,
-  `migrate-removed-statuses` and then `migrate-recurring-state` with
-  `--apply` when the repo is active, and continues. Detection reads only
+  A sweep runs the packaged `migrate-in-progress` and
+  `migrate-removed-statuses` with `--apply` when the repo is active, and
+  continues. A sweep never reaches `migrate-recurring-state`: while
+  `coga/log.md` exists it refuses first and names
+  `coga launch bootstrap/migrate -- --apply`
+  ([inactivity](../recurring/scheduling/inactivity/SKILL.md)). Detection reads only
   discovered tickets; once it runs, `migrate-removed-statuses` also
   rewrites parked trees. An inactive repo skips the sweep, including `--force`, and
   names the manual commands. A launch prompts on stderr when stdin is a
