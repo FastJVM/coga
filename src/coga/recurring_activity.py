@@ -23,7 +23,11 @@ class RepoActivity:
 
 
 def check_activity(cfg: Config, today: date) -> RepoActivity:
-    """Check local non-recurring ticket activity."""
+    """Check local non-recurring ticket activity.
+
+    No recorded activity at all reads as inactive: working on the repo again
+    writes an event and makes it active.
+    """
     if cfg.recurring_idle_days == 0:
         return RepoActivity()
     try:
@@ -36,5 +40,5 @@ def check_activity(cfg: Config, today: date) -> RepoActivity:
         return RepoActivity(error=str(exc))
     return RepoActivity(
         last_human=last,
-        inactive=last is not None and (today - last).days >= cfg.recurring_idle_days,
+        inactive=last is None or (today - last).days >= cfg.recurring_idle_days,
     )
