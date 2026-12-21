@@ -54,8 +54,10 @@ leaves files outside that task, such as a project `README.md`, for a separate
 commit on the base.
 
 The PR script pushes the branch, opens or updates the PR, records the URL and
-bumps as its last action. The owner reviews and merges the PR; the final bump
-publishes `status: done` to the base, before or after the merge. After merging,
+bumps as its last action. The owner reviews and merges the PR, or the
+[`merge-prs`](../../../merge-prs/ticket.md) sweep addresses, verifies, reviews
+and merges it while its ticket waits at that gate; the final bump publishes
+`status: done` to the base, before or after the merge. After merging,
 `coga close-merged`, run on the base, closes each of the owner's tickets
 waiting at its final owner gate whose PR merged, through `coga mark done`
 and the workflow's `exit` script ([command ticket](../../../close-merged/ticket.md)). The

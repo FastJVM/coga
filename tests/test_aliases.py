@@ -320,6 +320,27 @@ def test_default_address_pr_comments_alias_carries_optional_pr(
     ]
 
 
+def test_merge_prs_is_default_alias_for_agent_command_ticket(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`merge-prs` fronts its agent command ticket and keeps the PR selector."""
+    assert _DEFAULT_ALIASES["merge-prs"] == "launch bootstrap/merge-prs"
+    assert "merge-prs" not in _BUILTIN_COMMANDS
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr("sys.argv", ["coga", "merge-prs", "631"])
+    monkeypatch.setattr("coga.cli._register_alias_placeholder", lambda *_: None)
+
+    captured: dict[str, list[str]] = {}
+
+    def fake_app() -> None:
+        import sys
+        captured["argv"] = list(sys.argv)
+
+    monkeypatch.setattr("coga.cli.app", fake_app)
+    main()
+    assert captured["argv"] == ["coga", "launch", "bootstrap/merge-prs", "631"]
+
+
 def test_default_dream_alias_dispatches_without_user_aliases_section(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,

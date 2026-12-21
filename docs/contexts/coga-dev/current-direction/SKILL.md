@@ -202,9 +202,14 @@ is `coga status` and the ticket bodies; stage posture is
   Revisit on a concrete wrong-branch handoff under the current
   ordinary-ticket workflow; recurring worktrees are outside it.
   See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
-- **The code review step stays a human gate (2026-09-13).** Rather than
-  auto-launching `code/address-pr-comments` or blocking merges on unresolved
-  threads, the owner reads them at the `review` gate before merging.
+- **The code review step stays a human gate (2026-09-13), with a merging
+  sweep (2026-12-19).** Rather than auto-launching `code/address-pr-comments`
+  or blocking merges on unresolved threads, the owner reads them at the
+  `review` gate before merging. The owner then chose the daily
+  [`merge-prs`](../../../../src/coga/resources/templates/coga/bootstrap/merge-prs/ticket.md)
+  sweep to replace `address-pr-comments`: it addresses, verifies, reviews and
+  merges PRs whose ticket waits at that gate, and `coga close-merged` closes
+  them.
   Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) ("Code review
   gate", "Obligations the merge does not discharge"). Evidence for the
   obligations rule (Dream 2026-W43): three tickets closed with recorded,
