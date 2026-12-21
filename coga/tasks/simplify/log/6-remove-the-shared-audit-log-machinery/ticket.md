@@ -376,3 +376,10 @@ checks:
     base: 905188bebcb2c4bfa8901cc98a9a223f9ff0d62e
     detail: "The original implementation and its rebased commit have the same patch."
 ```
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: a dirty work tree makes ticket-enter rebase clear the live ticket

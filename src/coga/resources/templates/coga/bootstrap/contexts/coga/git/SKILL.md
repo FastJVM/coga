@@ -131,6 +131,16 @@ the live ticket, attachments, and logs at a unique local Git ref and removes
 the ref after restoring the files. If a rebase fails, use the ref printed
 in the error to recover. [Ticket-enter script](../../../workflows/_scripts/git/ticket-enter/README.md)
 
+Commit code changes before running it. The script returns the ticket and logs
+to their committed versions before Git checks the rest of the work tree, so an
+uncommitted change to any other tracked file makes `git rebase` refuse with
+`You have unstaged changes` after the live files are already gone from the
+checkout. The ticket then shows an older copy, usually without `## Dev`, and
+a second `rebase` stops with `records no branch`. The live bytes are safe: no
+rebase started, so run `run.py restore <ref>` with the printed ref, then
+commit the code and rebase again. The script does not check for such changes
+first (known limitation, no follow-up ticket).
+
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries (only the session
 publish below rebuilds after a non-fast-forward rejection). A failed `exit` keeps
