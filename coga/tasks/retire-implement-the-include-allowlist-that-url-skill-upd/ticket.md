@@ -124,3 +124,10 @@ in the old shared log. Read it with
   `.coga-source.json` or `skill-update` references remain in `src/` or
   `docs/contexts/`). No lasting knowledge to move, no follow-ups to file.
 - Deleted the source ticket with `coga delete`.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: limits when tracing a retired ticket

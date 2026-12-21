@@ -733,3 +733,10 @@ checks:
     errors. Identical issue list on an export of the base (1.04 s). All errors concern
     the legacy idle-repo-issue workflow.
 ```
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: limits when tracing a retired ticket
