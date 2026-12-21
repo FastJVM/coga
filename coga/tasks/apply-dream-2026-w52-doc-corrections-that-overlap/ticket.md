@@ -140,3 +140,9 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/apply-dream-2026-w52-doc-corrections-that-overla
+base: main
+remote: origin
