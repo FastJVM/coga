@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -121,4 +121,126 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Design decisions (owner, 2026-12-20, attended implement session)
+
+- Name: `merge-prs` — command ticket `bootstrap/merge-prs` (agent-backed, no
+  `ticket.py`, no core code), alias `merge-prs = launch bootstrap/merge-prs`,
+  recurring template `recurring/merge-prs` with `delegate: bootstrap/merge-prs`,
+  daily. Same shape as `resolve-conflicts`; microkernel: argv alias + edge ticket.
+- Per PR: skip (draft/fork/base/conflicting/human-review/in-progress) →
+  address comments (marker + exact lease, mechanics owned inline because the
+  step context is being deleted) → verify (repo-required checks + `gh pr checks`)
+  → review → merge like `code/merge-pr` (`--match-head-commit`).
+- Review failure: fix clear in-scope defects, re-verify, then merge; ambiguous
+  findings get one marker comment keyed to the head OID and the PR stays
+  unmerged (`review-failed` / `verify-failed` / `needs-human`).
+- Merge scope: only PRs whose owning ticket (matched by `pr:` URL) is on its
+  final owner-held step, or PRs no ticket owns. Other ticket steps →
+  `skipped-in-progress` (covers agent-merge's own merge step).
+- Owner gate: after all PRs the sweep runs `coga close-merged` once.
+- Ordering: this ticket switches `coga/recurring/jobs.toml` and
+  `FRESH_RECURRING_SELECTION` from `address-pr-comments` to `merge-prs` and
+  honours the legacy `coga:address-pr-comments` reply marker; the deletion
+  ticket then removes the old files. Never two sweeps answering one comment.
+- Base reconciliation: pushes go only to PR heads under an exact lease; `main`
+  untouched. A stale local ticket branch's later push is rejected by the remote.
+
+## Dev
+
+branch: coga/add-a-command-that-addresses-comments-verifies-r
+base: main
+remote: origin
+
+## Implement handoff
+
+- Implemented in the attended implement session (claude, Opus 5.5) after the
+  owner chose the design above through four questions.
+- Command ticket is self-contained: it restates the GraphQL thread query, the
+  reply mutation and the exact-lease push, so the deletion ticket can remove
+  `coga/steps/code/address-pr-comments` without breaking it.
+- `coga/recurring/jobs.toml`: `address-pr-comments = false` (explicitly
+  disabled), `merge-prs = true`. `FRESH_RECURRING_SELECTION` drops
+  `address-pr-comments` and adds `merge-prs`. All `address-pr-comments` files,
+  its alias and the tests that cover them stay in place for
+  `delete-address-pr-comments-step-context-command-ti`. That ticket should now also delete the
+  `address-pr-comments = false` line and the `coga:address-pr-comments`
+  legacy-marker clause in `bootstrap/merge-prs` once old replies no longer
+  matter (owner's call), and land **after** this one.
+- The merge-prs recurring carrier is lazy (created on first admitted run), so
+  it is listed in `LAZY_STATE_CARRIER_COUNTERPARTS`.
+- Docs: coga/cli, coga/git, coga/workflows (Code review gate),
+  coga/extension-model, coga/notifications/producers, and
+  coga-dev/current-direction (the human-review-gate decision now records the
+  merging sweep). coga-dev/microkernel needs no change (edge ticket + alias).
+- Limitation: the sweep is an agent prompt. No end-to-end run against live
+  PRs was done; tests pin the contract text, wiring and packaging only.
+- Ticket-exit note: `git/ticket-exit` currently pushes plain
+  `git push <remote> <branch>`, not `--force-with-lease`. Either way, a stale
+  local ticket branch is rejected rather than discarding sweep commits.
+
+## PR
+
+```yaml
+title: Add merge-prs to address, verify, review and merge open PRs
+author: claude
+author_evidence: >-
+  Attended implement session on Claude Opus 5.5; design choices made by the
+  owner in that session (see Design decisions).
+head: bd111c7ff370aef13346260e4a4cc15fae46974e
+base: e07bc18fc4a666d4425a7942e082e30271f228ea
+depth: deep
+rationale: >-
+  New unattended command that merges PRs and closes tickets; it changes the
+  owner review-gate posture, so the full contract text deserves a read.
+implementation: >-
+  Adds the stateless agent command ticket bootstrap/merge-prs (alias
+  `coga merge-prs [PR]`) and the daily delegated recurring/merge-prs template.
+  Per open PR on main it skips PRs whose owning ticket is not at its final
+  owner gate, addresses comments under marker and exact-lease rules, reviews,
+  runs the repo's required checks, merges like code/merge-pr with
+  --match-head-commit or posts a head-keyed verdict comment, then runs
+  coga close-merged. Selects merge-prs instead of address-pr-comments in this
+  repo and for fresh repos.
+deviations: >-
+  None from the owner-approved design. address-pr-comments is disabled, not
+  deleted; the companion deletion ticket removes it afterwards.
+limitations: >-
+  Agent-prompt behavior was not exercised against live PRs; tests pin text,
+  alias, delegation, selection and packaging.
+files:
+  coga/recurring/jobs.toml: Disable address-pr-comments and select merge-prs in this repo.
+  docs/contexts/coga-dev/current-direction/SKILL.md: Record the owner's merging-sweep decision beside the human review gate.
+  src/coga/aliases.py: Add the merge-prs default alias.
+  src/coga/commands/update.py: Fresh repos select merge-prs instead of address-pr-comments.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: List the merge-prs verb.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md: Name merge-prs as a shipped agent command ticket.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Branch-to-merge names the sweep as a merger at the owner gate.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: merge-prs is a silent delegated template.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: Code review gate notes the merging sweep.
+  src/coga/resources/templates/coga/bootstrap/merge-prs/ticket.md: The new command contract.
+  src/coga/resources/templates/coga/recurring/merge-prs/ticket.md: Daily delegated recurring template.
+  tests/required_package_resources.txt: Require both new package owners.
+  tests/test_aliases.py: Alias rewrite keeps the PR selector.
+  tests/test_packaging.py: Contract pins, lazy carrier, installed-wheel parent list.
+  tests/test_recurring.py: Delegated period inherits repo routing for merge-prs too.
+  tests/test_recurring_state.py: merge-prs is a bundled recurring job.
+  tests/test_validate.py: merge-prs is an accepted shipped delegate target.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step.
+checks:
+  - command: .venv/bin/python -m pytest -q
+    status: passed
+    head: bd111c7ff370aef13346260e4a4cc15fae46974e
+    base: e07bc18fc4a666d4425a7942e082e30271f228ea
+    detail: "3188 passed, 27 skipped in 224s."
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: bd111c7ff370aef13346260e4a4cc15fae46974e
+    base: e07bc18fc4a666d4425a7942e082e30271f228ea
+    detail: >-
+      59 issues, same count as without the change; the only errors are
+      pre-existing broken-context errors on two session-publish tickets.
+```

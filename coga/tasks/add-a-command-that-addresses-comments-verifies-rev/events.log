@@ -1,1 +1,3 @@
 2026-12-19 16:29 v1 [add-a-command-that-addresses-comments-verifies-rev] [human:nicktoper] created (status=active)
+2026-12-20 17:01 v1 [add-a-command-that-addresses-comments-verifies-rev] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-20 17:18 v1 [add-a-command-that-addresses-comments-verifies-rev] [agent:claude] advanced to step 2 (peer-review) → codex — merge-prs implemented (bootstrap + daily recurring); address-pr-comments disabled, deletion ticket should land after this
