@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 ---
 
 ## Description
@@ -147,6 +147,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1389
 reviewed: 6209084590a478c18c73aff5afad51a0091ed6a6
 branch: coga/add-a-command-that-addresses-comments-verifies-r
 base: main
