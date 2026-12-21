@@ -50,12 +50,13 @@ import subprocess
 import tempfile
 import time
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterator
 
 from coga.atomicio import atomic_write_bytes
+from coga.logfile import log_write_lock, parse_events
 from coga.oscompat import lock_fd, unlock_fd
 from coga.paths import TICKET_LOG_NAME
 from coga.recurring_checkout import (
@@ -389,19 +390,30 @@ def _merge_log(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
 
     The same event text can occur several times within one timestamp.
     Count only additions so the shared history cannot absorb a new event.
+    An event is a whole `parse_events` span: a legacy multiline event matches
+    or is added with its continuation lines. Refuse when the merged bytes
+    would not parse back to the same events.
     """
     if not (ours.startswith(base) and theirs.startswith(base)):
         return None
     if theirs and not theirs.endswith(b"\n"):
         return None
-    remote = Counter(theirs[len(base):].splitlines(keepends=True))
+    added = []
+    for data in (theirs, ours):
+        events = parse_events(data)
+        if any(event.start < len(base) < event.end for event in events):
+            return None  # the addition continues an event the base already has
+        added.append([event.raw for event in events if event.start >= len(base)])
+    remote = Counter(added[0])
     missing = []
-    for line in ours[len(base):].splitlines(keepends=True):
-        if remote[line]:
-            remote[line] -= 1
+    for raw in added[1]:
+        if remote[raw]:
+            remote[raw] -= 1
         else:
-            missing.append(line)
-    return theirs + b"".join(missing)
+            missing.append(raw)
+    merged = theirs + b"".join(missing)
+    expected = [event.raw for event in parse_events(theirs)] + missing
+    return merged if [event.raw for event in parse_events(merged)] == expected else None
 
 
 def _retired_ticket(paths: StatePaths, rel: str, bases: dict[str, Entry],
@@ -469,7 +481,8 @@ def reconcile(
             if merged is None:
                 out.refused.append(Refusal(
                     rel, "the remote log has lines this checkout lacks, and this "
-                    "checkout's copy drops or rewrites one", theirs))
+                    "checkout's copy drops or rewrites one, or their events cannot be "
+                    "matched whole", theirs))
                 continue
             out.changes[rel] = out.merged[rel] = (mine[0], _out(
                 top, "hash-object", "-w", "--stdin", input=merged))
@@ -753,7 +766,8 @@ def write_back(paths: StatePaths, snap: dict[str, Entry],
 
     A file is rewritten only while it still holds its snapshot. A log that
     grew since keeps its new tail after the merged bytes. Anything else
-    that changed is left alone, with a warning.
+    that changed is left alone, with a warning. A log is read and replaced
+    under `log_write_lock`, so no concurrent append falls in between.
     """
     top = paths.top
     written: dict[str, Entry] = {}
@@ -766,19 +780,20 @@ def write_back(paths: StatePaths, snap: dict[str, Entry],
             old = _blob(top, before[1])
             if any((top / parent).is_symlink() for parent in Path(rel).parents):
                 raise OSError("a parent directory is now a symlink")
-            current = path.read_bytes() if not path.is_symlink() and path.is_file() else None
-            if current is not None and paths.is_log(rel) and current.startswith(old):
-                data += current[len(old):]
-            elif current is None or _out(top, "hash-object", f"--path={rel}", "--stdin",
-                                         input=current) != before[1]:
-                warnings.append(f"{rel} changed during the publish; the remote has the merge, "
-                                "the working file keeps its own bytes")
-                continue
-            atomic_write_bytes(path, data)
-            if entry[0] != before[0]:  # the merge took the remote's executable bit
-                bits = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
-                mode = path.stat().st_mode
-                path.chmod(mode | bits if entry[0] == "100755" else mode & ~bits)
+            with log_write_lock() if paths.is_log(rel) else nullcontext():
+                current = path.read_bytes() if not path.is_symlink() and path.is_file() else None
+                if current is not None and paths.is_log(rel) and current.startswith(old):
+                    data += current[len(old):]
+                elif current is None or _out(top, "hash-object", f"--path={rel}", "--stdin",
+                                             input=current) != before[1]:
+                    warnings.append(f"{rel} changed during the publish; the remote has the merge, "
+                                    "the working file keeps its own bytes")
+                    continue
+                atomic_write_bytes(path, data)
+                if entry[0] != before[0]:  # the merge took the remote's executable bit
+                    bits = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+                    mode = path.stat().st_mode
+                    path.chmod(mode | bits if entry[0] == "100755" else mode & ~bits)
         except (OSError, SessionPublishError) as exc:
             warnings.append(f"the remote has the merge, but local write-back failed for {rel}: {exc}")
             continue

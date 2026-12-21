@@ -236,9 +236,11 @@ mode read once (the snapshot), the publisher fetches
   remote has no copy or its bytes are a prefix of the local ones.
   Otherwise both copies must extend `HEAD`'s copy (empty if absent).
   The publisher keeps the remote log and appends local additions in order,
-  skipping each line already added remotely once per matching occurrence.
+  skipping each event already added remotely once per matching occurrence.
+  A legacy multiline event is matched whole, with its continuation lines.
   A rewritten or truncated shared history refuses, as does a remote log
-  without a final newline when merging.
+  without a final newline when merging, or additions whose event
+  boundaries would change in the merged log.
 - any other path, a deletion included, publishes when the remote still
   has `HEAD`'s version. When the remote changed it too, the publisher
   tries a three-way merge, with `HEAD`'s version as the merge base. It does
@@ -255,7 +257,9 @@ mode read once (the snapshot), the publisher fetches
 
 A merge publishes the merged bytes and writes them back to the working
 file, so the checkout keeps what the remote has. A log that grew during
-the publish keeps its new lines after the merged bytes; any other file
+the publish keeps its new lines after the merged bytes. Log appends and
+this rewrite share a per-user lock in the system temp directory, so an
+event written during the rewrite is kept too. Any other file
 that changed during the publish keeps its own bytes, with a warning.
 If local write-back fails after the push, the warning names the file.
 The remote has the merge and `coga sync` leaves the branch in place.

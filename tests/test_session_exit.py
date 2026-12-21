@@ -450,6 +450,59 @@ def test_merged_log_keeps_an_append_during_the_push(sx, tmp_path, monkeypatch):
     assert log.read_text(encoding="utf-8") == remote + tail
 
 
+def test_write_back_keeps_an_append_racing_the_replacement(sx, tmp_path, monkeypatch):
+    """An append that starts after the read waits, then lands on the new file."""
+    log, _ = _diverged_logs(sx, tmp_path, "stale")
+    replace = session_publish.atomic_write_bytes
+    tail = LINE.format(day=5, slug="stale", text="racing")
+    script = ("import sys; from pathlib import Path; from coga.logfile import _append_line; "
+              "print('ready', flush=True); "
+              "_append_line(Path(sys.argv[1]), sys.argv[2].encode()); print('done', flush=True)")
+    writers: list[subprocess.Popen] = []
+
+    def race(path: Path, data: bytes) -> None:
+        writer = subprocess.Popen([sys.executable, "-c", script, str(path), tail],
+                                  stdout=subprocess.PIPE, text=True)
+        writers.append(writer)
+        assert writer.stdout.readline() == "ready\n"
+        with pytest.raises(subprocess.TimeoutExpired):
+            writer.wait(timeout=0.5)  # blocked on the lock
+        replace(path, data)
+
+    monkeypatch.setattr(session_publish, "atomic_write_bytes", race)
+    rel = _rel(sx, log)
+    assert _publish(sx).merged == [rel]
+    writer, = writers
+    assert writer.communicate(timeout=10)[0] == "done\n" and writer.returncode == 0
+    remote = _remote_show(sx, rel)
+    assert tail not in remote
+    assert log.read_text(encoding="utf-8") == remote + tail
+
+
+LEGACY = "2026-01-0{day} 00:00 [stale] [system] {text}\nsame detail\n"
+
+
+def test_diverged_legacy_events_keep_their_continuation_lines() -> None:
+    base = LINE.format(day=1, slug="stale", text="created").encode()
+    theirs = base + LEGACY.format(day=2, text="remote").encode()
+    mine = LEGACY.format(day=3, text="local").encode()
+    assert session_publish._merge_log(base, base + mine, theirs) == theirs + mine
+    # An event both sides added still counts once, whole.
+    assert session_publish._merge_log(base, theirs + mine, theirs) == theirs + mine
+
+
+@pytest.mark.parametrize("base, ours, theirs", [
+    # A continuation of an event the base already holds.
+    (LEGACY.format(day=1, text="base"), "more\n", LEGACY.format(day=2, text="remote")),
+    # Opaque text that would become the remote event's continuation.
+    (LINE.format(day=1, slug="stale", text="base"), "loose\n",
+     LEGACY.format(day=2, text="remote")),
+])
+def test_log_additions_with_ambiguous_event_boundaries_refuse(base, ours, theirs) -> None:
+    assert session_publish._merge_log(
+        base.encode(), (base + ours).encode(), (base + theirs).encode()) is None
+
+
 def test_a_log_that_rewrites_a_remote_line_still_refuses(sx, tmp_path):
     log, _ = _diverged_logs(sx, tmp_path, "stale")
     log.write_text(log.read_text(encoding="utf-8").replace("created", "rewritten"),
