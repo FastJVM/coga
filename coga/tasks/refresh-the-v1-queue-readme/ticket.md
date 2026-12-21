@@ -12,7 +12,7 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 1 (brief-and-hand-off)
+step: 2 (human-executes)
 agent: claude
 ---
 
@@ -109,3 +109,29 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Brief (step 1, 2026-12-20)
+
+Queue checked with `coga status v1 --order-by slug` plus ticket frontmatter. The ticket's premise has drifted since W50:
+
+- 05 and 06 are `canceled` (as the ticket says). Drop both rows.
+- The two drafts are no longer open: `bug-in-recurring-compile-problem` is `canceled` and `close-tickets-whose-pr-merged` is `done`. Neither gets placed.
+- The open unnumbered ticket is `v1/make-push-and-open-pr-fit-large-diffs-under-github` (active, step 4 review). It is missing from the table. Suggested placement: the Architecture section, unnumbered `—` row.
+- The microkernel group has no open tickets (6 done, 2 canceled), so the "remaining placements 12–17, re-scoped against 03" row is stale.
+- Row 11's link text is stale: the ticket is now titled "44-Make Zach's Mac the macOS test machine and retire the EC2 Mac harness".
+- 03 was deleted (1a90dded7): remove "(after 03)" from row 04, and restate the first Dependencies bullet as satisfied.
+
+Goal: `coga/tasks/v1/README.md` lists exactly the open v1 tickets, with accurate dependency notes.
+
+Steps for the owner, working on `main` (this is ticket state under coga/tasks/ and stays out of PRs):
+1. Delete rows 05 and 06.
+2. Row 04: drop "(after 03)".
+3. Add a row `| — | [Make push-and-open-pr fit large diffs under GitHub's PR body limit](make-push-and-open-pr-fit-large-diffs-under-github/ticket.md) |`.
+4. Microkernel row: either drop it or mark the group as complete. Before 14, confirm the `coga-dev/microkernel` "Open command placements" table is actually empty.
+5. Row 11: update the link text to the current title.
+6. Dependencies: rewrite the "03 precedes 04…" bullet as "03 is done (deleted in 1a90dded7); 04 and the microkernel placements are no longer gated on it". In the 14 bullet, change "03/04" to "04".
+7. Commit on main.
+
+Irreversible action: none really. It is one commit to tracked ticket state on main, and `git revert` undoes it. If the commit is pushed, that publishes it.
+
+Done check (step 3 verifies this read-only): every link in the Execution order table resolves to a ticket whose status is not done or canceled. Every open ticket from `coga status v1 --order-by slug` appears in the table. The README no longer says "after 03" or claims 03 is still pending.
