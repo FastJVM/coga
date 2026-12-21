@@ -17,4 +17,4 @@ instead. `coga recurring` keeps Dream's serviced period in this blackboard's
 
 ## Recurring
 
-serviced_period: 2026-W51
+serviced_period: 2026-W52
