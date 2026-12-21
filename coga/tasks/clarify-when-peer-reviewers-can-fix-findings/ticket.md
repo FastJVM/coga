@@ -36,7 +36,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 ---
 
 ## Description
@@ -47,7 +47,45 @@ During peer review of `autofix/record-the-agent-cli-s-own-error-when-a-launched-
 
 Agree on that boundary with the owner. Use fixing a leak against an explicit redaction requirement and changing the approved redaction policy as contrasting cases. Keep permission to rewrite published Git history separate from permission to correct code. Check the resulting composed peer-review prompt and confirm that other steps retain their existing behavior.
 
+The owner approved the wording below in the attended design session on 2026-12-20.
+
+### Acceptance criteria
+
+- [ ] In `src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/peer-review/SKILL.md`, the sentence "Apply and commit must-fix corrections, then review and verify the resulting head." is replaced by the approved wording in *Proposed shape*. Small copyedits are fine; the meaning must not change.
+- [ ] The wording tells the reviewer to fix a must-fix finding without asking when the ticket, its recorded decisions and its contexts already require the correction. The example is a reproduced leak past an approved redaction rule.
+- [ ] The wording tells the reviewer to ask the owner through session conduct before a fix that settles an open question or changes a settled one. The examples are changing the approved redaction policy, widening scope, and altering a contract the ticket did not mention.
+- [ ] The wording separates permission to correct code from permission to rewrite history. Without the owner's explicit approval, the reviewer must not rebase, amend, squash or force-push commits already on the remote. Corrections are added as new commits, and the reviewer reconciles with the base by merging `<remote>/<base>`, not rebasing.
+- [ ] The rest of the file is unchanged: the frontmatter, reading `coga/git`, the `## PR` receipt, `reviewed:` and the authorship disclosure.
+- [ ] No other file changes behavior. That covers `src/coga/resources/prompt-attended.md` and the other conduct resources, other step contexts, workflows, `coga/git`, and prompt assembly in `src/coga/compose.py`. The only additions allowed are a test and, if needed, the same-PR doc fix described under *Out of scope*.
+- [ ] `tests/test_bootstrap_workflow_review_sections.py` gets assertions, in the style of `test_peer_review_context_carries_the_authorship_caveat()`, that the context contains a whitespace-normalized phrase for each of these: fix without asking, ask the owner, the history rule, and merging the base.
+- [ ] The implementer composes the peer-review prompt for a ticket on a shipped workflow, for example with `coga prompt` or the `_conduct_step_task()` path in `tests/test_compose.py`. They confirm the new text appears under the current-step layer and that the attended conduct layer is unchanged. The result is recorded on the blackboard.
+- [ ] `python -m pytest` passes on Linux. The existing compose and conduct tests in `tests/test_compose.py` and `tests/test_bootstrap_workflow_review_sections.py` pass unmodified, which shows the other steps keep their behavior.
+
+### Proposed shape
+
+Edit only the step body of `peer-review/SKILL.md`. Replace the sentence named above with these two paragraphs, keeping the file's line wrapping:
+
+> Fix a must-fix finding without asking when the correction only makes the change do what the ticket, its recorded decisions and its contexts already require. For example, a reproduced leak past an approved redaction rule is a defect: fix it. Ask the owner through session conduct before a fix that settles a question those sources leave open, or that changes something they settled. Examples are changing what the approved redaction policy keeps or drops, widening scope, or altering a contract the ticket did not mention. Commit each correction, then review and verify the resulting head.
+>
+> Permission to correct code is not permission to rewrite history. The handoff has already pushed this branch. Do not rebase, amend, squash or force-push commits the remote already has unless the owner explicitly approves it. Add corrections as new commits, and reconcile with the base by merging `<remote>/<base>` rather than rebasing.
+
+The existing "Discuss blockers through session conduct." sentence can stay before the new paragraphs. Then add the test assertions and run the suite.
+
+### Out of scope
+
+- Changing `prompt-attended.md`, `prompt-queue`/megalaunch/recurring conduct, `coga/git`'s general reconcile-by-rebase guidance, other step contexts (`implement`, `address-pr-comments`, `review-design`), workflows, or compose code.
+- Changing `git/ticket-enter/run.py rebase` or adding a merge mode to it.
+- Unattended behavior beyond what session conduct already does. In a queue run, "ask the owner" resolves to `coga block` through the queue conduct layer, and that is intended.
+- If a topic restates the peer-review step's fix rule, the implementer fixes it to link instead, in the same PR, as `coga/knowledge` requires. No new topic.
+
 ## Context
+
+### Codebase facts
+
+- Every packaged workflow with a peer-review step (`bootstrap/workflows/code/with-review.md`, `code/agent-merge.md`, `code/design-then-implement.md`) composes the `coga/steps/code/peer-review` context. The inline `## peer-review` section in those workflows only carries the authorship caveat, so changing the context changes the fix rule everywhere.
+- The attended conduct layer (`src/coga/resources/prompt-attended.md`) says "State a one- or two-sentence plan and its tradeoff, then let the human confirm or redirect before you write code." The new step wording narrows when a reviewer's fix counts as already decided. It doesn't touch that layer. `tests/test_compose.py` (`_ATTENDED_CLAUSES`, `test_compose_selects_exactly_one_session_conduct_layer()`) builds a peer-review prompt on `code/with-review` and pins the conduct clauses.
+- `git/ticket-exit` (`coga/git`, "Branch step scripts") pushes the ticket branch at each handoff when the remote lacks its tip. The branch is therefore already published when peer review starts, so a `run.py rebase` there rewrites pushed commits. `coga/git` already recommends `git merge <remote>/<base>` "once the branch's PR is pushed" in its loose-ticket recovery note.
+- The incident: the `autofix/record-the-agent-cli-s-own-error-when-a-launched-s` blackboard, under "Peer review", records the owner approving the corrections and, separately, "a merge to preserve the published tip".
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -135,3 +173,19 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/clarify-when-peer-reviewers-can-fix-findings
+base: main
+remote: origin
+
+## Design decisions
+
+- 2026-12-20, attended: the owner approved the proposed fix/ask wording and the history paragraph ("sound good").
+- Reconcile by merging the base, not rebasing. This was the recommendation the owner accepted, and it matches the incident's approved merge and `coga/git`'s guidance for a pushed branch.
+- Unattended runs: "ask the owner through session conduct" becomes `coga block` under the queue conduct layer. This was presented with the proposal and accepted with it, and needs no step-specific text.
+
+## Open Questions
+
+None. Both questions raised in design were answered in the attended session (see Design decisions).

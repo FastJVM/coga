@@ -1,1 +1,3 @@
 2026-12-18 19:09 v1 [clarify-when-peer-reviewers-can-fix-findings] [human:nicktoper] created (status=active)
+2026-12-20 16:47 v1 [clarify-when-peer-reviewers-can-fix-findings] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-20 16:55 v1 [clarify-when-peer-reviewers-can-fix-findings] [agent:claude] advanced to step 2 (evaluate-design) → codex — Spec written; owner approved wording in attended design session
