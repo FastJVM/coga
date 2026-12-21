@@ -248,8 +248,12 @@ Rule these out before blaming the change under test.
   `released`; the assertion says the terminal-status probe was never
   consulted while the pending witness was live. The likely cause is a timing
   window under load, but the cause is unconfirmed and no fix or ticket
-  exists. Rerun it in isolation before blaming an unrelated change; a
-  repeatable failure is a real backstop regression.
+  exists. On 2026-12-17 (Linux, Python 3.12.12) it failed again in a full run
+  (1 failed, 3179 passed, 27 skipped), then failed one of three isolated
+  reruns. Its file passed 41/41 and a later full run passed, so load from the
+  full suite is not required. Rerun it several times in isolation before
+  blaming an unrelated change; one isolated failure does not prove a
+  regression, but a consistent failure is a real backstop regression.
 - **`tests/test_config.py::test_layout_context_artifact_symlink_rejected`
   fails on Python 3.11 on bases before its fix** with `DID NOT RAISE
   ConfigError`, and passes on 3.12. Configuration admission listed context

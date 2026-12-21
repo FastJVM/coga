@@ -411,3 +411,10 @@ checks:
     base: 835c1142bde8d707ca9845d6d31a58c9f33406c9
     detail: "Exit 2 with \"No such command 'promote-recurring'\"."
 ```
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: the supervisor backstop test also fails in isolation
