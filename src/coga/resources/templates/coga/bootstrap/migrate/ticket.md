@@ -46,6 +46,14 @@ Steps, in order:
   tickets are not deleted.
 - **drop-shared-log.** Deletes `coga/log.md`, tracked or not, clean or dirty.
   A symlink or non-file at that path is the only conflict.
+- **drop-deleted-step-contexts.** Removes step contexts the package no
+  longer ships, now `coga/steps/code/address-pr-comments`, from every
+  directory ticket's frozen workflow steps, terminal and parked tickets
+  included. Until then `coga validate` reports each as `broken-context`. A
+  step whose list empties loses its `contexts:` key and falls back to the
+  workflow's inline section for that step. Every other byte stays. A snapshot
+  the line edit cannot fix exactly, such as a flow-style list, is a note and
+  left alone; a loose ticket is fixed on the next run, after it moves.
 
 The log is read best-effort: a read error treats it as empty, and bytes that
 are not UTF-8 read as replacement characters. Nothing in its content refuses

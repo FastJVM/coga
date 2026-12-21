@@ -443,7 +443,7 @@ def test_compose_ticket_loop_only_for_task_tickets(
         "docs/with-review",
     ],
 )
-def test_bundled_review_step_composes_address_pr_comments_context(
+def test_bundled_review_step_composes_inline_owner_review(
     repo: Path,
     workflow_name: str,
 ) -> None:
@@ -467,16 +467,15 @@ def test_bundled_review_step_composes_address_pr_comments_context(
     )
     review_step = steps[review_index - 1]
 
-    assert review_step["contexts"] == ["coga/steps/code/address-pr-comments"]
+    assert "contexts" not in review_step
 
     ticket.frontmatter["step"] = f"{review_index} (review)"
     hold_by_owner(ticket)
     ticket.write(ref.ticket_path)
     prompt = compose_prompt(cfg, ref, read_ticket(ref))
 
-    assert "Current step: review — coga/steps/code/address-pr-comments" in prompt
-    assert "Leave the final bump and merge to the owner." in prompt
-    assert "A pure prose edit does not require pytest" in prompt
+    assert "The owner reviews and merges the PR, and the final bump closes" in prompt
+    assert "`coga close-merged` closes the ticket for you" in prompt
 
 
 def test_created_ticket_implement_prompt_includes_code_citation_guidance(

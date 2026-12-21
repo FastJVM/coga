@@ -203,8 +203,10 @@ is `coga status` and the ticket bodies; stage posture is
   ordinary-ticket workflow; recurring worktrees are outside it.
   See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
 - **The code review step stays a human gate (2026-09-13).** Rather than
-  auto-launching `code/address-pr-comments` or blocking merges on unresolved
-  threads, the owner reads them at the `review` gate before merging.
+  auto-launching a fix-up agent or blocking merges on unresolved threads, the
+  owner reads them at the `review` gate before merging. The
+  `address-pr-comments` step context, command and recurring sweep were
+  deleted on 2026-12-20; the `review` step is an inline owner instruction.
   Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) ("Code review
   gate", "Obligations the merge does not discharge"). Evidence for the
   obligations rule (Dream 2026-W43): three tickets closed with recorded,

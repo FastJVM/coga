@@ -450,7 +450,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return company
 
 
-def test_address_pr_comments_period_inherits_repository_routing(repo: Path) -> None:
+def test_delegating_period_inherits_repository_routing(repo: Path) -> None:
     """A shipped period must materialize when Claude is not configured."""
     config_path = repo / "coga.toml"
     config_path.write_text(
@@ -458,16 +458,16 @@ def test_address_pr_comments_period_inherits_repository_routing(repo: Path) -> N
         encoding="utf-8", newline="\n",
     )
     shutil.copytree(
-        _TEMPLATES_COGA_OS / "recurring" / "address-pr-comments",
-        repo / "recurring" / "address-pr-comments",
+        _TEMPLATES_COGA_OS / "recurring" / "resolve-conflicts",
+        repo / "recurring" / "resolve-conflicts",
     )
     outcome = create_named(
-        load_config(repo), "address-pr-comments", now=datetime(2026, 9, 21, 8, 0)
+        load_config(repo), "resolve-conflicts", now=datetime(2026, 9, 21, 8, 0)
     )
     ticket = Ticket.read(outcome.ref.ticket_path)
     assert ticket.frontmatter["owner"] == "marc"
     assert ticket.frontmatter["agent"] == "codex"
-    assert ticket.frontmatter["delegate"] == "bootstrap/address-pr-comments"
+    assert ticket.frontmatter["delegate"] == "bootstrap/resolve-conflicts"
 
 
 # --- coga recurring list: the read-only schedule view ------------------------

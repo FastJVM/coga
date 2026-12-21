@@ -18,7 +18,7 @@ Follow the expansion:
   lead to the command ticket at `coga/bootstrap/<name>/` or its packaged copy.
 - `recurring launch <name>` → the recurring job `recurring/<name>/`, and its
   `delegate:` target if its ticket has one (as
-  [address-pr-comments](../../../../recurring/address-pr-comments/ticket.md)
+  [resolve-conflicts](../../../../recurring/resolve-conflicts/ticket.md)
   does).
 - `launch <slug>` → a task (`build` → `coga-build`).
 - Any other built-in → core code in `src/coga/`. Some built-ins still run

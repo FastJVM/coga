@@ -515,3 +515,96 @@ def test_the_seeded_old_layout_fixture_migrates_cleanly(tmp_path: Path) -> None:
     report = _cli(repo, "validate", "--json")
     kinds = {issue["kind"] for issue in json.loads(report.stdout)["issues"]}
     assert "legacy-shared-log" not in kinds
+
+
+# --- drop-deleted-step-contexts ------------------------------------------------
+
+FROZEN_REVIEW = """
+---
+title: Frozen
+status: {status}
+owner: marc
+workflow:
+  name: code/with-review
+  steps:
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+  - name: review
+    contexts:
+    - coga/steps/code/address-pr-comments
+    assignee: owner
+{step}---
+
+## Description
+
+Names coga/steps/code/address-pr-comments in prose, which stays.
+
+<!-- coga:blackboard -->
+"""
+
+
+def test_apply_drops_the_deleted_review_context_from_every_snapshot(repo: Path) -> None:
+    tasks = repo / "tasks"
+    _write(tasks / "live" / "ticket.md", FROZEN_REVIEW.format(status="active", step="step: 1 (implement)\n"))
+    _write(tasks / "_parked" / "finished" / "ticket.md", FROZEN_REVIEW.format(status="done", step=""))
+    _write(tasks / "untouched" / "ticket.md", TICKET)
+    live_before = (tasks / "live" / "ticket.md").read_text(encoding="utf-8")
+    untouched_before = (tasks / "untouched" / "ticket.md").read_text(encoding="utf-8")
+
+    report = _migrate(repo)
+
+    assert report.returncode == 0, report.stderr
+    assert "would drop deleted step context from tasks/live/ticket.md" in report.stdout
+    assert "would drop deleted step context from tasks/_parked/finished/ticket.md" in report.stdout
+    assert "2 change(s) planned" in report.stdout
+    assert (tasks / "live" / "ticket.md").read_text(encoding="utf-8") == live_before
+
+    first = _migrate(repo, "--apply")
+
+    assert first.returncode == 0, first.stderr
+    expected = live_before.replace(
+        "  - name: review\n    contexts:\n    - coga/steps/code/address-pr-comments\n",
+        "  - name: review\n",
+    )
+    assert expected != live_before
+    assert (tasks / "live" / "ticket.md").read_text(encoding="utf-8") == expected
+    finished = (tasks / "_parked" / "finished" / "ticket.md").read_text(encoding="utf-8")
+    assert "    - coga/steps/code/address-pr-comments\n" not in finished
+    assert "Names coga/steps/code/address-pr-comments in prose" in finished
+    assert (tasks / "untouched" / "ticket.md").read_text(encoding="utf-8") == untouched_before
+
+    second = _migrate(repo, "--apply")
+
+    assert second.returncode == 0, second.stderr
+    assert second.stdout.strip() == "Nothing to do."
+
+
+def test_a_step_keeps_its_other_contexts(repo: Path) -> None:
+    path = repo / "tasks" / "mixed" / "ticket.md"
+    _write(path, FROZEN_REVIEW.format(status="active", step="").replace(
+        "    - coga/steps/code/address-pr-comments\n",
+        "    - coga/steps/code/address-pr-comments\n    - team/review-notes\n",
+    ))
+
+    result = _migrate(repo, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    text = path.read_text(encoding="utf-8")
+    assert "  - name: review\n    contexts:\n    - team/review-notes\n    assignee: owner\n" in text
+
+
+def test_a_snapshot_the_line_edit_cannot_fix_is_a_note(repo: Path) -> None:
+    path = repo / "tasks" / "flow" / "ticket.md"
+    _write(path, FROZEN_REVIEW.format(status="active", step="").replace(
+        "    contexts:\n    - coga/steps/code/address-pr-comments\n",
+        "    contexts: [coga/steps/code/address-pr-comments]\n",
+    ))
+    before = path.read_text(encoding="utf-8")
+
+    result = _migrate(repo, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    assert "drop-deleted-step-contexts: tasks/flow/ticket.md: cannot drop" in result.stderr
+    assert path.read_text(encoding="utf-8") == before

@@ -64,7 +64,6 @@ FRESH_SCAFFOLDS: tuple[str, ...] = (
 # Written once by init; upgrades never refresh it, so a job bundled later stays
 # disabled until a repo selects it. Owner review decides this default list.
 FRESH_RECURRING_SELECTION: tuple[str, ...] = (
-    "address-pr-comments",
     "autofix",
     "blackboard-size",
     "blocker-reminders",

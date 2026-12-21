@@ -408,11 +408,109 @@ def plan_drop_shared_log(cfg: Config) -> Plan:
     return plan
 
 
+# --- drop-deleted-step-contexts -------------------------------------------------
+
+# Step contexts the package no longer ships. A frozen workflow snapshot that
+# still lists one fails `coga validate` (`broken-context`) and compose.
+DELETED_STEP_CONTEXTS: frozenset[str] = frozenset({
+    "coga/steps/code/address-pr-comments",
+})
+
+
+def _without_deleted_contexts(frontmatter: dict) -> dict | None:
+    """The frontmatter with deleted refs dropped from frozen steps, else None."""
+    workflow = frontmatter.get("workflow")
+    if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
+        return None
+    changed = False
+    steps = []
+    for step in workflow["steps"]:
+        contexts = step.get("contexts") if isinstance(step, dict) else None
+        if isinstance(contexts, list) and DELETED_STEP_CONTEXTS & set(contexts):
+            kept = [ref for ref in contexts if ref not in DELETED_STEP_CONTEXTS]
+            step = {k: v for k, v in step.items() if k != "contexts"}
+            if kept:
+                step = {**step, "contexts": kept}
+            changed = True
+        steps.append(step)
+    if not changed:
+        return None
+    return {**frontmatter, "workflow": {**workflow, "steps": steps}}
+
+
+def _drop_context_lines(text: str) -> str | None:
+    """Delete each block-list line naming a deleted ref, and a `contexts:` key it empties.
+
+    Every other byte is unchanged. None when the frontmatter is not fenced.
+    """
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return None
+    close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if close is None:
+        return None
+    items = {f"- {ref}" for ref in DELETED_STEP_CONTEXTS}
+    head = [line for line in lines[1:close] if line.strip() not in items]
+    out: list[str] = []
+    for index, line in enumerate(head):
+        if line.strip() == "contexts:":
+            indent = len(line) - len(line.lstrip())
+            following = head[index + 1] if index + 1 < len(head) else ""
+            child = len(following) - len(following.lstrip())
+            if not (following.lstrip().startswith("- ") and child >= indent):
+                continue
+        out.append(line)
+    return lines[0] + "".join(out) + "".join(lines[close:])
+
+
+def plan_drop_deleted_step_contexts(cfg: Config) -> Plan:
+    """Plan dropping deleted step contexts from every frozen workflow snapshot.
+
+    Covers every directory ticket, terminal and parked ones included: a done
+    ticket's snapshot fails validation just like a live one. A loose ticket is
+    left to the next run, after tickets-to-directories has moved it. A
+    snapshot the line edit cannot fix exactly is a note.
+    """
+    plan = Plan()
+    root = tasks_dir(cfg)
+    if root.is_symlink() or not root.is_dir():
+        return plan
+    files = _tree_files(root, Plan())  # tickets-to-directories reports walk problems
+    for rel in sorted(f for f in files if f.endswith("/ticket.md")):
+        source = root / rel
+        if source.is_symlink():
+            continue
+        shown = _show(cfg, source)
+        try:
+            text = source.read_bytes().decode("utf-8")
+            frontmatter = Ticket.parse(text).frontmatter
+        except (OSError, UnicodeError, TicketError):
+            continue  # validate reports an unreadable ticket on its own
+        expected = _without_deleted_contexts(frontmatter)
+        if expected is None:
+            continue
+        updated = _drop_context_lines(text)
+        try:
+            reparsed = Ticket.parse(updated).frontmatter if updated is not None else None
+        except TicketError:
+            reparsed = None
+        if reparsed != expected:
+            plan.notes.append(f"{shown}: cannot drop the deleted step context by line; remove it by hand")
+            continue
+        plan.changes.append(Change(
+            action="drop", done="dropped",
+            detail=f"deleted step context from {shown}",
+            perform=partial(atomic_write_text, source, updated),
+        ))
+    return plan
+
+
 STEPS: tuple[Step, ...] = (
     Step(name="tickets-to-directories", plan=plan_tickets_to_directories),
     Step(name="created-backfill", plan=plan_created_backfill),
     Step(name="recurring-ledger", plan=plan_recurring_ledger),
     Step(name="drop-shared-log", plan=plan_drop_shared_log),
+    Step(name="drop-deleted-step-contexts", plan=plan_drop_deleted_step_contexts),
 )
 
 
