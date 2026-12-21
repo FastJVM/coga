@@ -12,7 +12,7 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 1 (brief-and-hand-off)
+step: 2 (human-executes)
 agent: claude
 ---
 
@@ -111,3 +111,18 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Brief (brief-and-hand-off, 2026-12-20)
+
+**Goal:** clear the `empty-description` validate-drift class, or record an accepted decision.
+
+**Live state (read-only check):** `coga validate --json` reports **no** `empty-description` issues (kinds present: broken-context, large-blackboard, obsolete-key only). All three members are already resolved by the owner:
+- `fix-coga-show`: owner-written description now present (status active).
+- `fix-logging-so-it-s-only-centralized`: canceled 2026-12-11 with reason "Superseded: logging was decentralized into per-ticket events.log and per-session coga/log/*.log".
+- `v1/bug-in-recurring-compile-problem`: canceled 2026-12-18 with reason "Empty body; recurring has been rewritten since … Refile with a repro if it recurs."
+
+**Owner steps (human-executes):** 1. Confirm the three resolutions above match intent. 2. Nothing else to do; no accepted-warning context is needed because the class is empty. 3. `coga bump` the owner step.
+
+**Irreversible action:** none remaining (the cancellations already happened and were recorded by the owner).
+
+**Done check (verify-read-only):** `coga validate --json` has zero issues with kind `empty-description`; then close the ticket.
