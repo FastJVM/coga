@@ -44,10 +44,12 @@ rerouted to flow; whether that refusal aborts the caller is covered in
 
 ## Triage
 
-Every important post @'s the owner of the task it is raised under — the same
-`[project] [owner]` mention every Coga post carries (`SlackChannel.render_text`).
-There is no separate recipient setting. The owner is the triage point whether
-or not they end up acting, and does one of three things:
+An important post raised under a task @'s that task's owner, with the same
+`[project] [owner]` mention as other posts about a ticket. There is no separate
+recipient setting. Alerts about the sweep itself (templates a scan skipped, a
+recurring worktree that could not be created, a push that did not publish)
+belong to no ticket: they carry only `[project]` and ping nobody. The owner is
+the triage point whether or not they end up acting, and does one of three things:
 
 - handle it;
 - @ someone in the Slack thread;
