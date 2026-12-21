@@ -35,7 +35,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -370,3 +370,60 @@ Each has a default the spec already uses; the owner can overrule it in
 3. **Codex on Linux cannot detach** work from inside its sandbox. Default:
    document it and rely on the 6-hour limit. Work longer than that needs a
    raised limit, a Claude step, or a human to start it.
+
+## Evaluator review
+
+**Needs revision before implementation.** The body sections compose correctly.
+The frozen workflow matches `code/design-then-implement`. The shared supervisor,
+limit resolution and packaged megalaunch caller fit one PR.
+
+### Must fix, in priority order
+
+1. **Bound teardown independently of PTY closure.** In
+   `src/coga/repl_supervisor.py::run_with_done_marker`, the loop waits for
+   PTY EOF before `waitpid`. A new-session job can inherit the slave and keep
+   the queue stuck after the agent exits. On Linux a Python agent starting
+   `sleep 3` with `start_new_session=True` and a 0.5 s max-session returned
+   at 3.02 s with inherited stdio, versus 0.50 s with all streams redirected.
+   By then the survivor would be reported dead. Require observing agent exit
+   during teardown even with the PTY open. Test a survivor holding the PTY
+   beyond the recheck grace and assert bounded return and its live PID.
+2. **Define safe command text for every destination.** The proposed `ps`
+   invocation rendered a synthetic `testvalue\npart2` as `testvalue part2`
+   on Linux. `src/coga/text.py::redact_values` only replaces exact strings.
+   Raw Linux argv can also contain newlines that split the single-line
+   reason parsed by `src/coga/blackboard.py::scan_blockers`.
+   `recurring_runner._block_if_unfinished` also sends that reason to Slack.
+   Prefer executable name and PID where argv cannot be safely redacted.
+   Require one-line, control-safe text and tests for multiline secrets and
+   secrets crossing the 120-character cut before publishing any command.
+3. **Preserve every job in recurring outcomes.** In
+   `src/coga/recurring_runner.py`, `_log_outcome` calls `_one_line` with a
+   300-character cap. Two 120-character commands produced 438 characters
+   with the blocker prefix and lost the second PID and status. Specify how
+   timeout reports bypass that cap or narrow the outcome requirement.
+   Test the actual outcome line on ordinary and delegated runs. Also scope
+   the guarantee for late completion since `_task_outcome` replaces detail
+   for done/canceled tickets and `_record_outcome` drops it on success.
+4. **Keep the pre-stop tree.** `BackgroundProcess(pid, command, alive)`
+   cannot distinguish dead wrappers from leaves after reparenting.
+   Retain parent IDs or a leaf flag at capture, or report every process.
+   Specify a fresh sample at both timeout decisions, including max-session
+   with no idle polling (see `tests/test_repl_supervisor.py`,
+   `test_max_session_terminates_output_producing_child`). Test a wrapper and
+   child with different fates and a job ending just before the longer limit.
+5. **Scope the platform promises.** Make per-job acceptance POSIX-only and
+   test the fixed Windows sentence separately. Remove the claim that the
+   longer idle limit protects Windows jobs. `src/coga/repl_supervisor_nt.py::run`
+   ignores idle limits, as documented in `coga/launch` (“Options and exits”).
+
+### Recommendations
+
+- Schedule sampling against the next deadline. The POSIX loop's 0.25 s
+  select interval exceeds the proposed 0.125 s sample at 0.5 s idle.
+  Test with an open silent pipe because `_run_through_pty_idle` uses
+  always-readable `/dev/null`. Update `src/coga/commands/launch.py` flag help.
+- The exact recipe under a Linux stand-in returned the job PID, reparented
+  it to PID 1 and wrote a completion line after the 0.5 s idle teardown.
+  Keep the agent-specific caveats and native release checks. This probe
+  did not exercise a real agent, macOS or Windows.
