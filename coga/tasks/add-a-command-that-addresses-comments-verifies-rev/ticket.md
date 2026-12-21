@@ -27,7 +27,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -124,13 +124,13 @@ ordinary ticket.
 ## Design decisions (owner, 2026-12-20, attended implement session)
 
 - Name: `merge-prs` — command ticket `bootstrap/merge-prs` (agent-backed, no
-  `ticket.py`, no core code), alias `merge-prs = launch bootstrap/merge-prs`,
+  `ticket.py`, no command handler), alias `merge-prs = launch bootstrap/merge-prs`,
   recurring template `recurring/merge-prs` with `delegate: bootstrap/merge-prs`,
   daily. Same shape as `resolve-conflicts`; microkernel: argv alias + edge ticket.
 - Per PR: skip (draft/fork/base/conflicting/human-review/in-progress) →
   address comments (marker + exact lease, mechanics owned inline because the
-  step context is being deleted) → verify (repo-required checks + `gh pr checks`)
-  → review → merge like `code/merge-pr` (`--match-head-commit`).
+  step context is being deleted) → review → verify locally before push
+  → check GitHub and recheck eligibility → merge like `code/merge-pr` (`--match-head-commit`).
 - Review failure: fix clear in-scope defects, re-verify, then merge; ambiguous
   findings get one marker comment keyed to the head OID and the PR stays
   unmerged (`review-failed` / `verify-failed` / `needs-human`).
@@ -147,6 +147,7 @@ ordinary ticket.
 
 ## Dev
 
+reviewed: 6209084590a478c18c73aff5afad51a0091ed6a6
 branch: coga/add-a-command-that-addresses-comments-verifies-r
 base: main
 remote: origin
@@ -173,10 +174,27 @@ remote: origin
   coga-dev/current-direction (the human-review-gate decision now records the
   merging sweep). coga-dev/microkernel needs no change (edge ticket + alias).
 - Limitation: the sweep is an agent prompt. No end-to-end run against live
-  PRs was done; tests pin the contract text, wiring and packaging only.
+  PRs was done; tests cover the prompt, wiring, packaging and recurring closure.
 - Ticket-exit note: `git/ticket-exit` currently pushes plain
   `git push <remote> <branch>`, not `--force-with-lease`. Either way, a stale
   local ticket branch is rejected rather than discarding sweep commits.
+
+## Peer review
+
+Codex reviewed Claude's initial diff and reproduced the detached-HEAD
+refusal in a disposable recurring run. The owner asked to fix the findings.
+The correction keeps publication with the runner, isolates PR edits, keeps
+open decisions across retries and verifies current eligibility and merge
+outcome. Rebased via git/ticket-enter and pushed the reviewed head using an
+exact lease against bd111c7ff370aef13346260e4a4cc15fae46974e. The upstream
+matches the approved head. PR preparation renders with all 25 files covered.
+
+The initial Linux review on bd111c7ff370aef13346260e4a4cc15fae46974e
+(Pop!_OS 24.04 LTS, Python 3.12.12, PYTHONPATH=$PWD/src .venv/bin/python
+-m pytest -q) passed 3188, skipped 27, failed 0 in 231.65s. Current receipts
+follow. Both repo validation errors also occur on the base, on tickets
+session-publish-refuses-a-carried-ticket-on-its-ow and
+session-publish-refuses-mergeable-state-on-a-stale.
 
 ## PR
 
@@ -184,63 +202,89 @@ remote: origin
 title: Add merge-prs to address, verify, review and merge open PRs
 author: claude
 author_evidence: >-
-  Attended implement session on Claude Opus 5.5; design choices made by the
-  owner in that session (see Design decisions).
-head: bd111c7ff370aef13346260e4a4cc15fae46974e
-base: e07bc18fc4a666d4425a7942e082e30271f228ea
+  Claude Opus 5.5 implemented the owner-approved design. Codex authored
+  the peer-review corrections and their tests in the review session.
+head: 6209084590a478c18c73aff5afad51a0091ed6a6
+base: c8ef6c8a03a321e1ed8a2dbdd703a724afda7ad3
 depth: deep
 rationale: >-
-  New unattended command that merges PRs and closes tickets; it changes the
-  owner review-gate posture, so the full contract text deserves a read.
+  The sweep can merge open PRs and finish tickets at the owner gate.
+  Review the authority checks and the detached publication path.
 implementation: >-
-  Adds the stateless agent command ticket bootstrap/merge-prs (alias
-  `coga merge-prs [PR]`) and the daily delegated recurring/merge-prs template.
-  Per open PR on main it skips PRs whose owning ticket is not at its final
-  owner gate, addresses comments under marker and exact-lease rules, reviews,
-  runs the repo's required checks, merges like code/merge-pr with
-  --match-head-commit or posts a head-keyed verdict comment, then runs
-  coga close-merged. Selects merge-prs instead of address-pr-comments in this
-  repo and for fresh repos.
+  The agent command coga merge-prs [PR] and its daily delegate address
+  review comments, verify and review the head, and merge eligible PRs
+  targeting main with --match-head-commit. The sweep holds unresolved
+  decisions and confirms the merge state. It runs close-merged once.
+  Matching ticket closures travel with the recurring batch.
 deviations: >-
-  None from the owner-approved design. address-pr-comments is disabled, not
-  deleted; the companion deletion ticket removes it afterwards.
+  The command stays at the edge. Two scripts share the runner's publication
+  target because recurring work uses detached HEAD. The companion deletion
+  ticket must follow this change. The previous job is disabled here.
 limitations: >-
-  Agent-prompt behavior was not exercised against live PRs; tests pin text,
-  alias, delegation, selection and packaging.
+  No live GitHub writes or real agent sweep were exercised. GitHub behavior
+  is prompt-driven. The daily agent job requires a terminal. Windows and
+  macOS verification are deferred to release.
 files:
-  coga/recurring/jobs.toml: Disable address-pr-comments and select merge-prs in this repo.
-  docs/contexts/coga-dev/current-direction/SKILL.md: Record the owner's merging-sweep decision beside the human review gate.
-  src/coga/aliases.py: Add the merge-prs default alias.
-  src/coga/commands/update.py: Fresh repos select merge-prs instead of address-pr-comments.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: List the merge-prs verb.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md: Name merge-prs as a shipped agent command ticket.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: Branch-to-merge names the sweep as a merger at the owner gate.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: merge-prs is a silent delegated template.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: Code review gate notes the merging sweep.
-  src/coga/resources/templates/coga/bootstrap/merge-prs/ticket.md: The new command contract.
-  src/coga/resources/templates/coga/recurring/merge-prs/ticket.md: Daily delegated recurring template.
-  tests/required_package_resources.txt: Require both new package owners.
-  tests/test_aliases.py: Alias rewrite keeps the PR selector.
-  tests/test_packaging.py: Contract pins, lazy carrier, installed-wheel parent list.
-  tests/test_recurring.py: Delegated period inherits repo routing for merge-prs too.
-  tests/test_recurring_state.py: merge-prs is a bundled recurring job.
-  tests/test_validate.py: merge-prs is an accepted shipped delegate target.
+  coga/recurring/jobs.toml: "Disable address-pr-comments and select merge-prs in this repo."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Record the owner's merging-sweep decision beside the human review gate."
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "Document how the runner passes its publication target to the child."
+  src/coga/aliases.py: "Add the merge-prs default alias."
+  src/coga/commands/update.py: "Fresh repos select merge-prs instead of address-pr-comments."
+  src/coga/recurring_checkout.py: "Expose the publication remote and base only to consumers in the recurring root."
+  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.md: "Describe eligibility and publication in detached recurring runs."
+  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.py: "Require a matching publication target before closing in the recurring worktree."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "List the merge-prs verb."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md: "Name merge-prs as a shipped agent command ticket."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Describe sweep merges and how the recurring runner publishes completed PR tickets."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "merge-prs is a silent delegated template."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Code review gate notes the merging sweep."
+  src/coga/resources/templates/coga/bootstrap/merge-prs/ticket.md: "The new command contract."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: "Link the detached recurring publication rule."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: "Leave matching completed PR tickets for the recurring publication."
+  src/coga/resources/templates/coga/recurring/merge-prs/ticket.md: "Daily delegated recurring template."
+  tests/required_package_resources.txt: "Require both new package owners."
+  tests/test_aliases.py: "Alias rewrite keeps the PR selector."
+  tests/test_compose.py: "Verify markers and ordering in both attended and recurring prompts."
+  tests/test_packaging.py: "Contract pins, lazy carrier, installed-wheel parent list."
+  tests/test_recurring.py: "Delegated period inherits repo routing for merge-prs too."
+  tests/test_recurring_state.py: "merge-prs is a bundled recurring job."
+  tests/test_recurring_worktree.py: "Exercise real Git publication and mark done with fake GitHub responses."
+  tests/test_validate.py: "merge-prs is an accepted shipped delegate target."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 6209084590a478c18c73aff5afad51a0091ed6a6
+  base: c8ef6c8a03a321e1ed8a2dbdd703a724afda7ad3
+  detail: >-
+    Codex independently reviewed Claude's implementation with no session
+    overlap. I wrote and self-reviewed the corrections, reread the full
+    25-file diff and traced both launch paths, repeated decisions, stale
+    heads, check failures, queued merges and owner gates. No open findings.
 checks:
-  - command: .venv/bin/python -m pytest -q
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q"
     status: passed
-    head: bd111c7ff370aef13346260e4a4cc15fae46974e
-    base: e07bc18fc4a666d4425a7942e082e30271f228ea
-    detail: "3188 passed, 27 skipped in 224s."
-  - command: .venv/bin/coga validate --json
+    head: 6209084590a478c18c73aff5afad51a0091ed6a6
+    base: c8ef6c8a03a321e1ed8a2dbdd703a724afda7ad3
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.12.12. 3191 passed, 27 skipped in 246.80s, 0 failed. Includes real recurring publication to a temporary bare remote and simulated gh."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/coga validate --task \"$COGA_TASK_SLUG\" --json"
     status: passed
-    head: bd111c7ff370aef13346260e4a4cc15fae46974e
-    base: e07bc18fc4a666d4425a7942e082e30271f228ea
-    detail: >-
-      59 issues, same count as without the change; the only errors are
-      pre-existing broken-context errors on two session-publish tickets.
+    head: 6209084590a478c18c73aff5afad51a0091ed6a6
+    base: c8ef6c8a03a321e1ed8a2dbdd703a724afda7ad3
+    detail: "One ticket checked, no issues."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/coga validate --json"
+    status: failed
+    head: 6209084590a478c18c73aff5afad51a0091ed6a6
+    base: c8ef6c8a03a321e1ed8a2dbdd703a724afda7ad3
+    detail: "Exit 1. All 57 warnings and both missing coga/git/session-publish context errors match the base after normalizing checkout paths."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 6209084590a478c18c73aff5afad51a0091ed6a6
+    base: c8ef6c8a03a321e1ed8a2dbdd703a724afda7ad3
+    detail: "No whitespace errors."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/coga recurring list"
+    status: passed
+    head: 6209084590a478c18c73aff5afad51a0091ed6a6
+    base: c8ef6c8a03a321e1ed8a2dbdd703a724afda7ad3
+    detail: "Daily merge-prs at 07:00, address-pr-comments disabled."
 ```
