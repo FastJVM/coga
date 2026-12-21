@@ -38,7 +38,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -256,3 +256,22 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/overnight-2-make-megalaunch-loop-until-no-approv
 base: main
 remote: origin
+
+## Evaluator review
+
+**Resolve before implementation.** The body sections compose correctly. The frozen workflow, attached contexts and single edge script fit the work. Overnight/1 is still at owner review. Its approval checks are a prerequisite. Queue symbols below refer to `src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py`.
+
+### Must fix, highest impact first
+
+1. **Recovery can reinstate a withdrawn approval.** Reproduced in disposable Git with packaged `workflows/_scripts/git/ticket-enter/run.py` and `return_to_start_branch`. Branch A from main with B approved, withdraw B's approval on main, enter A's existing branch (clean index and tree), then return. The working diff on main adds `megalaunch: true` back to B. The helper's `committed` list carries every difference against the start branch, including stale files A never edited. The next sweep can launch B. Require recovery to preserve newer unrelated base state or stop before overwriting it. Test this alongside `tests/test_ticket_enter_exit.py::test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch`, which protects genuine branch edits.
+2. **Keep failures visible and exclude them from the drain.** After a successful owner handoff, a later enter failure for the same slug has `launched=False`. The proposed row rule drops it, so `MegalaunchRun.counts` and the CLI can report success. Retain failures even after launches. Specify that a launch clears a prior provisional skip (see `tests/test_megalaunch.py::test_megalaunch_dependency_drain_reaches_fixed_point`). Check `failed_slugs` before any drain resolution or release, including in the same pass. A failed exit can leave a blocked ticket with a satisfied dependency. The sweep guard alone permits an automatic retry.
+3. **Make recovery outcomes explicit.** In `_launch_chain` enter exceptions use literal `stops_run=True` and can occur before `entered` is assigned. Post-enter refusal, handoff and removal can return skipped or completed. Merely setting `stops_run` on those rows when recovery fails leaves exit code 0. Require every refused recovery to produce `failed`, including detached HEAD (report detachment, no path required). Preserve recorded exit failures ahead of timeout/nonzero handling, where the agent path currently tests `stop.stops_run`. Give checkout and transport stops priority over a simultaneous third failure.
+4. **Define attempt and deadline boundaries.** Today only returns from `_launch_until_stop` use the attempt formula. Applying it to every row charges unreadable scans and drain preparation failures. Test an unreadable ticket followed by a ready one with `--max-tasks 1`. In `_run_selection`, phase 1 can start multiple agent interviews before phase 3 checks any limit. Specify whether the deadline covers those interviews. Check it before drain release and launch, and settle the stop reason when the last pick exactly exhausts the budget.
+5. **Correct the pass timing test.** `_run_sweep` snapshots refs and reads each ticket when reached. Approving a later ref can launch it in the same pass. The drain also re-lists immediately. Require pickup by the next pass if still eligible. For the three-pass test approve an already visited ref or create a new active ticket. Count from 1 (`pass_number=1` plus a pre-increment starts at 2).
+
+### Optional recommendations
+
+- Describe 45 minutes as an estimate for three continuously idle sessions. Output resets the idle timer in `src/coga/repl_supervisor.py` and `src/coga/session_limits.py::resolve_max_session` has no implicit cap.
+- Reuse the real Git `te` fixture in `tests/test_ticket_enter_exit.py`. The cited `tests/test_megalaunch.py` assertions cover exec failure and ordinary nonzero exits and should still hold.
+
+Baseline on Linux before implementation, `.venv/bin/python -m pytest -q tests/test_megalaunch.py tests/test_ticket_enter_exit.py -k 'megalaunch or return_to_start_branch'` passed 90 tests. `.venv/bin/python -m coga.validate --json` exited 1 before review edits. Two unrelated `session-publish-refuses-*` tickets reference missing `coga/git/session-publish`. No issue on this ticket.
