@@ -288,13 +288,6 @@ def log_files(cfg: Config) -> list[Path]:
     return [*session_log_files(cfg), *retired_log_files(cfg), *ticket_log_files(cfg)]
 
 
-def _read_text(path: Path) -> str | None:
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return None
-
-
 @dataclass(frozen=True)
 class LogEvent:
     """An original byte span. Opaque/incomplete spans never acquire an age."""
@@ -383,10 +376,7 @@ def ref_tag_for_path(cfg: Config, path: Path) -> str:
     return path.name
 
 
-def _fold_last_activity(path: Path, out: dict[str, datetime]) -> None:
-    text = _read_text(path) if path.is_file() else None
-    if text is None:
-        return
+def _fold_last_activity(text: str, out: dict[str, datetime]) -> None:
     for line in log_lines(text):
         match = _LINE_RE.match(line)
         if not match:
@@ -407,11 +397,15 @@ def last_activity_map(cfg: Config) -> dict[str, datetime]:
     Reads `log_files`: session logs, retired logs and every live ticket log.
     The maximum timestamp per ref wins, because across files a later line is
     not a later time. Lines without a parseable timestamp are
-    skipped. Idle detection (`recurring_activity`) reads this.
+    skipped. A failed read raises OSError so idle detection can report it.
     """
     out: dict[str, datetime] = {}
     for path in log_files(cfg):
-        _fold_last_activity(path, out)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeError as exc:
+            raise OSError(f"cannot decode {path}: {exc}") from exc
+        _fold_last_activity(text, out)
     return out
 
 
@@ -424,10 +418,14 @@ def last_activity_for(cfg: Config, tickets: dict[str, Path]) -> dict[str, dateti
     out: dict[str, datetime] = {}
     for ref, directory in tickets.items():
         log = ticket_log_path(directory)
-        if log.is_symlink():
+        if log.is_symlink() or not log.is_file():
             continue
+        try:
+            text = log.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue  # The status listing tolerates an unavailable timestamp.
         found: dict[str, datetime] = {}
-        _fold_last_activity(log, found)
+        _fold_last_activity(text, found)
         latest = max(found.values(), default=None)
         if latest is not None:
             out[ref] = latest

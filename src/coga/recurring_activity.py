@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+import typer
+
 from coga.config import Config
 from coga.logfile import last_activity_map
 
@@ -37,6 +39,8 @@ def check_activity(cfg: Config, today: date) -> RepoActivity:
             default=None,
         )
     except OSError as exc:
+        # The format bridge also checks activity on a forced sweep.
+        typer.echo(f"Recurring activity unknown ({exc}); treating repo as active.", err=True)
         return RepoActivity(error=str(exc))
     return RepoActivity(
         last_human=last,

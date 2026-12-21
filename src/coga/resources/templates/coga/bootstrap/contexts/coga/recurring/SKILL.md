@@ -116,8 +116,8 @@ commit and publish the result. Until a template is migrated, the sweep, a
 named launch and `coga validate` refuse it rather than re-fire a
 serviced period.
 
-A sweep never runs this migration: while `coga/log.md` exists every sweep,
-forced or not, refuses and names `coga launch bootstrap/migrate -- --apply`
+A sweep never runs this migration. If the tree being swept contains
+`coga/log.md`, even a forced sweep refuses and names `coga launch bootstrap/migrate -- --apply`
 ([inactivity](scheduling/inactivity/SKILL.md)). Until 2027-01-31 the
 temporary format bridge ([coga/git](../git/SKILL.md#format-migration-bridge))
 still covers a named launch: it asks first when attended, and otherwise

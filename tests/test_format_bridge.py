@@ -242,6 +242,9 @@ def test_bootstrap_targets_and_terminal_tickets_are_exempt(bx):
 def test_a_sweep_refuses_while_the_shared_log_exists(bx, args):
     """Its history is invisible to the inactivity gate; the migration is one command."""
     _legacy(bx)
+    # A local deletion has not migrated the base the sweep will actually use.
+    (bx.coga_os / "log.md").unlink()
+    before = _status(bx)
     head = _remote_head(bx)
 
     result = _coga(bx, "recurring", *args)
@@ -249,9 +252,10 @@ def test_a_sweep_refuses_while_the_shared_log_exists(bx, args):
     assert result.returncode == 2, result.stdout + result.stderr
     assert "coga/log.md is retired" in result.stderr
     assert "coga launch bootstrap/migrate -- --apply" in result.stderr
+    assert "push the migration to the base branch" in result.stderr
     assert "Created recurring/weekly" not in result.stdout
     assert _remote_head(bx) == head
-    assert _status(bx) == ""
+    assert _status(bx) == before
     assert _ticket_status(bx, "legacy") == "status: in_progress"
 
 
@@ -352,6 +356,21 @@ def test_an_inactive_repo_is_left_unchanged_and_not_swept(bx, args):
     assert _remote_head(bx) == head
     assert _status(bx) == ""
     assert _ticket_status(bx, "legacy") == "status: in_progress"
+
+
+def test_forced_sweep_reports_a_log_read_failure_when_checking_for_migration(bx):
+    weekly = bx.coga_os / "recurring/weekly"
+    weekly.rename(weekly.with_name("_weekly"))
+    _ticket(bx, "legacy", "in_progress")
+    (bx.coga_os / "tasks/recent/events.log").write_bytes(b"\xff")
+    _commit(bx, "unreadable activity")
+
+    result = _coga(bx, "recurring", "--force")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stderr.count("Recurring activity unknown") == 1
+    assert "events.log" in result.stderr
+    assert "legacy: active" in result.stdout
 
 
 def test_a_sweep_migrates_beside_a_dirty_owner_checkout_without_its_edits(bx):

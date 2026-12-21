@@ -234,7 +234,7 @@ def _missing_user_issue(cfg: Config) -> Issue | None:
 
 LEGACY_SHARED_LOG_MESSAGE = (
     "coga/log.md is retired; run `coga launch bootstrap/migrate -- --apply` "
-    "in this checkout to backfill created:, seed recurring ledgers and delete it"
+    "to backfill created:, seed recurring ledgers and delete it"
 )
 
 

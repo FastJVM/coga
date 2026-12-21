@@ -126,6 +126,9 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
         ignore.write("*.log\n")
     _seed_job(repo, _WATERMARK.format(rel=other_rel.removeprefix("coga/")))
     repo.git("switch", "-q", "-c", "coga/some-ticket")
+    # A stale shared log in this checkout must not block the migrated base.
+    local_log = repo.coga_os / "log.md"
+    local_log.write_text("unpublished history\n", encoding="utf-8")
     repo.other.ticket_path.write_text(
         repo.other.ticket_path.read_text(encoding="utf-8") + "\nowner's draft\n", encoding="utf-8",
     )
@@ -135,6 +138,8 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
 
     assert result.exit_code == 0, capfd.readouterr()
     assert _owner_state(repo) == before
+    assert local_log.read_text(encoding="utf-8") == "unpublished history\n"
+    assert not repo.origin_tracks("coga/log.md")
     assert "last_reminded: 2026-12-15" in _origin_text(repo, other_rel)
     assert "owner's draft" not in _origin_text(repo, other_rel)
     assert not repo.origin_tracks("coga/tasks/recurring/watermark/ticket.md")

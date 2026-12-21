@@ -5263,10 +5263,22 @@ def test_shipped_inactivity_exemptions() -> None:
     assert exempt == []
 
 
-def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
-    from coga.recurring_activity import RepoActivity
+@pytest.mark.parametrize("failure", ["permission", "invalid-utf8"])
+def test_activity_failure_prints_one_note_and_runs(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, failure: str,
+) -> None:
+    log = repo / "log" / "retired" / "fixture-activity.log"
+    if failure == "invalid-utf8":
+        log.write_bytes(b"\xff")
+    else:
+        read_text = Path.read_text
 
-    monkeypatch.setattr(recurring_cmd, "check_activity", lambda *a: RepoActivity(error="git failed"))
+        def denied(path: Path, *args, **kwargs) -> str:
+            if path == log:
+                raise PermissionError(f"permission denied reading {path}")
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", denied)
     monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: True)
     launched = []
 
@@ -5280,7 +5292,10 @@ def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pyte
     _patch_recurring_command_launch(monkeypatch, repo, finish)
     assert recurring_cmd.run_recurring_scan(load_config(repo)) == 0
     assert launched == ["recurring/weekly-check"]
-    assert capsys.readouterr().err.count("Recurring activity unknown") == 1
+    error = capsys.readouterr().err
+    assert error.count("Recurring activity unknown") == 1
+    assert log.name in error
+    assert "treating repo as active" in error
 
 
 
