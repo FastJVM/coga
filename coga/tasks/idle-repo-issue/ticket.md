@@ -24,7 +24,7 @@ workflow:
     assignee: owner
     contexts:
     - coga/steps/code/address-pr-comments
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -185,6 +185,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1388
 branch: coga/idle-repo-issue
 base: main
 remote: origin
