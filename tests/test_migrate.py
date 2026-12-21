@@ -581,6 +581,33 @@ def test_apply_drops_the_deleted_review_context_from_every_snapshot(repo: Path) 
     assert second.stdout.strip() == "Nothing to do."
 
 
+@pytest.mark.parametrize("source", ["team/old/ticket.md", "team/old.md"])
+def test_one_apply_keeps_created_and_drops_deleted_context(repo: Path, source: str) -> None:
+    ticket = repo / "tasks" / source
+    _write(ticket, FROZEN_REVIEW.format(status="active", step="step: 1 (implement)\n"))
+    before = ticket.read_bytes()
+    log = repo / "log.md"
+    _write(log, _line("team/old", "created", "2026-01-02 12:34"))
+
+    report = _migrate(repo)
+    assert report.returncode == 0, report.stderr
+    assert "would set created: 2026-01-02 12:34 in tasks/team/old/ticket.md" in report.stdout
+    assert "would drop deleted step context from tasks/team/old/ticket.md" in report.stdout
+    assert ticket.read_bytes() == before
+
+    result = _migrate(repo, "--apply")
+    assert result.returncode == 0, result.stderr
+    assert not log.exists()
+    expected = before.replace(
+        b"owner: marc\n", b"owner: marc\ncreated: 2026-01-02 12:34\n"
+    ).replace(b"    contexts:\n    - coga/steps/code/address-pr-comments\n", b"")
+    assert (repo / "tasks/team/old/ticket.md").read_bytes() == expected
+
+    second = _migrate(repo, "--apply")
+    assert second.returncode == 0, second.stderr
+    assert second.stdout.strip() == "Nothing to do."
+
+
 def test_a_step_keeps_its_other_contexts(repo: Path) -> None:
     path = repo / "tasks" / "mixed" / "ticket.md"
     _write(path, FROZEN_REVIEW.format(status="active", step="").replace(
