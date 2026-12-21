@@ -36,7 +36,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 ---
 
 ## Description
@@ -189,3 +189,23 @@ remote: origin
 ## Open Questions
 
 None. Both questions raised in design were answered in the attended session (see Design decisions).
+
+## Evaluator review
+
+The fix/ask boundary and redaction examples are implementable as written. One handoff issue needs an owner decision before implementation.
+
+### Must fix
+
+1. **Preserve live ticket state across the merge.** Under `bootstrap/workflows/_scripts/git/`, `ticket-exit/run.py::exit_` publishes ticket state to the base after pushing code. `_lib/ticket_git.py::switch_carrying` brings that state back as local changes on the branch. In a disposable repo reproducing that handoff, Git refused the base merge because it would overwrite `ticket.md` and `events.log`. The save/restore in `ticket-enter/run.py::rebase` does not run for a merge. The approved replacement rules out that helper but omits its safeguard. Allow the history paragraph to direct reviewers to fetch the base, safely set aside and restore the live ticket, attachments and pending logs around the merge, keep them out of review commits, and review and verify the **post-merge** head before recording `reviewed:` and `## PR`. This fits the single-context scope without adding a script mode.
+
+### Optional corrections
+
+- Narrow “every packaged workflow” to the three named `code/*` workflows. `bootstrap/workflows/docs/with-review.md` owns a separate inline fix rule and should stay unchanged. `code/design-then-implement.md` has no inline `## peer-review`. All three code workflows select the shared context directly through `src/coga/compose.py::_step_layers`, which skips inline text when contexts exist.
+- Drop the `coga prompt` example. The checkout CLI has no such command. Use `tests/test_compose.py::_conduct_step_task` with `compose_prompt_report` and inspect the `step_context` and rendered `session_conduct` layers. This also avoids matching the proposed wording in this ticket's own Description.
+
+### Evidence
+
+Checked the existing `code/with-review` fixture in attended, megalaunch and recurring modes. Each selected the packaged peer-review context. The rendered attended layer matched `src/coga/resources/prompt-attended.md`. Baseline checks passed on Linux.
+
+- `.venv/bin/python -m pytest -q tests/test_bootstrap_workflow_review_sections.py tests/test_compose.py` — 132 passed.
+- `.venv/bin/python -m pytest -q tests/test_ticket_enter_exit.py -k 'first_step_branches or enter_carries_published or rebase_keeps_the_live_ticket'` — 3 passed.
