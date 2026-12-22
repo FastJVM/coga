@@ -1,6 +1,6 @@
 ---
 title: Guard recurring sweeps against an editable coga on a feature branch
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-07 13:33
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
