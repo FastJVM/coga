@@ -105,7 +105,7 @@ evidence; they are not repeated in a Why column. Missing preparation paths
 are reported as unexplained; extra prepared paths are reported as outside
 the current diff. The body starts with
 the recommendation/rationale, then authorship/review, implementation,
-deviations/limitations, every file, and actual check receipts. Checks are a list:
+deviations/limitations, changed files, and actual check receipts. Checks are a list:
 each result or omission reason comes first, with its command in a separate
 fenced shell block below, so long commands do not squeeze the explanations
 into table columns. A separate collapsible section renders the ticket title
@@ -113,12 +113,15 @@ and the complete Description and Context as Markdown, preserving their source
 text, excluding frontmatter, blackboard and PR preparation. The snapshot has no
 outer code fence: its headings, lists, links and own code blocks render normally.
 Snapshot extraction happens at publication.
-GitHub rejects a body over 65,536 characters. When the full body would exceed
-that, only the file table changes: it groups paths by parent directory with
-per-status counts and names the `git diff --name-status` command that lists
-every path. Preparation coverage is still checked per path, and the snapshot
-stays literal. If the grouped body still exceeds the limit, publication refuses
-before creating the PR. Shorten the preparation prose or receipts.
+The file table lists up to 50 paths individually. If there are more paths
+or the full body exceeds GitHub's 65,536-character limit, the table groups
+paths by parent directory with per-status counts. If that still exceeds 50
+rows, only the path and directory counts remain. Both shortened forms name
+the `git diff --name-status` command that lists every path. Preparation
+coverage is still checked per path, and the snapshot stays literal. If the
+body remains over the limit, publication stops before creating the PR and
+reports the sizes of the snapshot, the file section and the preparation
+prose with receipts so the largest can be shortened.
 The closure marker remains machine-readable outside that snapshot.
 A branch workflow's PR carries no ticket state. If an older branch's diff
 includes the current ticket's `ticket.md`, that file needs no per-file
