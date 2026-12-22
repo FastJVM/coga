@@ -54,6 +54,12 @@ Match the section's regime; do not invent a fourth.
   example the timestamp as `YYYYMMDDTHHMM00`). For an answered one, write
   `- [x]` and keep its `resolved:` line directly below. Blocker readers
   ignore fenced examples and superseded sections.
+  A `resolved:` line answers the nearest checkbox ask above it, whatever text
+  lies between them. One left under an unconverted plain line therefore marks
+  the open checkbox ask above that line as answered, so `coga unblock`, the
+  blocker preamble and the reminders no longer see it (known limitation, no
+  follow-up ticket). Convert the plain line, or delete it with its
+  `resolved:` line.
   The writer does not (known limitation, unfixed): when a real ask is open,
   `coga unblock` (the `bootstrap/unblock` ticket's `ticket.py`, which calls
   `blackboard.resolve_open_blockers_text`) also flips `- [ ]`
@@ -141,10 +147,10 @@ before/after layer sizes on the blackboard. A moved section leaves a
 same-named heading holding only the pointer, so references to it (an
 evaluator review citing `## Design`) still resolve.
 
-The remedy is for live tickets. A flagged `done` ticket is not trimmed: one
-with no live recorded checkout is left to Dream's retro pass, and one with a
-live checkout is retirement debt that `coga retire <slug>` deletes without
-Retro ([Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) owns that split). A section a writer rewrites
+The remedy is for live tickets. A flagged `done` or `canceled` ticket is not
+trimmed: one with no live recorded checkout is left to Dream's retro pass, and
+one with a live checkout is retirement debt that a later Dream run retires once
+the checkout is gone, or `coga retire <slug>` retires sooner ([Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md) owns that split). A section a writer rewrites
 every run (a recurring template's state, Dream's own per-run report) is not
 trimmed by hand either: the next run overwrites the edit, and
 [coga/period-task](../period-task/SKILL.md) says to touch only your own keys.

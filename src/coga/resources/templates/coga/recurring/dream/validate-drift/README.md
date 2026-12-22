@@ -18,7 +18,7 @@ It then classifies every validator issue into one of three buckets:
 - Purpose: deterministic repo-health validation and conservative safe repair
 - Runs: `run.py` in this directory, from the active Dream task
 - Inputs: `coga.toml`, `coga.local.toml`, task directories, workflow refs,
-  context refs, and optional Slack webhook reachability
+  and context refs. It does not probe the Slack webhook
 - May change: a missing `<!-- coga:blackboard -->` fence + blackboard region
   in an existing ticket file, and orphan launch scratch areas for this
   checkout under the launch work directory (`[launch] work_dir`, the system
@@ -107,7 +107,7 @@ silently rely on that fallback; extend the classifier when the test finds one.
 
 ## Where `human-needed` goes
 
-The blackboard section is deleted with the Dream task at the next firing, so
+The blackboard section is deleted with the Dream run when it completes, so
 `human-needed` is a classification, not a destination. Dream's Phase 6 routes
 those issues by validator `kind`, one ticket per systematic class rather
 than one per issue. Machine-local kinds (`missing-user`, `unset-secret-env`,

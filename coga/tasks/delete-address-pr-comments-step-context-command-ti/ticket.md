@@ -26,7 +26,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 2 (peer-review)
+step: 4 (review)
 ---
 
 ## Description
@@ -124,6 +124,8 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1391
+reviewed: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
 branch: coga/delete-address-pr-comments-step-context-command-
 base: main
 remote: origin
@@ -131,7 +133,7 @@ remote: origin
 ## Decisions
 
 - Owner (2026-12-20, attended): delete all three forms. Frozen tickets that
-  list `coga/steps/code/address-pr-comments` (125 here, 77 terminal) are fixed
+  list `coga/steps/code/address-pr-comments` (124 here) are fixed
   by a new `bootstrap/migrate` step that drops the ref from frozen step
   `contexts:`; validate stays unchanged (plain `broken-context` until run).
   Ticket state lives on main, so the owner runs
@@ -157,84 +159,128 @@ remote: origin
   replacement sweep and asks to order the two so a PR sweep always exists;
   owner said they don't use these, so no ordering constraint applied here.
 
+## Peer review
+
+- Owner agreed to a one-pass migration and a merge of origin/main to keep
+  the published tip in history. The rebase script flattened that merge, so
+  Codex restored the identical tree at ec5fc8c87 with both parents in history.
+- Codex reproduced a lost `created:` timestamp and a loose ticket needing
+  a second apply on 875998b20. Fixed both in ec5fc8c87 by planning against
+  the backfilled text and writing at the post-move path. Both regression
+  cases failed before the fix and passed afterward.
+- An older repo with the previous default job selection reports
+  `bad-recurring-template` on upgrade. Remove the stale enabled entry when
+  using the package job. This repo already does so in the diff.
+
 ## PR
 
 ```yaml
 title: "Delete address-pr-comments: step context, command ticket and recurring job"
 author: claude
-author_evidence: Attended implement session run by Claude (Opus 5.5) with the owner present.
-head: 875998b20fd36b6a7acfe1ef691df63917875a10
-base: bd3b680652fc4aef1b3683bb55bce0106dfe4add
+author_evidence: >-
+  Claude Opus 5.5 implemented the deletion and initial migration in 875998b20.
+  Codex added the migration correction, regression tests and guidance in ec5fc8c87
+  during peer review.
+head: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
+base: 20ace2eb2bbe9206afa033689ce350a3029dadbf
 depth: skim
 rationale: >-
-  Mostly deletions plus one small migrate step with byte-exact tests and a dry
-  run against this repo's 124 frozen tickets; read the description for the
-  frozen-snapshot migration choice.
+  The full Linux suite and byte comparisons on 124 real snapshots and both
+  legacy layouts cover the upgrade. Review the manual steps for existing repos.
 implementation: >-
-  Deletes the address-pr-comments step context, the bootstrap command ticket
-  and its alias, the recurring job, its fresh-init selection and this repo's
-  carrier and jobs.toml entry. The four workflows' owner review step becomes an
-  inline instruction. bootstrap/migrate gains drop-deleted-step-contexts, which
-  strips the deleted ref from frozen workflow steps in every directory ticket.
+  Removes the address-pr-comments step context, command ticket, alias, recurring
+  job, default selection and this repo's job entry and carrier. Four workflows
+  retain an inline owner review gate compatible with close-merged. The new
+  bootstrap/migrate step removes the obsolete frozen reference in the same
+  pass as loose ticket conversion and creation timestamp recovery.
 deviations: >-
-  Validate is unchanged (owner decision): frozen tickets report broken-context
-  until bootstrap/migrate runs. The recurring routing test now uses
-  resolve-conflicts instead of being deleted.
+  The owner chose to keep validation unchanged. Affected snapshots report
+  broken-context until migration. The recurring routing test now exercises
+  resolve-conflicts.
 limitations: >-
-  This repo's 124 frozen tickets are fixed only when the owner runs
-  bootstrap/migrate --apply on main after merge. A flow-style contexts list is
-  reported as a note, not rewritten.
+  After merge, run coga launch bootstrap/migrate -- --apply on main with
+  the upgraded package. The current repo has 124 affected snapshots.
+  Flow-style lists require manual edits. Repos that enabled the bundled job
+  must remove the stale jobs.toml entry unless they have a local definition.
+  Native Windows and macOS verification is deferred to release.
 files:
-  coga/recurring/address-pr-comments/ticket.md: Remove this repo's recurring carrier for the deleted job.
-  coga/recurring/jobs.toml: Drop the deleted job from this repo's selection.
-  docs/contexts/coga-dev/current-direction/SKILL.md: Record the deletion under the human review gate decision.
-  src/coga/aliases.py: Remove the address-pr-comments default alias.
-  src/coga/commands/update.py: Remove the deleted job from the fresh recurring selection.
-  src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md: Delete the command ticket.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: Point the delegate example at resolve-conflicts.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Drop the alias row entry and name the new migrate step.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md: Leave resolve-conflicts as the shipped agent example.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/human-assist/SKILL.md: Stop referring to a review step context.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: Drop the deleted template from the silent producers.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/address-pr-comments/SKILL.md: Delete the step context.
-  src/coga/resources/templates/coga/bootstrap/migrate/ticket.md: Document drop-deleted-step-contexts.
-  src/coga/resources/templates/coga/bootstrap/migrate/ticket.py: Add drop-deleted-step-contexts.
-  src/coga/resources/templates/coga/bootstrap/workflows/code/design-then-implement.md: Inline owner review step.
-  src/coga/resources/templates/coga/bootstrap/workflows/code/with-review.md: Inline owner review step.
-  src/coga/resources/templates/coga/bootstrap/workflows/code/with-self-review.md: Inline owner review step.
-  src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md: Inline owner review step.
-  src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: Delete the recurring job.
-  tests/required_package_resources.txt: Stop requiring the deleted package resources.
-  tests/test_aliases.py: Remove the deleted alias cases.
-  tests/test_compose.py: Assert the review step composes the inline owner instruction.
-  tests/test_migrate.py: Cover drop-deleted-step-contexts (apply, idempotence, kept contexts, note).
-  tests/test_packaging.py: Remove the deleted resources and wrapper test.
-  tests/test_recurring.py: Retarget the delegated routing test to resolve-conflicts.
-  tests/test_recurring_state.py: Drop the deleted job from the bundled list.
-  tests/test_step_context_address_pr_comments.py: Delete the step context test.
-  tests/test_validate.py: Drop the deleted delegate target case.
+  coga/recurring/address-pr-comments/ticket.md: "Remove this repo's recurring carrier for the deleted job."
+  coga/recurring/jobs.toml: "Drop the deleted job from this repo's selection."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Record the deletion under the human review gate decision."
+  src/coga/aliases.py: "Remove the address-pr-comments default alias."
+  src/coga/commands/update.py: "Remove the deleted job from the fresh recurring selection."
+  src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md: "Delete the command ticket."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: "Point the delegate example at resolve-conflicts."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Drop the alias row entry and name the new migrate step."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md: "Leave resolve-conflicts as the shipped agent example."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/human-assist/SKILL.md: "Stop referring to a review step context."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Drop the deleted template from the silent producers."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/address-pr-comments/SKILL.md: "Delete the step context."
+  src/coga/resources/templates/coga/bootstrap/migrate/ticket.md: "Document frozen workflow migration and stale job selection cleanup."
+  src/coga/resources/templates/coga/bootstrap/migrate/ticket.py: "Remove deleted refs from the planned ticket text, preserving backfill and moves."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/design-then-implement.md: "Inline owner review step."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/with-review.md: "Inline owner review step."
+  src/coga/resources/templates/coga/bootstrap/workflows/code/with-self-review.md: "Inline owner review step."
+  src/coga/resources/templates/coga/bootstrap/workflows/docs/with-review.md: "Inline owner review step."
+  src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md: "Delete the recurring job."
+  tests/required_package_resources.txt: "Stop requiring the deleted package resources."
+  tests/test_aliases.py: "Remove the deleted alias cases."
+  tests/test_compose.py: "Assert the review step composes the inline owner instruction."
+  tests/test_migrate.py: "Cover one-pass moves and backfills, repeat runs, retained contexts and manual edits."
+  tests/test_packaging.py: "Remove the deleted resources and wrapper test."
+  tests/test_recurring.py: "Retarget the delegated routing test to resolve-conflicts."
+  tests/test_recurring_state.py: "Drop the deleted job from the bundled list."
+  tests/test_step_context_address_pr_comments.py: "Delete the step context test."
+  tests/test_validate.py: "Drop the deleted delegate target case."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
+  base: 20ace2eb2bbe9206afa033689ce350a3029dadbf
+  detail: >-
+    Codex reviewed all 28 paths independently of Claude's implementation
+    session, traced workflow composition, close-merged, recurring selection,
+    and migration order, then reviewed the corrected diff. Codex wrote and
+    self-reviewed the correction for lost timestamps and a second required
+    apply on loose tickets. Both regressions now pass. No open findings.
 checks:
-  - command: .venv/bin/python -m pytest -q
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
     status: passed
-    head: 875998b20fd36b6a7acfe1ef691df63917875a10
-    base: bd3b680652fc4aef1b3683bb55bce0106dfe4add
-    detail: 3182 passed, 27 skipped.
-  - command: .venv/bin/coga launch --read-only bootstrap/migrate
-    status: passed
-    head: 875998b20fd36b6a7acfe1ef691df63917875a10
-    base: bd3b680652fc4aef1b3683bb55bce0106dfe4add
-    detail: 124 changes planned on this repo, no notes or conflicts.
-  - command: .venv/bin/coga validate --json
-    status: passed
-    head: 875998b20fd36b6a7acfe1ef691df63917875a10
-    base: bd3b680652fc4aef1b3683bb55bce0106dfe4add
+    head: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
+    base: 20ace2eb2bbe9206afa033689ce350a3029dadbf
     detail: >-
-      On a scratch copy after migrate --apply, issues match the pre-change
-      baseline; on this checkout before the migration, 106 expected
-      broken-context errors for frozen snapshots.
+      Linux, Pop!_OS 24.04 LTS, Python 3.12.12. 3184 passed, 27 skipped,
+      0 failed in 248.34s. The local Python 3.11 interpreter lacks pytest.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_migrate.py tests/test_compose.py tests/test_close_merged.py tests/test_recurring_state.py
+    status: passed
+    head: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
+    base: 20ace2eb2bbe9206afa033689ce350a3029dadbf
+    detail: >-
+      Linux, Pop!_OS 24.04 LTS, Python 3.12.12.
+      180 passed, 0 skipped, 0 failed in 18.86s.
+  - command: >-
+      COGA_COGA_OS_ROOT="$PWD/coga" "$py" src/coga/resources/templates/coga/bootstrap/migrate/ticket.py --apply
+    status: passed
+    head: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
+    base: 20ace2eb2bbe9206afa033689ce350a3029dadbf
+    detail: >-
+      On a scratch export of HEAD using the checkout venv, dry run and apply
+      agreed on 124 tickets. Each lost exactly the expected two lines.
+      Second apply made no edits. "$py" -m coga.cli validate --json went
+      from 106 extra broken-context errors to exactly the origin/main issues,
+      including two pre-existing coga/git/session-publish errors.
+  - command: .venv/bin/python src/coga/resources/templates/coga/bootstrap/migrate/ticket.py --apply
+    status: passed
+    head: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
+    base: 20ace2eb2bbe9206afa033689ce350a3029dadbf
+    detail: >-
+      In a scratch workspace with a shared log, one directory ticket and
+      one loose ticket both recovered their timestamps and lost the deleted
+      step reference in the first apply. A second apply made no changes.
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: ec5fc8c874c5bdc1f254c97908feb43fdf2ed987
+    base: 20ace2eb2bbe9206afa033689ce350a3029dadbf
+    detail: "No whitespace errors."
 ```

@@ -32,6 +32,7 @@ class OpenPrError(ValueError):
 _STATUSES = {"passed", "failed", "pending", "not-run"}
 _TITLE_LIMIT = 256
 _BODY_LIMIT = 65536  # GitHub rejects longer PR bodies.
+_TABLE_ROWS = 50  # Longer file tables are grouped, then omitted.
 _MANAGED_END = "<!-- /coga:pr -->"
 
 
@@ -132,12 +133,17 @@ def _grouped_file_rows(changes: list[tuple[str, list[str]]]) -> list[str]:
     return rows
 
 
-def _pr_body(ticket: Ticket, above: str, slug: str, content: str) -> str:
-    """Append the literal request snapshot, never frontmatter or blackboard."""
+def _snapshot(ticket: Ticket, above: str, slug: str) -> str:
+    """The literal request: title, Description and Context, never frontmatter or blackboard."""
     sections = _sections(above)
-    snapshot = f"# {ticket.title or slug}\n\n" + "".join(
+    return f"# {ticket.title or slug}\n\n" + "".join(
         sections.get(name, "") for name in ("description", "context")
     )
+
+
+def _pr_body(ticket: Ticket, above: str, slug: str, content: str) -> str:
+    """Append the literal request snapshot."""
+    snapshot = _snapshot(ticket, above, slug)
     return (
         f"{content}\n\n<details>\n<summary>Ticket as requested</summary>\n\n"
         f"{snapshot}" + ("" if snapshot.endswith("\n") else "\n")
@@ -280,28 +286,43 @@ def _pr_presentation(
         marker = f"<!-- coga:pr:v1 title={_digest(title)} body={_digest(body)} -->\n"
         return marker + body + _MANAGED_END + "\n"
 
-    full = assemble(
-        "## Changed files\n\n| Path | Change |\n| --- | --- |\n" + "\n".join(file_rows)
-    )
-    if len(full) <= _BODY_LIMIT:
-        return title, full
-    # GitHub refuses the whole body past its limit. The per-path table is the
-    # only part that grows with the diff and is recoverable from git, so it
-    # alone is grouped; the literal ticket snapshot is never shortened.
-    grouped = assemble(
-        "## Changed files\n\n"
-        f"Grouped by directory to fit GitHub's {_BODY_LIMIT}-character body limit; "
-        f"`git diff --name-status {base}...{head}` lists every path.\n\n"
-        "| Directory | Paths (by change) |\n| --- | --- |\n"
-        + "\n".join(_grouped_file_rows(changes))
-    )
-    if len(grouped) > _BODY_LIMIT:
-        raise OpenPrError(
-            f"PR presentation: the generated body is {len(grouped)} characters even with "
-            f"changed files grouped by directory; GitHub allows {_BODY_LIMIT}. Shorten the "
-            "preparation prose or check receipts and rerun."
+    heading = "## Changed files\n\n"
+    if len(file_rows) <= _TABLE_ROWS:
+        full = assemble(heading + "| Path | Change |\n| --- | --- |\n" + "\n".join(file_rows))
+        if len(full) <= _BODY_LIMIT:
+            return title, full
+        # Preserve the original overflow fallback, including its managed body digest.
+        reason = f"Grouped by directory to fit GitHub's {_BODY_LIMIT}-character body limit"
+    else:
+        reason = f"{len(file_rows)} paths, grouped by directory"
+
+    pointer = f"`git diff --name-status {base}...{head}` lists every path."
+    grouped = _grouped_file_rows(changes)
+    if len(grouped) <= _TABLE_ROWS:
+        files_section = (
+            f"{heading}{reason}; {pointer}\n\n"
+            "| Directory | Paths (by change) |\n| --- | --- |\n" + "\n".join(grouped)
         )
-    return title, grouped
+    else:
+        files_section = (
+            f"{heading}{len(file_rows)} paths in {len(grouped)} directories; table omitted. {pointer}"
+        )
+    body = assemble(files_section)
+    if len(body) > _BODY_LIMIT:
+        snapshot = len(_snapshot(ticket, above, slug))
+        parts = {
+            "ticket snapshot (title, Description and Context)": snapshot,
+            "changed-files section": len(files_section),
+            "preparation prose and check receipts": len(body) - snapshot - len(files_section),
+        }
+        largest = max(parts, key=parts.get)
+        raise OpenPrError(
+            f"PR presentation: the generated body is {len(body)} characters; GitHub allows "
+            f"{_BODY_LIMIT}. Largest part: the {largest}. Sizes: "
+            + ", ".join(f"{name} {size}" for name, size in parts.items())
+            + f". Shorten the {largest} and rerun."
+        )
+    return title, body
 
 
 def _digest(value: str) -> str:
@@ -353,10 +374,70 @@ def _create_pr(
     with tempfile.TemporaryDirectory(prefix="coga-pr-") as directory:
         body_path = Path(directory) / "body.md"
         body_path.write_text(body, encoding="utf-8", newline="\n")
-        return subprocess.check_output(
-            ["gh", "pr", "create", "--head", branch, "--base", base, "--title", title, "--body-file", str(body_path)],
-            cwd=cwd, env=gh_env, text=True,
-        ).strip()
+        try:
+            return subprocess.check_output(
+                ["gh", "pr", "create", "--head", branch, "--base", base, "--title", title, "--body-file", str(body_path)],
+                cwd=cwd, env=gh_env, text=True,
+            ).strip()
+        except subprocess.CalledProcessError as exc:
+            raise OpenPrError(
+                f"`gh pr create` failed for `{branch}` into `{base}` (see gh's message above); "
+                f"the branch is pushed. Fix the cause and rerun the step with `coga launch {slug}`. "
+                f"If the work needs no PR, close the ticket with `coga mark done {slug}`."
+            ) from exc
+
+
+def _git_paths(cwd: str, *args: str) -> set[str]:
+    # NUL is the only separator. Even a leading newline can be part of a path.
+    raw = subprocess.check_output(
+        ["git", *args, "--name-only", "--no-renames", "--ignore-submodules=none", "-z", "--"],
+        cwd=cwd,
+    )
+    return {os.fsdecode(path) for path in raw.split(b"\0") if path}
+
+
+def _state_only_branch(cwd: str, remote: str, base: str, state_prefixes: tuple[str, ...]) -> bool:
+    """Require a PR for any non-state commit. Refuse to discard unpublished state."""
+    base_ref = f"refs/remotes/{remote}/{base}"
+    subprocess.run(
+        ["git", "fetch", "--quiet", "--", remote, f"+refs/heads/{base}:{base_ref}"],
+        cwd=cwd, check=True,
+    )
+    merge_base = git_output("merge-base", base_ref, "HEAD", cwd=cwd)
+    touched = _git_paths(cwd, "log", "--format=", "-m", f"{merge_base}..HEAD")
+    if any(not path.startswith(state_prefixes) for path in touched):
+        return False
+    # Session exit publishes working edits, never another ticket's commits.
+    # Ignore paths changed only on the base and edits reverted on this branch.
+    changed = _git_paths(cwd, "diff", merge_base, "HEAD")
+    if changed:
+        unpublished = changed & _git_paths(cwd, "diff", base_ref, "HEAD")
+        if unpublished:
+            raise OpenPrError(
+                f"Committed ticket state differs from {remote}/{base}: {', '.join(sorted(unpublished))}. "
+                f"Reconcile and publish these changes on {base}, then rerun the PR step."
+            )
+    return True
+
+
+def _close_without_pr(cwd: str, path: Path, slug: str, branch: str, remote: str, base: str) -> None:
+    """Record that there is no PR, mark the ticket done, then drop the empty branch."""
+    replace_blackboard(path, set_dev_fields(
+        read_blackboard(path), pr=f"none (no diff; deliverables on {base})",
+    ))
+    # `mark done` runs the workflow's `exit` script, which publishes the
+    # ticket and switches the checkout to the base.
+    subprocess.run(
+        [sys.executable, "-m", "coga.cli", "mark", "done", slug,
+         "--message", f"no PR diff; deliverables already on {base}; see blackboard"],
+        cwd=cwd, env={**os.environ, SENTINEL_ENV: ""}, check=True,
+    )
+    for argv in (
+        ["git", "branch", "-D", "--", branch],
+        ["git", "push", "--quiet", "--delete", "--", remote, f"refs/heads/{branch}"],
+    ):
+        if subprocess.run(argv, cwd=cwd).returncode:
+            print(f"push-and-open-pr: warning: `{' '.join(argv)}` failed; delete `{branch}` by hand", file=sys.stderr)
 
 
 def run() -> int:
@@ -380,6 +461,8 @@ def run() -> int:
         current = git_output("branch", "--show-current", cwd=cwd)
         if current != branch:
             raise OpenPrError(f"Current branch {current!r} disagrees with recorded branch {branch!r}")
+        if branch == base:
+            raise OpenPrError("The recorded ticket branch and base must be different")
         # Ticket state lives on the base, never on the code branch: any
         # ticket's edit or an event log is not this branch's work.
         tasks_prefix = (coga_root / "tasks").relative_to(cwd).as_posix() + "/"
@@ -393,6 +476,9 @@ def run() -> int:
         push_urls = git_output("remote", "get-url", "--push", "--all", remote, cwd=cwd).splitlines()
         if len(push_urls) != 1:
             raise OpenPrError(f"Expected one push URL for {remote!r}")
+        if _state_only_branch(cwd, remote, base, (tasks_prefix, logs_prefix)):
+            _close_without_pr(cwd, path, slug, branch, remote, base)
+            return 0
         gh_env = dict(os.environ)
         repository = github_repository_identity(push_urls[0])
         if repository is not None:

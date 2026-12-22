@@ -15,6 +15,7 @@ import tomllib
 
 import yaml
 
+from coga.blackboard import open_blockers
 from coga.create import create_task
 from coga.config import Config, ConfigError
 from coga.delete_task import DeleteTaskError, run_delete_task
@@ -32,6 +33,7 @@ from coga.paths import (
     tasks_dir,
 )
 from coga.period_state import write_snapshot
+from coga.recurring_checkout import package_source
 from coga.recurring_state import (
     ABSENT,
     CARRIER,
@@ -649,7 +651,7 @@ def planned_job_selection(cfg: Config, name: str, value: bool) -> bytes | None:
     return tomlkit.dumps(doc).encode("utf-8")
 
 
-def _job_names(cfg: Config, selection: Mapping[str, bool]) -> list[str]:
+def _job_names(cfg: Config, selection: Mapping[str, bool], packaged: Path) -> list[str]:
     names: set[str] = set(selection)
     root = recurring_dir(cfg)
     if root.is_dir():
@@ -659,7 +661,6 @@ def _job_names(cfg: Config, selection: Mapping[str, bool]) -> list[str]:
             name = child.name[1:] if child.name.startswith("_") else child.name
             if name and valid_template_name(name):
                 names.add(name)
-    packaged = packaged_recurring_dir()
     if packaged.is_dir():
         for child in packaged.iterdir():
             if (child / "ticket.md").is_file() and not child.name.startswith("_"):
@@ -668,12 +669,12 @@ def _job_names(cfg: Config, selection: Mapping[str, bool]) -> list[str]:
 
 
 def template_source_for_selection(
-    cfg: Config, name: str, selection: Mapping[str, bool]
+    cfg: Config, name: str, selection: Mapping[str, bool], *, package_root: Path | None = None,
 ) -> TemplateSource:
     """Resolve a job against the supplied selection without reading jobs.toml."""
     active = inspect_parent_dir(active_parent_dir(cfg, name))
     parked = inspect_parent_dir(parked_parent_dir(cfg, name))
-    packaged = packaged_recurring_dir() / name
+    packaged = (package_root or packaged_recurring_dir()) / name
     package_def = packaged if (packaged / "ticket.md").is_file() else None
     chosen = selection.get(name)
     jobs = jobs_file_path(cfg)
@@ -732,12 +733,16 @@ def template_source_for_selection(
         )
     if chosen is True:
         if definition is None:
+            checkout = package_source(packaged.parent)
+            detail = f" ({checkout})" if checkout else ""
             return source(
                 definition_dir=None, origin=None, selection=SELECTION_ERROR,
                 error=(
                     f"{jobs} enables {name!r}, but neither a local "
                     f"recurring/{name}/ticket.md nor a bundled definition exists. "
-                    "Remove the stale entry or provide a local definition."
+                    f"Searched the running coga install{detail} at {packaged}. "
+                    "Check the install, "
+                    "remove the stale entry or provide a local definition."
                 ),
             )
         return source(definition_dir=definition, origin=origin, selection=SELECTION_ENABLED)
@@ -761,12 +766,13 @@ def template_source_for_selection(
     )
 
 
-def iter_template_sources(cfg: Config) -> list[TemplateSource]:
+def iter_template_sources(cfg: Config, *, package_root: Path | None = None) -> list[TemplateSource]:
     """Every logical recurring job, with its selection and definition origin.
 
     Read-only: creates no state. A broken `jobs.toml` marks every job as a
     configuration error (no job can be selected safely).
     """
+    package_root = package_root or packaged_recurring_dir()
     try:
         selection = read_job_selection(cfg)
     except RecurringError as exc:
@@ -776,7 +782,7 @@ def iter_template_sources(cfg: Config) -> list[TemplateSource]:
                 state_dir=active_parent_dir(cfg, name),
                 selection=SELECTION_ERROR, error=str(exc),
             )
-            for name in _job_names(cfg, {})
+            for name in _job_names(cfg, {}, package_root)
         ] or [
             TemplateSource(
                 name=JOBS_FILE, definition_dir=None, origin=None,
@@ -785,8 +791,8 @@ def iter_template_sources(cfg: Config) -> list[TemplateSource]:
             )
         ]
     return [
-        template_source_for_selection(cfg, name, selection)
-        for name in _job_names(cfg, selection)
+        template_source_for_selection(cfg, name, selection, package_root=package_root)
+        for name in _job_names(cfg, selection, package_root)
     ]
 
 
@@ -841,7 +847,7 @@ class DueTask:
     `## Recurring` / `serviced_period:` covers it). `open_run` marks a run
     ticket that already existed: the template is skipped and its owner
     notified until a human finishes or deletes that run. `detail` explains an
-    open run that needs more than its status (a pending exit handoff).
+    open run that needs more than its status (an ask or pending exit handoff).
     """
 
     template: str
@@ -936,6 +942,7 @@ def scan_due(
     agent_unavailable_label: str = _AGENT_NEEDS_TTY_LABEL,
     inactive_since: str | None = None,
     legacy: LegacyLedger | None = None,
+    package_root: Path | None = None,
 ) -> DueScan:
     """Scan every recurring template and create the run tickets that are due.
 
@@ -960,7 +967,7 @@ def scan_due(
     """
     now = now or datetime.now()
     root = recurring_dir(cfg)
-    sources = iter_template_sources(cfg)
+    sources = iter_template_sources(cfg, package_root=package_root)
     scan = DueScan(
         tasks=[],
         errors=[],
@@ -1212,16 +1219,24 @@ def serviced_period(
 def run_status(cfg: Config, ref: TaskRef) -> tuple[str, str]:
     """`(status, detail)` of an existing run ticket, for the open-run row.
 
-    `detail` names a pending exit handoff; an unreadable ticket is `unknown`.
+    `detail` says why the run is stuck: a blocked run's oldest open
+    `## Blockers` ask, then any pending exit handoff. An unreadable ticket
+    is `unknown`.
     """
     try:
         status = read_ticket(ref).status
+        asks = open_blockers(ref.ticket_path) if status == "blocked" else []
     except (TicketError, TaskFileError, OSError, UnicodeError) as exc:
         return "unknown", f"unreadable ticket: {exc}"
     if not isinstance(status, str) or not status:
         status = "unknown"
+    details: list[str] = []
+    if asks:
+        details.append(f"Open ask: {asks[0].reason}")
     failure = exit_failure(cfg, ref)
-    return status, failure or ""
+    if failure:
+        details.append(failure)
+    return status, " ".join(details)
 
 
 def existing_run(

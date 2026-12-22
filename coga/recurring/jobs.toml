@@ -3,4 +3,5 @@ blackboard-size = true
 blocker-checks = true
 blocker-reminders = true
 dream = true
+merge-prs = true
 resolve-conflicts = true

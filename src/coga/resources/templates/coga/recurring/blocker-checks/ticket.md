@@ -71,8 +71,8 @@ changed, skip that ask: next week's run sees the new state.
 
 When every ask on the worklist has been handled under the rules above,
 including asks left untouched, finish with
-`coga mark done recurring/blocker-checks`. The session-end publish commits
-the target edits.
+`coga mark done recurring/blocker-checks`. The recurring worktree's final push
+publishes the target edits (`coga/recurring`, "Publication").
 
 ### Recovery
 

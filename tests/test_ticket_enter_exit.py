@@ -503,6 +503,80 @@ def test_rebase_keeps_the_live_ticket(te, monkeypatch):
     assert _branch(repo) == branch
 
 
+def _published_then_next_step(repo, ref, monkeypatch, next_step) -> int:
+    """Implement and publish the branch, then run `next_step(env)` before the polish bump."""
+    codes: list[int] = []
+
+    def action(env):  # type: ignore[no-untyped-def]
+        if not codes:
+            (repo.root / "feature.txt").write_text("feature\n", encoding="utf-8")
+            repo.git("add", "feature.txt")
+            repo.git("commit", "-qm", "Feature")
+        else:
+            next_step(env)
+        result = _invoke("bump", ref.id_slug, env=dict(env))
+        codes.append(result.exit_code)
+        return ReplOutcome(result.exit_code, "natural")
+
+    _agent(monkeypatch, action)
+    try:
+        launch(ref.id_slug)
+    except launch_module.LaunchBail:
+        if codes != [0, 1]:
+            raise
+    assert len(codes) == 2 and codes[0] == 0
+    return codes[1]
+
+
+def test_exit_replaces_the_published_tip_after_a_rebase(te, monkeypatch):
+    repo, ref, _ = te
+
+    def rebase_then_bump(env):  # type: ignore[no-untyped-def]
+        repo.push_competing_commit("upstream.txt", "upstream\n")
+        rebased = subprocess.run(
+            [sys.executable, str(_SCRIPTS / "git/ticket-enter/run.py"), "rebase"],
+            cwd=repo.root, env=dict(env), capture_output=True, text=True,
+        )
+        assert rebased.returncode == 0, rebased.stderr
+
+    assert _published_then_next_step(repo, ref, monkeypatch, rebase_then_bump) == 0
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    assert read_ticket(ref).step == "3 (review)"
+    repo.git("fetch", "-q", "origin")
+    # The rebased branch replaced its published tip; nothing was merged back in.
+    assert repo.git("rev-parse", f"origin/{branch}") == repo.git("rev-parse", branch)
+    assert repo.git("rev-list", "--merges", f"origin/main..origin/{branch}") == ""
+    assert "upstream" in repo.git("show", f"origin/{branch}:upstream.txt")
+    assert "feature" in repo.git("show", f"origin/{branch}:feature.txt")
+
+
+@pytest.mark.parametrize("fetch_rival", [False, True])
+def test_exit_lease_rejects_an_unincorporated_branch_push(te, monkeypatch, fetch_rival):
+    repo, ref, _ = te
+    rival = repo.origin.parent / "rival-branch"
+
+    def rival_pushes_then_bump(env):  # type: ignore[no-untyped-def]
+        branch = _branch(repo)
+        repo.git("clone", "-q", "-b", branch, str(repo.origin), str(rival), cwd=repo.origin.parent)
+        (rival / "rival.txt").write_text("rival\n", encoding="utf-8")
+        for args in (("add", "rival.txt"), ("-c", "user.name=Rival", "-c", "user.email=r@example.com",
+                     "commit", "-qm", "Rival"), ("push", "-q", "origin", branch)):
+            repo.git(*args, cwd=rival)
+        if fetch_rival:
+            # Even without a local edit, exit used to rewind the fetched branch.
+            repo.git("fetch", "-q", "origin")
+        else:
+            (repo.root / "polish.txt").write_text("polish\n", encoding="utf-8")
+
+    assert _published_then_next_step(repo, ref, monkeypatch, rival_pushes_then_bump) == 1
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    # The bump was written locally, but exit refused to overwrite the rival push.
+    assert read_ticket(ref).step == "3 (review)"
+    assert repo.git("rev-parse", f"origin/{branch}") != repo.git("rev-parse", branch)
+    remote_tip = repo.git("ls-remote", "origin", f"refs/heads/{branch}").split()[0]
+    assert remote_tip == repo.git("rev-parse", "HEAD", cwd=rival).strip()
+
+
 def _rebase_script(repo, ref, *args: str):
     from coga.task_env import apply_task_env
 
@@ -1140,3 +1214,120 @@ def test_exit_checks_retired_prefix_before_committing_code(te, monkeypatch, capf
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
     assert not repo.git("ls-remote", "origin", f"refs/heads/{branch}").strip()
     assert not repo.git("ls-tree", "HEAD", "--", "feature.txt")
+
+
+PR_WORKFLOW = """---
+name: te-pr
+description: Enter/exit test workflow with a PR step.
+enter: git/ticket-enter
+exit: git/ticket-exit
+steps:
+  - name: implement
+    assignee: agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    assignee: owner
+---
+
+## implement
+Implement it.
+
+## push-and-open-pr
+Open the PR.
+
+## review
+Review it.
+"""
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_pr_step_closes_only_when_ticket_state_survives_branch_deletion(te, monkeypatch, capfd, committed):
+    """Session exit can publish a working edit, but never another ticket's branch commit."""
+    repo, _, other_ref = te
+    (repo.coga_os / "workflows" / "te-pr.md").write_text(PR_WORKFLOW, encoding="utf-8")
+    cfg = load_config(repo.coga_os)
+    created = create_task(
+        cfg=cfg, title="Attach a context", workflow_name="te-pr", contexts=[],
+        owner=cfg.current_user, agent=cfg.default_agent().name, status="active", description="Do the work.",
+    )
+    ref = resolve_task(cfg, created["slug"])
+    repo.git("add", "-A")
+    repo.git("commit", "-m", "Seed PR ticket")
+    repo.git("push", "origin", "main")
+    observed: dict = {}
+
+    def action(env):  # type: ignore[no-untyped-def]
+        observed["branch"] = _branch(repo)
+        # The deliverable is another ticket's body: ticket state only.
+        text = other_ref.ticket_path.read_text(encoding="utf-8")
+        other_ref.ticket_path.write_text(text.replace("Do the work.", "Do the attached work."), encoding="utf-8")
+        if committed:
+            repo.git("commit", "-m", "Edit another ticket", "--", str(other_ref.ticket_path))
+        _bump_from(env, ref.id_slug)
+        return ReplOutcome(0, "natural")
+
+    _agent(monkeypatch, action)
+    if committed:
+        with pytest.raises(launch_module.LaunchBail) as failure:
+            launch(ref.id_slug)
+        assert failure.value.code == 2
+        assert "Committed ticket state differs from origin/main: coga/tasks/other-work/ticket.md" in capfd.readouterr().err
+        branch = observed["branch"]
+        assert _branch(repo) == branch
+        assert _remote_ticket(repo, ref).status == read_ticket(ref).status == "active"
+        assert "pr: none" not in read_blackboard(ref.ticket_path)
+        assert "Do the attached work." in _show(repo, f"origin/{branch}", other_ref.ticket_path)
+        assert "Do the attached work." not in _show(repo, "origin/main", other_ref.ticket_path)
+        return
+
+    assert launch(ref.id_slug).exit_code == 0
+    branch = observed["branch"]
+    assert _branch(repo) == "main"
+    published = _remote_ticket(repo, ref)
+    assert published.status == "done"
+    assert "pr: none (no diff; deliverables on main)" in published.body
+    log = _show(repo, "origin/main", ref.path / "events.log")
+    assert "task done — no PR diff; deliverables already on main; see blackboard" in log
+    assert "Do the attached work." in _show(repo, "origin/main", other_ref.ticket_path)
+    # The empty branch is gone locally and on the remote.
+    assert not repo.git("branch", "--list", branch).strip()
+    assert not repo.git("ls-remote", "--heads", "origin", branch).strip()
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_rebase_keeps_the_pre_rebase_publish_base(te, recover):
+    from packaged.session_publish import PublishRefused, publish_session
+
+    repo, ref, _ = te
+    entered = _rebase_script(repo, ref)
+    assert entered.returncode == 0, entered.stderr
+    branch = _branch(repo)
+    repo.git("switch", "main")
+    repo.git("commit", "-qam", "Record ticket branch")
+    repo.git("push", "-q", "origin", "main")
+    entered = _rebase_script(repo, ref)
+    assert entered.returncode == 0, entered.stderr
+    # Another checkout changes the ticket after the carry.
+    repo.push_competing_commit(_rel(repo, ref.ticket_path), "upstream edit\n")
+    if recover:
+        feature = repo.root / "feature.txt"
+        feature.write_text("local\n", encoding="utf-8")
+        repo.git("add", "feature.txt")
+        repo.git("commit", "-qm", "Local feature")
+        repo.push_competing_commit("feature.txt", "remote\n")
+    result = _rebase_script(repo, ref, "rebase")
+    if recover:
+        assert result.returncode == 1, result.stderr
+        recovery = re.search(r"`(refs/coga/rebase/[0-9a-f]{32})`", result.stderr)
+        assert recovery, result.stderr
+        repo.git("rebase", "--skip")
+        result = _rebase_script(repo, ref, "restore", recovery.group(1))
+    assert result.returncode == 0, result.stderr
+    assert _branch(repo) == branch
+    assert _show(repo, "HEAD", ref.ticket_path) == "upstream edit\n"
+    assert "## Dev" in ref.ticket_path.read_text(encoding="utf-8")
+    with pytest.raises(PublishRefused, match="ticket.md"):
+        publish_session(repo.coga_os)

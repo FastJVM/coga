@@ -47,10 +47,12 @@ Inventory active, parked, disabled and deleted jobs. For every local directory:
   delete unknown work or mix a local body with a packaged script.
 
 The entire blackboard is state, including notes/worklists without `state_keys`.
-It is excluded from definition
-comparison. Check unfinished and blocked periods for frozen instructions that
-require attachments you would remove. Drain those periods or defer the job;
-never rewrite a frozen workflow or discard a period to finish migration.
+It is excluded from definition comparison. Check all
+[open runs](../scheduling/SKILL.md#what-a-sweep-does-per-template) under
+`coga/tasks/recurring/`, including blocked and active tickets, for frozen
+instructions that require attachments you would remove. Drain those runs or
+defer the job. Never rewrite a frozen workflow or discard a period to finish
+migration.
 Retained custom attachments need a documented full local override.
 
 ## 3. Record the selection first
@@ -150,8 +152,10 @@ Keep writers quiesced. Restore each converted definition and reviewed sibling
 from verified backups, placing the carrier's **current** blackboard below the
 restored ticket's fence. State may have advanced: never overwrite it with backup
 state. Restore previous selection (or its absence) through an ordinary reviewed
-commit. Retain current worklists, frozen periods and audit history. Never replay or recreate periods; the ledger already records
-what ran. Compare restored definitions against the backup, blackboards against
+commit. Retain current worklists, frozen periods and audit history. Never
+replay or recreate periods. Preserve `serviced_period:` under `## Recurring`
+on the template blackboard. The sweep records it when it creates the run,
+before launch. Compare restored definitions against the backup, blackboards against
 their pre-rollback bytes, and the effective catalog before resuming writers.
 Rehearse this while writers remain paused; rollback still requires compatible
 clients and never restores trimmed history or old cursors.

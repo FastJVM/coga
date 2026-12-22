@@ -152,7 +152,10 @@ recorded before the step can advance. See [Git](../git/SKILL.md).
 
 Code workflows can use a peer or self-review step before the PR workflow
 script. Where a final owner gate exists, the owner reviews the PR on GitHub
-and decides when to bump and merge. In `code/agent-merge` the final script
+and decides when to bump and merge, unless the repository runs the
+[`merge-prs`](../../../merge-prs/ticket.md) sweep: it merges a PR whose ticket
+waits at that gate once its own verification and review pass, then
+`coga close-merged` closes the ticket. In `code/agent-merge` the final script
 verifies the recorded reviewed head and merges the approved change.
 [Git](../git/SKILL.md) owns the branch-to-merge sequence.
 

@@ -50,6 +50,15 @@ whole session. Status therefore never says whether a session is live;
   [coga/knowledge](../knowledge/SKILL.md) names, before or with the cancel,
   and let the cancellation reason point there. Dream's knowledge scan is the
   backstop for one that did not land.
+- A terminal ticket stays on disk until it is retired. Dream's weekly run reviews
+  eligible `done` and `canceled` tickets in Phase 4. It preserves durable
+  knowledge in PRs and files remaining work from canceled tickets in Phase 6.
+  Sources retire directly or when their deletion PRs merge. A ticket with a live
+  recorded checkout or an open PR editing its directory is skipped and listed
+  in the run summary until a later run can retire it. `coga retire <slug>`
+  retires one ticket sooner by hand. The
+  [Dream template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/dream/ticket.md)
+  owns the eligibility gates.
 
 Tickets that still say `status: draft` or `status: paused` fail
 `coga validate` with `invalid-status`; the message names the fix (`draft`

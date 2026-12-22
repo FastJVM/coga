@@ -216,6 +216,21 @@ def fake_vendor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 # --- fresh init ---------------------------------------------------------------
 
 
+def test_freshly_initialized_repo_is_active_for_recurring(tmp_path: Path) -> None:
+    """A repo with no recorded activity is inactive, but `coga init` records some."""
+    from datetime import date
+
+    from coga.recurring_activity import check_activity
+
+    target = _make_git_repo(tmp_path / "company")
+    result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
+    assert result.exit_code == 0, result.output
+
+    activity = check_activity(load_config(target / "coga"), date.today())
+    assert activity.last_human == date.today()
+    assert not activity.inactive
+
+
 def test_init_into_empty_dir(tmp_path: Path, fake_vendor) -> None:
     target = _make_git_repo(tmp_path / "company")
 

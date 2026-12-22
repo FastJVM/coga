@@ -34,10 +34,14 @@ def test_recent_activity_uses_the_local_audit_log(tmp_path: Path, day: int, inac
     assert result.error is None
 
 
-def test_empty_workspace_can_run_recurring_jobs(tmp_path: Path) -> None:
+def test_no_recorded_activity_is_inactive(tmp_path: Path) -> None:
+    _session_log(tmp_path).write_text(
+        "2026-09-25 12:00 [recurring/job] [system] ran\n", encoding="utf-8",
+    )
     result = check_activity(_cfg(tmp_path), date(2026, 9, 25))
     assert result.last_human is None
-    assert not result.inactive
+    assert result.inactive
+    assert result.inactive_since == "never"
 
 
 def test_zero_idle_days_disables_the_activity_gate(tmp_path: Path) -> None:
