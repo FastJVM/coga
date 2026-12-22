@@ -71,6 +71,21 @@ named template for the current period, refused only by an open run.
 `--interactive` uses attended conduct for agent work. Every variant runs on
 one host: a configured recurring owner selects who runs the repo's jobs.
 
+### Overlapping sweeps are not prevented
+
+The owner gate names one operator, not one checkout, and there is no claim or
+lock. A sweep that starts after another one has pushed reads that sweep's
+`serviced_period:` from the fetched base and skips the period. Until that
+final push, a second sweep by the same owner from another clone or machine
+sees nothing serviced and runs the same jobs again.
+
+The duplicate can do harm, not only waste work. On 2026-11-23 two clones of
+one repository serviced the same week. Dream ran twice, and a repeated job
+force-pushed a pull request branch that the other clone had checked out with
+uncommitted changes. Coga does not refuse the second sweep (known limitation,
+no follow-up ticket). Sweep a repository from one checkout, and wait for a
+sweep to finish publishing before starting another.
+
 ## Admission
 
 The scan reads local templates, tickets and each template's `## Recurring`
