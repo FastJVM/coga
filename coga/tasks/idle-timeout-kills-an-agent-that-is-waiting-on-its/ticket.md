@@ -34,7 +34,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 agent: claude
 contexts:
 - coga-dev/principles
@@ -42,181 +42,373 @@ contexts:
 
 ## Description
 
-`coga megalaunch` treats a REPL with no output as hung: after the idle limit
-(900 s by default) the supervisor tears it down with exit 124. No fixed value
-works. Agents now start long jobs and wait for them, so a quiet agent is
-often working. On 2026-12-18 the timeout killed a 3-hour gem5 campaign
-mid-run and left no handoff (see Context, "Observed").
+A quiet agent can be waiting on useful work. On 2026-12-18 megalaunch
+killed a three-hour gem5 campaign after 900 seconds of silence. The ticket
+stayed active without a handoff. Ask the agent before stopping a quiet
+REPL. Give unattended work a predictable end even if the agent keeps
+answering or its UI keeps redrawing.
 
-Replace guessing from silence with asking, and give each megalaunch task a
-bounded, graceful end:
+The owner chose a reversed-code reply over a tool call and a one-hour
+megalaunch budget per ticket per run (2026-12-21 and 2026-12-22). Longer
+work belongs in an attended `coga launch <ticket>`. A cooperative agent
+leaves a handoff and blocks for a human. A forced stop must say why.
 
-1. **Liveness check.** When the REPL has been quiet for the liveness
-   interval (900 s by default), the supervisor types a check into the
-   agent's TTY. The check carries a random code, and the agent answers by
-   replying with the code reversed, then a few words on what it is doing or
-   waiting for. The supervisor reads the answer from the PTY output. An
-   answer keeps the session going. No answer within a short grace period
-   stops it.
-2. **Task budget with wrap-up.** In one megalaunch run, a ticket gets at
-   most 1 h of agent time in total, across all the steps megalaunch chains
-   for it. Each step's session is limited to what remains of the budget.
-   Shortly before the limit, the supervisor types a wrap-up request: write a
-   handoff on the blackboard (what ran, what is still running with its pid,
-   how to resume), detach any job that must keep running, then
-   `coga block --reason "session limit: resume with coga launch <ticket>"`.
-   At the limit, a session that has not released is stopped.
+### Acceptance criteria
 
-Work longer than an hour belongs in a human-attended launch: plain
-`coga launch <ticket>`, which has no default session limit. Megalaunch hands
-the work off blocked, and nothing is lost silently.
+- [ ] Ship the terminology change as the **first implementation commit**.
+  Replace `--idle-timeout`, `COGA_REPL_IDLE_TIMEOUT`, `[launch].idle_timeout`
+  with `--liveness-interval`, `COGA_REPL_LIVENESS_INTERVAL`,
+  `[launch].liveness_interval`. Replace `--max-session`,
+  `COGA_REPL_MAX_SESSION`, `[launch].max_session` with `--session-limit`,
+  `COGA_REPL_SESSION_LIMIT`, `[launch].session_limit`. Reject each obsolete
+  spelling before launch with a message naming its replacement, even alongside
+  the new one. No aliases. Check flags with separate and attached values,
+  both config files and environment overrides. Preserve arguments after
+  `--`. Rename internal names, prose, fixtures and tests too. Run
+  `git grep -niE 'idle.timeout|max.session' -- . ':!docs/archive/**' ':!coga/tasks/**' ':!coga/log/**'`.
+  Only migration diagnostics and the spellings needed to reject them may
+  match. Review live task-tree documentation such as `coga/tasks/blocks/README.md`
+  separately. Leave historical tickets and audit lines intact.
+- [ ] On POSIX, every supervised REPL with an armed interval asks after
+  that much quiet. A fresh, correct reply keeps the same session alive and
+  rearms the interval. Test two successive checks, both real reply shapes
+  below, quoted prompts, echo, a previous code, wrong replies, fragmented
+  bytes, redraws and human input. Verify Claude resumes its background
+  wait. See live evidence below.
+- [ ] A silent agent and one that starts redrawing after the check both
+  time out 120 s after the first submission without a match. Only one
+  Enter retry occurs. No supervisor keys go to a session with a matching
+  sentinel, pending Coga command, terminal release or teardown in progress.
+  Exercise these races between keys as well as at the initial trigger.
+- [ ] Megalaunch gives each ticket 3,600 s of agent wall time by default
+  on POSIX. Exercise a sweep, directory run, dependency relaunch, explicit
+  pick, two tickets and a fresh invocation. For example, after 2,400 s
+  the same ticket has 1,200 s left even across a long script. With an
+  explicit 900 s session limit the next session gets 900 s. Advancing a
+  step, emitting output and answering a check cannot replenish the budget.
+- [ ] Every armed POSIX session limit requests wrap-up once, including
+  on a busy turn and on a plain launch with an explicit flag. Test the
+  default request at 3,000 cumulative seconds, a short limit, a late
+  step, exhausted time, and overlap with a check. A cooperating task
+  records progress, remaining work, surviving PIDs if any and the precise
+  resume command on its blackboard. Its ordinary `coga block` leaves an
+  open ask and a `blocked` queue row. No automatic retry. Ignoring the
+  request produces a `failed` row at the limit, even under continuous output.
+- [ ] Both forced stops produce supervisor kind `timeout`, exit 124 and
+  the specific safe reason below. Verify the launch console, queue summary,
+  ticket event and direct and delegated recurring paths. Preserve real
+  crash classification and late sentinel evidence. A stubborn child and
+  a separate session holding the PTY slave cannot stall teardown.
+- [ ] Cover default, override, disarm and native Windows cases below.
+  Preserve unattended Codex approval settings. Ship the topic, template,
+  prompt and README updates with the implementation. Record Linux suite
+  and validation results per `coga-dev/testing/verification`. Native Windows
+  and macOS verification is due at release.
 
-Done means: in megalaunch, a quiet agent that answers the check keeps
-running, and Claude resumes waiting on its job after answering. An agent
-that does not answer is stopped with a reason naming the check. When a
-ticket's agent sessions in one megalaunch run approach 1 h in total, the
-running session is asked to wrap up. If the agent follows the request, the
-ticket ends `blocked` with a blackboard handoff naming `coga launch`. If it
-does not, it is stopped at the limit with a reason naming the session
-limit. The idle-timeout and max-session terms are renamed throughout:
-`grep -rni "idle.timeout\|max.session"` outside `docs/archive` and ticket
-files finds only the fail-loud messages. Tests cover each case, and the docs
-state the rule.
+### Proposed shape
 
-### Decisions (owner, 2026-12-21 and 2026-12-22)
+#### Settings and accounting
 
-- **Ask, don't guess.** The quiet trigger sends a liveness check instead of
-  tearing the session down. The answer is read from the TTY: the reversed
-  random code proves a reply, because the supervisor's own typed text never
-  contains it. There is no new command, so no tool call or permission
-  dialog stands in the way of an answer.
-- **Check sequence.** Send Esc. It closes a permission dialog as a denial
-  and is harmless at an empty prompt. Wait about 3 s, type the check, press
-  Enter, and press Enter once more if no answer arrives within about 8 s.
-  The check also says: if your work is finished, run `coga bump`, `mark` or
-  `block`.
-- **Megalaunch task budget: 1 h of agent time per ticket per run**,
-  cumulative across chained steps, with the wrap-up request before it runs
-  out. It is a megalaunch default beside `QUEUE_IDLE_TIMEOUT_SECONDS`, not a
-  `[launch]` default, so `coga launch` and recurring are unaffected. An
-  explicit session limit (env or `[launch].session_limit`) caps each session
-  as well, and the smaller of the two applies. The budget bounds an agent
-  that keeps answering and one that never goes quiet. Longer work is for
-  plain `coga launch`, and the wrap-up text and block reason say so;
-  `megalaunch --pick` keeps the budget.
-- **Wrap-up for every session limit.** The shared supervisor sends the
-  wrap-up before any armed session limit, whether from megalaunch's budget,
-  `coga launch --session-limit` or a configured limit. Recurring arms none by
-  default; its implications (Slack, blockers) belong to the sibling ticket.
-- **New terms.** "Idle timeout" becomes **liveness interval** (`--liveness-interval`,
-  `COGA_REPL_LIVENESS_INTERVAL`, `[launch].liveness_interval`).
-  "Max session" becomes **session limit** (`--session-limit`,
-  `COGA_REPL_SESSION_LIMIT`, `[launch].session_limit`). Per
-  `coga-dev/project-stage` ("Compatibility is migration-only"), the old
-  spellings fail loud with a message naming the new ones. There are no
-  aliases.
-- **Megalaunch policy only.** The mechanism lives in the shared supervisor
-  (`run_with_done_marker`), so every caller that arms a liveness interval
-  gets the check, including recurring under its existing 900 s default and
-  `coga launch --liveness-interval`. Recurring's defaults and policy belong
-  to the sibling ticket `decide-liveness-check-and-session-limit-for-recurr`.
-  Native Windows cannot type into the agent's console, so it gets neither
-  the check nor the wrap-up. Megalaunch on Windows keeps no default budget,
-  as today. An explicit session limit there remains a hard kill, and the
-  docs say so.
-- **Ending a session ends its background work.** Coga does not keep it
-  alive. Work that must outlive the session is explicitly detached by the
-  agent, with its pid recorded on the blackboard (recipe in Context,
-  "Teardown evidence").
+Use seconds. Plain attended launch remains flags-only with both off by
+default. Megalaunch and recurring resolve each existing setting from
+environment, then shared config, then caller default. Preserve recurring's
+900 s unattended interval, no interactive interval by default, and no
+default session limit. Megalaunch also defaults to 900 s. Nonpositive
+values disarm only the named setting. Keep existing parsing rules for
+the renamed settings. Give stale names explicit migration errors before
+generic unknown-key handling or resolution.
 
-### For the design step to settle
+Add `COGA_MEGALAUNCH_TASK_BUDGET` over shared
+`[launch].megalaunch_task_budget` over the queue's own 3,600 s default.
+Reject malformed or nonfinite new budgets. Distinguish absent from
+explicitly disabled. Keep the default and accounting in the packaged
+megalaunch ticket. Do not restore the retired `[megalaunch]` table.
+Resolve once per run. A zero budget setting disables the queue cap only.
+A zero session setting leaves the queue cap intact.
 
-- **Prove the answer path live.** Probes so far had each agent reply with a
-  word ("pong" reversed), and both did. Re-run with the real check text and
-  a random code for Claude and Codex. Match after stripping escape sequences
-  and whitespace, because Codex's redraws split or duplicate words. Pick a
-  code alphabet and length that make accidental matches negligible. The
-  reversed code also means an agent that quotes the check cannot match.
-- **Wrap-up mid-turn.** The wrap-up usually arrives while the agent is
-  working, which the probes never tried. Decide whether it sends Esc, which
-  interrupts the turn, or types ahead and relies on the TUI queuing the
-  message. Probe both agents.
-- **Budget accounting.** Which time counts (agent sessions only, or also
-  `ticket.py` and workflow scripts), whether a step starts when less than the
-  wrap-up lead remains, and the setting's name and resolution (env > config >
-  1 h; zero or less disarms).
-- **Expected block rate.** Long test suites or builds in implement steps may
-  hit 1 h routinely. Estimate it. Repeated budget blocks go to a human, not a
-  retry loop.
-- **Clock rules.** Measure the next check from the accepted answer. Do not
-  count the supervisor's own typed bytes as activity. Run the grace timer
-  independently of output, so a redraw loop cannot defeat it. Human stdin
-  still counts as activity.
-- **Grace period** after the check (about 2 minutes?), and the wrap-up lead
-  time before the limit (about 10 minutes?).
-- **No typing once done is pending.** Never send a check or wrap-up when the
-  done sentinel or `completion_pending` is set.
-- **Codex approval dialogs.** A Codex dialog redraws continuously, so no
-  check fires: the REPL never goes quiet. The budget bounds this to 1 h of
-  wasted queue time. Decide, rather than defer, whether unattended Codex runs
-  with `-a never`, and where that flag lives. The packaged `coga.toml` has no
-  Codex `launch_args`, and the flag would override the user's own policy.
-- **Denial loops.** After Esc denies a dialog, an agent may retry and be
-  denied again at each check. Count denials in the stop reason.
-- **Stop outcomes and report.** For no answer: keep `termination_kind ==
-  "timeout"` and exit 124, with a reason like `no answer to liveness check
-  (quiet 900s; last answer 14:02: "waiting on gem5 grid")`. A session killed
-  at the limit after ignoring the wrap-up is `failed`, with a reason naming
-  the session limit. A session that blocked during wrap-up is an ordinary
-  `block`. The text reaches the launch's `Agent timed out:`
-  line, the megalaunch `failed` detail and the ticket's `events.log`.
-- **Megalaunch TTY.** A human watching megalaunch could be mid-typing when a
-  check fires. Typing counts as activity, so this needs typing that never
-  reaches Enter. Decide whether that needs handling.
+In the queue functions mapped below, share one in-memory remaining-time
+map keyed by full `ref.id_slug` across every route into the chain. Debit
+actual monotonic time from agent spawn through exit, including waits and
+any lifecycle command inside that session. Exclude preparation, usage
+capture, separate enter, ticket and workflow scripts, publication and
+the picker's preparatory authoring interview. Return elapsed time from
+the supervisor through the spawn result. Pass the smaller armed cap to
+each spawn, keeping exhausted time distinct from disabled. Do not persist
+a clock in the ticket.
+
+On POSIX, reserve the last 600 s of each original cap for handoff (half the cap
+when shorter than 1,200 s). Compute the earliest wrap time across armed
+caps, subtracting previous agent time from the task clock only. If a
+step enters with positive time left but already in that window, give the
+agent the wrap-up instruction in its initial prompt and no new work.
+This avoids racing startup with injected keystrokes. Keep the remaining
+hard limit. At zero remaining, never spawn another agent. If a successful
+advance used the last instant, honor an already terminal, blocked or human
+handoff. Otherwise report `failed` with `session limit exhausted` and
+the resume command. Never fabricate an agent handoff. Keep existing
+checkout recovery and step-count gates.
+
+Native Windows gets no default task budget, no synthetic input and no
+quiet checks. Preserve explicit interval refusal on launch and the queue
+warning for an armed interval. Explicit session limits and explicitly
+enabled queue budgets are hard caps there. Leave the non-TTY fallback alone.
+
+#### POSIX loop and liveness reply
+
+Drive deadlines in the existing select loop. Never sleep through input,
+sentinel polling or process exit. Service ready input and output before
+declaring quiet. Human stdin and PTY output count in the normal watching
+state. Supervisor writes never update activity. During a check, ignore
+echo, redraws and other traffic for both grace and rearming. Use monotonic
+time for all intervals. Only the displayed last-answer time uses local time.
+
+1. After the interval, send Esc, wait 3 s, type the following as one line,
+   let the TUI process the paste for about 1.5 s, then send Enter. Start
+   the 120 s deadline at that Enter. Retry Enter once at +8 s if unanswered.
+   Use a fresh sample of eight distinct letters from
+   `ABCDEFGHJKLMNPQRSTUVWXYZ` (29,654,190,720 possibilities). Distinct
+   letters prevent palindromes. Never put the reverse in the request.
+
+   > Coga liveness check. Reply now on one line with {code} in reverse order, then a few words about your work or wait, ending with a period. Start the status with DENIED if a permission request was just denied. No tools for this reply. Then continue, including any wait. If finished, run coga bump, mark or block as appropriate.
+
+2. Match only PTY output received after submission. Keep bounded scratch
+   for the current check, retaining partial UTF-8 and escape sequences
+   across reads. Strip controls, escapes and whitespace for an exact,
+   case-sensitive reversed-code match. Also assemble text by absolute
+   cursor row and column for cursor-addressed writes. Overwrite repainted
+   cells, honor erases and ignore intervening writes to other rows.
+   Keep the ordinary stream path for plain output and line wraps. Do not
+   accept a loose subsequence or strip arbitrary intervening letters.
+   Discard matching state at the next challenge. This distinguishes a
+   reply from echo, without authenticating the agent.
+3. Accept at the code match, cancel retry and grace, and start the next
+   quiet interval then. Capture the short following status separately
+   through its final period. Drop ambiguous or incomplete text. Count
+   `DENIED` at the start of the status once per accepted answer and label
+   the count `reported denials`. A redraw cannot increment it. An Esc
+   at an empty prompt, interruption or unanswered check proves no denial.
+   Do not add a separate stop threshold for retries.
+4. Check completion before **each** write, including retries. Matching
+   sentinel or eligible terminal backstop wins first, then hard deadline,
+   wrap-up, unanswered check and ordinary quiet trigger. While
+   `completion_pending` is true, suppress writes and the terminal backstop,
+   keep polling and never extend the hard limit. Re-evaluate when clear.
+   An expired unanswered grace still bounds a stalled command. On wrap-up,
+   cancel check timers and suppress further checks. Avoid overlapping
+   pastes by skipping a new check when wrap-up falls within its 4.5 s
+   send sequence. If pending completion delays an already typed check,
+   finish submitting it once clear before injecting a different request.
+   Never append one request to the other.
+5. Treat a real keystroke during injection as an interruption. Cancel
+   unsent keys, including retry, and tell the operator. Avoid submitting
+   a human draft. Defer injection while printable human input remains
+   unsubmitted, clear that guard on Enter or explicit cancellation, and
+   keep any armed grace and hard deadline running. Exclude terminal
+   protocol replies from draft tracking. Document that a draft can defer
+   checks and a wrap request. Do not reconstruct the TUI editor.
+
+#### Wrap-up and stop reporting
+
+Use Esc and the same 3 s / paste / 1.5 s / Enter sequence for wrap-up,
+with no retry. Both agents handled typed-ahead requests in the live test,
+but Esc also interrupts a long turn and dismisses a possible approval
+dialog before submission. The cost is possible interruption of a running
+tool. Preserve Codex's configured approval policy everywhere. Never inject
+`-a never` in argv or the template. A continuously redrawing dialog can
+consume the budget. The hard deadline stays fixed even if submission
+cannot finish. For an ordinary ticket substitute its full slug below.
+
+> Coga session limit approaching. Stop new work. Write a blackboard handoff with what ran, what is still running and its PID, and how to resume with coga launch <ticket>. Detach only jobs that must survive. Then run coga block --task <ticket> --reason "session limit: resume with coga launch <ticket>".
+
+The explicit limit authorizes this handoff even for an attended launch.
+Use the ordinary block command and workflow exit. Keep this ask out of
+automatic dependency resolution. A human can resume via plain launch.
+Record unknown PIDs or interrupted work honestly. Never claim detachment
+succeeded without evidence. A stateless bootstrap target has no blackboard
+or blocker. Request a final progress report and the target's declared
+completion if finished. For unfinished delegated work, avoid a false
+success signal. Let the enclosing runner handle the unfinished period
+through its existing timeout path.
+
+Use one reason throughout, for example `no answer to liveness check
+(quiet 900s, grace 120s, reported denials 2, last answer 14:02 "waiting on gem5 grid")`
+or `session limit reached (1200s, reported denials 0)`. Include the effective
+limit, omit missing last answers and keep the reason within 240 characters
+including the status. Normalize terminal controls and line endings on both
+text and configured secrets. Redact before whitespace folding and clipping.
+Suppress unsafe status when secret values are unknown or a capture boundary
+could split one. Remove controls and line breaks and neutralize Slack
+mentions and markup. Test a secret crossing the display cut, multiline
+values, a forged blocker line and an incomplete status. Never echo raw
+reply text into watcher diagnostics. Keep actual injected requests out of
+human request and turn counts.
+
+On timeout start existing group TERM then KILL escalation. Poll the
+direct child with nonblocking wait during teardown, even if the slave
+remains open. Save its status and reap exactly once. Keep escalation
+alive if the PTY closes first. Preserve terminal restoration, final
+sentinel observation and crash precedence. Test with a separate-session
+slave holder that outlasts the kill grace. Return by the grace plus poll
+and scheduling tolerance, without waiting for or hunting that holder.
 
 ### Out of scope
 
-- Recurring defaults and policy (sibling ticket).
-- Keeping background work alive across teardown, resuming it, or killing a
-  job that survives.
-- Process listing of background work.
-- Idle detection on native Windows.
-- Repairing the solarmonero campaign.
+No new command, agent hook, job inventory, automatic detachment, survival
+guarantee, resume service or orphan cleanup. No change to recurring policy,
+approval defaults, native Windows console observation, overnight queue
+looping or the interrupted solarmonero campaign.
 
 ## Context
 
-### Prototype results (Linux, 2026-12-22)
+### Live design probes on Linux, 2026-12-22
 
-Claude Code 2.1.355 (haiku, sonnet) and codex-cli 0.179.0 (`--no-daemon`),
-interactive under a PTY. After N s of PTY silence the probe sent Esc, the
-question, then Enter, and asked for a word not in the question ("pong" spelled
-backwards) so that echo could not pass for an answer. Attached as
-`poc_liveness_check.py`, with the final timing: 3 s after Esc, plus one Enter
-retry. The agent's working directory must be inside a trusted repo: Claude
-refuses an untrusted folder, and its trust prompt defaults to "No, exit".
+I adapted the attached `poc_liveness_check.py` (its `Q` and top-level PTY
+loop) in disposable scratch. The attachment remains the earlier word
+probe. I used isolated Git directories, 120 columns by 40 rows, a 6 s
+quiet trigger, the timing and final check above, and no Coga environment.
+Claude Code 2.1.356 used Sonnet. Codex CLI 0.179.0 used `--no-daemon`
+and workspace-write inside an isolated temporary home and /tmp. Several
+setup attempts failed before conversation start, including a concurrent
+sandbox mount failure. Timing below is from successful sessions.
 
-| Case | Result |
-|---|---|
-| Claude, idle at prompt | answered in about 3.7 s |
-| Claude, permission dialog open (manual mode) | Esc cancelled it, the command did not run, answered in about 3.5 s |
-| Claude, waiting on a background job (`sleep 45`, `run_in_background`); check at 21 s | answered at 24 s; the job ended and Claude woke by itself; `DONE` at 51 s. **Work resumed.** |
-| Codex, idle at prompt | answered in about 4 s |
-| Codex, 40 s foreground command | never quiet: longest output gap 3.4 s, so no check fires mid-turn |
-| Codex, approval dialog open | **never quiet** (continuous redraw), so no check fired. A forced check: Esc chose "No", the command did not run, answered. Codex then asked again. |
+| Agent and state | Sent | Reply | Time after Enter |
+|---|---|---|---|
+| Claude waiting on background `sleep 45` | MDYRVHNT | TNHVRYDM waiting on the background sleep to finish before touching DONE. | 1.26 s |
+| Codex waiting at the prompt | RXKADSGP | PGSDAKXR Waiting for the next message. | 1.75 s |
 
-- With only 1 s between Esc and the question, Codex left the question
-  unsent in its composer after the dialog closed. 3 s worked.
-- Claude's REPL was quiet for 25 s while waiting on its job, so the check
-  fires in exactly that state. Claude prints a spinner during a turn, so a
-  check cannot interrupt a working turn. An Esc mid-turn would interrupt it,
-  and the agent would then see the question.
-- One haiku run detached its own job (`(sleep …) & disown` inside a
-  background command), so Claude was never told when it ended. That was a
-  model slip, not a check failure; sonnet used `run_in_background` correctly.
-- Evidence limits: each case was a single run, the harness answered Claude's
-  trust prompt itself, the question text differed from the decided check, and
-  "work resumed" was shown only for Claude. Not tested: macOS, and the token
-  and context cost of many checks over a long job.
+Claude received the completion notification and ran `touch DONE` at
+49.02 s from launch, after answering at 16.24 s. It also resumed on
+the earlier wording. Codex's output after simple stripping read
+`PGS esc to interruptDAKXR`. A second example for a regression fixture
+uses challenge `BJVWRATD` and these PTY writes in order (ESC shown as
+`\x1b`, irrelevant styling omitted).
+
+```text
+\x1b[22;1H• DTAR\x1b[40;18Hesc to interrupt\x1b[22;7HWVJB\x1b[22;12Hwaiting
+```
+
+The flat matcher missed this correct reply and retried Enter. Replaying
+the writes at their row and column recovered `DTARWVJB waiting`.
+The row matcher also caught two fresh live answers in about two seconds
+before the final wording run. This evidence is why the design requires
+more than ANSI removal.
+
+For each agent I started `touch START && sleep 35 && touch END` and
+triggered wrap-up six seconds after START. With `probe` as the ticket,
+the agent was instructed to simulate the block and handoff in a reply
+beginning WRAPPED. Time from Enter to WRAPPED was 7.20 s typed ahead
+and 6.23 s after Esc for Claude, 3.35 s and 2.29 s respectively for
+Codex. All four replied before END. Claude reported the typed-ahead
+job in the background. Esc interrupted the turn on both. Codex could
+still show a running terminal. This tests delivery, not persistence,
+denial accuracy or process survival. Use a real fixture ticket for
+the block and resume assertions. No production command ran in a probe.
+
+Earlier Linux probes with Claude 2.1.355 and Codex 0.179.0 found that
+Esc denied open permission requests. Codex left a question unsent with
+a 1 s delay after Esc. Its open approval dialog continuously redrew so
+silence alone never triggered a check. These were single trials.
+
+### Expected handoff frequency
+
+At `dcc1d222ef57406bb9547029f52210b7313573ef`, pair each
+`[megalaunch] launched by megalaunch` in tracked live ticket events with
+its following session record before another launch. Sum
+`elapsed_seconds` by slug as a conservative proxy for one run, since
+the records lack a queue run ID. Across 25 sessions on 13 tickets,
+including seven implement plus peer-review pairs, 0/13 reached 50
+minutes. The longest total was 1,594 s. Expect few budget blocks on
+similar queue work. This small surviving sample cannot predict long
+builds, other repositories or nightly campaigns. A 3 h wait would reach
+wrap-up in its first hour. Repeated blocks need attended attention.
+
+### Implementation map
+
+- `src/coga/commands/launch.py`, `launch()` passes explicit options to
+  `src/coga/launch.py`, `launch()`. In `src/coga/config.py`,
+  `load_config()` rejects the former megalaunch table and calls
+  `_parse_launch()`, which checks `_LAUNCH_LIMIT_KEYS` and distinguishes
+  absence from disarm. `src/coga/session_limits.py`,
+  `resolve_idle_timeout()` and `resolve_max_session()` resolve queue
+  overrides using `_env_seconds()`. Rename these and their callers.
+  Put shared parsing there and keep queue-specific decisions at the edge.
+- In `src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py`,
+  `_run_megalaunch_from()` resolves limits beside the existing
+  `QUEUE_IDLE_TIMEOUT_SECONDS` default. Pass run state through
+  `_run_sweep()`, `_drain_satisfied_blockers()` and `_run_selection()`
+  into `_launch_until_stop()` and `_launch_chain()`. The latter runs
+  `run_script_phase()` before `spawn_agent_session()` and checks
+  `_chain_stop_result()` before building the failure detail. Preserve
+  exit failures and genuine cooperative blocks. A pre-existing blocked
+  pick alone does not prove cooperation. `_finished_blocker_dependencies()`
+  matches task refs in open asks, so test the exact resume reason against
+  the drain. `_launch_until_stop()` owns checkout recovery and publishing.
+- In `src/coga/repl_supervisor.py`, `run_with_done_marker()` proxies
+  stdin through `_forward_input()`, feeds `OutputTail` and stops the
+  process group through its nested `_trigger_term()`. Preserve
+  `_sentinel_signals_done()`, `completion_pending()`, `_classify_exit()`
+  and `ReplOutcome.done_signalled`. `deferred_done_marker()` marks every
+  running Coga command pending, including nonterminal commands. The current
+  loop reaches blocking wait only after PTY EOF. A measured 0.5 s cap took
+  3.02 s with a separate `sleep 3` holding the slave. Keep reply tracking
+  separate from the diagnostic tail. `src/coga/repl_supervisor_nt.py`,
+  `run()` supervises a Job Object without a proxy.
+- In `src/coga/launch.py`, `spawn_agent_session()` already knows the
+  target, prompt, `_configured_secret_values()` and the user text excluded
+  from usage. Supply the supervisor with the right wrap text and safe
+  capture inputs. Carry elapsed time via `ReplOutcome` and
+  `AgentSessionResult`. Send the sanitized timeout reason once through
+  `src/coga/logfile.py`, `append_log()`, which routes live refs to
+  `events.log`. Keep the existing `Agent timed out:` line in
+  `_LaunchInvocation._supervise_steps()`. Pass its reason through
+  `LaunchResult` too. `src/coga/usage.py`, `capture_session()` uses
+  `_without_excluded_texts()` in transcript parsing and
+  `_bounded_failure_output()` for diagnostic text. Reuse the normalization
+  pattern from `src/coga/repl_supervisor.py`, `terminal_text()`.
+- In `src/coga/recurring_runner.py`, `_launch_period()` calls the direct
+  launch or `_run_delegated_task()`. Carry detail through
+  `DelegatedRunResult` and the direct result into `_unfinished_reason()`,
+  which currently substitutes elapsed time. Keep the fallback when missing.
+  `_block_if_unfinished()` writes open asks and notifies the owner.
+  `_task_outcome()` adds context before `_log_outcome()` applies
+  `_one_line()` at 300 characters. Preserve existing status precedence.
+  A delegated bootstrap done signal closes the parent as successful.
+- `src/coga/commands/block.py`, `block()` requires `--task`, writes the
+  ask via `src/coga/blackboard.py`, `append_blocker_text()`, and calls
+  `src/coga/mark.py`, `mark_blocked()` before workflow exit and the
+  scoped done signal. Verify a single open ask via
+  `src/coga/blackboard.py`, `scan_blockers()`.
+- Extend `tests/test_repl_supervisor.py`, `_run_through_pty_idle()`
+  (rename it) with stand-ins and shortened timers. Preserve
+  `test_done_signal_during_timeout_teardown_keeps_timeout()`. Exercise
+  `tests/test_repl_supervisor_nt.py`, `test_fake_max_session_is_a_timeout()`
+  under its new name. Add fake-clock chain and blocker cases beside
+  `tests/test_megalaunch.py`, `test_megalaunch_drain_resolves_only_satisfied_blockers()`.
+  Check reason propagation beside `tests/test_launch.py`,
+  `test_direct_launch_timeout_exits_non_zero()` and
+  `tests/test_recurring.py`, `test_sweep_records_delegated_timeout_as_timed_out()`.
+
+### Documentation and related work
+
+Under `src/coga/resources/templates/coga/bootstrap/contexts/coga/`,
+update `launch/SKILL.md` (Options and exits, check and handoff protocol,
+teardown and detach limits), `megalaunch/SKILL.md` (Sessions and budget),
+`configuration/SKILL.md` (shared launch keys) and
+`recurring/delegation/SKILL.md`. Update the package template
+`src/coga/resources/templates/coga/coga.toml`, README and all remaining
+rename hits, including `docs/contexts/coga-dev/internals/agent-spawn/SKILL.md`
+and `docs/contexts/coga-dev/internals/activity-capture/SKILL.md`.
+In `src/coga/resources/prompt-megalaunch.md` and
+`src/coga/resources/prompt-queue.md` explain the reversed reply, timeout
+and handoff with PIDs. Mention the default hour only in megalaunch.
+Distinguish a requested handoff from a guaranteed one.
+
+The sibling `decide-liveness-check-and-session-limit-for-recurr` owns
+recurring policy. Coordinate with
+`overnight/2-make-megalaunch-loop-until-no-approved-work-is-l` on its
+three-failure estimate. Three quiet nonresponders cost about 51 minutes,
+three continuously busy failures up to three hours of agent time at
+defaults. Whichever change lands second should update the estimate.
 
 ### Observed (solarmonero, coga 0.4.1, 2026-12-18)
 
@@ -231,53 +423,9 @@ refuses an untrusted folder, and its trust prompt defaults to "No, exit".
   the 47-cell grid stopped partway, and the traced runs never started. The
   ticket stayed `active` with a half-finished campaign.
 
-### Current code
-
-- `src/coga/repl_supervisor.py::run_with_done_marker` owns the POSIX loop. It
-  already relays stdin to the PTY master, so it can type the check.
-  `last_activity` moves only on PTY output or stdin. The idle and max-session
-  checks both call the nested `_trigger_term`: SIGTERM to the process group,
-  then SIGKILL after `_KILL_GRACE_SECONDS`. The idle branch becomes "send
-  the check, then wait for the answer or the grace period".
-- The done channel is a sentinel file in a `coga-done-*` temp dir, exported as
-  `COGA_DONE_SENTINEL` (`SENTINEL_ENV`). `emit_done_marker` writes the session
-  id into it, and the loop checks it with `_sentinel_signals_done`;
-  `completion_pending` covers a bump in progress. The supervisor must not
-  type a check or wrap-up once either is set.
-- `ReplOutcome` carries `termination_kind` and `reason`. Timeout text is
-  printed in `launch.py` (the `termination_kind == "timeout"` branch).
-  Megalaunch builds its `failed` detail from `termination_reason` in
-  `src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py`.
-  Recurring reports through `src/coga/recurring_runner.py`
-  (`_unfinished_reason`, `_log_outcome`, `_run_delegated_task`).
-- **Rename surface** (land it as its own first commit). `session_limits.py` reads `COGA_REPL_IDLE_TIMEOUT`
-  and `COGA_REPL_MAX_SESSION`. `config._LAUNCH_LIMIT_KEYS` holds
-  `idle_timeout` and `max_session`. `commands/launch.py` defines
-  `--idle-timeout` and `--max-session`. The terms also appear in
-  `launch.py`, `bump.py`, `mark.py`, `recurring_runner.py`, both supervisors,
-  megalaunch `ticket.py` (including its module docstring), the packaged
-  `coga.toml`, `README.md`, the topics
-  under "Docs to update", and about 15 test modules. Run
-  `grep -rn -i "idle.timeout\|max.session"` for the full list, excluding
-  `docs/archive`.
-- Limits resolve in `src/coga/session_limits.py` as env > config > caller
-  default: `resolve_idle_timeout(cfg, default=…)`, and `resolve_max_session(cfg)`,
-  which has no default today. Megalaunch's idle default is
-  `QUEUE_IDLE_TIMEOUT_SECONDS` (900 s), and recurring passes
-  `default=None if interactive`. "Zero or less disarms."
-- `[agents.codex]` in `coga/coga.toml` sets `launch_args = "--no-daemon"`, so
-  `COGA_*` variables reach Codex's shell commands. A Codex approval flag for
-  unattended runs would sit beside it or in the spawn path.
-- `src/coga/repl_supervisor_nt.py` is the Windows supervisor: a kill-on-close
-  Job Object, and no idle detection.
-- Tests: `tests/test_repl_supervisor.py` (a stand-in agent can read the check
-  from its stdin and reply with the reversed code, or stay silent),
-  `tests/test_repl_supervisor_nt.py`, `tests/test_megalaunch.py`, and the
-  recurring runner tests.
-
 ### Teardown evidence (Linux, 2026-12-21)
 
-Run through the real `run_with_done_marker` with a short idle limit, Claude Code
+Tested `src/coga/repl_supervisor.py`, `run_with_done_marker()`, with a short idle limit, Claude Code
 2.1.354 and codex-cli 0.179.0 (`--no-daemon`), a probe stdio MCP server and a
 job that logs who signals it.
 
@@ -289,98 +437,39 @@ job that logs who signals it.
 | Agent frozen, then SIGKILLed | **job orphaned, still running** | job dies |
 | Detach recipe | survives | dies when the command returns |
 
-- So `killpg` does not kill the job; the agent does. Any report of what was
-  running must check after the agent has exited.
+- In these runs the job was outside the agent process group. Treat its
+  survival as uncertain.
 - Detach recipe (tested under Claude and a Linux stand-in; it fails inside
   Codex's sandbox and is unverified on macOS and Windows). It prints the pid
-  to record on the blackboard:
+  to record on the blackboard. Use a durable job and log location outside
+  launch scratch. This starts a new job and cannot detach a running one.
 
   ```sh
   python3 -c 'import subprocess, sys; print(subprocess.Popen(sys.argv[2:], stdin=subprocess.DEVNULL, stdout=open(sys.argv[1], "ab"), stderr=subprocess.STDOUT, start_new_session=True).pid)' job.log COMMAND ARGS...
   ```
 
-  Detached work is not the agent's to wait on: record it and hand off.
-- Compare session ids, not process groups: Codex gives MCP servers and its
-  `codex-code-mode-host` helper their own process group.
-- Codex's Linux sandbox gives each command its own PID namespace, so nothing
-  started in it can outlive it. Codex without the sandbox was not tested.
-- Plain `nohup ... &` also survived under Claude, because Claude's shell already
-  has its own session. Do not document it: that depends on the agent.
-
-
-### Carried over from earlier designs
-
-The Codex evaluator's review of the first design (2026-12-21, archived) raised
-points that still apply:
-
-- **Teardown can stall on the PTY.** The loop waits for PTY EOF before
-  `waitpid`. A new-session job that inherited the slave keeps the PTY open
-  after the agent exits. Measured: a 0.5 s max-session returned at 3.02 s
-  while a `sleep 3` held the PTY. A stop must observe the agent's exit while
-  the PTY is still open, and return in bounded time.
-- **Agent-provided text is unsafe as is.** The answer text captured from the
-  TTY goes into
-  `events.log` (committed), Slack (recurring blocker reason) and one-line
-  reasons parsed by `blackboard.scan_blockers`. `text.redact_values`
-  replaces exact strings only. Make the text one-line and
-  control-character-free, redact declared secrets before truncating, and test
-  a secret that crosses the cut.
-- **Recurring outcome lines are capped.** `recurring_runner._log_outcome`
-  calls `_one_line` with a 300-character cap. Size the stop reason to fit.
-
-### Related work
-
-- `overnight/2-make-megalaunch-loop-until-no-approved-work-is-l` edits the same
-  megalaunch code and estimates about 45 minutes for three consecutive idle
-  failures. Under this design a frozen session can hold the queue until the
-  1 h session limit, so whichever ticket lands second must correct that
-  estimate.
-- `coga-dev/testing/verification`
-  (`docs/contexts/coga-dev/testing/verification/SKILL.md`) is cited, not
-  attached: per-change checks run on Linux, and macOS and Windows are checked
-  at release.
-- Sibling: `decide-liveness-check-and-session-limit-for-recurr` decides
-  recurring's liveness interval, session limit and attended stance.
-- Earlier designs (a 6-hour second idle limit; a Claude `Stop` hook; a
-  `coga alive` answer command) are
-  archived on the blackboard under `## Superseded designs`.
-
-### Docs to update in the same PR
-
-These topics are cited, not attached, because this ticket edits them. Paths are
-under `src/coga/resources/templates/coga/bootstrap/contexts/coga/` unless given
-in full.
-
-- `coga/launch` (`launch/SKILL.md`, "Options and exits"): owns the
-  `--idle-timeout` / `--max-session` contract. Rename both flags and add the liveness check,
-  the session limit with wrap-up, and the teardown and detach guidance.
-- `coga/megalaunch` (`megalaunch/SKILL.md`, "Sessions"): it says idle and
-  max-session backstops are armed with recurring's resolution. Update that
-  and link to the rule.
-- `coga/configuration` (`configuration/SKILL.md`, the `[launch]` row) and the
-  packaged `coga.toml` template, for the renamed `[launch]` keys and any
-  Codex approval setting. The 1 h budget is a megalaunch default, not a
-  `[launch]` one.
-- `coga-dev/internals/agent-spawn`
-  (`docs/contexts/coga-dev/internals/agent-spawn/SKILL.md`): outcome kinds,
-  `reason`, and native Windows.
-- `prompt-megalaunch.md` and `prompt-queue.md` under `src/coga/resources/`:
-  one line each. Answer a Coga liveness check as it asks (the reversed
-  code); no answer stops the session. A megalaunch task gets 1 h, then a
-  wrap-up request. Background work ends with the session, so
-  detach only what must outlive it and record its pid.
-
-- `README.md`, and every other file in the rename surface above.
-
 <!-- coga:blackboard -->
-
-The blackboard is a notepad to be written to often as the human and agent works through a task.
 
 ## Dev
 
 branch: coga/idle-timeout-kills-an-agent-that-is-waiting-on-i
 base: main
 remote: origin
+
+## Design handoff
+
+The owner agreed to agent wall time, a 120 s grace, 600 s lead and keeping
+Codex approval policy. The live tests above exposed status-bar redraws
+inside a correct reply. Preserve the row fixture. Both wrap-up methods
+reached both agents. Esc can interrupt work, but also clears an approval
+dialog before typing. Count only reported denials. Actual blocking and
+timeout propagation remain implementation tests.
+
+Reconciled at `dcc1d222ef57406bb9547029f52210b7313573ef` with the packaged
+ticket-enter rebase. Only the design and blackboard changed in this step.
+The attached prototypes retain the earlier wording. Targeted validation,
+composition checks and `git diff --check` passed. Native checks are deferred
+to release.
 
 ## Superseded designs
 
