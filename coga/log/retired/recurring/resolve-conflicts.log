@@ -1,3 +1,6 @@
 2026-12-14 09:17 v1 [recurring/resolve-conflicts] [system] created (status=active)
 2026-12-14 09:18 v1 [recurring/resolve-conflicts] [system] started delegate bootstrap/resolve-conflicts
 2026-12-14 09:18 v1 [recurring/resolve-conflicts] [system] task done (via bootstrap/resolve-conflicts)
+2026-12-21 11:57 v1 [recurring/resolve-conflicts] [system] created (status=active)
+2026-12-21 12:05 v1 [recurring/resolve-conflicts] [system] started delegate bootstrap/resolve-conflicts
+2026-12-21 12:05 v1 [recurring/resolve-conflicts] [system] task done (via bootstrap/resolve-conflicts)

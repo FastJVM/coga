@@ -13,6 +13,7 @@ from pathlib import Path
 
 import typer
 
+from coga import recurring
 from coga.aliases import DEFAULT_ALIASES, validate_aliases
 from coga.blackboard import append_blocker_text, open_blockers
 from coga.compose import LaunchContext
@@ -23,6 +24,7 @@ from coga.logfile import append_log, append_session_log
 from coga.mark import mark_blocked, mark_done
 from coga.readiness import LAUNCH_PREP_ERRORS, prepare_launch, prepared_copy, refusal_message
 from coga.notification import notify
+from coga.paths import log_path
 from coga.workflow import WorkflowError
 from coga.recurring import (
     _AGENT_NEEDS_TTY, _AGENT_NEEDS_TTY_LABEL, _last_firing,
@@ -32,7 +34,7 @@ from coga.recurring import (
     resolve_template_source, recurring_dir, run_status, scan_due, valid_template_name,
 )
 from coga.recurring_activity import RepoActivity, check_activity
-from coga.recurring_checkout import detach_from_invoker, repo_identity, run_in_worktree
+from coga.recurring_checkout import detach_from_invoker, package_source, repo_identity, run_in_worktree
 from coga.session import NESTED_ENV
 from coga.recurring_state import (
     RecurringStateError,
@@ -52,7 +54,7 @@ from coga.step_scripts import (
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
-from coga.validate import TaskValidationError, assert_task_valid
+from coga.validate import LEGACY_SHARED_LOG_MESSAGE, TaskValidationError, assert_task_valid
 from coga.workspace_discovery import discover_coga_repos
 
 
@@ -482,6 +484,8 @@ def _report_open_run(
     """Skip a template whose run ticket already exists: notify once, log once."""
     assert task.ref is not None
     reason = f"open run ({task.status})"
+    if task.detail:
+        reason += f": {task.detail}"
     detail = (
         f"{task.ref.id_slug} is {task.status}; the sweep creates no new run "
         "until a human finishes or deletes it"
@@ -684,9 +688,8 @@ def run_recurring_scan(
 ) -> int:
     """Read due work and execute it sequentially in a temporary worktree.
 
-    In a Git checkout this process only applies the owner gate; the sweep
-    itself runs in a child inside the worktree (`run_in_worktree`). Outside
-    Git it runs here.
+    In Git the parent checks the owner and agent, then a child checks the
+    fetched base and runs the sweep in its worktree. Outside Git it runs here.
 
     Exits 2 when any template was skipped for an open run, refused, or
     failed, after every remaining due job has run; otherwise 0.
@@ -703,6 +706,11 @@ def run_recurring_scan(
     code = _worktree_run(cfg, argv)
     if code is not None:
         return code
+    if os.path.lexists(log_path(cfg)):
+        typer.secho(f"Recurring sweep refused: {LEGACY_SHARED_LOG_MESSAGE}.", fg=typer.colors.RED, err=True)
+        if in_recurring_worktree(cfg.repo_root):
+            typer.echo("Commit and push the migration to the base branch before retrying.", err=True)
+        return 2
     try:
         preflight_work_dir(cfg)
     except RunStateError as exc:
@@ -710,8 +718,6 @@ def run_recurring_scan(
         return 2
     today = datetime.now().date()
     activity = RepoActivity() if force else check_activity(cfg, today)
-    if activity.error:
-        typer.echo(f"Recurring activity unknown ({activity.error}); treating repo as active.", err=True)
     # Forced scheduling still needs the real activity decision if a migration is due.
     legacy = LegacyLedger(cfg)
     bridged = admit_format(cfg, sweep=True, inactive=None if force else activity.inactive, legacy=legacy)
@@ -722,6 +728,12 @@ def run_recurring_scan(
             f"Local ticket activity last recorded {activity.inactive_since} "
             f"(window {cfg.recurring_idle_days} days)."
         )
+    # A refusal by the format bridge must leave nothing to publish.
+    package_root = recurring.packaged_recurring_dir()
+    issue = package_source(package_root, unstable_only=True)
+    if issue:
+        warning = f"Warning: unstable coga package at {package_root} ({issue})"
+        typer.echo(warning, err=True)
     pub = _Publication()
     agent_refusal = None if interactive_stdio_has_tty() else _AGENT_NEEDS_TTY
     scan = scan_due(
@@ -730,7 +742,15 @@ def run_recurring_scan(
         agent_unavailable_reason=agent_refusal,
         agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
         legacy=legacy,
+        package_root=package_root,
     )
+    # An inactive repo with only inactivity skips must stay untouched.
+    if issue and (not activity.inactive or scan.tasks or scan.errors or scan.agent_refusals):
+        try:
+            append_session_log(cfg, "recurring/_sweep", SWEEP_ACTOR, warning)
+        except OSError as exc:
+            pub.log_failed = True
+            typer.echo(f"Cannot record package warning: {exc}", err=True)
     problem = _report_scan(cfg, scan, pub)
     due = scan.due
     if not due:
@@ -828,7 +848,8 @@ def _unfinished_reason(
         return f"timed out after {int(elapsed)}s"
     if code and kind == "script-failed":
         reason = f"{SCRIPT_ENTRY_POINT} exited {code}"
-        return f"{reason}: {_one_line(detail)}" if detail else reason
+        # The script chain already supplied one redacted line from the audit report.
+        return f"{reason}: {detail}" if detail else reason
     if detail:
         return _one_line(detail)
     if code:

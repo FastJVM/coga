@@ -11,4 +11,4 @@ stamps live on each target under `## Blocker checks`.
 
 ## Recurring
 
-serviced_period: 2026-W51
+serviced_period: 2026-W52

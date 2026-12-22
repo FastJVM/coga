@@ -38,6 +38,12 @@ The parent commits, pushes and removes the worktree (contract in
 `coga/recurring` "Checkout policy"). Outside Git, `run_in_worktree` returns
 None and the work runs in place.
 
+After that handoff, `run_recurring_scan` checks `paths.log_path` in the tree
+being swept. Its presence refuses the sweep before activity detection or
+format migration (`validate.LEGACY_SHARED_LOG_MESSAGE`). The activity reader
+propagates file read and decoding errors to `check_activity`, which warns
+even when the format bridge requested the check during a forced sweep.
+
 The worktree sits in the invoking checkout's `launch_tmp_scope`, so
 `sweep_orphans` removes a crashed run's tree before the next `worktree prune`. `git/recurring-exit` only deletes a finished run, so core
 imports no packaged workflow script code for publication.

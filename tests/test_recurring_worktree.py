@@ -22,7 +22,7 @@ from coga.create import create_task
 from coga.taskfile import replace_blackboard
 from coga.tasks import read_ticket, resolve_task
 
-from conftest import init_git_repo, write_executable
+from conftest import init_git_repo, seed_recent_activity, write_executable
 from test_recurring import _seed_period_task_context, _write_recurring, _write_recurring_script
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -127,6 +127,9 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
         ignore.write("*.log\n")
     _seed_job(repo, _WATERMARK.format(rel=other_rel.removeprefix("coga/")))
     repo.git("switch", "-q", "-c", "coga/some-ticket")
+    # A stale shared log in this checkout must not block the migrated base.
+    local_log = repo.coga_os / "log.md"
+    local_log.write_text("unpublished history\n", encoding="utf-8")
     repo.other.ticket_path.write_text(
         repo.other.ticket_path.read_text(encoding="utf-8") + "\nowner's draft\n", encoding="utf-8",
     )
@@ -136,6 +139,8 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
 
     assert result.exit_code == 0, capfd.readouterr()
     assert _owner_state(repo) == before
+    assert local_log.read_text(encoding="utf-8") == "unpublished history\n"
+    assert not repo.origin_tracks("coga/log.md")
     assert "last_reminded: 2026-12-15" in _origin_text(repo, other_rel)
     assert "owner's draft" not in _origin_text(repo, other_rel)
     assert not repo.origin_tracks("coga/tasks/recurring/watermark/ticket.md")
@@ -399,6 +404,7 @@ def test_scan_recipe_missing_user_does_not_publish_pending_state(repo):
 def test_nested_all_uses_the_second_repos_worktree_and_local_settings(repo, tmp_path):
     second = init_git_repo(tmp_path / "second")
     _seed_period_task_context(second.coga_os)
+    seed_recent_activity(second.coga_os)
     with (second.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write("\n[notification.slack]\nenabled = false\n")
     _seed_job(second, "Path('settings').write_text(os.environ['COGA_LOCAL_CONFIG'], encoding='utf-8')")

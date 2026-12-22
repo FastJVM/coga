@@ -429,11 +429,14 @@ def run_script_chain(
                 stateless=stateless,
                 )
         if phase.exit_code != 0:
+            # The failure line (the last line of what the audit line records)
+            # becomes the bail reason, so a recurring run's blocker ask
+            # names the error, not only the exit code.
             return ScriptChainResult(
                 phase.exit_code,
                 phase.ticket,
                 False,
-                None,
+                last_line(phase.stderr_tail or "") or None,
                 cfg,
                 ref,
                 script_failed=True,

@@ -525,7 +525,10 @@ def test_period_task_renders_last_week_from_the_template_and_closes_its_step(
     result = CliRunner().invoke(app, ["launch", ref.id_slug])
 
     assert result.exit_code == 0, result.output
-    assert read_ticket(ref).status == "done"
+    # `git/recurring-exit` deletes the finished run and retires its event log.
+    assert not ref.task_dir.exists()
+    retired = seeded / "log" / "retired" / "recurring" / "usage-report.log"
+    assert "done" in retired.read_text(encoding="utf-8")
     stderr = capfd.readouterr().err.replace("\r\n", "\n")
     assert stderr.count(expected) == 1
     assert "no channels configured: " + expected.splitlines()[0] in stderr

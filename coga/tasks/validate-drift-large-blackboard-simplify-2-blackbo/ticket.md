@@ -12,7 +12,7 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 1 (brief-and-hand-off)
+step: 2 (human-executes)
 agent: claude
 ---
 
@@ -111,3 +111,41 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Brief (brief-and-hand-off, 2026-12-20)
+
+**Finding: the ticket's premise is stale.** `simplify/2-dissolve-coga-edge-into-ticket-and-skill-code`
+is `status: done` (merged in PR #1339, events.log 2026-12-09). `coga validate --json`
+still flags it (33.2 KiB; the biggest section is `## PR` at about 20 KiB). Per `coga/blackboard` "Size and
+its remedy" (lines 144-147) the remedy is **for live tickets only**: a flagged done
+ticket is not trimmed. Its `## Dev` branch `coga/simplify-2-dissolve-coga-edge-into-ticket-and-sk`
+still exists locally and on `origin` (it is merged into main), so it counts as a **live checkout**
+(Dream ticket lines 287-298): the ticket is **retirement debt**, not a trim target
+and not Retro input.
+
+**Goal:** clear the `large-blackboard` warning for simplify/2 by retiring the done
+ticket. Do not trim its blackboard.
+
+**Ordered steps (owner):**
+1. Confirm the branch has nothing unique: `git log main..coga/simplify-2-dissolve-coga-edge-into-ticket-and-sk`
+   (it should be empty; `git branch --merged main` already lists it).
+2. Choose one route:
+   - a. **Retire now:** `coga retire simplify/2-dissolve-coga-edge-into-ticket-and-skill-code`
+     (this deletes a done ticket **without Retro**; any lasting lesson is lost unless
+     Dream's `done+checkout` proposal path captures it first), or
+   - b. **Let Retro read it:** delete the branch locally (`git branch -d …`) and on origin
+     (`git push origin --delete …`), then leave the ticket for Dream's next Retro pass to
+     harvest and delete.
+3. Share the result through ordinary Git (no PR is required for this ticket).
+
+**Irreversible action:** deleting the remote branch (2b) or the ticket directory (2a).
+Git history keeps the ticket's text, but 2a skips Retro for good.
+
+**Done check (verify-read-only):** `coga validate --json` has no `large-blackboard`
+entry for simplify/2. Either the directory is gone (2a), or the branch is absent from
+`git for-each-ref refs/heads` and `git ls-remote --heads origin` and the ticket is waiting for Retro (2b).
+In case 2b the warning persists until Retro deletes the ticket. That is the expected
+state, not an accepted-warning decision, so no context needs recording.
+
+**Out of scope:** `skills/03-fold-skills-into-contexts-...` (83.4 KiB, also done) is
+flagged too. It falls under the same done-ticket rule and is not in this ticket's member list.

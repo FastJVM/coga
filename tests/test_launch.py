@@ -947,6 +947,59 @@ def test_spawn_captures_supervisor_exception_as_failed_without_exit_fields(
     assert captured[0]["outcome_status"] == "failed"
     assert captured[0]["exit_code"] is None
     assert captured[0]["exit_kind"] is None
+    assert captured[0]["failure_exception"] == "RuntimeError: supervisor broke"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError(5, "Input/output error"),
+        FileNotFoundError("session file gone"),
+        AgentCliNotFound("codex"),
+    ],
+)
+def test_spawn_passes_supervisor_output_tail_and_exception_to_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    """Output the child printed before the supervisor raised still reaches
+    the record, with the exception's type and message."""
+    ref = BootstrapRef(name="orient", path=tmp_path / "bootstrap" / "orient")
+    ref.path.mkdir(parents=True)
+    captured: list[dict] = []
+    monkeypatch.setattr(
+        "coga.launch.compose_prompt",
+        lambda cfg, ref, ticket, **kwargs: "# Coga task\nbody",
+    )
+
+    def explode(*args, output_tail, **kwargs):  # type: ignore[no-untyped-def]
+        if not isinstance(error, AgentCliNotFound):
+            output_tail.feed(b"\x1b[0m" * 4096)
+            output_tail.feed(b"\x1b[31mError: thread start failed\x1b[0m\r\n")
+        raise error
+
+    monkeypatch.setattr("coga.launch.run_with_done_marker", explode)
+    monkeypatch.setattr(
+        "coga.launch.usage_tracking.capture_session",
+        lambda **kwargs: captured.append(kwargs),
+    )
+
+    with pytest.raises(type(error)):
+        spawn_agent_session(
+            SimpleNamespace(repo_root=tmp_path),
+            ref,
+            _ticket(),
+            AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
+            env={},
+            actor="human:marc",
+            log_message="launched",
+        )
+
+    if isinstance(error, AgentCliNotFound):
+        assert not captured
+        return
+    assert captured[0]["failure_output"].endswith("Error: thread start failed\n")
+    assert captured[0]["failure_output_truncated"] is True
+    assert captured[0]["failure_exception"] == f"{type(error).__name__}: {error}"
 
 
 # --- integration: end-to-end via CliRunner with mocked subprocess --------------

@@ -9,8 +9,26 @@ if needed and stop if Git refuses. Read `coga/git` and
 
 Review the full diff against the recorded base. Check normal entry points,
 behavioral changes, data compatibility and failure paths. Run the required
-verification. Discuss blockers through session conduct. Apply and commit
-must-fix corrections, then review and verify the resulting head.
+verification. Discuss blockers through session conduct.
+
+Fix a must-fix finding without asking when the correction only makes the
+change do what the ticket, its recorded decisions and its contexts already
+require. For example, a reproduced leak past an approved redaction rule is
+a defect: fix it. Ask the owner through session conduct before a fix that
+settles a question those sources leave open, or that changes something
+they settled. Examples are changing what the approved redaction policy
+keeps or drops, widening scope, or altering a contract the ticket did not
+mention. Commit each correction, then review and verify the resulting head.
+
+Permission to correct code does not extend to dropping commits. Add
+corrections as new commits, and do not amend or squash commits the remote
+already has. To reconcile with the base, run the local or packaged
+`git/ticket-enter/run.py rebase` with the ticket environment, which keeps
+the live ticket. Then push with `git push --force-with-lease`, so a remote
+commit you have not fetched stops the push instead of being lost. If a
+rebase or push would discard a commit on the remote branch or the base,
+stop and ask the owner. Review and verify the rebased head before
+recording `reviewed:` and `## PR`.
 
 Record the review method, actual reviewer identity, conclusions and
 verification receipts in `## PR`. Record the approved full HEAD OID as

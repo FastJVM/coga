@@ -3,3 +3,12 @@
 2026-12-14 09:41 v1 [recurring/dream] [agent:claude] slack: New context: an abandoned branch blocks migrate-step-scripts until deleted. PR: https://github.com/FastJVM/coga/pull/1355
 2026-12-14 09:46 v1 [recurring/dream] [agent:claude] slack: Dream 2026-W51: validate-drift 75 issues (1 new bad-shape ticket, rest already owned), scans 29+8 findings, 1 Retro PR (#1355), 7 proposal PRs (#1356-#1362), 7 findings already ticketed, retirement debt 48 done + 43 canceled.
 2026-12-14 09:46 v1 [recurring/dream] [agent:claude] task done — Dream 2026-W51: 8 PRs (#1355-#1362), 1 validate-drift ticket, 7 findings already ticketed
+2026-12-21 11:57 v1 [recurring/dream] [system] created (status=active)
+2026-12-21 12:06 v1 [recurring/dream] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: New context: overlapping recurring sweeps can run the same jobs twice. PR: https://github.com/FastJVM/coga/pull/1396
+2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: New context: limits when tracing a retired ticket. PR: https://github.com/FastJVM/coga/pull/1397
+2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: New context: a dirty work tree makes ticket-enter rebase clear the live ticket. PR: https://github.com/FastJVM/coga/pull/1398
+2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: New context: a stray resolved line can answer the wrong blocker. PR: https://github.com/FastJVM/coga/pull/1399
+2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: New context: the supervisor backstop test also fails in isolation. PR: https://github.com/FastJVM/coga/pull/1400
+2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: Dream 2026-W52: 5 knowledge PRs (#1396-#1400), 4 proposal PRs (#1392-#1395), 1 ticket (apply-dream-2026-w52-doc-corrections-that-overlap), 10 done tickets deleted. validate-drift: 59 issues, all already owned or retirement debt. Your call: do the bugs in #1398 and #1399 need fix tickets, should ownerless important alerts ping someone (#1393), is v1/13 PostHog proof still needed? 51 done and 44 canceled tickets await retirement.
+2026-12-21 12:28 v1 [recurring/dream] [agent:claude] task done — Dream 2026-W52: 9 PRs opened (#1392-#1400), 1 ticket filed, 10 done tickets deleted

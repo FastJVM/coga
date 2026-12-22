@@ -40,9 +40,10 @@ Links never load content; only attached refs compose.
 ## Transient runtime
 
 `coga launch` runs a ticket's `ticket.py` phase, if any, then composes one
-prompt and supervises one agent session per step. Status is the signal of
-who is working; there is no lock. What a session learns survives only in
-files.
+prompt and supervises one agent session per step. There is no lock or
+live-session registry. Status says whether work happens. The current step's
+assignee says who holds the ticket ([lifecycle](../lifecycle/SKILL.md)).
+What a session learns survives only in files.
 
 ## The correction loop
 
@@ -80,6 +81,7 @@ A missing login fails with a setup hint. Coga sends no telemetry. A ticket's `se
   [usage](../usage/SKILL.md).
 - **Extend and ship code**: [extension-model](../extension-model/SKILL.md),
   [edge-code](../edge-code/SKILL.md), [sandboxes](../sandboxes/SKILL.md),
-  [pr-publication](../pr-publication/SKILL.md).
+  [pr-publication](../pr-publication/SKILL.md),
+  [changing-coga](../changing-coga/SKILL.md).
 
 Each topic links its own children.

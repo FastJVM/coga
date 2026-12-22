@@ -288,7 +288,8 @@ repairing to terminal `done` or `canceled`. A repaired live status (`active` or
 `blocked`) on a ticket that has a `step:` must carry both a **frozen workflow
 snapshot** and a valid current `step:` — never leave its workflow as a bare
 string or its step missing/invalid. If either is malformed, load the selected
-workflow definition, write its frozen `name` plus ordered `steps` (including
+workflow definition, write its frozen `name`, its `enter` and `exit` script refs
+when it declares them, and its ordered `steps` (including
 each step's `contexts`, `assignee`, `requires` and `run` metadata when present), and
 set `step:` to the intended matching position; use `1 (<first-step-name>)`
 when there is no valid prior position and the human does not select another.
