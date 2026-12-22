@@ -31,8 +31,6 @@ workflow:
     assignee: agent
     requires: pr
   - name: review
-    contexts:
-    - coga/steps/code/address-pr-comments
     assignee: owner
 agent: claude
 ---

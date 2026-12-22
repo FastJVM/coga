@@ -22,8 +22,6 @@ workflow:
     requires: pr
     checkout: control
   - name: review
-    contexts:
-    - coga/steps/code/address-pr-comments
     assignee: owner
     checkout: reuse-required
 agent: claude
