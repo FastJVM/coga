@@ -15,3 +15,4 @@
 2026-12-20 20:00 v1 [clarify-when-peer-reviewers-can-fix-findings] [system] launched as a script (run.py)
 2026-12-20 20:00 v1 [clarify-when-peer-reviewers-can-fix-findings] [system] advanced to step 7 (review) → nicktoper
 2026-12-20 20:00 v1 [clarify-when-peer-reviewers-can-fix-findings] [system] script exited with code 0
+2026-12-21 16:13 v1 [clarify-when-peer-reviewers-can-fix-findings] [human:nicktoper] task done — PR merged: https://github.com/FastJVM/coga/pull/1390
