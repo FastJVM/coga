@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from subprocess import CalledProcessError
 from textwrap import dedent
 
 import pytest
 
+from conftest import init_git_repo, shared_log_text
 from coga.config import load_config
 from coga.paths import LocalOverrideError, packaged_template_path
 from coga.recurring import (
@@ -25,6 +27,7 @@ from coga.recurring import (
     scan_due,
 )
 from coga.blackboard import set_section_fields
+from coga.recurring_runner import run_recurring_scan
 from coga.recurring_state import (
     CARRIER,
     INCOMPLETE,
@@ -166,6 +169,63 @@ def test_listing_keeps_names_and_schedules_visible_with_disabled_reasons(
     assert "jobs.toml" in flat and "_blocker-reminders" in flat
 
 
+def test_sweep_warns_about_package_branch_before_missing_job(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    install = init_git_repo(tmp_path)
+    install.git("remote", "set-head", "origin", "main")
+    install.checkout_branch("remove-job")
+    package = install.root / "resources" / "recurring"
+    package.mkdir(parents=True)
+    monkeypatch.setattr("coga.recurring.packaged_recurring_dir", lambda: package)
+    _jobs(repo, "[jobs]\nphone-home = true\n")
+    _write(repo / "recurring/phone-home/ticket.md", render_carrier("\nsaved report\n"))
+    cfg = load_config(repo)
+
+    assert run_recurring_scan(cfg) == 2
+    warning, failure = shared_log_text(repo).splitlines()
+    assert "[recurring/_sweep]" in warning
+    assert "unstable coga package" in warning and str(package) in warning
+    assert "source checkout on remove-job" in warning and "expected main" in warning
+    assert "[recurring/phone-home]" in failure and "failed" in failure
+    assert "source checkout on remove-job" in capsys.readouterr().err
+    diagnostic = resolve_template_source(cfg, "phone-home").error
+    assert diagnostic and str(package / "phone-home") in diagnostic
+    assert "source checkout on remove-job" in diagnostic
+
+
+def test_sweep_warns_only_for_unstable_source(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install = init_git_repo(tmp_path)
+    install.git("remote", "set-head", "origin", "main")
+    monkeypatch.setattr("coga.recurring.packaged_recurring_dir", lambda: install.root)
+    cfg = load_config(repo)
+    assert run_recurring_scan(cfg) == 0
+    assert not shared_log_text(repo)
+    _write(install.root / "untracked", "change")
+    assert run_recurring_scan(cfg) == 0
+    assert "dirty working tree" in shared_log_text(repo)
+
+
+@pytest.mark.parametrize("operation", ["merge", "rebase"])
+def test_sweep_identifies_interrupted_package_operation(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str,
+) -> None:
+    install = init_git_repo(tmp_path)
+    install.checkout_branch("feature")
+    for branch in ("feature", "main"):
+        install.git("checkout", branch)
+        _write(install.root / "conflict", branch)
+        install.git("add", "conflict")
+        install.git("commit", "-m", branch)
+    with pytest.raises(CalledProcessError):
+        install.git(operation, "feature")
+    monkeypatch.setattr("coga.recurring.packaged_recurring_dir", lambda: install.root)
+    assert run_recurring_scan(load_config(repo)) == 0
+    assert f"{operation} in progress" in shared_log_text(repo)
+
+
 def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
     with (repo / "coga.toml").open("a", encoding="utf-8") as stream:
         stream.write('[aliases]\nweekly = "recurring --agent claude launch skill-update"\n')
@@ -178,7 +238,9 @@ def test_removed_job_reports_stale_schedule_and_alias(repo: Path) -> None:
     _write(repo / "recurring/skill-update/ticket.md", render_carrier("\nsaved report\n"))
     [(name, diagnostic)] = scan_due(cfg, now=NOW).errors
     assert name == "skill-update"
-    assert "jobs.toml" in diagnostic and "Remove the stale entry" in diagnostic
+    assert "jobs.toml" in diagnostic and "remove the stale entry" in diagnostic
+    assert str(packaged_template_path("recurring", "skill-update")) in diagnostic
+    assert "running coga install" in diagnostic
     assert any(issue.message == diagnostic for issue in _check_recurring_templates(cfg))
 
     _jobs(repo, "[jobs]\nskill-update = false\n")

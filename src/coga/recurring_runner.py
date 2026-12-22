@@ -13,6 +13,7 @@ from pathlib import Path
 
 import typer
 
+from coga import recurring
 from coga.aliases import DEFAULT_ALIASES, validate_aliases
 from coga.blackboard import append_blocker_text, open_blockers
 from coga.compose import LaunchContext
@@ -32,7 +33,7 @@ from coga.recurring import (
     resolve_template_source, recurring_dir, run_status, scan_due, valid_template_name,
 )
 from coga.recurring_activity import RepoActivity, check_activity
-from coga.recurring_checkout import detach_from_invoker, repo_identity, run_in_worktree
+from coga.recurring_checkout import detach_from_invoker, package_source, repo_identity, run_in_worktree
 from coga.session import NESTED_ENV
 from coga.recurring_state import (
     RecurringStateError,
@@ -722,6 +723,12 @@ def run_recurring_scan(
             f"Local ticket activity last recorded {activity.inactive_since} "
             f"(window {cfg.recurring_idle_days} days)."
         )
+    # A refusal by the format bridge must leave nothing to publish.
+    package_root = recurring.packaged_recurring_dir()
+    issue = package_source(package_root, unstable_only=True)
+    if issue:
+        warning = f"Warning: unstable coga package at {package_root} ({issue})"
+        typer.echo(warning, err=True)
     pub = _Publication()
     agent_refusal = None if interactive_stdio_has_tty() else _AGENT_NEEDS_TTY
     scan = scan_due(
@@ -730,7 +737,15 @@ def run_recurring_scan(
         agent_unavailable_reason=agent_refusal,
         agent_unavailable_label=_AGENT_NEEDS_TTY_LABEL,
         legacy=legacy,
+        package_root=package_root,
     )
+    # An inactive repo with only inactivity skips must stay untouched.
+    if issue and (not activity.inactive or scan.tasks or scan.errors or scan.agent_refusals):
+        try:
+            append_session_log(cfg, "recurring/_sweep", SWEEP_ACTOR, warning)
+        except OSError as exc:
+            pub.log_failed = True
+            typer.echo(f"Cannot record package warning: {exc}", err=True)
     problem = _report_scan(cfg, scan, pub)
     due = scan.due
     if not due:
