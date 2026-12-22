@@ -1,5 +1,4 @@
 [jobs]
-address-pr-comments = false
 blackboard-size = true
 blocker-checks = true
 blocker-reminders = true

@@ -455,8 +455,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return company
 
 
-@pytest.mark.parametrize("name", ["address-pr-comments", "merge-prs"])
-def test_delegated_pr_sweep_period_inherits_repository_routing(
+@pytest.mark.parametrize("name", ["merge-prs", "resolve-conflicts"])
+def test_delegating_period_inherits_repository_routing(
     repo: Path, name: str
 ) -> None:
     """A shipped period must materialize when Claude is not configured."""

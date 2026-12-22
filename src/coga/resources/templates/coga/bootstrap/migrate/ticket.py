@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -64,12 +65,6 @@ class Plan:
     changes: list[Change] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class Step:
-    name: str
-    plan: Callable[[Config], Plan]
 
 
 # --- tickets-to-directories ---------------------------------------------------
@@ -278,7 +273,18 @@ def _insert_created(text: str, value: str) -> str | None:
     return "".join(lines[:at]) + f"created: {value}{newline}" + "".join(lines[at:])
 
 
-def plan_created_backfill(cfg: Config) -> Plan:
+def _ticket_sources(root: Path) -> Iterator[tuple[Path, str]]:
+    """Pair each current path with its ticket ref, including loose and parked tickets."""
+    files = _tree_files(root, Plan())  # tickets-to-directories reports walk problems
+    tickets = [rel for rel in files if rel.endswith("/ticket.md")]
+    tickets += loose_ticket_paths(files, include_parked=True)
+    for rel in sorted(tickets):
+        source = root / rel
+        ref = rel.removesuffix("/ticket.md") if rel.endswith("/ticket.md") else rel.removesuffix(".md")
+        yield source, ref
+
+
+def plan_created_backfill(cfg: Config, backfilled: dict[Path, str]) -> Plan:
     """Plan `created: <first log line>` for every ticket without the key.
 
     Covers directory, loose and parked tickets; a loose ticket is written at
@@ -293,12 +299,7 @@ def plan_created_backfill(cfg: Config) -> Plan:
     plan.notes.extend(legacy.notes)
     if root.is_symlink() or not root.is_dir():
         return plan
-    files = _tree_files(root, Plan())  # tickets-to-directories reports walk problems
-    tickets = [rel for rel in files if rel.endswith("/ticket.md")]
-    tickets += loose_ticket_paths(files, include_parked=True)
-    for rel in sorted(tickets):
-        source = root / rel
-        ref = rel.removesuffix("/ticket.md") if rel.endswith("/ticket.md") else rel.removesuffix(".md")
+    for source, ref in _ticket_sources(root):
         shown = _show(cfg, source)
         if source.is_symlink():
             plan.notes.append(f"{shown}: a linked ticket; created: not set")
@@ -327,6 +328,7 @@ def plan_created_backfill(cfg: Config) -> Plan:
             plan.notes.append(f"{shown}: cannot insert created: as one line; created: not set")
             continue
         target = root / ref / "ticket.md"
+        backfilled[source] = updated
         plan.changes.append(Change(
             action="set", done="set",
             detail=f"created: {value} in {_show(cfg, target)}",
@@ -408,12 +410,97 @@ def plan_drop_shared_log(cfg: Config) -> Plan:
     return plan
 
 
-STEPS: tuple[Step, ...] = (
-    Step(name="tickets-to-directories", plan=plan_tickets_to_directories),
-    Step(name="created-backfill", plan=plan_created_backfill),
-    Step(name="recurring-ledger", plan=plan_recurring_ledger),
-    Step(name="drop-shared-log", plan=plan_drop_shared_log),
-)
+# --- drop-deleted-step-contexts -------------------------------------------------
+
+# Step contexts the package no longer ships. A frozen workflow snapshot that
+# still lists one fails `coga validate` (`broken-context`) and compose.
+DELETED_STEP_CONTEXTS: frozenset[str] = frozenset({
+    "coga/steps/code/address-pr-comments",
+})
+
+
+def _without_deleted_contexts(frontmatter: dict) -> dict | None:
+    """The frontmatter with deleted refs dropped from frozen steps, else None."""
+    workflow = frontmatter.get("workflow")
+    if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
+        return None
+    changed = False
+    steps = []
+    for step in workflow["steps"]:
+        contexts = step.get("contexts") if isinstance(step, dict) else None
+        if isinstance(contexts, list) and all(isinstance(ref, str) for ref in contexts):
+            kept = [ref for ref in contexts if ref not in DELETED_STEP_CONTEXTS]
+            if kept != contexts:
+                step = {k: v for k, v in step.items() if k != "contexts"}
+                if kept:
+                    step["contexts"] = kept
+                changed = True
+        steps.append(step)
+    if not changed:
+        return None
+    return {**frontmatter, "workflow": {**workflow, "steps": steps}}
+
+
+def _drop_context_lines(text: str) -> str | None:
+    """Delete each block-list line naming a deleted ref, and a `contexts:` key it empties.
+
+    Every other byte is unchanged. None when the frontmatter is not fenced.
+    """
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return None
+    close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if close is None:
+        return None
+    items = {f"- {ref}" for ref in DELETED_STEP_CONTEXTS}
+    head = [line for line in lines[1:close] if line.strip() not in items]
+    out: list[str] = []
+    for index, line in enumerate(head):
+        if line.strip() == "contexts:":
+            indent = len(line) - len(line.lstrip())
+            following = head[index + 1] if index + 1 < len(head) else ""
+            child = len(following) - len(following.lstrip())
+            if not (following.lstrip().startswith("- ") and child >= indent):
+                continue
+        out.append(line)
+    return lines[0] + "".join(out) + "".join(lines[close:])
+
+
+def plan_drop_deleted_step_contexts(cfg: Config, backfilled: dict[Path, str]) -> Plan:
+    """Plan against the text after created-backfill, writing to the post-move path."""
+    plan = Plan()
+    root = tasks_dir(cfg)
+    if root.is_symlink() or not root.is_dir():
+        return plan
+    for source, ref in _ticket_sources(root):
+        if source.is_symlink():
+            continue
+        target = root / ref / "ticket.md"
+        shown = _show(cfg, target)
+        try:
+            text = backfilled.get(source)
+            if text is None:
+                text = source.read_bytes().decode("utf-8")
+            frontmatter = Ticket.parse(text).frontmatter
+        except (OSError, UnicodeError, TicketError):
+            continue  # validate reports an unreadable ticket on its own
+        expected = _without_deleted_contexts(frontmatter)
+        if expected is None:
+            continue
+        updated = _drop_context_lines(text)
+        try:
+            reparsed = Ticket.parse(updated).frontmatter if updated is not None else None
+        except TicketError:
+            reparsed = None
+        if reparsed != expected:
+            plan.notes.append(f"{shown}: cannot drop the deleted step context by line; remove it by hand")
+            continue
+        plan.changes.append(Change(
+            action="drop", done="dropped",
+            detail=f"deleted step context from {shown}",
+            perform=partial(atomic_write_text, target, updated),
+        ))
+    return plan
 
 
 # --- command -------------------------------------------------------------------
@@ -444,20 +531,29 @@ def migrate(
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(2)
 
-    plans = [(step, step.plan(cfg)) for step in STEPS]
+    # All steps plan before the first write. Carry forward any pending ticket
+    # edits so the last writer cannot undo the recovered creation timestamp.
+    backfilled: dict[Path, str] = {}
+    plans = [
+        ("tickets-to-directories", plan_tickets_to_directories(cfg)),
+        ("created-backfill", plan_created_backfill(cfg, backfilled)),
+        ("recurring-ledger", plan_recurring_ledger(cfg)),
+        ("drop-shared-log", plan_drop_shared_log(cfg)),
+        ("drop-deleted-step-contexts", plan_drop_deleted_step_contexts(cfg, backfilled)),
+    ]
     for step, plan in plans:
         for note in sorted(plan.notes):
-            typer.echo(f"{step.name}: {note}", err=True)
+            typer.echo(f"{step}: {note}", err=True)
     total = sum(len(plan.changes) for _, plan in plans)
     conflicts = [(step, c) for step, plan in plans for c in plan.conflicts]
 
     if conflicts:
         for step, plan in plans:
             for change in plan.changes:
-                typer.echo(f"{step.name}: would {change.action} {change.detail}")
+                typer.echo(f"{step}: would {change.action} {change.detail}")
         typer.echo("Conflicts (resolve by hand, then run again):", err=True)
         for step, conflict in conflicts:
-            typer.echo(f"  {step.name}: {conflict}", err=True)
+            typer.echo(f"  {step}: {conflict}", err=True)
         typer.echo(f"{total} change(s) planned, {len(conflicts)} conflict(s).", err=True)
         if apply:
             typer.echo("Nothing was changed.", err=True)
@@ -472,11 +568,11 @@ def migrate(
                 try:
                     change.perform()
                 except (OSError, RecurringStateError) as exc:
-                    typer.echo(f"{step.name}: {exc}. Inspect the changes and run again.", err=True)
+                    typer.echo(f"{step}: {exc}. Inspect the changes and run again.", err=True)
                     raise typer.Exit(1)
-                typer.echo(f"{step.name}: {change.done} {change.detail}")
+                typer.echo(f"{step}: {change.done} {change.detail}")
             else:
-                typer.echo(f"{step.name}: would {change.action} {change.detail}")
+                typer.echo(f"{step}: would {change.action} {change.detail}")
     if apply:
         typer.echo(
             f"{total} change(s) applied. Stage them with "
