@@ -33,6 +33,8 @@ expires.
 - A bounded migration for a surface Coga itself shipped is acceptable.
   The [ticket migration](../../../../src/coga/resources/templates/coga/bootstrap/migrate/ticket.md)
   moves older tickets into the directory layout that discovery reads.
+  [`coga-dev/migration`](../migration/SKILL.md) is the procedure for
+  rolling such a change out across known repos.
 
 ## No premature generality
 
