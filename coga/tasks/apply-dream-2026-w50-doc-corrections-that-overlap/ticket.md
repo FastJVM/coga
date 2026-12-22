@@ -1,6 +1,6 @@
 ---
 title: Apply Dream 2026-W50 doc corrections that overlap PR 1339
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-07 13:29
 workflow:
@@ -23,7 +23,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
