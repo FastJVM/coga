@@ -9,3 +9,4 @@
 2026-12-19 00:19 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [system] launched as a script (run.py)
 2026-12-19 00:19 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [system] advanced to step 4 (review) → nicktoper
 2026-12-19 00:19 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [system] script exited with code 0
+2026-12-21 16:14 v1 [session-publish-refuses-a-carried-ticket-on-its-ow] [human:nicktoper] task done — PR merged: https://github.com/FastJVM/coga/pull/1383
