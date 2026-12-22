@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -144,3 +144,90 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/apply-dream-2026-w52-doc-corrections-that-overla
 base: main
 remote: origin
+
+## Implementation
+
+All 12 prerequisite PRs merged and are in cfd0891ea. Rebased with the
+installed ticket-enter script, preserving the current launch event. Dream's
+intro and the autofix publication attribution already changed upstream.
+
+The owner approved rejecting prose before fenced YAML while retaining legacy
+prose, removing the unused Git timestamp helper, and dropping the v1 PostHog
+gate. Follow up separately to cancel blocked v1/13 because telemetry was
+retired. This launch does not transition other tickets.
+
+The merged Dream intro already covers deletion at completion (#13), and
+`coga/recurring/autofix` links to the worktree's final publication (#10).
+Fixed the remaining Dream phase instructions and two duplicate claims in
+the recurring overview and template resolution text. The v1 queue and v1/14
+now omit the proof from live requirements. Their edits travel with session
+state on the base. The dated candidate brief remains historical.
+
+Reconciled with packaged ticket-enter after committing. Checks below used
+`export PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src" TERM=dumb`.
+Native Windows and macOS verification is deferred to release. Python 3.11
+has no pytest installed here. The actual implementer was Codex, regardless
+of the configured ticket agent. Preserve that attribution during review.
+
+## PR
+
+```yaml
+title: Correct Dream W52 guidance and reject prose around PR receipts
+author: codex
+author_evidence: "Codex implemented the changes in the attended implement session."
+head: f68c2e0ab22e39b40ffca8b3168eebbc5b9d002b
+base: cfd0891eaef697061f0c6a9fbaa59f27880e69a7
+depth: deep
+rationale: "Review the publisher change because mixed records now stop publication. Independent review is pending."
+implementation: "Corrects the developer and shipped guidance, removes unused Git timestamp logic and rejects leading prose that used to hide structured receipts. Legacy prose and trailing section separators remain supported."
+deviations: "The merged autofix publication guidance and Dream introduction already matched the code. The owner approved the parser change and removal of the PostHog gate."
+limitations: "Cancellation of blocked v1/13 is a separate follow-up. The v1 queue and v1/14 are session state outside the PR. Native Windows, macOS and Python 3.11 verification are deferred to release."
+files:
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Identify the fail-loud rule in the repository prompt."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Remove the retired telemetry proof from v1."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Explain the human assist environment and remove obsolete analyze commands."
+  docs/contexts/coga-dev/microkernel/SKILL.md: "Scope the Git policy to ticket entry and exit."
+  src/coga/recurring_runner.py: "Correct the named launch docstring."
+  src/coga/resources/retire.md: "Point reviewers to the historical shared log recipe."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/context-layout/SKILL.md: "Remove the obsolete completion guard."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Explain event-only status timestamps and missing values."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Identify script failure posts and their destinations."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md: "Explain mixed records, legacy prose and trailing separators."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Link named launches to their admission checks."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Explain selection, owner and open-run gates."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/SKILL.md: "Account for first-step scripts and local overrides."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py: "Reject leading prose before a fenced YAML record."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: "Distinguish base and unrecorded branch cases."
+  src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md: "Read ticket directories in the evidence corpus."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Correct the lifetime of findings and task paths in Phases 1 and 4."
+  src/coga/views.py: "Delete the unused Git timestamp helper."
+  tests/test_open_pr.py: "Exercise mixed receipts, multiple blocks and legacy prose."
+  tests/test_retire.py: "Verify the historical log reference reaches the review ticket."
+  tests/test_status.py: "Remove obsolete helper tests and clarify the committed rename case."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "Implementation handoff precedes independent review."
+checks:
+  - command: "coga validate --json"
+    status: passed
+    head: f68c2e0ab22e39b40ffca8b3168eebbc5b9d002b
+    base: cfd0891eaef697061f0c6a9fbaa59f27880e69a7
+    detail: "Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 142 OK, 0 errors, 48 obsolete-key, 2 large-blackboard and 1 orphan-tmp warning in 0.44s."
+  - command: "python -m pytest tests/test_packaging.py"
+    status: passed
+    head: f68c2e0ab22e39b40ffca8b3168eebbc5b9d002b
+    base: cfd0891eaef697061f0c6a9fbaa59f27880e69a7
+    detail: "Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 42 passed, 0 skipped, 0 failed in 14.48s."
+  - command: "python -m pytest tests/test_open_pr.py tests/test_status.py tests/test_retire.py -q"
+    status: passed
+    head: f68c2e0ab22e39b40ffca8b3168eebbc5b9d002b
+    base: cfd0891eaef697061f0c6a9fbaa59f27880e69a7
+    detail: "Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 80 passed, 0 skipped, 0 failed in 13.02s."
+  - command: "python -m pytest"
+    status: passed
+    head: f68c2e0ab22e39b40ffca8b3168eebbc5b9d002b
+    base: cfd0891eaef697061f0c6a9fbaa59f27880e69a7
+    detail: "Pop!_OS 24.04 LTS, Linux, Python 3.12.12. 3278 passed, 27 skipped, 0 failed in 271.34s."
+```
