@@ -1,7 +1,7 @@
 ---
 title: Add a command that addresses comments, verifies, reviews and merges every open
   PR
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-19 16:29
 agent: claude
@@ -25,7 +25,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
