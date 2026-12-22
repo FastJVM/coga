@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
+from coga.recurring_checkout import recurring_target
 from coga.taskfile import TaskFileError
 from coga.ticket import Ticket, TicketError
 from coga.paths import script_library
@@ -83,10 +85,15 @@ def exit_() -> int:
     if not paths.ticket.is_file():
         raise TicketGitError(f"ticket {paths.ticket_rel} is missing; nothing to publish")
     start = current_branch()
+    fields = dev_record(paths.ticket)
     if not start:
+        target = recurring_target(Path(os.environ["COGA_COGA_OS_ROOT"]))
+        if (target == (fields.get("remote"), fields.get("base"))
+                and fields.get("pr") and Ticket.read(paths.ticket).status == "done"):
+            print(f"{PREFIX}: recurring run will publish {slug}", file=sys.stderr)
+            return 0
         raise TicketGitError("HEAD is detached; nothing was committed or published")
 
-    fields = dev_record(paths.ticket)
     branch = fields.get("branch")
     if branch:
         base, remote = fields.get("base"), fields.get("remote")

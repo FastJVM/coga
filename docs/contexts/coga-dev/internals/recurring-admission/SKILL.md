@@ -31,6 +31,9 @@ owner and agent checks, `_worktree_run` calls
 a child with `COGA_RECURRING_WORKTREE` set to its absolute Coga root and
 `COGA_LOCAL_CONFIG` set to the operator's file. Only that root uses the
 override, runs the scan in place and skips separate migration publication.
+The child also receives `COGA_RECURRING_REMOTE` and `COGA_RECURRING_BASE`.
+`recurring_checkout.recurring_target` scopes them to that same root for
+`close-merged` and `git/ticket-exit`.
 The parent commits, pushes and removes the worktree (contract in
 `coga/recurring` "Checkout policy"). Outside Git, `run_in_worktree` returns
 None and the work runs in place.

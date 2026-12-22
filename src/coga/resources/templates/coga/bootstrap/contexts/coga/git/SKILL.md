@@ -68,9 +68,12 @@ and leaves the ticket done.
 
 For a branch with any non-state commit, even one later reverted, the PR
 script pushes the branch, opens or updates the PR, records the URL and
-bumps as its last action. The owner reviews and merges the PR; the final bump
-publishes `status: done` to the base, before or after the merge. After merging,
-`coga close-merged`, run on the base, closes each of the owner's tickets
+bumps as its last action. The owner reviews and merges the PR, or the
+[`merge-prs`](../../../merge-prs/ticket.md) sweep addresses, verifies, reviews
+and merges it while its ticket waits at that gate; the final bump publishes
+`status: done` to the base, before or after the merge. After merging,
+`coga close-merged`, run on the base or in the recurring worktree,
+closes each of the owner's eligible tickets
 waiting at its final owner gate whose PR merged, through `coga mark done`
 and the workflow's `exit` script ([command ticket](../../../close-merged/ticket.md)). The
 agent-merge workflow merges and then bumps in its merge script.
@@ -129,7 +132,12 @@ ticket and attachments onto the new branch. Commit or unstage staged
 changes to those paths before creating the branch.
 
 `git/ticket-exit` runs once after `coga bump`, `coga mark done|canceled` and
-`coga block` have written the ticket:
+`coga block` have written the ticket.
+
+In a detached recurring worktree, a completed PR ticket whose recorded
+remote and base match the run's publication target stays in that batch.
+The exit script returns without committing or pushing. Other detached
+checkouts refuse. [Recurring publication](../recurring/SKILL.md#publication)
 
 1. On the ticket branch, it first refuses when the fetched base's copy of
    the ticket's `events.log` is not one this checkout extends

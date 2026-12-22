@@ -136,6 +136,7 @@ STATE_CARRIER_COUNTERPARTS = {
     "coga/recurring/blocker-checks/ticket.md": "state carrier created on the selected job's first admitted run",
     "coga/recurring/blocker-reminders/ticket.md": "saved parent blackboard, including state without declared state_keys",
     "coga/recurring/dream/ticket.md": "saved cross-run sweep state and notes",
+    "coga/recurring/merge-prs/ticket.md": "state carrier created on the selected job's first admitted run",
     "coga/recurring/resolve-conflicts/ticket.md": "saved parent blackboard, independent of its delegated definition",
 }
 # Newly adopted jobs need no eager parent file; first use creates their state.
@@ -143,6 +144,7 @@ LAZY_STATE_CARRIER_COUNTERPARTS = frozenset(
     {
         "coga/recurring/blackboard-size/ticket.md",
         "coga/recurring/blocker-checks/ticket.md",
+        "coga/recurring/merge-prs/ticket.md",
     }
 )
 # A future reviewed local fork must explain every counterpart it retains.
@@ -1157,6 +1159,45 @@ def test_address_pr_comments_recurring_wrapper_delegates_to_command_ticket() -> 
     assert "open PRs only" in wrapper.body
 
 
+def test_merge_prs_recurring_wrapper_delegates_to_command_ticket() -> None:
+    templates = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga"
+    bootstrap_root = templates / "bootstrap"
+    recurring_root = templates / "recurring"
+    command = Ticket.read(bootstrap_root / "merge-prs" / "ticket.md")
+    wrapper = Ticket.read(recurring_root / "merge-prs" / "ticket.md")
+
+    assert "gh pr list --state open --limit 10000" in command.body
+    assert "usage: coga merge-prs [PR]" in command.body
+    # Self-contained: the step context the retired sweep borrowed is not cited.
+    assert "coga/steps/code/address-pr-comments" not in command.body
+    assert "there is no attending human" in command.body
+    # Re-run guards are fixed markers; the retired sweep's replies still count.
+    assert "<!-- coga:merge-prs reply-to:" in command.body
+    assert "<!-- coga:address-pr-comments reply-to:<id> -->" in command.body
+    assert "<!-- coga:merge-prs verdict head:" in command.body
+    assert "resolveReviewThread" in command.body
+    # Merges the verified head like code/merge-pr, only past the owner gate.
+    assert "--match-head-commit <verified-head>" in command.body
+    assert "--force-with-lease=refs/heads/<head-ref>:<verified-remote-oid>" in command.body
+    assert "across head changes" in command.body
+    assert "temporary detached worktree" in command.body
+    assert "Immediately before merging, repeat preflight" in command.body
+    assert "gh pr view <url> --json state,headRefOid" in command.body
+    assert "Queue admission" in command.body
+    assert "skipped-in-progress" in command.body
+    assert "coga close-merged" in command.body
+    assert "coga slack --task bootstrap/merge-prs" in command.body
+    assert "coga mark done bootstrap/merge-prs" in command.body
+    assert wrapper.frontmatter["schedule"] == "0 7 * * *"
+    assert wrapper.frontmatter["delegate"] == "bootstrap/merge-prs"
+    assert "workflow" not in wrapper.frontmatter
+    assert "recipe" not in wrapper.frontmatter
+    assert not (recurring_root / "merge-prs" / "ticket.py").exists()
+    assert not (bootstrap_root / "merge-prs" / "ticket.py").exists()
+    assert "coga mark done" not in wrapper.body
+    assert "open PRs only" in wrapper.body
+
+
 def _pristine_source(tmp_path: Path) -> Path:
     """A disposable copy of exactly the files Git would ship from this tree.
 
@@ -1241,9 +1282,10 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
     )
 
 
+# Selected bundled parents the installed-wheel fixture materializes.
 BUNDLED_PARENTS = (
-    "address-pr-comments", "blackboard-size", "blocker-checks", "blocker-reminders",
-    "dream", "resolve-conflicts",
+    "blackboard-size", "blocker-checks", "blocker-reminders",
+    "dream", "merge-prs", "resolve-conflicts",
 )
 
 

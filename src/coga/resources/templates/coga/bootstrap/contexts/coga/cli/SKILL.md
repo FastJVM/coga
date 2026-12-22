@@ -39,6 +39,7 @@ output. State files use UTF-8 and LF.
 | `retire` → `launch bootstrap/retire --` (manual, one ticket: deletes a done ticket, launches a review for a canceled one; Dream's Phase 4 retires eligible done and canceled tickets on its weekly run) | packaged `bootstrap/retire/ticket.md`, [coga/lifecycle](../lifecycle/SKILL.md) |
 | `close-merged` → `launch bootstrap/close-merged --` (closes the owner's final-gate tickets whose PR merged; `--dry-run` previews) | [command ticket](../../../close-merged/ticket.md) |
 | `resolve-conflicts`, `address-pr-comments` → `launch bootstrap/...` | [coga/git](../git/SKILL.md) |
+| `merge-prs [PR]` → `launch bootstrap/merge-prs` (addresses comments on, verifies, reviews and merges open PRs at the owner gate, then runs `close-merged`; daily as `recurring/merge-prs`) | [command ticket](../../../merge-prs/ticket.md) |
 | `launch bootstrap/migrate -- [--apply]` (no alias; after an upgrade, in every checkout: converts loose tickets, keeps `created:` and recurring serviced periods from `coga/log.md`, then deletes it) | [command ticket](../../../migrate/ticket.md) |
 
 ## Running work
