@@ -986,6 +986,37 @@ def test_unblock_records_answer_and_reactivates(repo: Path) -> None:
     assert "cap at 5 minutes" in blackboard
 
 
+@pytest.mark.parametrize(
+    ("session_env", "actor"),
+    [
+        ({"COGA_SUPERVISED": "1", "COGA_EXPECTED_AGENT": "codex"}, "agent:codex"),
+        # A person at their own terminal, on a step claude operates. A marker
+        # left over from an outer launch is not evidence that an agent ran it.
+        ({"COGA_INVOKING_AGENT": "codex"}, "human:marc"),
+    ],
+    ids=["agent-session", "terminal"],
+)
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "all"])
+def test_unblock_credits_who_ran_it(
+    repo: Path, session_env: dict[str, str], actor: str, batch: bool,
+) -> None:
+    slug, task_path = _make_task(repo)
+    result = CliRunner().invoke(app, ["block", "--task", slug, "--reason", "which ceiling?"])
+    assert result.exit_code == 0, result.output
+
+    if batch:
+        result = command_cli(["unblock", "--all"], input_text="five\n", env=session_env)
+    else:
+        result = command_cli(["unblock", slug, "--answer", "five"], env=session_env)
+
+    assert result.returncode == 0, result.stderr
+    assert f"[{actor}] unblocked (blocked → active): five" in _log_text(repo, slug)
+    resolved, = [
+        line for line in read_blackboard(task_path).splitlines() if "resolved:" in line
+    ]
+    assert f"[{actor}] five" in resolved
+
+
 def test_unblock_active_resolves_asks_only(repo: Path) -> None:
     """Open asks on an `active` ticket resolve; status and step stay
     untouched."""
