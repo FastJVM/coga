@@ -45,8 +45,14 @@ For each enabled template, in order:
 
 1. A `done` run ticket without a `## Step exit failure` record is a leftover:
    it is deleted (and its removal published with the sweep's state commit).
-2. Any other run ticket, in any status, is an open run: skip, notify, and log
-   `skipped (open run (<status>))`. Nothing is resumed, replaced or reactivated.
+2. The sweep skips every other open run, alerts its owner and logs
+   `skipped (open run (<status>))`. For a blocked run, the alert and log
+   include the oldest unresolved `## Blockers` ask as `Open ask: <ask>`.
+   Any pending exit handoff appears after the ask or on its own.
+   With either detail the log reads `skipped (open run (<status>): <detail>)`,
+   subject to the usual 300-character limit on the skip reason. An unreadable
+   run or blocker record reports `unknown` with the read error. The sweep
+   leaves the run in place and continues with the next template.
 3. A period already serviced is not due (no outcome line).
 4. Otherwise the run ticket is created, `serviced_period:` written, and the
    run launched ([run lifecycle](../SKILL.md#run-lifecycle)).

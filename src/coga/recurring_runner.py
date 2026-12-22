@@ -483,6 +483,8 @@ def _report_open_run(
     """Skip a template whose run ticket already exists: notify once, log once."""
     assert task.ref is not None
     reason = f"open run ({task.status})"
+    if task.detail:
+        reason += f": {task.detail}"
     detail = (
         f"{task.ref.id_slug} is {task.status}; the sweep creates no new run "
         "until a human finishes or deletes it"
@@ -843,7 +845,8 @@ def _unfinished_reason(
         return f"timed out after {int(elapsed)}s"
     if code and kind == "script-failed":
         reason = f"{SCRIPT_ENTRY_POINT} exited {code}"
-        return f"{reason}: {_one_line(detail)}" if detail else reason
+        # The script chain already supplied one redacted line from the audit report.
+        return f"{reason}: {detail}" if detail else reason
     if detail:
         return _one_line(detail)
     if code:

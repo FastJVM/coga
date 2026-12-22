@@ -31,7 +31,9 @@ from coga.launch import LaunchBail, LaunchResult
 from coga.config import RECURRING_WORKTREE_ENV, Config, load_config, parse_inline_secrets
 from coga.create import create_task
 from coga.logfile import append_log, task_log_lines
-from coga.blackboard import append_blackboard_report
+from coga.blackboard import (
+    append_blackboard_report, append_blocker_text, open_blockers, resolve_open_blockers_text,
+)
 from coga.paths import log_path, tasks_dir
 from coga.period_state import write_snapshot
 from coga.recurring import (
@@ -41,10 +43,11 @@ from coga.recurring import (
     Template,
     create_named,
     list_templates,
+    run_status,
     scan_due,
 )
 from coga import recurring_state
-from coga.taskfile import read_blackboard, upsert_blackboard
+from coga.taskfile import read_blackboard, split_body, upsert_blackboard, with_blackboard
 from coga.tasks import TaskRef, list_tasks
 from coga.ticket import Ticket
 from coga.validate import Issue, TaskValidationError
@@ -2624,7 +2627,7 @@ def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     assert Ticket.read(ticket_path).status == "blocked"
     assert next(outcomes) == "done"  # the retry launched nothing
     lines = _sweep_lines(load_config(repo), "delegate-check")
-    assert "skipped (open run (blocked))" in lines[-1]
+    assert "skipped (open run (blocked): Open ask: timed out after" in lines[-1]
 
 
 def test_scan_due_skips_malformed_schedule(repo: Path, capsys) -> None:
@@ -3186,7 +3189,7 @@ def test_recurring_launch_is_idempotent(
     # Idempotent: one task directory, not two.
     assert len(list_tasks(load_config(dream_repo))) == 1
     lines = _sweep_lines(load_config(dream_repo), "dream")
-    assert "skipped (open run (blocked))" in lines[-1]
+    assert "skipped (open run (blocked): Open ask: agent session ended with the step open)" in lines[-1]
 
 
 def test_recurring_launch_and_scan_converge(dream_repo: Path) -> None:
@@ -3830,7 +3833,7 @@ def test_bare_recurring_continues_past_unfinished_interactive_task(
     assert "open run (blocked)" in second.output
     for name in ("weekly-check", "z-weekly-check"):
         lines = _sweep_lines(cfg, name)
-        assert "skipped (open run (blocked))" in lines[-1]
+        assert "skipped (open run (blocked): Open ask: agent session ended with the step open)" in lines[-1]
 
 
 def _in_progress_period(repo: Path) -> tuple[Config, TaskRef]:
@@ -3966,6 +3969,110 @@ def test_bare_recurring_blocks_a_run_whose_ticket_py_failed(
     assert "ticket.py exited 3" in ticket.body
     line = _sweep_lines(cfg, "script-check")[-1]
     assert "run 2026-04-22 failed (the runner blocked it: ticket.py exited 3" in line
+
+
+def test_open_run_skip_alert_names_the_blocked_runs_failure_line(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `ticket.py` crash records its failure line in the blocker ask, and
+    every later sweep's skip alert and outcome line repeat that ask."""
+    shutil.rmtree(repo / "recurring" / "weekly-check")
+    _write_recurring(
+        repo,
+        "script-check",
+        """
+        ---
+        schedule: "0 9 * * *"
+        title: Script check
+        owner: marc
+        ---
+
+        ## Description
+
+        Run a deterministic half.
+
+        <!-- coga:blackboard -->
+        """,
+    )
+    _write_recurring_script(
+        repo, "script-check",
+        """raise ModuleNotFoundError("No module named 'coga_edge.blocker_reminders'")\n""",
+    )
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr("coga.recurring_runner.interactive_stdio_has_tty", lambda: False)
+    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
+    failure = "ModuleNotFoundError: No module named 'coga_edge.blocker_reminders'"
+
+    first = CliRunner().invoke(app, ["recurring"])
+
+    assert first.exit_code == 2, first.output
+    ticket_path = repo / "tasks" / "recurring" / "script-check" / "ticket.md"
+    ticket = Ticket.read(ticket_path)
+    assert ticket.status == "blocked"
+    [ask] = open_blockers(ticket_path)
+    assert ask.reason == f"ticket.py exited 1: {failure}"
+    [audit] = [
+        line for line in ticket_log_text(ticket_path.parent).splitlines()
+        if "script exited with code 1" in line
+    ]
+    assert audit.endswith(failure)
+
+    alerts: list[str] = []
+    monkeypatch.setattr(
+        "coga.recurring_runner.notify",
+        lambda cfg, text, **kwargs: alerts.append(text),
+    )
+    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 23, 10, 0, 0))
+    second = CliRunner().invoke(app, ["recurring"])
+
+    assert second.exit_code == 2, second.output
+    [alert] = [a for a in alerts if "recurring/script-check* skipped" in a]
+    assert alert.endswith(
+        "recurring/script-check is blocked; the sweep creates no new run until "
+        f"a human finishes or deletes it. Open ask: ticket.py exited 1: {failure}"
+    )
+    line = _sweep_lines(load_config(repo), "script-check")[-1]
+    assert line.endswith(
+        f"run 2026-04-23 skipped (open run (blocked): Open ask: ticket.py exited 1: {failure})"
+    )
+
+
+def test_scan_keeps_a_blocked_run_with_an_unreadable_blackboard_open(repo: Path) -> None:
+    cfg, ref = _in_progress_period(repo)
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(ref.ticket_path)
+    _strip_fence(ref.ticket_path)
+
+    [run] = scan_due(cfg, now=datetime(2026, 4, 29, 10)).open_runs
+    assert run.status == "unknown"
+    assert "missing its blackboard fence" in run.detail
+
+
+def test_run_status_names_the_oldest_open_ask_of_a_blocked_run(repo: Path) -> None:
+    cfg, ref = _in_progress_period(repo)
+    ticket = Ticket.read(ref.ticket_path)
+    assert run_status(cfg, ref) == (ticket.status, "")
+    ticket.frontmatter["status"] = "blocked"
+    region = split_body(ticket.body)[1] or ""
+    region = append_blocker_text(region, "human:marc", "closed ask")[0]
+    region = resolve_open_blockers_text(region, "human:marc", "resolved")
+    region = append_blocker_text(region, "system:recurring", "first ask")[0]
+    region = append_blocker_text(region, "human:marc", "second ask")[0]
+    ticket.body = with_blackboard(ticket.body, region)
+    ticket.write(ref.ticket_path)
+
+    assert run_status(cfg, ref) == ("blocked", "Open ask: first ask")
+
+
+def test_script_blocker_preserves_the_audited_exception_line(repo: Path) -> None:
+    _, ref = _in_progress_period(repo)
+    failure = "ValueError: " + "x" * 300 + "  invalid"
+    reason = recurring_cmd._unfinished_reason(
+        ref, kind="script-failed", code=1, detail=failure, elapsed=0.0,
+        agent_spawn_refusal=None,
+    )
+    assert reason == f"ticket.py exited 1: {failure}"
 
 
 def test_a_launch_refused_before_ticket_py_is_not_reported_as_its_exit(
