@@ -26,11 +26,9 @@ The experiment covered both interactive sessions and noninteractive recurring
 autofix analysis. This index does not restate the protocol or ruling; read the
 owners above.
 
-[Launch decomposition](../03-launch-decomposition.md) remains a distinct
-execution deliverable: stateless invocation/publication, session admission,
-completion and duplicated setup. It is not a parent for this group. Prompt
-experiments use the current executor; they do not wait for that refactor.
-The implementation tickets coordinate only the actual shared seams they need.
+[Launch decomposition](https://github.com/FastJVM/coga/blob/2535c5414dc315a0f1950580ad0325635f93dc23/coga/tasks/v1/microkernel/03-launch-decomposition.md)
+was a separate deliverable, not a parent for this group. It finished in
+[#1233](https://github.com/FastJVM/coga/pull/1233).
 
 The objectives are owned by
 [coga-dev/microkernel/objectives](../../../../../docs/contexts/coga-dev/microkernel/objectives/SKILL.md).
