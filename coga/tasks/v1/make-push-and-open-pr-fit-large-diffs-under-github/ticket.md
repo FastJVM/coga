@@ -1,6 +1,6 @@
 ---
 title: Make push-and-open-pr fit large diffs under GitHub's PR body limit
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-14 09:39
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
