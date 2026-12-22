@@ -1331,3 +1331,82 @@ def test_rebase_keeps_the_pre_rebase_publish_base(te, recover):
     assert "## Dev" in ref.ticket_path.read_text(encoding="utf-8")
     with pytest.raises(PublishRefused, match="ticket.md"):
         publish_session(repo.coga_os)
+
+
+def _on_ticket_branch(repo, ref, monkeypatch) -> str:
+    """Leave the checkout on `ref`'s branch, as a session without a bump does."""
+    _agent(monkeypatch, lambda env: None)
+    launch(ref.id_slug)
+    branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
+    assert _branch(repo) == branch
+    return branch
+
+
+def _coga(repo, *argv: str) -> subprocess.CompletedProcess[str]:
+    """Run an outermost `coga` process, session publish included."""
+    return subprocess.run([sys.executable, "-m", "coga.cli", *argv],
+                          cwd=repo.coga_os, text=True, capture_output=True)
+
+
+def _create_on_branch(repo) -> Path:
+    created = _coga(repo, "create", "Sibling work", "--workflow", "te")
+    assert created.returncode == 0, created.stdout + created.stderr
+    sibling = repo.coga_os / "tasks" / "sibling-work"
+    # The session publish put it on the base; the branch still lacks it.
+    assert _show(repo, "main", sibling / "ticket.md")
+    assert _rel(repo, sibling) in repo.git("status", "--porcelain", "-uall")
+    return sibling
+
+
+def test_exit_returns_to_base_past_published_copies_of_other_tickets(te, monkeypatch):
+    repo, ref, other = te
+    _on_ticket_branch(repo, ref, monkeypatch)
+    # An edit to a tracked ticket and a new ticket, both published from the branch.
+    with other.ticket_path.open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write("\nedited on the branch\n")
+    sibling = _create_on_branch(repo)
+    live = {path: path.read_bytes() for path in
+            (other.ticket_path, sibling / "ticket.md", sibling / "events.log")}
+
+    bumped = _coga(repo, "bump", ref.id_slug)
+
+    assert bumped.returncode == 0, bumped.stdout + bumped.stderr
+    assert _branch(repo) == "main"
+    assert {path: path.read_bytes() for path in live} == live
+    assert _remote_ticket(repo, ref).step == "2 (polish)"
+    assert repo.git("status", "--porcelain", "-uall", "--", "coga/tasks", "coga/log") == ""
+
+
+def test_exit_keeps_an_unpublished_edit_that_blocks_the_switch(te, monkeypatch):
+    repo, ref, other = te
+    branch = _on_ticket_branch(repo, ref, monkeypatch)
+    with other.ticket_path.open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write("\npublished edit\n")
+    sibling = _create_on_branch(repo)
+    ticket = sibling / "ticket.md"
+    with ticket.open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write("\nnot on the base\n")
+    live = {path: path.read_bytes() for path in
+            (other.ticket_path, ticket, sibling / "events.log")}
+
+    bumped = _invoke("bump", ref.id_slug)
+
+    # Git refuses, and the copies the base does hold are put back too.
+    assert bumped.exit_code == 1
+    assert _branch(repo) == branch
+    assert {path: path.read_bytes() for path in live} == live
+
+
+def test_exit_leaves_a_staged_published_copy_staged(te, monkeypatch):
+    repo, ref, other = te
+    branch = _on_ticket_branch(repo, ref, monkeypatch)
+    sibling = _create_on_branch(repo)
+    rel = _rel(repo, sibling / "ticket.md")
+    repo.git("add", "--", rel)
+    staged = repo.git("show", f":{rel}")
+
+    bumped = _invoke("bump", ref.id_slug)
+
+    assert repo.git("show", f":{rel}") == staged
+    assert (sibling / "ticket.md").read_text(encoding="utf-8") == staged
+    assert _branch(repo) in (branch, "main"), bumped.output
