@@ -60,7 +60,7 @@ def _preparation(blackboard: str, above: str) -> dict:
             break
     if not content:
         return {}
-    if not content.startswith("```yaml"):
+    if not re.search(r"^[ \t]*```yaml", content, re.MULTILINE):
         # Legacy prose is shown as unverified text, never as check/review evidence.
         return {"legacy": content}
     match = re.fullmatch(r"```yaml\s*\n(.*?)\n```", content, re.DOTALL)

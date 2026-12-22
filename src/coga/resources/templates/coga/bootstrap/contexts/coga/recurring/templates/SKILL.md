@@ -46,9 +46,8 @@ copies onto the package, follow the reviewed
 [migration and rollback procedure](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/templates/package-definitions-migration.md).
 
 **Resolution is by artifact, not by merging text.** A local definition owns
-its whole directory: a local `ticket.md` with no `ticket.py` is agent-backed
-(omission does not inherit the packaged script), so copy every sibling a
-customized job needs. A package-backed job keeps only a **state-only
+its whole directory. A local `ticket.md` never inherits a packaged
+`ticket.py`, so copy every sibling a customized job needs. A package-backed job keeps only a **state-only
 carrier** at `coga/recurring/<name>/ticket.md`:
 
 ```markdown
@@ -75,9 +74,10 @@ An absent or repeated fence requires repair. [State publication](../SKILL.md#pub
 - `schedule` — required 5-field cron. Missing or malformed: the sweep skips the
   template with a warning and a summary entry; `coga validate` reports
   `invalid-recurring-schedule`.
-- Execution is **deduced, never declared**: a reserved sibling `ticket.py` means
-  a deterministic phase runs first; no `ticket.py` means agent-backed. There is
-  no `mode:` field; a leftover `recipe:` key is inert. A `ticket.py` template's
+- For sweep admission, a template is scripted if it has a sibling `ticket.py`
+  or its workflow's first step has a `run:` that resolves to a script file.
+  Otherwise the sweep treats it as agent-backed. There is no `mode:` field.
+  A leftover `recipe:` key is inert. A `ticket.py` template's
   step still says `assignee: agent` — that is the agent a hybrid run falls
   through to, not an error.
 - `scope` — removed. Every template is an ordinary repo job on one host.

@@ -62,7 +62,7 @@ is `coga status` and the ticket bodies; stage posture is
 - **V1 ships for first users and ships hackable (2026-10-27, amended 2026-11-12).**
   The owner requires easy installation and working first-task paths on macOS
   and native Windows, a finished README with matching user documentation, and
-  the existing release and PostHog evidence. Usage reporting and commit/log
+  the existing release evidence. Usage reporting and commit/log
   work remain in scope. The [numbered execution queue](../../../../coga/tasks/v1/README.md)
   owns the retained tickets and order. On 2026-11-12 the owner pulled the
   microkernel cleanup and the recurring-recipes refactor back into v1

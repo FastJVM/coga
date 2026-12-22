@@ -67,9 +67,10 @@ Launches are sequential, most-overdue first, except that `dream` and then
 and sweeps each repository once
 ([checkout policy](../SKILL.md#checkout-policy)). `--force` ignores the schedule and
 `serviced_period:`, never an open run. `coga recurring launch <name>` runs a
-named template for the current period, refused only by an open run.
-`--interactive` uses attended conduct for agent work. Every variant runs on
-one host: a configured recurring owner selects who runs the repo's jobs.
+named template for the current period even if already serviced. It refuses
+an open run or a disabled, parked or unselected job. When a recurring owner
+is configured, only that operator can launch a named job or run a sweep.
+`--interactive` uses attended conduct for agent work.
 
 ### Overlapping sweeps are not prevented
 

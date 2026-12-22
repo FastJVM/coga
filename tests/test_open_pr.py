@@ -565,6 +565,26 @@ def test_pr_preparation_ignores_a_trailing_section_separator():
     assert data == {"title": "Fix it", "author": "claude"}
 
 
+@pytest.mark.parametrize("before, after", [
+    ("Notes before the receipts.\n", ""),
+    ("", "\nNotes after the receipts."),
+    ("", "\n```yaml\ntitle: Second block\n```"),
+])
+def test_pr_preparation_refuses_mixed_receipts(before: str, after: str) -> None:
+    script = _script("git/push-and-open-pr")
+    region = f"## PR\n\n{before}```yaml\ntitle: Fix it\n```{after}\n"
+
+    with pytest.raises(script.OpenPrError):
+        script._preparation(region, "")
+
+
+def test_pr_preparation_keeps_prose_only_as_legacy() -> None:
+    script = _script("git/push-and-open-pr")
+    prose = "Ran the suite. See the ```yaml example in the guide."
+
+    assert script._preparation(f"## PR\n\n{prose}\n", "") == {"legacy": prose}
+
+
 def _presentation(changes, description="Do the work.\n"):
     from types import SimpleNamespace
 
