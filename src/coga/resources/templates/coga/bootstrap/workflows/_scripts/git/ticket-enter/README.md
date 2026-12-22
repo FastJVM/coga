@@ -28,6 +28,9 @@ root with the ticket environment. The script fetches and saves the exact live
 ticket, attachments, and logs in Git before clearing the carried changes. After
 rebasing onto `<remote>/<base>` it restores the snapshot, including untracked
 attachments and deletions, then removes only its own recovery ref.
+Rebase even when the branch is already pushed. Do not merge the old tip
+back in to keep the push a fast-forward because a later rebase would replay
+those commits. See [the exit script's lease and reflog check](../../../../contexts/coga/git/SKILL.md#branch-step-scripts).
 The restore handles file and directory changes at carried paths. If an
 unrelated file or link blocks a replacement, the restore stops and keeps
 the recovery ref.
