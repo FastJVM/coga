@@ -54,6 +54,12 @@ Match the section's regime; do not invent a fourth.
   example the timestamp as `YYYYMMDDTHHMM00`). For an answered one, write
   `- [x]` and keep its `resolved:` line directly below. Blocker readers
   ignore fenced examples and superseded sections.
+  A `resolved:` line answers the nearest checkbox ask above it, whatever text
+  lies between them. One left under an unconverted plain line therefore marks
+  the open checkbox ask above that line as answered, so `coga unblock`, the
+  blocker preamble and the reminders no longer see it (known limitation, no
+  follow-up ticket). Convert the plain line, or delete it with its
+  `resolved:` line.
   The writer does not (known limitation, unfixed): when a real ask is open,
   `coga unblock` (the `bootstrap/unblock` ticket's `ticket.py`, which calls
   `blackboard.resolve_open_blockers_text`) also flips `- [ ]`
