@@ -14,10 +14,12 @@ from typing import Literal
 
 from coga.config import Config
 from coga.logfile import append_log, decode_log_message, log_files, log_lines
+from coga.repl_supervisor import terminal_text
 
 
 USAGE_SCHEMA = 2
 MAX_ACTIVITY_CHARS = 500
+MAX_FAILURE_OUTPUT_CHARS = 4096
 TRUNCATION_MARKER = "…"
 
 UsageStatus = Literal["ok", "unknown"]
@@ -107,6 +109,8 @@ class UsageRecord:
     usage_reason: str | None = None
     exit_code: int | None = None
     exit_kind: ExitKind | None = None
+    failure_output: str | None = None
+    failure_exception: str | None = None
     schema: int = USAGE_SCHEMA
 
     def to_json(self) -> str:
@@ -159,6 +163,10 @@ class UsageRecord:
                 usage_reason=_optional_str_value(data.get("usage_reason")),
                 exit_code=_optional_int_value(data.get("exit_code")),
                 exit_kind=_exit_kind(data.get("exit_kind")),
+                failure_output=_optional_str_value(data.get("failure_output")),
+                failure_exception=_optional_str_value(
+                    data.get("failure_exception")
+                ),
                 schema=schema,
             )
         except KeyError as exc:
@@ -282,8 +290,19 @@ def capture_session(
     outcome_status: OutcomeStatus = "unknown",
     exit_code: int | None = None,
     exit_kind: ExitKind | None = None,
+    failure_output: str | None = None,
+    failure_output_truncated: bool = False,
+    failure_exception: str | None = None,
     launch_marker: str | None = None,
 ) -> None:
+    """Parse the session's transcript and append its usage record.
+
+    `failure_output` (the supervisor's ANSI-stripped output tail) and
+    `failure_exception` are kept only when `outcome_status` is not
+    `completed`. Both are printed to stderr and have configured secret values
+    replaced; the output is dropped when safe redaction is unknown
+    (`secret_values` is None).
+    """
     provider_key = parser_key_for_cli(cli)
     try:
         parsed = parse_session(
@@ -312,6 +331,23 @@ def capture_session(
         )
     if parsed.usage_status == "unknown" and parsed.reason:
         print(f"coga usage: {parsed.reason}", file=sys.stderr)
+
+    if outcome_status == "completed":
+        failure_output = failure_exception = None
+    failure_output = (
+        _bounded_failure_output(failure_output, secret_values, failure_output_truncated)
+        if failure_output and secret_values is not None
+        else None
+    )
+    if failure_exception:
+        failure_exception = _redact_secrets(failure_exception, secret_values or ())
+        print(f"coga launch: supervisor error: {failure_exception}", file=sys.stderr)
+    if failure_output:
+        print(
+            "coga launch: last output from the agent CLI before it ended "
+            f"({outcome_status}):\n{failure_output}",
+            file=sys.stderr,
+        )
 
     record = UsageRecord(
         ts=_format_ts(window_end),
@@ -347,6 +383,8 @@ def capture_session(
         ),
         exit_code=exit_code,
         exit_kind=exit_kind,
+        failure_output=failure_output,
+        failure_exception=failure_exception or None,
     )
     try:
         append_record(cfg, record)
@@ -1113,14 +1151,42 @@ def _finalize_activity(
     )
 
 
-def _bounded_activity_text(
-    text: str, secret_values: tuple[str, ...]
-) -> str | None:
+def _redact_secrets(
+    text: str, secret_values: tuple[str, ...], replacement: str = "[REDACTED]"
+) -> str:
     values = sorted(
         {value for value in secret_values if value}, key=len, reverse=True
     )
     for value in values:
-        text = text.replace(value, "[REDACTED]")
+        text = text.replace(value, replacement)
+    return text
+
+
+def _bounded_failure_output(
+    text: str, secret_values: tuple[str, ...], truncated: bool
+) -> str | None:
+    # OutputTail strips NUL. Use it as a one-character marker so replacing
+    # a short secret cannot expand a longer secret's fragment past the cut.
+    # The tail is terminal text, so match each secret in that form.
+    text = _redact_secrets(
+        text, tuple(map(terminal_text, secret_values)), replacement="\0"
+    )
+    if truncated and secret_values:
+        # The first retained byte can also be inside a UTF-8 character.
+        longest = max(
+            len(value.encode("utf-8", errors="replace")) for value in secret_values
+        )
+        text = text[max(0, longest - 1):]
+    text = text.replace("\0", "[REDACTED]")
+    lines = (line.rstrip() for line in text.split("\n"))
+    cleaned = "\n".join(line for line in lines if line).strip()
+    return cleaned[-MAX_FAILURE_OUTPUT_CHARS:] or None
+
+
+def _bounded_activity_text(
+    text: str, secret_values: tuple[str, ...]
+) -> str | None:
+    text = _redact_secrets(text, secret_values)
     normalized = " ".join(text.split())
     if not normalized:
         return None
