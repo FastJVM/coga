@@ -1,6 +1,6 @@
 ---
 title: Make push-and-open-pr handle a ticket branch with no PR diff
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-18 10:46
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
