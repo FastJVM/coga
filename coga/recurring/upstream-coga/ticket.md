@@ -26,12 +26,14 @@ Once a week this task's `ticket.py` sweeps the checkouts named by machine-local
    for that checkout — reporting instead of re-filing the whole file — when
    the recorded cursor id is no longer present, which only truncation or a
    rewrite can cause;
-3. files one plain draft ticket per remaining entry with `coga.create`,
+3. files one plain ticket per remaining entry with `coga.create`,
    titled from the entry and carrying its `upstream-id`, `repo`, `date`,
-   `class`, `target`, `evidence` lines and prose in the description — a
-   draft, with no workflow, so a human triages before anything launches;
-4. advances the cursor after each entry; the template blackboard and every
-   filed ticket are left as local changes for the operator to commit.
+   `class`, `target`, `evidence` lines and prose in the description. The
+   ticket is `active` with no workflow, so a human triages it and picks a
+   workflow before anything can launch;
+4. advances the cursor after each entry. The recurring worktree's final push
+   publishes the template blackboard and every filed ticket (`coga/recurring`,
+   "Publication").
 
 The `- upstream-id: <checkout-name>/<id>` line on each filed ticket is the
 durable identity: the processor greps existing tasks for it before creating,
@@ -39,9 +41,10 @@ so a run interrupted between filing and the cursor write files nothing twice.
 
 ### Operating it
 
-This is an ordinary repo job: the recurring owner's host runs it in its
-primary checkout, so that machine must hold the client checkouts. A checkout
-without configured checkouts prints a note and exits. Name them in
+This is an ordinary repo job: it runs in a temporary worktree on the
+recurring owner's host, so that machine must hold the client checkouts. The
+run reads the owner's `coga.local.toml`; with no checkouts configured there
+it prints a note and exits. Name them in
 `coga.local.toml` — never `coga.toml`, the paths are machine-specific:
 
 ```toml

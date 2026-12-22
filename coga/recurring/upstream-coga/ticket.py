@@ -3,7 +3,7 @@
 
 Sweeps the client checkouts named by machine-local `[upstream] checkouts`,
 reads each one's `coga/upstream-coga.md` — the append-only file a client-repo
-Dream run writes its `owner: coga` findings to — and files one draft ticket in
+Dream run writes its `owner: coga` findings to — and files one ticket in
 this repo per entry not yet processed.
 
 Single-consumer, ticket-owned logic: it imports only shared core infra and adds
@@ -286,8 +286,8 @@ def main(cfg: Config, *, out: TextIO = sys.stdout) -> int:
 
 if __name__ == "__main__":
     # The deterministic phase of the period task, run on the recurring owner's
-    # host in its primary checkout, where `coga.local.toml` names the client
-    # checkouts. With none configured it prints a note and files nothing. On
+    # host in a temporary worktree, with the owner's `coga.local.toml` naming
+    # the client checkouts. With none configured it prints a note and files nothing. On
     # success it closes the period itself.
     code = main(load_config())
     if code:
