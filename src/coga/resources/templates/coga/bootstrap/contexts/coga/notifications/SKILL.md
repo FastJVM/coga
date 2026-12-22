@@ -39,7 +39,8 @@ bearer tokens: commit only `env:` references (`coga/secrets`).
 
 ## Pinging the owner
 
-Posts identify the project and ticket owner. The owner is the only addressee
+Every post names the project. A post about a ticket also names its owner; a
+repo-level post, such as a recurring scan summary, names none. The owner is the only addressee
 — no watcher list, no cc trailer, no separate `--important` recipient. The
 owner mapping documented in the shipped `coga.toml` determines whether the
 owner is pinged or named in plain text.
@@ -48,8 +49,7 @@ owner is pinged or named in plain text.
 
 Once Slack is selected and enabled, an unresolved webhook or a delivery miss
 (transport error, revoked webhook, non-2xx) is reported on stderr. Delivery
-misses normally also get a `slack` line in the ticket's `events.log`; the
-[producer inventory](producers/SKILL.md) notes the receipt exception.
+misses for a post about a ticket also get a `slack` line in its `events.log`.
 
 An explicit send such as `coga slack` exits with status 1 when it cannot
 post. An announcement of a transition already written — a block, a bump

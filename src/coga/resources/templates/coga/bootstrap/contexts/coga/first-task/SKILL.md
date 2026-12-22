@@ -41,10 +41,9 @@ check. Fix your own file with `chmod +x <file>` and commit the new mode, or
 use `git add --chmod=+x <file>` where Git ignores filesystem modes. A hit
 under the packaged `bootstrap/workflows/_scripts` comes from the installed Coga, not your
 repo: upgrade or reinstall Coga (`uv tool upgrade coga` for the recommended
-uv install). On POSIX the
-check reads the working-tree mode; on Windows, or with a repo-local
-`core.fileMode=false`, it reads the git index and skips untracked files. It
-skips a root that has neither source.
+uv install). The check reads the working-tree mode and never the Git index,
+so it still reports a file whose mode Git ignores until you also `chmod` it.
+It does not run on Windows.
 
 Run `coga validate` again after any config, workflow, or ticket change. It
 warns when `user` is unset. The network probe is opt-in:
@@ -54,8 +53,10 @@ warns when `user` is unset. The network probe is opt-in:
 
 Validation remains a core command. Its CLI and `python -m coga.validate`
 entry share execution and JSON/text rendering; Dream's
-`validate-drift` worker consumes the module entry. Both need no configured user and never publish, including
-`--fix`. Its only ticket repair appends a missing blackboard fence and region;
+`validate-drift` worker consumes the module entry. Both need no configured user.
+Validation itself never publishes, including `--fix`. The CLI still ends with
+the ordinary [session publish](../git/SKILL.md#session-publish), which can push
+pending Coga state; the module entry does not. The only ticket repair `--fix` makes appends a missing blackboard fence and region;
 it never rewrites frontmatter or existing body. A repo-wide `--fix` (no `--task`) also
 removes orphan launch tmp areas ([coga/launch](../launch/SKILL.md#run-state)).
 
