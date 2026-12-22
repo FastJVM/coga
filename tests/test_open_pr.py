@@ -310,7 +310,7 @@ def test_push_and_open_pr(git_ticket, monkeypatch, mode):
         assert script.main() == 1
         assert read_ticket(ref).step == "1 (execute)"
     if mode == "retry-create":
-        assert script.main() == 1
+        assert script.main() == 2
         assert read_ticket(ref).step == "1 (execute)"
     assert script.main() == 0
     assert read_dev_fields(read_blackboard(ref.ticket_path))["pr"] == _PR_URL
@@ -327,18 +327,116 @@ def test_push_and_open_pr(git_ticket, monkeypatch, mode):
 @pytest.mark.parametrize("condition, message", [
     ("missing", "Missing ## Dev fields"),
     ("mismatch", "disagrees with recorded branch"),
+    ("same-base", "ticket branch and base must be different"),
     ("dirty", "Commit your work first"),
 ])
 def test_pr_script_refuses_before_mutating(git_ticket, condition, message, capsys):
     repo, ref = git_ticket
     if condition != "missing":
-        _dev(ref, branch="other" if condition == "mismatch" else "main", base="base", remote="origin")
+        _dev(ref, branch="other" if condition == "mismatch" else "main",
+             base="main" if condition == "same-base" else "base", remote="origin")
     if condition == "dirty":
         (repo.root / "dirty.txt").write_text("local edit", encoding="utf-8")
     head = repo.git("rev-parse", "HEAD")
     assert _script("git/push-and-open-pr").main() == 2
     assert message in capsys.readouterr().err
     assert repo.git("rev-parse", "HEAD") == head
+
+
+def _gh_calls(monkeypatch, *, create_fails=False, delete_fails=False):
+    """Stub `gh` and a failing remote branch delete; record what ran."""
+    real_run, real_output = subprocess.run, subprocess.check_output
+    calls = []
+
+    def run(args, *positional, **kwargs):
+        if args[:3] == ["gh", "pr", "view"]:
+            calls.append("view")
+            return subprocess.CompletedProcess(args, 1, "", 'no pull requests found for branch "work"')
+        if args[:2] == ["git", "push"] and "--delete" in args:
+            calls.append("delete-remote")
+            if delete_fails:
+                return subprocess.CompletedProcess(args, 1)
+        return real_run(args, *positional, **kwargs)
+
+    def output(args, *positional, **kwargs):
+        if args[:3] == ["gh", "pr", "create"]:
+            calls.append("create")
+            if create_fails:
+                raise subprocess.CalledProcessError(1, args)
+            return _PR_URL + "\n"
+        return real_output(args, *positional, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "check_output", output)
+    return calls
+
+
+def test_pr_script_closes_a_state_only_branch_and_warns_on_failed_delete(git_ticket, monkeypatch, capsys):
+    repo, ref = git_ticket
+    repo.git("switch", "-c", "work")
+    _dev(ref, branch="work", base="main", remote="origin")
+    # The same state was published separately. Only the fetch sees it.
+    other = repo.coga_os / "tasks" / "other-ticket" / "ticket.md"
+    other.parent.mkdir(parents=True)
+    other.write_text("---\ntitle: Other\n---\n", encoding="utf-8")
+    repo.git("add", str(other))
+    repo.git("commit", "-m", "Edit another ticket")
+    repo.push_competing_commit(other.relative_to(repo.root).as_posix(), other.read_text(encoding="utf-8"))
+    calls = _gh_calls(monkeypatch, delete_fails=True)
+    assert _script("git/push-and-open-pr").main() == 0
+    assert read_ticket(ref).status == "done"
+    assert "pr: none (no diff; deliverables on main)" in read_blackboard(ref.ticket_path)
+    assert "view" not in calls and "create" not in calls
+    assert not repo.git("ls-remote", "--heads", "origin", "work").strip()
+    # This workflow has no `exit` script, so the checkout stays on `work` and
+    # the local delete fails too; both failures only warn.
+    err = capsys.readouterr().err
+    assert "warning: `git branch -D -- work` failed" in err
+    assert "warning: `git push --quiet --delete -- origin refs/heads/work` failed" in err
+    log = (ref.path / "events.log").read_text(encoding="utf-8")
+    assert "no PR diff; deliverables already on main; see blackboard" in log
+
+
+@pytest.mark.parametrize("create_fails", [False, True])
+def test_pr_script_opens_a_pr_when_any_commit_leaves_ticket_state(git_ticket, monkeypatch, capsys, create_fails):
+    repo, ref = git_ticket
+    repo.git("switch", "-c", "work")
+    _dev(ref, branch="work", base="main", remote="origin")
+    # The net diff is empty, but a commit touched code: not closed.
+    (repo.root / "change.txt").write_text("change", encoding="utf-8")
+    repo.git("add", "change.txt")
+    repo.git("commit", "-m", "Add change")
+    repo.git("rm", "-q", "change.txt")
+    repo.git("commit", "-m", "Revert change")
+    calls = _gh_calls(monkeypatch, create_fails=create_fails)
+    code = _script("git/push-and-open-pr").main()
+    assert calls[:2] == ["view", "create"]
+    assert "delete-remote" not in calls
+    if create_fails:
+        assert code == 2
+        assert read_ticket(ref).status == "active"
+        err = capsys.readouterr().err
+        assert "`gh pr create` failed for `work` into `main`" in err
+        assert f"coga mark done {ref.id_slug}" in err
+    else:
+        assert code == 0
+        assert read_dev_fields(read_blackboard(ref.ticket_path))["pr"] == _PR_URL
+
+
+def test_pr_script_preserves_a_leading_newline_in_a_non_state_path(git_ticket, monkeypatch):
+    repo, ref = git_ticket
+    repo.git("switch", "-c", "work")
+    _dev(ref, branch="work", base="main", remote="origin")
+    # Use the index so the host filesystem need not support this filename.
+    path = "\ncoga/tasks/file"
+    blob = repo.git("hash-object", "-w", str(ref.ticket_path)).strip()
+    repo.git("update-index", "--add", "--cacheinfo", "100644", blob, path)
+    repo.git("commit", "-m", "Add a path outside Coga")
+    repo.git("update-index", "--force-remove", "--", path)
+    repo.git("commit", "-m", "Remove that path")
+    calls = _gh_calls(monkeypatch)
+    assert _script("git/push-and-open-pr").main() == 0
+    assert calls == ["view", "create"]
 
 
 def test_merge_script_checks_every_post_review_commit(git_ticket):
@@ -465,3 +563,81 @@ def test_pr_preparation_ignores_a_trailing_section_separator():
     data = _script("git/push-and-open-pr")._preparation(region, "")
 
     assert data == {"title": "Fix it", "author": "claude"}
+
+
+def _presentation(changes, description="Do the work.\n"):
+    from types import SimpleNamespace
+
+    files = {path: "Changed." for _, names in changes for path in names}
+    blackboard = "## PR\n\n```yaml\n" + yaml.safe_dump({"title": "Change", "files": files}) + "```\n"
+    above = f"## Description\n\n{description}"
+    return _script("git/push-and-open-pr")._pr_presentation(
+        SimpleNamespace(title="Ticket"), blackboard, above, "v1/ticket",
+        head="h" * 40, base="b" * 40, changes=changes,
+    )
+
+
+def test_pr_file_table_lists_every_path_up_to_fifty():
+    _, body = _presentation([("M", ["src/a.py"]), ("R100", ["old.md", "docs/new.md"])])
+
+    assert "## Changed files\n\n| Path | Change |\n| --- | --- |\n" in body
+    assert "| <code>src/a.py</code> | M |" in body
+    assert "| <code>old.md</code> | R100 |\n| <code>docs/new.md</code> | R100 |" in body
+    assert "lists every path" not in body
+
+
+def test_pr_fifty_paths_keep_the_original_body_size_fallback():
+    changes = [("A", [f"pkg/file{i}.txt"]) for i in range(50)]
+    _, sample = _presentation(changes, "\n")
+    description = "x" * (65536 - len(sample))
+
+    _, full = _presentation(changes, description + "\n")
+    assert len(full) == 65536
+    assert "| Path | Change |" in full
+
+    _, grouped = _presentation(changes, description + "x\n")
+    assert len(grouped) <= 65536
+    assert (
+        "## Changed files\n\nGrouped by directory to fit GitHub's 65536-character body limit; "
+        f"`git diff --name-status {'b' * 40}...{'h' * 40}` lists every path.\n\n"
+        "| Directory | Paths (by change) |\n| --- | --- |\n| <code>pkg/</code> | 50 (A×50) |"
+    ) in grouped
+
+
+def test_pr_file_table_groups_long_diffs_by_directory():
+    changes = [("A", [f"pkg{d}/f{i}.txt"]) for d in range(3) for i in range(20)]
+
+    _, body = _presentation(changes + [("M", ["pkg0/z.txt"])])
+
+    assert f"61 paths, grouped by directory; `git diff --name-status {'b' * 40}...{'h' * 40}`" in body
+    assert "| <code>pkg0/</code> | 21 (A×20, M×1) |" in body
+    assert "| <code>pkg2/</code> | 20 (A×20) |" in body
+    assert "pkg0/f0.txt" not in body.partition("## Changed files")[2]
+
+
+def test_pr_file_table_is_omitted_when_grouping_stays_long():
+    """~2,000 paths under ~1,100 leaf directories plus a ~40 KB snapshot."""
+    changes = [
+        ("A", [f"results/campaign-{run % 7}/fork-{run:04d}/{name}"])
+        for run in range(1100) for name in ("summary.json", "raw.log")[: 1 + (run < 900)]
+    ]
+    assert len(changes) == 2000
+
+    _, body = _presentation(changes, "x" * 40_000 + "\n")
+
+    assert len(body) <= 65536
+    assert "2000 paths in 1100 directories; table omitted. `git diff --name-status" in body
+    assert "fork-0001" not in body
+    assert body.startswith("<!-- coga:pr:v1 title=") and body.endswith("<!-- /coga:pr -->\n")
+
+
+def test_pr_body_over_the_limit_names_its_largest_part():
+    with pytest.raises(ValueError) as raised:
+        _presentation([("M", ["a.py"])], "x" * 70_000 + "\n")
+
+    message = str(raised.value)
+    assert "GitHub allows 65536. Largest part: the ticket snapshot (title, Description and Context)" in message
+    assert "Sizes: ticket snapshot (title, Description and Context) " in message
+    assert ", changed-files section " in message
+    assert ", preparation prose and check receipts " in message
+    assert "Shorten the ticket snapshot (title, Description and Context) and rerun." in message

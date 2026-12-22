@@ -139,8 +139,8 @@ def test_dream_documents_the_contract_audit_phase() -> None:
     assert "never read them whole" in doc_norm
     # Phase 6 disposition routes `drift` findings to a proposal PR.
     assert (
-        "Every Phase 1 `pr-proposal` or `human-needed` issue and every Phase 2 "
-        "and Phase 3 finding gets a durable home"
+        "Every Phase 1 `pr-proposal` or `human-needed` issue, Phase 2 or 3 finding "
+        "and Phase 4 follow-up gets a durable home"
     ) in " ".join(text.split())
     assert "- `drift` — open a proposal PR" in text
 
@@ -176,15 +176,21 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
 
     # Hole 2: `extract` routes on the source ticket's Retro standing, which
     # the shard records, and retirement debt is reported, not re-copied.
-    for source in ("`source: done`", "`source: done+checkout`", "`source: canceled`"):
+    for source in (
+        "`source: done`",
+        "`source: done+checkout`",
+        "`source: canceled`",
+        "`source: canceled+checkout`",
+    ):
         assert source in scan_text
     assert "`done+checkout` — the source ticket is retirement debt" in norm
     assert "Open no PR and file no carrier ticket" in norm
-    assert "`coga retire` launches a task to review the source" in norm
-    assert "retirement is its consumer" in norm
-    assert "a second copy decays while the source stays fresh" in norm
+    assert "launches a task to review the source and carry forward lasting knowledge" in norm
     assert "`coga retire` deletes a done ticket without Retro, so this finding is the only route" in norm
-    assert "`canceled` — the source ticket is retirement debt" in norm
+    assert "`done` or `canceled` — use the actual Phase 4 disposition" in norm
+    assert "`canceled+checkout` — the source ticket is retirement debt" in norm
+    assert "`canceled` — the source ticket is retirement debt" not in norm
+    assert "Phase 4 checks eligibility before Retro reviews it" in scan_norm
     assert "Open a proposal PR that edits the target context with the durable fact" in norm
     assert "a done or canceled ticket holds durable knowledge" in scan_norm
     assert "abandoned design is not durable knowledge" in scan_norm
@@ -206,7 +212,39 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     assert "Dream never files into a parked (`_`-prefixed) directory" in norm
     assert "so a later run can find the owner by grep" in norm
     assert "every `already ticketed as` line" in norm
-    assert "the retirement-debt list with the `extract` findings each retirement unlocks" in norm
+    assert (
+        "the retirement-debt list (live-checkout tickets only) with the `extract` "
+        "findings each retirement unlocks" in norm
+    )
+
+
+def test_dream_phase4_selects_canceled_tickets_by_the_done_ticket_gates() -> None:
+    """Phase 4 retires canceled tickets on the same eligibility gates as done
+    ones; a live checkout or an open PR skips and lists either status."""
+    norm = " ".join(DREAM_PROMPT.read_text(encoding="utf-8").replace("**", "").split())
+    phase4 = norm[norm.index("### Phase 4 — Retro") : norm.index("### Phase 5")]
+
+    assert "every eligible done and canceled ticket in a single run" in phase4
+    assert "A done or canceled ticket is eligible when it passes the source checks below" in phase4
+    # The gates themselves, shared by both statuses.
+    assert "its resolved task directory under `coga/tasks/` still exists" in phase4
+    assert "records no live checkout" in phase4
+    assert "A probe that cannot answer (an unreadable branch list, an unreachable remote) counts as live" in phase4
+    assert "no open PR touches any file under that resolved task directory" in phase4
+    assert "including attachments, renames and deletions" in phase4
+    assert "If PR coverage cannot be verified, skip and report the ticket" in phase4
+    assert "each open-PR skip with its PR" in phase4
+    assert "it is not a recurring run (`recurring/<name>`)" in phase4
+    assert "Eligibility gates are the same for both statuses" in phase4
+    # Skipped tickets: left on disk, listed, never retired from Dream by hand.
+    assert (
+        "A done or canceled ticket with a live checkout, or with an open PR editing "
+        "its directory, is skipped, not Retro input" in phase4
+    )
+    assert "do not invoke `coga retire` from Dream" in phase4
+    assert "List each skipped live-checkout ticket, with its status and the live branch or path" in phase4
+    # Canceled tickets are no longer parked for a human.
+    assert "leaves canceled tickets for retirement" not in norm
 
 
 def test_dream_routes_blackboard_cleanup_to_owner_state_edits() -> None:
@@ -216,7 +254,7 @@ def test_dream_routes_blackboard_cleanup_to_owner_state_edits() -> None:
     assert "`large-blackboard` is a `human-needed` owner-directed state edit" in norm
     assert "`brief-for-human` ticket with no branch or PR requirement" in norm
     assert "ordinary Git" in norm
-    assert "done tickets follow Phase 4's Retro/retirement split" in norm
+    assert "done and canceled tickets follow Phase 4's Retro/retirement split" in norm
     assert "a recurring writer's own state goes to that writer's owner" in norm
     assert "even when an older recipe lists it in `PR Proposal`" in norm
 
@@ -654,3 +692,31 @@ def test_dream_phase4_defers_inbound_reference_rule_to_retro() -> None:
     assert "Retro also searches tracked files for durable references" in norm
     assert "leaves in the run's reference-pin PR, not by direct delete" in norm
     assert "The Retro file's **Inbound references** section owns the rule." in norm
+
+
+def test_dream_treats_a_merged_recorded_branch_as_not_live() -> None:
+    """Repos that keep head branches after merge leave every merged ticket
+    branch on the remote; Retro must still consume those done tickets."""
+    text = DREAM_PROMPT.read_text(encoding="utf-8")
+    start = text.index("### Phase 4 — Retro")
+    end = text.index("### Phase 5", start)
+    section = " ".join(text[start:end].replace("**", "").split())
+
+    assert "recorded `remote:` and `base:`, defaulting each missing field" in section
+    assert "git ls-remote --heads <remote> refs/heads/<branch>" in section
+    assert "every tip is an ancestor of the freshly fetched `<remote>/<base>`" in section
+    assert "`git merge-base --is-ancestor <tip> <base-oid>`" in section
+    assert "each distinct OID, even when local and remote tips differ" in section
+    assert "An unmerged tip or a failed probe blocks Retro" in section
+
+    scan = " ".join((SCAN / "knowledge-scan.md").read_text(encoding="utf-8").split())
+    assert "all local and remote tips are ancestors of the current remote base" in scan
+    assert "Unknown probes count as live" in scan
+
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
+    assert "A recorded branch whose tips are all merged can still exist" in retro
+    assert "Leave the recorded branches intact" in retro
+
+    git = " ".join((CONTEXTS / "git" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "Coga does not delete a ticket's branch after its PR merges." in git
+    assert "all local and remote tips of its recorded branch are ancestors" in git

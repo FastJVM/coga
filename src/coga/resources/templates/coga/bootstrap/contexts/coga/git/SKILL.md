@@ -20,7 +20,8 @@ is the exception: it always runs in its own temporary linked worktree, never
 in the owner's checkout, and uses the
 [recurring step scripts](#recurring-step-scripts). The branch step scripts switch between the base and the
 ticket branch, so Git's own refusal to switch over conflicting local changes
-applies.
+applies. They assume one live session per checkout and do not detect a second
+launch switching branches, so parallel ticket work needs separate checkouts.
 
 ## Ticket Git record
 
@@ -47,13 +48,26 @@ on the base. Commit implementation and review changes without
 `coga/tasks/**` or `coga/log/**`, so a PR carries no ticket
 state and another ticket's edits never block it. The `exit` script publishes the ticket at every
 step change, so `coga status` on a fresh clone of the base shows it current.
-When all deliverables live under `coga/tasks/**`, the workflow produces no
-PR diff because `exit` excludes them from branch commits, publishes the
-current ticket and its [attachments](#branch-step-scripts) to the base, and
-leaves files outside that task, such as a project `README.md`, for a separate
-commit on the base.
+Leave edits under `coga/tasks/**` uncommitted. Step exit publishes the
+current ticket and its [attachments](#branch-step-scripts). The
+[session publisher](#session-publish) handles working edits to other tickets.
 
-The PR script pushes the branch, opens or updates the PR, records the URL and
+Before pushing, the [PR script](../../../workflows/_scripts/git/push-and-open-pr/README.md)
+fetches the base and checks every branch commit since the merge base. When
+none touches a path outside `coga/tasks/**` and `coga/log/**`, the script
+checks that each net change committed on the branch matches the fetched
+base. A mismatch stops the step with both branches intact. Reconcile the
+named paths on the base and publish them before retrying.
+
+With no PR diff, the script records `pr: none (no diff; deliverables on <base>)`
+under `## Dev` and runs `coga mark done`. The message says there was no PR
+and points to the blackboard. Record pending owner decisions there because
+this skips owner review. After step exit returns to the base, the script
+deletes the ticket branch locally and on the remote. A failed delete warns
+and leaves the ticket done.
+
+For a branch with any non-state commit, even one later reverted, the PR
+script pushes the branch, opens or updates the PR, records the URL and
 bumps as its last action. The owner reviews and merges the PR; the final bump
 publishes `status: done` to the base, before or after the merge. After merging,
 `coga close-merged`, run on the base, closes each of the owner's tickets
@@ -61,9 +75,18 @@ waiting at its final owner gate whose PR merged, through `coga mark done`
 and the workflow's `exit` script ([command ticket](../../../close-merged/ticket.md)). The
 agent-merge workflow merges and then bumps in its merge script.
 
+Coga does not delete a ticket's branch after its PR merges. Deleting merged
+heads is optional. [Dream Phase 4](../../../../recurring/dream/ticket.md#phase-4--retro)
+lets Retro process a done ticket when all local and remote tips of its
+recorded branch are ancestors of the fetched base. A squash or rebase can
+leave the original tip outside that history, keeping the branch live.
+
 Before handing off code, reconcile with the base: run the local or packaged
 `git/ticket-enter/run.py rebase` with the ticket environment, which rebases
 the branch onto `<remote>/<base>` and keeps the live ticket files and logs across it.
+Rebase even when the branch is already pushed. The `exit` script can replace
+the published tip with the rebased one. Do not merge the old tip back in
+because a later rebase would replay it.
 Inspect staged, unstaged and committed work separately. Preserve unique
 changes on both sides. If Git reports a conflict, a failed push, or
 unexpected dirt, keep local state, report the failure, and resolve it before
@@ -113,7 +136,13 @@ changes to those paths before creating the branch.
    ([logs](#logs)). It then commits everything except `coga/tasks/**` and
    `coga/log/**` as `<slug>: handoff at <step>`, pushes
    the branch when the remote lacks its tip, and switches back to the base
-   with the live ticket files and logs. Other tickets' staged changes stay staged. Unstage any
+   with the live ticket files and logs. The branch push uses
+   `--force-with-lease=refs/heads/<branch> --force-if-includes`. Git checks
+   the remote tip against the tracking ref and uses the local branch's
+   reflog to check that the branch incorporated that tip before rewriting it.
+   Fetching someone else's push alone cannot authorize replacing it.
+   Missing reflog history can prevent a rewrite.
+   Other tickets' staged changes stay staged. Unstage any
    changes to the carried ticket files before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
@@ -131,6 +160,16 @@ changes to those paths before creating the branch.
 the live ticket, attachments, and logs at a unique local Git ref and removes
 the ref after restoring the files. If a rebase fails, use the ref printed
 in the error to recover. [Ticket-enter script](../../../workflows/_scripts/git/ticket-enter/README.md)
+
+Commit code changes before running it. The script returns the ticket and logs
+to their committed versions before Git checks the rest of the work tree, so an
+uncommitted change to any other tracked file makes `git rebase` refuse with
+`You have unstaged changes` after the live files are already gone from the
+checkout. The ticket then shows an older copy, usually without `## Dev`, and
+a second `rebase` stops with `records no branch`. The live bytes are safe: no
+rebase started, so run `run.py restore <ref>` with the printed ref, then
+commit the code and rebase again. The script does not check for such changes
+first (known limitation, no follow-up ticket).
 
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries (only the session
@@ -158,6 +197,15 @@ stays published. On the base it does not switch. Nested in a launch it never
 passes `--leave`, so an agent's `coga sync` keeps it on its ticket branch.
 Run `coga launch` (whose `enter` switches back) to resume branch work. A
 custom `[session] exit` script must accept `--leave`, even if it ignores it.
+
+This is also the way off a merged or stale ticket branch, one whose commits
+`<remote>/<base>` already has. The publish merges the branch's Coga state
+with the base's newer copies, as described in
+[the remote is the truth](#session-publish), and then switches. When a real
+conflict refuses there, the message calls the branch merged or stale and
+gives the exact commands: replace each refused path with the base's version,
+run `coga sync` to publish the rest and switch, then reapply the saved
+change on the base.
 
 `coga sync <ticket>` runs the ticket workflow's `exit` script now, with the
 same ticket environment the kernel gives it after a step change. Use it
@@ -217,10 +265,36 @@ possible, so the remote is authoritative. With every candidate's blob and
 mode read once (the snapshot), the publisher fetches
 `+refs/heads/<base>:refs/remotes/<remote>/<base>` and checks each path:
 
+- when the remote lacks a ticket's `ticket.md`, a local edit under that
+  directory refuses if `HEAD` has the ticket or the remote holds its
+  retired log. This protects tickets created and retired after the branch
+  split. A live ticket on the remote takes precedence over an earlier
+  retirement at the same path. The message names the retired log when
+  present and gives the command to discard the local change. Deletions
+  can still publish.
 - a log (`events.log`, any file under `coga/log/`) publishes when the
-  remote has no copy or its bytes are a prefix of the local ones;
-- any other path, a deletion included, publishes only when the remote still
-  has the version the working file was derived from.
+  remote has no copy or its bytes are a prefix of the local ones.
+  Otherwise both copies must extend `HEAD`'s copy (empty if absent).
+  The publisher keeps the remote log and appends local additions in order,
+  skipping each event already added remotely once per matching occurrence.
+  A legacy multiline event is matched whole, with its continuation lines.
+  A rewritten or truncated shared history refuses, as does a remote log
+  without a final newline when merging, or additions whose event
+  boundaries would change in the merged log.
+- any other path, a deletion included, publishes when the remote still
+  has its publish base, the version the working file was derived from.
+  When the remote changed it too, the publisher
+  tries a three-way merge from the publish base. It does
+  so only when the merge-base commit of `HEAD` and the remote tip holds
+  the same version, so the remote's copy descends from it, and only for
+  regular files on all three sides. A `ticket.md` merges its frontmatter
+  field by field: a top-level field changed on one side, or changed alike
+  on both, takes that change, and fields added on the remote keep their
+  place. Its body merges as text. Ambiguous frontmatter refuses if the
+  publisher cannot match the unquoted top-level fields to the YAML keys
+  Coga reads. Other files merge as text with `git merge-file`. Publication
+  refuses a field changed differently on both sides or a textual conflict.
+  A deletion or addition on either side never merges.
 
 The **publish base** defaults to the file's entry at `HEAD`. On a ticket
 branch that copy stays frozen while the live ticket advances on the base
@@ -239,25 +313,38 @@ modification time of Git's `HEAD` file. Without a matching record it uses
 the path's entry at `HEAD`. If you discard a carried file by hand, launch
 from the base to carry it again before editing.
 
-Any conflict refuses before anything is pushed, names every path, and
-changes no local file. Save your changes first. On a feature branch, move
-aside untracked files in the way and restore only the tracked files you
-saved. Run `git switch <base> && git merge --ff-only <remote>/<base>`.
-Once on the updated base, reconcile your changes and run `coga sync`.
-Coga does not merge the two versions.
+A merge publishes the merged bytes and writes them back to the working
+file, so the checkout keeps what the remote has. A log that grew during
+the publish keeps its new lines after the merged bytes. Log appends and
+this rewrite share a per-user lock in the system temp directory, so an
+event written during the rewrite is kept too. Any other file
+that changed during the publish keeps its own bytes, with a warning.
+If local write-back fails after the push, the warning names the file.
+The remote has the merge and `coga sync` leaves the branch in place.
+
+Any refusal happens before anything is pushed, names every path, and
+changes no local file. On the base, bring the remote version in, reapply
+the change and run `coga sync`. On a merged or stale branch the message
+gives the [exact commands](#manual-publish-coga-sync). On another feature
+branch, save your changes first, move aside untracked files in the way and
+restore only the tracked files you saved. Run
+`git switch <base> && git merge --ff-only <remote>/<base>`, then reconcile
+your changes there and run `coga sync`. Consequences:
 
 - the publisher never pushes commits. A local commit on the base that
   touches Coga state makes `HEAD` differ from the remote, so those paths
   refuse. On the base the refusal names the unpushed commits; push or
   rebase them, then run `coga sync`. Agents leave Coga state uncommitted
   and let the session publish it;
-- an edit to a stale ticket copy refuses;
+- an edit to a stale ticket copy merges when it does not conflict;
 - `coga delete` publishes the removal and the retired log;
 - deleting a ticket the branch never had is not a change and is not
   published, so run it on the base;
 - a hand edit to `ticket.md` on a `coga/` ticket branch publishes while
   the base still holds the copy this checkout carried or last published.
-  A subsequent change from another checkout causes a refusal.
+  A subsequent change from another checkout usually causes a refusal:
+  the carried copy is newer than the merge-base commit's, so it cannot
+  merge.
 
 **Commit and push.** One commit, `coga: session state`, built in a
 temporary index from the remote tip, pushed as `<oid>:refs/heads/<base>`.
@@ -365,9 +452,12 @@ launches and the periods a sweep launches skip it.
   [coga/lifecycle](../lifecycle/SKILL.md#status-whether-work-happens))
   and recurring templates whose serviced period is only in the legacy
   `coga/log.md` ledger ([coga/recurring](../recurring/SKILL.md#upgrading-from-the-log-ledger)).
-  A sweep runs the packaged `migrate-in-progress`,
-  `migrate-removed-statuses` and then `migrate-recurring-state` with
-  `--apply` when the repo is active, and continues. Detection reads only
+  A sweep runs the packaged `migrate-in-progress` and
+  `migrate-removed-statuses` with `--apply` when the repo is active, and
+  continues. A sweep never reaches `migrate-recurring-state`. If the tree
+  being swept contains `coga/log.md`, it refuses first and names
+  `coga launch bootstrap/migrate -- --apply`
+  ([inactivity](../recurring/scheduling/inactivity/SKILL.md)). Detection reads only
   discovered tickets; once it runs, `migrate-removed-statuses` also
   rewrites parked trees. An inactive repo skips the sweep, including `--force`, and
   names the manual commands. A launch prompts on stderr when stdin is a
@@ -447,9 +537,9 @@ sweep outcomes and the recorded history of bootstrap commands. The `coga status`
 column reads the displayed tickets' logs. Hidden terminal
 tickets do not contribute log reads.
 
-Each ticket log has one writer: only one checkout holds a ticket at a time,
-so ticket logs are never merged. As a backstop, every publication accounts
-for each ticket log the base holds under the tree it touches. A log that
+Only one checkout holds a ticket at a time. A [session publish](#session-publish)
+can still reconcile late appends from a stale checkout. Ticket step exits
+account for each ticket log the base holds under the tree they touch. A log that
 stays must extend the base's bytes. A log that leaves the base (removed,
 or an earlier run at a reused recurring path) must occur in the retired log
 staged in the same commit, and that retired log must extend the base's copy.

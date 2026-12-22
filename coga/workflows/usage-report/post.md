@@ -1,6 +1,8 @@
 ---
 name: usage-report/post
 description: One-step lifecycle for the usage-report recurring task's deterministic half.
+enter: git/recurring-enter
+exit: git/recurring-exit
 steps:
   - name: post
     contexts:

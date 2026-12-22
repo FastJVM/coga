@@ -25,7 +25,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 4 (review)
 agent: claude
 ---
 
@@ -121,4 +121,128 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+pr: https://github.com/FastJVM/coga/pull/1386
+branch: coga/reconcile-an-already-published-ticket-branch-wit
+base: main
+remote: origin
+reviewed: 1e2363c8e5418a06bfb98fee0ea4d00d2034981d
+
+## Decision (owner, 2026-12-19, attended)
+
+Keep rebase as the only reconcile, even on an already-pushed branch. The owner
+does not care whether the branch is published, nor about guarding `main`
+("we can revert"). So: no `run.py merge`, no rebase refusal, no main-ancestry
+check. Root cause of the two peer-review struggles: `git/ticket-exit` pushed
+plainly, so a rebased published branch was rejected; reviewers merged the old
+tip back in, and a later rebase replayed it.
+
+The owner approved adding Git's inclusion check during peer review.
+`git/ticket-exit` uses `--force-with-lease=refs/heads/<branch>` with
+`--force-if-includes`. An explicit expected OID would disable that check.
+`coga/git` and the ticket-enter README say to rebase even when pushed and
+never merge the old tip back. PR #1339 already merged.
+
+Kept deliberately: the stale-tree recovery's "or merge once pushed" advice in
+`coga/git` and `refuse_stale_tree` — that path rebases by hand with no exit push
+before the next `enter`, whose `refuse_diverged` would refuse a rebased branch.
+
+`coga/steps/code/address-pr-comments` §3 still requires an ancestor proof
+before its own push. Owner decision (2026-12-19): delete address-pr-comments
+entirely (step context, command ticket and alias, recurring job), keep an inline
+owner `review` gate, in a separate ticket:
+`delete-address-pr-comments-step-context-command-ti`. Left unchanged here.
+Its replacement, one sweep over every open PR that addresses comments, verifies
+checks, reviews and merges, runnable as a daily recurring job, is filed as
+`add-a-command-that-addresses-comments-verifies-rev`.
+
+## Peer review
+
+Codex reproduced an overwrite on the original patch in a disposable repository.
+After another clone pushed a commit, a fetch advanced the tracking ref. Enter
+accepted the older local branch and exit pushed it over the other commit even
+with no local edits. The fetched case failed on the original patch and passed
+after Codex's correction in 1e2363c8e. Repeating the two-clone reproduction
+with Git 2.43.0 confirmed exit refused the overwrite, preserved the remote
+commit, and succeeded after fast-forwarding the local branch.
+
+## PR
+
+```yaml
+title: Let ticket-exit replace a rebased branch's published tip
+author: claude
+author_evidence: >-
+  Claude (claude-opus-5-5) implemented the original change in launch
+  73cad168-1987-4829-9691-9ddb90d1e715. Codex wrote the owner-approved
+  inclusion check, regression coverage and related guidance during review.
+head: 1e2363c8e5418a06bfb98fee0ea4d00d2034981d
+base: a94e370684a267cd42b5d5f291717d5dde24430f
+depth: deep
+rationale: >-
+  This changes when a published ticket branch can be rewritten. Inspect
+  the branch-scoped lease and the reflog check together.
+implementation: >-
+  Rebase a published ticket branch onto its base without merging its old tip
+  back in. On exit, Git checks the ticket branch with --force-with-lease and
+  --force-if-includes. A fetch alone cannot authorize replacing another
+  contributor's new commit. The base publication path is unchanged.
+deviations: >-
+  The owner chose rebase over the proposed merge. During review the owner
+  approved using a tracking-ref lease with an inclusion check because
+  specifying an expected OID disables that check.
+limitations: >-
+  Rewrites require Git support for --force-if-includes and sufficient local
+  branch reflog history. Manual recovery of a stale ticket layout still
+  permits a merge before re-entry. The separate address-pr-comments step
+  retains its ancestor check pending delete-address-pr-comments-step-context-command-ti.
+  Native Windows and macOS verification is deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: >-
+    Apply the lease and inclusion check to the ticket branch push.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: >-
+    Explain reconciliation, competing pushes and the reflog requirement.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md: >-
+    Explain how to reconcile a published branch and link to the exit contract.
+  tests/test_ticket_enter_exit.py: >-
+    Exercise a published rebase and rejection of both fetched and unfetched
+    competing pushes against real Git remotes.
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 1e2363c8e5418a06bfb98fee0ea4d00d2034981d
+  base: a94e370684a267cd42b5d5f291717d5dde24430f
+  detail: >-
+    Codex reviewed Claude's implementation independently and self-reviewed
+    the correction in 1e2363c8e. Reviewed the full four-file diff after
+    reconciliation, traced enter, rebase, exit and sync, and tested with two
+    clones. The original lease allowed a fetched commit to be overwritten.
+    The corrected push preserved that commit and allowed a published
+    rebase. No unresolved findings.
+checks:
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider"
+    status: passed
+    head: 1e2363c8e5418a06bfb98fee0ea4d00d2034981d
+    base: a94e370684a267cd42b5d5f291717d5dde24430f
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12, Git 2.43.0.
+      3187 passed, 27 skipped, 0 failed in 247.88s.
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_ticket_enter_exit.py -k 'exit_replaces_the_published_tip or exit_lease_rejects'"
+    status: passed
+    head: 1e2363c8e5418a06bfb98fee0ea4d00d2034981d
+    base: a94e370684a267cd42b5d5f291717d5dde24430f
+    detail: >-
+      Pop!_OS 24.04 LTS Linux, Python 3.12.12, Git 2.43.0.
+      3 passed, 0 skipped, 0 failed, 40 deselected in 2.55s.
+  - command: '.venv/bin/coga validate --task "$COGA_TASK_SLUG" --json'
+    status: passed
+    head: 1e2363c8e5418a06bfb98fee0ea4d00d2034981d
+    base: a94e370684a267cd42b5d5f291717d5dde24430f
+    detail: "One ticket validated, no issues."
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 1e2363c8e5418a06bfb98fee0ea4d00d2034981d
+    base: a94e370684a267cd42b5d5f291717d5dde24430f
+    detail: "No whitespace errors in the branch diff."
+```

@@ -46,6 +46,9 @@ def main(argv: list[str]) -> int:
     if result.commit:
         print(f"{PREFIX}: published {len(result.published)} Coga state path(s) "
               f"as {result.commit[:12]}", file=sys.stderr)
+    if result.merged:
+        print(f"{PREFIX}: merged the remote's changes into {', '.join(result.merged)}",
+              file=sys.stderr)
     for note in result.notes:
         print(f"{PREFIX}: {note}", file=sys.stderr)
     for warning in result.warnings:

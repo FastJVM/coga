@@ -22,11 +22,13 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 from coga.config import Config
+from coga.oscompat import lock_dir, lock_fd, unlock_fd
 from coga.paths import (
     TICKET_LOG_NAME,
     log_path,
@@ -85,29 +87,51 @@ def _require_regular_or_absent(path: Path) -> None:
         raise OSError(f"refusing to write the log {path}: it is a link or not a regular file")
 
 
+@contextmanager
+def log_write_lock() -> Iterator[None]:
+    """Serialize this user's log appends with a rewrite of an existing log.
+
+    `O_APPEND` alone loses an event written between a rewriter's read and its
+    atomic replacement. The session publisher holds this around both. Not
+    reentrant: never append a log inside it.
+    """
+    directory = lock_dir("coga-log")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(directory / "write.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        lock_fd(fd, blocking=True)
+        try:
+            yield
+        finally:
+            unlock_fd(fd)
+    finally:
+        os.close(fd)
+
+
 def _append_line(path: Path, line: bytes) -> None:
-    """Append `line` with `O_APPEND`, first ending an unterminated last record.
+    """Append `line` under `log_write_lock`, first ending an unterminated record.
 
     Existing bytes are never rewritten; a non-empty file that does not end in
     LF gets one LF before `line`, so the new event never fuses onto it.
     """
-    if path.parent.is_symlink():
-        raise OSError(f"refusing to write through a linked log directory: {path.parent}")
-    _require_regular_or_absent(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
-    flags |= getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags, 0o666)
-    try:
-        size = os.fstat(fd).st_size
-        if size:
-            os.lseek(fd, size - 1, os.SEEK_SET)  # O_APPEND still writes at the end
-        if size and os.read(fd, 1) != b"\n":
-            line = b"\n" + line
-        if os.write(fd, line) != len(line):
-            raise OSError(f"Incomplete append to {path}")
-    finally:
-        os.close(fd)
+    with log_write_lock():
+        if path.parent.is_symlink():
+            raise OSError(f"refusing to write through a linked log directory: {path.parent}")
+        _require_regular_or_absent(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags, 0o666)
+        try:
+            size = os.fstat(fd).st_size
+            if size:
+                os.lseek(fd, size - 1, os.SEEK_SET)  # O_APPEND still writes at the end
+            if size and os.read(fd, 1) != b"\n":
+                line = b"\n" + line
+            if os.write(fd, line) != len(line):
+                raise OSError(f"Incomplete append to {path}")
+        finally:
+            os.close(fd)
 
 
 def _inside_without_links(root: Path, path: Path) -> bool:
@@ -288,13 +312,6 @@ def log_files(cfg: Config) -> list[Path]:
     return [*session_log_files(cfg), *retired_log_files(cfg), *ticket_log_files(cfg)]
 
 
-def _read_text(path: Path) -> str | None:
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return None
-
-
 @dataclass(frozen=True)
 class LogEvent:
     """An original byte span. Opaque/incomplete spans never acquire an age."""
@@ -383,10 +400,7 @@ def ref_tag_for_path(cfg: Config, path: Path) -> str:
     return path.name
 
 
-def _fold_last_activity(path: Path, out: dict[str, datetime]) -> None:
-    text = _read_text(path) if path.is_file() else None
-    if text is None:
-        return
+def _fold_last_activity(text: str, out: dict[str, datetime]) -> None:
     for line in log_lines(text):
         match = _LINE_RE.match(line)
         if not match:
@@ -407,11 +421,15 @@ def last_activity_map(cfg: Config) -> dict[str, datetime]:
     Reads `log_files`: session logs, retired logs and every live ticket log.
     The maximum timestamp per ref wins, because across files a later line is
     not a later time. Lines without a parseable timestamp are
-    skipped. Idle detection (`recurring_activity`) reads this.
+    skipped. A failed read raises OSError so idle detection can report it.
     """
     out: dict[str, datetime] = {}
     for path in log_files(cfg):
-        _fold_last_activity(path, out)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeError as exc:
+            raise OSError(f"cannot decode {path}: {exc}") from exc
+        _fold_last_activity(text, out)
     return out
 
 
@@ -424,10 +442,14 @@ def last_activity_for(cfg: Config, tickets: dict[str, Path]) -> dict[str, dateti
     out: dict[str, datetime] = {}
     for ref, directory in tickets.items():
         log = ticket_log_path(directory)
-        if log.is_symlink():
+        if log.is_symlink() or not log.is_file():
             continue
+        try:
+            text = log.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue  # The status listing tolerates an unavailable timestamp.
         found: dict[str, datetime] = {}
-        _fold_last_activity(log, found)
+        _fold_last_activity(text, found)
         latest = max(found.values(), default=None)
         if latest is not None:
             out[ref] = latest
@@ -529,6 +551,8 @@ __all__ = [
     "decode_log_message",
     "encode_log_message",
     "log_lines",
+    "log_write_lock",
+    "parse_events",
     "ref_tag_for_path",
     "last_activity_map",
     "iter_log_messages",

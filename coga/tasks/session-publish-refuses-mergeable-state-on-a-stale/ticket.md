@@ -6,6 +6,7 @@ created: 2026-12-18 19:09
 agent: claude
 contexts:
 - coga/git
+- coga/git/session-publish
 workflow:
   name: code/with-review
   enter: git/ticket-enter
@@ -28,7 +29,7 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (implement)
+step: 4 (review)
 ---
 
 ## Description
@@ -201,4 +202,151 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+pr: https://github.com/FastJVM/coga/pull/1385
+branch: coga/session-publish-refuses-mergeable-state-on-a-sta
+base: main
+remote: origin
+reviewed: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+
+## Decisions
+
+- Merge a regular file against HEAD only if the Git merge base held that
+  same entry. This protects unpushed local commits. Merge ticket fields
+  separately so a migration adding `created` beside a changed field
+  succeeds. Refuse ambiguous headers to avoid duplicate keys.
+- For divergent logs require both copies to extend HEAD. Match additions
+  by occurrence and append only missing lines in local order. Repeated
+  events can legitimately have identical minute timestamps.
+- Protect retired paths when the tip lacks the ticket and either HEAD
+  has it or the remote has its retired log. A live ticket at the tip
+  takes precedence over an earlier retirement.
+- Publish against the fetched tip before the existing `--leave` switch.
+  A refusal keeps the checkout intact. The recovery commands use literal
+  Git paths or quoted removal after saving any wanted changes.
+- Replace merged files atomically after publication. Keep later appends
+  seen at write-back and warn about unrelated edits or failed local writes.
+
+## Sibling PR overlap
+
+`session-publish-refuses-a-carried-ticket-on-its-ow` (at review, unmerged)
+replaces `head` with `publish_base.bases(...)` in the same functions and adds
+its own `_refusal`. This branch names the mapping `bases` (built from `head`
+in `publish_session`) so that whichever merges second swaps in
+`publish_base.bases`, drops the merge-base guard for carried entries (their
+base is not `HEAD`) and merges the two refusal messages. Expect a textual
+conflict in `session_publish.py`, `coga/git` "Session publish" and
+`tests/test_session_exit.py`. The publish-base fix also covers the known
+limitation below.
+
+## Peer review
+
+Codex found and fixed missed retirements when HEAD predates the ticket,
+overlapping log additions, ambiguous ticket fields, unsafe shell recovery
+and local write failures after a successful push. After the required
+rebase replayed the published implementation, I verified its code matched
+the old remote tip and resolved the history merge with the corrected tree.
+The merge changed no files. The branch can fast-forward the remote.
+
+A temporary two-clone replay combined cases 1–3. The first sync refused
+only the retired log, preserved the divergent working log and left the
+remote unchanged. After the suggested discard, sync published one commit
+with the edited ticket and 31 log lines, kept the retired log intact and
+switched to a clean main. The 59 publisher tests passed on Linux with
+Python 3.11.15. Full Linux results are in the PR receipts below. Native Windows and macOS checks are deferred to release.
+
+## PR
+
+```yaml
+title: Merge stale-branch Coga state at session publish
+author: claude
+author_evidence: >-
+  Claude Opus 5.5 implemented 546a813c0. Codex made the review corrections
+  in 10a922e47 and reconciled the already-published branch history.
+head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+depth: deep
+rationale: >-
+  The publisher now merges and writes both remote and working files.
+  Review the boundaries for shared log history, ticket fields and retirement.
+implementation: >-
+  Session publish merges regular files against HEAD when the Git merge
+  base agrees. Ticket headers merge by field. Diverged logs keep all
+  remote events and append missing local events in order. A retired
+  ticket or a real conflict stops the whole push. Successful merges
+  update the checkout atomically per file. Stale branch refusals include
+  recovery commands.
+deviations: >-
+  Shell sync merges against the fetched tip and publishes before switching
+  to the base. This keeps the branch intact on conflict and reuses the
+  existing switch checks. A subsequent switch failure leaves state published.
+limitations: >-
+  Ambiguous headers and overlapping text edits can still refuse, including
+  edits to a branch's own carried ticket. PR #1383 addresses that separate
+  case and touches the same code, tests and Git topic. The generated
+  recovery commands target a POSIX shell. Native Windows and macOS checks
+  are deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py: "reconcile/merge helpers, retired-ticket check, stale-branch refusal message, write_back."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/run.py: "Report merged paths."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md: "Describe the merge and retired rules."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: "Session publish and coga sync contract for merges, retired tickets and merged branches."
+  tests/test_session_exit.py: "Cases 1-3, stale base, merged-branch sync, each with a refusing counterpart."
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+  base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+  detail: >-
+    Codex reviewed the full base-to-head diff independently of Claude's
+    implementation session. I applied and re-reviewed my own corrections
+    for retired paths missing from HEAD, overlapping appends, ambiguous
+    fields, recovery commands and post-push failures. I checked CLI entry,
+    push retries, working files and refusal paths against real Git remotes.
+    No unresolved blocking findings.
+checks:
+  - command: >-
+      PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+    base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+    detail: >-
+      Linux, Pop!_OS 24.04 LTS, Python 3.12.12. 3198 passed, 27 skipped, 0 failed in 240.53s.
+  - command: >-
+      PYTHONPATH=$PWD/src "$TMPDIR/py311/bin/python" -m pytest -q -p no:cacheprovider tests/test_session_exit.py
+    status: passed
+    head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+    base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+    detail: >-
+      Linux, Pop!_OS 24.04 LTS, Python 3.11.15. 59 passed, 0 skipped, 0 failed in 26.13s. Includes a POSIX-only shell quoting check.
+  - command: >-
+      PYTHONPATH=$PWD/src .venv/bin/python "$TMPDIR/replay.py"
+    status: passed
+    head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+    base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+    detail: >-
+      Temporary two-clone CLI replay on Linux, Python 3.12.12. Combined cases 1–3 refused only the retired log. Following the discard command published both merges in one commit and switched to clean main.
+  - command: >-
+      python -m pyflakes src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/*.py tests/test_session_exit.py
+    status: passed
+    head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+    base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+    detail: >-
+      No findings.
+  - command: >-
+      git diff --check origin/main...HEAD
+    status: passed
+    head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+    base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+    detail: >-
+      No whitespace errors.
+  - command: >-
+      PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --task "$COGA_TASK_SLUG" --json
+    status: passed
+    head: 19585ae0e3e25fb1a42cd69b0f0f78d52c47cba3
+    base: c370d60877c2a5111e6771df52cacbdf062fe0d5
+    detail: >-
+      One valid ticket, no issues.
+```

@@ -19,7 +19,7 @@ The threshold is the validator's current one, 32 KiB by default. The job runs
 independently of Dream.
 
 The run writes a `## Oversized blackboards` report to the period blackboard,
-which reaches the sweep's run record. It lists each flagged ref with its size
+which is deleted with the run when it finishes. It lists each flagged ref with its size
 and the threshold. When something is flagged, it also posts one ordinary
 notification FYI naming the same refs and sizes. A delivery miss only warns.
 

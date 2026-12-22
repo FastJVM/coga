@@ -1,6 +1,6 @@
 ---
 title: webhook for slack is public
-status: active
+status: blocked
 owner: nicktoper
 created: 2026-11-30 21:59
 workflow:
@@ -139,3 +139,22 @@ Owner actions are marked [O] and agent verification is marked [A]. Run them in o
 ### Open questions for the owner (approve step)
 - Is the magicator2 `SLACK_WEBHOOK_URL` Actions secret the leaked hook?
 - Are there other machines, 1Password items or FastJVM org secrets that export the old URL?
+
+## Cleanup-and-verify status (2026-12-19, megalaunch)
+
+- Pre-check: `SLACK_WEBHOOK_URL` is still `still-old` in a fresh login shell and an interactive shell, and `~/.bashrc` still has 1 line with the leaked id. Owner actions 1–4 have **not** been done, so no agent verification (5–9) has run. The blackboard has no answers to the approve-step open questions (magicator2 secret, other machines, 1Password, FastJVM org secrets).
+- **Exposure moved since the inventory:** `recurring/trim-log` (e09383b8f, 2026-11-18) removed the hook lines from `coga/log.md`, and `bootstrap/migrate` (8a3b20f8a) deleted the file. `origin/main` now has 0 tracked copies, but the 24 lines are still in public history, e.g. `git show ed2b88af0:coga/log.md`. Revocation is still required.
+- Adjusted plan for step 8: rebuild the old URL in memory from `git show ed2b88af0:coga/log.md`, not from the working-tree file. Adjusted plan for step 9: expect no `log.md` hits at all in tracked files; the only hits should be fake test/doc URLs and this ticket's prose (the id appears 6× in the ticket, with no secret).
+- Blocked on the owner. To resume: do actions 1–4, then unblock with the answers (was the magicator2 secret the old hook and was it updated, and which other exporters were updated). Then the agent runs 5–6, the owner revokes (7), and the agent runs 8–9.
+
+---
+
+## Blockers
+
+- [ ] [2026-12-19 12:38] [agent:claude] id=20261219T123851 Owner actions needed before verification: (1) create a new Slack webhook for the state-transition channel; (2) replace the value at ~/.bashrc:150 (do not paste it anywhere); (3) if the manycore-com/magicator2 Actions secret SLACK_WEBHOOK_URL is the old hook, gh secret set it; (4) update any other exporters (other machines, 1Password, FastJVM org secrets). Then unblock and say which of 3 and 4 applied. The URL is still public in FastJVM/coga git history (ed2b88af0:coga/log.md).
+
+---
+
+## Blocker reminders
+
+- d88f0e85d210 last_reminded: 2026-12-21 12:06

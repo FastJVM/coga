@@ -32,6 +32,9 @@ attachments and deletions, then removes only its own recovery ref. The
 recovery commit records each non-log file's publish base in its message.
 Both a clean rebase and `run.py restore` keep that base even when the
 rebase brings a newer ticket copy into `HEAD`.
+Rebase even when the branch is already pushed. Do not merge the old tip
+back in to keep the push a fast-forward because a later rebase would replay
+those commits. See [the exit script's lease and reflog check](../../../../contexts/coga/git/SKILL.md#branch-step-scripts).
 The restore handles file and directory changes at carried paths. If an
 unrelated file or link blocks a replacement, the restore stops and keeps
 the recovery ref.

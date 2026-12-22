@@ -33,15 +33,45 @@ workflow:
     contexts:
     - coga/steps/code/address-pr-comments
     assignee: owner
-step: 1 (design)
+step: 3 (review-design)
 agent: claude
 ---
 
 ## Description
 
-Adding a third agent CLI to coga takes three separate edits: its record in the agent registry that `coga init` scans, its label pair in `init._AGENT_SKILL_DIRS`, and a hand-written `[agents.*]` table in the packaged `coga.toml`. v1/20 merged the scan's display names and binaries into one registry but left the other two.
+Adding a third agent CLI to coga was meant to take three separate edits: its record in the agent registry that `coga init` scans (`coga.dependencies.AGENT_CLIS`), its label pair in `init._AGENT_SKILL_DIRS`, and a hand-written `[agents.*]` table in the packaged `coga.toml`. v1/20 merged the scan's display names and binaries into one registry.
 
-Done when adding an agent is one registry record: skill-dir wiring reads the registry, and the packaged `[agents.*]` tables are generated from it or checked against it by a test. If generating the tables would drop the packaged file's explanatory comments, decide whether a parity test is enough instead.
+Investigation (design step): the second edit no longer exists. `_AGENT_SKILL_DIRS` and all per-agent skill-dir wiring went away in de15d942a ("Fold skills into contexts so Coga composes only docs"), so no code under `src/coga/` maps agents to skill directories any more. What remains is the packaged `[agents.*]` tables. Nothing ties them to the registry: if someone adds an `AgentCLI` record and no table, `init._configure_agent_tables` silently skips that agent (`test_configure_agent_tables_skips_a_found_agent_with_no_packaged_table` covers this). The agent then shows as found in the scan but can never be declared or become the default, and no test fails.
+
+Decision: use a parity test, not generation. The packaged tables are mostly explanatory comments: the `peer` semantics under `[agents.claude]` and the `--no-daemon` rationale under `[agents.codex]`. Generating the tables would either drop those comments or move them into Python strings. `_configure_agent_tables` also edits the shipped file in place (it comments out the tables of agents that weren't found), so the file must stay a hand-authored artifact. A test that fails with a message naming the missing table turns the registry record into the single place an agent is decided. The table becomes a checked consequence of that record, not an independent edit that can drift.
+
+Done when adding an agent is decided by one registry record: no skill-dir wiring exists (confirmed above), and a test fails unless the packaged `[agents.*]` tables match `AGENT_CLIS` exactly.
+
+### Acceptance criteria
+
+- [ ] A new test in `tests/test_dependencies.py` parses the packaged `src/coga/resources/templates/coga/coga.toml` with `tomllib`. It asserts that the names of its live `[agents.*]` tables, in file order, equal `[a.name for a in AGENT_CLIS]`. So there is no table without a record and no record without a table, and the first table (the shipped default, which `Config.default_agent` resolves first) is `AGENT_CLIS[0]`.
+- [ ] The same test (or a sibling) asserts that every packaged table's `cli` equals its table name. This is the invariant `AgentCLI`'s docstring says the scan depends on: `print_agent_scan` scans PATH for `agent.name`.
+- [ ] The same test (or a sibling) asserts that every packaged table's `file` is in `coga.commands.init._AGENT_GUIDE_FILES`. Otherwise a new agent's guide file (say `GEMINI.md`) would never be written by `_write_agent_guides` or removed by `coga uninstall`.
+- [ ] Each assertion's failure message names the fix, for example "AGENT_CLIS has 'gizmo' but the packaged coga.toml has no [agents.gizmo] table".
+- [ ] Temporarily adding `AgentCLI("gizmo")` to `AGENT_CLIS` makes the new test fail. The implementer checks this by hand and reports the run in the PR. It is not a committed test.
+- [ ] The comment above `AGENT_CLIS` in `src/coga/dependencies.py` is corrected. It currently claims "a fourth agent is one edit here", which is wrong about the count, and it never mentions the table. It should say that one record decides an agent, that the record's packaged `[agents.<name>]` table (with its comments) must follow, and that the parity test enforces this. The `AgentCLI` docstring's `cli == name` paragraph points at that test.
+- [ ] `docs/contexts/coga-dev/codebase/SKILL.md` (the `dependencies.py` entry) gains one sentence saying the registry decides the agent and the parity test enforces the packaged tables. No other topic restates it.
+- [ ] `python -m pytest tests/test_dependencies.py tests/test_init.py` passes, and so does the full `python -m pytest`.
+
+### Proposed shape
+
+1. In `tests/test_dependencies.py`, add `test_packaged_agent_tables_match_the_registry`. Locate the packaged file the same way `tests/test_init.py`'s `_PACKAGED_COGA_TOML` does (a path under `src/coga/resources/templates/coga/coga.toml`), or through `coga.commands.update.packaged_template_root()` if that is cleaner. Read `parsed["agents"]`, a dict in file order, because tomllib keeps insertion order. Compare its keys to `[a.name for a in AGENT_CLIS]`. Then loop over the tables to check `cli == name` and `file in init._AGENT_GUIDE_FILES`. Import `_AGENT_GUIDE_FILES` from `coga.commands.init`, as `coga.commands.uninstall` already does.
+2. Edit the comment above `AGENT_CLIS` and the `AgentCLI` docstring in `src/coga/dependencies.py` (prose only, no behavior change).
+3. Add one sentence to `docs/contexts/coga-dev/codebase/SKILL.md`.
+4. No change to `src/coga/resources/templates/coga/coga.toml`: it already matches the registry (claude, then codex; `cli` equals the name; files `CLAUDE.md`/`AGENTS.md`).
+
+### Out of scope
+
+- Generating `[agents.*]` tables from the registry, or moving their comments into code (rejected above).
+- `launch.DEFAULT_DISCUSSION_TEMPLATES`. It is a fallback keyed on the CLI basename for older repos whose `coga.toml` predates the `discussion` key. A new agent ships `discussion` in its packaged table, so it needs no entry there.
+- `usage.parser_key_for_cli` and the per-provider transcript parsers. Usage parsing is real per-agent code, not a registry fact; an unparsed agent reports unknown usage.
+- `init._INIT_IGNORE`'s literal `.claude`/`.codex` entries (see Open Questions).
+- Adding any third agent.
 
 ## Context
 
@@ -131,4 +161,30 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+branch: coga/v1-09-make-adding-a-third-agent-one-registry-edi
+base: main
+remote: origin
+
+## Open Questions
+
+1. **Parity test vs generation.** The design picks a parity test because the packaged tables are mostly explanatory comments and `_configure_agent_tables` edits the file in place. Is a checked table acceptable as "one registry edit", or do you want generation even at the cost of those comments?
+2. **`init._INIT_IGNORE` lists `.claude` and `.codex` literally.** A third agent's state dir (say `.gizmo`) present before `coga init` would mark the repo as filled and suppress onboarding-ticket seeding. Leave this out of scope (recommended: it is a rare edge, and agent state-dir names don't follow from the registry name), or add an optional `state_dir` to `AgentCLI` and derive the set from it?
+
+## Design notes
+
+- `_AGENT_SKILL_DIRS` was removed in de15d942a; `git log -S_AGENT_SKILL_DIRS -- src` confirms it.
+- The remaining hardcoded agent names outside the registry are `launch.DEFAULT_DISCUSSION_TEMPLATES` (a legacy fallback), `usage.parser_key_for_cli` (real per-agent code), `init._INIT_IGNORE`, and `init._AGENT_GUIDE_FILES`. The guide-file set gets the parity check; the rest are out of scope (see Description).
+
+## Evaluator review
+
+**Ready for owner review.** No must-fix findings for the stated parity test. The requirements compose under Description and fit one test-and-documentation PR. The packaged tables already match in order, CLI and guide. Order matters twice. `src/coga/commands/init.py::_configure_agent_tables` checks the rewritten names against registry order, and `src/coga/config.py::Config.default_agent` takes the first table when no override is set. `tests/test_init.py::test_configure_agent_tables_declares_what_the_scan_found` already checks that the shipped override stays unset.
+
+### Optional recommendations
+
+1. Correct “no test fails” to “no test directly checks registry/table parity.” Appending `AgentCLI("gizmo")` in memory broke three existing tests in `tests/test_init.py`. Two scan tests expect Codex last and `test_configure_agent_tables_configures_an_agent_added_to_the_registry` adds gizmo again. Even inserting a distinct name before Codex broke `test_agent_scan_still_prints_when_every_cli_is_found`, which supplies only two binaries. Run the negative check by the new test's node ID and report its missing-table message. An unrelated failure proves nothing about parity.
+2. Keep the proposed scope. One registry decision still means authoring a table and, for a new guide basename, extending `init._AGENT_GUIDE_FILES` shared with `src/coga/commands/uninstall.py`. Init rewrites the repo copy after `copy_fresh_templates`, so preserving the annotated template is a maintenance choice. Leave `_INIT_IGNORE` separate since a CLI name does not specify its state directory. A future third-agent change also needs to address ambiguous peers when all three are live (`src/coga/bump.py::resolve_other_agent`).
+3. Use explicit checks or `.get()` for missing `agents`, `cli` and `file` so a bare `KeyError` cannot bypass the requested repair message.
+
+Focused baseline on `564efcf8c6e30f3eb118eac57450002cd09849b3`, Linux Pop!_OS 24.04, Python 3.12.12. `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/test_dependencies.py tests/test_init.py -k 'agent_scan or configure_agent_tables or test_dependencies'` passed 26, 99 deselected. Both probes changed only the in-memory registry before test collection.

@@ -17,9 +17,10 @@ in `coga-dev/microkernel` must be empty before publication. This supersedes the
 
 The 2026-11-12 refresh proposed revised child scopes, and the owner accepted
 them. By 2026-11-19 the refresh and ten children were done, retro'd and deleted;
-[Done](#done) links their merged outcomes by commit permalink. Six children
-remain under [Remaining](#remaining). Read the current open placements in
-`coga-dev/microkernel` rather than inferring them from this index.
+[Done](#done) links their merged outcomes by commit permalink. The other
+children are finished too: six done and two canceled, listed under
+[Awaiting retirement](#awaiting-retirement). The "Open command placements"
+table in `coga-dev/microkernel` is empty.
 
 The [prompt assembly group](03-prompt-assembly/README.md) is also finished:
 the current assembly was kept. Its index links the owners of that ruling.
@@ -93,19 +94,20 @@ contracts live in the topics that PR updated, chiefly `coga-dev/microkernel`.
 | [09 Work orchestration](https://github.com/FastJVM/coga/blob/5feb101976e5d914378fee822ba29abd38acf2b9/coga/tasks/v1/microkernel/09-work-orchestration-commands-to-tickets.md) | [#1244](https://github.com/FastJVM/coga/commit/d5cd14a39cadc2dd61345da67295bfc9a6c536b0): megalaunch queue policy moved to an editable command ticket |
 | [Slack FYIs](https://github.com/FastJVM/coga/blob/8ac1f9152a92758ac0bd93e40811b361d07b10e4/coga/tasks/v1/microkernel/move-slack-fyis-to-a-command-ticket.md) | [#1247](https://github.com/FastJVM/coga/commit/ac3f5a538761dd21e122afc88e369050017d8030): Slack FYIs moved to an editable command ticket; stateless commands end with `mark done` |
 
-## Remaining
+## Awaiting retirement
 
-| Ticket | State (2026-11-20) | Objectives advanced |
-| --- | --- | --- |
-| [Editable packaged behavior](12-make-packaged-behavior-discoverable-and-editable/ticket.md) | At owner review; its PR #1239 was closed without merging | All three |
-| [Ticket authoring](13-move-ticket-authoring-to-a-command-ticket/ticket.md) | Design awaiting owner review. Split from 08; moves `coga ticket` into `bootstrap/ticket` | All three |
-| [Skill management](14-move-skill-management-to-command-tickets/ticket.md) | Design awaiting owner review. Split from 08; moves the `coga skill` family into one command ticket | All three |
-| [Lifecycle operations](15-lifecycle-verbs-to-ticket-operations/ticket.md) | Design awaiting owner review. Retain proven transition/completion operations; separate bulk/procedure policy where useful | Smaller kernel responsibility, editable procedure, less duplicate state handling |
-| [Recipe migration, part 5 (parked)](16-second-pass-move-branch-sweep-and-autofix-repl/ticket.md) | Design awaiting owner review. Branch-sweep and autofix replay adapters wait for a stateless publication contract | Ticket ownership, hackability, simpler registry/reporting |
-| [Recipe migration, part 3](17-move-autoclose-to-the-edge/ticket.md) | At owner review; its PR #1273 was closed without merging | Ticket ownership, hackability, simpler registry/reporting |
+These tickets are closed but still on disk.
 
-Each child owns its detailed dependency and acceptance contract. There is no
-blanket ordering among them beyond what those tickets state.
+| Ticket | Outcome |
+| --- | --- |
+| [Editable packaged behavior](12-make-packaged-behavior-discoverable-and-editable/ticket.md) | Canceled; its PR #1239 was closed without merging |
+| [Finding and changing Coga behavior](add-coga-fork-to-find-and-copy-packaged-behavior/ticket.md) | Done in [#1319](https://github.com/FastJVM/coga/pull/1319): the `coga/changing-coga` topic, in place of a fork command |
+| [Repo resource override path](remove-the-repo-resource-override-path/ticket.md) | Done in [#1320](https://github.com/FastJVM/coga/pull/1320): override path removed |
+| [Ticket authoring](13-move-ticket-authoring-to-a-command-ticket/ticket.md) | Done in [#1317](https://github.com/FastJVM/coga/pull/1317) |
+| [Skill management](14-move-skill-management-to-command-tickets/ticket.md) | Done in [#1318](https://github.com/FastJVM/coga/pull/1318) |
+| [Lifecycle operations](15-lifecycle-verbs-to-ticket-operations/ticket.md) | Done in [#1322](https://github.com/FastJVM/coga/pull/1322) |
+| [Recipe migration, part 5](16-second-pass-move-branch-sweep-and-autofix-repl/ticket.md) | Done in [#1323](https://github.com/FastJVM/coga/pull/1323) |
+| [Recipe migration, part 3](17-move-autoclose-to-the-edge/ticket.md) | Canceled; its PR #1273 was closed without merging |
 
 ## Related work
 
@@ -128,5 +130,6 @@ blanket ordering among them beyond what those tickets state.
   refactor; the whole group gates the 1.0.
 - 2026-11-12: objectives moved to their standing Coga-dev owner; refreshed
   child scopes and the accessibility gap are proposed for owner review.
+- 2026-12: the last open children finished or were canceled.
 - 2026-11-18/19: the refresh and ten children finished and were retro'd and
   deleted; their rows moved to [Done](#done) with commit permalinks.

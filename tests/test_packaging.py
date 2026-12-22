@@ -862,6 +862,27 @@ def test_shipped_guidance_never_requires_local_development_refs() -> None:
     assert problems == {}
 
 
+# Coga-source-only names that earlier shipped prose presented as the reader's
+# own (coga/context-layout "Context audiences").
+COGA_SOURCE_ONLY_NAMES = (
+    "coga/skills/clarity",
+    "google-agents-cli",
+    "marketing/write-post",
+)
+
+
+def test_shipped_prose_never_cites_coga_source_only_names() -> None:
+    sources = [REPO_ROOT / PACKAGED_ROOT / relative for relative in _packaged_template_files()]
+    sources.extend((REPO_ROOT / "src/coga/resources").glob("*.md"))
+    problems = {
+        source.relative_to(REPO_ROOT).as_posix(): found
+        for source in sources
+        if source.suffix in {".md", ".toml", ".py"}
+        and (found := [name for name in COGA_SOURCE_ONLY_NAMES if name in source.read_text(encoding="utf-8")])
+    }
+    assert problems == {}
+
+
 def test_development_ref_check_only_allows_absolute_repository_navigation() -> None:
     assert _unbundled_development_refs("contexts:\n  - coga-dev/testing\n") == [
         "coga-dev/testing"

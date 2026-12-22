@@ -170,7 +170,7 @@ coga init --user YOUR_NAME
 Init writes Coga files and local agent links. Commit the shared files when
 ready if you use Git. In a clone that already uses Coga, init sets up your
 local identity and agent links.
-[Init details](src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md)
+[Init details](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md)
 
 Coga installs no agent CLI. In an interactive terminal, if exactly one
 supported CLI is present, init offers to make it your default agent.
@@ -232,7 +232,7 @@ handle work that needs judgment.
 **Use tools plainly.** Coga runs tickets in the current directory. Use Git and
 `gh` directly, or select workflow scripts that run them. Code travels on its
 branch and PR; the branch workflows' step scripts publish ticket state to the
-base at each step change, so the PR carries only the work. [Git conventions](src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md)
+base at each step change, so the PR carries only the work. [Git conventions](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md)
 
 **Fail loud.** When a script or Git operation fails, Coga surfaces the failure
 and keeps the local state so you can recover.
