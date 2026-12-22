@@ -1,6 +1,6 @@
 ---
 title: 12-Run packaged one-time jobs once per repo after an upgrade
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-09 20:49
 workflow:
@@ -33,7 +33,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
