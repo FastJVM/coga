@@ -1278,10 +1278,9 @@ def create_named(
 ) -> CreateOutcome:
     """Create the named template's run ticket now, ignoring its schedule.
 
-    `name` is the directory name under `coga/recurring/`. A named launch is an
-    explicit request: it runs the template's current period whatever
-    `serviced_period` says and records that period as serviced. Only an open
-    run refuses it; the outcome then describes that run.
+    Reject disabled, parked or unselected jobs. If a run is already open,
+    return its details without creating another. Otherwise create a run for
+    the current period even if already serviced and record it as serviced.
     Report any deleted leftover before attempting to create its replacement.
     """
     now = now or datetime.now()
