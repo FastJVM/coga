@@ -96,7 +96,8 @@ retrying.
 
 `git/ticket-enter` runs before each step starts. It switches to the recorded
 branch and carries the checkout's live ticket, attachments and pending
-`coga/log/` files across the switch, including any attachment deletions.
+`coga/log/` files across the switch, including any attachment deletions,
+keeping each carried file's [publish base](#session-publish).
 
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
@@ -257,7 +258,7 @@ predates, is never published. Only changed entries are written into the
 remote tip's tree. If adding a file would displace a remote-only directory
 or one of its parent files, publication refuses and names the displaced paths.
 Where Git ignores the executable bit (Windows, or `core.filemode=false`),
-a regular file keeps the mode `HEAD` records for it.
+a regular file keeps the mode from its publish base.
 
 **The remote is the truth.** Ticket state is pushed to the base as soon as
 possible, so the remote is authoritative. With every candidate's blob and
@@ -281,8 +282,9 @@ mode read once (the snapshot), the publisher fetches
   without a final newline when merging, or additions whose event
   boundaries would change in the merged log.
 - any other path, a deletion included, publishes when the remote still
-  has `HEAD`'s version. When the remote changed it too, the publisher
-  tries a three-way merge, with `HEAD`'s version as the merge base. It does
+  has its publish base, the version the working file was derived from.
+  When the remote changed it too, the publisher
+  tries a three-way merge from the publish base. It does
   so only when the merge-base commit of `HEAD` and the remote tip holds
   the same version, so the remote's copy descends from it, and only for
   regular files on all three sides. A `ticket.md` merges its frontmatter
@@ -294,6 +296,23 @@ mode read once (the snapshot), the publisher fetches
   refuses a field changed differently on both sides or a textual conflict.
   A deletion or addition on either side never merges.
 
+The **publish base** defaults to the file's entry at `HEAD`. On a ticket
+branch that copy stays frozen while the live ticket advances on the base
+branch. When `git/ticket-enter` or `git/ticket-exit` carries files across a
+switch, it keeps their previous publish bases. A rebase saves them with
+the live files in the recovery commit so that `run.py restore` keeps them
+too. A successful session publish records each matching snapshot entry as
+its next publish base. This also lets you edit and publish a ticket you
+created on the branch.
+
+Records live in `<git dir>/coga-publish-bases.json` per worktree. They
+apply while the checkout and the path's `HEAD` entry stay the same. A
+code commit can leave the entry unchanged. A manual switch away and back
+can restore the stale copy, so the publisher also checks the identity and
+modification time of Git's `HEAD` file. Without a matching record it uses
+the path's entry at `HEAD`. If you discard a carried file by hand, launch
+from the base to carry it again before editing.
+
 A merge publishes the merged bytes and writes them back to the working
 file, so the checkout keeps what the remote has. A log that grew during
 the publish keeps its new lines after the merged bytes. Log appends and
@@ -304,9 +323,13 @@ If local write-back fails after the push, the warning names the file.
 The remote has the merge and `coga sync` leaves the branch in place.
 
 Any refusal happens before anything is pushed, names every path, and
-changes no local file. Bring the remote version in, reapply the change on
-the base, and run `coga sync`. On a merged or stale branch the message
-gives the [exact commands](#manual-publish-coga-sync). Consequences:
+changes no local file. On the base, bring the remote version in, reapply
+the change and run `coga sync`. On a merged or stale branch the message
+gives the [exact commands](#manual-publish-coga-sync). On another feature
+branch, save your changes first, move aside untracked files in the way and
+restore only the tracked files you saved. Run
+`git switch <base> && git merge --ff-only <remote>/<base>`, then reconcile
+your changes there and run `coga sync`. Consequences:
 
 - the publisher never pushes commits. A local commit on the base that
   touches Coga state makes `HEAD` differ from the remote, so those paths
@@ -317,9 +340,11 @@ gives the [exact commands](#manual-publish-coga-sync). Consequences:
 - `coga delete` publishes the removal and the retired log;
 - deleting a ticket the branch never had is not a change and is not
   published, so run it on the base;
-- a hand edit to `ticket.md` on a `coga/` ticket branch after the final
-  step exit usually refuses. `HEAD`'s copy is stale there by design, so the
-  merge sees the step exits' changes and the edit as overlapping.
+- a hand edit to `ticket.md` on a `coga/` ticket branch publishes while
+  the base still holds the copy this checkout carried or last published.
+  A subsequent change from another checkout usually causes a refusal:
+  the carried copy is newer than the merge-base commit's, so it cannot
+  merge.
 
 **Commit and push.** One commit, `coga: session state`, built in a
 temporary index from the remote tip, pushed as `<oid>:refs/heads/<base>`.

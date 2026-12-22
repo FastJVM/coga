@@ -15,7 +15,7 @@ from textwrap import dedent
 
 import pytest
 
-from conftest import init_git_repo, shared_log_text
+from conftest import init_git_repo, seed_recent_activity, shared_log_text
 from coga.config import load_config
 from coga.paths import LocalOverrideError, packaged_template_path
 from coga.recurring import (
@@ -199,6 +199,7 @@ def test_sweep_warns_only_for_unstable_source(
 ) -> None:
     install = init_git_repo(tmp_path)
     install.git("remote", "set-head", "origin", "main")
+    seed_recent_activity(repo)
     monkeypatch.setattr("coga.recurring.packaged_recurring_dir", lambda: install.root)
     cfg = load_config(repo)
     assert run_recurring_scan(cfg) == 0
@@ -221,6 +222,7 @@ def test_sweep_identifies_interrupted_package_operation(
         install.git("commit", "-m", branch)
     with pytest.raises(CalledProcessError):
         install.git(operation, "feature")
+    seed_recent_activity(repo)
     monkeypatch.setattr("coga.recurring.packaged_recurring_dir", lambda: install.root)
     assert run_recurring_scan(load_config(repo)) == 0
     assert f"{operation} in progress" in shared_log_text(repo)

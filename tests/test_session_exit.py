@@ -284,7 +284,7 @@ def test_sync_from_a_merged_branch_names_the_way_out_of_a_real_conflict(sx, tmp_
     assert _remote_head(sx) == before
     assert sx.git("branch", "--show-current").strip() == "coga/feature"
     rel = _rel(sx, spec)
-    assert f"{rel} (changed on the remote since this checkout's HEAD" in result.stderr
+    assert f"{rel} (changed on the remote since this checkout took it" in result.stderr
     assert "`coga/feature` is merged or stale" in result.stderr, result.stderr
     steps = f"git --literal-pathspecs restore --source=origin/main --worktree -- {rel}"
     assert f"run `{steps}` and `coga sync`" in result.stderr, result.stderr
@@ -539,6 +539,24 @@ def test_ticket_frontmatter_merges_by_field_and_the_body_as_text(sx, tmp_path):
     assert ticket.read_text(encoding="utf-8") == remote
 
 
+def test_a_merged_ticket_is_the_base_of_the_next_edit(sx, tmp_path):
+    """The branch's `HEAD` stays old after a merge. The next edit extends the
+    merged copy, so re-editing the same field is not a second conflict."""
+    ticket = _ticket(sx, "again") / "ticket.md"
+    rel = _rel(sx, ticket)
+    sx.git("checkout", "-qb", "old")
+    original = ticket.read_text(encoding="utf-8")
+    _commit_in(_clone(sx, tmp_path), rel, original.replace("title: again", "title: Renamed"))
+    _replace(ticket, "status: active", "status: blocked")
+    assert _publish(sx).merged == [rel]
+    _replace(ticket, "title: Renamed", "title: Renamed twice")
+    result = _publish(sx)
+    assert result.published == [rel] and not result.merged
+    remote = _remote_show(sx, rel)
+    assert "title: Renamed twice" in remote and "status: blocked" in remote
+    assert ticket.read_text(encoding="utf-8") == remote
+
+
 def test_a_local_superset_of_the_remote_edit_publishes_as_is(sx, tmp_path):
     ticket = _ticket(sx, "superset") / "ticket.md"
     sx.git("checkout", "-qb", "old")
@@ -574,7 +592,7 @@ def test_both_sides_changing_one_ticket_field_still_refuses(sx, tmp_path):
     ticket.write_text(mine, encoding="utf-8")
     before = _remote_head(sx)
     with pytest.raises(PublishRefused, match=r"coga/tasks/clash/ticket\.md \(changed on the "
-                       r"remote since this checkout's HEAD, and the changes do not merge\)"):
+                       r"remote since this checkout took it, and the changes do not merge\)"):
         _publish(sx)
     assert _remote_head(sx) == before
     assert ticket.read_text(encoding="utf-8") == mine
@@ -1281,3 +1299,136 @@ def test_broken_worktree_pointer_reports_git_failure(tmp_path):
     (root / ".git").write_text("gitdir: missing-git-dir\n", encoding="utf-8")
     with pytest.raises(SessionPublishError, match="missing-git-dir"):
         publish_session(root)
+
+
+# --- carried tickets on a ticket branch -------------------------------------------
+
+
+def _carry_to(repo, directory: Path, branch: str) -> None:
+    """Switch to `branch` as `git/ticket-enter` does, carrying the live ticket."""
+    import ticket_git
+
+    top = repo.root.resolve()
+    paths = ticket_git.TicketPaths(
+        top=top, ticket=(directory / "ticket.md").resolve(),
+        ticket_rel=_rel(repo, directory / "ticket.md"), task_rel=_rel(repo, directory),
+        tasks_rel=_rel(repo, repo.coga_os / "tasks"), logs_rel=_rel(repo, repo.coga_os / "log"),
+    )
+    ticket_git.switch_carrying(paths, branch, "--", branch)
+
+
+def _replace(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text, (old, text)
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def _stale_ticket_branch(sx) -> Path:
+    """A ticket whose branch HEAD holds an older copy than the base, carried onto it.
+
+    The base's later step edits the same section the session then edits,
+    so a merge with the branch HEAD's copy as its base would conflict.
+    """
+    d = _ticket(sx, "carried", body="Progress: none.\n")
+    sx.git("branch", "coga/carried")
+    _replace(d / "ticket.md", "Progress: none.", "Progress: step 2 started.")
+    assert _publish(sx).published == ["coga/tasks/carried/ticket.md"]
+    assert sx.git("rev-parse", "main").strip() == _remote_head(sx)
+    _carry_to(sx, d, "coga/carried")
+    assert sx.git("branch", "--show-current").strip() == "coga/carried"
+    assert "Progress: none." in sx.git("show", "HEAD:coga/tasks/carried/ticket.md")
+    return d
+
+
+def test_a_carried_ticket_publishes_from_its_branch_when_the_base_kept_it(sx):
+    d = _stale_ticket_branch(sx)
+    _replace(d / "ticket.md", "Progress: step 2 started.", "Progress: step 2 half done.")
+    result = _publish(sx)
+    assert result.published == ["coga/tasks/carried/ticket.md"]
+    assert "step 2 half done" in _remote_show(sx, "coga/tasks/carried/ticket.md")
+    # The record must survive code commits on the same branch.
+    sx.git("commit", "--allow-empty", "-qm", "Feature work")
+    _replace(d / "ticket.md", "step 2 half done", "step 2 done")
+    assert _publish(sx).published == ["coga/tasks/carried/ticket.md"]
+    assert "Progress: step 2 done." in _remote_show(sx, "coga/tasks/carried/ticket.md")
+    assert sx.git("branch", "--show-current").strip() == "coga/carried"
+
+
+@pytest.mark.parametrize("own_commit", [False, True])
+def test_a_carried_ticket_the_base_changed_after_the_carry_refuses(sx, tmp_path, own_commit):
+    d = _stale_ticket_branch(sx)
+    if own_commit:
+        (sx.root / "feature.txt").write_text("feature\n", encoding="utf-8")
+        sx.git("add", "feature.txt")
+        sx.git("commit", "-qm", "Feature")
+    other = _clone(sx, tmp_path)
+    _commit_in(other, "coga/tasks/carried/ticket.md",
+               (other / "coga/tasks/carried/ticket.md").read_text(encoding="utf-8")
+               .replace("step 2 started", "step 2 started; remote note"))
+    before = _remote_head(sx)
+    _replace(d / "ticket.md", "Progress: step 2 started.", "Progress: step 2 half done.")
+    with pytest.raises(PublishRefused) as refused:
+        _publish(sx)
+    message = str(refused.value)
+    assert "coga/tasks/carried/ticket.md (changed on the remote since this checkout took it, and the changes do not merge)" \
+        in message, message
+    if own_commit:
+        assert "git switch main && git merge --ff-only origin/main" in message, message
+        assert "Save a copy" in message and "run `coga sync`" in message, message
+    else:  # nothing on the branch to keep: the exact recovery commands apply
+        assert "`coga/carried` is merged or stale" in message, message
+    assert _remote_head(sx) == before
+    assert "half done" in (d / "ticket.md").read_text(encoding="utf-8")
+
+
+def test_a_ticket_created_on_a_feature_branch_can_be_edited_and_published_again(sx):
+    sx.git("checkout", "-qb", "feature")
+    assert _stub(sx).returncode == 0
+    ticket = next((sx.coga_os / "tasks").glob("*/a-stub/ticket.md"), None) or next(
+        (sx.coga_os / "tasks").rglob("a-stub/ticket.md"))
+    _replace(ticket, "Something to do.", "Something to do, refined.")
+    result = _coga(sx, "sync", COGA_SESSION_ROOT=str(sx.coga_os.resolve()))
+    assert result.returncode == 0, result.stderr
+    assert "Something to do, refined." in _remote_show(sx, _rel(sx, ticket))
+    assert sx.git("branch", "--show-current").strip() == "feature"
+
+
+def test_a_head_move_drops_the_carried_base(sx):
+    d = _stale_ticket_branch(sx)
+    # Committing another copy moves HEAD's entry, and the working file now
+    # extends that copy: the carried record no longer applies, so HEAD's
+    # entry is the base again and the base's newer copy is protected.
+    _replace(d / "ticket.md", "Progress: step 2 started.", "Progress: rewritten by hand.")
+    sx.git("add", "coga/tasks/carried/ticket.md")
+    sx.git("commit", "-qm", "commit another ticket copy by hand")
+    _replace(d / "ticket.md", "rewritten by hand", "rewritten by hand, then edited")
+    with pytest.raises(PublishRefused, match="changed on the remote since this checkout took it"):
+        _publish(sx)
+
+
+def test_returning_without_a_carry_cannot_publish_a_stale_copy(sx):
+    d = _stale_ticket_branch(sx)
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert sx.git("branch", "--show-current").strip() == "main"
+    before = _remote_head(sx)
+    sx.git("switch", "coga/carried")
+    _replace(d / "ticket.md", "Progress: none.", "Progress: stale edit.")
+    with pytest.raises(PublishRefused, match="carried/ticket.md"):
+        _publish(sx)
+    assert _remote_head(sx) == before
+
+
+def test_carried_executable_keeps_its_mode_when_git_ignores_filemode(sx):
+    d = _ticket(sx, "mode")
+    sx.git("branch", "coga/mode")
+    tool = d / "tool.sh"
+    tool.write_text("echo first\n", encoding="utf-8")
+    sx.git("add", "--chmod=+x", _rel(sx, tool))
+    sx.git("commit", "-qm", "new executable on the base")
+    sx.git("push", "-q", "origin", "main")
+    sx.git("config", "core.filemode", "false")
+    _carry_to(sx, d, "coga/mode")
+    tool.write_text("echo second\n", encoding="utf-8")
+    _publish(sx)
+    assert _remote(sx, "ls-tree", "main", "--", _rel(sx, tool)).startswith("100755 blob")

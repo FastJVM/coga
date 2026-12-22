@@ -227,7 +227,9 @@ repo chooses from.
   and `coga.step_scripts` only runs its `run.py` through
   `launch_script.run_launch_hook`. Every Git command lives in
   `git/ticket-enter/run.py` and `git/ticket-exit/run.py`, with shared helpers
-  in `git/_lib/ticket_git.py` and branch naming in `git/_lib/git_workflow.py`.
+  in `git/_lib/ticket_git.py`, branch naming in `git/_lib/git_workflow.py`,
+  and the publish bases that `git/session-exit` shares with them in
+  `git/_lib/publish_base.py`.
   `git/_lib` has no `run.py`, so it is not a step script; each Git script puts
   `script_library("git/_lib")` on `sys.path`. A different Git policy is
   a different pair of scripts, not kernel Git logic.

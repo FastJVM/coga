@@ -18,16 +18,19 @@ contract; in short:
   A log file (`events.log`, anything under `log/`) publishes when the tip's
   bytes are a prefix of the snapshot's. When both extend `HEAD`'s copy,
   publish the tip plus local additions still missing there, in order.
-  Other candidates publish when the tip still has `HEAD`'s entry, or after
-  a clean three-way merge using that entry as base if the merge-base commit
-  has it too. Merge `ticket.md` frontmatter field by field and refuse
-  ambiguous keys. A merge is written
-  back to the working file after the push (`write_back`). Any refusal names
-  every path before anything is pushed; on a merged or stale branch it
-  gives the exact commands.
+  Other candidates publish when the tip still has their publish base: the
+  version the working file was derived from (`publish_base`). That is
+  `HEAD`'s entry unless a carry across a branch switch or rebase, or an
+  earlier publish, recorded another in this checkout for that entry.
+  Otherwise they publish after a clean three-way merge using that base, if
+  the merge-base commit has it too. Merge `ticket.md` frontmatter field by
+  field and refuse ambiguous keys. A merge is written back to the working
+  file after the push (`write_back`). Any refusal names every path before
+  anything is pushed; on a feature branch it says how to return to the base.
 - **Commit**: only candidate entries are written into a temporary index read
   from the fetched tip; tip-only files survive. A non-fast-forward rejection
-  is rebuilt from a fresh fetch, at most three attempts in all.
+  is rebuilt from a fresh fetch, at most three attempts in all. Every path
+  the tip then holds as the snapshot has it is recorded as its new base.
 - **Catch-up**: the local base follows the published commit without
   rewriting any working file. On the base the candidates' target entries are
   staged and `merge --ff-only` runs; elsewhere `update-ref` moves the base.
@@ -47,6 +50,7 @@ import re
 import shlex
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from collections import Counter
@@ -58,7 +62,7 @@ from typing import Iterator
 from coga.atomicio import atomic_write_bytes
 from coga.logfile import log_write_lock, parse_events
 from coga.oscompat import lock_fd, unlock_fd
-from coga.paths import TICKET_LOG_NAME
+from coga.paths import TICKET_LOG_NAME, script_library
 from coga.recurring_checkout import (
     RecurringCheckoutError,
     _expected_base,
@@ -66,6 +70,9 @@ from coga.recurring_checkout import (
     inside_work_tree,
 )
 from coga.ticket import Ticket, TicketError
+
+sys.path.insert(0, str(script_library("git/_lib")))
+import publish_base  # noqa: E402
 
 PUSH_ATTEMPTS = 3
 LOCK_TIMEOUT_SECONDS = 60.0
@@ -230,6 +237,7 @@ def _trusts_exec_bit(top: Path) -> bool:
 
 def snapshot(
     paths: StatePaths, candidates: list[str], head: dict[str, tuple[str, str]],
+    bases: dict[str, Entry],
 ) -> dict[str, Entry]:
     """Each candidate's working entry, written to the object store once."""
     top = paths.top
@@ -263,7 +271,7 @@ def snapshot(
                 file_mode = "100755" if mode & stat.S_IXUSR else "100644"
             else:
                 # Git ignores the working-tree executable bit. Preserve its mode.
-                previous_mode = head.get(rel, ("100644", ""))[0]
+                previous_mode = (bases.get(rel) or ("100644", ""))[0]
                 file_mode = "100755" if previous_mode == "100755" else "100644"
             entries[rel] = (file_mode, oid)
         else:
@@ -444,10 +452,11 @@ def reconcile(
 ) -> Reconciled:
     """Decide each pending entry against the tip: publish, merge or refuse.
 
-    `bases` holds each path's version this checkout started from (`HEAD`'s
-    entry). `mergeable` holds the merge-base commit's entries: a three-way
-    merge of a non-log path is sound only when its base is also that
-    commit's version, so the tip descends from it.
+    `bases` holds each path's publish base (`publish_base`), and `HEAD`'s
+    entry for every path that is not a candidate. `mergeable` holds the
+    merge-base commit's entries: a three-way merge of a non-log path is
+    sound only when its base is also that commit's version, so the tip
+    descends from it.
     """
     top = paths.top
     out = Reconciled()
@@ -493,7 +502,7 @@ def reconcile(
         merged_entry = _merge_entry(paths, rel, was, mine, theirs, mergeable)
         if merged_entry is None:
             out.refused.append(Refusal(
-                rel, "changed on the remote since this checkout's HEAD, and the "
+                rel, "changed on the remote since this checkout took it, and the "
                 "changes do not merge", theirs))
             continue
         out.changes[rel] = out.merged[rel] = merged_entry
@@ -695,6 +704,12 @@ def _refusal_message(top: Path, remote: str, base: str, tip: str,
             f"you want to keep outside the repository, then run `{steps}` and "
             f"`coga sync`, which publishes the rest and switches to `{base}`. "
             f"Reapply what you saved there and run `coga sync` again")
+    if branch and branch != base:
+        return text + (
+            f"Save a copy of your local changes on `{branch}` before switching. "
+            "Move aside untracked files in the way and restore only the tracked files "
+            f"you saved. Run `git switch {base} && git merge --ff-only {remote}/{base}`, "
+            "reconcile your changes with the updated files, then run `coga sync`")
     return text + (
         _unpushed_hint(top, remote, base, tip)
         + f"Bring `{remote}/{base}`'s version in, reapply the change on "
@@ -826,7 +841,8 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
     with publish_lock(top):
         head_oid = _out(top, "rev-parse", "HEAD")
         head = _tree_entries(top, head_oid, paths)
-        work = {rel: entry for rel, entry in snapshot(paths, candidates, head).items()
+        bases = {**head, **publish_base.bases(top, candidates, head)}
+        work = {rel: entry for rel, entry in snapshot(paths, candidates, head, bases).items()
                 if entry != head.get(rel)}
         if not work:
             return result
@@ -843,7 +859,6 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
         # Keep this subset fixed across fetches. Already-published work on
         # a feature branch must not undo a newer upstream edit or deletion.
         if pending:
-            bases: dict[str, Entry] = dict(head)
             tip, known, merged = _push_pending(paths, remote, base, tracking, bases,
                                                pending, result)
             written, warnings = write_back(paths, work, merged)
@@ -863,6 +878,14 @@ def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
                 result.warnings.append(warning)
         except (SessionPublishError, OSError) as exc:
             result.warnings.append(f"state is on `{remote}/{base}`, local catch-up failed: {exc}")
+        # The working files now extend what the tip holds. Record that after
+        # catch-up, which can move `HEAD`.
+        new_bases = {rel: work[rel] for rel in published if not paths.is_log(rel)}
+        if new_bases:
+            try:
+                publish_base.record(top, new_bases, _tree_entries(top, "HEAD", paths))
+            except (publish_base.PublishBaseError, SessionPublishError, OSError) as exc:
+                result.warnings.append(f"could not record the published state's base: {exc}")
         branch = _out(top, "branch", "--show-current")
         if not leaving and published and branch and branch != base:
             result.notes.append(switch_hint(branch, base, published, head))
