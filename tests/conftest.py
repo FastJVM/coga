@@ -192,8 +192,8 @@ def pytest_configure(config: pytest.Config) -> None:
     `PYTEST_DEBUG_TEMPROOT`, which keeps pytest's numbered runs and the
     `failed` retention policy. Refuse an explicit `--basetemp` inside a
     checkout or containing the checkout under test. Pytest removes an
-    existing basetemp before creating fixtures. `coga-dev/testing` owns the
-    rule.
+    existing basetemp before creating fixtures. `coga-dev/testing/environment`
+    owns the rule.
     """
     global _REDIRECTED_TEMPROOT
     given = config.option.basetemp

@@ -6,7 +6,7 @@ description: Enter the ticket branch with the ticket files and logs. Run `run.py
 A workflow that declares `enter: git/ticket-enter` makes Coga run this
 directory's `run.py` (no argument) before each step it starts: the first step of
 a launch, each step the supervisor chains, and each megalaunch step. Do not
-list it as a workflow step. See `coga/git` ("Branch step scripts").
+list it as a workflow step. See `coga/git/step-scripts` ("Branch step scripts").
 
 - With a `branch:` recorded under `## Dev`, it switches there (tracking
   `<remote>/<branch>` when only the remote ref exists). Already on it, it
@@ -34,7 +34,7 @@ Both a clean rebase and `run.py restore` keep that base even when the
 rebase brings a newer ticket copy into `HEAD`.
 Rebase even when the branch is already pushed. Do not merge the old tip
 back in to keep the push a fast-forward because a later rebase would replay
-those commits. See [the exit script's lease and reflog check](../../../../contexts/coga/git/SKILL.md#branch-step-scripts).
+those commits. See [the exit script's lease and reflog check](../../../../contexts/coga/git/step-scripts/SKILL.md#branch-step-scripts).
 The restore handles file and directory changes at carried paths. If an
 unrelated file or link blocks a replacement, the restore stops and keeps
 the recovery ref.

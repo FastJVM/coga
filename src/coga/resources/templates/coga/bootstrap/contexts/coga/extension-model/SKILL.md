@@ -74,7 +74,7 @@ argument, stdout and stderr pass through, inherited `COGA_TASK_*` metadata is
 preserved, and the command exits with the recipe's integer code. A non-zero
 exit also records a `## Recipe Failure` section; that reporting contract belongs
 to [coga/recurring](../recurring/SKILL.md). `delete-task` takes a task ref. Git workflow scripts
-are covered in [coga/git](../git/SKILL.md).
+are covered in [coga/git/step-scripts](../git/step-scripts/SKILL.md).
 
 ## Aliases
 

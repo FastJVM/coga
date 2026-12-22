@@ -36,7 +36,7 @@ Put the following in the ticket body.
 
 **Control publication before running Coga.** An outermost command in
 another repo, even `validate` or a failed apply, can
-[publish pending tasks and logs](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#session-publish)
+[publish pending tasks and logs](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md)
 while leaving other edits local. For versions supporting
 [session nesting](../testing/SKILL.md), run from the selected Coga root
 and scope the environment to each command, including reports and apply.

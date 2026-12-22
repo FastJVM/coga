@@ -55,7 +55,7 @@ Validation remains a core command. Its CLI and `python -m coga.validate`
 entry share execution and JSON/text rendering; Dream's
 `validate-drift` worker consumes the module entry. Both need no configured user.
 Validation itself never publishes, including `--fix`. The CLI still ends with
-the ordinary [session publish](../git/SKILL.md#session-publish), which can push
+the ordinary [session publish](../git/session-publish/SKILL.md), which can push
 pending Coga state; the module entry does not. The only ticket repair `--fix` makes appends a missing blackboard fence and region;
 it never rewrites frontmatter or existing body. A repo-wide `--fix` (no `--task`) also
 removes orphan launch tmp areas ([coga/launch](../launch/SKILL.md#run-state)).

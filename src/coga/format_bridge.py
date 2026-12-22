@@ -21,7 +21,7 @@ outermost task launch, a named recurring launch and a recurring sweep call
 
 A refusal or failure suppresses the session exit, so it never publishes
 unrelated pending state. Current-format repos pay one task walk and no Git
-call. `coga/git` ("Format migration bridge") owns the contract. This is a
+call. `coga/git/format-migration` owns the contract. This is a
 deliberate, temporary exception to fail-loud detection.
 """
 

@@ -12,7 +12,7 @@ path's new base.
 Records live in `<git dir>/coga-publish-bases.json`, one file per worktree,
 never shared. Scope them to the checkout (switching away and back can
 restore a stale file at the same commit) and to each path's HEAD entry
-(ordinary code commits leave it alone). See `coga/git` ("Session publish").
+(ordinary code commits leave it alone). See `coga/git/session-publish`.
 """
 
 from __future__ import annotations

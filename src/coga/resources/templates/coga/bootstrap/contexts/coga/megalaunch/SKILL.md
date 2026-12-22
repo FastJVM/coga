@@ -51,7 +51,7 @@ ticket it stops the queue. A stopped ticket leaves the checkout where it is,
 for recovery.
 
 An outermost Megalaunch runs the
-[session publish](../git/SKILL.md#session-publish), after each ticket that leaves the queue running, so its late
+[session publish](../git/session-publish/SKILL.md), after each ticket that leaves the queue running, so its late
 log lines and other Coga state reach the base before the next one starts.
 A failed publish appends `session publish failed (exit N)` and the
 `coga sync` hint to the ticket's result detail and does not stop the queue. The outermost

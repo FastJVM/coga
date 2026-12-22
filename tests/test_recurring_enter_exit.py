@@ -2,7 +2,7 @@
 
 `git/recurring-enter` and `git/recurring-exit` do no Git work: the
 recurring worktree's final push publishes the run (`coga/recurring`
-"Checkout policy", `coga/git` "Recurring step scripts").
+"Checkout policy", `coga/git/step-scripts` "Recurring step scripts").
 """
 
 from __future__ import annotations

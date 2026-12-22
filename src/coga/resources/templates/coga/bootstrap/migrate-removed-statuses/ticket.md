@@ -29,6 +29,6 @@ Launch executes the sibling `ticket.py` with the trailing arguments,
 including `--help`. Like every launch it needs a configured user. Report mode
 works under `--read-only`; `--apply` there is refused with exit 2. It does not
 commit; review and commit the result like any other ticket-state change.
-Until 2027-01-31 the format bridge ([coga/git](context:coga/git)) runs it for
+Until 2027-01-31 the format bridge ([coga/git/format-migration](context:coga/git/format-migration)) runs it for
 you. Copy this directory to `coga/bootstrap/migrate-removed-statuses/` only to
 customize it.

@@ -57,7 +57,7 @@ runs the workflow's enter script when declared, and reloads the config and
 ticket after entry. It then prepares the agent and writes any pending launch
 preparation (`_commit_launch_preparation`). The packaged branch workflows use their enter script to select
 the ticket branch and their exit script to publish ticket state.
-[Git step scripts](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#branch-step-scripts)
+[Git step scripts](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#branch-step-scripts)
 
 The same public `launch(..., read_only=True)` selects the stateless script
 policy owned by [launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#read-only-command-dispatch),

@@ -127,6 +127,9 @@ src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/open-branch/r
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/push-and-open-pr/run.py
 src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md
+src/coga/resources/templates/coga/bootstrap/contexts/coga/git/format-migration/SKILL.md
+src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md
+src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/code/merge-pr/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-enter/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-enter/run.py

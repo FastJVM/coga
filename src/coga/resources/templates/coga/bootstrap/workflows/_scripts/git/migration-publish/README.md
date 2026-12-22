@@ -4,7 +4,7 @@ description: Temporary (simplify/13, removed by simplify/9 after 2027-01-31) —
 ---
 
 `coga.format_bridge` runs this script; do not list it as a workflow step or
-run it by hand. `coga/git` ("Format migration bridge") owns the contract.
+run it by hand. `coga/git/format-migration` owns the contract.
 
 - `check` requires the checkout to be on the base with a clean index and work
   tree (no untracked files anywhere, and no ignored files under

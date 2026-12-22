@@ -6,7 +6,7 @@ description: Step-change script for recurring runs — deletes a finished run so
 A workflow that declares `exit: git/recurring-exit` makes Coga run this
 directory's `run.py` after every step change: `coga bump`, `coga mark done`,
 `coga mark canceled`, `coga block`, and the recurring runner's completion of
-a delegated run. Do not list it as a workflow step. `coga/git`
+a delegated run. Do not list it as a workflow step. `coga/git/step-scripts`
 ("Recurring step scripts") owns the contract.
 
 When the run is `done`, it deletes the run from the working tree as

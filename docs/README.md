@@ -54,7 +54,7 @@ and [history](../coga/log/) for recorded transitions.
   [autofix](../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/autofix/SKILL.md),
   [period tasks](../src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md),
   [Dream](../src/coga/resources/templates/coga/recurring/dream/ticket.md).
-- Working with Git and pull requests. [Git conventions](../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md), [PR preparation](../src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md).
+- Working with Git and pull requests. [Git conventions](../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md) ([step scripts](../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md), [session publish](../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md), [format migration bridge](../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/format-migration/SKILL.md)), [PR preparation](../src/coga/resources/templates/coga/bootstrap/contexts/coga/pr-publication/preparation/SKILL.md).
 - [Notifications](../src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/SKILL.md) and [usage records](../src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md).
 - [Extension choices](../src/coga/resources/templates/coga/bootstrap/contexts/coga/extension-model/SKILL.md), [packaged ticket and workflow-script code and forks](../src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md), and [agent sandboxes](../src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/SKILL.md).
 
@@ -69,7 +69,12 @@ The local-only Coga-dev topics cover implementation:
 - [Internals index](contexts/coga-dev/internals/SKILL.md) for execution, recurring admission and activity capture.
 - [Codebase](contexts/coga-dev/codebase/SKILL.md) source map and
   [gotchas](contexts/coga-dev/codebase/gotchas/SKILL.md).
-- [Testing](contexts/coga-dev/testing/SKILL.md) and the clean-install harnesses
+- [Testing](contexts/coga-dev/testing/SKILL.md), its
+  [test environment](contexts/coga-dev/testing/environment/SKILL.md),
+  [verification tiers and receipts](contexts/coga-dev/testing/verification/SKILL.md),
+  [known suite failures](contexts/coga-dev/testing/known-failures/SKILL.md),
+  [reviewer test environment](contexts/coga-dev/testing/reviewer-environment/SKILL.md),
+  and the clean-install harnesses
   ([Linux](contexts/coga-dev/testing/clean-install/SKILL.md),
   [macOS on AWS](contexts/coga-dev/testing/clean-install/macos-aws/SKILL.md),
   [Windows on AWS](contexts/coga-dev/testing/clean-install/windows-aws/SKILL.md),

@@ -11,7 +11,7 @@ When the outermost process finishes, `cli.main` runs `run_session_exit`: the
 `[session] exit` step script (default `git/session-exit`) publishes every
 unpublished Coga state path. The kernel stays Git-free: it only copies the
 script into a launch tmp scope and runs it, as it does for a workflow's
-`exit:`. `coga/git` ("Session publish") owns the contract.
+`exit:`. `coga/git/session-publish` owns the contract.
 """
 
 from __future__ import annotations

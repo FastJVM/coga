@@ -1,7 +1,7 @@
 """Publish everything a Coga session left, as one commit on the base.
 
 The `git/session-exit` step script calls `publish_session`, which never touches
-code, `HEAD` or the current branch; only `leave_branch` switches. `coga/git` ("Session publish") owns the
+code, `HEAD` or the current branch; only `leave_branch` switches. `coga/git/session-publish` owns the
 contract; in short:
 
 - **Candidates** are Coga state paths that differ from `HEAD` (content, mode

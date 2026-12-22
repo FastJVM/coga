@@ -26,7 +26,7 @@ ordinary log line written through `usage.append_record` →
 session log `coga/log/<session-id>.log` when the ref has no ticket
 directory. A usage line is written after the agent exits, so it usually
 lands after the ticket's last step exit; the
-[session publish](../git/SKILL.md#session-publish) publishes it when the
+[session publish](../git/session-publish/SKILL.md) publishes it when the
 launching `coga` process ends:
 
 ```

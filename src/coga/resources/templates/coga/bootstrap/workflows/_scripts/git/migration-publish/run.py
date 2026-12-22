@@ -1,7 +1,7 @@
 """Temporary format-migration publisher (simplify/13).
 
 Removed by simplify/9 after 2027-01-31, together with `coga.format_bridge`.
-See README.md for the two subcommands and `coga/git` for the contract.
+See README.md for the two subcommands and `coga/git/format-migration` for the contract.
 """
 
 from __future__ import annotations
