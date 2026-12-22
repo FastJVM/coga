@@ -39,8 +39,15 @@ writes a ticket.
 bootstrap/close-merged`) refuses without `--dry-run`. The run ends with a
 one-line summary: closed, reported and open counts.
 
-The command stops at the first failure. A detached `HEAD` refuses before any
-`gh` call (exit 2). Missing `base:` or `remote:`, a missing or failing `gh`,
+In the [recurring worktree](context:coga/recurring), the runner's
+publication remote and base take the place of the checked-out branch.
+Both must match the ticket's Git record. Report mismatches without
+closing them. The worktree must stay detached. The normal `mark done`
+and workflow exit still run, with `git/ticket-exit` leaving publication
+to the recurring batch.
+
+The command stops at the first failure. Outside that worktree a detached
+`HEAD` refuses before any `gh` call (exit 2). Missing `base:` or `remote:`, a missing or failing `gh`,
 invalid JSON and unknown PR states stop the run with exit 1. An earlier
 ticket's exit can update the checkout. Before each close, the command
 stops with exit 1 if the ticket has changed or the checkout has left its

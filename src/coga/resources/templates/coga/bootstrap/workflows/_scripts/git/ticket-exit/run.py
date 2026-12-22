@@ -5,7 +5,9 @@ Coga runs this after every step change (`coga bump`, `coga mark done|canceled`,
 
 1. On the ticket branch, check that the base's copy of the ticket's
    `events.log` is one this checkout extends, then commit everything except
-   `<coga root>/tasks/**` and `<coga root>/log/**`, and push the branch.
+   `<coga root>/tasks/**` and `<coga root>/log/**`, and push the branch,
+   using a lease and a reflog check so a rebased branch can replace its
+   published tip.
 2. Switch back to the base, carrying the live ticket and pending `coga/log/`
    files.
 3. Publish only this ticket and its `events.log`: one commit on
@@ -20,7 +22,9 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
+from coga.recurring_checkout import recurring_target
 from coga.taskfile import TaskFileError
 from coga.ticket import Ticket, TicketError
 from coga.paths import script_library
@@ -81,10 +85,15 @@ def exit_() -> int:
     if not paths.ticket.is_file():
         raise TicketGitError(f"ticket {paths.ticket_rel} is missing; nothing to publish")
     start = current_branch()
+    fields = dev_record(paths.ticket)
     if not start:
+        target = recurring_target(Path(os.environ["COGA_COGA_OS_ROOT"]))
+        if (target == (fields.get("remote"), fields.get("base"))
+                and fields.get("pr") and Ticket.read(paths.ticket).status == "done"):
+            print(f"{PREFIX}: recurring run will publish {slug}", file=sys.stderr)
+            return 0
         raise TicketGitError("HEAD is detached; nothing was committed or published")
 
-    fields = dev_record(paths.ticket)
     branch = fields.get("branch")
     if branch:
         base, remote = fields.get("base"), fields.get("remote")
@@ -102,9 +111,14 @@ def exit_() -> int:
             commit_code(paths, slug)
             # Push only what the remote lacks: after a merge the host may have
             # deleted the branch, and a no-op push would recreate it.
-            if ref_tip(f"refs/heads/{branch}") != ref_tip(f"refs/remotes/{remote}/{branch}"):
-                run_op(f"git push {remote} {branch}", "push", "-u", "--", remote,
-                       f"refs/heads/{branch}")
+            head = f"refs/heads/{branch}"
+            if ref_tip(head) != ref_tip(f"refs/remotes/{remote}/{branch}"):
+                # An explicit expected OID disables --force-if-includes. Let
+                # Git check the tracking ref against the local branch reflog
+                # so a fetch alone cannot authorize overwriting another push.
+                run_op(f"git push {remote} {branch}", "push", "-u",
+                       f"--force-with-lease={head}", "--force-if-includes",
+                       "--", remote, head)
             switch_carrying(paths, base, "--", base)
             print(f"{PREFIX}: pushed `{branch}` and returned to `{base}`", file=sys.stderr)
         elif start != base:

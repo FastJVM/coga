@@ -19,9 +19,10 @@ from typer.testing import CliRunner
 from coga.cli import app
 from coga.config import load_config
 from coga.create import create_task
-from coga.tasks import resolve_task
+from coga.taskfile import replace_blackboard
+from coga.tasks import read_ticket, resolve_task
 
-from conftest import init_git_repo
+from conftest import init_git_repo, seed_recent_activity, write_executable
 from test_recurring import _seed_period_task_context, _write_recurring, _write_recurring_script
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -126,6 +127,9 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
         ignore.write("*.log\n")
     _seed_job(repo, _WATERMARK.format(rel=other_rel.removeprefix("coga/")))
     repo.git("switch", "-q", "-c", "coga/some-ticket")
+    # A stale shared log in this checkout must not block the migrated base.
+    local_log = repo.coga_os / "log.md"
+    local_log.write_text("unpublished history\n", encoding="utf-8")
     repo.other.ticket_path.write_text(
         repo.other.ticket_path.read_text(encoding="utf-8") + "\nowner's draft\n", encoding="utf-8",
     )
@@ -135,6 +139,8 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
 
     assert result.exit_code == 0, capfd.readouterr()
     assert _owner_state(repo) == before
+    assert local_log.read_text(encoding="utf-8") == "unpublished history\n"
+    assert not repo.origin_tracks("coga/log.md")
     assert "last_reminded: 2026-12-15" in _origin_text(repo, other_rel)
     assert "owner's draft" not in _origin_text(repo, other_rel)
     assert not repo.origin_tracks("coga/tasks/recurring/watermark/ticket.md")
@@ -143,6 +149,48 @@ def test_sweep_runs_beside_a_dirty_ticket_branch_and_publishes_every_write(repo,
     assert re.search(r"\[recurring/watermark\] \[system:recurring\] run \S+ ok", _origin_session_logs(repo))
     assert repo.origin_tracks("coga/log/retired/recurring/watermark.log")
     assert _worktrees(repo) == [f"worktree {repo.root.resolve()}"]
+
+
+def test_close_merged_publishes_matching_owner_gates_with_the_run(
+    repo, capfd, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Exercise real mark and ticket-exit in the detached recurring checkout."""
+    write_executable(tmp_path / "gh", """\
+import json, sys
+assert sys.argv[1:3] == ["pr", "view"]
+print(json.dumps({"state": "MERGED"}))
+""")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    cfg = load_config(repo.coga_os)
+    paths = []
+    for number, (remote, base) in enumerate(
+        [("origin", "main"), ("other", "main"), ("origin", "release")], 1,
+    ):
+        task = create_task(
+            cfg=cfg, title=f"Review {number}", workflow_name="code/with-self-review",
+            contexts=[], owner=cfg.current_user, status="active", description="Review.",
+        )
+        ref = resolve_task(cfg, task["slug"])
+        ticket = read_ticket(ref)
+        ticket.frontmatter["step"] = "4 (review)"
+        ticket.write(ref.ticket_path)
+        replace_blackboard(
+            ref.ticket_path,
+            f"\n\n## Dev\n\nbranch: coga/review-{number}\nbase: {base}\nremote: {remote}\n"
+            f"pr: https://github.com/o/r/pull/{number}\n",
+        )
+        paths.append(_rel(repo, ref.ticket_path))
+    _seed_job(repo, "subprocess.run([sys.executable, '-m', 'coga.cli', 'close-merged'], check=True)")
+    before = _owner_state(repo)
+    result = CliRunner().invoke(app, ["recurring", "launch", "watermark"])
+    output = _output(result, capfd)
+    assert result.exit_code == 0, output
+    assert "status: done" in _origin_text(repo, paths[0]), output
+    assert "task done" in _origin_text(repo, paths[0].replace("ticket.md", "events.log"))
+    for path in paths[1:]:
+        assert "status: active" in _origin_text(repo, path)
+    assert repo.git("rev-list", "--count", "main..origin/main").strip() == "1"
+    assert _owner_state(repo) == before
 
 
 def test_named_launch_runs_in_a_worktree_too(repo, capfd):
@@ -356,6 +404,7 @@ def test_scan_recipe_missing_user_does_not_publish_pending_state(repo):
 def test_nested_all_uses_the_second_repos_worktree_and_local_settings(repo, tmp_path):
     second = init_git_repo(tmp_path / "second")
     _seed_period_task_context(second.coga_os)
+    seed_recent_activity(second.coga_os)
     with (second.coga_os / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write("\n[notification.slack]\nenabled = false\n")
     _seed_job(second, "Path('settings').write_text(os.environ['COGA_LOCAL_CONFIG'], encoding='utf-8')")

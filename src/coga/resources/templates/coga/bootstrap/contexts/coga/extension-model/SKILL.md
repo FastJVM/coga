@@ -22,8 +22,8 @@ Reach for the lowest tier the shape allows:
   JSON block. With the exact sibling `ticket.py` it runs that script with the
   trailing argv as its operands and no agent; its `ticket.md` owns the verb's
   contract. Repo-local definitions win over packaged ones.
-  `resolve-conflicts` and `address-pr-comments` are the shipped agent
-  examples; `retire` (`bootstrap/retire`) is a shipped writer example.
+  `resolve-conflicts` and `merge-prs` are the shipped agent examples;
+  `retire` (`bootstrap/retire`) is a shipped writer example.
   The show, status, usage and recurring-list command tickets are editable
   readers using [read-only dispatch](../launch/SKILL.md#read-only-command-dispatch).
 - **External tool**: an existing CLI (`git`, `gh`, `op`) that Coga shells out

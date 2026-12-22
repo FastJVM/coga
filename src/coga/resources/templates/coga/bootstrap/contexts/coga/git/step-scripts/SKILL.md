@@ -9,7 +9,8 @@ description: What the packaged branch and recurring enter and exit scripts do ar
 
 `git/ticket-enter` runs before each step starts. It switches to the recorded
 branch and carries the checkout's live ticket, attachments and pending
-`coga/log/` files across the switch, including any attachment deletions.
+`coga/log/` files across the switch, including any attachment deletions,
+keeping each carried file's [publish base](../session-publish/SKILL.md).
 
 - With no `branch:` under `## Dev`, it creates `coga/<slug-part>` from `HEAD`
   (a suffixed name when taken) and records `branch:`, `base:` (the starting
@@ -41,14 +42,25 @@ ticket and attachments onto the new branch. Commit or unstage staged
 changes to those paths before creating the branch.
 
 `git/ticket-exit` runs once after `coga bump`, `coga mark done|canceled` and
-`coga block` have written the ticket:
+`coga block` have written the ticket.
+
+In a detached recurring worktree, a completed PR ticket whose recorded
+remote and base match the run's publication target stays in that batch.
+The exit script returns without committing or pushing. Other detached
+checkouts refuse. [Recurring publication](../../recurring/SKILL.md#publication)
 
 1. On the ticket branch, it first refuses when the fetched base's copy of
    the ticket's `events.log` is not one this checkout extends
    ([logs](../SKILL.md#logs)). It then commits everything except `coga/tasks/**` and
    `coga/log/**` as `<slug>: handoff at <step>`, pushes
    the branch when the remote lacks its tip, and switches back to the base
-   with the live ticket files and logs. Other tickets' staged changes stay staged. Unstage any
+   with the live ticket files and logs. The branch push uses
+   `--force-with-lease=refs/heads/<branch> --force-if-includes`. Git checks
+   the remote tip against the tracking ref and uses the local branch's
+   reflog to check that the branch incorporated that tip before rewriting it.
+   Fetching someone else's push alone cannot authorize replacing it.
+   Missing reflog history can prevent a rewrite.
+   Other tickets' staged changes stay staged. Unstage any
    changes to the carried ticket files before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
@@ -66,6 +78,16 @@ changes to those paths before creating the branch.
 the live ticket, attachments, and logs at a unique local Git ref and removes
 the ref after restoring the files. If a rebase fails, use the ref printed
 in the error to recover. [Ticket-enter script](../../../../workflows/_scripts/git/ticket-enter/README.md)
+
+Commit code changes before running it. The script returns the ticket and logs
+to their committed versions before Git checks the rest of the work tree, so an
+uncommitted change to any other tracked file makes `git rebase` refuse with
+`You have unstaged changes` after the live files are already gone from the
+checkout. The ticket then shows an older copy, usually without `## Dev`, and
+a second `rebase` stops with `records no branch`. The live bytes are safe: no
+rebase started, so run `run.py restore <ref>` with the printed ref, then
+commit the code and rebase again. The script does not check for such changes
+first (known limitation, no follow-up ticket).
 
 Both scripts stop at the first Git failure, a rejected push included, with
 Git's message and local state intact; nothing retries (only the [session
@@ -93,6 +115,15 @@ stays published. On the base it does not switch. Nested in a launch it never
 passes `--leave`, so an agent's `coga sync` keeps it on its ticket branch.
 Run `coga launch` (whose `enter` switches back) to resume branch work. A
 custom `[session] exit` script must accept `--leave`, even if it ignores it.
+
+This is also the way off a merged or stale ticket branch, one whose commits
+`<remote>/<base>` already has. The publish merges the branch's Coga state
+with the base's newer copies, as described in
+[the remote is the truth](../session-publish/SKILL.md), and then switches. When a real
+conflict refuses there, the message calls the branch merged or stale and
+gives the exact commands: replace each refused path with the base's version,
+run `coga sync` to publish the rest and switch, then reapply the saved
+change on the base.
 
 `coga sync <ticket>` runs the ticket workflow's `exit` script now, with the
 same ticket environment the kernel gives it after a step change. Use it

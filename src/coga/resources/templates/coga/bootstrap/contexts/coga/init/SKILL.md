@@ -12,7 +12,9 @@ commit the shared files when ready if you use Git.
 
 In an existing Coga workspace without a configured machine-local user,
 the same invocation writes the local identity. It preserves the shared configuration. If the project directory
-is empty, the scaffold supplies the first-run `coga build` ticket.
+is empty, the scaffold supplies the first-run `coga build` ticket. Files a
+hosting provider creates with a new repo do not count as content. A
+subdirectory of a larger Git repository never gets that ticket, even when empty.
 
 Init configures the managed ignore blocks in the host `.gitignore` and
 `coga/.gitignore`. It no longer scaffolds the retired shared log
@@ -54,6 +56,15 @@ keep the packaged agent tables. The next steps tell you to install an agent
 CLI if init finds none. When launch or guided authoring cannot find the
 configured binary, the error names the `[agents.<name>]` table. Set its
 `cli` in `coga.toml` to the executable name on PATH or its full path.
+
+## Supporting tools
+
+Init requires no external tool. In an interactive terminal it offers to
+install a missing `git` or `gh` through the machine's package manager,
+printing the exact command first, then offers `gh auth login` if `gh` is not
+logged in. A tool that is still missing is only a warning, and the feature
+that needs it fails later. Init notes a missing `op` (1Password) but never
+offers to install it. The list lives in Coga's `coga.dependencies` module.
 
 ## Contexts location
 

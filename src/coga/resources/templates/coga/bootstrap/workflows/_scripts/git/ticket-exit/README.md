@@ -9,6 +9,9 @@ A workflow that declares `exit: git/ticket-exit` makes Coga run this directory's
 `coga block`. Do not list it as a workflow step. `coga/git/step-scripts`
 ("Branch step scripts") owns the contract.
 
+For a completed PR ticket in the detached recurring worktree, see the
+[batch publication exception](../../../../contexts/coga/git/step-scripts/SKILL.md#branch-step-scripts).
+
 1. On the recorded ticket branch, it fetches the base and refuses when the
    base's copy of the ticket's `events.log` is not one this checkout
    extends. It then stages everything except `<coga root>/tasks/**` and

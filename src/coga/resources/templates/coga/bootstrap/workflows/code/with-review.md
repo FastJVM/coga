@@ -19,8 +19,6 @@ steps:
     requires: pr
   - name: review
     assignee: owner
-    contexts:
-      - coga/steps/code/address-pr-comments
 ---
 
 ## open-branch
@@ -38,10 +36,10 @@ The script uses the preparation recorded under `## PR`.
 
 ## review
 
-The owner reviews the PR and decides whether to merge. The final bump runs
-the `exit` step script, which publishes the finished ticket to the base; the
-PR carries no ticket state, so merge it before or after.
-The owner can launch an assist to handle requested changes.
+The owner reviews and merges the PR, and the final bump closes the ticket.
+The bump's `exit` step script publishes the finished ticket to the base; the
+PR carries no ticket state, so merge it before or after. Once the PR has
+merged, `coga close-merged` closes the ticket for you.
 
 ## open-pr
 

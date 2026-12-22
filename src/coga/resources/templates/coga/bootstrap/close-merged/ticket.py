@@ -21,6 +21,7 @@ import typer
 from coga.blackboard import read_dev_fields
 from coga.bump import effective_step_role
 from coga.config import Config, ConfigError, load_config
+from coga.recurring_checkout import recurring_target
 from coga.repl_supervisor import (
     EXPECTED_AGENT_ENV,
     EXPECTED_STEP_ENV,
@@ -52,6 +53,7 @@ class Candidate:
     ticket: Ticket
     url: str
     base: str
+    remote: str
 
     @property
     def slug(self) -> str:
@@ -68,7 +70,9 @@ def at_final_owner_gate(ticket: Ticket) -> bool:
     return index == len(steps) and effective_step_role(steps, index) == "owner"
 
 
-def classify(state: str, c: Candidate, *, user: str, branch: str) -> tuple[str, str]:
+def classify(
+    state: str, c: Candidate, *, user: str, branch: str, remote: str | None,
+) -> tuple[str, str]:
     """Decide one candidate: (`close` | `report` | `open`, message)."""
     if state == "OPEN":
         return "open", ""
@@ -85,6 +89,11 @@ def classify(state: str, c: Candidate, *, user: str, branch: str) -> tuple[str, 
         return "report", (
             f"{c.slug}: PR merged but ticket is at step {c.ticket.step or '-'}, not its "
             f"final owner gate; finish the workflow or mark done by hand ({c.url})"
+        )
+    if remote and (c.remote, c.base) != (remote, branch):
+        return "report", (
+            f"{c.slug}: PR merged but recurring publishes to `{remote}/{branch}`, "
+            f"ticket targets `{c.remote}/{c.base}` ({c.url})"
         )
     if c.base != branch:
         return "report", (
@@ -109,7 +118,7 @@ def candidates(cfg: Config) -> list[Candidate]:
         missing = [key for key in ("base", "remote") if not fields.get(key)]
         if missing:
             raise Stop(f"{ref.id_slug}: `## Dev` records pr: without {' or '.join(m + ':' for m in missing)}")
-        found.append(Candidate(ref, ticket, url, fields["base"]))
+        found.append(Candidate(ref, ticket, url, fields["base"], fields["remote"]))
     return found
 
 
@@ -170,9 +179,13 @@ def close_merged(
     except ConfigError as exc:
         _bail(str(exc))
     top = git(str(cfg.repo_root), "rev-parse", "--show-toplevel")
-    branch = git(top, "branch", "--show-current")
-    if not branch:
+    checkout = git(top, "branch", "--show-current")
+    target = recurring_target(cfg.repo_root)
+    if target and checkout:
+        _bail("Recurring worktree left detached HEAD; return to the fetched base")
+    if not target and not checkout:
         _bail("HEAD is detached; switch to the base branch and rerun")
+    remote, branch = target or (None, checkout)
 
     closed: list[str] = []
     reports: list[str] = []
@@ -180,7 +193,9 @@ def close_merged(
     verb = "would close" if dry_run else "closed"
     try:
         for c in candidates(cfg):
-            action, message = classify(pr_state(top, c.slug, c.url), c, user=cfg.current_user, branch=branch)
+            action, message = classify(
+                pr_state(top, c.slug, c.url), c, user=cfg.current_user, branch=branch, remote=remote,
+            )
             if action == "open":
                 open_count += 1
             elif action == "report":
@@ -190,7 +205,7 @@ def close_merged(
                     # A previous ticket's exit can fast-forward the checkout.
                     if read_ticket(c.ref) != c.ticket:
                         raise Stop(f"{c.slug}: ticket changed since discovery; rerun close-merged")
-                    if git(top, "branch", "--show-current") != c.base:
+                    if git(top, "branch", "--show-current") != checkout:
                         raise Stop(f"{c.slug}: checkout left `{c.base}`; rerun on that branch")
                     code = mark_done(cfg.repo_root, c.slug, c.url)
                     if code != 0:

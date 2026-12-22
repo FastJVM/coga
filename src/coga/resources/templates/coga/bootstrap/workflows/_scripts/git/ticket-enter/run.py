@@ -17,6 +17,7 @@ failed rebase. Both stop at the first Git failure.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
@@ -36,10 +37,12 @@ from git_workflow import branch_slug_part, fresh_branch_name
 from ticket_git import (
     TicketGitError,
     TicketPaths,
+    carried_bases,
     clear_carried_changes,
     current_branch,
     dev_record,
     is_ancestor,
+    keep_publish_bases,
     out,
     ref_tip,
     require_unstaged_carried_paths,
@@ -213,7 +216,10 @@ def _save_rebase_snapshot(paths: TicketPaths, carried: tuple[str, ...]) -> tuple
         _git_bytes("update-index", "-z", "--index-info", input=b"".join(entries), env=env)
         tree = out("write-tree", env=env)
     slug = os.environ["COGA_TASK_SLUG"]
-    commit = out("commit-tree", tree, "-m", f"{slug}: live files before rebase")
+    # The recovery ref must carry the same bases even if the operator
+    # finishes the rebase and runs restore in a separate process.
+    bases = json.dumps(carried_bases(paths, carried))
+    commit = out("commit-tree", tree, input=f"{slug}: live files before rebase\n\n{bases}\n")
     recovery_ref = f"{RECOVERY_PREFIX}{uuid.uuid4().hex}"
     out("update-ref", recovery_ref, commit, "")
     return recovery_ref, commit
@@ -245,7 +251,11 @@ def _restore_rebase_snapshot(paths: TicketPaths, commit: str) -> None:
         record = recorded_branch(dev_record(scratch / paths.ticket_rel))
         if record is None or current_branch() != record[0]:
             raise TicketGitError("finish or abort the rebase and return to the recorded ticket branch")
+        body = out("show", "-s", "--format=%b", commit)
         restore_carried_files(paths, scratch, tuple(carried), switched=True, exact_paths=True)
+        if body:  # Older snapshots had only a subject.
+            bases = {rel: tuple(entry) if entry else None for rel, entry in json.loads(body).items()}
+            keep_publish_bases(paths, bases)
 
 
 def restore(recovery_ref: str) -> int:
@@ -282,7 +292,7 @@ def rebase() -> int:
         run_op(f"git rebase {remote}/{base}", "rebase", f"{remote}/{base}")
         _restore_rebase_snapshot(paths, commit)
         out("update-ref", "-d", recovery_ref, commit)
-    except (OSError, TicketGitError, KeyboardInterrupt) as exc:
+    except (OSError, ValueError, TicketGitError, KeyboardInterrupt) as exc:
         detail = str(exc) or "rebase interrupted"
         raise TicketGitError(
             f"{detail}. Live files are saved in Git at `{recovery_ref}`. "

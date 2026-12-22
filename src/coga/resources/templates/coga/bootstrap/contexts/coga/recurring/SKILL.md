@@ -39,8 +39,9 @@ is parked and ignored.
   removal, yourself. When a step hands off to a human, the open ask
   names the person whose action the workflow needs.
 - While a run ticket exists in any status, the template is an **open run**:
-  the sweep skips it with a notification and a `skipped (open run
-  (<status>))` outcome line. `--force` does not override this.
+  the sweep skips it and reports its status and any open ask or pending
+  exit handoff in the [alert and outcome line](scheduling/SKILL.md#what-a-sweep-does-per-template).
+  `--force` does not override this.
 - `serviced_period:` is sweep-owned. A run may rewrite the rest of its
   template's blackboard (its `state_keys` cursors), but if it changes that
   field the runner restores it and notes `recurring state rewritten by run;
@@ -116,14 +117,14 @@ commit and publish the result. Until a template is migrated, the sweep, a
 named launch and `coga validate` refuse it rather than re-fire a
 serviced period.
 
-Until 2027-01-31 the temporary format bridge ([coga/git/format-migration](../git/format-migration/SKILL.md))
-runs this migration with `--apply` at the start of a sweep in an active repo.
-The sweep then schedules from the migrated periods in the same invocation.
-The bridge uses the same selection rules: it keeps a higher existing value,
-deletes eligible `done` runs and retires their logs, and leaves open runs and
-pending exit handoffs. An inactive repo skips the sweep, including a
-forced sweep, and names the manual commands. A named launch asks first when attended, and
-otherwise refuses with the command.
+A sweep never runs this migration. If the tree being swept contains
+`coga/log.md`, even a forced sweep refuses and names `coga launch bootstrap/migrate -- --apply`
+([inactivity](scheduling/inactivity/SKILL.md)). Until 2027-01-31 the
+temporary format bridge ([coga/git/format-migration](../git/format-migration/SKILL.md))
+still covers a named launch: it asks first when attended, and otherwise
+refuses with the command. The bridge uses the same selection rules: it keeps
+a higher existing value, deletes eligible `done` runs and retires their logs,
+and leaves open runs and pending exit handoffs.
 
 ## Checkout policy
 
@@ -185,6 +186,17 @@ Remove that entry to stop selecting it. Validation also identifies unused
 disabled entries and repo aliases that still launch a missing job. It checks
 alias targets against local and bundled definitions even when `jobs.toml`
 contains an invalid value.
+
+Bundled definitions come from the running Coga install. For an editable
+install, keep its source checkout clean and on its base branch throughout
+the sweep, even when sweeping another repository. Each sweep checks the
+package directory before scanning. A different branch, detached HEAD,
+merge, rebase, dirty tree or unverifiable base produces a warning on stderr
+and in the sweep's session log. An inactive repository with only inactivity
+skips gets the stderr warning alone. The sweep continues. It uses one package
+path but reads live files, so switching branches mid-sweep can still change
+or hide jobs. A missing-definition error includes the searched path and,
+for a source checkout, its current branch.
 
 Templates are written by hand ([authoring](templates/SKILL.md#authoring)).
 What each spelling does is in

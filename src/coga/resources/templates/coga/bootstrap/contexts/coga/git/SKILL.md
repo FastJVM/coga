@@ -29,7 +29,8 @@ is the exception: it always runs in its own temporary linked worktree, never
 in the owner's checkout, and uses the
 [recurring step scripts](step-scripts/SKILL.md#recurring-step-scripts). The branch step scripts switch between the base and the
 ticket branch, so Git's own refusal to switch over conflicting local changes
-applies.
+applies. They assume one live session per checkout and do not detect a second
+launch switching branches, so parallel ticket work needs separate checkouts.
 
 ## Ticket Git record
 
@@ -56,23 +57,48 @@ on the base. Commit implementation and review changes without
 `coga/tasks/**` or `coga/log/**`, so a PR carries no ticket
 state and another ticket's edits never block it. The `exit` script publishes the ticket at every
 step change, so `coga status` on a fresh clone of the base shows it current.
-When all deliverables live under `coga/tasks/**`, the workflow produces no
-PR diff because `exit` excludes them from branch commits, publishes the
-current ticket and its [attachments](step-scripts/SKILL.md#branch-step-scripts) to the base, and
-leaves files outside that task, such as a project `README.md`, for a separate
-commit on the base.
+Leave edits under `coga/tasks/**` uncommitted. Step exit publishes the
+current ticket and its [attachments](step-scripts/SKILL.md#branch-step-scripts). The
+[session publisher](session-publish/SKILL.md) handles working edits to other tickets.
 
-The PR script pushes the branch, opens or updates the PR, records the URL and
-bumps as its last action. The owner reviews and merges the PR; the final bump
-publishes `status: done` to the base, before or after the merge. After merging,
-`coga close-merged`, run on the base, closes each of the owner's tickets
+Before pushing, the [PR script](../../../workflows/_scripts/git/push-and-open-pr/README.md)
+fetches the base and checks every branch commit since the merge base. When
+none touches a path outside `coga/tasks/**` and `coga/log/**`, the script
+checks that each net change committed on the branch matches the fetched
+base. A mismatch stops the step with both branches intact. Reconcile the
+named paths on the base and publish them before retrying.
+
+With no PR diff, the script records `pr: none (no diff; deliverables on <base>)`
+under `## Dev` and runs `coga mark done`. The message says there was no PR
+and points to the blackboard. Record pending owner decisions there because
+this skips owner review. After step exit returns to the base, the script
+deletes the ticket branch locally and on the remote. A failed delete warns
+and leaves the ticket done.
+
+For a branch with any non-state commit, even one later reverted, the PR
+script pushes the branch, opens or updates the PR, records the URL and
+bumps as its last action. The owner reviews and merges the PR, or the
+[`merge-prs`](../../../merge-prs/ticket.md) sweep addresses, verifies, reviews
+and merges it while its ticket waits at that gate; the final bump publishes
+`status: done` to the base, before or after the merge. After merging,
+`coga close-merged`, run on the base or in the recurring worktree,
+closes each of the owner's eligible tickets
 waiting at its final owner gate whose PR merged, through `coga mark done`
 and the workflow's `exit` script ([command ticket](../../../close-merged/ticket.md)). The
 agent-merge workflow merges and then bumps in its merge script.
 
+Coga does not delete a ticket's branch after its PR merges. Deleting merged
+heads is optional. [Dream Phase 4](../../../../recurring/dream/ticket.md#phase-4--retro)
+lets Retro process a done ticket when all local and remote tips of its
+recorded branch are ancestors of the fetched base. A squash or rebase can
+leave the original tip outside that history, keeping the branch live.
+
 Before handing off code, reconcile with the base: run the local or packaged
 `git/ticket-enter/run.py rebase` with the ticket environment, which rebases
 the branch onto `<remote>/<base>` and keeps the live ticket files and logs across it.
+Rebase even when the branch is already pushed. The `exit` script can replace
+the published tip with the rebased one. Do not merge the old tip back in
+because a later rebase would replay it.
 Inspect staged, unstaged and committed work separately. Preserve unique
 changes on both sides. If Git reports a conflict, a failed push, or
 unexpected dirt, keep local state, report the failure, and resolve it before
@@ -120,9 +146,9 @@ sweep outcomes and the recorded history of bootstrap commands. The `coga status`
 column reads the displayed tickets' logs. Hidden terminal
 tickets do not contribute log reads.
 
-Each ticket log has one writer: only one checkout holds a ticket at a time,
-so ticket logs are never merged. As a backstop, every publication accounts
-for each ticket log the base holds under the tree it touches. A log that
+Only one checkout holds a ticket at a time. A [session publish](session-publish/SKILL.md)
+can still reconcile late appends from a stale checkout. Ticket step exits
+account for each ticket log the base holds under the tree they touch. A log that
 stays must extend the base's bytes. A log that leaves the base (removed,
 or an earlier run at a reused recurring path) must occur in the retired log
 staged in the same commit, and that retired log must extend the base's copy.

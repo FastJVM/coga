@@ -225,7 +225,7 @@ def test_blocked_run_reaches_the_base_and_is_an_open_run_for_the_next_sweep(rec,
     assert Ticket.read(run_dir / "ticket.md").status == "blocked"
     logs = "".join(p.read_text(encoding="utf-8") for p in (clone / "coga/log").glob("*.log"))
     assert logs.count("[recurring/cursor-job] [system:recurring] run ") == 2
-    assert "skipped (open run (blocked))" in logs
+    assert "skipped (open run (blocked): Open ask: an agent run requires a TTY" in logs
 
 
 def test_blocker_checks_without_tty_keeps_worklist_and_blocked_recurring_target(rec, capfd):

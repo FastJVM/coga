@@ -45,9 +45,9 @@ ONBOARDING_TASK = "coga-build"
 # ordinary recurring task, and ``coga dream`` takes the same path as ``coga
 # recurring launch dream``. ``build`` launches the first-run onboarding ticket.
 # ``pick`` is the short spelling for the interactive megalaunch picker.
-# ``resolve-conflicts`` and ``address-pr-comments`` launch their agent-backed
-# command tickets and accept a short launch-argument prompt block through the
-# same argv rewrite. ``retire`` fronts
+# ``resolve-conflicts`` and ``merge-prs`` launch their agent-backed command
+# tickets and accept a short launch-argument prompt block through the same
+# argv rewrite. ``retire`` fronts
 # the script command ticket ``bootstrap/retire``; its trailing ``--`` keeps
 # ``--agent`` and ``--no-launch`` away from launch's own parser, so they reach
 # the script's argv. ``slack`` fronts the script command ticket
@@ -65,7 +65,7 @@ DEFAULT_ALIASES: dict[str, str] = {
     "megalaunch": "launch bootstrap/megalaunch --",
     "pick": "launch bootstrap/megalaunch -- --pick",
     "resolve-conflicts": "launch bootstrap/resolve-conflicts",
-    "address-pr-comments": "launch bootstrap/address-pr-comments",
+    "merge-prs": "launch bootstrap/merge-prs",
     "unblock": "launch bootstrap/unblock --",
     "retire": "launch bootstrap/retire --",
     "slack": "launch bootstrap/slack --",

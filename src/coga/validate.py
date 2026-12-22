@@ -232,16 +232,18 @@ def _missing_user_issue(cfg: Config) -> Issue | None:
     )
 
 
+LEGACY_SHARED_LOG_MESSAGE = (
+    "coga/log.md is retired; run `coga launch bootstrap/migrate -- --apply` "
+    "to backfill created:, seed recurring ledgers and delete it"
+)
+
+
 def _check_legacy_shared_log(cfg: Config) -> Issue | None:
     """Warn while the retired shared log `coga/log.md` still exists."""
     if not os.path.lexists(log_path(cfg)):
         return None
     return Issue(
-        kind="legacy-shared-log", task="(repo)",
-        message=(
-            "coga/log.md is retired; run `coga launch bootstrap/migrate -- --apply` "
-            "in this checkout to backfill created:, seed recurring ledgers and delete it"
-        ),
+        kind="legacy-shared-log", task="(repo)", message=LEGACY_SHARED_LOG_MESSAGE,
         severity="warn",
     )
 
@@ -1748,10 +1750,8 @@ def _check_shebang_executables(cfg: Config) -> list[Issue]:
     allowlist: import-only modules carry none and stay `100644` legitimately.
 
     Scope is the repo's local workflow scripts plus the packaged ones.
-    Use POSIX working-tree modes unless local Git config sets `core.fileMode=false`.
-    That setting and non-POSIX platforms (Windows) use the local git index
-    instead; skip a root when neither source is trustworthy. POSIX directories
-    without git still use stat. These git queries are read-only and local.
+    Uses POSIX working-tree modes and never reads Git; other platforms skip
+    the check.
     """
     out: list[Issue] = []
     roots = (

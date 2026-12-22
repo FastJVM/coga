@@ -152,3 +152,9 @@ Owner actions are marked [O] and agent verification is marked [A]. Run them in o
 ## Blockers
 
 - [ ] [2026-12-19 12:38] [agent:claude] id=20261219T123851 Owner actions needed before verification: (1) create a new Slack webhook for the state-transition channel; (2) replace the value at ~/.bashrc:150 (do not paste it anywhere); (3) if the manycore-com/magicator2 Actions secret SLACK_WEBHOOK_URL is the old hook, gh secret set it; (4) update any other exporters (other machines, 1Password, FastJVM org secrets). Then unblock and say which of 3 and 4 applied. The URL is still public in FastJVM/coga git history (ed2b88af0:coga/log.md).
+
+---
+
+## Blocker reminders
+
+- d88f0e85d210 last_reminded: 2026-12-21 12:06

@@ -32,9 +32,32 @@ even when the child then died by signal, and a crash code names the signal,
 not who sent it. On native Windows `exit_code` is the agent's unsigned
 32-bit DWORD (an NTSTATUS crash such as `3221225477` for 0xC0000005, a
 `natural` code up to 0xFFFFFFFF), never the signed value the CLI passes to
-Python 3.11's `SystemExit`. `usage_reason`, `exit_code`, and `exit_kind` were added
-without a schema bump, so records written before them read back with them
-null. Schema-1 records stay readable with activity fields null and roll up
+Python 3.11's `SystemExit`.
+
+`failure_output` and `failure_exception` explain a session whose
+`outcome_status` is anything but `completed`, and are null for a completed
+one. `failure_output` is the supervisor's `OutputTail` text (at most 4096
+characters of the child's last PTY output, ANSI-stripped; see
+[agent-spawn](../agent-spawn/SKILL.md#the-supervisor)), so it keeps an error a
+terminal UI printed on its alternate screen and cleared on exit. It is null on
+native Windows and in the non-TTY fallback, which capture no output.
+`failure_exception` is `"<type>: <message>"` of an exception that escaped the
+spawn path after the agent was started (the supervisor itself raising);
+`KeyboardInterrupt` is recorded only as `interrupted`. Both have configured
+secret values replaced with `[REDACTED]`, like `request` and `outcome`, and
+keep local paths because they are diagnostics. Capture drops `failure_output`
+when safe redaction is unknown. It matches each secret after the same
+`terminal_text` normalization as the tail, so a multiline value is found
+whatever line endings the PTY produced. It redacts before trimming whitespace and
+applying the final character limit so the cutoff cannot split a secret and
+replacement markers count toward the limit. When the raw buffer rolls over,
+capture also discards a prefix that could contain a partial secret. The
+maximum overlap is the longest configured value in UTF-8 bytes minus one,
+applied conservatively as a character count before expanding redaction markers.
+`coga launch` prints both to stderr after the
+REPL exits. `usage_reason`, `exit_code`, `exit_kind`, `failure_output` and
+`failure_exception` were added without a schema bump, so records written
+before them read back with them null. Schema-1 records stay readable with activity fields null and roll up
 unchanged.
 
 `outcome_status` describes how the process ended, independent of token
@@ -64,7 +87,8 @@ and megalaunch children each emit exactly one record.
 
 - **Agent sessions only.** Deterministic scripts and recipes (Dream workers,
   blackboard-size) have no transcript and write nothing; neither does
-  a spawn that failed to start (`FileNotFoundError`).
+  a missing agent executable (`AgentCliNotFound`). A `FileNotFoundError`
+  elsewhere in the supervisor is recorded as a failure.
 - **Never raises.** A missing or unparseable transcript, or an append
   failure, becomes a stderr note and unknown/null fields; capture cannot
   break a launch.

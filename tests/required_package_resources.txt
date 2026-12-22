@@ -9,7 +9,7 @@ src/coga/resources/prompt-ticket.md
 src/coga/resources/prompt.md
 src/coga/resources/retire.md
 src/coga/resources/templates/coga/.gitignore
-src/coga/resources/templates/coga/bootstrap/address-pr-comments/ticket.md
+src/coga/resources/templates/coga/bootstrap/merge-prs/ticket.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/blackboard/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md
@@ -65,7 +65,6 @@ src/coga/resources/templates/coga/recurring/dream/scan/scan-protocol.md
 src/coga/resources/templates/coga/recurring/dream/cleanup-orphan-markers/README.md
 src/coga/resources/templates/coga/recurring/dream/validate-drift/README.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/interview/SKILL.md
-src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/address-pr-comments/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/design/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/steps/code/implement/SKILL.md
 src/coga/resources/templates/coga/bootstrap/contexts/coga/sandboxes/seed_local_config.py
@@ -93,7 +92,7 @@ src/coga/resources/templates/coga/coga.toml
 src/coga/resources/templates/coga/context.md
 src/coga/resources/templates/coga/contexts/.gitignore
 src/coga/resources/templates/coga/contexts/_template/SKILL.md
-src/coga/resources/templates/coga/recurring/address-pr-comments/ticket.md
+src/coga/resources/templates/coga/recurring/merge-prs/ticket.md
 src/coga/resources/templates/coga/recurring/autofix/draft.py
 src/coga/resources/templates/coga/recurring/autofix/ticket.md
 src/coga/resources/templates/coga/recurring/autofix/ticket.py
@@ -144,6 +143,7 @@ src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py
+src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/publish_base.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/git_workflow.py
 src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py
 src/coga/resources/templates/coga/recurring/dream/cleanup-orphan-markers/run.py

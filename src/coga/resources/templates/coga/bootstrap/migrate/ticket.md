@@ -46,6 +46,20 @@ Steps, in order:
   tickets are not deleted.
 - **drop-shared-log.** Deletes `coga/log.md`, tracked or not, clean or dirty.
   A symlink or non-file at that path is the only conflict.
+- **drop-deleted-step-contexts.** Removes `coga/steps/code/address-pr-comments`
+  from frozen workflow steps, including terminal and parked tickets. The
+  same run handles loose tickets at their new paths and preserves any
+  backfilled `created:` timestamp. A step whose list empties loses its
+  `contexts:` key and falls back to the workflow's inline section. All other
+  bytes stay unchanged. If the line edit cannot remove the reference exactly
+  (for example, a flow-style list), the report asks you to remove it by hand.
+  Until then `coga validate` reports `broken-context` on affected tickets
+  it discovers.
+
+If your repo enabled the former bundled job, remove `address-pr-comments = true`
+from `coga/recurring/jobs.toml` unless you maintain a local definition.
+The migration leaves [job selection and state](context:coga/recurring/templates)
+under repo control.
 
 The log is read best-effort: a read error treats it as empty, and bytes that
 are not UTF-8 read as replacement characters. Nothing in its content refuses

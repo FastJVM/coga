@@ -16,15 +16,16 @@ Follow the expansion:
 
 - `launch bootstrap/<name>` and `launch --read-only bootstrap/<name>` both
   lead to the command ticket at `coga/bootstrap/<name>/` or its packaged copy.
+  For example, the default `ticket` alias expands to `launch bootstrap/ticket --`
+  and runs [bootstrap/ticket](../../../ticket/ticket.md).
 - `recurring launch <name>` → the recurring job `recurring/<name>/`, and its
   `delegate:` target if its ticket has one (as
-  [address-pr-comments](../../../../recurring/address-pr-comments/ticket.md)
+  [resolve-conflicts](../../../../recurring/resolve-conflicts/ticket.md)
   does).
 - `launch <slug>` → a task (`build` → `coga-build`).
-- Any other built-in → core code in `src/coga/`. Some built-ins still run
-  packaged tickets: `coga ticket` runs
-  [bootstrap/ticket](../../../ticket/ticket.md), and `coga recurring list`
-  runs [bootstrap/recurring-list](../../../recurring-list/ticket.md).
+- Any other built-in → core code in `src/coga/`. One built-in still runs a
+  packaged ticket: `coga recurring list` runs
+  [bootstrap/recurring-list](../../../recurring-list/ticket.md).
 
 From a ticket, follow its `workflow` and `contexts`, and a sibling
 `ticket.py` if there is one. From a workflow, follow each step's `contexts`

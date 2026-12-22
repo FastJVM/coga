@@ -362,6 +362,18 @@ def test_collation_never_fuses_files_and_keeps_the_latest_time(repo: Path) -> No
     assert logfile.log_files(cfg) == [session, retired, directory / "events.log"]
 
 
+def test_unreadable_ticket_log_affects_idle_detection_but_status_still_lists_activity(repo: Path) -> None:
+    cfg = load_config(repo)
+    bad = _ticket(repo, "bad")
+    good = _ticket(repo, "good")
+    (bad / "events.log").write_bytes(b"\xff")
+    (good / "events.log").write_text("2026-06-01 10:00 v1 [good] [system] created\n", encoding="utf-8")
+
+    with pytest.raises(OSError, match="events.log"):
+        last_activity_map(cfg)
+    assert logfile.last_activity_for(cfg, {"good": good, "bad": bad}) == {"good": datetime(2026, 6, 1, 10)}
+
+
 def test_a_stray_events_log_without_a_ticket_contributes_nothing(repo: Path) -> None:
     cfg = load_config(repo)
     directory = _ticket(repo, "alpha")

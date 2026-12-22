@@ -151,7 +151,8 @@ def open_pr_state(repo: Path) -> OpenPrState:
         return OpenPrState(paths=None, reason="`gh` is not available")
 
     listed = subprocess.run(
-        [gh, "pr", "list", "--state", "open", "--json", "number"],
+        # Without --limit, gh returns only the 30 newest PRs.
+        [gh, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number"],
         cwd=repo,
         check=False,
         capture_output=True,
