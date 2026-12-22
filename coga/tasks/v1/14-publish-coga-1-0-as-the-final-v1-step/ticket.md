@@ -75,8 +75,8 @@ Release: https://github.com/FastJVM/coga/releases/tag/v0.4.0 .
   init and validation succeed on the documented Python floor, and the README
   first-task path works against the published artifact on macOS and native
   Windows, with the existing Linux verification retained. Reuse the existing
-  clean-install harnesses and coordinate outstanding platform and PostHog
-  evidence with their owning tickets.
+  clean-install harnesses and coordinate outstanding platform evidence with
+  the owning tickets.
 - Record the GitHub Release, PyPI page, workflow run, artifact hashes, and
   verification receipts. Hand the verified release links to the launch
   execution ticket before the public V1 announcement.
@@ -86,6 +86,12 @@ Previous ref: `marketing/publish-coga-1-0-as-the-final-v1-step` (renamed 2026-10
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Release evidence — 2026-12-21
+
+The owner dropped the live PostHog proof from the [v1 queue](../README.md)
+after telemetry was retired. The older candidate brief below predates that
+decision.
 
 ## Current scope — 2026-10-27
 

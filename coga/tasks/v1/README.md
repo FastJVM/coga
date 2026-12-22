@@ -33,7 +33,6 @@ listed; done and canceled tickets keep their old numbers until deleted.
 | 10 | [Test install on Windows](10-test-install-on-windows/ticket.md) |
 | 11 | [Make Zach's Mac the macOS test machine and retire the EC2 Mac harness](11-verify-the-macos-full-suite-procedure-on-the-ec/ticket.md) |
 | 12 | [Complete the authenticated clean-install audit](12-complete-the-authenticated-clean-install-audit/ticket.md) |
-| 13 | [Verify PostHog telemetry with the live clean-wheel proof](13-verify-posthog-telemetry-with-the-live-clean-wheel/ticket.md) |
 | | **Release** |
 | 14 | [Publish coga 1.0 as the final V1 step](14-publish-coga-1-0-as-the-final-v1-step/ticket.md) |
 
@@ -45,10 +44,11 @@ listed; done and canceled tickets keep their old numbers until deleted.
 - The microkernel group must leave the `coga-dev/microkernel` "Open command
   placements" table empty before 14.
 - 10, 11 and 12 supply the macOS/native Windows first-task and clean-install
-  evidence; 13 supplies the live PostHog evidence.
+  evidence. The owner dropped the live PostHog proof (13) when Coga retired
+  telemetry.
 - 14 is the final product-delivery step: completed v1 fixes, 04, the
-  microkernel group, install evidence, README/docs acceptance and PostHog
-  proof precede publication. Verify the public 1.0 artifact afterwards. The
+  microkernel group, install evidence and README/docs acceptance precede
+  publication. Verify the public 1.0 artifact afterwards. The
   public launch is not a v1 step (parked in `_v2/marketing/build-the-launch-plan`).
 
 ## Renames and history
