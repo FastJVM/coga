@@ -100,3 +100,9 @@ Previous ref: `stop-launch-prompt-report-from-sweeping-coga-state` (renamed 2026
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Evidence (2026-12-22)
+
+- Still happens on `main`. In a throwaway repo with one uncommitted ticket edit, `coga launch probe --prompt-report` ended with `session-exit: published 1 Coga state path(s)` and pushed that edit.
+- It was fixed once: `ace82ced4` (2026-10-22, "Skip the state sweep for launch --prompt-report"). `91c688048` (2026-11-21, plain Git migration) dropped the exception.
+- The rule now lives in `_session_exit_wanted` in `src/coga/cli.py`, not `_should_sweep_coga_state`.
