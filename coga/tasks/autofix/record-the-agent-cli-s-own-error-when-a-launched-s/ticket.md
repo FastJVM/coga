@@ -1,6 +1,6 @@
 ---
 title: Record the agent CLI's own error when a launched session fails
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-18 10:12
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
