@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -144,3 +144,90 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-unblock-credits-a-person-when-an-agent-runs
+base: main
+remote: origin
+
+## Implement handoff
+
+- Ticket's suggested fix alone could not work: `run_script_phase`
+  (`src/coga/launch_script.py`) clears the supervision variables before the
+  unblock script runs. The human approved passing the caller as an
+  attribution-only `COGA_INVOKING_AGENT` (owned by `TASK_ENV_KEYS`, so it never
+  survives by inheritance). Supervision variables are still cleared.
+- Known limits: credit names who ran the command, not who decided. An agent
+  relaying a chat answer, or a person using `!` inside a session, is credited as
+  the agent. `coga ticket` authoring sessions set no supervision variables, so
+  an unblock there still credits the human (out of scope).
+- Full suite had one failure,
+  `test_repl_supervisor.py::test_terminal_ticket_backstop_waits_for_a_live_pending_command`.
+  It is a load-sensitive flake that predates this change: idle, 10/10 pass on
+  both head and base; under CPU load, 2/10 fail on head and 1/10 on base.
+  Not fixed here and no follow-up ticket filed.
+- Next: independent peer review, with a fresh full-suite run.
+
+## PR
+
+```yaml
+title: Credit the agent when it runs coga unblock
+author: claude
+author_evidence: Implement session ran Claude Code (Claude Opus 5.6).
+head: 60de954ed594f6f89234b12c60dead5ecc775b8a
+base: a63ea9db7a5676062f156eb5e9fc462c4740ea26
+depth: deep
+rationale: >-
+  Small attribution change, but it touches the shared script launcher, the full
+  suite has one recorded failure (a flake also seen on the base), and
+  independent review has not happened yet.
+implementation: >-
+  The launcher passes the supervised session's agent to stateless command
+  scripts as COGA_INVOKING_AGENT. coga unblock credits that agent in the log
+  and the resolved blocker, and the configured human otherwise.
+deviations: >-
+  Adds a launcher variable the ticket did not mention, because the script child
+  never receives the session's supervision variables. Approved by the human.
+limitations: >-
+  Credits who ran the command, not who decided. Authoring sessions set no
+  supervision variables, so an unblock there still credits the human. Native
+  Windows and macOS verification is deferred to release. Python 3.11 not run.
+files:
+  src/coga/launch_script.py: Pass the invoking agent to stateless command scripts.
+  src/coga/task_env.py: Define COGA_INVOKING_AGENT and clear it at each launch.
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.py: Credit the invoking agent, otherwise the human.
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.md: Document who is credited.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: Document the new variable.
+  tests/test_commands.py: Cover agent-session and terminal unblocks, single and batch.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the next workflow step.
+checks:
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: failed
+    head: 60de954ed594f6f89234b12c60dead5ecc775b8a
+    base: a63ea9db7a5676062f156eb5e9fc462c4740ea26
+    detail: >-
+      1 failed, 3281 passed, 27 skipped in 473s on Pop!_OS 24.04, Python 3.12.12. The failure is the load-sensitive supervisor flake described in the handoff, reproduced on the base.
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_repl_supervisor.py
+    status: passed
+    head: 60de954ed594f6f89234b12c60dead5ecc775b8a
+    base: a63ea9db7a5676062f156eb5e9fc462c4740ea26
+    detail: >-
+      46 passed in 4.04s. Rerun of the file holding the flaky test; same machine and Python.
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_commands.py -k unblock
+    status: passed
+    head: 60de954ed594f6f89234b12c60dead5ecc775b8a
+    base: a63ea9db7a5676062f156eb5e9fc462c4740ea26
+    detail: >-
+      19 passed, 125 deselected in 10.56s. Same machine and Python.
+  - command: coga validate --json --task bugs/unblock-credits-a-person-when-an-agent-runs-it
+    status: passed
+    head: 60de954ed594f6f89234b12c60dead5ecc775b8a
+    base: a63ea9db7a5676062f156eb5e9fc462c4740ea26
+    detail: >-
+      1 ok, no issues.
+```

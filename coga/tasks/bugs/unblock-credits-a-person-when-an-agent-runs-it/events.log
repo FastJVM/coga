@@ -1,1 +1,3 @@
 2026-12-22 11:48 v1 [bugs/unblock-credits-a-person-when-an-agent-runs-it] [human:nicktoper] created (status=active)
+2026-12-22 15:38 v1 [bugs/unblock-credits-a-person-when-an-agent-runs-it] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-22 15:54 v1 [bugs/unblock-credits-a-person-when-an-agent-runs-it] [agent:claude] advanced to step 2 (peer-review) → codex — Unblock now credits the invoking agent. Full suite: 1 failure, a load-sensitive supervisor flake also seen on the base.
