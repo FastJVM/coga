@@ -24,6 +24,7 @@ from coga.logfile import append_log, append_session_log
 from coga.mark import mark_blocked, mark_done
 from coga.readiness import LAUNCH_PREP_ERRORS, prepare_launch, prepared_copy, refusal_message
 from coga.notification import notify
+from coga.paths import log_path
 from coga.workflow import WorkflowError
 from coga.recurring import (
     _AGENT_NEEDS_TTY, _AGENT_NEEDS_TTY_LABEL, _last_firing,
@@ -53,7 +54,7 @@ from coga.step_scripts import (
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
-from coga.validate import TaskValidationError, assert_task_valid
+from coga.validate import LEGACY_SHARED_LOG_MESSAGE, TaskValidationError, assert_task_valid
 from coga.workspace_discovery import discover_coga_repos
 
 
@@ -687,9 +688,8 @@ def run_recurring_scan(
 ) -> int:
     """Read due work and execute it sequentially in a temporary worktree.
 
-    In a Git checkout this process only applies the owner gate; the sweep
-    itself runs in a child inside the worktree (`run_in_worktree`). Outside
-    Git it runs here.
+    In Git the parent checks the owner and agent, then a child checks the
+    fetched base and runs the sweep in its worktree. Outside Git it runs here.
 
     Exits 2 when any template was skipped for an open run, refused, or
     failed, after every remaining due job has run; otherwise 0.
@@ -706,6 +706,11 @@ def run_recurring_scan(
     code = _worktree_run(cfg, argv)
     if code is not None:
         return code
+    if os.path.lexists(log_path(cfg)):
+        typer.secho(f"Recurring sweep refused: {LEGACY_SHARED_LOG_MESSAGE}.", fg=typer.colors.RED, err=True)
+        if in_recurring_worktree(cfg.repo_root):
+            typer.echo("Commit and push the migration to the base branch before retrying.", err=True)
+        return 2
     try:
         preflight_work_dir(cfg)
     except RunStateError as exc:
@@ -713,8 +718,6 @@ def run_recurring_scan(
         return 2
     today = datetime.now().date()
     activity = RepoActivity() if force else check_activity(cfg, today)
-    if activity.error:
-        typer.echo(f"Recurring activity unknown ({activity.error}); treating repo as active.", err=True)
     # Forced scheduling still needs the real activity decision if a migration is due.
     legacy = LegacyLedger(cfg)
     bridged = admit_format(cfg, sweep=True, inactive=None if force else activity.inactive, legacy=legacy)

@@ -56,6 +56,7 @@ from coga.workspace_discovery import discover_coga_repos
 from conftest import (
     derived_operator,
     init_git_repo,
+    seed_recent_activity,
     shared_log_text,
     ticket_log_text,
 )
@@ -450,6 +451,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         Run the full deliverability diagnostic suite.
         """,
     )
+    seed_recent_activity(company)
     return company
 
 
@@ -3044,6 +3046,7 @@ def dream_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (company / "tasks").mkdir(parents=True)
     (company / "recurring").mkdir(parents=True)
     shutil.copytree(SHIPPED_DREAM_DIR, company / "recurring" / "dream")
+    seed_recent_activity(company)
     monkeypatch.chdir(company)
     return company
 
@@ -3111,7 +3114,8 @@ def test_recurring_scan_launches_a_create_that_autocrlf_rewrote_on_disk(
         <!-- coga:blackboard -->
         """,
     )
-    git_repo.git("add", "coga/contexts", "coga/recurring/weekly-check")
+    seed_recent_activity(coga_os)
+    git_repo.git("add", "coga/contexts", "coga/recurring/weekly-check", "coga/log")
     git_repo.git("commit", "-m", "seed recurring template")
     git_repo.git("push", "origin", "main")
 
@@ -4682,27 +4686,28 @@ def test_scan_due_refuses_a_template_with_an_unmigrated_ledger(repo: Path) -> No
     assert migrated.due == []
 
 
-def test_sweep_migrates_an_unmigrated_ledger_and_continues(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("force", [False, True])
+def test_sweep_refuses_while_the_shared_log_exists(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], force: bool,
 ) -> None:
-    # Temporary format bridge (simplify/13): an active sweep converts the
-    # ledger, then schedules from the migrated period.
-    _seed_agent_workflow(repo)
-    _write_recurring_agent(repo, "z-check", schedule="0 9 * * 1", title="z")
+    """`coga/log.md` history is invisible to the inactivity gate, so every
+    sweep, forced or not, refuses and names the migration."""
     cfg = load_config(repo)
     _append_legacy(cfg, "recurring/weekly-check", _legacy_ledger_line("weekly-check", "2026-W17", verb="reused"))
+    before = log_path(cfg).read_bytes()
     launched: list[str] = []
     monkeypatch.chdir(repo)
     _allow_interactive_recurring(monkeypatch)
-    _freeze_recurring_now(monkeypatch, datetime(2026, 4, 22, 10, 0, 0))
     _patch_recurring_command_launch(monkeypatch, repo, _finishing_launch(repo, launched))
-    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **k: None)
 
-    assert recurring_cmd.run_recurring_scan(cfg) == 0
+    assert recurring_cmd.run_recurring_scan(cfg, force=force) == 2
 
-    assert launched == ["recurring/z-check"]
-    assert "wrote serviced_period: 2026-W17" in capfd.readouterr().out
-    assert recurring_module.serviced_period(cfg, "weekly-check") == "2026-W17"
+    err = capsys.readouterr().err
+    assert "coga/log.md is retired" in err
+    assert "coga launch bootstrap/migrate -- --apply" in err
+    assert launched == []
+    assert list_tasks(cfg) == []
+    assert log_path(cfg).read_bytes() == before
 
 
 def test_named_launch_with_an_unmigrated_ledger_is_refused(
@@ -4816,6 +4821,7 @@ def _seed_fenceless_agent_templates(git_repo, names: tuple[str, ...]) -> Config:
     for name in names:
         _write_recurring_agent(coga_os, name, schedule="0 9 * * 1", title=name)
         _strip_fence(coga_os / "recurring" / name / "ticket.md")
+    seed_recent_activity(coga_os)
     git_repo.git("add", "coga")
     git_repo.git("commit", "-m", "seed recurring templates")
     git_repo.git("push", "origin", "main")
@@ -4902,6 +4908,7 @@ def _seed_recipe_template_on_control(git_repo, name: str = "z-script-check") -> 
         )
         """,
     )
+    seed_recent_activity(coga_os)
     git_repo.git("add", "-A")
     git_repo.git("commit", "-m", "seed recipe template")
     git_repo.git("push", "origin", "main")
@@ -5289,6 +5296,36 @@ def test_inactive_sweep_leaves_periods_untouched(
     assert "skip (repo inactive since 2026-09-04)" in _scan_actions(scan)[0]
 
 
+@pytest.mark.parametrize("activity", ["none", "recurring-only", "recent-ticket"])
+def test_sweep_reads_recorded_activity(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, activity: str,
+) -> None:
+    """A repo with no non-recurring activity is inactive; a recent ticket event makes it active."""
+    (repo / "log" / "retired" / "fixture-activity.log").unlink()
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if activity == "recurring-only":
+        _write(repo / "log" / "20260901T000000Z-000000000000.log",
+               f"{stamp} v1 [recurring/weekly-check] [system:recurring] run 2026-W01 ok\n")
+    if activity == "recent-ticket":
+        _write(repo / "tasks" / "work" / "ticket.md",
+               "---\ntitle: W\nstatus: active\nowner: marc\n---\n\n<!-- coga:blackboard -->\n")
+        _write(repo / "tasks" / "work" / "events.log", f"{stamp} v1 [work] [human:marc] created\n")
+    monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr(recurring_cmd, "notify", lambda *a, **kw: None)
+    launched: list[str] = []
+    _patch_recurring_command_launch(monkeypatch, repo, _finishing_launch(repo, launched))
+
+    assert recurring_cmd.run_recurring_scan(load_config(repo)) == 0
+
+    output = capsys.readouterr().out
+    if activity == "recent-ticket":
+        assert launched == ["recurring/weekly-check"]
+    else:
+        assert launched == []
+        assert "Local ticket activity last recorded never" in output
+        assert "skip (repo inactive since never)" in output
+
+
 @pytest.mark.parametrize("override", ["force", "named", "exempt", "disabled"])
 def test_inactivity_override_launches(repo: Path, monkeypatch: pytest.MonkeyPatch, override: str) -> None:
     from datetime import date
@@ -5333,10 +5370,22 @@ def test_shipped_inactivity_exemptions() -> None:
     assert exempt == []
 
 
-def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
-    from coga.recurring_activity import RepoActivity
+@pytest.mark.parametrize("failure", ["permission", "invalid-utf8"])
+def test_activity_failure_prints_one_note_and_runs(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, failure: str,
+) -> None:
+    log = repo / "log" / "retired" / "fixture-activity.log"
+    if failure == "invalid-utf8":
+        log.write_bytes(b"\xff")
+    else:
+        read_text = Path.read_text
 
-    monkeypatch.setattr(recurring_cmd, "check_activity", lambda *a: RepoActivity(error="git failed"))
+        def denied(path: Path, *args, **kwargs) -> str:
+            if path == log:
+                raise PermissionError(f"permission denied reading {path}")
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", denied)
     monkeypatch.setattr(recurring_cmd, "interactive_stdio_has_tty", lambda: True)
     launched = []
 
@@ -5350,7 +5399,10 @@ def test_activity_failure_prints_one_note_and_runs(repo: Path, monkeypatch: pyte
     _patch_recurring_command_launch(monkeypatch, repo, finish)
     assert recurring_cmd.run_recurring_scan(load_config(repo)) == 0
     assert launched == ["recurring/weekly-check"]
-    assert capsys.readouterr().err.count("Recurring activity unknown") == 1
+    error = capsys.readouterr().err
+    assert error.count("Recurring activity unknown") == 1
+    assert log.name in error
+    assert "treating repo as active" in error
 
 
 
