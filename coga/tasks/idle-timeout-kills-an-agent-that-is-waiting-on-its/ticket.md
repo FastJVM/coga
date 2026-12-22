@@ -34,7 +34,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 contexts:
 - coga-dev/principles
@@ -470,6 +470,75 @@ ticket-enter rebase. Only the design and blackboard changed in this step.
 The attached prototypes retain the earlier wording. Targeted validation,
 composition checks and `git diff --check` passed. Native checks are deferred
 to release.
+
+## Evaluator review
+
+Resolve the following before implementation. The body headings compose,
+the frozen workflow matches `code/design-then-implement`, and the split
+between queue accounting in the packaged ticket and shared supervision
+in core fits one PR.
+
+### Must fix, in priority order
+
+1. **Protect the failure output too.** A safe timeout reason can still
+   leave the same reply in stderr and Git. I fed `OutputTail` in
+   `src/coga/repl_supervisor.py` a row containing `DTARWVJB testing ALPHA`,
+   a write of `esc to interrupt` on another row, then `BRAVO.` back on the
+   first row. With synthetic secret `ALPHABRAVO`,
+   `src/coga/usage.py`'s `_bounded_failure_output()` retained
+   `ALPHAesc to interruptBRAVO`. `capture_session()` prints that tail on
+   timeout and `append_record()` logs it. Require a test that accepts the
+   reply, then times out, and checks both sinks for fragments. Suppress
+   unsafe reply output when it cannot be redacted reliably.
+2. **Make the resume instructions work for each launch path.**
+   `src/coga/launch.py`'s `_LaunchInvocation._classify_target()` refuses
+   a blocked step with a script, even when an agent did the work after
+   that script left the step open (see `tests/test_step_scripts.py`,
+   `test_launch_enters_once_for_a_step_with_script_and_agent_phases`).
+   It needs `coga unblock <slug> --answer ...` before launch, which can
+   rerun the script. An owner assist needs `--agent <type>` again per
+   `_refuse_human_handoff_launch()`. Specify and test those handoffs or
+   narrow the plain-launch promise. Keep the ordinary blocked-agent case.
+3. **Resolve conflicting completion instructions.** Under
+   `src/coga/resources/`, `prompt-queue.md` tells a bootstrap agent that
+   cannot proceed to signal done anyway. `src/coga/recurring_runner.py`'s
+   `_run_delegated_task()` then closes the active parent successfully.
+   `prompt-attended.md` only permits blocking on an explicit human request.
+   Make the limit exceptions explicit in the selected conduct layer
+   (`src/coga/compose.py`, `SESSION_CONDUCT_RESOURCES`). Check the composed
+   attended and delegated instructions, including the liveness message's
+   completion advice. Test that an unfinished delegate gives a report,
+   withholds done and leaves the period timed out and blocked.
+4. **Decide what bounds a pending command before Enter.** In
+   `src/coga/repl_supervisor.py`, `deferred_done_marker()` covers even
+   nonterminal commands. Today `run_with_done_marker()` still enforces
+   silence while one is pending. A command stuck before the first check
+   or between paste and Enter now suppresses submission forever. Grace
+   never starts and `src/coga/recurring_runner.py`'s `_launch_period()`
+   has no default hard cap. Explicitly accept and document that unbounded
+   wait or specify a stop condition and reason without sending keys.
+   Test both pending points with only the interval armed.
+
+### Optional
+
+- Spell out the short-limit expectation. With an 8 s cap, wrap starts
+  at 4 s and Enter is due at 8.5 s. Assert the hard stop at 8 s and
+  distinguish an attempted request from a submitted one.
+- Keep the rename commit free of task state. If the separate review of
+  `coga/tasks/blocks/README.md` calls for an edit, `coga/git` (Branch to
+  merge) routes it through base publication.
+
+### Evidence
+
+Reproduced the Context sample at `dcc1d222e` (25 sessions, 13 tickets,
+longest total 1,593.63 s). Reconciled with packaged ticket-enter at
+`b11c08dedec17a9aa8298f4721b90944670f6edd`. Pop!_OS 24.04 LTS, Python
+3.12.12, existing behavior only, 23 passed, 0 skipped, 0 failed, 3,282
+deselected in 6.29 s. No live agent rerun. Native checks due at release.
+
+```sh
+TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -k 'blocked_interactive_resumes or human_handoff_without_agent or enters_once_for_a_step or selection_blocked_pick or drain_resolves_only or delegated_timeout or done_signal_during_timeout or fake_max_session or direct_launch_timeout or failure_output_redacts'
+```
 
 ## Superseded designs
 
