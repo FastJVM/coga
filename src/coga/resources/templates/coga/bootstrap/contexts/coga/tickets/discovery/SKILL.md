@@ -76,6 +76,21 @@ retirement; older hits are the `<slug>.md` → `<slug>/ticket.md` conversion or
 an attachment removed earlier. Older tasks kept the blackboard in a sibling
 `blackboard.md`; read it the same way.
 
+A ticket's events, including why it was canceled, are in its `events.log`, or
+in `coga/log/retired/<ref>.log` once it is deleted. Events from before
+per-ticket logs existed are in neither, even for a ticket that is still live.
+They are in the Git history of the retired shared log `coga/log.md`. Find the
+commit that deleted that file and read it from the parent:
+
+```bash
+git log <control> --diff-filter=D --format=%H -1 -- coga/log.md
+git show <commit>^:coga/log.md | grep -F '[<ref>]' | grep 'canceled ('
+```
+
+Drop the last filter for the ticket's full history. The file was sometimes
+trimmed, so for a missing older line search its earlier revisions with
+`git log <control> -S'[<ref>]' -- coga/log.md`.
+
 A task may reserve the exact sibling `ticket.py` as its
 deterministic phase ([coga/script-tickets](../../script-tickets/SKILL.md)); no
 other attachment changes dispatch. Attachments are never composed.
@@ -103,6 +118,12 @@ character hex commit. A hex-shaped ref is taken as a permalink without
 checking. These do not count: a longer slug sharing the prefix, a copy of the
 path inside another tree such as a test fixture, and a bare leaf or another
 path ending in the leaf.
+
+URL rows can be false (known limitation, no follow-up ticket). The scan does
+not check the URL's host or repository, and it reads everything between
+`/blob/` and the task path as the Git ref. It therefore reports a link to the
+same path in another repository, and a link to a copy such as
+`/blob/main/tests/fixtures/<name>/coga/tasks/<ref>`. Ignore those rows.
 
 The scan runs no Git. It reads regular files under the checkout root (the
 directory holding `.git`, else the Coga root), skipping dot-prefixed
