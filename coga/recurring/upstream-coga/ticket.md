@@ -70,6 +70,6 @@ appends a line here after every entry it settles; later lines win.
 
 ## Recurring
 
-serviced_period: 2026-W51
+serviced_period: 2026-W52
 
 ## Upstream cursors

@@ -1,0 +1,5 @@
+2026-12-22 10:17 v1 [recurring/usage-report] [system:recurring] deleted finished run left by an earlier completion
+2026-12-22 10:17 v1 [recurring/upstream-coga] [system] script exited with code 0
+2026-12-22 10:17 v1 [recurring/upstream-coga] [system:recurring] run 2026-W52 ok
+2026-12-22 10:17 v1 [recurring/blocker-reminders] [system] script exited with code 0
+2026-12-22 10:17 v1 [recurring/blocker-reminders] [system:recurring] run 2026-12-22 ok
