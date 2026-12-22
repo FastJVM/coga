@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     import pytest
 
 import coga.resources
+from coga.commands.update import FRESH_RECURRING_SELECTION
 from coga.paths import (
     bootstrap_context_path,
     bootstrap_workflow_path,
@@ -132,7 +133,6 @@ STATE_CARRIER_COUNTERPARTS = {
     "coga/recurring/blocker-checks/ticket.md": "state carrier created on the selected job's first admitted run",
     "coga/recurring/blocker-reminders/ticket.md": "saved parent blackboard, including state without declared state_keys",
     "coga/recurring/dream/ticket.md": "saved cross-run sweep state and notes",
-    "coga/recurring/merge-prs/ticket.md": "state carrier created on the selected job's first admitted run",
     "coga/recurring/resolve-conflicts/ticket.md": "saved parent blackboard, independent of its delegated definition",
 }
 # Newly adopted jobs need no eager parent file; first use creates their state.
@@ -140,7 +140,6 @@ LAZY_STATE_CARRIER_COUNTERPARTS = frozenset(
     {
         "coga/recurring/blackboard-size/ticket.md",
         "coga/recurring/blocker-checks/ticket.md",
-        "coga/recurring/merge-prs/ticket.md",
     }
 )
 # A future reviewed local fork must explain every counterpart it retains.
@@ -1105,18 +1104,23 @@ def test_resolve_conflicts_recurring_wrapper_replaces_stale_worktree_sweep() -> 
     assert not (recurring_root / "rebase-stale-worktrees").exists()
 
 
-def test_merge_prs_recurring_wrapper_delegates_to_command_ticket() -> None:
+def test_merge_prs_is_a_manual_command_never_a_recurring_job() -> None:
     templates = Path(__file__).resolve().parents[1] / "src/coga/resources/templates/coga"
     bootstrap_root = templates / "bootstrap"
     recurring_root = templates / "recurring"
     command = Ticket.read(bootstrap_root / "merge-prs" / "ticket.md")
-    wrapper = Ticket.read(recurring_root / "merge-prs" / "ticket.md")
+
+    # Merging is the owner's call: no shipped job may be or delegate to it.
+    assert not (recurring_root / "merge-prs").exists()
+    for template in recurring_root.glob("*/ticket.md"):
+        assert Ticket.read(template).frontmatter.get("delegate") != "bootstrap/merge-prs"
+    assert "merge-prs" not in FRESH_RECURRING_SELECTION
+    assert "This is a manual command" in command.body
 
     assert "gh pr list --state open --limit 10000" in command.body
     assert "usage: coga merge-prs [PR]" in command.body
     # Self-contained: the step context the retired sweep borrowed is not cited.
     assert "coga/steps/code/address-pr-comments" not in command.body
-    assert "there is no attending human" in command.body
     # Re-run guards are fixed markers; the retired sweep's replies still count.
     assert "<!-- coga:merge-prs reply-to:" in command.body
     assert "<!-- coga:address-pr-comments reply-to:<id> -->" in command.body
@@ -1134,14 +1138,7 @@ def test_merge_prs_recurring_wrapper_delegates_to_command_ticket() -> None:
     assert "coga close-merged" in command.body
     assert "coga slack --task bootstrap/merge-prs" in command.body
     assert "coga mark done bootstrap/merge-prs" in command.body
-    assert wrapper.frontmatter["schedule"] == "0 7 * * *"
-    assert wrapper.frontmatter["delegate"] == "bootstrap/merge-prs"
-    assert "workflow" not in wrapper.frontmatter
-    assert "recipe" not in wrapper.frontmatter
-    assert not (recurring_root / "merge-prs" / "ticket.py").exists()
     assert not (bootstrap_root / "merge-prs" / "ticket.py").exists()
-    assert "coga mark done" not in wrapper.body
-    assert "open PRs only" in wrapper.body
 
 
 def _pristine_source(tmp_path: Path) -> Path:
@@ -1231,7 +1228,7 @@ def test_wheel_includes_bootstrap_batteries(tmp_path: Path) -> None:
 # Selected bundled parents the installed-wheel fixture materializes.
 BUNDLED_PARENTS = (
     "blackboard-size", "blocker-checks", "blocker-reminders",
-    "dream", "merge-prs", "resolve-conflicts",
+    "dream", "resolve-conflicts",
 )
 
 

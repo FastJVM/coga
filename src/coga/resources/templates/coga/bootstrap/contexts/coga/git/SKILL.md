@@ -77,9 +77,9 @@ and leaves the ticket done.
 
 For a branch with any non-state commit, even one later reverted, the PR
 script pushes the branch, opens or updates the PR, records the URL and
-bumps as its last action. The owner reviews and merges the PR, or the
-[`merge-prs`](../../../merge-prs/ticket.md) sweep addresses, verifies, reviews
-and merges it while its ticket waits at that gate; the final bump publishes
+bumps as its last action. The owner reviews and merges the PR, or runs
+[`coga merge-prs`](../../../merge-prs/ticket.md) by hand to address, verify, review
+and merge it while its ticket waits at that gate; the final bump publishes
 `status: done` to the base, before or after the merge. After merging,
 `coga close-merged`, run on the base or in the recurring worktree,
 closes each of the owner's eligible tickets

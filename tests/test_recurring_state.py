@@ -46,7 +46,7 @@ from coga.validate import _check_recurring_templates
 NOW = datetime(2026, 4, 22, 10, 0, 0)
 BUNDLED = (
     "autofix", "blackboard-size", "blocker-checks", "blocker-reminders",
-    "dream", "merge-prs", "resolve-conflicts",
+    "dream", "resolve-conflicts",
 )
 
 

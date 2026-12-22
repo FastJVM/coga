@@ -68,7 +68,6 @@ FRESH_RECURRING_SELECTION: tuple[str, ...] = (
     "blackboard-size",
     "blocker-reminders",
     "dream",
-    "merge-prs",
     "resolve-conflicts",
 )
 
