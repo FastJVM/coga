@@ -354,8 +354,8 @@ the deferrals and unresolved tickets in the run summary.
 
 Before delegation, create a unique writable temporary run directory outside
 every checkout. Copy the live Retro inputs into its read-only `evidence/`
-snapshot: every eligible resolved task artifact (the bare task
-Markdown file or the complete task directory, including sibling attachments
+snapshot: every eligible resolved task artifact (the complete
+task directory, including sibling attachments
 and its `events.log`), local contexts and workflows, and this Dream task's
 current `## Findings`. Use ordinary copies, not symlinks back to Dream's
 mutable checkout. Create a writable `progress.md` alongside `evidence/`, not

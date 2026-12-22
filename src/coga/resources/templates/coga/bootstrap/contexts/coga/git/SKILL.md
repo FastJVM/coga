@@ -20,7 +20,8 @@ is the exception: it always runs in its own temporary linked worktree, never
 in the owner's checkout, and uses the
 [recurring step scripts](#recurring-step-scripts). The branch step scripts switch between the base and the
 ticket branch, so Git's own refusal to switch over conflicting local changes
-applies.
+applies. They assume one live session per checkout and do not detect a second
+launch switching branches, so parallel ticket work needs separate checkouts.
 
 ## Ticket Git record
 

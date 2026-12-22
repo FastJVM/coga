@@ -117,7 +117,8 @@ is `coga status` and the ticket bodies; stage posture is
   [`docs/archive/roadmap.md`](../../../archive/roadmap.md).)
 - **Recurring runs are ordinary tickets with a stable identity (by
   2026-09-02).** One `recurring/<name>` task per template, the serviced
-  period recorded in the template's `## Recurring` section, completed runs cleaned up by Dream,
+  period recorded as `serviced_period:` in the template blackboard's `## Recurring` section,
+  finished runs deleted by their `git/recurring-exit` step script,
   `--force` as a real forced run, and `--all <path>` as the one scheduler
   entry point. Contracts: [`coga/recurring`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md),
   [`coga/recurring/scheduling`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md),
@@ -207,7 +208,7 @@ is `coga status` and the ticket bodies; stage posture is
   auto-launching `code/address-pr-comments` or blocking merges on unresolved
   threads, the owner reads them at the `review` gate before merging.
   Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) ("Code review
-  gate", "Obligations the merge does not discharge"). Evidence for the
+  gate", "Obligations that outlast a merge"). Evidence for the
   obligations rule (Dream 2026-W43): three tickets closed with recorded,
   unowned obligations — `marketing/fix-installer/release-0-4-1-so-new-context-files-publish`
   closed on the merge of PR #998 with its PyPI publication and
