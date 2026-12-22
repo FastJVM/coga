@@ -64,6 +64,19 @@ def test_peer_review_context_carries_the_authorship_caveat() -> None:
     assert "`open-pr` step" not in text
 
 
+def test_peer_review_context_bounds_reviewer_fixes() -> None:
+    text = " ".join(PEER_REVIEW_CONTEXT.read_text(encoding="utf-8").split())
+    # A correction the ticket already requires is fixed without asking.
+    assert "Fix a must-fix finding without asking when the correction" in text
+    # A fix that settles or reopens a decision goes to the owner first.
+    assert "Ask the owner through session conduct before a fix that settles" in text
+    # Correcting code never drops commits the remote already has.
+    assert "do not amend or squash commits the remote already has" in text
+    assert "`git push --force-with-lease`" in text
+    # Reconciling uses the rebase that keeps the live ticket.
+    assert "`git/ticket-enter/run.py rebase` with the ticket environment" in text
+
+
 def _all_workflow_files() -> list[Path]:
     roots = (
         BOOTSTRAP_WORKFLOWS,
