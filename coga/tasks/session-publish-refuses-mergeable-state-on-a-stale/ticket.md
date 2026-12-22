@@ -1,6 +1,6 @@
 ---
 title: Session publish refuses mergeable state on a stale branch
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-18 19:09
 agent: claude
@@ -27,7 +27,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
