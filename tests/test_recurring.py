@@ -455,7 +455,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return company
 
 
-@pytest.mark.parametrize("name", ["merge-prs", "resolve-conflicts"])
+@pytest.mark.parametrize("name", ["resolve-conflicts"])
 def test_delegating_period_inherits_repository_routing(
     repo: Path, name: str
 ) -> None:

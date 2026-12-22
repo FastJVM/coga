@@ -204,14 +204,16 @@ is `coga status` and the ticket bodies; stage posture is
   Revisit on a concrete wrong-branch handoff under the current
   ordinary-ticket workflow; recurring worktrees are outside it.
   See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
-- **The code review step stays a human gate (2026-09-13), with a merging
-  sweep (2026-12-19).** Rather than auto-launching a fix-up agent
+- **The code review step stays a human gate (2026-09-13), with a manual
+  merging command (2026-12-19).** Rather than auto-launching a fix-up agent
   or blocking merges on unresolved threads, the owner reads them at the
-  `review` gate before merging. The owner then chose the daily
+  `review` gate before merging. The owner then chose
   [`merge-prs`](../../../../src/coga/resources/templates/coga/bootstrap/merge-prs/ticket.md)
-  sweep to replace `address-pr-comments`: it addresses, verifies, reviews and
-  merges PRs whose ticket waits at that gate, and `coga close-merged` closes
-  them. The `address-pr-comments` step context, command and recurring sweep
+  to replace `address-pr-comments`: run by hand, it addresses, verifies,
+  reviews and merges PRs whose ticket waits at that gate, and
+  `coga close-merged` closes them. It is a command with an alias and must
+  never be a recurring job: PR #1389 shipped one, and the owner had it removed
+  on 2026-12-21. The `address-pr-comments` step context, command and recurring sweep
   were deleted on 2026-12-20; the `review` step is an inline owner
   instruction.
   Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) ("Code review

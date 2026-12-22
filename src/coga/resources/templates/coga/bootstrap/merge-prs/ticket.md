@@ -2,7 +2,7 @@
 title: Address, verify, review and merge open PRs
 # No `agent:` on purpose: a stateless bootstrap target with no explicit
 # main-agent choice resolves to the configured default, so a repository
-# without Claude still runs the delegated sweep with its own agent.
+# without Claude still runs the sweep with its own agent.
 ---
 
 ## Description
@@ -16,16 +16,18 @@ it once verification and review pass. After the last PR it runs
 `coga merge-prs` is a default alias for `coga launch bootstrap/merge-prs`. Pass
 one PR number or URL to scope the run, for example `coga merge-prs 631`; omit it
 to sweep every open PR. The optional selector arrives in the composed prompt's
-`## Launch arguments` JSON array. The `recurring/merge-prs` template runs the
-same command daily.
+`## Launch arguments` JSON array.
+
+This is a manual command: a human runs it when they want PRs merged. Never
+schedule it or delegate to it from a recurring template, because merging is
+the owner's decision.
 
 This target is stateless: do not create a task per run, edit this ticket, write
 results to any ticket blackboard, or run `coga bump`. Print the per-PR report,
 run `coga close-merged`, post the roll-up through `coga slack`, then end the
 session with `coga mark done bootstrap/merge-prs`.
 
-In the recurring queue there is no attending human. Follow the launch conduct
-for the run plan. For individual PRs, a request or finding
+Follow the launch conduct for the run plan. For individual PRs, a request or finding
 that needs a human answer gets one marker comment saying which decision is
 needed, and the PR is reported `needs-human` and left unmerged. `coga block` is
 not available: this target has no ticket to park.
@@ -87,8 +89,7 @@ Process PRs sequentially. Each PR goes through these steps in order and stops
 at the first step that reports a final status.
 
 1. **Preflight.** Start from the repository root. Confirm `git` and `gh` can
-   read the repository (`gh auth status`). In the recurring worktree use
-   `COGA_RECURRING_REMOTE`. Else use the current branch's upstream remote,
+   read the repository (`gh auth status`). Use the current branch's upstream remote,
    falling back to `origin` if unset. Query each PR afresh with
    `gh pr view <n> --json number,title,url,state,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,mergeable`
    and keep the observed head OID. Report PRs no longer open as `held`. Report and skip,
@@ -316,7 +317,7 @@ tickets through their own `coga mark done`.
 ### Close merged tickets
 
 After the last PR, run `coga close-merged` once from the original Coga
-root, including in the detached recurring worktree. It closes eligible
+root. It closes eligible
 owner gates and reports other merged tickets under the
 [close-merged contract](../close-merged/ticket.md).
 Copy its summary line into the report. A non-zero

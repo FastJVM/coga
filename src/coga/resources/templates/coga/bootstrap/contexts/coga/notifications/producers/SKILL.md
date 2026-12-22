@@ -46,9 +46,9 @@ owner can close it with the final bump or `coga mark done`.
 
 `coga create` and `coga ticket`; launch preparation;
 message-less intermediate `bump`; successful recurring creates; `coga retire`;
-and the `resolve-conflicts` and `merge-prs`
-templates, whose own period tasks emit nothing while their bootstrap
-delegates post one roll-up through `coga slack` and then end with the silent
+and the `resolve-conflicts` template, whose own period task emits nothing
+while its bootstrap delegate posts one roll-up through `coga slack` and then
+ends with the silent
 `coga mark done bootstrap/<name>` ([coga/cli](../../cli/SKILL.md#stateless-command-completion)).
 
 The [blocker-reminders template](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md) owns reminder eligibility,

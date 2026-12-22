@@ -92,7 +92,6 @@ src/coga/resources/templates/coga/coga.toml
 src/coga/resources/templates/coga/context.md
 src/coga/resources/templates/coga/contexts/.gitignore
 src/coga/resources/templates/coga/contexts/_template/SKILL.md
-src/coga/resources/templates/coga/recurring/merge-prs/ticket.md
 src/coga/resources/templates/coga/recurring/autofix/draft.py
 src/coga/resources/templates/coga/recurring/autofix/ticket.md
 src/coga/resources/templates/coga/recurring/autofix/ticket.py
