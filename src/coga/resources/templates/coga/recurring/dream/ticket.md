@@ -20,9 +20,8 @@ Dream is Coga's generic cleanup pass. It runs in two halves. The **decide**
 half reads the whole repo while it is still intact and classifies every
 housekeeping repair and knowledge change worth making. The **execute** half
 turns those decisions into reviewable PRs, tracked tickets, and safe
-repairs. Every Dream finding ends in a durable artifact — a PR, a ticket
-ticket, or a recorded marker — never only in this task's blackboard, which a
-later Dream run retires along with the task.
+repairs. Every Dream finding ends in a durable artifact — a PR, a ticket,
+or a recorded marker. Completion deletes this task and its blackboard.
 
 Dream is not REM. Repo/user-specific recurring maintenance belongs in a
 separate REM task under `coga/recurring/`, with its own cadence, phase
@@ -67,15 +66,15 @@ PRs, tickets, and markers a finding has to end in.
 Dream runs six phases in order. Phases 1–3 **decide** — they read the repo and
 record what to change. Phases 4–6 **execute** — they make the changes. Deciding
 before executing is deliberate: the knowledge scan and contract audit read the
-corpus while every done ticket still exists (Phase 4 may delete the eligible
-ones), so nothing is missed, and their findings steer the Retro pass.
+corpus while every done and canceled ticket still exists (Phase 4 may delete
+the eligible ones), so nothing is missed, and their findings steer the Retro pass.
 
 1. **validate-drift** — deterministic repo hygiene (edge worker).
 2. **knowledge scan** — sharded corpus read; classifies every finding.
 3. **contract audit** — sharded check of the contract surface against code
    reality.
-4. **Retro** — extracts durable knowledge from every eligible done
-   ticket in one pass.
+4. **Retro** — retires every eligible done and canceled ticket in one
+   pass, carrying forward durable knowledge and remaining work.
 5. **cleanup-orphan-markers** — delete-only orphan cleanup (edge worker).
 6. **disposition + run summary** — routes every finding to a durable home.
 
@@ -257,7 +256,7 @@ the coverage check; it never discards findings that shard already appended.
 
 Shard this phase to subagents that follow
 `<dream-dir>/scan/knowledge-scan.md`, using the scan mechanics above. This decide-half scan happens before
-Phase 4 so done-ticket evidence is still available.
+Phase 4 so done- and canceled-ticket evidence is still available.
 
 Merge the shards' findings into this task's blackboard under `## Findings`;
 Phase 4 reads that section when batching knowledge PRs. Keep each `extract`
@@ -276,13 +275,16 @@ proposal PRs.
 
 ### Phase 4 — Retro
 
-Extract durable knowledge from done tickets, then delete every eligible one.
-This pass processes **every eligible done ticket in a single run** — there is
-no per-run ticket cap and nothing is deferred to a later run. One corpus read
-with one running delta across all tickets is both cheaper than repeated capped
-runs and better at de-duplicating repeated facts.
+Extract durable knowledge from terminal tickets and pass any remaining
+work from canceled tickets to Phase 6. This pass processes **every eligible
+done and canceled ticket in a single run** — there is no per-run ticket cap
+and nothing is deferred to a later run. One corpus read with one running delta
+across all tickets is both cheaper than repeated capped runs and better at
+de-duplicating repeated facts. Dream is the scheduled retirement path for both
+statuses. Deletions in reviewable PRs land when those PRs merge.
 
-A done ticket is eligible when it passes the source checks below and:
+A done or canceled ticket is eligible when it passes the source checks below
+and:
 
 - its resolved task directory under `coga/tasks/` still exists; and
 - its blackboard `## Dev` section records no **live checkout**. Check every
@@ -310,31 +312,33 @@ A done ticket is eligible when it passes the source checks below and:
   Absent, empty and placeholder values such as `(not yet created)` do not
   block Retro. A probe that cannot answer (an unreadable branch list, an
   unreachable remote) counts as live; and
-- no open PR is adding its `## Retro` marker or deleting that resolved task
-  directory; and
+- no open PR touches any file under that resolved task directory. Check
+  changed paths, including attachments, renames and deletions. If PR coverage
+  cannot be verified, skip and report the ticket as `human-needed`; and
 - it is not a recurring run (`recurring/<name>`). A finished run is deleted at
   completion; one still on disk is an open run or a pending exit handoff,
   which the recurring sweep reports, not Retro input.
 
-A done ticket with a live checkout is retirement debt, not Retro input. Do
-not delegate it to Retro and do not invoke `coga retire` from
+Eligibility gates are the same for both statuses; the status only changes
+which Retro review rules apply. A done or canceled ticket with a live
+checkout, or with an open PR editing its directory, is skipped, not Retro
+input. Do not delegate it to Retro and do not invoke `coga retire` from
 Dream. Leave the ticket and its `## Dev` evidence on disk so the human can
-manage the checkout with Git and delete the ticket with `coga retire <slug>`.
-Phase 4 also leaves canceled tickets for retirement. For a canceled ticket,
-`coga retire <slug>` launches a review task from `retire.md` to carry forward
-lasting knowledge or file follow-ups before removing the source. List both
-kinds as deferred retirement debt in the run summary. After retirement
-removes the source ticket, the ordinary existence gate excludes it from
-Dream's candidate set.
+manage the checkout with Git; a later run retires it once the checkout is
+gone, or the human retires it sooner with `coga retire <slug>`. List each
+skipped live-checkout ticket, with its status and the live branch or path, as
+retirement debt in the run summary, and each open-PR skip with its PR. After
+retirement removes the source ticket, the ordinary existence gate excludes it
+from Dream's candidate set.
 
 A ticket whose directory is already gone is not a candidate; git history holds
 its record. A processed `## Retro` marker on a still-present directory does not
-settle the ticket — its deletion PR has not merged, so it stays eligible. Do
+settle the ticket. Check for an open PR before considering it again. Do
 not infer completion from branch names, stale comments, or old Dream notes —
-only the on-disk directory and open-PR state count.
+apply all the eligibility gates above.
 
-`<dream-dir>/retro-done-ticket.md` owns extraction and the disposition of
-sources present on the base. Unresolved adjacent bugs or unshipped scope are durable knowledge
+`<dream-dir>/retro-done-ticket.md` owns extraction, the canceled-ticket
+review, and the disposition of sources present on the base. Unresolved adjacent bugs or unshipped scope are durable knowledge
 unless the owning corpus already preserves them.
 
 Fetch the configured remote base before selecting sources or creating the
@@ -398,10 +402,10 @@ checkout boundary before reading evidence, loads the snapshot/corpus once,
 carries one running delta, and partitions coherent PR batches within the hard
 limits (≤5 source tickets, ≤3 knowledge files, ≤1 new context file, one
 theme). It first appends a `start` line to the writable `progress.md`, before
-any remote mutation, then records each classified ticket, opened PR and landed
-direct delete, and finally `complete`. Read that file
+any remote mutation, then records each classification, follow-up, pending
+deletion, opened PR and landed direct delete, and finally `complete`. Read that file
 when the subagent returns or terminates, before removing any paths. A missing
-required `pr` or `deleted` receipt means the outcome is unknown:
+required `pr`, `pending-delete` or `deleted` receipt means the outcome is unknown:
 the remote mutation may have succeeded before
 the worker stopped. Follow the Retro file's reconciliation checks against the fresh
 remote base branch and branch/PR state before retrying. Without `complete`,
@@ -414,10 +418,26 @@ Retro hands PR FYIs back as `pr` receipts in `progress.md` and never runs
 posts each FYI from its own checkout with
 `coga slack --task <this-dream-task>`, which appends the audit line locally.
 
+Retro also never files tickets in the isolated checkout. For a canceled
+ticket's remaining work it writes a `follow-up` receipt in `progress.md`
+naming the source slug and a follow-up file under `<run-dir>/follow-ups/`
+that holds the proposed title and description. Before removing the run
+directory, copy each one into this task's `## Findings` as a `gap` finding
+with `target:` from the file, `follow-up-of: <source-slug>` and the file's
+title and description verbatim. Phase 6 reconciles and files every such gap.
+A scratch file or this blackboard alone cannot justify deletion. For each
+source with follow-ups, verify one of two outcomes before cleanup:
+
+- A knowledge or reference-pin PR deletes the source and its body includes
+  every follow-up in full, so the work survives an interrupted run.
+- Retro recorded `pending-delete <slug>` and left the unreferenced source
+  with no new knowledge intact for Phase 6. Copy that receipt alongside its
+  findings. Only these sources can be deleted by Dream itself.
+
 For sources present on the base, a ticket that contributed durable
 knowledge is deleted in its theme's knowledge PR, which also records its
-`## Retro` marker. For an unreferenced ticket carrying no durable knowledge,
-follow Retro's local deletion and explicit Git handoff. Recovery is via
+`## Retro` marker. For an unreferenced ticket carrying no durable knowledge
+and no follow-ups, follow Retro's local deletion and explicit Git handoff. Recovery is via
 `git restore`. Retro never opens a marker-only PR. Retro also searches tracked
 files for durable references to each source task on the base, such as a README
 or doc link on `blob/<base>`. Before a deletion lands, it repoints each one
@@ -433,6 +453,9 @@ After the subagent returns, fetch the remote base branch and verify:
 - every direct delete is present on the remote base branch;
 - the isolated checkout holds nothing unlanded, by the check the
   Retro file's **Isolation boundary** defines;
+- every `follow-up` receipt is copied into `## Findings` and its source
+  has the verified PR or pending deletion described above.
+
 After these checks pass, remove the copied `coga.local.toml` and explicitly
 remove the linked worktree and its temporary branch, or delete the exact independent-clone
 directory. After recording the verified outcome on Dream's blackboard, delete
@@ -452,17 +475,19 @@ the temporary paths after verification.
 This run then ends blocked, never `done` — see the closing rule under
 `### Slack`.
 
-Summarize each knowledge PR, the directly-deleted no-knowledge tickets, and
-unresolved ordinary tickets in this run's blackboard.
+Summarize each knowledge PR, the directly-deleted no-knowledge tickets, the
+canceled tickets and their follow-ups (distinguish pending deletions from
+landed ones), the skipped
+live-checkout and open-PR tickets, and unresolved ordinary tickets in this
+run's blackboard.
 
 ### Phase 5 — cleanup-orphan-markers
 
 Recovery path for done tickets whose blackboard carries a processed Retro
 marker from a knowledge PR but whose task directory was not deleted by that
 PR. Phase 4 knowledge PRs delete the source directory in the same PR, so this
-pass should usually find nothing. A no-durable-knowledge ticket is direct-deleted
-by Phase 4 in the run and never carries a `## Retro` marker, so it can never be a
-candidate here; the gate still excludes any `result: no-new-durable-knowledge`
+pass should usually find nothing. Retro adds no marker to a ticket with
+no new knowledge. The gate still excludes any `result: no-new-durable-knowledge`
 marker left behind by an older run.
 
 Read `<dream-dir>/cleanup-orphan-markers/README.md`, then run
@@ -488,8 +513,8 @@ Result line: `pr-opened` when the PR is opened. If any gate is unclear, write
 
 ### Phase 6 — disposition + run summary
 
-Every Phase 1 `pr-proposal` or `human-needed` issue and every Phase 2 and Phase 3
-finding gets a durable home. The `## Findings` and
+Every Phase 1 `pr-proposal` or `human-needed` issue, Phase 2 or 3 finding
+and Phase 4 follow-up gets a durable home. The `## Findings` and
 `## Dream Skill: validate-drift` blackboard sections are an index of what Dream saw, not where decisions go to
 rest — this task is retired and its blackboard with it. A finding whose only
 record is this blackboard was lost, not reported.
@@ -515,9 +540,9 @@ on the main agent — file it with `code/with-self-review` instead.
 owner-directed state edit, even when an older recipe lists it in `PR Proposal`.
 Reroute those entries
 here before applying the PR-proposal rule. Read `coga/blackboard` for the
-remedy: done tickets follow Phase 4's Retro/retirement split, and a recurring
+remedy: done and canceled tickets follow Phase 4's Retro/retirement split, and a recurring
 writer's own state goes to that writer's owner. Do not create slimming tickets
-for done tickets. For live tickets needing cleanup or an owner decision,
+for done or canceled tickets. For live tickets needing cleanup or an owner decision,
 apply the grouping and ownership rule below to file or reuse a
 `brief-for-human` ticket with no branch or PR requirement. The owner can edit locally and share changes through ordinary Git. Dream does not rewrite another ticket's blackboard.
 
@@ -641,14 +666,14 @@ appended as `upstream-captured` in the run summary with their count. In the
 Coga source repo no `owner: coga` finding arises — every Coga-owned file is in
 this repo's own corpus — and this route does nothing.
 
-Route each remaining Phase 2 and Phase 3 finding by class:
+Route each remaining Phase 2 and Phase 3 finding and every Phase 4 follow-up by class:
 
 - `extract` — by the finding's `source:` line, which the knowledge-scan shard
   records from the source ticket's `status:` and `## Dev` section:
-  - `done` — already handled by Phase 4 (a knowledge PR, or — when the ticket
-    carried nothing durable — a direct `coga delete`). If Phase 4 skipped it
-    because an open PR already edits that ticket, it is in flight; report the
-    PR and do nothing.
+  - `done` or `canceled` — use the actual Phase 4 disposition. Report the
+    knowledge PR, reference-pin PR, direct deletion or deferral. Process
+    any `follow-up-of:` gaps separately, including pending deletions. If an
+    open PR prevented retirement, report the PR and leave the ticket alone.
   - `done+checkout` — the source ticket is retirement debt, deliberately left
     on disk so the human-typed `coga retire <slug>` stays valid. `coga retire`
     deletes a done ticket without Retro, so this finding is the only route
@@ -658,16 +683,14 @@ Route each remaining Phase 2 and Phase 3 finding by class:
     citing the source ticket by slug. The PR is `pr-required` like `stale`,
     and Dream leaves the ticket on disk. Also list the ticket under the run
     summary's retirement-debt section so the human can retire it.
-  - `canceled` — the source ticket is retirement debt, deliberately left on
-    disk so the human can retire it. That ticket is the durable artifact and
-    retirement is its consumer: `coga retire` launches a task to review the
-    source and carry forward lasting knowledge or file follow-ups. Open no PR
-    and file no carrier ticket, because a second copy decays while the source
-    stays fresh. List the finding in the run summary's retirement-debt section
-    with its slug, area, and one-line summary so the human can prioritize the
-    review. This is a standing condition
-    while the retirement backlog exists; the same findings recur until the
-    tickets are retired, and reporting them again each run is correct.
+  - `canceled+checkout` — the source ticket is retirement debt, left on disk
+    with its live checkout. Open no PR and file no carrier ticket: the source
+    stays the durable artifact, and the Phase 4 run that follows the
+    checkout's removal reviews it, as does `coga retire <slug>`, which
+    launches a task to review the source and carry forward lasting knowledge
+    or file follow-ups. List the finding in the run summary's retirement-debt
+    section with its slug, area, and one-line summary. The same finding recurs
+    each run while the checkout stays live, and reporting it again is correct.
 - `stale` — open a proposal PR that edits the named context or workflow to
   match reality. The PR is `pr-required`: a human reviews and merges it; Dream
   never auto-merges and never edits a context or workflow directly on `main`. Apply the
@@ -698,6 +721,26 @@ Route each remaining Phase 2 and Phase 3 finding by class:
   whether and how to add the context or workflow; a ticket is
   where that judgment happens, and unlike a blackboard note it survives this
   task's retirement.
+  A `gap` with `follow-up-of: <source-slug>` is a canceled ticket's
+  remaining work from Phase 4. Reconcile it the same way; when nothing owns
+  it, file it with its recorded title and pass its description through
+  `--description`, naming the source slug so readers can find its
+  history in `coga/log/retired/` after retirement. Record the owning ticket
+  for each follow-up.
+  If filing fails, leave the source intact where present and escalate under
+  Session conduct before completing the run.
+
+**May change — pending deletions.** Only after a complete, verified Phase 4,
+for each `pending-delete <slug>` require at least one follow-up. Verify that
+every follow-up for that exact source has an existing or newly created open
+ticket. Fetch the base again.
+Recheck Phase 4's eligibility gates and verify the canceled source still
+matches the fetched base. Repeat Retro's inbound-reference search and
+require no live references. If any check fails, leave the source in
+place and report why. Otherwise run `coga delete <slug>` in Dream's recurring
+worktree. Let recurring publication commit the deletion and retired log
+together with any new tickets. Do not commit or push separately. Never
+delete a PR source here.
 
 Then append one top-level `## Dream Run Summary` section to this task's
 blackboard: the generation time, a phase result table using the vocabulary
@@ -707,8 +750,9 @@ summaries, the number of entries appended to `coga/upstream-coga.md` (zero in
 the Coga source repo), links to every PR
 opened and ticket created, every `already ticketed as` line, the
 already-decided classes with their context citations, reused proposal PRs,
-the retirement-debt list with the `extract` findings each retirement unlocks, the
-machine-local validator issues, and any `human-needed` decisions or review
+the retirement-debt list (live-checkout tickets only) with the `extract`
+findings each retirement unlocks, the canceled tickets retired directly or
+awaiting PR merge, the machine-local validator issues, and any `human-needed` decisions or review
 gates. Keep it short enough for a human to scan.
 
 ### Slack
@@ -732,8 +776,8 @@ pending, the block makes the sweep count the run as a problem.
 
 Otherwise, run `coga mark done <this-dream-task>` once the blackboard is up to
 date and the Slack summary is posted. That is the last action — **do not
-delete this task yourself.** The run's durable artifacts — every PR, ticket
-ticket, and the Slack summary — carry the findings, so this run ticket and its
+delete this task yourself.** The run's durable artifacts — every PR, ticket,
+and the Slack summary — carry the findings, so this run ticket and its
 blackboard are disposable: completion's exit step publishes its removal and
 deletes it. Git history preserves the completed run.
 

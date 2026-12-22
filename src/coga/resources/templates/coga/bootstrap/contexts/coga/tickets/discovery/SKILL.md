@@ -86,8 +86,9 @@ other attachment changes dispatch. Attachments are never composed.
 task from the working tree regardless of status: the whole task directory
 and its attachments. The command makes no commit or audit
 entry. After an unstaged deletion, `git restore -- <path>` recovers tracked
-files. Use [`coga retire`](../../../../retire/ticket.md) for routine cleanup of
-a `done` or `canceled` ticket.
+files. Dream's Phase 4 retires eligible `done` and `canceled` tickets on its
+weekly run ([coga/lifecycle](../../lifecycle/SKILL.md)); use
+[`coga retire`](../../../../retire/ticket.md) to retire one sooner.
 
 ### Live-link warning
 

@@ -17,7 +17,7 @@ def test_retro_done_ticket_is_prompt_only_knowledge_extraction_procedure() -> No
     assert not text.startswith("---")
     assert "skill" not in text.replace("SKILL.md", "").replace("skill: retro/done-ticket", "")
     assert "prompt-only knowledge-extraction gate" in norm
-    assert "every eligible done ticket Dream passes in a" in text
+    assert "every eligible done and canceled ticket Dream" in norm
     assert "## Retro Contract" in text
     assert "delete every processed source task" in text
     assert "`pr-required` for knowledge edits and the source-task deletions" in text
@@ -31,7 +31,7 @@ def test_retro_done_ticket_is_prompt_only_knowledge_extraction_procedure() -> No
     assert "coga/skills" not in text and "bootstrap/skills" not in text
     assert "from importlib.resources import files" in text
     assert "Load the snapshot and\n  packaged corpus once before ticket-by-ticket extraction" in text
-    assert "The caller passes one or more exact done ticket slugs" in text
+    assert "The caller passes one or more exact done or canceled ticket slugs" in text
     assert "Retro partitions them into coherent PR" in norm
     assert "Do not:" in text
     assert "running in-memory delta" in text
@@ -91,7 +91,7 @@ def test_retro_reference_pin_route_has_no_markers_or_shared_run_branch() -> None
 
     assert "Never reuse another run's branch" in norm
     assert "its Source omits the Markers bullet (there are no markers)" in norm
-    assert "direct-deleted tickets and any reference-pin PR" in norm
+    assert "direct-deleted tickets, any reference-pin PR and every follow-up file" in norm
     assert "through the reference-pin PR when referenced" in norm
 
 
@@ -109,40 +109,73 @@ def test_retro_has_no_untracked_period_route() -> None:
     assert "a selected source task does not exist in the isolated base, a single coherent theme" in norm
 
 
-def test_no_surface_promises_retro_for_a_canceled_retire() -> None:
-    """`coga retire` reviews a canceled ticket through `retire.md`, never Retro.
-
-    The command, Retro, Dream, and the extension guide describe that route.
+def test_canceled_tickets_retire_through_dream_retro_and_retire_md() -> None:
+    """Dream's Retro reviews canceled tickets by `retire.md`'s rules; the manual
+    `coga retire` still launches the `retire.md` review, never Retro.
     """
     templates = TEMPLATES / "bootstrap"
     retire_py = (templates / "retire" / "ticket.py").read_text(encoding="utf-8")
-    scan = (DREAM / "scan" / "knowledge-scan.md").read_text(encoding="utf-8")
-    dream = (DREAM / "ticket.md").read_text(encoding="utf-8")
-    retro = RETRO.read_text(encoding="utf-8")
+    dream = " ".join((DREAM / "ticket.md").read_text(encoding="utf-8").split())
+    retro = " ".join(RETRO.read_text(encoding="utf-8").replace("**", "").split())
     extension_model = (
         templates / "contexts" / "coga" / "extension-model" / "SKILL.md"
     ).read_text(encoding="utf-8")
     retire_md = (templates.parents[2] / "retire.md").read_text(encoding="utf-8")
 
-    norm = {
-        name: " ".join(text.split())
-        for name, text in {
-            "retire.py": retire_py,
-            "scan": scan,
-            "dream": dream,
-            "retro": retro,
-            "extension-model": extension_model,
-        }.items()
-    }
-    for name, text in norm.items():
-        assert "runs Retro on" not in text, name
-        assert "runs Retro over" not in text, name
-        assert "retro a canceled" not in text, name
-        assert "the retro is multi-step" not in text, name
+    # Manual path: unchanged.
     assert "retro/done-ticket" not in retire_md
-    assert "Retro accepts only done tickets from Dream" in norm["retro"]
-    assert "from `retire.md` and launches it unless `--no-launch` is set" in norm["retire.py"]
-    assert "`coga retire <slug>` launches a review task" in norm["scan"]
-    assert "lists the finding under retirement debt rather than opening a PR" in norm["scan"]
-    assert "launches a review task from `retire.md`" in norm["dream"]
-    assert "deciding what to carry forward needs agent judgment" in norm["extension-model"]
+    assert "from `retire.md` and launches it unless `--no-launch` is set" in " ".join(
+        retire_py.split()
+    )
+    assert "deciding what to carry forward needs agent judgment" in " ".join(
+        extension_model.split()
+    )
+
+    # Retro: accepts canceled tickets and applies the retire.md review rules.
+    assert "Retro accepts only done tickets" not in retro
+    assert "nor `status: canceled`" in retro
+    assert "Read the cancellation reason in the ticket's `events.log`" in retro
+    assert (
+        "Abandoned design — the approach the ticket set out to build. It is not durable knowledge"
+        in retro
+    )
+    assert "Rejected approach and why" in retro
+    assert "Owner decision not to act" in retro
+    assert "When the reason is `Superseded by <new>`, the successor owns it" in retro
+    assert "Skip Done is a status, not a receipt for a canceled ticket" in retro
+    assert "follow-up <slug> — follow-ups/<slug>-<n>.md" in retro
+    assert "every piece of a canceled source's remaining work has its `follow-up` receipt" in retro
+
+    # Dream: copies follow-ups into findings before cleanup; Phase 6 files them.
+    assert "copy each one into this task's `## Findings` as a `gap` finding" in dream
+    assert "every `follow-up` receipt is copied into `## Findings`" in dream
+    assert (
+        "A `gap` with `follow-up-of: <source-slug>` is a canceled ticket's remaining work"
+        in dream
+    )
+    assert "Phase 4 also leaves canceled tickets for retirement" not in dream
+    assert "an open PR touches any file under the resolved task directory" in retro
+
+
+def test_dream_preserves_follow_ups_before_publishing_deletion() -> None:
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
+    dream = " ".join((DREAM / "ticket.md").read_text(encoding="utf-8").split())
+    phase4 = dream[dream.index("### Phase 4 — Retro") : dream.index("### Phase 5")]
+    phase6 = dream[dream.index("### Phase 6 — disposition") :]
+
+    # A knowledge or reference-pin PR can merge before Phase 6 files anything.
+    assert "For both PR types, include a `Follow-ups` section" in retro
+    assert "full title, target and description under its source slug" in retro
+    assert "its body includes every follow-up in full" in phase4
+
+    # Without a PR, only Dream can publish the source deletion with the tickets.
+    assert "Never direct-delete a source with follow-ups" in retro
+    assert "record `pending-delete <slug>` and leave the source intact" in retro
+    assert "Copy that receipt alongside its findings" in phase4
+    assert "every Phase 4 follow-up by class" in phase6
+    pending = phase6[phase6.index("May change — pending deletions") :]
+    assert pending.index("existing or newly created open ticket") < pending.index("coga delete")
+    assert "Recheck Phase 4's eligibility gates" in pending
+    assert "If any check fails, leave the source in place" in pending
+    assert "commit the deletion and retired log together with any new tickets" in pending
+    assert "Never delete a PR source here" in pending
