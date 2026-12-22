@@ -368,54 +368,8 @@ def test_status_order_by_created_field_beats_log_lines(repo: Path) -> None:
     assert result.output.index("alpha") < result.output.index("beta")
 
 
-# --- updated column: git fallback ------------------------------------------
-
-
-def test_git_updated_by_slug_folds_paths_onto_owning_tasks() -> None:
-    """Commits land on files; the `Updated` column is per task."""
-    from datetime import datetime
-
-    from coga.tasks import TaskRef
-    from coga.views import _git_updated_by_slug
-
-    refs = [
-        TaskRef(slug="dir", path=Path("/x/dir"), directory=None),
-        TaskRef(slug="solo", path=Path("/x/solo"), directory=None),
-    ]
-    old, new = datetime(2026, 6, 1), datetime(2026, 6, 9)
-    fold = _git_updated_by_slug(refs, {
-        "dir/ticket.md": old,
-        "dir/notes.txt": new,     # a sibling attachment touches the task
-        "solo/ticket.md": new,
-        "gone/ticket.md": new,    # belongs to no live task — dropped
-    })
-
-    # Newest wins across a task directory's files.
-    assert fold == {"dir": new, "solo": new}
-
-
-def test_git_updated_ignores_a_lookalike_sibling_directory() -> None:
-    """`foo-bar/` must not be folded onto the task `foo`."""
-    from datetime import datetime
-
-    from coga.tasks import TaskRef
-    from coga.views import _git_updated_by_slug
-
-    refs = [TaskRef(slug="foo", path=Path("/x/foo"), directory=None)]
-    stamp = datetime(2026, 6, 9)
-
-    fold = _git_updated_by_slug(refs, {"foo-bar/ticket.md": stamp})
-
-    assert fold == {}
-
-
-def test_status_updated_uses_only_activity_under_the_current_ref(git_repo) -> None:
-    """The bug: `mv` orphans every append-only log line under the old ref.
-
-    Log refs are path-qualified and lines are never rewritten, so a moved task
-    reads as though nothing ever happened to it. Git saw the rename, so the
-    column stays populated.
-    """
+def test_status_updated_ignores_git_commits_without_ticket_events(git_repo) -> None:
+    """A committed rename supplies no timestamp when the ticket has no events.log."""
     import subprocess
 
     from coga.paths import log_path
@@ -440,12 +394,11 @@ def test_status_updated_uses_only_activity_under_the_current_ref(git_repo) -> No
 
     assert result.exit_code == 0, result.output
     line = next(l for l in result.output.splitlines() if "new-name" in l)
-    # The audit log has no entry tagged `new-name`.
     assert line.rstrip().endswith("-"), line
 
 
 def test_status_updated_is_blank_without_git_rather_than_crashing(repo: Path) -> None:
-    """No git checkout (the `repo` fixture) degrades to the log-only column."""
+    """A ticket without events also lists successfully outside a Git checkout."""
     _task(repo, "alpha")
 
     result = report_cli(["status"])

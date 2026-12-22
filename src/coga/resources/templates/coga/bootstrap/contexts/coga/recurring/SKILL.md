@@ -179,7 +179,8 @@ checkouts.
 
 `coga recurring` sweeps due templates; `coga recurring launch <name>` (and
 default aliases such as `coga dream`) runs one now for the current period,
-whatever `serviced_period:` says, refused only by an open run;
+regardless of `serviced_period:`, subject to the
+[named launch checks](scheduling/SKILL.md#variants).
 `coga recurring list` inspects templates. If an enabled job has no local or packaged definition,
 the scan and `coga validate` identify its entry in `recurring/jobs.toml`.
 Remove that entry to stop selecting it. Validation also identifies unused

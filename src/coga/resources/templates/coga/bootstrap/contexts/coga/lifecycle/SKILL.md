@@ -156,9 +156,9 @@ The editable report lives in [bootstrap/status](../../../status/ticket.md),
 reached through a read-only alias. A pure read: no mutation, no network. It lists live tasks; `--all` adds
 terminal ones with separate counts. `coga status <dir>` limits to a subtree,
 `--no-recurse` to one level, `--dirs` lists plain directories instead; an
-unknown directory fails listing those that exist. `updated` comes from the
-task's last line in its `events.log`, falling back to the last commit touching its
-files (or `-` without git). `--blocked` shows one row per open ask on
+unknown directory fails listing those that exist. `updated` shows the latest
+event timestamp in the ticket's own `events.log`, or `-` if none is available.
+`--blocked` shows one row per open ask on
 `status: blocked` tasks. When the view covers `tasks/recurring/`, a one-line
 `Recurring` footer summarizes templates, due counts and load errors (full view:
 `coga recurring list`, [coga/recurring](../recurring/SKILL.md)).

@@ -138,9 +138,8 @@ classifies every issue, and appends `## Dream Skill: validate-drift` to this
 task's blackboard.
 
 The worker's default safe-repair pass runs `coga validate --json --fix`
-repo-wide. It appends a missing blackboard fence and rendered region to an
-existing ticket, either a standalone Markdown file or a directory's
-`ticket.md`. The repair preserves the ticket's frontmatter and body. It also
+repo-wide. It appends a missing blackboard fence and rendered region to the
+task directory's `ticket.md`, preserving its frontmatter and body. It also
 deletes orphan launch tmp areas in the out-of-checkout launch work root. The validator
 reports successful deletions as machine-local `orphan-tmp` fixes, which the
 worker excludes from commits. It reports failed deletions as warnings.
@@ -149,8 +148,8 @@ The worker's three buckets are inputs to Phase 6, not results. `direct-fix`
 repairs land in the safe-repair pass; Phase 6 routes `pr-proposal` issues to
 proposal PRs or covering tickets; `human-needed` issues are routed to hygiene
 tickets, one per validator `kind`, by the Phase 6 rule below. The
-`## Dream Skill: validate-drift` section is deleted with this task at the next firing, so an
-issue left only there was never reported.
+`## Dream Skill: validate-drift` section disappears with this task when the
+run completes, so an issue left only there was never reported.
 
 ### Decide-half scan mechanics (Phases 2 and 3)
 
@@ -342,8 +341,8 @@ review, and the disposition of sources present on the base. Unresolved adjacent 
 unless the owning corpus already preserves them.
 
 Fetch the configured remote base before selecting sources or creating the
-isolated branch. For each candidate, resolve the exact slug to the complete
-repository-relative task artifact (a Markdown file or a directory). Use
+isolated branch. For each candidate, resolve the exact slug to its
+repository-relative task directory. Use
 `git ls-tree <remote>/<base> -- <resolved task path>` with the literal path
 to check whether it exists on that base. A successful empty result establishes
 absence. Report a candidate absent from the base as `human-needed`, naming

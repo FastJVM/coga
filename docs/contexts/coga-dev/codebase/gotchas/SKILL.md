@@ -123,9 +123,10 @@ pitfalls live in [coga-dev/testing/environment](../../testing/environment/SKILL.
   sentence redundant. They compose into every repo's launches, not only
   this one's, so a rule about Coga's own source tree (`src/coga/`, the
   microkernel boundary) belongs in the `coga-dev/microkernel` topic, which
-  owns it; this repo's root `AGENTS.md` carries only a summary and pointer
-  (`coga/context.md` only describes the repo and names `coga-dev/principles`);
-  `test_packaged_prompt_layers_carry_no_coga_source_rules` pins that.
+  owns it. This repo's root `AGENTS.md` summarizes the rule and links to it.
+  `coga/context.md` describes the repo, points to `coga-dev/principles` and
+  carries the fail-loud rule. The test
+  `test_packaged_prompt_layers_carry_no_coga_source_rules` checks the shipped layers.
 - **Every `files("coga.<pkg>")` anchor must be a regular package.** On a
   directory without `__init__.py`, `importlib.resources.files` returns a
   `MultiplexedPath`; before 3.12 its `joinpath` takes one segment and it has

@@ -17,7 +17,7 @@ when a post fails, are defined in [`coga/notifications`](../SKILL.md).
 | `recurring/blocker-checks` answer to one ask, to the target owner, after the write; a delivery miss only warns ([job contract](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blocker-checks/ticket.md)) | flow |
 | `coga slack` FYI (the editable `bootstrap/slack` script; never a completion signal) | flow; important with `--important` |
 | `coga bump --message` FYI | flow |
-| Recurring `ticket.py` exits non-zero | important |
+| A task ticket's `ticket.py` or workflow step script exits non-zero (“script failed”) | flow by default, important when the caller sets `failure_important` (recurring and megalaunch) |
 | Completed period failed to advance declared state | important |
 | Dream validate-drift summary | flow |
 | `recurring/blackboard-size` weekly FYI listing blackboards over the size threshold, only when one is flagged ([job contract](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/recurring/blackboard-size/ticket.md)); a delivery miss only warns | flow |

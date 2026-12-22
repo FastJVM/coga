@@ -1061,8 +1061,8 @@ def run_recurring_named(
 ) -> int:
     """Run a named template now, in a temporary worktree like a sweep.
 
-    An explicit request: it runs the current period whatever
-    `serviced_period` says, refused only by an open run. Exits 2 when the run
+    Ignore `serviced_period` for the current period. The recurring owner,
+    template selection and open-run checks still apply. Exit 2 if the run
     was skipped, refused or failed.
     """
     detach_from_invoker()

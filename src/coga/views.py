@@ -3,40 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import PurePosixPath
 
 from coga.config import Config
 from coga.logfile import last_activity_for
 from coga.tasks import TaskRef
 from coga.ticket import Ticket
 
-
-def _git_updated_by_slug(
-    refs: list[TaskRef], commit_times: dict[str, datetime]
-) -> dict[str, datetime]:
-    """Fold `tasks/`-relative commit times onto the task that owns each path.
-
-    A commit under a task touches `<slug>/ticket.md` (or a sibling attachment),
-    never the task directory itself, so each path is walked up to the nearest
-    enclosing task directory. Paths belonging to no live task — a deleted or renamed-away
-    ticket — simply have no owner and drop out.
-
-    Resolution is per path rather than per task so the whole fold is one pass
-    over the commit map instead of a scan per row.
-    """
-    owners = {ref.id_slug: ref.id_slug for ref in refs}
-    out: dict[str, datetime] = {}
-    for path, stamp in commit_times.items():
-        candidate = PurePosixPath(path)
-        for anchor in (candidate, *candidate.parents):
-            slug = owners.get(anchor.as_posix())
-            if slug is None:
-                continue
-            # Newest wins: a task dir's files land here in arbitrary order.
-            if slug not in out or stamp > out[slug]:
-                out[slug] = stamp
-            break
-    return out
 
 def last_updated_map(cfg: Config, refs: list[TaskRef]) -> dict[str, datetime]:
     """Latest event per listed ticket, from its own `events.log`."""

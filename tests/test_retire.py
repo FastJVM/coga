@@ -392,6 +392,8 @@ def test_retire_alias_forwards_no_launch_for_a_canceled_ticket(repo: Path) -> No
     review = Ticket.read(repo / "tasks" / "retire-fix-retry-logic" / "ticket.md")
     body = " ".join(review.body.split())
     assert "cancellation reason in its `events.log`" in body
+    assert "`coga/tickets/discovery`" in body
+    assert "`coga/log.md` from Git history" in body
     assert "`coga delete fix-retry-logic`" in body
 
 

@@ -70,8 +70,9 @@ with its own interview kickoff.
 
 ## Order inside one call
 
-1. `apply_task_env` rewrites `COGA_TASK_*`; inherited `COGA_ASSIST_*` values
-   are dropped and re-minted only for a proven recorded assist
+1. `apply_task_env` rewrites `COGA_TASK_*` and clears inherited assist state.
+   When the operator is human and explicitly passes `--agent`, launch sets
+   `COGA_ASSIST_AGENT` for that step without recording an assist on the ticket
    ([human assist](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/human-assist/SKILL.md)).
 2. Compose the prompt, or use a caller's preflighted `composed_prompt`
    bytes (megalaunch), then append `prompt_suffix` (launch arguments only).
@@ -124,15 +125,14 @@ Secrets are minted per step from the freshly read config and ticket.
 Otherwise argv is
 `<cli> [launch_args...] [name_flag title] [session_id_flag uuid] <prompt>`.
 The agent's `launch_args` tokens (`shlex`-split, empty by default) also follow
-`<cli>` in the discussion shape, so every interactive spawn carries them; the
-recurring `analyze` argv does not ([agent config](../agent-config/SKILL.md)).
+`<cli>` in the discussion shape, so every interactive spawn carries them
+([agent config](../agent-config/SKILL.md)).
 Codex's interactive TUI attaches by default to a shared `codex app-server`
 daemon (observed in codex-cli 0.162.x) that spawns shell commands with its own
 environment, so the `COGA_*` variables above never reach them; the shipped
 `coga.toml` therefore sets `launch_args = "--no-daemon"` for codex. Core adds
 no built-in default. Codex rejects the flag only with `--remote` and the
-`agents`, `queue`, and `remote-control` subcommands, none of which Coga uses;
-the one-shot `codex exec` analyze argv already inherits the environment.
+`agents`, `queue`, and `remote-control` subcommands, none of which Coga uses.
 
 ## Large prompts
 

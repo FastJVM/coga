@@ -40,8 +40,8 @@ Derive an area's first routing key from ticket context and workflow refs and
 from knowledge namespaces, then use task paths and titles for tickets with no
 refs.
 
-- **Ticket evidence** — every bare task Markdown file and every task
-  directory's `ticket.md`, body and blackboard both. A `_`-prefixed directory
+- **Ticket evidence** — the body and blackboard of each task directory's
+  `ticket.md`. A `_`-prefixed directory
   under `coga/tasks/` (such as the parked `_v2/` wish list or `_template/`) is
   outside the corpus: read nothing there and emit no finding about it.
 - **Knowledge evidence** — every `SKILL.md` under the repo's configured

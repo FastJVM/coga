@@ -104,11 +104,8 @@ contexts = "docs/contexts"
 
 Contexts are the one primitive humans hand-edit as prose, so a repo may keep
 them beside its docs. Unset (the default) means `coga/contexts/`. Ref
-resolution, composition,
-`coga validate`, `coga create` / `coga ticket` checks and authoring sync, the
-`mark done` product-stranding guard (which excludes the Coga root and the
-current contexts root from its diff), and `coga init` / `coga uninstall` all
-follow it.
+resolution, composition, `coga validate`, `coga create` / `coga ticket` checks
+and authoring sync, and `coga init` / `coga uninstall` all follow it.
 
 **Anchor.** The value is relative to the **Git checkout root**, not the Coga
 root. The Coga root is `<checkout>/coga/` in the nested layout but the

@@ -225,7 +225,7 @@ repo chooses from.
   packaged workflow scripts and read the ticket's Git record. A frozen
   `enter:` / `exit:` names a script ref resolved under `workflows/_scripts/`,
   and `coga.step_scripts` only runs its `run.py` through
-  `launch_script.run_launch_hook`. Every Git command lives in
+  `launch_script.run_launch_hook`. The ticket-state enter and exit policy lives in
   `git/ticket-enter/run.py` and `git/ticket-exit/run.py`, with shared helpers
   in `git/_lib/ticket_git.py`, branch naming in `git/_lib/git_workflow.py`,
   and the publish bases that `git/session-exit` shares with them in
