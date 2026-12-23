@@ -63,6 +63,7 @@ def _record(
     model: str | None = "claude-opus-5",
     agent: str = "claude",
     tokens: tuple[int, int, int, int] | None = (1, 2, 3, 4),
+    user: str | None = None,
 ) -> UsageRecord:
     """A usage record ending at `ts`; `tokens=None` is a `usage_status: unknown` session."""
     input_tokens, cache_write, cache_read, output = tokens or (None,) * 4
@@ -81,6 +82,7 @@ def _record(
         cache_read_input_tokens=cache_read,
         output_tokens=output,
         usage_status="ok" if tokens else "unknown",
+        user=user,
     )
 
 
@@ -167,8 +169,50 @@ def test_render_keeps_every_model_bucket_and_states_the_floor() -> None:
           claude-opus-5  312.2M
           gpt-5.6-sol    140.2M
           <synthetic>       500
-          (unknown)           0"""
+          (unknown)           0
+        By user:
+          (unattributed): input 1.1M · cache write 2.0M · cache read 440.2M · output 9.1M · total 452.4M
+            claude / claude-opus-5: input 1.1M · cache write 2.0M · cache read 300.0M · output 9.1M · total 312.2M
+            codex / gpt-5.6-sol: input 0 · cache write 0 · cache read 140.2M · output 0 · total 140.2M
+            claude / <synthetic>: input 0 · cache write 0 · cache read 500 · output 0 · total 500
+            (unknown) / (unknown): input 0 · cache write 0 · cache read 0 · output 0 · total 0
+            claude / (unknown): input 0 · cache write 0 · cache read 0 · output 0 · total 0"""
     )
+
+
+def test_user_split_adds_up_and_keeps_a_zero_token_unattributed_row() -> None:
+    records = [
+        _record("2026-09-01T10:00:00Z", user="ann", tokens=(1, 2, 3, 4)),
+        _record("2026-09-02T10:00:00Z", user="marc", tokens=(10, 20, 30, 40)),
+        _record(
+            "2026-09-02T11:00:00Z", user="marc", agent="codex", model="gpt-5.6-sol",
+            tokens=(100, 0, 0, 0),
+        ),
+        _record("2026-09-03T10:00:00Z", tokens=None),
+        # Outside the window: must not reach any user row.
+        _record("2026-09-07T00:00:00Z", user="marc"),
+    ]
+
+    result = report.build_report(records, date(2026, 8, 31), date(2026, 9, 7))
+
+    assert report.render(result).split("By user:\n")[1] == (
+        "  marc: input 110 · cache write 20 · cache read 30 · output 40 · total 200\n"
+        "    claude / claude-opus-5: input 10 · cache write 20 · cache read 30 · output 40 · total 100\n"
+        "    codex / gpt-5.6-sol: input 100 · cache write 0 · cache read 0 · output 0 · total 100\n"
+        "  ann: input 1 · cache write 2 · cache read 3 · output 4 · total 10\n"
+        "    claude / claude-opus-5: input 1 · cache write 2 · cache read 3 · output 4 · total 10\n"
+        "  (unattributed): input 0 · cache write 0 · cache read 0 · output 0 · total 0\n"
+        "    claude / claude-opus-5: input 0 · cache write 0 · cache read 0 · output 0 · total 0"
+    )
+    users = result.to_dict()["users"]
+    assert [row["user"] for row in users] == ["marc", "ann", "(unattributed)"]
+    assert sum(row["total_tokens"] for row in users) == result.total_tokens
+    for row in users:
+        assert (
+            sum(pair["total_tokens"] for pair in row["agent_models"])
+            == row["total_tokens"]
+        )
+    assert users[0]["agent_models"][1]["agent_model"] == "codex / gpt-5.6-sol"
 
 
 def test_render_omits_the_floor_caveat_when_every_session_is_counted() -> None:
@@ -258,6 +302,9 @@ def test_main_json_carries_the_report_fields(
     assert payload["user"] == "marc"
     assert payload["models"] == [{"model": "claude-opus-5", "total_tokens": 20}]
     assert payload["agents"] == [{"agent": "claude", "total_tokens": 20}]
+    assert [(row["user"], row["total_tokens"]) for row in payload["users"]] == [
+        ("(unattributed)", 20)
+    ]
 
 
 def test_main_counts_duplicated_log_lines_once(

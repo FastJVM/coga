@@ -9,7 +9,7 @@ from coga.config import ConfigError, load_config
 from coga.usage import Rollup, load_records, rollup
 
 
-BY_CHOICES = ("task", "model", "agent", "step")
+BY_CHOICES = ("task", "model", "agent", "step", "user")
 
 
 app = typer.Typer(add_completion=False)
@@ -36,6 +36,12 @@ def usage(
         None,
         "--task",
         help="Include records for one task slug only.",
+    ),
+    user: str | None = typer.Option(
+        None,
+        "--user",
+        help='Include records for one user only (exact match; "(unattributed)" '
+        "selects records without a user).",
     ),
     json_output: bool = typer.Option(
         False,
@@ -64,6 +70,7 @@ def usage(
             since=since,
             until=until,
             task=task,
+            user=user,
         )
     except ValueError as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)

@@ -1005,9 +1005,11 @@ def test_capture_appends_schema_two_activity_record(
         outcome_status="completed",
         exit_code=0,
         exit_kind="done",
+        user="ann",
     )
 
     record = load_records(load_config(coga_os))[0]
+    assert record.user == "ann"
     assert record.schema == 2
     assert record.ts == "2026-06-23T13:00:00Z"
     assert record.started_at == "2026-06-23T12:00:00Z"
@@ -1233,6 +1235,62 @@ def test_usage_command_outputs_json(tmp_path: Path, monkeypatch) -> None:
     assert payload["by"] == "task"
     assert payload["overall"]["total_tokens"] == 10
     assert payload["groups"][0]["key"] == "work"
+
+
+def _seed_users(tmp_path: Path) -> None:
+    cfg = _usage_cfg(tmp_path)
+    append_record(cfg, _usage_record(user="ann"))
+    append_record(cfg, _usage_record(user="ann", agent="codex", model=None))
+    append_record(cfg, _usage_record(user="annie"))
+    # Written before the field existed: no `user` key at all.
+    old = json.loads(_usage_record().to_json())
+    del old["user"]
+    _legacy_log(tmp_path / "coga").write_text(
+        f"2026-06-23 12:00 [work] [system] {json.dumps(old)}\n",
+        encoding="utf-8", newline="\n",
+    )
+
+
+def test_usage_command_groups_by_user(tmp_path: Path, monkeypatch) -> None:
+    _seed_users(tmp_path)
+    monkeypatch.chdir(tmp_path / "coga")
+
+    result = report_cli(["usage", "--by", "user", "--json"])
+    text = report_cli(["usage", "--by", "user"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert [(row["key"], row["sessions"]) for row in payload["groups"]] == [
+        ("(unattributed)", 1), ("ann", 2), ("annie", 1),
+    ]
+    assert payload["overall"]["total_tokens"] == 40
+    assert "Usage totals by user" in text.output
+    assert "(unattributed)" in text.output
+
+
+@pytest.mark.parametrize(
+    ("user", "sessions"), [("ann", 2), ("(unattributed)", 1), ("an", 0)]
+)
+def test_usage_command_filters_by_exact_user(
+    tmp_path: Path, monkeypatch, user: str, sessions: int
+) -> None:
+    _seed_users(tmp_path)
+    monkeypatch.chdir(tmp_path / "coga")
+
+    result = report_cli(["usage", "--user", user, "--json"])
+    text = report_cli(["usage", "--user", user])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["overall"]["sessions"] == sessions
+    assert f"sessions={sessions} " in text.output
+
+
+def test_rollup_by_agent_and_model_pairs() -> None:
+    records = [_usage_record(), _usage_record(agent="codex", model=None)]
+
+    assert [row.key for row in rollup(records, by="agent/model").groups] == [
+        "claude / claude-sonnet-4", "codex / (unknown)",
+    ]
 
 
 def test_usage_command_counts_duplicated_lines_once(

@@ -916,7 +916,7 @@ def _run_delegated_task(
         result = launch_with_before_spawn(
             delegate, agent_override=agent_override, liveness_interval=liveness_interval,
             session_limit=session_limit, return_timeout=True, launch_context=launch_context,
-            before_spawn=start_period,
+            before_spawn=start_period, delegated_run_owner=ticket.owner or "",
         )
         cfg = load_config(cfg.repo_root)
         if result.kind == "timeout":

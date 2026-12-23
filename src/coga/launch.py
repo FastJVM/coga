@@ -270,15 +270,20 @@ def launch_recurring_period(
 def launch_with_before_spawn(
     task: str, *, agent_override: str | None, liveness_interval: float | None,
     session_limit: float | None, return_timeout: bool, launch_context: LaunchContext,
-    before_spawn: Callable[[], None],
+    before_spawn: Callable[[], None], delegated_run_owner: str,
 ) -> LaunchResult:
-    """Start delegated period bookkeeping just before spawning its agent."""
+    """Start delegated period bookkeeping just before spawning its agent.
+
+    `delegated_run_owner` is the recurring run's owner (`""` when it has none),
+    which the delegate's own ticket does not carry; usage is attributed to it.
+    """
     return _launch(
         task, args=None, agent_override=agent_override, prompt_report=False,
         liveness_interval=liveness_interval, session_limit=session_limit, return_timeout=return_timeout,
         script_failure_important=False, launch_context=launch_context,
         before_final_spawn=lambda _: before_spawn(), require_agent_target=True,
         record_launch=True, recurring_authorized=False,
+        delegated_run_owner=delegated_run_owner,
     )
 
 
@@ -299,6 +304,7 @@ def _launch(
     recurring_authorized: bool,
     agent_spawn_refusal: str | None = None,
     format_bridge: bool = False,
+    delegated_run_owner: str | None = None,
 ) -> LaunchResult:
     """Run the fixed launch phases; each may finish without starting an agent."""
     invocation = _LaunchInvocation(
@@ -317,6 +323,7 @@ def _launch(
         recurring_authorized=recurring_authorized,
         agent_spawn_refusal=agent_spawn_refusal,
         format_bridge=format_bridge,
+        delegated_run_owner=delegated_run_owner,
     )
     result = invocation._prepare_target()
     if result is not None:
@@ -370,6 +377,7 @@ class _LaunchInvocation:
         recurring_authorized: bool,
         agent_spawn_refusal: str | None = None,
         format_bridge: bool = False,
+        delegated_run_owner: str | None = None,
     ) -> None:
         self.task = task
         self.format_bridge = format_bridge
@@ -389,6 +397,7 @@ class _LaunchInvocation:
         self.record_launch = record_launch
         self.recurring_authorized = recurring_authorized
         self.agent_spawn_refusal = agent_spawn_refusal
+        self.delegated_run_owner = delegated_run_owner
         self.tmp_scope: run_state.TmpScope | None = None
 
     def _prepare_target(self) -> LaunchResult | None:
@@ -1127,6 +1136,7 @@ class _LaunchInvocation:
                     before_spawn=freeze_state_before_session,
                     record_launch=self.record_launch,
                     resolved_layers=resolved_layers,
+                    delegated_run_owner=self.delegated_run_owner,
                 )
             except ComposeError as exc:
                 _bail(str(exc))
@@ -1825,6 +1835,31 @@ def _wrap_request(slug: str, *, bootstrap: bool, scripted: bool, assist: str | N
     )
 
 
+def _usage_user(
+    cfg: Config,
+    ref: TaskRef | BootstrapRef,
+    ticket: Ticket,
+    *,
+    launch_context: LaunchContext,
+    authoring: bool,
+    delegated_run_owner: str | None,
+) -> str:
+    """The person a session's usage is attributed to; first match wins.
+
+    A recurring run belongs to its owner even when launched by hand, where
+    `launch_context` is `attended`. `delegated_run_owner` is None unless the
+    session is a delegated run. An empty owner falls back to the configured user.
+    """
+    if delegated_run_owner is not None:
+        return delegated_run_owner or cfg.current_user
+    if authoring:
+        return cfg.current_user
+    recurring = isinstance(ref, TaskRef) and ref.directory == "recurring"
+    if launch_context == "attended" and not recurring:
+        return cfg.current_user
+    return ticket.owner or cfg.current_user
+
+
 def spawn_agent_session(
     cfg: Config,
     ref: TaskRef | BootstrapRef,
@@ -1854,6 +1889,7 @@ def spawn_agent_session(
     include_blocker_preamble: bool = True,
     composed_prompt: str | None = None,
     resolved_layers: ResolvedPromptLayers | None = None,
+    delegated_run_owner: str | None = None,
 ) -> AgentSessionResult:
     """Spawn one agent process once.
 
@@ -1878,6 +1914,8 @@ def spawn_agent_session(
     session must leave a blocked ticket and its open asks intact.
     `composed_prompt` and `resolved_layers` carry already prepared prompt
     inputs. `assist_agent` gives lifecycle commands their audit attribution.
+    `delegated_run_owner` is set only for a delegated recurring run (see
+    `_usage_user`).
     """
     # A nested launch inherits its parent's process environment. Re-derive the
     # task metadata at this last shared boundary so an agent identifies the
@@ -2099,6 +2137,12 @@ def spawn_agent_session(
                 failure_output_truncated=output_tail.truncated,
                 failure_exception=failure_exception,
                 launch_marker=launch_marker,
+                user=_usage_user(
+                    cfg, ref, ticket,
+                    launch_context=launch_context,
+                    authoring=stateless_identity is not None,
+                    delegated_run_owner=delegated_run_owner,
+                ),
             )
         try:
             prompt_file.unlink()

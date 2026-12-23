@@ -29,9 +29,19 @@ infra (`coga.config`, `coga.tasks`, `coga.usage`, `coga.notification`).
    read, output) stay distinct because a future dollar line prices them
    differently. A labeled `By agent:` split and a `By model:` split follow,
    each largest first. Every rollup bucket is a row: `(unknown)` for an empty
-   agent or a null model and `<synthetic>` are never dropped. An empty window
-   still renders its header and says so. `--json` carries the same data as
-   `user`, `non_cache_read_tokens`, `agents`, and `models`.
+   agent or a null model and `<synthetic>` are never dropped. A `By user:`
+   split comes last: one line per user with the four categories and a total,
+   largest first, each followed by the same line per `<agent> / <model>` pair.
+   Records without a user form the `(unattributed)` row, shown whenever it has
+   a session, so user totals add up to the overall total. The lines are
+   labeled rather than aligned because Slack's font is proportional. Who a
+   record belongs to is decided at capture
+   ([activity-capture](../../internals/activity-capture/SKILL.md#user-attribution)).
+   Posting names and per-person counts to this channel is intended (owner,
+   2026-12-22). An empty window still renders its header and says so. `--json`
+   carries the same data as `user` (who ran the report),
+   `non_cache_read_tokens`, `agents`, `models`, and `users` (each with
+   `agent_models`).
 3. **Post.** `ticket.py` finds `report.py` through `$COGA_COGA_OS_ROOT`
    (`coga launch` copies only `ticket.py` into the period task), renders the
    default window, and supplies the period ticket's owner (or
@@ -69,8 +79,7 @@ infra (`coga.config`, `coga.tasks`, `coga.usage`, `coga.notification`).
 Out of scope, by the owner's decision: dollar figures and plan comparison
 (an API-equivalent-value line would need the set-aside cost proxy revived;
 see [coga-dev/internals/usage-pricing](../../internals/usage-pricing/SKILL.md)),
-per-person attribution of records (the header names only the configured
-user who runs the job), and closing the coverage gaps the floor caveats —
+and closing the coverage gaps the floor caveats —
 unrecorded non-Coga sessions, recipe runs that record nothing, and
 `usage_status: unknown` sessions.
 

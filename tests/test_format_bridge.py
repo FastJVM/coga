@@ -707,7 +707,7 @@ def test_other_launch_entry_points_skip_format_admission(bx, monkeypatch, entry)
     if entry == "period":
         launch.launch_recurring_period("recent", **options)
     elif entry == "delegated":
-        launch.launch_with_before_spawn("recent", **options, return_timeout=True, before_spawn=lambda: None)
+        launch.launch_with_before_spawn("recent", **options, return_timeout=True, before_spawn=lambda: None, delegated_run_owner="marc")
     else:
         launch.launch("recent", prompt_report=entry == "report")
 
