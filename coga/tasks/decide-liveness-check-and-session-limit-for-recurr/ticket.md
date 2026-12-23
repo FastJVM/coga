@@ -3,7 +3,28 @@ title: Cap unattended recurring sessions at 2 h by default
 status: active
 owner: nicktoper
 created: 2026-12-22 11:44
-workflow: code/with-review
+workflow:
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    assignee: owner
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -178,3 +199,72 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/decide-liveness-check-and-session-limit-for-recu
+base: main
+remote: origin
+
+## Implement handoff
+
+- The owner approved the plan in session. `resolve_session_limit` takes an
+  optional `default=None`, unlike its two siblings, so megalaunch and any
+  repo-local copy of its script keep working unchanged. Tradeoff: a new caller
+  that forgets the default silently gets no limit.
+- `session_limit` in `[launch]` is shared, so setting it also caps megalaunch
+  sessions. The `coga.toml` template comment says so.
+- No `coga/recurring` topic states the defaults; none needed a change.
+- Remaining: review and PR. Native Windows and macOS runs are deferred to
+  release.
+
+## PR
+
+```yaml
+title: Cap unattended recurring sessions at 2 h by default
+author: claude
+author_evidence: Implement session ran Claude Code (Claude Opus 5.6).
+head: 96bb74b9feaaa4c1d5a58bd5c2fec926f5983309
+base: 481947b29c09e85f2f91e9018d3d0ab2b0ab15f2
+depth: deep
+rationale: >-
+  Small diff, but it changes when unattended agents are stopped and has no
+  independent review yet.
+implementation: >-
+  Unattended recurring runs on POSIX now pass a 7,200 s session limit to the
+  direct and delegated launch. Environment and config values win, including an
+  explicit 0, which a new Config presence flag tells apart from an absent key.
+  Interactive and native Windows runs and megalaunch get no default.
+deviations: >-
+  None from the ticket. The resolver's default argument is optional so
+  megalaunch callers are unchanged.
+limitations: >-
+  No live two-hour agent session was run; tests check the value passed to each
+  launch path. The Windows case is simulated on Linux. Native Windows and
+  macOS verification is deferred to release.
+files:
+  src/coga/config.py: Record whether session_limit is present in config.
+  src/coga/recurring_runner.py: Supply the default for unattended POSIX runs.
+  src/coga/session_limits.py: Resolve env, then config, then the caller's default.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: Document the recurring defaults.
+  src/coga/resources/templates/coga/coga.toml: Update the comment and sample value.
+  tests/test_config.py: Cover the presence flag.
+  tests/test_megalaunch.py: Cover megalaunch getting no default session limit.
+  tests/test_recurring.py: Cover precedence, both launch paths, interactive and Windows.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review belongs to a later workflow step.
+checks:
+  - command: >-
+      ls -S tests/test_*.py | PYTHONPATH=$PWD/src TERM=dumb xargs -P5 -I{}
+      .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp=<per-file dir> {}
+    status: passed
+    head: 96bb74b9feaaa4c1d5a58bd5c2fec926f5983309
+    base: 481947b29c09e85f2f91e9018d3d0ab2b0ab15f2
+    detail: >-
+      Full suite, all 91 test files, one process per file and five at a time.
+      3372 passed, 27 skipped, 0 failed in 159 s. Pop!_OS 24.04, Python 3.12.12;
+      Python 3.11 was not run.
+```
