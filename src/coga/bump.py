@@ -361,7 +361,7 @@ def advance_step(
     if notify_slack:
         # `fatal=False`: the step advance is already on disk above. An
         # undeliverable FYI must not abort `coga bump` before it reaches
-        # `emit_done_marker`, or the supervised REPL hangs to its idle timeout.
+        # `emit_done_marker`, or the supervised REPL hangs to its liveness interval.
         post(cfg, slack_text, task_path=ref.path, owner=owner, fatal=False)
 
 

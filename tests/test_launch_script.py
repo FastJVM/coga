@@ -475,8 +475,8 @@ def test_script_block_returns_internal_script_stop_kind(
         args=[],
         agent_override=None,
         prompt_report=False,
-        idle_timeout=None,
-        max_session=None,
+        liveness_interval=None,
+        session_limit=None,
         return_timeout=True,
         script_failure_important=True,
     )
@@ -1377,10 +1377,10 @@ def test_read_only_refusals_never_publish_or_prepare_agents(
     assert {p: p.read_bytes() for p in read_only_repo.rglob("*") if p.is_file()} == before
 
 
-@pytest.mark.parametrize("option", ["--agent", "--prompt-report", "--idle-timeout", "--max-session", "--return-timeout", "--script-failure-important"])
+@pytest.mark.parametrize("option", ["--agent", "--prompt-report", "--liveness-interval", "--session-limit", "--return-timeout", "--script-failure-important"])
 def test_read_only_rejects_agent_options_before_config(option: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(launch_module, "load_config", _fail("config loaded"))
-    values = ["codex"] if option == "--agent" else ["1"] if option in {"--idle-timeout", "--max-session"} else []
+    values = ["codex"] if option == "--agent" else ["1"] if option in {"--liveness-interval", "--session-limit"} else []
     result = CliRunner().invoke(app, ["launch", "--read-only", option, *values, "bootstrap/inspect"])
     assert result.exit_code == 2, result.output
 

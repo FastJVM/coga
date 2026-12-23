@@ -19,7 +19,7 @@ and the picker, require stdin and stdout to be TTYs. The TTY is transport,
 not approval: the composed `megalaunch` conduct layer tells the agent to
 announce its plan and continue, and to end in `coga block` when it truly
 needs the owner; a normal final reply does not release the queue. Idle and
-max-session backstops are armed with the same resolution recurring uses; a
+session-limit backstops are armed with the same resolution recurring uses; a
 timeout names its trigger and duration. A task chains through at most 8
 agent steps per run (`failed: exceeded 8 unattended steps`), and an exit that
 changes neither step nor status is `failed`.

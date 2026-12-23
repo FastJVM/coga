@@ -114,17 +114,17 @@ class Config:
     ticket_fields: dict[str, TicketField] = field(default_factory=dict)
     obsolete_git_config: bool = False
     # Liveness limits for the interactive REPLs `coga recurring` spawns, from
-    # the shared `[launch]` table. None = no limit from config. The idle timeout
+    # the shared `[launch]` table. None = no limit from config. The liveness interval
     # also keeps a presence flag because that limit has a built-in default:
-    # `[launch].idle_timeout = 0` must explicitly disarm it rather than collapse
+    # `[launch].liveness_interval = 0` must explicitly disarm it rather than collapse
     # to "omitted" and re-enable the default. The env overrides
-    # (`COGA_REPL_IDLE_TIMEOUT` / `COGA_REPL_MAX_SESSION`) still win over these;
+    # (`COGA_REPL_LIVENESS_INTERVAL` / `COGA_REPL_SESSION_LIMIT`) still win over these;
     # see `coga.session_limits`. Attended `coga launch` does not read them
     # — only the unattended sweep arms a limit, so a human's session is never
     # killed by a committed default.
-    launch_idle_timeout: float | None = None
-    launch_idle_timeout_present: bool = False
-    launch_max_session: float | None = None
+    launch_liveness_interval: float | None = None
+    launch_liveness_interval_present: bool = False
+    launch_session_limit: float | None = None
     launch_work_dir: Path | None = None
     # Shared recurring policy; zero disables the control-history idle gate.
     recurring_idle_days: int = 14
@@ -323,6 +323,13 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     local_path = local_config_path(root)
     local = _read_toml(local_path) if local_path.is_file() else {}
 
+    for source, settings in (("coga.toml", shared), ("coga.local.toml", local)):
+        launch = settings.get("launch")
+        if isinstance(launch, dict):
+            for old, new in (("idle_timeout", "liveness_interval"), ("max_session", "session_limit")):
+                if old in launch:
+                    raise ConfigError(f"{source} [launch].{old} was replaced by [launch].{new}")
+
     version = shared.get("version")
     if version != 1:
         raise ConfigError(f"Unsupported coga.toml version: {version!r} (expected 1)")
@@ -410,9 +417,9 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
     # Retired with phone-home: still validated so existing configs load, but inert.
     _resolve_telemetry_enabled(shared.get("telemetry"), local.get("telemetry"))
     (
-        launch_idle_timeout,
-        launch_idle_timeout_present,
-        launch_max_session,
+        launch_liveness_interval,
+        launch_liveness_interval_present,
+        launch_session_limit,
         launch_work_dir,
     ) = _parse_launch(shared.get("launch"), local.get("launch"))
     contexts_dir = _parse_layout(shared.get("layout"), root)
@@ -467,11 +474,11 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         extensions=extensions,
         ticket_fields=ticket_fields,
         obsolete_git_config="git" in shared or "git" in local,
-        launch_idle_timeout=launch_idle_timeout,
-        launch_idle_timeout_present=launch_idle_timeout_present,
+        launch_liveness_interval=launch_liveness_interval,
+        launch_liveness_interval_present=launch_liveness_interval_present,
         recurring_idle_days=_parse_recurring(shared.get("recurring")),
         session_exit=_parse_session(shared.get("session")),
-        launch_max_session=launch_max_session,
+        launch_session_limit=launch_session_limit,
         launch_work_dir=launch_work_dir,
         owner=owner,
         contexts_dir=contexts_dir,
@@ -620,7 +627,7 @@ _ALLOWED_SHARED_GIT_KEYS: frozenset[str] = frozenset({
 # `worktrees_ticket_owned` are shared repo policy and `_parse_git`
 # intentionally reads them only from coga.toml.
 _ALLOWED_LOCAL_GIT_KEYS: frozenset[str] = frozenset({"enabled"})
-_LAUNCH_LIMIT_KEYS = frozenset({"idle_timeout", "max_session"})
+_LAUNCH_LIMIT_KEYS = frozenset({"liveness_interval", "session_limit"})
 _ALLOWED_LOCAL_LAUNCH_KEYS = frozenset({"work_dir"})
 _ALLOWED_LAUNCH_KEYS = _LAUNCH_LIMIT_KEYS | _ALLOWED_LOCAL_LAUNCH_KEYS
 _ALLOWED_TICKET_KEYS: frozenset[str] = frozenset({"fields"})
@@ -1500,9 +1507,9 @@ def _parse_launch(
 ) -> tuple[float | None, bool, float | None, Path | None]:
     """Parse launch scratch settings and the recurring sweep's liveness limits.
 
-    `idle_timeout` / `max_session` are seconds (int or float). A `<= 0` or
+    `liveness_interval` / `session_limit` are seconds (int or float). A `<= 0` or
     non-finite value disarms that limit (returns None), matching the env-var
-    override's "off" contract in `coga.recurring_runner`. `idle_timeout`
+    override's "off" contract in `coga.recurring_runner`. `liveness_interval`
     returns a separate presence flag so an explicit disarm can beat the built-in
     recurring default; omitted keys are None/False. These are defaults for the
     *unattended* sweep only — attended `coga launch` never reads them.
@@ -1547,9 +1554,9 @@ def _parse_launch(
         return seconds
 
     return (
-        _seconds("idle_timeout"),
-        "idle_timeout" in shared,
-        _seconds("max_session"),
+        _seconds("liveness_interval"),
+        "liveness_interval" in shared,
+        _seconds("session_limit"),
         local_work_dir or shared_work_dir,
     )
 

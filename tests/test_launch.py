@@ -1621,19 +1621,19 @@ def test_launch_resolves_op_secret_but_scrubs_1password_auth_from_agent(
 def test_direct_launch_timeout_exits_non_zero(
     active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A public `coga launch --idle-timeout` timeout must fail loud.
+    """A public `coga launch --liveness-interval` timeout must fail loud.
 
     Recurring gets an internal return-value path so it can record the watchdog
     timeout and continue its sweep, but the visible CLI should still propagate
     the supervisor's non-zero timeout code to scripts and shells.
     """
     _allow_interactive_tty(monkeypatch)
-    # Native Windows refuses the explicit `--idle-timeout` flag (covered in
-    # test_cli); the same propagation contract holds for `--max-session`.
+    # Native Windows refuses the explicit `--liveness-interval` flag (covered in
+    # test_cli); the same propagation contract holds for `--session-limit`.
     if os.name == "nt":
-        option, reason = "--max-session", "max-session (wall-clock exceeded 1s)"
+        option, reason = "--session-limit", "session-limit (wall-clock exceeded 1s)"
     else:
-        option, reason = "--idle-timeout", "idle-timeout (no REPL activity for 1s)"
+        option, reason = "--liveness-interval", "liveness-interval (no REPL activity for 1s)"
 
     def fake_supervisor(*args, **kwargs):  # type: ignore[no-untyped-def]
         return ReplOutcome(_TIMEOUT_EXIT_CODE, "timeout", reason)
@@ -3161,8 +3161,8 @@ def test_launch_returns_spawned_bootstrap_termination_kind(
         args=[],
         agent_override=None,
         prompt_report=False,
-        idle_timeout=900.0,
-        max_session=None,
+        liveness_interval=900.0,
+        session_limit=None,
         return_timeout=True,
     )
 
@@ -3196,8 +3196,8 @@ def test_launch_before_spawn_callback_runs_at_bootstrap_spawn_boundary(
     kind = launch_module.launch_with_before_spawn(
         "bootstrap/orient",
         agent_override=None,
-        idle_timeout=900.0,
-        max_session=None,
+        liveness_interval=900.0,
+        session_limit=None,
         return_timeout=True,
         launch_context="recurring",
         before_spawn=lambda: events.append("before-spawn"),
@@ -3216,8 +3216,8 @@ def test_python_launch_uses_ordinary_defaults(
     calls = []
     def supervisor(*args, **kwargs):
         calls.append(kwargs)
-        assert kwargs["idle_timeout"] is None
-        assert kwargs["max_session"] is None
+        assert kwargs["liveness_interval"] is None
+        assert kwargs["session_limit"] is None
         return ReplOutcome(0, "natural")
     monkeypatch.setattr(launch_module, "run_with_done_marker", supervisor)
     result = launch_module.launch("bootstrap/orient")
@@ -3309,8 +3309,8 @@ def test_launch_before_spawn_callback_skipped_on_preflight_refusal(
         launch_module.launch_with_before_spawn(
             "bootstrap/orient",
             agent_override=None,
-            idle_timeout=900.0,
-            max_session=None,
+            liveness_interval=900.0,
+            session_limit=None,
             return_timeout=True,
             launch_context="recurring",
             before_spawn=lambda: events.append("before-spawn"),
@@ -3764,8 +3764,8 @@ def test_human_assist_without_tty_refuses_before_alignment(
             str(created["slug"]),
             agent_override="claude",
             prompt_report=False,
-            idle_timeout=None,
-            max_session=None,
+            liveness_interval=None,
+            session_limit=None,
             return_timeout=False,
         )
 
@@ -3790,8 +3790,8 @@ def test_human_assist_without_tty_does_not_protect_rewritten_log(
             str(created["slug"]),
             agent_override="claude",
             prompt_report=False,
-            idle_timeout=None,
-            max_session=None,
+            liveness_interval=None,
+            session_limit=None,
             return_timeout=False,
         )
 
@@ -4135,8 +4135,8 @@ def test_conduct_is_a_composed_layer_not_a_prompt_suffix(
         args=[],
         agent_override=None,
         prompt_report=False,
-        idle_timeout=None,
-        max_session=None,
+        liveness_interval=None,
+        session_limit=None,
         return_timeout=False,
     )
 
@@ -4519,8 +4519,8 @@ def test_delegated_orientation_keeps_callers_checkout(
     launch_module.launch_with_before_spawn(
         "bootstrap/orient",
         agent_override=None,
-        idle_timeout=None,
-        max_session=None,
+        liveness_interval=None,
+        session_limit=None,
         return_timeout=True,
         launch_context="recurring",
         before_spawn=lambda: None,

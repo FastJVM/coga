@@ -124,7 +124,7 @@ def test_problem_lines_are_selected(seeded: Path, message: str, actor: str, why:
     "run 2026-12-09 ok",
     '{"usage_status":"ok","outcome_status":"completed","exit_kind":"natural"}',
     '{"usage_status":"ok","outcome_status":"interrupted","exit_kind":"natural"}',
-    "launched (operator=claude, idle_timeout=900)",
+    "launched (operator=claude, liveness_interval=900)",
     "blocked: what timeout should we use?",
     '{"usage_status":"ok","outcome_status":"interrupted","exit_kind":"crash","exit_code":130}',
     '{"usage_status":"ok","exit_code":0,"request":"Explain Traceback (most recent call last):"}',

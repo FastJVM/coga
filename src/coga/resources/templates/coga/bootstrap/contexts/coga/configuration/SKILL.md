@@ -95,7 +95,7 @@ explained beside the key in the shipped `coga.toml`.
 | `[notification.slack]` | `webhook`, `important_webhook`, `enabled`, `gifs`, `users` | both; local wins ([coga/notifications](../notifications/SKILL.md)) |
 | `[recurring]` | `idle_days` (non-negative integer, default `14`; `0` disables inactivity gating) | shared only |
 | `[session]` | `exit` (step script ref run when the outermost `coga` process ends, default `"git/session-exit"`; `""` disables session publication, for example in a repo not using Git); see [session publish](../git/session-publish/SKILL.md) | shared only |
-| `[launch]` | `idle_timeout`, `max_session` | shared only |
+| `[launch]` | `liveness_interval`, `session_limit` | shared only |
 | `[launch]` | `work_dir` | both, local wins ([coga/launch](../launch/SKILL.md#run-state)) |
 | `[ticket]` / `[ticket.fields.<name>]` | `fields` / `description`, `values`, `default`, `required` | shared ([coga/tickets](../tickets/SKILL.md)) |
 | `[layout]` | `contexts` | shared only ([coga/context-layout](../context-layout/SKILL.md)) |

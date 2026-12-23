@@ -212,7 +212,7 @@ def mark_blocked(
         owner=owner,
         image_url=image_url,
         # `coga block` ends the session: a Slack outage must not keep the
-        # blocked ticket's agent REPL alive to its idle timeout.
+        # blocked ticket's agent REPL alive to its liveness interval.
         fatal=False,
     )
 

@@ -72,7 +72,7 @@ it from the supervisor outcome:
 - `failed`: any other crash, any non-zero natural result (including the
   non-TTY fallback's `natural -SIGINT` and a natural 130), or another
   exception on the spawn path.
-- `timed_out`: idle or max-session teardown.
+- `timed_out`: liveness or session limit teardown.
 - `unknown`: no classification was reached.
 
 ## Capture point and gates

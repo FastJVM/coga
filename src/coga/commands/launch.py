@@ -9,14 +9,14 @@ import typer
 from coga import launch as launch_service
 from coga.oscompat import process_exit_status
 
-WINDOWS_IDLE_TIMEOUT_REFUSAL = (
-    "--idle-timeout is unavailable on native Windows: the agent owns the "
+WINDOWS_LIVENESS_INTERVAL_REFUSAL = (
+    "--liveness-interval is unavailable on native Windows: the agent owns the "
     "console directly, so Coga cannot observe its output to measure "
-    "idleness. Use --max-session <seconds> for a wall-clock limit instead."
+    "idleness. Use --session-limit <seconds> for a wall-clock limit instead."
 )
 
 
-def _idle_timeout_unavailable() -> bool:
+def _liveness_interval_unavailable() -> bool:
     return os.name == "nt"
 
 
@@ -45,22 +45,22 @@ def launch(
         "--prompt-report",
         help="Print composed prompt layers and approximate token counts, then exit without launching.",
     ),
-    idle_timeout: float | None = typer.Option(
+    liveness_interval: float | None = typer.Option(
         None,
-        "--idle-timeout",
+        "--liveness-interval",
         help="Tear down a stalled interactive REPL after this many seconds with "
         "no output or input (it never signalled done). Off by default — an "
         "attended launch waits indefinitely. `coga recurring` sets it so one "
         "stuck agent can't block the sweep. Unavailable on native Windows; "
-        "use --max-session there.",
+        "use --session-limit there.",
     ),
-    max_session: float | None = typer.Option(
+    session_limit: float | None = typer.Option(
         None,
-        "--max-session",
+        "--session-limit",
         help="Tear down an interactive REPL after this many seconds of wall-clock, "
         "even while it is still producing output (the runaway-loop case idle "
         "timeout misses). Off by default. `coga recurring` sets it from "
-        "`[launch].max_session` so a busy-but-wedged agent can't block the sweep.",
+        "`[launch].session_limit` so a busy-but-wedged agent can't block the sweep.",
     ),
     return_timeout: bool = typer.Option(
         False,
@@ -80,17 +80,17 @@ def launch(
     ),
 ) -> None:
     """Compose context, start work on a task."""
-    if idle_timeout is not None and _idle_timeout_unavailable():
+    if liveness_interval is not None and _liveness_interval_unavailable():
         # Refuse before any state change, and keep the CLI's final sweep from
         # publishing pre-existing dirt on the way out (exit stays 2).
-        typer.secho(WINDOWS_IDLE_TIMEOUT_REFUSAL, fg=typer.colors.RED, err=True)
+        typer.secho(WINDOWS_LIVENESS_INTERVAL_REFUSAL, fg=typer.colors.RED, err=True)
         raise typer.Exit(2)
     try:
         with launch_service.launch_reporting(typer.secho):
             result = launch_service.launch(
                 task, args=args, agent_override=agent_override, read_only=read_only,
-                prompt_report=prompt_report, idle_timeout=idle_timeout,
-                max_session=max_session, return_timeout=return_timeout,
+                prompt_report=prompt_report, liveness_interval=liveness_interval,
+                session_limit=session_limit, return_timeout=return_timeout,
                 script_failure_important=script_failure_important,
             )
     except launch_service.LaunchBail as exc:

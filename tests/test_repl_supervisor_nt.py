@@ -451,18 +451,18 @@ def test_fake_child_ignoring_break_is_job_killed_after_grace(fake_tree) -> None:
     assert b"terminating its Job Object" in fake_tree["output"]()
 
 
-def test_fake_max_session_is_a_timeout(fake_tree) -> None:
+def test_fake_session_limit_is_a_timeout(fake_tree) -> None:
     _FakeTree.behavior = staticmethod(
         lambda tree: nt.STATUS_CONTROL_C_EXIT if "interrupt" in tree.events else None
     )
-    outcome = _run(fake_tree, max_session=0.1, session_id="slug")
+    outcome = _run(fake_tree, session_limit=0.1, session_id="slug")
     assert (outcome.exit_code, outcome.kind, outcome.done_signalled) == (
         _TIMEOUT_EXIT_CODE, "timeout", False,
     )
-    assert "max-session" in outcome.reason
+    assert "session-limit" in outcome.reason
 
 
-def test_fake_idle_timeout_warns_once_and_is_not_armed(fake_tree) -> None:
+def test_fake_liveness_interval_warns_once_and_is_not_armed(fake_tree) -> None:
     calls = {"n": 0}
 
     def behavior(tree):
@@ -470,9 +470,9 @@ def test_fake_idle_timeout_warns_once_and_is_not_armed(fake_tree) -> None:
         return 0 if calls["n"] > 30 else None
 
     _FakeTree.behavior = staticmethod(behavior)
-    outcome = _run(fake_tree, idle_timeout=0.01)
+    outcome = _run(fake_tree, liveness_interval=0.01)
     assert (outcome.exit_code, outcome.kind) == (0, "natural")
-    assert fake_tree["output"]().count(nt.IDLE_TIMEOUT_WARNING.encode()) == 1
+    assert fake_tree["output"]().count(nt.LIVENESS_INTERVAL_WARNING.encode()) == 1
 
 
 @pytest.mark.parametrize("code", [7, 0x80000001])
@@ -591,12 +591,12 @@ def test_dispatch_from_shared_entry_on_windows(monkeypatch) -> None:
     monkeypatch.setattr("coga.repl_supervisor.os.name", "nt", raising=False)
     monkeypatch.setattr(nt, "run", fake_run)
     try:
-        result = run_with_done_marker(["agent"], {"A": "1"}, session_id="s", max_session=5)
+        result = run_with_done_marker(["agent"], {"A": "1"}, session_id="s", session_limit=5)
     finally:
         monkeypatch.undo()
     assert result == "outcome"
-    assert seen["cmd"] == ["agent"] and seen["max_session"] == 5
-    assert seen["session_id"] == "s" and seen["idle_timeout"] is None
+    assert seen["cmd"] == ["agent"] and seen["session_limit"] == 5
+    assert seen["session_id"] == "s" and seen["liveness_interval"] is None
 
 
 # --- native Windows ---------------------------------------------------------------
@@ -658,10 +658,10 @@ def test_native_child_ignoring_ctrl_break_is_killed_after_grace(console, capfd) 
 
 
 @windows_only
-def test_native_max_session_is_a_timeout(console) -> None:
+def test_native_session_limit_is_a_timeout(console) -> None:
     started = time.monotonic()
     outcome = run_with_done_marker(
-        _python_child("import time; time.sleep(60)"), _native_env(), max_session=1,
+        _python_child("import time; time.sleep(60)"), _native_env(), session_limit=1,
     )
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
     assert time.monotonic() - started < 10
@@ -694,12 +694,12 @@ def test_native_late_done_signal_is_latched(console) -> None:
 
 
 @windows_only
-def test_native_idle_timeout_warns(console, capfd) -> None:
+def test_native_liveness_interval_warns(console, capfd) -> None:
     outcome = run_with_done_marker(
-        _python_child("pass"), _native_env(), idle_timeout=0.01,
+        _python_child("pass"), _native_env(), liveness_interval=0.01,
     )
     assert outcome.kind == "natural"
-    assert capfd.readouterr().err.count(nt.IDLE_TIMEOUT_WARNING) == 1
+    assert capfd.readouterr().err.count(nt.LIVENESS_INTERVAL_WARNING) == 1
 
 
 

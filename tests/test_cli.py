@@ -185,10 +185,10 @@ def test_validate_does_not_warn_when_user_set(clone: Path) -> None:
     assert [i for i in payload["issues"] if i["kind"] == "missing-user"] == []
 
 
-def test_windows_idle_timeout_refusal_keeps_checkout_and_control(
+def test_windows_liveness_interval_refusal_keeps_checkout_and_control(
     git_repo, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    """`--idle-timeout` refuses on Windows with exit 2 and no state sweep."""
+    """`--liveness-interval` refuses on Windows with exit 2 and no state sweep."""
     from coga import launch as launch_module
 
     ticket = git_repo.coga_os / "tasks" / "windows-agent.md"
@@ -201,7 +201,7 @@ def test_windows_idle_timeout_refusal_keeps_checkout_and_control(
     (git_repo.coga_os / "log.md").write_text("Unpublished log.\n", encoding="utf-8", newline="\n")
     git_repo.git("add", "log.md", cwd=git_repo.coga_os)
     monkeypatch.chdir(git_repo.coga_os)
-    monkeypatch.setattr("coga.commands.launch._idle_timeout_unavailable", lambda: True)
+    monkeypatch.setattr("coga.commands.launch._liveness_interval_unavailable", lambda: True)
 
     def launched(*args, **kwargs):  # type: ignore[no-untyped-def]
         raise AssertionError("the launch service ran")
@@ -210,7 +210,7 @@ def test_windows_idle_timeout_refusal_keeps_checkout_and_control(
     # The refusal itself sweeps nothing; the session publish (which would
     # publish the hand edit) is covered by tests/test_session_exit.py.
     monkeypatch.setattr("coga.session.run_session_exit", lambda cfg: 0)
-    monkeypatch.setattr("sys.argv", ["coga", "launch", "windows-agent", "--idle-timeout", "30"])
+    monkeypatch.setattr("sys.argv", ["coga", "launch", "windows-agent", "--liveness-interval", "30"])
     before = {p.relative_to(git_repo.root): p.read_bytes() for p in git_repo.coga_os.rglob("*") if p.is_file()}
     head = git_repo.git("rev-parse", "HEAD")
     control = git_repo.git("rev-parse", "main", cwd=git_repo.origin)
@@ -221,8 +221,8 @@ def test_windows_idle_timeout_refusal_keeps_checkout_and_control(
 
     assert excinfo.value.code == 2
     err = capsys.readouterr().err
-    assert "--idle-timeout is unavailable on native Windows" in err
-    assert "--max-session" in err
+    assert "--liveness-interval is unavailable on native Windows" in err
+    assert "--session-limit" in err
     assert {p.relative_to(git_repo.root): p.read_bytes() for p in git_repo.coga_os.rglob("*") if p.is_file()} == before
     assert git_repo.git("branch", "--show-current").strip() == "feature/keep-this-checkout"
     assert git_repo.git("rev-parse", "HEAD") == head
@@ -230,7 +230,7 @@ def test_windows_idle_timeout_refusal_keeps_checkout_and_control(
     assert git_repo.git("ls-files", "--stage") == index
 
 
-def test_idle_timeout_is_not_refused_off_windows(
+def test_liveness_interval_is_not_refused_off_windows(
     clone: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coga import launch as launch_module
@@ -239,12 +239,12 @@ def test_idle_timeout_is_not_refused_off_windows(
     seen: list[object] = []
 
     def launched(task, **kwargs):  # type: ignore[no-untyped-def]
-        seen.append(kwargs["idle_timeout"])
+        seen.append(kwargs["liveness_interval"])
         return LaunchResult()
 
-    monkeypatch.setattr("coga.commands.launch._idle_timeout_unavailable", lambda: False)
+    monkeypatch.setattr("coga.commands.launch._liveness_interval_unavailable", lambda: False)
     monkeypatch.setattr(launch_module, "launch", launched)
-    result = CliRunner().invoke(app, ["launch", "x", "--idle-timeout", "30"])
+    result = CliRunner().invoke(app, ["launch", "x", "--liveness-interval", "30"])
     assert result.exit_code == 0, result.output
     assert seen == [30.0]
 
@@ -321,3 +321,24 @@ def test_uncaught_exception_without_config_is_reraised_unlogged(
     with pytest.raises(KeyError):
         cli.main()
     assert not (tmp_path / "log").exists()
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("--idle-timeout", "--liveness-interval"), ("--max-session", "--session-limit"),
+])
+def test_removed_launch_options(clone: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str) -> None:
+    from coga.launch import LaunchResult
+
+    seen = []
+    monkeypatch.setattr("coga.launch.launch", lambda task, **kw: seen.append(kw["args"]) or LaunchResult())
+    runner = CliRunner()
+    for args in ([old, "1"], [old + "=1"], [new, "2", old, "1"], [old + "=1", new + "=2"]):
+        result = runner.invoke(app, ["launch", "x", *args])
+        assert result.exit_code == 2 and new in result.output
+    operands = [old, "3", old + "=1"]
+    assert runner.invoke(app, ["launch", "x", "--", *operands]).exit_code == 0
+    assert seen == [operands]
+    for flag in (new, old):
+        monkeypatch.setenv("COGA_REPL_" + flag[2:].replace("-", "_").upper(), "5")
+    result = runner.invoke(app, ["launch", "x"])
+    assert result.exit_code == 2 and new[2:].replace("-", "_").upper() in result.output

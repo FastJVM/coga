@@ -178,7 +178,7 @@ pitfalls live in [coga-dev/testing/environment](../../testing/environment/SKILL.
   any pending file whose PID `oscompat.process_is_running` reports alive as
   live, so on POSIX a SIGKILLed Coga command left as an unreaped zombie holds
   off the terminal-status backstop until it is reaped (the idle and
-  max-session backstops still apply).
+  session-limit backstops still apply).
 - **Blocker ids are not unique.** `blackboard._blocker_id` formats only whole
   seconds (`%Y%m%dT%H%M%S`), so two asks appended in the same second (for
   example back-to-back `coga block` calls) share an `id=`. Never key

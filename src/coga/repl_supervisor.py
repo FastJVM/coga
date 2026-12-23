@@ -149,7 +149,7 @@ _KILL_GRACE_SECONDS = 2.0
 _SENTINEL_POLL_INTERVAL = 0.25
 
 # Exit code reported when *we* tore the REPL down because it exceeded a liveness
-# limit (idle-output or max-session wall-clock) without ever signalling done.
+# limit (idle-output or session-limit wall-clock) without ever signalling done.
 # 124 is the `timeout(1)` convention — a non-zero code distinct from a clean
 # done (0) so a caller can tell a wedge apart from a cooperative teardown.
 _TIMEOUT_EXIT_CODE = 124
@@ -183,7 +183,7 @@ class ReplOutcome:
     - `"natural"` — the child exited on its own; we never signalled it.
     - `"done"` — we tore it down after a sentinel-file done signal or a
       terminal-ticket backstop (distinguished by `reason`).
-    - `"timeout"` — we tore it down on a liveness limit (idle / max-session)
+    - `"timeout"` — we tore it down on a liveness limit (liveness or session limit)
       before any done signal. This is the wedge the watchdog catches; a
       signal arriving during that teardown is reported by `done_signalled`
       and does not change the kind.
@@ -191,7 +191,7 @@ class ReplOutcome:
       masked even when it raced our own teardown.
 
     `reason` carries the concrete watcher trigger when the watcher stopped the
-    child (for example, `idle-timeout (no REPL activity for 900s)`). It stays
+    child (for example, `liveness-interval (no REPL activity for 900s)`). It stays
     `None` for natural exits and real crashes, so callers can report the exact
     liveness limit without re-deriving it from configuration or elapsed time.
 
@@ -331,8 +331,8 @@ def run_with_done_marker(
     *,
     session_id: str | None = None,
     terminal_status: Callable[[], str | None] | None = None,
-    idle_timeout: float | None = None,
-    max_session: float | None = None,
+    liveness_interval: float | None = None,
+    session_limit: float | None = None,
     output_fd: int | None = None,
     input_fd: int | None = None,
     output_tail: OutputTail | None = None,
@@ -356,7 +356,7 @@ def run_with_done_marker(
     The caller owns IO, throttling and proof that the state belongs to this
     launch; stateless targets leave it unset.
 
-    `idle_timeout`, when set, is a backstop for a REPL that never signals done
+    `liveness_interval`, when set, is a backstop for a REPL that never signals done
     — an agent that stalls or crashes before reaching `coga bump` / `mark
     done` / `block`. If no PTY output and no stdin reaches the loop for that
     many seconds, the supervisor tears the REPL down (a `timeout` outcome,
@@ -365,8 +365,8 @@ def run_with_done_marker(
     interactive session is never killed mid-think. Unattended sweeps
     (`coga recurring`) arm it so one stuck agent can't starve later tasks.
 
-    `max_session`, when set, is a wall-clock cap measured from spawn. It fires
-    even while the child is *still producing output* — the case idle-timeout
+    `session_limit`, when set, is a wall-clock cap measured from spawn. It fires
+    even while the child is *still producing output* — the case liveness-interval
     misses, e.g. an agent stuck in an output-producing loop that keeps the PTY
     busy but never signals done. Also a `timeout` outcome. Leave None for no
     wall-clock cap.
@@ -387,8 +387,8 @@ def run_with_done_marker(
             env,
             session_id=session_id,
             terminal_status=terminal_status,
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            session_limit=session_limit,
             output_fd=output_fd,
             input_fd=input_fd,
         )
@@ -555,22 +555,22 @@ def run_with_done_marker(
                         )
 
                 if (
-                    idle_timeout is not None
+                    liveness_interval is not None
                     and not sent_term
-                    and time.monotonic() - last_activity >= idle_timeout
+                    and time.monotonic() - last_activity >= liveness_interval
                 ):
                     _trigger_term(
-                        f"idle-timeout (no REPL activity for {idle_timeout:g}s)",
+                        f"liveness-interval (no REPL activity for {liveness_interval:g}s)",
                         kind="timeout",
                     )
 
                 if (
-                    max_session is not None
+                    session_limit is not None
                     and not sent_term
-                    and time.monotonic() - session_start >= max_session
+                    and time.monotonic() - session_start >= session_limit
                 ):
                     _trigger_term(
-                        f"max-session (wall-clock exceeded {max_session:g}s)",
+                        f"session-limit (wall-clock exceeded {session_limit:g}s)",
                         kind="timeout",
                     )
 
@@ -709,7 +709,7 @@ def emit_done_marker(session_id: str | None = None) -> None:
     sees the raw teardown marker), and when a TUI renders that captured
     output back to its display the bytes can cross-talk into a *parent*
     supervisor's PTY and tear the parent down. Failed writes warn on stderr;
-    the terminal-ticket and idle/max-session backstops can still release the
+    the terminal-ticket and liveness and session backstops can still release the
     session. An unset variable warns only with a supervised-launch witness;
     an empty one is the explicit no-channel value and stays quiet.
 

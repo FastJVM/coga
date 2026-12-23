@@ -101,6 +101,21 @@ class _LazyGroup(TyperGroup):
     def resolve_command(
         self, ctx: typer.Context, args: list[str]
     ) -> tuple[str | None, TyperCommand | TyperGroup | None, list[str]]:
+        if args and args[0] in {"launch", "recurring"}:
+            from coga.session_limits import check_limit_environment
+
+            try:
+                check_limit_environment()
+            except ConfigError as exc:
+                ctx.fail(str(exc))
+        if args[:1] == ["launch"]:
+            for arg in args[1:]:
+                if arg == "--":
+                    break
+                flag = arg.partition("=")[0]
+                replacement = {"--idle-timeout": "--liveness-interval", "--max-session": "--session-limit"}
+                if flag in replacement:
+                    ctx.fail(f"{flag} was replaced by {replacement[flag]}")
         if args and args[0] not in self.commands and args[0] not in _LAZY_COMMANDS:
             # Typer's "Did you mean" draws on loaded commands only.
             for name in _LAZY_COMMANDS:

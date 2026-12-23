@@ -33,7 +33,7 @@ Megalaunch is a set of normal interactive launches, not a headless drain: each
 eligible step spawns the agent REPL under the PTY watcher exactly like
 `coga launch`, so output streams live to the console and the done-sentinel
 (`coga bump` / `mark done` / `mark canceled` / `block`) tears the REPL down
-and hands control back to the sweep. Recurring's idle-timeout / max-session backstops are armed
+and hands control back to the sweep. Recurring's liveness-interval / session-limit backstops are armed
 so one wedged agent can't starve the rest of the queue. Because the spawned
 REPLs are interactive, the whole run requires a TTY — fail loud otherwise.
 The TTY is transport, not an approval gate: a package-backed megalaunch prompt
@@ -88,7 +88,7 @@ from coga.launch import (
     spawn_agent_session,
 )
 from coga.launch_script import run_script_phase, script_entry_point
-from coga.session_limits import resolve_idle_timeout, resolve_max_session
+from coga.session_limits import resolve_liveness_interval, resolve_session_limit
 from coga.config import Config, ConfigError, find_checkout_root, load_config
 from coga.paths import TICKET_LOG_NAME, logs_dir, tasks_dir
 from coga.recurring_checkout import RecurringCheckoutError, _expected_base, base_remote
@@ -142,7 +142,7 @@ from rich.text import Text
 
 
 # Queue-owned idle backstop for spawned REPLs; recurring owns its own.
-QUEUE_IDLE_TIMEOUT_SECONDS = 900.0
+QUEUE_LIVENESS_INTERVAL_SECONDS = 900.0
 
 
 class MegalaunchError(Exception):
@@ -320,8 +320,8 @@ def _run_megalaunch_from(
     # the shared precedence (env override > [launch] config) over the queue's
     # own idle default. Human keystrokes count as activity, so an attended
     # session is only torn down when it is genuinely idle.
-    idle_timeout = resolve_idle_timeout(cfg, default=QUEUE_IDLE_TIMEOUT_SECONDS)
-    max_session = resolve_max_session(cfg)
+    liveness_interval = resolve_liveness_interval(cfg, default=QUEUE_LIVENESS_INTERVAL_SECONDS)
+    session_limit = resolve_session_limit(cfg)
 
     # Validates the directory up front (fail loud on a typo) and narrows the
     # queue before any ticket is read, so out-of-scope work is never counted.
@@ -342,8 +342,8 @@ def _run_megalaunch_from(
             author_stubs=author_stubs,
             max_tasks=max_tasks,
             max_steps_per_task=max_steps_per_task,
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            session_limit=session_limit,
         )
     else:
         results = _run_sweep(
@@ -355,8 +355,8 @@ def _run_megalaunch_from(
             agent_override=agent_override,
             max_tasks=max_tasks,
             max_steps_per_task=max_steps_per_task,
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            session_limit=session_limit,
         )
 
     return MegalaunchRun(
@@ -404,8 +404,8 @@ def _run_sweep(
     agent_override: str | None,
     max_tasks: int | None,
     max_steps_per_task: int,
-    idle_timeout: float | None,
-    max_session: float | None,
+    liveness_interval: float | None,
+    session_limit: float | None,
 ) -> list[MegalaunchResult]:
     """The unattended sweep: the target owner's ready `active`
     work (the operator's own by default), one launchable step at a time.
@@ -462,8 +462,8 @@ def _run_sweep(
             owner_filter=owner_filter,
             agent_override=agent_override,
             max_steps_per_task=max_steps_per_task,
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            session_limit=session_limit,
         )
         # A peer can move a queued candidate behind a sweep gate before the
         # exact reread. Such a reclassification was never a launch attempt and
@@ -486,8 +486,8 @@ def _run_sweep(
         max_tasks=max_tasks,
         agent_override=agent_override,
         max_steps_per_task=max_steps_per_task,
-        idle_timeout=idle_timeout,
-        max_session=max_session,
+        liveness_interval=liveness_interval,
+        session_limit=session_limit,
     )
 
 
@@ -502,8 +502,8 @@ def _drain_satisfied_blockers(
     max_tasks: int | None,
     agent_override: str | None,
     max_steps_per_task: int,
-    idle_timeout: float | None,
-    max_session: float | None,
+    liveness_interval: float | None,
+    session_limit: float | None,
 ) -> list[MegalaunchResult]:
     """Relaunch blocked work whose named task dependency has finished.
 
@@ -754,8 +754,8 @@ def _drain_satisfied_blockers(
                 owner_filter=owner_filter,
                 agent_override=agent_override,
                 max_steps_per_task=max_steps_per_task,
-                idle_timeout=idle_timeout,
-                max_session=max_session,
+                liveness_interval=liveness_interval,
+                session_limit=session_limit,
             )
             # The exact launch reread can reclassify a dependency release
             # just like a main-sweep candidate. Only real attempts share the
@@ -841,8 +841,8 @@ def _run_selection(
     author_stubs: bool,
     max_tasks: int | None,
     max_steps_per_task: int,
-    idle_timeout: float | None,
-    max_session: float | None,
+    liveness_interval: float | None,
+    session_limit: float | None,
 ) -> list[MegalaunchResult]:
     """The explicit picker path, staged so all human-in-the-loop prep lands
     before the first launch: **prepare** (author picked stubs, when the
@@ -975,8 +975,8 @@ def _run_selection(
             ticket,
             agent_override=agent_override,
             max_steps_per_task=max_steps_per_task,
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            session_limit=session_limit,
             explicit=True,
             owner_filter=None,
         )
@@ -1515,8 +1515,8 @@ def _launch_chain(
     *,
     agent_override: str | None,
     max_steps_per_task: int,
-    idle_timeout: float | None = None,
-    max_session: float | None = None,
+    liveness_interval: float | None = None,
+    session_limit: float | None = None,
     explicit: bool = False,
     owner_filter: str | None,
     tmp_scope: run_state.TmpScope,
@@ -1653,7 +1653,7 @@ def _launch_chain(
                 env=run_state.apply_tmp_env(prepared_agent.env, tmp_scope),
                 actor="megalaunch",
                 log_message=f"launched by megalaunch (agent: {launch_agent})",
-                name=ticket.title, idle_timeout=idle_timeout, max_session=max_session,
+                name=ticket.title, liveness_interval=liveness_interval, session_limit=session_limit,
                 launch_context="megalaunch", composed_prompt=prepared_agent.prompt,
             )
         except (AgentPreparationError, OSError, TaskValidationError) as exc:

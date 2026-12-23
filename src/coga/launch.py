@@ -186,8 +186,8 @@ def launch(
     args: list[str] | None = None,
     agent_override: str | None = None,
     prompt_report: bool = False,
-    idle_timeout: float | None = None,
-    max_session: float | None = None,
+    liveness_interval: float | None = None,
+    session_limit: float | None = None,
     return_timeout: bool = False,
     script_failure_important: bool = False,
     read_only: bool = False,
@@ -199,8 +199,8 @@ def launch(
     """
     if read_only:
         if (
-            agent_override is not None or prompt_report or idle_timeout is not None
-            or max_session is not None or return_timeout or script_failure_important
+            agent_override is not None or prompt_report or liveness_interval is not None
+            or session_limit is not None or return_timeout or script_failure_important
         ):
             _bail("--read-only cannot be combined with agent, report or REPL options.")
         try:
@@ -231,8 +231,8 @@ def launch(
         args=args,
         agent_override=agent_override,
         prompt_report=prompt_report,
-        idle_timeout=idle_timeout,
-        max_session=max_session,
+        liveness_interval=liveness_interval,
+        session_limit=session_limit,
         return_timeout=return_timeout,
         script_failure_important=script_failure_important,
         # The public CLI spelling is always attended: a human typed it and is
@@ -250,14 +250,14 @@ def launch(
 
 @_launch_error_boundary()
 def launch_recurring_period(
-    task: str, *, agent_override: str | None, idle_timeout: float | None,
-    max_session: float | None, launch_context: LaunchContext,
+    task: str, *, agent_override: str | None, liveness_interval: float | None,
+    session_limit: float | None, launch_context: LaunchContext,
     agent_spawn_refusal: str | None = None,
 ) -> LaunchResult:
     """Launch one locally admitted recurring period."""
     return _launch(
         task, args=None, agent_override=agent_override, prompt_report=False,
-        idle_timeout=idle_timeout, max_session=max_session, return_timeout=True,
+        liveness_interval=liveness_interval, session_limit=session_limit, return_timeout=True,
         script_failure_important=True, launch_context=launch_context,
         before_final_spawn=None, require_agent_target=False,
         record_launch=True, recurring_authorized=True,
@@ -267,14 +267,14 @@ def launch_recurring_period(
 
 @_launch_error_boundary()
 def launch_with_before_spawn(
-    task: str, *, agent_override: str | None, idle_timeout: float | None,
-    max_session: float | None, return_timeout: bool, launch_context: LaunchContext,
+    task: str, *, agent_override: str | None, liveness_interval: float | None,
+    session_limit: float | None, return_timeout: bool, launch_context: LaunchContext,
     before_spawn: Callable[[], None],
 ) -> LaunchResult:
     """Start delegated period bookkeeping just before spawning its agent."""
     return _launch(
         task, args=None, agent_override=agent_override, prompt_report=False,
-        idle_timeout=idle_timeout, max_session=max_session, return_timeout=return_timeout,
+        liveness_interval=liveness_interval, session_limit=session_limit, return_timeout=return_timeout,
         script_failure_important=False, launch_context=launch_context,
         before_final_spawn=lambda _: before_spawn(), require_agent_target=True,
         record_launch=True, recurring_authorized=False,
@@ -287,8 +287,8 @@ def _launch(
     args: list[str] | None,
     agent_override: str | None,
     prompt_report: bool,
-    idle_timeout: float | None,
-    max_session: float | None,
+    liveness_interval: float | None,
+    session_limit: float | None,
     return_timeout: bool,
     script_failure_important: bool,
     launch_context: LaunchContext,
@@ -305,8 +305,8 @@ def _launch(
         args=args,
         agent_override=agent_override,
         prompt_report=prompt_report,
-        idle_timeout=idle_timeout,
-        max_session=max_session,
+        liveness_interval=liveness_interval,
+        session_limit=session_limit,
         return_timeout=return_timeout,
         script_failure_important=script_failure_important,
         launch_context=launch_context,
@@ -358,8 +358,8 @@ class _LaunchInvocation:
         args: list[str] | None,
         agent_override: str | None,
         prompt_report: bool,
-        idle_timeout: float | None,
-        max_session: float | None,
+        liveness_interval: float | None,
+        session_limit: float | None,
         return_timeout: bool,
         script_failure_important: bool,
         launch_context: LaunchContext,
@@ -375,8 +375,8 @@ class _LaunchInvocation:
         self.args = args
         self.agent_override = agent_override
         self.prompt_report = prompt_report
-        self.idle_timeout = idle_timeout
-        self.max_session = max_session
+        self.liveness_interval = liveness_interval
+        self.session_limit = session_limit
         self.return_timeout = return_timeout
         self.script_failure_important = script_failure_important
         self.launch_context = launch_context
@@ -489,8 +489,8 @@ class _LaunchInvocation:
                         args=None,
                         agent_override=self.agent_override,
                         prompt_report=True,
-                        idle_timeout=self.idle_timeout,
-                        max_session=self.max_session,
+                        liveness_interval=self.liveness_interval,
+                        session_limit=self.session_limit,
                         return_timeout=self.return_timeout,
                         script_failure_important=self.script_failure_important,
                         launch_context=self.launch_context,
@@ -506,8 +506,8 @@ class _LaunchInvocation:
                     self.cfg,
                     self.ref,
                     agent_override=self.agent_override,
-                    idle_timeout=self.idle_timeout,
-                    max_session=self.max_session,
+                    liveness_interval=self.liveness_interval,
+                    session_limit=self.session_limit,
                     launch_context=self.launch_context,
                 )
                 if self.return_timeout:
@@ -1118,8 +1118,8 @@ class _LaunchInvocation:
                     discussion=_is_discussion_bootstrap(self.ref),
                     prompt_suffix=_agent_args_prompt_suffix(self.launch_args),
                     launch_context=self.launch_context,
-                    idle_timeout=self.idle_timeout,
-                    max_session=self.max_session,
+                    liveness_interval=self.liveness_interval,
+                    session_limit=self.session_limit,
                     label="Launch",
                     warn_blackboard=True,
                     assist_agent=step_agent if is_first_step and self.human_assist else None,
@@ -1143,7 +1143,7 @@ class _LaunchInvocation:
                     self.ref, state_before_session, done_signalled=session.done_signalled,
                 )
             if session.termination_kind == "timeout":
-                # A liveness limit (idle / max-session) tore the REPL down — the
+                # A liveness limit (liveness or session limit) tore the REPL down — the
                 # agent never signalled done. Don't chain to the next step.
                 # Recurring's in-process caller asks for the kind so it can
                 # record the timeout and continue its sweep; public CLI callers
@@ -1818,8 +1818,8 @@ def spawn_agent_session(
     kickoff: str | None = None,
     prompt_suffix: str = "",
     launch_context: LaunchContext = "attended",
-    idle_timeout: float | None = None,
-    max_session: float | None = None,
+    liveness_interval: float | None = None,
+    session_limit: float | None = None,
     label: str = "Launch",
     warn_blackboard: bool = False,
     commit_log: bool = False,
@@ -2007,8 +2007,8 @@ def spawn_agent_session(
                 _terminal_status_probe(cfg, ref, ticket)
                 if stateless_identity is None else None
             ),
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            session_limit=session_limit,
             output_tail=output_tail,
         )
         outcome_status = _session_outcome_status(outcome)

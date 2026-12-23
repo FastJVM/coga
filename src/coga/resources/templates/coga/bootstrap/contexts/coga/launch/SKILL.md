@@ -171,13 +171,13 @@ limit of about 108 bytes.
   `characters / 4` token estimates without spawning. It refuses a `ticket.py`
   target and never executes ticket code. It selects the read-only prompt
   path.
-- `--idle-timeout` / `--max-session` (off by default) tear down a stalled or
+- `--liveness-interval` / `--session-limit` (off by default) tear down a stalled or
   runaway REPL; the launch then exits 124 and does not chain.
 - On native Windows the agent owns the console, so idleness cannot be
-  measured: an explicit `--idle-timeout` exits 2 before any state change,
-  and names `--max-session`.
+  measured: an explicit `--liveness-interval` exits 2 before any state change,
+  and names `--session-limit`.
   Recurring and megalaunch sessions that arm it from defaults or config warn
-  once and run with `max_session` only.
+  once and run with `session_limit` only.
 - On native Windows, an agent command that no transport can represent exits
   2 before preparation, audit or spawn. That means a
   pointer-form command over CreateProcess's 32,767 UTF-16 units (or cmd.exe's

@@ -215,12 +215,12 @@ def test_pty_child_replaces_inherited_environment(
 
 
 
-def _run_through_pty_idle(
+def _run_through_pty_limits(
     monkeypatch: pytest.MonkeyPatch,
     cmd: list[str],
     *,
-    idle_timeout: float | None = None,
-    max_session: float | None = None,
+    liveness_interval: float | None = None,
+    session_limit: float | None = None,
 ) -> ReplOutcome:
     """Force the PTY path with a liveness backstop and /dev/null fds."""
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
@@ -230,8 +230,8 @@ def _run_through_pty_idle(
         return run_with_done_marker(
             cmd,
             env={"PATH": os.environ.get("PATH", "")},
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            session_limit=session_limit,
             output_fd=devnull_out,
             input_fd=devnull_in,
         )
@@ -241,11 +241,11 @@ def _run_through_pty_idle(
 
 
 @posix_pty_only
-def test_idle_timeout_terminates_silent_child(
+def test_liveness_interval_terminates_silent_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A REPL that never signals done and goes silent is torn down by the
-    idle-timeout backstop and reported as a *timeout* — non-zero exit, kind
+    liveness-interval backstop and reported as a *timeout* — non-zero exit, kind
     `timeout` — NOT a clean done.
 
     This is the stuck-agent case — an agent that stalls or crashes before
@@ -256,48 +256,48 @@ def test_idle_timeout_terminates_silent_child(
     as a deliberate human park.
     """
     start = time.monotonic()
-    outcome = _run_through_pty_idle(
-        monkeypatch, ["bash", "-c", "sleep 30"], idle_timeout=0.5
+    outcome = _run_through_pty_limits(
+        monkeypatch, ["bash", "-c", "sleep 30"], liveness_interval=0.5
     )
     elapsed = time.monotonic() - start
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
-    assert outcome.reason == "idle-timeout (no REPL activity for 0.5s)"
+    assert outcome.reason == "liveness-interval (no REPL activity for 0.5s)"
     assert elapsed < 10  # torn down on idle, not after the full sleep
 
 
 @posix_pty_only
-def test_idle_timeout_does_not_fire_on_self_exit(
+def test_liveness_interval_does_not_fire_on_self_exit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A child that exits within the idle window is left alone — the backstop
     must not pre-empt a REPL that finishes on its own, so its real exit code
     still passes through as a natural exit."""
-    outcome = _run_through_pty_idle(
-        monkeypatch, ["bash", "-c", "exit 7"], idle_timeout=30
+    outcome = _run_through_pty_limits(
+        monkeypatch, ["bash", "-c", "exit 7"], liveness_interval=30
     )
     assert (outcome.exit_code, outcome.kind) == (7, "natural")
 
 
 @posix_pty_only
-def test_max_session_terminates_output_producing_child(
+def test_session_limit_terminates_output_producing_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A REPL stuck in an *output-producing* loop never goes idle, so only the
-    wall-clock max-session cap can catch it. With idle-timeout off and a short
-    max-session, a child that streams forever is torn down as a timeout.
+    wall-clock session-limit cap can catch it. With liveness-interval off and a short
+    session-limit, a child that streams forever is torn down as a timeout.
 
-    This is the gap idle-timeout misses: the busy loop keeps the PTY active, so
+    This is the gap liveness-interval misses: the busy loop keeps the PTY active, so
     `last_activity` keeps refreshing and the idle backstop never fires."""
     start = time.monotonic()
-    outcome = _run_through_pty_idle(
+    outcome = _run_through_pty_limits(
         monkeypatch,
         ["bash", "-c", "while true; do echo busy; sleep 0.05; done"],
-        idle_timeout=None,
-        max_session=0.5,
+        liveness_interval=None,
+        session_limit=0.5,
     )
     elapsed = time.monotonic() - start
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
-    assert outcome.reason == "max-session (wall-clock exceeded 0.5s)"
+    assert outcome.reason == "session-limit (wall-clock exceeded 0.5s)"
     assert elapsed < 10  # torn down on the wall-clock cap, not left to spin
 
 
@@ -423,7 +423,7 @@ def test_done_signal_during_timeout_teardown_keeps_timeout(
 ) -> None:
     """A done signal that arrives only after a liveness stop is observed, but
     the teardown cause stays the timeout."""
-    outcome = _run_through_pty_idle(
+    outcome = _run_through_pty_limits(
         monkeypatch,
         [
             "bash",
@@ -431,7 +431,7 @@ def test_done_signal_during_timeout_teardown_keeps_timeout(
             f"trap 'printf done > \"${SENTINEL_ENV}\"; sleep 0.6; exit 0' TERM; "
             "sleep 30 & wait",
         ],
-        idle_timeout=0.5,
+        liveness_interval=0.5,
     )
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
     assert outcome.done_signalled is True

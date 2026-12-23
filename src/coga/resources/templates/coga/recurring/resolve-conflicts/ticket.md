@@ -6,7 +6,7 @@ delegate: bootstrap/resolve-conflicts
 # `delegate:` keeps this template agent-backed for admission — a headless
 # sweep refuses it before the period task exists — while `coga recurring`
 # launches the bootstrap target directly in the operator's terminal, under the
-# sweep's idle/max-session liveness bounds. No agent session runs on the
+# sweep's liveness and session liveness bounds. No agent session runs on the
 # period task itself, so nothing here shells out to a nested `coga launch`.
 ---
 

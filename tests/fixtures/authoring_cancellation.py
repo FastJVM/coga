@@ -75,7 +75,7 @@ elif role == "interview":
     run_agent = launch.run_with_done_marker
 
     def run_with_watchdog(*args, **kwargs):
-        kwargs["max_session"] = 15
+        kwargs["session_limit"] = 15
         outcome = run_agent(*args, **kwargs)
         record("outcome.json", {
             "kind": outcome.kind, "exit_code": outcome.exit_code,

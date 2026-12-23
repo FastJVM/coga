@@ -153,8 +153,8 @@ your user PATH. Open a new terminal and check `python --version` again.
 Native Windows has been tested on Windows Server 2025 with Claude Code's
 native installer; Codex has not yet been tested there. Bash and WSL aren't
 required, and Git for Windows's default `core.autocrlf=true` is supported.
-`coga launch --idle-timeout` is unavailable on native Windows; use
-`--max-session` for a wall-clock limit.
+`coga launch --liveness-interval` is unavailable on native Windows; use
+`--session-limit` for a wall-clock limit.
 
 If `coga` isn't found after either installation, run `uv tool update-shell`
 and open a new terminal.
