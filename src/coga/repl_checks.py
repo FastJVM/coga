@@ -61,6 +61,7 @@ class Reply:
         self.answer_row: int | None = None
         self.answer_col = 0
         self.status = ""
+        self.denied = False
         self.finished = False
 
     def feed(self, data: bytes) -> None:
@@ -82,6 +83,12 @@ class Reply:
                 continue
             i += 1
             if ch in "\r\n":
+                if self.matched:
+                    # The requested status is one line. A later period may
+                    # belong to a tool or a different turn.
+                    self.finished = True
+                    self.status = ""
+                    return
                 self.row = None
                 self.col = 1
             if ch.isprintable() or ch.isspace():
@@ -135,6 +142,8 @@ class Reply:
                 self.status = ""
             else:
                 self.status += ch
+                if not self.denied and re.match(r"\s*DENIED\W", self.status):
+                    self.denied = True
                 self.finished = ch == "."
             return
         if not ch.isspace():
@@ -162,10 +171,12 @@ def safe_status(raw: str, secrets: tuple[str, ...] | None) -> str:
             continue
         text = text.replace(value, " REDACTED ")
         compact = "".join(value.split())
-        if compact and compact in "".join(text.split()):
+        displayed = "".join(text.split())
+        if compact and compact in displayed:
             return ""  # A TUI changed spacing within the value.
-        # A period inside a secret can be mistaken for the status boundary.
-        if any(text.endswith(value[:n]) for n in range(1, min(len(text) + 1, len(value)))):
+        # A period inside a reflowed secret can end the capture early.
+        if any(displayed.endswith(compact[:n])
+               for n in range(1, min(len(displayed) + 1, len(compact)))):
             return ""
     if not text.endswith("."):
         return ""
@@ -232,7 +243,7 @@ class Watch:
                 self.answered = time.strftime("%H:%M")
                 self.status = ""
                 self.retry = self.grace = _NEVER
-            if reply.matched and not self.reported and re.match(r"\s*DENIED\W", reply.status):
+            if reply.denied and not self.reported:
                 self.denials += 1
                 self.reported = True
             if reply.matched and reply.finished:

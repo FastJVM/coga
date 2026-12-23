@@ -200,7 +200,10 @@ Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 The POSIX select loop drives `repl_checks.Watch` one key at a time after
 ready IO and completion checks. `Reply` tracks a rolling stream and bounded
-cursor rows separately from diagnostics. The loop polls `waitpid(WNOHANG)`
+cursor rows separately from diagnostics. A line break before the status
+period drops the text without undoing a match or a reported denial.
+The watcher checks secret prefixes at that period even when the terminal
+changed the spacing. The loop polls `waitpid(WNOHANG)`
 through teardown even after EOF. `ReplOutcome.elapsed_seconds` carries
 monotonic spawn-to-exit time through `AgentSessionResult` to the queue.
 

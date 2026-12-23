@@ -149,3 +149,28 @@ def test_protocol_fragments_and_navigation_leave_no_draft() -> None:
     assert keys == [b"\x1b"]
     w.human(11, b"\x1b[A", lambda _: None)
     assert not w.draft
+
+
+@pytest.mark.parametrize(("raw", "secret"), [
+    ("checking ALPHA BRAVO.", "ALPHA\nBRAVO.CHARLIE"),
+    ("checking ALPHA\r\nBRAVO.", "ALPHABRAVO.CHARLIE"),
+])
+def test_period_inside_reflowed_secret_suppresses_status(raw: str, secret: str) -> None:
+    assert not safe_status(raw, (secret,))
+
+
+def test_incomplete_reply_cannot_capture_a_later_line() -> None:
+    reply = Reply("BJVWRATD")
+    reply.feed(b"DTARWVJB checking\r\n")
+    reply.feed(b"Unrelated tool output.")
+    assert reply.matched and reply.finished and not reply.status
+
+
+def test_dropping_incomplete_status_keeps_one_reported_denial() -> None:
+    w = watch()
+    keys = []
+    for t in (10, 13, 14.5):
+        w.tick(t, False, keys.append)
+    answer = w.code[::-1].encode() + b" DENIED waiting\r\n"
+    w.output(15, answer * 2)
+    assert w.answered and w.denials == 1 and not w.status
