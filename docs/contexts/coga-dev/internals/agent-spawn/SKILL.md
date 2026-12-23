@@ -200,7 +200,9 @@ Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 The POSIX select loop drives `repl_checks.Watch` one key at a time after
 ready IO and completion checks. `Reply` tracks a rolling stream and bounded
-cursor rows separately from diagnostics. A line break before the status
+cursor rows separately from diagnostics. Moving back to overwrite a code
+breaks the stream match. Partial erases keep unaffected cells available
+for a row match. A line break before the status
 period drops the text without undoing a match or a reported denial.
 The watcher checks secret prefixes at that period even when the terminal
 changed the spacing. The loop polls `waitpid(WNOHANG)`

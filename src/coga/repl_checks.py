@@ -42,7 +42,7 @@ _ESCAPE = re.compile(
     r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[\]PX^_].*?(?:\x07|\x1b\\)|[ -/]*[0-Z\\`-~])",
     re.S,
 )
-_POSITION = re.compile(r"\x1b\[(\d{0,5});(\d{0,5})[Hf]")
+_POSITION = re.compile(r"\x1b\[(\d{0,5})(?:;(\d{0,5}))?[Hf]")
 _MAX_STATUS = 512
 
 
@@ -99,28 +99,36 @@ class Reply:
             # Absolute repaints can overwrite a code prefix. Do not join
             # writes across an address change in the flat stream.
             self.stream = ""
-            self.row = int(pos[1] or 1)
-            self.col = int(pos[2] or 1)
+            self.row = int(pos[1] or 0) or 1
+            self.col = int(pos[2] or 0) or 1
             if self.row not in self.rows and len(self.rows) >= 64:
                 del self.rows[next(iter(self.rows))]
         elif move := re.fullmatch(r"\x1b\[(\d{0,5})([CG])", seq):
             # Claude moves to the next word's column instead of printing
             # spaces. Preserve those gaps for redaction and DENIED detection.
-            distance = int(move[1] or 1)
+            distance = int(move[1] or 0) or 1
+            if move[2] == "G" and distance < self.col:
+                self.stream = ""
             self.col = self.col + distance if move[2] == "C" else distance
         elif seq.startswith("\x1b[") and seq[-1] in "KJ":
             self.stream = ""
             mode = seq[2:-1] or "0"
             if seq[-1] == "J":
-                self.rows.clear()
-            elif self.row is not None:
+                for row in list(self.rows):
+                    if self.row is None or mode == "2" or (
+                        mode == "0" and row > self.row
+                    ) or (mode == "1" and row < self.row):
+                        del self.rows[row]
+            if self.row is not None:
                 cells = self.rows.get(self.row, {})
                 for col in list(cells):
                     if mode == "2" or (mode == "0" and col >= self.col) or (
                         mode == "1" and col <= self.col
                     ):
                         del cells[col]
-            if self.matched and self.row == self.answer_row:
+            if self.matched and (
+                self.row == self.answer_row or self.answer_row not in self.rows
+            ):
                 self.finished = True
                 self.status = ""
 

@@ -174,3 +174,22 @@ def test_dropping_incomplete_status_keeps_one_reported_denial() -> None:
     answer = w.code[::-1].encode() + b" DENIED waiting\r\n"
     w.output(15, answer * 2)
     assert w.answered and w.denials == 1 and not w.status
+
+
+@pytest.mark.parametrize("move", [b"\x1b[1G", b"\x1b[G", b"\x1b[22H"])
+def test_repainting_prefix_in_place_cannot_complete_code(move: bytes) -> None:
+    reply = Reply("BJVWRATD")
+    reply.feed(b"\x1b[22;1HDTAR" + move + b"WVJB")
+    assert not reply.matched
+
+
+@pytest.mark.parametrize(("erase", "matches"), [
+    (b"\x1b[23;1H\x1b[J", True),
+    (b"\x1b[21;1H\x1b[1J", True),
+    (b"\x1b[21;1H\x1b[J", False),
+    (b"\x1b[23;1H\x1b[1J", False),
+])
+def test_display_erase_only_invalidates_affected_rows(erase: bytes, matches: bool) -> None:
+    reply = Reply("BJVWRATD")
+    reply.feed(b"\x1b[22;1HDTAR" + erase + b"\x1b[22;5HWVJB")
+    assert reply.matched == matches
