@@ -34,7 +34,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (review-design)
+step: 4 (implement)
 agent: claude
 contexts:
 - coga-dev/principles
