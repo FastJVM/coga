@@ -178,6 +178,20 @@ def test_bump_backward_rewinds_one_step(repo: Path) -> None:
     assert "rewound to step 2 (pr)" in _log_text(repo, slug)
 
 
+def test_bump_refuses_numeric_step_without_resetting_it(repo: Path) -> None:
+    slug, task_path = _make_task(repo)
+    ticket = Ticket.read(task_path)
+    ticket.frontmatter["step"] = 2
+    ticket.write(task_path)
+    before = task_path.read_bytes()
+
+    result = CliRunner().invoke(app, ["bump", slug])
+
+    assert result.exit_code == 2, result.output
+    assert "invalid step 2" in result.output
+    assert task_path.read_bytes() == before
+
+
 def test_bump_rewind_rejects_invalid_current_step(repo: Path) -> None:
     slug, task_path = _make_task(repo)
     t = Ticket.read(task_path)
