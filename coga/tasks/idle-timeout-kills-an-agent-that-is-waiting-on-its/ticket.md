@@ -34,7 +34,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 contexts:
 - coga-dev/principles
@@ -452,6 +452,7 @@ job that logs who signals it.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1408
 branch: coga/idle-timeout-kills-an-agent-that-is-waiting-on-i
 base: main
 remote: origin
