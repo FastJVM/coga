@@ -82,6 +82,7 @@ Coga makes the work around those agent sessions explicit and editable:
 - **Shape the plan.** Review agent-proposed approaches and success criteria; split, defer, or cancel tasks when evidence changes the direction.
 - **Carry decisions across sessions.** Use a ticket's blackboard for working findings, and contexts for shared constraints and reusable procedures. Humans and agents can inspect and correct those Git-backed files.
 - **Choose what the agent sees.** Attach relevant contexts to the task rather than loading every note into every prompt.
+- **Plan for long jobs.** On POSIX, [megalaunch](src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md#sessions) checks quiet agents and allows an hour of agent time per ticket by default. It requests a handoff before stopping. For longer work use attended `coga launch <ticket>`, which has no default time limit.
 - **Decide when to delegate.** Work interactively, route steps to another agent for peer review, add human gates, or queue stable work unattended. Blockers and explicit human gates interrupt unattended work.
 
 The [research behind these choices](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/principles/reading-list.md#context-skills-and-plan-review) covers context rot, selective guidance, and reviewing plans before implementation.
@@ -153,8 +154,8 @@ your user PATH. Open a new terminal and check `python --version` again.
 Native Windows has been tested on Windows Server 2025 with Claude Code's
 native installer; Codex has not yet been tested there. Bash and WSL aren't
 required, and Git for Windows's default `core.autocrlf=true` is supported.
-`coga launch --idle-timeout` is unavailable on native Windows; use
-`--max-session` for a wall-clock limit.
+`coga launch --liveness-interval` is unavailable on native Windows; use
+`--session-limit` for a wall-clock limit.
 
 If `coga` isn't found after either installation, run `uv tool update-shell`
 and open a new terminal.

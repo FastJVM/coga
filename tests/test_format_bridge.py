@@ -703,7 +703,7 @@ def test_other_launch_entry_points_skip_format_admission(bx, monkeypatch, entry)
     monkeypatch.setattr(format_bridge, "detect", lambda *args: pytest.fail("repeated format detection"))
     # Run real target resolution and admission and stop before script/agent dispatch.
     monkeypatch.setattr(launch._LaunchInvocation, "_classify_target", lambda self: launch.LaunchResult())
-    options = dict(agent_override=None, idle_timeout=None, max_session=None, launch_context="recurring")
+    options = dict(agent_override=None, liveness_interval=None, session_limit=None, launch_context="recurring")
     if entry == "period":
         launch.launch_recurring_period("recent", **options)
     elif entry == "delegated":

@@ -298,9 +298,9 @@ def _windows_agent_spawn_follows_test_fakes(monkeypatch, request):
             and kwargs.get("after_spawn") is None
             and not repl_supervisor_nt._console_attached()
         ):
-            if kwargs.get("idle_timeout") is not None:
+            if kwargs.get("liveness_interval") is not None:
                 sys.stderr.write(
-                    f"\n[coga watcher] {repl_supervisor_nt.IDLE_TIMEOUT_WARNING}\n"
+                    f"\n[coga watcher] {repl_supervisor_nt.LIVENESS_INTERVAL_WARNING}\n"
                 )
             code = subprocess.run(
                 list(cmd), env={**env, SENTINEL_ENV: ""}, check=False

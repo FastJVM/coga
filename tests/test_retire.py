@@ -284,8 +284,8 @@ def test_retire_launches_after_create(
         task: str,
         agent_override: str | None,
         prompt_report: bool,
-        idle_timeout: float | None = None,
-        max_session: float | None = None,
+        liveness_interval: float | None = None,
+        session_limit: float | None = None,
         return_timeout: bool = False,
     ) -> LaunchResult:
         ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
@@ -295,8 +295,8 @@ def test_retire_launches_after_create(
                 "task": task,
                 "agent_override": agent_override,
                 "prompt_report": prompt_report,
-                "idle_timeout": idle_timeout,
-                "max_session": max_session,
+                "liveness_interval": liveness_interval,
+                "session_limit": session_limit,
                 "return_timeout": return_timeout,
             }
         )
@@ -324,8 +324,8 @@ def test_retire_launches_after_create(
             "task": "retire-fix-retry-logic",
             "agent_override": None,
             "prompt_report": False,
-            "idle_timeout": None,
-            "max_session": None,
+            "liveness_interval": None,
+            "session_limit": None,
             "return_timeout": False,
         }
     ]

@@ -193,7 +193,7 @@ is `coga status` and the ticket bodies; stage posture is
   runs non-interactive commands and deterministic work;
   `v1/14-interactive-coga-launch-on-native-windows` adds attended agent
   sessions through an inherited console and a Job Object, with no
-  idle-timeout. Windows Server 2025 is the tested version.
+  liveness-interval. Windows Server 2025 is the tested version.
   User-facing contracts: [README "Get started"](../../../../README.md#get-started),
   [`coga/launch`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#phases-and-routing).
 - **No branch freshness guard at bump (2026-10-06).** The proposed

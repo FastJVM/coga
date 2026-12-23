@@ -290,6 +290,9 @@ def test_parse_claude_activity_excludes_injected_text_and_redacts(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     cwd = _repo_dir(tmp_path)
+    from coga.repl_checks import challenge
+
+    check = challenge("BJVWRATD", False)
     session_id = "session-activity"
     cwd_hash = usage._claude_project_name(str(cwd.resolve()))
     transcript = tmp_path / ".claude" / "projects" / cwd_hash / f"{session_id}.jsonl"
@@ -297,6 +300,7 @@ def test_parse_claude_activity_excludes_injected_text_and_redacts(
     _write(
         transcript,
         f"""
+        {{"type":"user","timestamp":"2026-06-23T12:00:03Z","message":{{"role":"user","content":{json.dumps(check)}}}}}
         {{"type":"user","timestamp":"2026-06-23T12:00:01Z","message":{{"role":"user","content":"# composed prompt"}}}}
         {{"type":"user","timestamp":"2026-06-23T12:00:02Z","message":{{"role":"user","content":"Begin"}}}}
         {{"type":"user","timestamp":"2026-06-23T12:01:00Z","message":{{"role":"user","content":"Please use secret-value\\ncarefully"}}}}
@@ -315,7 +319,7 @@ def test_parse_claude_activity_excludes_injected_text_and_redacts(
         pre_existing=None,
         window_start=start,
         window_end=end,
-        excluded_user_texts=("# composed prompt", "Begin"),
+        excluded_user_texts=("# composed prompt", "Begin", check),
         secret_values=("secret-value",),
     )
 
@@ -335,7 +339,7 @@ def test_parse_claude_activity_excludes_injected_text_and_redacts(
         pre_existing=None,
         window_start=start,
         window_end=end,
-        excluded_user_texts=("# composed prompt", "Begin"),
+        excluded_user_texts=("# composed prompt", "Begin", check),
         secret_values=None,
     )
     assert unsafe.human_turns == 2

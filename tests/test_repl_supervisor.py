@@ -215,14 +215,20 @@ def test_pty_child_replaces_inherited_environment(
 
 
 
-def _run_through_pty_idle(
+def _run_through_pty_limits(
     monkeypatch: pytest.MonkeyPatch,
     cmd: list[str],
     *,
-    idle_timeout: float | None = None,
-    max_session: float | None = None,
+    liveness_interval: float | None = None,
+    session_limit: float | None = None,
+    terminal_status=None,
 ) -> ReplOutcome:
     """Force the PTY path with a liveness backstop and /dev/null fds."""
+    monkeypatch.setattr("coga.repl_checks.ESC_DELAY", 0.03)
+    monkeypatch.setattr("coga.repl_checks.PASTE_DELAY", 0.02)
+    monkeypatch.setattr("coga.repl_checks.RETRY", 0.08)
+    monkeypatch.setattr("coga.repl_checks.GRACE", 0.25)
+    monkeypatch.setattr("coga.repl_supervisor._SENTINEL_POLL_INTERVAL", 0.01)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     devnull_out = os.open(os.devnull, os.O_WRONLY)
     devnull_in = os.open(os.devnull, os.O_RDONLY)
@@ -230,8 +236,10 @@ def _run_through_pty_idle(
         return run_with_done_marker(
             cmd,
             env={"PATH": os.environ.get("PATH", "")},
-            idle_timeout=idle_timeout,
-            max_session=max_session,
+            liveness_interval=liveness_interval,
+            secret_values=(),
+            terminal_status=terminal_status,
+            session_limit=session_limit,
             output_fd=devnull_out,
             input_fd=devnull_in,
         )
@@ -241,11 +249,11 @@ def _run_through_pty_idle(
 
 
 @posix_pty_only
-def test_idle_timeout_terminates_silent_child(
+def test_liveness_interval_terminates_silent_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A REPL that never signals done and goes silent is torn down by the
-    idle-timeout backstop and reported as a *timeout* — non-zero exit, kind
+    liveness-interval backstop and reported as a *timeout* — non-zero exit, kind
     `timeout` — NOT a clean done.
 
     This is the stuck-agent case — an agent that stalls or crashes before
@@ -256,48 +264,48 @@ def test_idle_timeout_terminates_silent_child(
     as a deliberate human park.
     """
     start = time.monotonic()
-    outcome = _run_through_pty_idle(
-        monkeypatch, ["bash", "-c", "sleep 30"], idle_timeout=0.5
+    outcome = _run_through_pty_limits(
+        monkeypatch, ["bash", "-c", "sleep 30"], liveness_interval=0.5
     )
     elapsed = time.monotonic() - start
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
-    assert outcome.reason == "idle-timeout (no REPL activity for 0.5s)"
+    assert outcome.reason == "no answer to liveness check (quiet 0.5s, grace 0.25s, reported denials 0)"
     assert elapsed < 10  # torn down on idle, not after the full sleep
 
 
 @posix_pty_only
-def test_idle_timeout_does_not_fire_on_self_exit(
+def test_liveness_interval_does_not_fire_on_self_exit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A child that exits within the idle window is left alone — the backstop
     must not pre-empt a REPL that finishes on its own, so its real exit code
     still passes through as a natural exit."""
-    outcome = _run_through_pty_idle(
-        monkeypatch, ["bash", "-c", "exit 7"], idle_timeout=30
+    outcome = _run_through_pty_limits(
+        monkeypatch, ["bash", "-c", "exit 7"], liveness_interval=30
     )
     assert (outcome.exit_code, outcome.kind) == (7, "natural")
 
 
 @posix_pty_only
-def test_max_session_terminates_output_producing_child(
+def test_session_limit_terminates_output_producing_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A REPL stuck in an *output-producing* loop never goes idle, so only the
-    wall-clock max-session cap can catch it. With idle-timeout off and a short
-    max-session, a child that streams forever is torn down as a timeout.
+    wall-clock session-limit cap can catch it. With liveness-interval off and a short
+    session-limit, a child that streams forever is torn down as a timeout.
 
-    This is the gap idle-timeout misses: the busy loop keeps the PTY active, so
+    This is the gap liveness-interval misses: the busy loop keeps the PTY active, so
     `last_activity` keeps refreshing and the idle backstop never fires."""
     start = time.monotonic()
-    outcome = _run_through_pty_idle(
+    outcome = _run_through_pty_limits(
         monkeypatch,
         ["bash", "-c", "while true; do echo busy; sleep 0.05; done"],
-        idle_timeout=None,
-        max_session=0.5,
+        liveness_interval=None,
+        session_limit=0.5,
     )
     elapsed = time.monotonic() - start
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
-    assert outcome.reason == "max-session (wall-clock exceeded 0.5s)"
+    assert outcome.reason == "session limit reached (0.5s, reported denials 0)"
     assert elapsed < 10  # torn down on the wall-clock cap, not left to spin
 
 
@@ -423,7 +431,7 @@ def test_done_signal_during_timeout_teardown_keeps_timeout(
 ) -> None:
     """A done signal that arrives only after a liveness stop is observed, but
     the teardown cause stays the timeout."""
-    outcome = _run_through_pty_idle(
+    outcome = _run_through_pty_limits(
         monkeypatch,
         [
             "bash",
@@ -431,7 +439,7 @@ def test_done_signal_during_timeout_teardown_keeps_timeout(
             f"trap 'printf done > \"${SENTINEL_ENV}\"; sleep 0.6; exit 0' TERM; "
             "sleep 30 & wait",
         ],
-        idle_timeout=0.5,
+        liveness_interval=0.5,
     )
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
     assert outcome.done_signalled is True
@@ -453,7 +461,9 @@ def test_late_done_signal_is_seen_after_child_exit(
     def waitpid(pid: int, options: int):  # type: ignore[no-untyped-def]
         nonlocal child_reaped
         result = real_waitpid(pid, options)
-        child_reaped = True
+        # WNOHANG also returns while the child is still running. Only
+        # expose the sentinel to the final observation after a real reap.
+        child_reaped = result[0] == pid
         return result
 
     def signals_done_after_exit(path: str, session_id: str | None) -> bool:
@@ -847,3 +857,81 @@ def test_stdin_write_after_child_exit_ends_through_eof(
         os.close(read_fd)
     assert failed
     assert (outcome.exit_code, outcome.kind) == (3, "natural")
+
+
+@posix_pty_only
+@pytest.mark.parametrize("holder", [True, False])
+def test_timeout_reaps_stubborn_child_independently_of_eof(
+    monkeypatch: pytest.MonkeyPatch, holder: bool,
+) -> None:
+    monkeypatch.setattr("coga.repl_supervisor._KILL_GRACE_SECONDS", 0.2)
+    child = """
+import os, signal, subprocess, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if %r:
+    subprocess.Popen(["sleep", "3"], start_new_session=True)
+else:
+    for fd in (0, 1, 2):
+        os.close(fd)
+time.sleep(5)
+""" % holder
+    start = time.monotonic()
+    outcome = _run_through_pty_limits(monkeypatch, [sys.executable, "-c", child], session_limit=0.4)
+    assert (outcome.kind, outcome.exit_code) == ("timeout", 124)
+    assert 0.59 <= outcome.elapsed_seconds <= time.monotonic() - start < 1.5
+
+
+@posix_pty_only
+def test_pty_rearms_after_wait_and_times_out_redraws(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    child = r"""
+import os, re, sys, time, tty
+tty.setraw(0)
+print("waiting", flush=True)
+def read():
+    data = b""
+    while not data.endswith(b"\r"):
+        data += os.read(0, 1)
+    return data
+for i in range(2):
+    request = read()
+    code = re.search(rb"with ([A-Z]{8}) in reverse", request)[1]
+    os.write(1, code[::-1] + b" waiting on sleep.")
+    time.sleep(0.04)
+    open(sys.argv[1], "a").write("resumed\n")
+read()
+while True:
+    os.write(1, b"redraw")
+    time.sleep(0.01)
+"""
+    log = tmp_path / "work"
+    outcome = _run_through_pty_limits(
+        monkeypatch, [sys.executable, "-c", child, str(log)],
+        liveness_interval=0.12, session_limit=4,
+    )
+    assert log.read_text().splitlines() == ["resumed", "resumed"]
+    assert outcome.kind == "timeout" and "no answer" in outcome.reason
+    assert "waiting on sleep" in outcome.reason
+
+
+@posix_pty_only
+@pytest.mark.parametrize("stop", ["sentinel", "terminal", "pending"])
+@pytest.mark.parametrize("after", range(4))
+def test_release_or_pending_before_each_supervisor_key(
+    monkeypatch: pytest.MonkeyPatch, after: int, stop: str,
+) -> None:
+    from coga import repl_supervisor as supervisor
+
+    keys = []
+    monkeypatch.setattr(supervisor, "_forward_input", lambda fd, data: keys.append(data))
+    monkeypatch.setattr(supervisor, "_sentinel_signals_done",
+                        lambda *args: stop == "sentinel" and len(keys) == after)
+    monkeypatch.setattr(supervisor, "completion_pending",
+                        lambda path: stop == "pending" and len(keys) == after)
+    outcome = _run_through_pty_limits(
+        monkeypatch, ["sleep", "5"], liveness_interval=0.04, session_limit=0.5,
+        terminal_status=lambda: "done" if stop == "terminal" and len(keys) == after else None,
+    )
+    assert outcome.kind == ("timeout" if stop == "pending" else "done")
+    assert len(keys) == after

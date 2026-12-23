@@ -171,13 +171,15 @@ limit of about 108 bytes.
   `characters / 4` token estimates without spawning. It refuses a `ticket.py`
   target and never executes ticket code. It selects the read-only prompt
   path.
-- `--idle-timeout` / `--max-session` (off by default) tear down a stalled or
-  runaway REPL; the launch then exits 124 and does not chain.
+- `--liveness-interval SECONDS` checks a quiet REPL. `--session-limit SECONDS`
+  caps each agent session even under continuous output. Plain launch uses
+  flags only. Both default off and nonpositive values disable each independently.
+  A forced stop exits 124 without chaining.
 - On native Windows the agent owns the console, so idleness cannot be
-  measured: an explicit `--idle-timeout` exits 2 before any state change,
-  and names `--max-session`.
+  measured: an explicit `--liveness-interval` exits 2 before any state change,
+  and names `--session-limit`.
   Recurring and megalaunch sessions that arm it from defaults or config warn
-  once and run with `max_session` only.
+  once and run with `session_limit` only.
 - On native Windows, an agent command that no transport can represent exits
   2 before preparation, audit or spawn. That means a
   pointer-form command over CreateProcess's 32,767 UTF-16 units (or cmd.exe's
@@ -186,6 +188,46 @@ limit of about 108 bytes.
   limit or argument role, never its value. A prompt too large for the command
   line always falls back to its file pointer instead.
 - Refusals exit 2. A nonzero agent or script exit propagates.
+
+## Quiet checks and handoff
+
+On POSIX a supervised REPL counts human input and PTY output as activity.
+After a quiet interval Coga sends Esc, waits 3 seconds, types a challenge
+and waits another 1.5 seconds before Enter. It asks for eight distinct
+letters in reverse order and a short status ending in a period. The exact
+case-sensitive code in subsequent output restarts the quiet clock. This
+distinguishes echo without authenticating the agent. Start the status with
+`DENIED` only to report a permission denial. Coga retries Enter once after
+8 seconds and stops after 120 seconds from the first Enter without a match,
+even if the display starts redrawing. The reason includes reported denials
+and, when available, the local time and safe status of the last reply.
+
+A session limit reserves its last 600 seconds (half for limits under 1,200)
+for wrap-up. Coga cancels checks and asks once, using the same Esc and
+paste sequence, even on a busy turn. Esc can interrupt a tool or dismiss
+an approval dialog. Agent approval policy stays in force. The deadline
+never moves, so a very short limit may expire before Enter. A keystroke
+interrupts injection. Submit or explicitly cancel a draft to allow checks
+and wrap-up. Newlines inside a bracketed paste leave the draft open.
+A pending Coga command defers supervisor input and the
+terminal-ticket backstop. Without a hard limit this can defer the first
+Enter indefinitely. An already submitted check's grace still runs until
+wrap-up begins. The matching completion signal takes priority.
+
+The limit authorizes a task agent to write progress, remaining work,
+surviving PIDs (or uncertainty) and the resume command on the blackboard,
+then run `coga block`. Resume with `coga launch <ticket>`. For an owner
+assist repeat `--agent <type>`. For a blocked script step first run
+`coga unblock <ticket> --answer "resume"` and expect the script to rerun.
+A bootstrap agent reports progress and signals completion only if finished.
+
+A handoff is a request. On timeout Coga sends TERM to the process group
+and escalates to KILL after two seconds if the agent remains alive. It
+does not wait for a separate session holding the PTY. Jobs can die with
+their agent or survive outside its group. Starting a detached job requires
+durable paths outside launch scratch, redirected streams and a separate
+session. This cannot detach an existing job and can fail under a sandbox.
+Verify survival independently before relying on it.
 
 The Python launch API, its internal phases, and the shared spawn path are in
 [coga-dev/internals/agent-spawn](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/internals/agent-spawn/SKILL.md).

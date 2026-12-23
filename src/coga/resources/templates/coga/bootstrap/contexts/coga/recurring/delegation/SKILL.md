@@ -17,7 +17,7 @@ never have its agent shell out to `coga launch`. An agent's tool subprocess has
 no TTY on stdin or stdout, so a nested agent launch exits 2; faking a terminal
 (`script -qec …`) is not sanctioned. With `delegate:` the sweep itself launches
 the target in the operator's terminal — under the sweep's `--agent` override,
-queue session conduct and idle/max-session bounds — and keeps the period's
+queue session conduct and liveness and session bounds — and keeps the period's
 lifecycle bookkeeping, with no wrapper session in between.
 
 ## Rules
@@ -26,5 +26,7 @@ A materialized period freezes a stateless agent-backed `bootstrap/<name>`
 target. Deterministic phases belong in a workflow script or `ticket.py`.
 The delegated workflow has one agent-held step and no completion gate.
 After preflight the runner records the period start locally and executes the
-bootstrap agent. Its done signal completes the local period. An unexpected
+bootstrap agent. Its done signal completes the local period. At limit wrap-up an
+unfinished delegate reports progress and withholds done. Timeout leaves
+the period blocked with the supervisor's reason, as for a direct launch. An unexpected
 exit reports failure and retains the ticket.

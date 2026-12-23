@@ -198,7 +198,20 @@ also supply `launch._terminal_status_probe` through the supervisor's
 `src/coga/repl_supervisor.py`.
 Both completion paths send SIGTERM then SIGKILL after 2 s.
 
-The POSIX PTY loop also feeds every chunk of child output to the caller's
+The POSIX select loop drives `repl_checks.Watch` one key at a time after
+ready IO and completion checks. `Reply` tracks a rolling stream and bounded
+cursor rows separately from diagnostics. It buffers incomplete terminal
+escapes across reads so control strings cannot supply a reply.
+Moving back to overwrite a code
+breaks the stream match. Partial erases keep unaffected cells available
+for a row match. A line break before the status
+period drops the text without undoing a match or a reported denial.
+The watcher checks secret prefixes at that period even when the terminal
+changed the spacing. The loop polls `waitpid(WNOHANG)`
+through teardown even after EOF. `ReplOutcome.elapsed_seconds` carries
+monotonic spawn-to-exit time through `AgentSessionResult` to the queue.
+
+Until a liveness challenge is typed the POSIX PTY loop feeds child output to the caller's
 `OutputTail` (`output_tail=`), a 16 KiB raw rolling buffer. Its `text()`
 strips ANSI sequences and control characters and normalizes line endings
 (`terminal_text`).
@@ -212,7 +225,7 @@ Other input write errors propagate as supervisor failures.
 
 `ReplOutcome.kind`: `natural` (own exit, own code), `done` (0, with sentinel
 or terminal-ticket trigger in `reason`), `timeout`
-(124, idle or max-session with the exact trigger in `reason`), or `crash`
+(124, liveness or session limit with the exact trigger in `reason`), or `crash`
 (`128 + signal` for any signal Coga did not send). `kind` is the *teardown
 cause*: `timeout` means a liveness limit started the teardown, not proof
 that no done signal ever arrived. How this maps to an activity record's
@@ -263,9 +276,9 @@ code. A stopped one reports 0 or 124. An NTSTATUS error (≥ 0xC0000000)
 other than STATUS_CONTROL_C_EXIT is a `crash` with its raw code either way.
 `ReplOutcome`, `AgentSessionResult` and launch errors keep unsigned codes, and
 the launch CLI and the `bootstrap/ticket/ticket.py` script convert through
-`oscompat.process_exit_status` at their process exits. Idle-timeout is not
+`oscompat.process_exit_status` at their process exits. Liveness-interval is not
 measurable without the agent's output: an armed value prints one
-`[coga watcher]` warning and is ignored, and `coga launch --idle-timeout`
+`[coga watcher]` warning and is ignored, and `coga launch --liveness-interval`
 refuses ([coga/launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#options-and-exits)).
 Without a console stdout, the same Job-backed spawn returns `natural` with an
 empty sentinel channel.
