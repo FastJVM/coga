@@ -23,7 +23,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -286,10 +286,11 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/fix-coga-show
 base: main
 remote: origin
+reviewed: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
 
 ## Implement handoff
 
-Done in one commit, 892fe0758. Decisions a reviewer should know:
+Claude's implementation commit 892fe0758 rebased unchanged as c9ce5f542.
 
 - Owner confirmed in session (2026-12-23): a task without exactly one
   blackboard fence exits 2, like malformed frontmatter. No fallback renderer.
@@ -302,68 +303,113 @@ Done in one commit, 892fe0758. Decisions a reviewer should know:
   the URL when output is piped.
 - Actor prefixes `human:` and `agent:` are stripped, as in the approved layout.
 - Section titles too long for one line wrap above their rule; they are not cut.
-- Known limit, not changed: `coga.validate` raises `TypeError` when unknown
-  frontmatter keys mix strings and non-strings (e.g. an unquoted `off:`), so
-  `coga show` fails on such a ticket too.
-- `git/ticket-enter/run.py rebase` first stopped on another session's untracked
-  ticket that was byte-identical to `origin/main`. It was moved aside, the
-  rebase finished, and the live files were restored from the recovery ref.
+
+## Peer review
+
+Codex made four corrections after reviewing Claude's implementation.
+
+- The owner approved shared fixes for mixed orphan keys, numeric steps and
+  list-valued assignees. These now produce validation findings (d965f0ade).
+  A scratch test caught a side effect where bump treated a numeric step
+  as missing and restarted at step 1. Commit 9422433b8 makes it refuse
+  before writing. The regression checks the ticket bytes.
+- Nested workflow metadata uses the ordinary field renderer (a4f457a35).
+  History keeps diagnostics without an outcome. Usage uses the event time
+  because rollup otherwise drops sessions with invalid embedded timestamps
+  even without date filters (ec4220dd4).
+- The branch was rebased with ticket-enter and pushed with an explicit
+  lease. Linux verification passed on 9422433b8. Native Windows and macOS
+  verification is deferred to release.
 
 ## PR
 
 ```yaml
-title: Rewrite coga show as a readable ticket report
+title: "Rewrite coga show as a readable ticket report"
 author: claude
 author_evidence: >-
-  The implement session for this ticket ran in Claude Code (Claude Opus 5.6).
-head: 892fe0758f06a9cdce2172844ae6addcf340daf8
-base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
+  Claude Code (Claude Opus 5.6) implemented the report. Codex (GPT-6)
+  contributed four follow-up fixes during peer review.
+head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+base: f2e43f02a212c1e998c0c7368074c8d552c05929
 depth: deep
 rationale: >-
-  The whole report is rewritten, it overrides Rich Markdown internals, it raises
-  the Rich floor, and no independent review has happened yet.
+  Inspect the Rich Markdown overrides, the raised Rich version requirement
+  and the shared changes to handling malformed ticket fields.
 implementation: >-
-  coga show now prints fields with validation and the workflow table, then
-  decoded history with session summaries, token usage, and the ticket text as
-  Markdown. Malformed frontmatter or a wrong blackboard fence count exits 2.
+  Show prints fields, validation, the marked workflow, decoded history and
+  session token totals before the Markdown body and blackboard. It exits 2
+  on parse errors or a task with the wrong fence count. Invalid routing values
+  produce findings and a numeric step cannot restart a workflow through bump.
 deviations: >-
-  Raises the Rich requirement from 13 to 13.5, because older releases lack the
-  markdown-it parser or Markdown tables. No dependency is added.
+  The minimum Rich version is now 13.5 for Markdown parsing and tables.
+  No dependency was added. The owner approved fixes in shared code for mixed
+  orphan keys, numeric steps and malformed assignees.
 limitations: >-
-  Native Windows and macOS checks are deferred to release. Python 3.11 was not
-  run; 3.12.12 was used. Colors were not inspected in an interactive terminal.
+  Native Windows and macOS tests are deferred to release. Python 3.11 with
+  Rich 13.5 received focused tests. The full Linux run used Python 3.12.
+  Color output was checked programmatically with a forced terminal.
 files:
-  pyproject.toml: Raise the Rich floor to 13.5.
-  requirements.txt: Match the Rich floor in pyproject.toml.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: Summarize the new report and link its owner.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: Session records now print as summaries, not raw lines.
-  src/coga/resources/templates/coga/bootstrap/show/ticket.md: Own the new report behavior and exit codes.
-  src/coga/resources/templates/coga/bootstrap/show/ticket.py: The rewritten report.
-  tests/test_commands.py: Update show assertions to the new headers.
-  tests/test_show.py: Cover the report's sections, field shapes, errors, CRLF and 80 columns.
-  tests/test_views.py: Update show assertions and give the fixture ticket a fence.
+  pyproject.toml: "Require Rich 13.5 or newer."
+  requirements.txt: "Keep the Rich version consistent."
+  src/coga/bump.py: "Reject invalid routing inputs during operator resolution."
+  src/coga/commands/bump.py: "Prevent a numeric step from resetting the workflow."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Document refusal of numeric steps."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/SKILL.md: "Describe invalid routing diagnostics."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: "Link to the report contract."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: "Distinguish History from deduplicated usage."
+  src/coga/resources/templates/coga/bootstrap/show/ticket.md: "Specify sections, session details and exit codes."
+  src/coga/resources/templates/coga/bootstrap/show/ticket.py: "Implement the read-only report."
+  src/coga/ticket.py: "Avoid applying a string pattern to a numeric step."
+  src/coga/validate.py: "Report mixed orphan keys and non-string assignees."
+  tests/test_commands.py: "Check show output and prevent bump from rewriting a numeric step."
+  tests/test_show.py: "Exercise report content, compatibility and failure cases."
+  tests/test_views.py: "Check section headings against a fenced fixture."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+  base: f2e43f02a212c1e998c0c7368074c8d552c05929
+  detail: >-
+    Codex (GPT-6) independently reviewed Claude's complete diff against
+    origin/main with no implementation-session overlap. Traced alias dispatch,
+    validation, routing, event decoding and rollup. Reproduced both examples
+    and tested malformed inputs. Codex wrote and self-reviewed the four
+    follow-up commits. No unresolved must-fix findings remain.
 checks:
-  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+  - command: "TMPDIR=\"$TMPDIR/final\" TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q"
     status: passed
-    head: 892fe0758f06a9cdce2172844ae6addcf340daf8
-    base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
-    detail: >-
-      3378 passed, 27 skipped in 535.70s. Pop!_OS 24.04 LTS, Python 3.12.12,
-      Rich 15.0.0.
-  - command: python -m pytest -q tests/test_show.py tests/test_views.py
+    head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+    base: f2e43f02a212c1e998c0c7368074c8d552c05929
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, Rich 15.0.0. 3384 passed, 27 skipped, 0 failed in 440.56s."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src \"$TMPDIR/review311/bin/python\" -m pytest -q tests/test_show.py tests/test_views.py tests/test_commands.py::test_bump_refuses_numeric_step_without_resetting_it"
     status: passed
-    head: 892fe0758f06a9cdce2172844ae6addcf340daf8
-    base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
-    detail: >-
-      43 passed in a separate environment with Rich 13.5.0, the new floor.
-  - command: coga validate --task fix-coga-show
+    head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+    base: f2e43f02a212c1e998c0c7368074c8d552c05929
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.11.15, Rich 13.5.0. 49 passed, 0 skipped, 0 failed in 4.60s. Two Typer deprecation warnings."
+  - command: "TERM=dumb COLUMNS=80 PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli show v1/08-make-coga-s-built-in-commands-agent-agnostic"
     status: passed
-    head: 892fe0758f06a9cdce2172844ae6addcf340daf8
-    base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
-    detail: All good (1 task checked).
+    head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+    base: f2e43f02a212c1e998c0c7368074c8d552c05929
+    detail: "Marked step 3 of 7, separate fields and readable workflow. Piped output fits 80 columns."
+  - command: "TERM=dumb COLUMNS=80 PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli show simplify/9-delete-the-one-shot-migrations-after-migrating-e"
+    status: passed
+    head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+    base: f2e43f02a212c1e998c0c7368074c8d552c05929
+    detail: "Full blocker, one session summary and matching usage. Piped output fits 80 columns."
+  - command: "PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python \"$TMPDIR/check_reports.py\""
+    status: passed
+    head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+    base: f2e43f02a212c1e998c0c7368074c8d552c05929
+    detail: "Disposable review script rendered 146 tasks and 18 bootstrap targets with forced color at 80 columns. No overflow or stray carriage returns. Totals matched all 121 sessions parsed from the displayed logs."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+    base: f2e43f02a212c1e998c0c7368074c8d552c05929
+    detail: "No whitespace errors."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --task fix-coga-show"
+    status: passed
+    head: 9422433b86658ec6cde6a03b32c4c29ad07d85a5
+    base: f2e43f02a212c1e998c0c7368074c8d552c05929
+    detail: "Clean, one task checked."
 ```
