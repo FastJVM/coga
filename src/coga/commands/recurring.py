@@ -44,7 +44,7 @@ def main(
         "template's serviced period, then create and launch its run. Identical "
         "to a bare `coga recurring` (real notifications, publication, serviced "
         "period recorded) — just forced. A template with an open run ticket is "
-        "still skipped; finish or delete that run first.",
+        "still skipped; finish, cancel or delete that run first.",
     ),
     agent: str | None = typer.Option(
         None,
@@ -121,7 +121,7 @@ def launch(
 
     Runs the template's current period even when it was already serviced, and
     records it as serviced. Refused while a run ticket for the template is
-    open (finish or delete it first).
+    open (finish, cancel or delete it first).
     """
     inherited_agent = (ctx.obj or {}).get("agent_override")
     if (

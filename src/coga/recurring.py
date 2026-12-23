@@ -846,7 +846,7 @@ class DueTask:
     `ref` is None when the template already serviced the current period (its
     `## Recurring` / `serviced_period:` covers it). `open_run` marks a run
     ticket that already existed: the template is skipped and its owner
-    notified until a human finishes or deletes that run. `detail` explains an
+    notified until a human finishes, cancels or deletes that run. `detail` explains an
     open run that needs more than its status (an ask or pending exit handoff).
     """
 
@@ -886,8 +886,8 @@ class DueScan:
     # The period an errored template was deciding, when it loaded far enough
     # to have one; outcome lines use `-` otherwise.
     error_periods: dict[str, str] = field(default_factory=dict)
-    # `done` runs this scan deleted (a completion whose deletion did not
-    # happen). The runner publishes their removal with its state commit.
+    # Leftover `done` and `canceled` runs this scan deleted. The runner
+    # publishes their removal with its state commit.
     removed_runs: list[TaskRef] = field(default_factory=list)
 
     # No DueTask exists for these skips: no creation, recovery or escalation.
@@ -1239,16 +1239,23 @@ def run_status(cfg: Config, ref: TaskRef) -> tuple[str, str]:
     return status, " ".join(details)
 
 
+def _is_leftover(cfg: Config, ref: TaskRef, status: str | None) -> bool:
+    """Whether the next sweep deletes this run instead of skipping its job.
+
+    True for a closed run still on disk: `canceled`, or `done` when its
+    deletion did not happen (for example a workflow with no `exit` script).
+    A pending exit handoff (`## Step exit failure`) keeps either one open.
+    """
+    return status in ("done", "canceled") and exit_failure(cfg, ref) is None
+
+
 def existing_run(
     cfg: Config, name: str
 ) -> tuple[TaskRef | None, TaskRef | None]:
     """`(open run, removed leftover)` for template `name`.
 
-    A `done` run at `recurring/<name>` is a completion whose deletion did not
-    happen (for example a workflow with no `exit` script). It is deleted here
-    and reported as the removed leftover, unless it carries a pending exit
-    handoff (`## Step exit failure`, legacy marker included): that run is
-    still open. Any other existing run, `canceled` included, is open.
+    A leftover (`_is_leftover`) is deleted here and reported as removed. Any
+    other existing run is open.
     """
     ref = _task_with_slug(cfg, _recurring_slug(name))
     if ref is None:
@@ -1257,17 +1264,17 @@ def existing_run(
         status = read_ticket(ref).status
     except (TicketError, TaskFileError, OSError, UnicodeError):
         return ref, None
-    if status != "done" or exit_failure(cfg, ref) is not None:
+    if not _is_leftover(cfg, ref, status):
         return ref, None
     try:
         run_delete_task(cfg, ref)
     except DeleteTaskError as exc:
         raise RecurringError(
-            f"could not delete finished run {ref.id_slug}: {exc}"
+            f"could not delete {status} run {ref.id_slug}: {exc}"
         ) from exc
     append_session_log(
         cfg, ref.id_slug, SWEEP_ACTOR,
-        "deleted finished run left by an earlier completion",
+        f"deleted leftover {status} run",
     )
     return None, ref
 
@@ -1357,9 +1364,9 @@ class TemplateStatus:
     Produced by `list_templates`. Unlike `scan_due` it creates and deletes
     nothing and never touches git, so it is safe behind a pure `coga
     recurring list`. `instance` is the run ticket at `recurring/<name>` if one
-    exists, else `None`. `stale_done` marks an `instance` that is a `done`
-    run whose deletion did not happen: the next sweep deletes it and treats
-    the template as having no run. `serviced` marks a template whose
+    exists, else `None`. `leftover` marks an `instance` that is a closed
+    run (`done` or `canceled`): the next sweep deletes it and treats the
+    template as having no run. `serviced` marks a template whose
     `## Recurring` / `serviced_period:` already covers the current period.
     `error` is set for a template that failed to load (e.g. missing
     `schedule`) or whose serviced state is malformed or unmigrated, with the
@@ -1375,7 +1382,7 @@ class TemplateStatus:
     instance: TaskRef | None
     instance_status: str | None
     error: str | None = None
-    stale_done: bool = False
+    leftover: bool = False
     serviced: bool = False
     # Where the selected definition comes from (`local` or `package`) and
     # whether it is scheduled. A non-enabled row carries `reason`.
@@ -1386,7 +1393,7 @@ class TemplateStatus:
     @property
     def open_run(self) -> bool:
         """A run ticket the next sweep would skip the template for."""
-        return self.instance is not None and not self.stale_done
+        return self.instance is not None and not self.leftover
 
     @property
     def due(self) -> bool:
@@ -1481,12 +1488,10 @@ def list_templates(
         target_slug = _recurring_slug(template.name)
         instance = _task_with_slug(cfg, target_slug, refs)
         instance_status: str | None = None
-        stale_done = False
+        leftover = False
         if instance is not None:
             instance_status, _ = run_status(cfg, instance)
-            stale_done = (
-                instance_status == "done" and exit_failure(cfg, instance) is None
-            )
+            leftover = _is_leftover(cfg, instance, instance_status)
         out.append(
             TemplateStatus(
                 name=template.name,
@@ -1498,7 +1503,7 @@ def list_templates(
                 instance=instance,
                 instance_status=instance_status,
                 error=None,
-                stale_done=stale_done,
+                leftover=leftover,
                 serviced=serviced is not None
                 and period_key_at_least(serviced, period_key),
                 origin=template.origin,

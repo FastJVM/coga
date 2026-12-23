@@ -30,7 +30,7 @@ therefore routes these to important: a recurring run's `ticket.py` exiting
 non-zero, a completed run that did not advance its declared state, recurring
 templates a scan skipped (parse errors, and agent templates refused because no
 agent can run, such as a headless sweep without a TTY), a template held back
-by an open run (repeated on every sweep until a human finishes or deletes the
+by an open run (repeated on every sweep until a human finishes, cancels or deletes the
 run), a recurring worktree that could not be created, and a recurring
 push that did not publish. A run the runner blocks, for example after a liveness timeout,
 posts to flow like any `coga block`; the open-run skip on later sweeps is its
