@@ -152,6 +152,29 @@ def test_clean_ticket_says_clean(repo: Path) -> None:
     assert "Validation clean" in _flat(_show(repo))
 
 
+def test_mixed_orphan_keys_report_both_warnings(repo: Path) -> None:
+    _ticket(repo, fields="workflow: null\noff: false\nextra: text\n")
+    out = _flat(_show(repo))
+    assert "false false extra text" in out
+    assert out.count("warn orphan-extension") == 2
+
+
+@pytest.mark.parametrize(
+    ("fields", "finding"),
+    [
+        (WORKFLOW.replace("2 (publish)", "2"), "does not point at a valid workflow step"),
+        (WORKFLOW.replace("assignee: agent", "assignee: []"), "assignee [] must be"),
+    ],
+)
+def test_invalid_routing_shows_findings_without_guessing_operator(
+    repo: Path, fields: str, finding: str
+) -> None:
+    _ticket(repo, fields=fields)
+    out = _flat(_show(repo))
+    assert "Operator (unresolved) (derived)" in out
+    assert "error bad-shape" in out and finding in out
+
+
 def test_every_field_shape_is_readable(repo: Path) -> None:
     _ticket(repo, fields=dedent("""\
         workflow: null

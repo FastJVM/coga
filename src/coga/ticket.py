@@ -240,7 +240,7 @@ class Ticket:
     def step_index(self) -> int | None:
         """Return 1-indexed step number, or None if no workflow."""
         step = self.step
-        if not step:
+        if not isinstance(step, str):
             return None
         # Format: "N (step-name)"
         match = re.match(r"(\d+)\s*\(", step)

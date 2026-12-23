@@ -26,6 +26,9 @@ ticket carries it.
 
 ## Frontmatter validation
 
+- A non-string `step` or an invalid role on the current step prevents
+  operator resolution. Validation reports the problem and read views show
+  an unresolved operator.
 - A non-terminal task with a `step:` must have an `agent` naming a
   configured agent. Null, blank, unknown, or since-removed names fail
   validation. Whatever seeds `step:` (`coga create --workflow`, launch
