@@ -23,7 +23,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 agent: claude
 ---
 
@@ -286,3 +286,84 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/fix-coga-show
 base: main
 remote: origin
+
+## Implement handoff
+
+Done in one commit, 892fe0758. Decisions a reviewer should know:
+
+- Owner confirmed in session (2026-12-23): a task without exactly one
+  blackboard fence exits 2, like malformed frontmatter. No fallback renderer.
+- **Deviation:** the Rich floor moved from `>=13` to `>=13.5` in
+  `pyproject.toml` and `requirements.txt`. Rich 13.0 and 13.1 have no
+  markdown-it and 13.2-13.3 have no Markdown tables; 13.4.0 failed to import
+  `typing_extensions` in a clean venv. 13.5.0 is the lowest version tested that
+  passes. No new dependency.
+- `hyperlinks=False` prints link targets as `text (url)`, because Rich drops
+  the URL when output is piped.
+- Actor prefixes `human:` and `agent:` are stripped, as in the approved layout.
+- Section titles too long for one line wrap above their rule; they are not cut.
+- Known limit, not changed: `coga.validate` raises `TypeError` when unknown
+  frontmatter keys mix strings and non-strings (e.g. an unquoted `off:`), so
+  `coga show` fails on such a ticket too.
+- `git/ticket-enter/run.py rebase` first stopped on another session's untracked
+  ticket that was byte-identical to `origin/main`. It was moved aside, the
+  rebase finished, and the live files were restored from the recovery ref.
+
+## PR
+
+```yaml
+title: Rewrite coga show as a readable ticket report
+author: claude
+author_evidence: >-
+  The implement session for this ticket ran in Claude Code (Claude Opus 5.6).
+head: 892fe0758f06a9cdce2172844ae6addcf340daf8
+base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
+depth: deep
+rationale: >-
+  The whole report is rewritten, it overrides Rich Markdown internals, it raises
+  the Rich floor, and no independent review has happened yet.
+implementation: >-
+  coga show now prints fields with validation and the workflow table, then
+  decoded history with session summaries, token usage, and the ticket text as
+  Markdown. Malformed frontmatter or a wrong blackboard fence count exits 2.
+deviations: >-
+  Raises the Rich requirement from 13 to 13.5, because older releases lack the
+  markdown-it parser or Markdown tables. No dependency is added.
+limitations: >-
+  Native Windows and macOS checks are deferred to release. Python 3.11 was not
+  run; 3.12.12 was used. Colors were not inspected in an interactive terminal.
+files:
+  pyproject.toml: Raise the Rich floor to 13.5.
+  requirements.txt: Match the Rich floor in pyproject.toml.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: Summarize the new report and link its owner.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: Session records now print as summaries, not raw lines.
+  src/coga/resources/templates/coga/bootstrap/show/ticket.md: Own the new report behavior and exit codes.
+  src/coga/resources/templates/coga/bootstrap/show/ticket.py: The rewritten report.
+  tests/test_commands.py: Update show assertions to the new headers.
+  tests/test_show.py: Cover the report's sections, field shapes, errors, CRLF and 80 columns.
+  tests/test_views.py: Update show assertions and give the fixture ticket a fence.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the next workflow step.
+checks:
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: passed
+    head: 892fe0758f06a9cdce2172844ae6addcf340daf8
+    base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
+    detail: >-
+      3378 passed, 27 skipped in 535.70s. Pop!_OS 24.04 LTS, Python 3.12.12,
+      Rich 15.0.0.
+  - command: python -m pytest -q tests/test_show.py tests/test_views.py
+    status: passed
+    head: 892fe0758f06a9cdce2172844ae6addcf340daf8
+    base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
+    detail: >-
+      43 passed in a separate environment with Rich 13.5.0, the new floor.
+  - command: coga validate --task fix-coga-show
+    status: passed
+    head: 892fe0758f06a9cdce2172844ae6addcf340daf8
+    base: da6aeeac1e47c0091f7aba1ba343ee19383228a9
+    detail: All good (1 task checked).
+```
