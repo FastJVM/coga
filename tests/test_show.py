@@ -255,6 +255,17 @@ def test_incomplete_session_shows_its_diagnostics(repo: Path) -> None:
     assert "unknown for 1 of 3 session(s), so these totals are a minimum" in flat
 
 
+def test_history_and_usage_keep_sessions_with_incomplete_metadata(repo: Path) -> None:
+    _ticket(repo)
+    cfg = load_config(repo)
+    append_log(cfg, "demo", "system", _record(
+        ts="invalid", outcome_status=None, exit_kind="crash", failure_output="startup error",
+    ))
+    out = _flat(_show(repo))
+    assert "crash, 9h28m last output: startup error" in out
+    assert "Total 1 44 8.4k 1.3M 108k" in out
+
+
 def test_history_keeps_long_and_multiline_messages(repo: Path) -> None:
     _ticket(repo)
     words = " ".join(f"word{i}" for i in range(80))

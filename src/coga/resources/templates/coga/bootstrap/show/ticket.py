@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import re
 import sys
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Any
 
@@ -350,6 +351,10 @@ def _history_entry(event: LogEvent) -> _HistoryEntry:
         record = None
     else:
         message = _session_summary(record)
+        # rollup filters by timestamp even without date bounds. Use History's
+        # event time so it counts every displayed session, including a record
+        # whose embedded timestamp is invalid.
+        record = replace(record, ts=event.timestamp.isoformat())
     actor = (event.actor or "").removeprefix("human:").removeprefix("agent:")
     return (
         event.timestamp.strftime("%Y-%m-%d %H:%M"),
@@ -367,7 +372,7 @@ def _session_summary(record: UsageRecord) -> str:
     ]
     lines = ["session: " + ", ".join(part for part in parts if part)]
     unknown_usage = record.usage_status == "unknown"
-    if unknown_usage or record.outcome_status not in (None, "completed"):
+    if unknown_usage or record.outcome_status != "completed":
         if record.outcome_status:
             lines.append(f"outcome: {record.outcome_status}")
         if unknown_usage:

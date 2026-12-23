@@ -17,9 +17,11 @@ Render a uniquely resolved task or bootstrap ticket, in this order:
    and its matching session-log lines. A session record prints as a summary of
    agent, model, step, exit kind and elapsed time. A session that did not
    complete, or whose usage is unknown, also prints its outcome and the
-   recorded reason and failure text.
+   recorded reason and failure text. Failure details remain visible when
+   the outcome status is absent.
 3. **Usage.** Sessions and token counts per step, per agent and model, and in
-   total, over the sessions History shows. When some usage is unknown it says
+   total, over the sessions History shows. The event time determines which
+   sessions count even if a record's own timestamp is invalid. When some usage is unknown it says
    how many sessions, since the totals are then a minimum.
 4. **Text.** Each `##` section, then the blackboard, rendered as Markdown. The
    guide comment is hidden. Text above the first `##` appears under `Text`.
