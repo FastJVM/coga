@@ -23,7 +23,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -205,6 +205,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/decide-liveness-check-and-session-limit-for-recu
 base: main
 remote: origin
+reviewed: 4a0d7c9e634b5294442b9ee56bd66dbff45ab17a
 
 ## Implement handoff
 
@@ -215,56 +216,83 @@ remote: origin
 - `session_limit` in `[launch]` is shared, so setting it also caps megalaunch
   sessions. The `coga.toml` template comment says so.
 - No `coga/recurring` topic states the defaults; none needed a change.
-- Remaining: review and PR. Native Windows and macOS runs are deferred to
-  release.
+
+## Peer review
+
+- Confirmed #1408 on main. The rebase brought in ticket state only.
+  `git range-diff` showed the same implementation patch at `4a0d7c9e6`.
+- Both launch paths forward the resolved limit to each agent spawn. The
+  existing supervisor reserves 600 seconds for wrap-up. Megalaunch still
+  calls the resolver without a default.
+- Pushed the same patch with a lease on the implementation head. Peer review
+  passed. Native Windows and macOS checks are deferred to release.
 
 ## PR
 
 ```yaml
 title: Cap unattended recurring sessions at 2 h by default
 author: claude
-author_evidence: Implement session ran Claude Code (Claude Opus 5.6).
-head: 96bb74b9feaaa4c1d5a58bd5c2fec926f5983309
-base: 481947b29c09e85f2f91e9018d3d0ab2b0ab15f2
-depth: deep
+author_evidence: "The implementation session used Claude Code (Claude Opus 5.6)."
+head: 4a0d7c9e634b5294442b9ee56bd66dbff45ab17a
+base: 8fe6675f36ea2feb9f6e2416b8cb369d07b28f40
+depth: skim
 rationale: >-
-  Small diff, but it changes when unattended agents are stopped and has no
-  independent review yet.
+  The runner changes one default. The full suite and simulated deadlines
+  cover both launch paths. Review the shared setting before overriding it
+  because a configured session limit also applies to megalaunch.
 implementation: >-
-  Unattended recurring runs on POSIX now pass a 7,200 s session limit to the
-  direct and delegated launch. Environment and config values win, including an
-  explicit 0, which a new Config presence flag tells apart from an absent key.
-  Interactive and native Windows runs and megalaunch get no default.
-deviations: >-
-  None from the ticket. The resolver's default argument is optional so
-  megalaunch callers are unchanged.
+  Unattended recurring agents on POSIX get 7,200 seconds per session.
+  Environment values take precedence over shared config. An explicit zero
+  in either disables the cap. Interactive runs, native Windows and
+  megalaunch keep their previous defaults.
+deviations: "None. The resolver still accepts a call without a default."
 limitations: >-
-  No live two-hour agent session was run; tests check the value passed to each
-  launch path. The Windows case is simulated on Linux. Native Windows and
-  macOS verification is deferred to release.
+  The deadline was simulated without waiting two hours. Windows policy was
+  simulated on Linux. Native Windows and macOS runs are deferred to release.
+  Python 3.11 was not tested in this review.
 files:
-  src/coga/config.py: Record whether session_limit is present in config.
-  src/coga/recurring_runner.py: Supply the default for unattended POSIX runs.
-  src/coga/session_limits.py: Resolve env, then config, then the caller's default.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: Document the recurring defaults.
-  src/coga/resources/templates/coga/coga.toml: Update the comment and sample value.
-  tests/test_config.py: Cover the presence flag.
-  tests/test_megalaunch.py: Cover megalaunch getting no default session limit.
-  tests/test_recurring.py: Cover precedence, both launch paths, interactive and Windows.
+  src/coga/config.py: "Record whether session_limit is present in config."
+  src/coga/recurring_runner.py: "Supply the default for unattended POSIX runs."
+  src/coga/session_limits.py: "Resolve env, then config, then the caller's default."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Document the recurring defaults."
+  src/coga/resources/templates/coga/coga.toml: "Update the comment and sample value."
+  tests/test_config.py: "Cover the presence flag."
+  tests/test_megalaunch.py: "Cover megalaunch getting no default session limit."
+  tests/test_recurring.py: "Cover precedence, both launch paths, interactive and Windows."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review belongs to a later workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 4a0d7c9e634b5294442b9ee56bd66dbff45ab17a
+  base: 8fe6675f36ea2feb9f6e2416b8cb369d07b28f40
+  detail: >-
+    Codex independently reviewed the full eight-file diff against origin/main
+    with no overlap with Claude's implementation session. Traced config parsing,
+    direct and delegated spawns, per-session deadlines, timeout handling and
+    megalaunch budget isolation. No findings or code corrections.
 checks:
   - command: >-
-      ls -S tests/test_*.py | PYTHONPATH=$PWD/src TERM=dumb xargs -P5 -I{}
-      .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp=<per-file dir> {}
+      mkdir "$TMPDIR/peer" && export PYTHONPATH="$PWD/src" TERM=dumb && time ls -S tests/test_*.py | xargs -P5 -n1 sh -c 'd="$TMPDIR/peer/${1##*/}"; mkdir "$d" && TMPDIR="$d" .venv/bin/python -m pytest -q -p no:cacheprovider "$1" >"$d/result" 2>&1' sh
     status: passed
-    head: 96bb74b9feaaa4c1d5a58bd5c2fec926f5983309
-    base: 481947b29c09e85f2f91e9018d3d0ab2b0ab15f2
-    detail: >-
-      Full suite, all 91 test files, one process per file and five at a time.
-      3372 passed, 27 skipped, 0 failed in 159 s. Pop!_OS 24.04, Python 3.12.12;
-      Python 3.11 was not run.
+    head: 4a0d7c9e634b5294442b9ee56bd66dbff45ab17a
+    base: 8fe6675f36ea2feb9f6e2416b8cb369d07b28f40
+    detail: "On Pop!_OS 24.04 LTS with Python 3.12.12, all 91 test files ran in 83.227 s. 3,372 passed, 27 skipped, 0 failed."
+  - command: >-
+      PYTHONPATH="$PWD/src:$PWD/tests" TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider -p conftest "$TMPDIR/test_default.py"
+    status: passed
+    head: 4a0d7c9e634b5294442b9ee56bd66dbff45ab17a
+    base: 8fe6675f36ea2feb9f6e2416b8cb369d07b28f40
+    detail: "On Pop!_OS 24.04 LTS with Python 3.12.12, 2 passed, 0 skipped, 0 failed in 0.71 s. A scratch variant of test_timeout_reason_survives_period_launch removed the explicit override and drove Watch with simulated time. Both paths wrapped at 6,600 s and blocked with the timeout reason at 7,200 s."
+  - command: >-
+      PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m coga.cli validate --json > "$TMPDIR/peer-validate.json"
+    status: passed
+    head: 4a0d7c9e634b5294442b9ee56bd66dbff45ab17a
+    base: 8fe6675f36ea2feb9f6e2416b8cb369d07b28f40
+    detail: "No errors. Other tickets had 48 obsolete key warnings and two large blackboard warnings."
+  - command: >-
+      git diff --check origin/main...HEAD
+    status: passed
+    head: 4a0d7c9e634b5294442b9ee56bd66dbff45ab17a
+    base: 8fe6675f36ea2feb9f6e2416b8cb369d07b28f40
+    detail: "No whitespace errors."
 ```
