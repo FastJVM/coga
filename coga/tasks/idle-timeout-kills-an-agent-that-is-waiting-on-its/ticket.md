@@ -34,7 +34,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 contexts:
 - coga-dev/principles
@@ -455,6 +455,7 @@ job that logs who signals it.
 branch: coga/idle-timeout-kills-an-agent-that-is-waiting-on-i
 base: main
 remote: origin
+reviewed: c2a131278f62914ff92d9ffc4269975f73cb2f96
 
 ## Design handoff
 
@@ -1124,19 +1125,49 @@ the per-run clock. The blocks README edit stays on base publication.
 For the overnight follow-up, three quiet nonresponders take about 51 min
 and three continuously busy failures can consume 3 h of agent time.
 
+## Peer review
+
+Codex in a separate review session, same tool identity as implementation.
+The packaged ticket-enter rebase onto 9a6a46171 preserved all three patches
+(`git range-diff`). Reproduced and corrected a secret prefix exposed at
+a period after a TUI spacing change and an incomplete status joined to later
+output (c807304ba), false matches on backward repaints and missed matches
+on partial erases (5c4fd2b3b), and draft loss on bracketed paste and
+interleaved terminal reports (5f49c189c). The cursor verification and
+commit ran with session approval outside the sandbox after a mount failure.
+The handoff fixture now runs the dependency drain and reopens the same
+blocked ticket through attended launch (71b1b9b0f). Fragmented DCS and
+SOS payloads could supply a false answer when split after the introducer.
+fb057fcc2 keeps them buffered until their terminator.
+
+The first Linux suite started on 71b1b9b0f and finished during review
+with 3349 passed, 27 skipped, 1 failed in 561.67 s. The late-sentinel
+fixture exposed its signal on any nonblocking wait, including (0, 0).
+Reproduced by forcing that return. c2a131278 makes the fixture wait for
+the actual PID. The same forced poll now preserves natural exit 3 and
+the final sentinel observation. The suite started at fb057fcc2 before
+the fixture change passed (3355 passed, 27 skipped, 0 failed, 585.01 s).
+Both intermediate runs used the same Linux environment and command as
+the final run below. Only the run started after the last commit counts
+as approval evidence.
+
+Replayed both successful implementation PTY captures at six chunk sizes
+each, including single bytes. Every replay matched and retained the wait
+status. No new live agent run in review.
+
 ## PR
 
 ```yaml
 title: Check quiet agents and cap megalaunch time per ticket
 author: codex
-author_evidence: "Codex implemented the three commits in the attended implementation session. Claude was the subject of a disposable PTY test."
-head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
-base: b26cae4c6ffde56c1e0b34033453763a53c32afa
+author_evidence: "Codex authored three implementation commits. A separate Codex review session authored the corrections. Claude was the subject of a disposable PTY test."
+head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
 depth: deep
-rationale: "Review PTY timing, secret handling, completion races and queue accounting together. Independent review is pending."
+rationale: "The change sends terminal input and can stop unattended work. Review draft handling, redaction and time accounting closely. Both sessions used Codex."
 implementation: "Rename settings, check quiet agents with a reversed code and reserve handoff time within a per-ticket queue budget. Preserve timeout detail through launch and recurring."
 deviations: "The owner accepted unbounded pending-command deferral before submission with no hard cap. Script steps need unblock first and owner assists need the explicit agent. A challenge clears the diagnostic tail to avoid leaking split secrets."
-limitations: "A draft can defer injection. Esc can interrupt work and process survival is uncertain. Native Windows and macOS verification is due at release. Live Codex evidence is from design."
+limitations: "A draft can defer injection. Esc can interrupt work and process survival is uncertain. Native Windows and macOS verification is due at release. Review replayed the implementation Claude traces. Live Codex evidence is from design."
 files:
   README.md: "Explain when to choose attended work."
   docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Record pending-command deferral."
@@ -1182,34 +1213,56 @@ files:
   tests/test_retire.py: "Use the new launch terminology."
   tests/test_usage.py: "Exclude an injected check from transcript counts."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: "Independent peer review follows implementation."
+  reviewer: codex
+  kind: self
+  status: passed
+  head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+  base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+  detail: "A separate Codex session inspected the full 43-file diff and the corrections, compared the rebased patches, reproduced terminal and redaction defects, and verified the fixes with regressions, trace replays, PTY stand-ins and the Linux suite. Same reviewer identity as implementation. No outstanding must-fix findings."
 checks:
   - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q"
     status: passed
-    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
-    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
-    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, 3335 passed, 27 skipped, 0 failed in 288.28 s. Native Windows, macOS and Python 3.11 floor evidence due at release."
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, 3355 passed, 27 skipped, 0 failed in 550.80 s. Native Windows, macOS and Python 3.11 floor verification deferred to release."
   - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json"
     status: passed
-    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
-    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
-    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, exit 0, 144 valid, 48 obsolete-key and 2 large-blackboard warnings, 0 errors."
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, 144 valid, 0 errors, 48 obsolete-key and 2 large-blackboard warnings in 1.27 s."
   - command: "git diff --check origin/main...HEAD && git diff --check"
     status: passed
-    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
-    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
-    detail: "Clean branch and working tree whitespace checks."
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Branch and working tree passed whitespace checks."
   - command: "git grep -niE 'idle.timeout|max.session' -- . ':!docs/archive/**' ':!coga/tasks/**' ':!coga/log/**'"
     status: passed
-    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
-    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
-    detail: "Only rejection code and migration tests. Live task README updated separately."
-  - command: "PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/probe.py\""
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Only migration diagnostics, rejection code and migration tests matched. Live task README checked separately."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/replay-review.py\""
     status: passed
-    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
-    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
-    detail: "Disposable Linux PTY probe using Claude Code 2.1.356 Sonnet, one of one checks answered at 29.00 s and DONE after the background wait at 41.25 s. See Implementation for the scenario."
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Linux, Python 3.12.12. Replayed both successful Claude background-wait PTY traces through Reply in chunks of 1, 3, 7, 111, 4096 bytes and whole. All 12 matched and retained the status. Disposable probes used only launch scratch."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/busy-review.py\""
+    status: passed
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Linux, Python 3.12.12. Busy PTY stand-in received one complete wrap-up with no retry. Exit 124 in 12.002 s under a 12 s cap."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/grace-review.py\""
+    status: passed
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Linux, Python 3.12.12. A child started redrawing after the first Enter. One retry at 8.018 s, no-answer timeout with exit 124 in 125.549 s including 1 s quiet, 4.510 s send and 120 s grace."
+  - command: "PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python \"$TMPDIR/clock-review.py\""
+    status: passed
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Linux, Python 3.12.12. Six simulated QueueLimits and Watch cases under continuous output verified wrap-up at 3000 s, earlier session or task caps, hard deadlines and no injection for late starts."
+  - command: "PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python \"$TMPDIR/late-review.py\""
+    status: passed
+    head: c2a131278f62914ff92d9ffc4269975f73cb2f96
+    base: 9a6a46171dffff40b9cf7eaa9d7e4847e4a8cc8c
+    detail: "Linux, Python 3.12.12. Forced a waitpid poll returning (0, 0) before reaping. The test preserved natural exit 3 with the final done observation."
 ```
