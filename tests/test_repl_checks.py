@@ -125,3 +125,27 @@ def test_safe_reason_and_ambiguous_status() -> None:
     reason = w.tick(3600, False, pytest.fail)
     assert len(reason) <= 240 and "ALPH" not in reason
     assert "bump" not in challenge("ABCDEFGH", True)
+
+
+def test_claude_background_wait_with_column_moves() -> None:
+    # Live Claude Code 2.1.356, 120 x 40 PTY.
+    reply = Reply("VCXLJHEQ")
+    reply.feed(
+        b"\x1b[38;3H\x1b[H\r\x1b[2C\x1b[26BQEHJLXCV\x1b[12Gwaiting"
+        b"\x1b[20Gfor\x1b[24Gthe\x1b[28Gbackground\x1b[39Gsleep\x1b[45Gto"
+        b"\x1b[48Gfinish\x1b[55Gbefore\x1b[62Gtouching\x1b[71GDONE."
+    )
+    assert reply.matched
+    assert reply.status.strip() == "waiting for the background sleep to finish before touching DONE."
+    assert "background" not in safe_status(reply.status, ("background sleep",))
+
+
+def test_protocol_fragments_and_navigation_leave_no_draft() -> None:
+    w = watch()
+    keys = []
+    w.human(9, b"\x1b[40;", pytest.fail)
+    w.human(9, b"2R", pytest.fail)
+    w.tick(10, False, keys.append)
+    assert keys == [b"\x1b"]
+    w.human(11, b"\x1b[A", lambda _: None)
+    assert not w.draft

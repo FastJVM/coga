@@ -83,6 +83,7 @@ class Reply:
             i += 1
             if ch in "\r\n":
                 self.row = None
+                self.col = 1
             if ch.isprintable() or ch.isspace():
                 self._write(ch)
 
@@ -95,6 +96,11 @@ class Reply:
             self.col = int(pos[2] or 1)
             if self.row not in self.rows and len(self.rows) >= 64:
                 del self.rows[next(iter(self.rows))]
+        elif move := re.fullmatch(r"\x1b\[(\d{0,5})([CG])", seq):
+            # Claude moves to the next word's column instead of printing
+            # spaces. Preserve those gaps for redaction and DENIED detection.
+            distance = int(move[1] or 1)
+            self.col = self.col + distance if move[2] == "C" else distance
         elif seq.startswith("\x1b[") and seq[-1] in "KJ":
             self.stream = ""
             mode = seq[2:-1] or "0"
@@ -115,15 +121,15 @@ class Reply:
         if self.matched:
             if self.row != self.answer_row:
                 return
-            if self.row is not None:
+            if self.row is not None or self.col != 1:
                 if self.col < self.answer_col or self.col > self.answer_col + 1:
                     self.finished = True
                     self.status = ""
                     return
                 if self.col > self.answer_col:
                     self.status += " "
-                self.col += 1
-                self.answer_col = self.col
+            self.col += 1
+            self.answer_col = self.col
             if len(self.status) >= _MAX_STATUS:
                 self.finished = True
                 self.status = ""
@@ -137,10 +143,10 @@ class Reply:
             cells = self.rows.setdefault(self.row, {})
             if self.col <= 1024:
                 cells[self.col] = ch
-            self.col += 1
             if ch in self.target:
                 row = "".join(cells[k] for k in sorted(cells))
                 self.matched = self.target in "".join(row.split())
+        self.col += 1
         if self.matched or self.stream == self.target:
             self.matched = True
             self.answer_row = self.row
@@ -155,6 +161,9 @@ def safe_status(raw: str, secrets: tuple[str, ...] | None) -> str:
         if not value:
             continue
         text = text.replace(value, " REDACTED ")
+        compact = "".join(value.split())
+        if compact and compact in "".join(text.split()):
+            return ""  # A TUI changed spacing within the value.
         # A period inside a secret can be mistaken for the status boundary.
         if any(text.endswith(value[:n]) for n in range(1, min(len(text) + 1, len(value)))):
             return ""
@@ -203,6 +212,7 @@ class Watch:
         self.injected = injected
         self.activity = start
         self.draft = False
+        self.protocol = b""
         self.code = ""
         self.paste = ""
         self.typed = False
@@ -231,7 +241,15 @@ class Watch:
             self.activity = now
 
     def human(self, now: float, data: bytes, notify: Callable[[str], None]) -> None:
-        keys = _PROTOCOL.sub(b"", data)
+        keys = _PROTOCOL.sub(b"", self.protocol + data)
+        self.protocol = b""
+        # A query reply can straddle reads. A lone Esc remains a human
+        # cancellation. Keep only incomplete protocol prefixes.
+        start = keys.rfind(b"\x1b")
+        if start >= 0 and len(keys) - start <= 512 and re.fullmatch(
+            rb"\x1b(?:\[[?\d;>]*|\][^\x07]*)", keys[start:]
+        ):
+            self.protocol, keys = keys[start:], keys[:start]
         if not keys:
             return
         self.activity = now
@@ -241,7 +259,8 @@ class Watch:
             self.paste = ""
             self.typed = False
             self.next_key = self.retry = _NEVER
-        for key in keys:
+        # Navigation keys interrupt injection but do not type a draft.
+        for key in re.sub(rb"\x1b\[[0-9;]*[A-FH~]", b"", keys):
             if key in (3, 13, 10, 21, 27):
                 self.draft = False
             elif key >= 32 and key != 127:

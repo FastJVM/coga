@@ -113,15 +113,8 @@ class Config:
     extensions: dict[str, object] = field(default_factory=dict)
     ticket_fields: dict[str, TicketField] = field(default_factory=dict)
     obsolete_git_config: bool = False
-    # Liveness limits for the interactive REPLs `coga recurring` spawns, from
-    # the shared `[launch]` table. None = no limit from config. The liveness interval
-    # also keeps a presence flag because that limit has a built-in default:
-    # `[launch].liveness_interval = 0` must explicitly disarm it rather than collapse
-    # to "omitted" and re-enable the default. The env overrides
-    # (`COGA_REPL_LIVENESS_INTERVAL` / `COGA_REPL_SESSION_LIMIT`) still win over these;
-    # see `coga.session_limits`. Attended `coga launch` does not read them
-    # — only the unattended sweep arms a limit, so a human's session is never
-    # killed by a committed default.
+    # Queue defaults from shared [launch]. Presence distinguishes a deliberate
+    # disarm from inheriting the caller's default. Plain launch is flags-only.
     launch_liveness_interval: float | None = None
     launch_liveness_interval_present: bool = False
     launch_session_limit: float | None = None
@@ -1511,14 +1504,10 @@ def _parse_recurring(shared: object) -> int:
 def _parse_launch(
     shared: object, local: object,
 ) -> tuple[float | None, bool, float | None, float | None, bool, Path | None]:
-    """Parse launch scratch settings and the recurring sweep's liveness limits.
+    """Parse scratch paths and shared queue limits in seconds.
 
-    `liveness_interval` / `session_limit` are seconds (int or float). A `<= 0` or
-    non-finite value disarms that limit (returns None), matching the env-var
-    override's "off" contract in `coga.recurring_runner`. `liveness_interval`
-    returns a separate presence flag so an explicit disarm can beat the built-in
-    recurring default; omitted keys are None/False. These are defaults for the
-    *unattended* sweep only — attended `coga launch` never reads them.
+    Nonpositive values disarm. Nonfinite values disarm the two REPL
+    limits but are errors for the task budget.
     """
     shared = {} if shared is None else shared
     local = {} if local is None else local

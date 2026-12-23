@@ -1618,8 +1618,9 @@ def test_launch_resolves_op_secret_but_scrubs_1password_auth_from_agent(
     assert not [key for key in captured if key in op_auth]
 
 
+@pytest.mark.parametrize("option", ["--liveness-interval", "--session-limit"])
 def test_direct_launch_timeout_exits_non_zero(
-    active_task: Path, monkeypatch: pytest.MonkeyPatch
+    active_task: Path, monkeypatch: pytest.MonkeyPatch, option: str
 ) -> None:
     """A public `coga launch --liveness-interval` timeout must fail loud.
 
@@ -1628,14 +1629,17 @@ def test_direct_launch_timeout_exits_non_zero(
     the supervisor's non-zero timeout code to scripts and shells.
     """
     _allow_interactive_tty(monkeypatch)
-    # Native Windows refuses the explicit `--liveness-interval` flag (covered in
-    # test_cli); the same propagation contract holds for `--session-limit`.
-    if os.name == "nt":
-        option, reason = "--session-limit", "session-limit (wall-clock exceeded 1s)"
-    else:
-        option, reason = "--liveness-interval", "liveness-interval (no REPL activity for 1s)"
+    if option == "--liveness-interval" and os.name == "nt":
+        pytest.skip("native Windows refuses quiet checks")
+    reason = (
+        "session limit reached (1s, reported denials 0)" if option == "--session-limit"
+        else "no answer to liveness check (quiet 1s, grace 120s, reported denials 0)"
+    )
 
     def fake_supervisor(*args, **kwargs):  # type: ignore[no-untyped-def]
+        if option == "--session-limit":
+            assert kwargs["session_limit"] == 1
+            assert "coga launch fix-retry-logic" in kwargs["wrap_request"]
         return ReplOutcome(_TIMEOUT_EXIT_CODE, "timeout", reason)
 
     monkeypatch.setattr(
@@ -1650,6 +1654,7 @@ def test_direct_launch_timeout_exits_non_zero(
     assert result.exit_code == _TIMEOUT_EXIT_CODE, result.output
     assert "Agent timed out" in result.output
     assert reason in result.output
+    assert _read_log(active_task).count(reason) == 1
 
 
 def test_launch_uses_local_agent_override(
