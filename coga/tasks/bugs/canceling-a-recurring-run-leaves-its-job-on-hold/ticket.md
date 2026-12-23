@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -151,3 +151,68 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-canceling-a-recurring-run-leaves-its-job-on
+base: main
+remote: origin
+
+## Handoff
+
+Owner approved in session (2026-12-22): delete canceled runs at the next sweep;
+keep the same-period rule. `serviced_period:` is unchanged by a cancel, because
+clearing it could repeat partly done work.
+
+`recurring._is_leftover` is the single rule for sweep, named launch and list;
+`migrate-recurring-state` repeats it inline. A cancellation takes effect only
+once it is on the base, since sweeps read the fetched base. Nothing remains to
+implement; peer review is next.
+
+## PR
+
+```yaml
+title: Free a recurring job when its run is canceled
+author: claude
+author_evidence: "Implement session ran in Claude Code (Claude Opus 5.6)."
+head: 08c223e7c06974a6637880c15500770adacc4de9
+base: 674fdcf0552535481e8e63b81f8077374ffea89c
+depth: deep
+rationale: "Reverses a documented choice and makes the sweep delete canceled run tickets; independent review has not happened yet."
+implementation: "The next sweep or named launch deletes a canceled run like a done leftover and retires its events. A pending exit handoff keeps it open. The list view and migrate-recurring-state follow the same rule."
+deviations: "None from the ticket's suggested fix. Also renames TemplateStatus.stale_done to leftover."
+limitations: "Canceling does not rerun an already serviced period; use coga recurring launch. Canceling no longer holds a job; disable or park it instead. Tested on Python 3.12.12 only, not the 3.11 floor. Native Windows and macOS checks are deferred to release."
+files:
+  docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "State the new leftover rule for scan admission."
+  src/coga/commands/recurring.py: "Help text names canceling as a way to clear an open run."
+  src/coga/recurring.py: "Share one leftover rule (done or canceled, no pending exit handoff) between the sweep, named launch and list view."
+  src/coga/recurring_runner.py: "Messages say leftover run and name canceling as a remedy."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/important/SKILL.md: "Open-run alert wording includes canceling."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Open-run alert wording includes canceling."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: "Open-run wording includes canceling."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md: "Owner topic states what canceling a run does, the same-period rule and how to pause a job."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: "Sweep step 1 covers canceled runs."
+  src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.md: "Document that canceled runs are deleted too."
+  src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py: "Apply the same rule in the migration command."
+  src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.py: "Show the leftover's actual status and the new remedy."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Correct the description of recurring runs still on disk."
+  tests/test_migrate_recurring_state.py: "Cover deleting a canceled run and update the message."
+  tests/test_recurring.py: "Cover canceled runs in the sweep, force, named launch and pending handoff; update old expectations."
+  tests/test_views.py: "Follow the stale_done to leftover rename."
+review:
+  reviewer: none
+  kind: none
+  status: pending
+  detail: "Peer review is the next workflow step."
+checks:
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider --durations=2 <files of one group>
+    status: passed
+    head: 08c223e7c06974a6637880c15500770adacc4de9
+    base: 674fdcf0552535481e8e63b81f8077374ffea89c
+    detail: "Full suite, all 90 test files split into 8 groups run in parallel: 3282 passed, 27 skipped, 0 failed, matching 3309 collected. Longest group 90s. Pop!_OS 24.04 LTS, Python 3.12.12, TERM=dumb."
+  - command: coga validate --task bugs/canceling-a-recurring-run-leaves-its-job-on-hold --json
+    status: passed
+    head: 08c223e7c06974a6637880c15500770adacc4de9
+    base: 674fdcf0552535481e8e63b81f8077374ffea89c
+    detail: "ok_count 1, no issues."
+```

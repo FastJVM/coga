@@ -1,1 +1,3 @@
 2026-12-22 11:43 v1 [bugs/canceling-a-recurring-run-leaves-its-job-on-hold] [human:nicktoper] created (status=active)
+2026-12-22 16:22 v1 [bugs/canceling-a-recurring-run-leaves-its-job-on-hold] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-22 16:31 v1 [bugs/canceling-a-recurring-run-leaves-its-job-on-hold] [agent:claude] advanced to step 2 (peer-review) → codex
