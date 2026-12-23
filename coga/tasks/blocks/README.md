@@ -157,7 +157,7 @@ content), `uninstall` (optionally drop `_build_plan`/`_configured_contexts_root`
 ### Cross-cutting findings
 
 - `coga.toml` lacks comments for `peer`, `file`, `[recurring] idle_days`,
-  `[launch] idle_timeout`/`max_session`, `[autofix] agent`; `[notification.*]`
+  `[autofix] agent`; `[notification.*]`
   is documented twice (coga.toml and `coga/notifications`).
 - Facts stated several times: serviced-period ledger (recurring, period-task,
   templates, scheduling/ledger); state-publication roots and hazard
