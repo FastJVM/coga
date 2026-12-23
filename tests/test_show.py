@@ -222,6 +222,15 @@ def test_unusual_workflow_shape_prints_as_a_field(repo: Path) -> None:
     assert "Workflow code/with-review" in _flat(_show(repo))
 
 
+def test_nested_workflow_metadata_keeps_labels_and_current_step(repo: Path) -> None:
+    _ticket(repo, fields=WORKFLOW.replace("code/with-review", "{x: 1}"))
+    out = _show(repo)
+    assert "workflow.name missing or not a string" in out
+    assert "{'x': 1}" not in out
+    assert "Workflow name: x: 1 enter: git/ticket-enter exit: git/ticket-exit" in _flat(out)
+    assert "▶ 2 publish" in _flat(out)
+
+
 def test_incomplete_session_shows_its_diagnostics(repo: Path) -> None:
     _ticket(repo)
     cfg = load_config(repo)

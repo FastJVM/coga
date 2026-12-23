@@ -270,21 +270,25 @@ def _print_workflow(
     steps: list[dict[str, Any]],
     current: dict[str, Any] | None,
 ) -> None:
-    scripts = [
-        f"{key} {_scalar(workflow[key])}" for key in ("enter", "exit") if key in workflow
-    ]
-    title = _scalar(workflow.get("name"))
-    if scripts:
-        title += f"   ({', '.join(scripts)})"
     console.print()
     heading = _grid(None, None)
-    heading.add_row(Text("Workflow", style="bold"), Text(title))
-    extra = {
-        key: value for key, value in workflow.items()
-        if key not in ("name", "enter", "exit", "steps")
-    }
-    if extra:
-        heading.add_row("", Text("\n".join(_value_lines(extra))))
+    metadata = {key: value for key, value in workflow.items() if key != "steps"}
+    # Only compact single-line strings into the workflow title. Other YAML
+    # shapes need the same labels and indentation as ordinary fields.
+    lines = []
+    if all(
+        isinstance(value, str) and "\n" not in _newlines(value)
+        for key, value in metadata.items() if key in ("name", "enter", "exit")
+    ):
+        title = _scalar(metadata.pop("name", None))
+        scripts = [
+            f"{key} {_scalar(metadata.pop(key))}"
+            for key in ("enter", "exit") if key in metadata
+        ]
+        lines.append(f"{title}   ({', '.join(scripts)})" if scripts else title)
+    if metadata:
+        lines.extend(_value_lines(metadata))
+    heading.add_row(Text("Workflow", style="bold"), Text("\n".join(lines)))
     console.print(heading)
 
     table = _grid(None, None, None, None)
