@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -155,6 +155,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/bugs-recurring-scan-calls-jobs-overdue-after-the
 base: main
 remote: origin
+reviewed: 97e9a401202d15c1369fd0dc9fa74158c346b06f
 
 ## Implement handoff
 
@@ -163,8 +164,16 @@ remote: origin
   and inactivity rows read `last due Mon Dec 21 09:00`.
 - Accepted tradeoff: a long-stuck open run no longer shows its age in days,
   because the scan does not know whether that run covers this period.
-- Remaining: independent review. Native Windows and macOS checks are deferred
-  to release.
+- Claude Code (Opus 5.6) verified 3af20dca0416ce685a77a3f53d3a7cd10226f56b
+  against 2a16f85053b78c5e1b894cc4be18f17b3d4dc9da on Pop!_OS 24.04 with
+  Python 3.12.12. With COGA_* unset, `PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q`
+  reported 3358 passed, 27 skipped, 0 failed in 445.77s.
+
+## Peer review
+
+Codex rebased onto the ticket state commit on main. Git range-diff confirmed
+the same patch, pushed with a lease as 97e9a4012. Independent review passed
+without corrections. Native Windows and macOS checks are deferred to release.
 
 ## PR
 
@@ -172,13 +181,14 @@ remote: origin
 title: Call only due recurring jobs ready or overdue in the scan table
 author: claude
 author_evidence: >-
-  Implement session ran Claude Code (Claude Opus 5.6); see Implement handoff.
-head: 3af20dca0416ce685a77a3f53d3a7cd10226f56b
-base: 2a16f85053b78c5e1b894cc4be18f17b3d4dc9da
-depth: deep
+  The implementation session log identifies Claude Code (Claude Opus 5.6).
+head: 97e9a401202d15c1369fd0dc9fa74158c346b06f
+base: b4806a91ca485e39bd0e84db7e03eac269d3c594
+depth: merge
 rationale: >-
-  Small display-only change with a passing full suite, but no independent
-  review has happened yet. The review step should reassess the depth.
+  The change only formats the time column using the existing scan decisions.
+  Independent review and the full Linux suite passed. Scheduling, launch
+  order and persisted state are unchanged.
 implementation: >-
   scan_rows uses the ready/overdue label only for launchable jobs and agent
   refusals. Serviced periods, open runs and inactivity skips use a new neutral
@@ -187,27 +197,39 @@ deviations: >-
   None. The owner chose the open-run, inactivity and refusal labels the ticket
   left open.
 limitations: >-
-  A long-stuck open run no longer shows its age in days. Tested on Linux with
-  Python 3.12 only; Python 3.11 was not run, and native Windows and macOS
-  checks are deferred to release.
+  An open run no longer shows days since the last firing because the scan
+  cannot tell which period that run covers. Native Windows and macOS checks
+  are deferred to release.
 files:
   src/coga/recurring_runner.py: >-
     Add the neutral label and choose the label by whether the job is due.
   src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: >-
     Document what the scan table's time column means.
   tests/test_recurring.py: >-
-    Cover every row type for weekly, monthly and under-24-hour firings.
+    Check launch, refusal, serviced, open and inactive rows for weekly,
+    monthly and recent firings, including inactivity without a firing.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Implement step; independent review belongs to a later step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 97e9a401202d15c1369fd0dc9fa74158c346b06f
+  base: b4806a91ca485e39bd0e84db7e03eac269d3c594
+  detail: >-
+    Codex (GPT-6) reviewed the full rebased diff independently, with no
+    overlap with Claude's implementation session. Traced scan_due through
+    the console table and launch queue, including force, skips, refusals and
+    errors. A frozen-clock CLI check in a temporary repo showed both serviced
+    jobs with the correct December dates and no launches. Refusal rows
+    switched from ready to overdue 1d at 24 hours. No findings.
 checks:
-  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q
+  - command: |-
+      unset ${!COGA_@}
+      export UV_CACHE_DIR="$TMPDIR/uv-cache" PIP_CACHE_DIR="$TMPDIR/pip-cache"
+      uv venv --python "$(command -v python3.11)" "$TMPDIR/review311" && uv pip install --python "$TMPDIR/review311/bin/python" -r pyproject.toml --extra test && PYTHONPATH=$PWD/src TERM=dumb "$TMPDIR/review311/bin/python" -m pytest -q
     status: passed
-    head: 3af20dca0416ce685a77a3f53d3a7cd10226f56b
-    base: 2a16f85053b78c5e1b894cc4be18f17b3d4dc9da
+    head: 97e9a401202d15c1369fd0dc9fa74158c346b06f
+    base: b4806a91ca485e39bd0e84db7e03eac269d3c594
     detail: >-
-      3358 passed, 27 skipped in 445.77s on Pop!_OS 24.04, Python 3.12.12,
-      with the launch's COGA_* variables unset.
+      3358 passed, 27 skipped, 0 failed in 518.90s on Pop!_OS 24.04 LTS
+      (Linux), Python 3.11.15.
 ```
