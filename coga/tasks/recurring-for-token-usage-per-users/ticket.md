@@ -3,7 +3,28 @@ title: recurring for token usage per users
 status: active
 owner: nicktoper
 created: 2026-12-08 16:47
-workflow: code/with-review
+workflow:
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    assignee: owner
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -213,3 +234,74 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/recurring-for-token-usage-per-users
+base: main
+remote: origin
+
+## Implement handoff
+
+- Plan and Slack row layout (labelled lines, not aligned columns) approved by nicktoper in session.
+- Attribution lives in `launch._usage_user`; `delegated_run_owner` is None unless the session is a delegated run.
+- An ownerless delegated run is refused by validation before spawn, so its fallback is tested at `launch_with_before_spawn`.
+- No remaining work known; peer review is next.
+
+## PR
+
+```yaml
+title: Attribute agent usage per user in records, report and coga usage
+author: claude
+author_evidence: Implement session ran Claude (Opus 5.6) under coga launch.
+head: 0f0a4f252c86de7a607af80b054a54a78e487e71
+base: c68c4f1f76c551d0bd32576299ab0b6e5d6c4e18
+depth: deep
+rationale: No independent review yet; changes a persisted record and the shared spawn path.
+implementation: Usage records gain an optional user, chosen at spawn by the ticket's five ordered rules.
+  The weekly report adds a per-user split with agent/model rows, and coga usage gains --by user and --user.
+deviations: None from the ticket. rollup gains an internal agent/model grouping that coga usage --by does
+  not offer.
+limitations: Existing records show as (unattributed). No real agent session or Slack post was run. Native
+  Windows and macOS checks are deferred to release.
+files:
+  coga/recurring/usage-report/report.py: Add the By user split and its JSON.
+  coga/recurring/usage-report/ticket.md: Describe the split; drop the no-attribution statement.
+  coga/workflows/usage-report/post.md: List the new split.
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: Own the user field and its attribution rules.
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: Document the delegated_run_owner parameter.
+  docs/contexts/coga-dev/usage-report/post/SKILL.md: Document the split; remove the out-of-scope line.
+  src/coga/launch.py: Pick the attributed user and carry the delegated run owner to the spawn.
+  src/coga/recurring_runner.py: Pass the delegated run's owner.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: Document --by user and --user.
+  src/coga/resources/templates/coga/bootstrap/usage/ticket.md: List the user grouping and filter.
+  src/coga/resources/templates/coga/bootstrap/usage/ticket.py: Add --by user and --user.
+  src/coga/usage.py: Store user; group and filter by it; agent/model pairs.
+  tests/test_format_bridge.py: Supply the new required delegation argument.
+  tests/test_launch.py: Cover attribution for every launch kind; update stubs.
+  tests/test_usage.py: Cover the stored field, grouping and exact filter.
+  tests/test_usage_report.py: Cover the split, its sums and the unattributed row.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: The peer-review step follows.
+checks:
+- command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q <every tests/test_*.py, split by
+    file into 8 parallel processes>
+  status: passed
+  head: 0f0a4f252c86de7a607af80b054a54a78e487e71
+  base: c68c4f1f76c551d0bd32576299ab0b6e5d6c4e18
+  detail: 3371 passed, 27 skipped in 97s; Pop!_OS 24.04, Python 3.12.12 (3.11 not run). Run on the uncommitted
+    tree, identical to the committed one outside coga/tasks.
+- command: PYTHONPATH=$PWD/src .venv/bin/python coga/recurring/usage-report/report.py
+  status: passed
+  head: 0f0a4f252c86de7a607af80b054a54a78e487e71
+  base: c68c4f1f76c551d0bd32576299ab0b6e5d6c4e18
+  detail: Rendered last week from the live logs; the user total equals the overall total.
+- command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json --task recurring-for-token-usage-per-users
+  status: passed
+  head: 0f0a4f252c86de7a607af80b054a54a78e487e71
+  base: c68c4f1f76c551d0bd32576299ab0b6e5d6c4e18
+  detail: ok_count 1, no issues.
+```
