@@ -379,12 +379,17 @@ def _recurring_launch_context(interactive: bool) -> LaunchContext:
 
 
 def _firing_label(last_fire: datetime, now: datetime) -> str:
-    """Human label for a scheduled firing — 'ready' or 'overdue Nd'."""
+    """Label for the firing of a job that is due — 'ready' or 'overdue Nd'."""
     delta = now - last_fire
     stamp = last_fire.strftime("%a %H:%M")
     if delta.total_seconds() < 86400:
         return f"ready ({stamp})"
     return f"overdue {delta.days}d ({stamp})"
+
+
+def _last_due_label(last_fire: datetime) -> str:
+    """Label for the firing of a job not known to be due: no lateness claim."""
+    return f"last due {last_fire:%a %b %d %H:%M}"
 
 
 
@@ -402,14 +407,22 @@ def _row_action(task: DueTask) -> tuple[str, str | None]:
 def scan_rows(scan: DueScan, now: datetime) -> list[tuple[str, str, str, str | None]]:
     """`(template, when, action, color)` for every row of the scan table.
 
-    The console table's rows.
+    The console table's rows. Only a job the scan found due reads `ready` or
+    `overdue Nd`: one it launches, or one it refused for want of an agent. A
+    serviced period, an open run (which may cover this period) and an
+    inactivity skip (never checked) show the firing's date.
     """
     rows: list[tuple[str, str, str, str | None]] = []
     for task in scan.tasks:
         action, color = _row_action(task)
-        rows.append((task.template, _firing_label(task.last_fire, now), action, color))
+        when = (
+            _firing_label(task.last_fire, now)
+            if task.launchable
+            else _last_due_label(task.last_fire)
+        )
+        rows.append((task.template, when, action, color))
     for name, last_fire in scan.inactivity_skips:
-        when = "-" if last_fire is None else _firing_label(last_fire, now)
+        when = "-" if last_fire is None else _last_due_label(last_fire)
         rows.append((name, when, f"skip ({scan.inactivity_reason})", typer.colors.BRIGHT_BLACK))
     for name, last_fire, _reason in scan.agent_refusals:
         rows.append((
