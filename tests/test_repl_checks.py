@@ -218,3 +218,13 @@ def test_split_colour_report_does_not_interrupt_or_clear_draft() -> None:
     w.human(2, b"\x1b]11;rgb:1/2/3\x1b", pytest.fail)
     w.human(3, b"\\", pytest.fail)
     assert w.draft and w.activity == 1
+
+
+@pytest.mark.parametrize("introducer", [b"]", b"P", b"X", b"^", b"_"])
+def test_fragmented_control_string_payload_is_never_a_reply(introducer: bytes) -> None:
+    reply = Reply("BJVWRATD")
+    for byte in b"\x1b" + introducer + b"DTARWVJB hidden.\x1b\\":
+        reply.feed(bytes([byte]))
+    assert not reply.matched
+    reply.feed(b"DTARWVJB visible.")
+    assert reply.matched and reply.status == " visible."

@@ -200,7 +200,9 @@ Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 The POSIX select loop drives `repl_checks.Watch` one key at a time after
 ready IO and completion checks. `Reply` tracks a rolling stream and bounded
-cursor rows separately from diagnostics. Moving back to overwrite a code
+cursor rows separately from diagnostics. It buffers incomplete terminal
+escapes across reads so control strings cannot supply a reply.
+Moving back to overwrite a code
 breaks the stream match. Partial erases keep unaffected cells available
 for a row match. A line break before the status
 period drops the text without undoing a match or a reported denial.

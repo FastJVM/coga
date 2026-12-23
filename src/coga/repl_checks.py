@@ -37,9 +37,11 @@ def terminal_text(text: str) -> str:
     return _CONTROL_RE.sub("", _NEWLINE_RE.sub("\n", _ANSI_RE.sub("", text)))
 
 
-# Complete sequences only. Keep an unfinished suffix for the next PTY read.
+# Keep an unfinished suffix for the next read. A CSI or string introducer
+# cannot fall through to the two-byte escape alternative on its own.
 _ESCAPE = re.compile(
-    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[\]PX^_].*?(?:\x07|\x1b\\)|[ -/]*[0-Z\\`-~])",
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\].*?(?:\x07|\x1b\\)|[PX^_].*?\x1b\\"
+    r"|(?![\[\]PX^_])[ -/]*[0-~])",
     re.S,
 )
 _POSITION = re.compile(r"\x1b\[(\d{0,5})(?:;(\d{0,5}))?[Hf]")
