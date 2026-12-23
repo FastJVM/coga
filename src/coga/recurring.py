@@ -949,10 +949,9 @@ def scan_due(
     For each enabled template (skipping `_`-prefixed directories) this
     resolves the latest scheduled firing and its period key, then:
 
-    - an existing run ticket at `recurring/<name>` is an **open run**: nothing
-      is created, resumed or replaced, and the caller skips and notifies. A
-      `done` leftover (a completion whose deletion did not happen) is deleted
-      first and treated as absent, unless it carries a pending exit handoff;
+    - `existing_run` deletes a `done` or `canceled` run unless it carries a
+      pending exit handoff. Any run that remains is open, so the caller
+      skips the template and notifies its owner;
     - a template whose `## Recurring` / `serviced_period:` already covers the
       period is skipped as serviced;
     - otherwise the run ticket is created `active` and the period recorded.
@@ -1364,9 +1363,8 @@ class TemplateStatus:
     Produced by `list_templates`. Unlike `scan_due` it creates and deletes
     nothing and never touches git, so it is safe behind a pure `coga
     recurring list`. `instance` is the run ticket at `recurring/<name>` if one
-    exists, else `None`. `leftover` marks an `instance` that is a closed
-    run (`done` or `canceled`): the next sweep deletes it and treats the
-    template as having no run. `serviced` marks a template whose
+    exists, else `None`. `leftover` marks a run eligible for deletion by
+    the next sweep (see `_is_leftover`). `serviced` marks a template whose
     `## Recurring` / `serviced_period:` already covers the current period.
     `error` is set for a template that failed to load (e.g. missing
     `schedule`) or whose serviced state is malformed or unmigrated, with the

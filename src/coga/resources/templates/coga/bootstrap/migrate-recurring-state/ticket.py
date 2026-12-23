@@ -2,9 +2,9 @@
 
 Recurring used to decide "already serviced" by reading `created|reused
 recurring/<name> for <period>` lines back from `coga/log.md`. It now reads the
-template's own `## Recurring` / `serviced_period:` field, and closed runs are
-deleted at completion. Until a template is migrated the sweep, a named launch,
-and `coga validate` refuse it rather than re-fire a serviced period.
+template's own `## Recurring` / `serviced_period:` field. Until a template is
+migrated the sweep, a named launch, and `coga validate` refuse it to avoid
+repeating a serviced period.
 
 Run from the repo, after upgrading coga::
 
