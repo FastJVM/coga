@@ -461,7 +461,9 @@ def test_late_done_signal_is_seen_after_child_exit(
     def waitpid(pid: int, options: int):  # type: ignore[no-untyped-def]
         nonlocal child_reaped
         result = real_waitpid(pid, options)
-        child_reaped = True
+        # WNOHANG also returns while the child is still running. Only
+        # expose the sentinel to the final observation after a real reap.
+        child_reaped = result[0] == pid
         return result
 
     def signals_done_after_exit(path: str, session_id: str | None) -> bool:
