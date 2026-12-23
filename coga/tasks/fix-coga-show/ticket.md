@@ -3,7 +3,28 @@ title: fix coga show
 status: active
 owner: nicktoper
 created: 2026-11-23 23:11
-workflow: code/with-review
+workflow:
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    assignee: owner
+step: 1 (implement)
+agent: claude
 ---
 
 ## Description
@@ -259,3 +280,9 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/fix-coga-show
+base: main
+remote: origin
