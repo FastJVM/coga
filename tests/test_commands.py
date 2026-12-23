@@ -2126,15 +2126,15 @@ def test_show_prints_ticket_blackboard_and_log(repo: Path) -> None:
 
     slug, task_path = _make_task(repo)
     # Blackboard now lives inside ticket.md; history lives in the global log.
-    upsert_blackboard(task_path, "# Plan\n\nfigure it out\n")
+    upsert_blackboard(task_path, "\n# Plan\n\nfigure it out\n")
     append_log(load_config(repo), slug, "system", "created task")
     runner = CliRunner()
     result = report_cli(["show", slug])
     assert result.exit_code == 0, result.output
     # The single-file ticket section, the blackboard content folded into it,
     # and the reconstructed log history all show.
-    assert "ticket.md" in result.output
-    assert "log" in result.output
+    assert "━━ Blackboard ━" in result.output
+    assert "━━ History ━" in result.output
     assert "figure it out" in result.output
     assert "created task" in result.output
 
@@ -2144,7 +2144,7 @@ def test_show_resolves_prefix(repo: Path) -> None:
     runner = CliRunner()
     result = report_cli(["show", slug[:6]])
     assert result.exit_code == 0, result.output
-    assert "ticket.md" in result.output
+    assert f"━━ {slug} ━" in result.output
 
 
 def test_show_handles_missing_blackboard_and_log(repo: Path) -> None:
@@ -2157,9 +2157,9 @@ def test_show_handles_missing_blackboard_and_log(repo: Path) -> None:
     runner = CliRunner()
     result = report_cli(["show", slug])
     assert result.exit_code == 0, result.output
-    # Ticket still renders; the log section reports no reconstructable history.
-    assert "ticket.md" in result.output
-    assert "no log entries" in result.output
+    # Ticket still renders; the empty sections say so.
+    assert "(empty blackboard)" in result.output
+    assert "(no events)" in result.output
 
 
 def test_show_unknown_task_exits_nonzero(repo: Path) -> None:

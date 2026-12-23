@@ -50,11 +50,10 @@ syntax authority for every flag.
   `--pick-agent` (TTY only) lists the configured types and marks the would-be
   default; it writes no config. Megalaunch never prompts: an unresolvable
   agent is reported and the stub left.
-- `coga show <ref>` renders the ticket and its log history (its `events.log` and its
-  session-log lines) for
-  humans. Bootstrap targets omit the derived operator and have no live
-  `events.log`. Read files directly for
-  scripting. The editable report is owned by
+- `coga show <ref>` answers where a ticket is, what it cost and whether it
+  validates, then prints its text: fields and workflow, history, token usage,
+  body and blackboard. Read files directly for scripting. The editable report
+  and its exact behavior are owned by
   [bootstrap/show](../../../../show/ticket.md), reached through a read-only alias.
 
 The interview preserves the ticket's guide comment and supplies only the
