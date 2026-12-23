@@ -48,19 +48,14 @@ def launch(
     liveness_interval: float | None = typer.Option(
         None,
         "--liveness-interval",
-        help="Tear down a stalled interactive REPL after this many seconds with "
-        "no output or input (it never signalled done). Off by default — an "
-        "attended launch waits indefinitely. `coga recurring` sets it so one "
-        "stuck agent can't block the sweep. Unavailable on native Windows; "
-        "use --session-limit there.",
+        help="Ask after this many quiet seconds. Stop after 120 seconds without "
+        "an answer. Off by default. Unavailable on native Windows.",
     ),
     session_limit: float | None = typer.Option(
         None,
         "--session-limit",
-        help="Tear down an interactive REPL after this many seconds of wall-clock, "
-        "even while it is still producing output (the runaway-loop case idle "
-        "timeout misses). Off by default. `coga recurring` sets it from "
-        "`[launch].session_limit` so a busy-but-wedged agent can't block the sweep.",
+        help="Hard limit in seconds per agent session. On POSIX request a "
+        "handoff before stopping, even during output. Off by default.",
     ),
     return_timeout: bool = typer.Option(
         False,

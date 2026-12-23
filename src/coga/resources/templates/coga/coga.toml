@@ -98,14 +98,15 @@ launch_args = "--no-daemon"
 #   [recurring]
 #   idle_days = 14
 #
-# Liveness limits, in seconds, for agent sessions the recurring sweep starts
-# unattended; attended `coga launch` never reads them. `liveness_interval`
-# (default 900) ends a session with no terminal activity for that long; `session_limit`
-# (default unlimited) caps its wall clock. `0` disarms either.
-# COGA_REPL_LIVENESS_INTERVAL / COGA_REPL_SESSION_LIMIT override them per run.
+# Queue limits in seconds. Plain launch uses flags only.
+# COGA_REPL_LIVENESS_INTERVAL and COGA_REPL_SESSION_LIMIT override the
+# quiet check interval and hard per-session limit. COGA_MEGALAUNCH_TASK_BUDGET
+# overrides the per-ticket budget for one megalaunch run (default off on Windows).
+# Set any one to 0 to disable it independently.
 #   [launch]
 #   liveness_interval = 900
-#   session_limit = 7200
+#   session_limit = 0
+#   megalaunch_task_budget = 3600
 # Launch scratch defaults to system temp. To override it, set an existing
 # absolute directory outside the checkout, usually in coga.local.toml.
 #   work_dir = "/path"

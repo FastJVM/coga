@@ -125,6 +125,8 @@ class Config:
     launch_liveness_interval: float | None = None
     launch_liveness_interval_present: bool = False
     launch_session_limit: float | None = None
+    megalaunch_task_budget: float | None = None
+    megalaunch_task_budget_present: bool = False
     launch_work_dir: Path | None = None
     # Shared recurring policy; zero disables the control-history idle gate.
     recurring_idle_days: int = 14
@@ -420,6 +422,8 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         launch_liveness_interval,
         launch_liveness_interval_present,
         launch_session_limit,
+        megalaunch_task_budget,
+        megalaunch_task_budget_present,
         launch_work_dir,
     ) = _parse_launch(shared.get("launch"), local.get("launch"))
     contexts_dir = _parse_layout(shared.get("layout"), root)
@@ -479,6 +483,8 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         recurring_idle_days=_parse_recurring(shared.get("recurring")),
         session_exit=_parse_session(shared.get("session")),
         launch_session_limit=launch_session_limit,
+        megalaunch_task_budget=megalaunch_task_budget,
+        megalaunch_task_budget_present=megalaunch_task_budget_present,
         launch_work_dir=launch_work_dir,
         owner=owner,
         contexts_dir=contexts_dir,
@@ -627,7 +633,7 @@ _ALLOWED_SHARED_GIT_KEYS: frozenset[str] = frozenset({
 # `worktrees_ticket_owned` are shared repo policy and `_parse_git`
 # intentionally reads them only from coga.toml.
 _ALLOWED_LOCAL_GIT_KEYS: frozenset[str] = frozenset({"enabled"})
-_LAUNCH_LIMIT_KEYS = frozenset({"liveness_interval", "session_limit"})
+_LAUNCH_LIMIT_KEYS = frozenset({"liveness_interval", "session_limit", "megalaunch_task_budget"})
 _ALLOWED_LOCAL_LAUNCH_KEYS = frozenset({"work_dir"})
 _ALLOWED_LAUNCH_KEYS = _LAUNCH_LIMIT_KEYS | _ALLOWED_LOCAL_LAUNCH_KEYS
 _ALLOWED_TICKET_KEYS: frozenset[str] = frozenset({"fields"})
@@ -1504,7 +1510,7 @@ def _parse_recurring(shared: object) -> int:
 
 def _parse_launch(
     shared: object, local: object,
-) -> tuple[float | None, bool, float | None, Path | None]:
+) -> tuple[float | None, bool, float | None, float | None, bool, Path | None]:
     """Parse launch scratch settings and the recurring sweep's liveness limits.
 
     `liveness_interval` / `session_limit` are seconds (int or float). A `<= 0` or
@@ -1549,6 +1555,8 @@ def _parse_launch(
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ConfigError(f"[launch].{key} must be a number (got {value!r})")
         seconds = float(value)
+        if key == "megalaunch_task_budget" and not math.isfinite(seconds):
+            raise ConfigError(f"[launch].{key} must be finite seconds")
         if not math.isfinite(seconds) or seconds <= 0:
             return None
         return seconds
@@ -1557,6 +1565,8 @@ def _parse_launch(
         _seconds("liveness_interval"),
         "liveness_interval" in shared,
         _seconds("session_limit"),
+        _seconds("megalaunch_task_budget"),
+        "megalaunch_task_budget" in shared,
         local_work_dir or shared_work_dir,
     )
 

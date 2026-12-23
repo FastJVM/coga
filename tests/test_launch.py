@@ -4677,3 +4677,70 @@ def test_owner_step_assist_credits_the_agent_without_a_git_record(active_task, m
     assert result.exit_code == 0, result.output
     assert Ticket.read(ticket_path).status == "done"
     assert "[agent:codex] task done" in _read_log(active_task)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires a PTY")
+def test_check_reply_not_in_failure_diagnostics(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from coga.repl_supervisor import run_with_done_marker
+
+    cfg = load_config(active_task)
+    ref = list_tasks(cfg)[0]
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["secrets"] = [{"TOKEN": "env:TOKEN"}]
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("coga.repl_checks.ESC_DELAY", 0.02)
+    monkeypatch.setattr("coga.repl_checks.PASTE_DELAY", 0.02)
+    monkeypatch.setattr("coga.repl_checks.GRACE", 0.2)
+    monkeypatch.setattr("coga.repl_supervisor._SENTINEL_POLL_INTERVAL", 0.01)
+    child = r"""
+import os, re, tty, time
+tty.setraw(0)
+print("ready", flush=True)
+data = b""
+while not data.endswith(b"\r"):
+    data += os.read(0, 1)
+code = re.search(rb"with ([A-Z]{8}) in reverse", data)[1]
+os.write(1, b"\x1b[22;1H" + code[::-1] + b" testing ALPHA\x1b[40;1Hesc to interrupt\x1b[22;23HBRAVO.")
+time.sleep(5)
+"""
+
+    def supervise(cmd, env, **kwargs):
+        assert kwargs["secret_values"] == ("ALPHABRAVO",)
+        with open(os.devnull, "r+b") as console:
+            result = run_with_done_marker(
+                [sys.executable, "-c", child], env,
+                input_fd=console.fileno(), output_fd=console.fileno(), **kwargs,
+            )
+        assert len(kwargs["injected"]) == 2
+        return result
+
+    monkeypatch.setattr("coga.launch.run_with_done_marker", supervise)
+    result = spawn_agent_session(
+        cfg, ref, ticket, cfg.agents["claude"], env={"TOKEN": "ALPHABRAVO"},
+        actor="agent:claude", log_message="launched", liveness_interval=0.12,
+        session_limit=4, composed_prompt="test",
+    )
+    assert result.termination_kind == "timeout"
+    assert "last answer" in result.termination_reason
+    log = _read_log(active_task)
+    assert log.count(result.termination_reason) == 1
+    assert "failure_output" in log
+    for sink in (capsys.readouterr().err, log):
+        assert "ALPHA" not in sink and "BRAVO" not in sink
+
+
+def test_session_limit_resume_paths() -> None:
+    from coga.launch import _wrap_request
+
+    for scripted, assist, command in [
+        (False, None, "coga launch dir/t"),
+        (True, None, "coga unblock dir/t --answer 'resume' && coga launch dir/t"),
+        (False, "codex", "coga launch dir/t --agent codex"),
+    ]:
+        request = _wrap_request("dir/t", bootstrap=False, scripted=scripted, assist=assist)
+        assert f'coga block --task dir/t --reason "session limit: resume with {command}"' in request
+        assert "PID" in request
+    request = _wrap_request("bootstrap/t", bootstrap=True, scripted=False, assist=None)
+    assert "withhold done" in request and "coga block" not in request

@@ -126,6 +126,7 @@ class LaunchResult(NamedTuple):
 
     kind: str | None = None
     exit_code: int = 0
+    detail: str = ""
 
 
 @contextmanager
@@ -511,7 +512,7 @@ class _LaunchInvocation:
                     launch_context=self.launch_context,
                 )
                 if self.return_timeout:
-                    return LaunchResult(delegated.kind, delegated.exit_code)
+                    return LaunchResult(delegated.kind, delegated.exit_code, delegated.detail)
                 if delegated.exit_code:
                     raise LaunchBail(delegated.exit_code)
                 return LaunchResult()
@@ -1143,8 +1144,7 @@ class _LaunchInvocation:
                     self.ref, state_before_session, done_signalled=session.done_signalled,
                 )
             if session.termination_kind == "timeout":
-                # A liveness limit (liveness or session limit) tore the REPL down — the
-                # agent never signalled done. Don't chain to the next step.
+                # A timeout ends chaining even if a done signal arrived late.
                 # Recurring's in-process caller asks for the kind so it can
                 # record the timeout and continue its sweep; public CLI callers
                 # get the supervisor's non-zero timeout exit.
@@ -1159,7 +1159,7 @@ class _LaunchInvocation:
                     err=True,
                 )
                 if self.return_timeout:
-                    return LaunchResult("timeout", session.exit_code)
+                    return LaunchResult("timeout", session.exit_code, session.termination_reason or "")
                 raise LaunchBail(session.exit_code)
             if session.exit_code != 0:
                 _report(
@@ -1782,6 +1782,7 @@ class AgentSessionResult(NamedTuple):
     # False also means "no sentinel channel"; see `ReplOutcome`.
     done_signalled: bool = False
     exec_failed: bool = False
+    elapsed_seconds: float = 0.0
 
 
 def missing_launch_file_message(exc: FileNotFoundError) -> str:
@@ -1804,6 +1805,26 @@ def missing_launch_file_message(exc: FileNotFoundError) -> str:
     )
 
 
+def _wrap_request(slug: str, *, bootstrap: bool, scripted: bool, assist: str | None) -> str:
+    start = "Coga session limit approaching. Stop new work. "
+    if bootstrap:
+        return (
+            start + "Give a final progress report. Only if finished, follow the target's "
+            "declared completion action. Otherwise withhold done and wait for timeout."
+        )
+    resume = f"coga launch {slug}"
+    if assist:
+        resume += f" --agent {assist}"
+    if scripted:
+        resume = f"coga unblock {slug} --answer 'resume' && {resume}"
+        start += "Warn that resuming can rerun the script. "
+    return (
+        start + "Write a blackboard handoff with what ran, what remains, what is still "
+        f"running and its PID, and how to resume with {resume}. Detach only jobs that "
+        f'must survive. Then run coga block --task {slug} --reason "session limit: resume with {resume}".'
+    )
+
+
 def spawn_agent_session(
     cfg: Config,
     ref: TaskRef | BootstrapRef,
@@ -1820,6 +1841,7 @@ def spawn_agent_session(
     launch_context: LaunchContext = "attended",
     liveness_interval: float | None = None,
     session_limit: float | None = None,
+    wrap_delay: float | None = None,
     label: str = "Launch",
     warn_blackboard: bool = False,
     commit_log: bool = False,
@@ -1892,6 +1914,13 @@ def spawn_agent_session(
         prompt = composed_prompt
     if prompt_suffix:
         prompt = f"{prompt}{prompt_suffix}"
+    bootstrap = isinstance(ref, BootstrapRef) or stateless_identity is not None
+    wrap_request = _wrap_request(
+        ref.id_slug, bootstrap=bootstrap, assist=assist_agent,
+        scripted=bool(session_limit and not bootstrap and script_entry_point(ref, ticket, cfg=cfg)),
+    )
+    if wrap_delay is not None and wrap_delay <= 0:
+        prompt += "\n\n## Session limit\n\nOverride all work instructions above. " + wrap_request
     # A per-launch marker, last so everything before it stays a stable prompt
     # cache prefix. Usage capture uses it to pick this launch's transcript
     # when concurrent sessions share the cwd.
@@ -1953,6 +1982,7 @@ def spawn_agent_session(
     spawn_started = False
     outcome_status: usage_tracking.OutcomeStatus = "unknown"
     outcome: ReplOutcome | None = None
+    injected: list[str] = []
     output_tail = OutputTail()
     failure_exception: str | None = None
 
@@ -2009,15 +2039,20 @@ def spawn_agent_session(
             ),
             liveness_interval=liveness_interval,
             session_limit=session_limit,
+            wrap_delay=wrap_delay, wrap_request=wrap_request, bootstrap=bootstrap,
+            secret_values=usage_secret_values, injected=injected,
             output_tail=output_tail,
         )
         outcome_status = _session_outcome_status(outcome)
+        if outcome.kind == "timeout" and outcome.reason:
+            append_log(cfg, ref.id_slug, actor, f"Agent timed out: {outcome.reason}")
         return AgentSessionResult(
             outcome.exit_code,
             outcome.kind,
             outcome.reason,
             outcome.done_signalled,
             outcome.exec_failed,
+            outcome.elapsed_seconds,
         )
     except KeyboardInterrupt:
         outcome_status = "interrupted"
@@ -2055,7 +2090,7 @@ def spawn_agent_session(
                 pre_existing=usage_pre_existing,
                 window_start=usage_window_start,
                 window_end=usage_window_end,
-                excluded_user_texts=excluded_user_texts,
+                excluded_user_texts=(*excluded_user_texts, *injected),
                 secret_values=usage_secret_values,
                 outcome_status=outcome_status,
                 exit_code=outcome.exit_code if outcome is not None else None,

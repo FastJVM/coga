@@ -198,7 +198,13 @@ also supply `launch._terminal_status_probe` through the supervisor's
 `src/coga/repl_supervisor.py`.
 Both completion paths send SIGTERM then SIGKILL after 2 s.
 
-The POSIX PTY loop also feeds every chunk of child output to the caller's
+The POSIX select loop drives `repl_checks.Watch` one key at a time after
+ready IO and completion checks. `Reply` tracks a rolling stream and bounded
+cursor rows separately from diagnostics. The loop polls `waitpid(WNOHANG)`
+through teardown even after EOF. `ReplOutcome.elapsed_seconds` carries
+monotonic spawn-to-exit time through `AgentSessionResult` to the queue.
+
+Until a liveness challenge is typed the POSIX PTY loop feeds child output to the caller's
 `OutputTail` (`output_tail=`), a 16 KiB raw rolling buffer. Its `text()`
 strips ANSI sequences and control characters and normalizes line endings
 (`terminal_text`).

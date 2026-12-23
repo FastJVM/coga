@@ -221,8 +221,14 @@ def _run_through_pty_limits(
     *,
     liveness_interval: float | None = None,
     session_limit: float | None = None,
+    terminal_status=None,
 ) -> ReplOutcome:
     """Force the PTY path with a liveness backstop and /dev/null fds."""
+    monkeypatch.setattr("coga.repl_checks.ESC_DELAY", 0.03)
+    monkeypatch.setattr("coga.repl_checks.PASTE_DELAY", 0.02)
+    monkeypatch.setattr("coga.repl_checks.RETRY", 0.08)
+    monkeypatch.setattr("coga.repl_checks.GRACE", 0.25)
+    monkeypatch.setattr("coga.repl_supervisor._SENTINEL_POLL_INTERVAL", 0.01)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     devnull_out = os.open(os.devnull, os.O_WRONLY)
     devnull_in = os.open(os.devnull, os.O_RDONLY)
@@ -231,6 +237,8 @@ def _run_through_pty_limits(
             cmd,
             env={"PATH": os.environ.get("PATH", "")},
             liveness_interval=liveness_interval,
+            secret_values=(),
+            terminal_status=terminal_status,
             session_limit=session_limit,
             output_fd=devnull_out,
             input_fd=devnull_in,
@@ -261,7 +269,7 @@ def test_liveness_interval_terminates_silent_child(
     )
     elapsed = time.monotonic() - start
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
-    assert outcome.reason == "liveness-interval (no REPL activity for 0.5s)"
+    assert outcome.reason == "no answer to liveness check (quiet 0.5s, grace 0.25s, reported denials 0)"
     assert elapsed < 10  # torn down on idle, not after the full sleep
 
 
@@ -297,7 +305,7 @@ def test_session_limit_terminates_output_producing_child(
     )
     elapsed = time.monotonic() - start
     assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
-    assert outcome.reason == "session-limit (wall-clock exceeded 0.5s)"
+    assert outcome.reason == "session limit reached (0.5s, reported denials 0)"
     assert elapsed < 10  # torn down on the wall-clock cap, not left to spin
 
 
@@ -847,3 +855,81 @@ def test_stdin_write_after_child_exit_ends_through_eof(
         os.close(read_fd)
     assert failed
     assert (outcome.exit_code, outcome.kind) == (3, "natural")
+
+
+@posix_pty_only
+@pytest.mark.parametrize("holder", [True, False])
+def test_timeout_reaps_stubborn_child_independently_of_eof(
+    monkeypatch: pytest.MonkeyPatch, holder: bool,
+) -> None:
+    monkeypatch.setattr("coga.repl_supervisor._KILL_GRACE_SECONDS", 0.2)
+    child = """
+import os, signal, subprocess, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if %r:
+    subprocess.Popen(["sleep", "3"], start_new_session=True)
+else:
+    for fd in (0, 1, 2):
+        os.close(fd)
+time.sleep(5)
+""" % holder
+    start = time.monotonic()
+    outcome = _run_through_pty_limits(monkeypatch, [sys.executable, "-c", child], session_limit=0.4)
+    assert (outcome.kind, outcome.exit_code) == ("timeout", 124)
+    assert 0.59 <= outcome.elapsed_seconds <= time.monotonic() - start < 1.5
+
+
+@posix_pty_only
+def test_pty_rearms_after_wait_and_times_out_redraws(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    child = r"""
+import os, re, sys, time, tty
+tty.setraw(0)
+print("waiting", flush=True)
+def read():
+    data = b""
+    while not data.endswith(b"\r"):
+        data += os.read(0, 1)
+    return data
+for i in range(2):
+    request = read()
+    code = re.search(rb"with ([A-Z]{8}) in reverse", request)[1]
+    os.write(1, code[::-1] + b" waiting on sleep.")
+    time.sleep(0.04)
+    open(sys.argv[1], "a").write("resumed\n")
+read()
+while True:
+    os.write(1, b"redraw")
+    time.sleep(0.01)
+"""
+    log = tmp_path / "work"
+    outcome = _run_through_pty_limits(
+        monkeypatch, [sys.executable, "-c", child, str(log)],
+        liveness_interval=0.12, session_limit=4,
+    )
+    assert log.read_text().splitlines() == ["resumed", "resumed"]
+    assert outcome.kind == "timeout" and "no answer" in outcome.reason
+    assert "waiting on sleep" in outcome.reason
+
+
+@posix_pty_only
+@pytest.mark.parametrize("stop", ["sentinel", "terminal", "pending"])
+@pytest.mark.parametrize("after", range(4))
+def test_release_or_pending_before_each_supervisor_key(
+    monkeypatch: pytest.MonkeyPatch, after: int, stop: str,
+) -> None:
+    from coga import repl_supervisor as supervisor
+
+    keys = []
+    monkeypatch.setattr(supervisor, "_forward_input", lambda fd, data: keys.append(data))
+    monkeypatch.setattr(supervisor, "_sentinel_signals_done",
+                        lambda *args: stop == "sentinel" and len(keys) == after)
+    monkeypatch.setattr(supervisor, "completion_pending",
+                        lambda path: stop == "pending" and len(keys) == after)
+    outcome = _run_through_pty_limits(
+        monkeypatch, ["sleep", "5"], liveness_interval=0.04, session_limit=0.5,
+        terminal_status=lambda: "done" if stop == "terminal" and len(keys) == after else None,
+    )
+    assert outcome.kind == ("timeout" if stop == "pending" else "done")
+    assert len(keys) == after

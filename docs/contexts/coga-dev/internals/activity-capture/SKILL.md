@@ -46,7 +46,10 @@ spawn path after the agent was started (the supervisor itself raising);
 `KeyboardInterrupt` is recorded only as `interrupted`. Both have configured
 secret values replaced with `[REDACTED]`, like `request` and `outcome`, and
 keep local paths because they are diagnostics. Capture drops `failure_output`
-when safe redaction is unknown. It matches each secret after the same
+when safe redaction is unknown. Typing a challenge clears and disables
+the diagnostic tail for the session because interleaved cursor writes
+can split secrets. Actual supervisor submissions join the excluded user
+texts, so they do not count as human turns. It matches each secret after the same
 `terminal_text` normalization as the tail, so a multiline value is found
 whatever line endings the PTY produced. It redacts before trimming whitespace and
 applying the final character limit so the cutoff cannot split a secret and

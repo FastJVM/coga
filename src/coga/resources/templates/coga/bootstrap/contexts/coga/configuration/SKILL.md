@@ -95,7 +95,7 @@ explained beside the key in the shipped `coga.toml`.
 | `[notification.slack]` | `webhook`, `important_webhook`, `enabled`, `gifs`, `users` | both; local wins ([coga/notifications](../notifications/SKILL.md)) |
 | `[recurring]` | `idle_days` (non-negative integer, default `14`; `0` disables inactivity gating) | shared only |
 | `[session]` | `exit` (step script ref run when the outermost `coga` process ends, default `"git/session-exit"`; `""` disables session publication, for example in a repo not using Git); see [session publish](../git/session-publish/SKILL.md) | shared only |
-| `[launch]` | `liveness_interval`, `session_limit` | shared only |
+| `[launch]` | `liveness_interval`, `session_limit`, `megalaunch_task_budget` | shared only |
 | `[launch]` | `work_dir` | both, local wins ([coga/launch](../launch/SKILL.md#run-state)) |
 | `[ticket]` / `[ticket.fields.<name>]` | `fields` / `description`, `values`, `default`, `required` | shared ([coga/tickets](../tickets/SKILL.md)) |
 | `[layout]` | `contexts` | shared only ([coga/context-layout](../context-layout/SKILL.md)) |
@@ -172,3 +172,18 @@ signal, calendar boundary and sweep overrides are owned by
 `[log]` is retired with the trim-log job and the shared `coga/log.md` it
 trimmed. A `[log]` table fails config loading as an unknown section; delete
 it.
+
+## Launch limits
+
+Megalaunch and recurring read shared `[launch]` settings in seconds.
+`COGA_REPL_LIVENESS_INTERVAL` overrides `liveness_interval` and
+`COGA_REPL_SESSION_LIMIT` overrides `session_limit`. Unset values use the
+caller's defaults. Nonpositive or nonfinite settings and unparseable
+environment overrides disable that setting only. Recurring defaults to
+a 900-second quiet interval when unattended, none when interactive,
+and no session cap. Plain launch takes explicit flags only.
+
+Only megalaunch reads `megalaunch_task_budget`, overridden by
+`COGA_MEGALAUNCH_TASK_BUDGET`. This requires finite seconds. Zero or a
+negative value disables the task cap independently of the session cap.
+See [megalaunch sessions](../megalaunch/SKILL.md#sessions).

@@ -5417,3 +5417,44 @@ def test_creation_failure_preserves_existing_directory(repo: Path) -> None:
     assert scan.errors and "already exists" in scan.errors[0][1]
     assert attachment.read_text() == "independent work"
     assert read_serviced_period(repo / "recurring/weekly-check/ticket.md") is None
+
+
+@pytest.mark.parametrize("delegate", [False, True])
+@pytest.mark.parametrize("reason", [
+    "session limit reached (1200s, reported denials 0)",
+    "no answer to liveness check (quiet 900s, grace 120s, reported denials 1)",
+])
+def test_timeout_reason_survives_period_launch(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, delegate: bool, reason: str,
+) -> None:
+    from coga.repl_supervisor import ReplOutcome
+
+    if delegate:
+        shutil.rmtree(repo / "recurring" / "weekly-check")
+        _write_delegating_template(repo, "delegate-check")
+    monkeypatch.chdir(repo)
+    _allow_interactive_recurring(monkeypatch)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", "1200")
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kw: f"/usr/bin/{name}")
+    outcomes = _capture_outcomes(monkeypatch)
+
+    def supervisor(cmd, env, **kwargs):
+        assert kwargs["session_limit"] == 1200
+        assert kwargs["bootstrap"] == delegate
+        if delegate:
+            assert "withhold done" in kwargs["wrap_request"]
+            assert "unfinished delegate must withhold done" in " ".join(" ".join(cmd).split())
+            print("Progress report. Work incomplete.")
+        return ReplOutcome(124, "timeout", reason)
+
+    monkeypatch.setattr("coga.launch.run_with_done_marker", supervisor)
+    result = CliRunner().invoke(app, ["recurring"])
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert reason in result.output
+    assert outcomes[0].result == "timed-out"
+    cfg = load_config(repo)
+    ref = list_tasks(cfg)[0]
+    ticket = Ticket.read(ref.ticket_path)
+    assert ticket.status == "blocked" and reason in ticket.body
+    assert reason in _sweep_lines(cfg, "delegate-check" if delegate else "weekly-check")[-1]

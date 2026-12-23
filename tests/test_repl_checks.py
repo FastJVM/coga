@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import pytest
+
+from coga.repl_checks import Reply, Watch, challenge, safe_status
+
+
+def watch(limit: float | None = None, wrap: float | None = None) -> Watch:
+    return Watch(0, 10, limit, wrap, "wrap up", False, (), [])
+
+
+def test_fresh_fragmented_replies_and_denial_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    codes = iter(["MDYRVHNT", "BJVWRATD", "RXKADSGP"])
+    monkeypatch.setattr("random.SystemRandom.sample", lambda *_: next(codes))
+    keys = []
+    w = watch()
+    for t in (10, 13):
+        w.tick(t, False, keys.append)
+    w.output(14, b"TNHVRYDM early.")
+    w.tick(14.5, False, keys.append)
+    for text in (keys[1], b'"MDYRVHNT"', b"TNHVXRYDM", b"tnhvrydm"):
+        w.output(15, text)
+        assert not w.answered
+    w.output(16, b"TNH\x1b[0mV\r\nRYDM")
+    assert w.answered and not w.status
+    w.output(17, b" waiting on the background sleep to finish before touching DONE.")
+    assert w.status.endswith("DONE")
+    w.tick(26, False, keys.append)
+    assert len(keys) == 3
+    for t in (27, 30, 31.5):
+        w.tick(t, False, keys.append)
+    w.output(32, b"TNHVRYDM previous answer.")
+    assert w.grace == 151.5
+    raw = "\x1b[22;1H• DTAR\x1b[40;18Hesc to interrupt\x1b[22;7HWVJB\x1b[22;12HDENIED waiting."
+    for byte in raw.encode() * 2:
+        w.output(33, bytes([byte]))
+    assert w.status == "DENIED waiting" and w.denials == 1
+    for t in (43, 46, 47.5, 55.5, 70):
+        w.tick(t, False, keys.append)
+    assert len(keys) == 10 and keys.count(b"\r") == 4
+    assert len(w.injected) == 3 and "TNHVRYDM" not in w.injected[0]
+    w.output(167, b"redrawing forever")
+    reason = w.tick(167.5, True, keys.append)
+    assert "quiet 10s, grace 120s, reported denials 1, last answer" in reason
+    assert "DENIED waiting" in reason
+
+
+@pytest.mark.parametrize("erase", [b"\x1b[2K", b"\x1b[2J", b"\x1b[22;3HX"])
+def test_erased_or_overwritten_row_is_not_a_reply(erase: bytes) -> None:
+    reply = Reply("BJVWRATD")
+    reply.feed(b"\x1b[22;1HDTAR" + erase + b"\x1b[40;1Hbusy\x1b[22;5HWVJB")
+    assert not reply.matched
+
+
+@pytest.mark.parametrize("stage", [0, 1, 2, 3])
+def test_pending_suppresses_each_key_without_starting_grace(stage: int) -> None:
+    w = watch()
+    keys = []
+    for t in (10, 13, 14.5)[:stage]:
+        w.tick(t, False, keys.append)
+    assert w.tick(100, True, keys.append) is None
+    assert len(keys) == stage
+    if stage == 3:
+        assert "no answer" in w.tick(134.5, True, keys.append)
+    else:
+        assert w.tick(1000, True, keys.append) is None
+        w.tick(1001, False, keys.append)
+        assert len(keys) == stage + 1
+
+
+def test_pending_paste_submits_before_wrap() -> None:
+    w = watch(40)
+    keys = []
+    for t in (10, 13):
+        w.tick(t, False, keys.append)
+    w.tick(21, True, keys.append)
+    for t in (22, 23, 26, 27.5, 39):
+        w.tick(t, False, keys.append)
+    assert keys[2:] == [b"\r", b"\x1b", b"wrap up", b"\r"]
+    assert "session limit reached" in w.tick(40, True, keys.append)
+
+
+@pytest.mark.parametrize("stage", [1, 2, 3])
+def test_operator_interrupts_without_submitting_draft(stage: int) -> None:
+    w = watch(100)
+    keys, notices = [], []
+    for t in (10, 13, 14.5)[:stage]:
+        w.tick(t, False, keys.append)
+    w.human(15, b"\x1b[40;12R\x1b[?1;2c", notices.append)
+    assert not notices
+    w.human(16, b"edit", notices.append)
+    w.tick(60, False, keys.append)
+    assert len(keys) == stage and len(notices) == 1
+    w.human(61, b"\x03", notices.append)
+    w.tick(62, False, keys.append)
+    assert keys[stage:] == [b"\x1b"]
+    assert w.tick(100, True, keys.append)
+
+
+def test_short_limit_overlap_and_late_start() -> None:
+    keys = []
+    w = watch(8)
+    for t in (4, 7):
+        w.tick(t, False, keys.append)
+    assert w.tick(8, False, keys.append) and keys == [b"\x1b", b"wrap up"]
+    w = watch(28)
+    w.tick(10, False, keys.append)
+    assert len(keys) == 2
+    w = watch(120, -1)
+    w.tick(100, False, keys.append)
+    assert w.tick(120, False, keys.append) and len(keys) == 2
+
+
+def test_safe_reason_and_ambiguous_status() -> None:
+    assert not safe_status("working", ())
+    assert not safe_status("unknown.", None)
+    assert not safe_status("token abcd.", ("abcd.efgh",))
+    text = " @here <@U1>\r\n- [ ] forged *ask* ALPHA\r\r\nBRAVO."
+    result = safe_status(text, ("ALPHA\nBRAVO",))
+    assert not set("@<>[]*\r\n") & set(result)
+    assert "ALPHA" not in result and "BRAVO" not in result
+    w = watch(3600)
+    w.answered = "14:02"
+    w.status = safe_status("a" * 174 + "ALPHA\x1b[0mBRAVO" + "b" * 180 + ".", ("ALPHABRAVO",))
+    reason = w.tick(3600, False, pytest.fail)
+    assert len(reason) <= 240 and "ALPH" not in reason
+    assert "bump" not in challenge("ABCDEFGH", True)

@@ -459,7 +459,7 @@ def test_fake_session_limit_is_a_timeout(fake_tree) -> None:
     assert (outcome.exit_code, outcome.kind, outcome.done_signalled) == (
         _TIMEOUT_EXIT_CODE, "timeout", False,
     )
-    assert "session-limit" in outcome.reason
+    assert "session limit reached" in outcome.reason
 
 
 def test_fake_liveness_interval_warns_once_and_is_not_armed(fake_tree) -> None:

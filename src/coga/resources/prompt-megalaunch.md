@@ -30,3 +30,12 @@ already have is unavailable.
   only when intentional abandonment is the task decision.
   A normal final response or an agent CLI `task_complete` event does not signal
   Coga and does not release the queue.
+- On POSIX the default budget is one hour per ticket across this run.
+- For a Coga liveness check, reply without tools with the code reversed
+  and a short status ending in a period. Report a just-denied permission
+  with `DENIED` first in the status. Then continue your work or wait.
+  Without a matching reply the supervisor stops you after 120 seconds.
+- A session limit can request wrap-up before a hard stop. Stop new work.
+  On a task, record progress, remaining work, surviving PIDs or uncertainty,
+  and the exact resume command on the blackboard. Run the requested
+  `coga block` immediately afterward. Never assume a job survived.

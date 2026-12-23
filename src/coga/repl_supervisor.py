@@ -28,7 +28,6 @@ if os.name == "posix":
     import termios
     import tty
 
-import re
 import signal
 import struct
 import sys
@@ -41,6 +40,7 @@ from pathlib import Path
 from typing import Callable, Iterator, Mapping
 
 from coga import oscompat
+from coga.repl_checks import Watch, terminal_text
 from coga.atomicio import atomic_write_text
 
 
@@ -149,7 +149,7 @@ _KILL_GRACE_SECONDS = 2.0
 _SENTINEL_POLL_INTERVAL = 0.25
 
 # Exit code reported when *we* tore the REPL down because it exceeded a liveness
-# limit (idle-output or session-limit wall-clock) without ever signalling done.
+# check grace or session deadline before observing completion.
 # 124 is the `timeout(1)` convention — a non-zero code distinct from a clean
 # done (0) so a caller can tell a wedge apart from a cooperative teardown.
 _TIMEOUT_EXIT_CODE = 124
@@ -183,7 +183,7 @@ class ReplOutcome:
     - `"natural"` — the child exited on its own; we never signalled it.
     - `"done"` — we tore it down after a sentinel-file done signal or a
       terminal-ticket backstop (distinguished by `reason`).
-    - `"timeout"` — we tore it down on a liveness limit (liveness or session limit)
+    - `"timeout"` — an unanswered check or session limit triggered teardown
       before any done signal. This is the wedge the watchdog catches; a
       signal arriving during that teardown is reported by `done_signalled`
       and does not change the kind.
@@ -191,7 +191,7 @@ class ReplOutcome:
       masked even when it raced our own teardown.
 
     `reason` carries the concrete watcher trigger when the watcher stopped the
-    child (for example, `liveness-interval (no REPL activity for 900s)`). It stays
+    child (for example, an unanswered liveness check). It stays
     `None` for natural exits and real crashes, so callers can report the exact
     liveness limit without re-deriving it from configuration or elapsed time.
 
@@ -211,6 +211,7 @@ class ReplOutcome:
     done_signalled: bool = False
     # The POSIX PTY child reported that exec itself failed.
     exec_failed: bool = False
+    elapsed_seconds: float = 0.0
 
 
 # Terminal-sanitizing reset, emitted to the real terminal only when *we* tore
@@ -245,28 +246,6 @@ _TTY_SANITIZE = (
 # Keep extra history because a TUI stream is mostly escape sequences.
 _TAIL_RAW_BYTES = 16384
 
-# CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL|ST`), DCS/SOS/PM/APC strings,
-# and the remaining two-byte escapes.
-_ANSI_RE = re.compile(
-    r"\x1b\[[0-?]*[ -/]*[@-~]"
-    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?"
-    r"|\x1b[PX^_][^\x1b]*(?:\x1b\\)?"
-    r"|\x1b[ -/]*[0-~]?"
-)
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-# The PTY writes each LF as CRLF, so a printed CRLF arrives as CRCRLF.
-_NEWLINE_RE = re.compile(r"\r*\n|\r")
-
-
-def terminal_text(text: str) -> str:
-    """Strip escapes and controls; reduce every newline form to one LF.
-
-    Redaction applies this to secrets too, so a value matches the captured
-    output whether or not the PTY translated its line endings.
-    """
-    return _CONTROL_RE.sub("", _NEWLINE_RE.sub("\n", _ANSI_RE.sub("", text)))
-
-
 class OutputTail:
     """A bounded tail of the child's PTY output, kept for failure diagnosis.
 
@@ -278,8 +257,16 @@ class OutputTail:
     def __init__(self) -> None:
         self._raw = bytearray()
         self.truncated = False
+        self.suppressed = False
+
+    def suppress(self) -> None:
+        # Interleaved TUI rows can split secrets in a reply beyond recognition.
+        self.suppressed = True
+        self._raw.clear()
 
     def feed(self, chunk: bytes) -> None:
+        if self.suppressed:
+            return
         self._raw += chunk
         excess = len(self._raw) - _TAIL_RAW_BYTES
         if excess > 0:
@@ -333,6 +320,11 @@ def run_with_done_marker(
     terminal_status: Callable[[], str | None] | None = None,
     liveness_interval: float | None = None,
     session_limit: float | None = None,
+    wrap_delay: float | None = None,
+    wrap_request: str = "Coga session limit approaching. Stop new work and report progress.",
+    bootstrap: bool = False,
+    secret_values: tuple[str, ...] | None = None,
+    injected: list[str] | None = None,
     output_fd: int | None = None,
     input_fd: int | None = None,
     output_tail: OutputTail | None = None,
@@ -356,29 +348,20 @@ def run_with_done_marker(
     The caller owns IO, throttling and proof that the state belongs to this
     launch; stateless targets leave it unset.
 
-    `liveness_interval`, when set, is a backstop for a REPL that never signals done
-    — an agent that stalls or crashes before reaching `coga bump` / `mark
-    done` / `block`. If no PTY output and no stdin reaches the loop for that
-    many seconds, the supervisor tears the REPL down (a `timeout` outcome,
-    exit `_TIMEOUT_EXIT_CODE`) instead of blocking its caller forever. Leave it
-    None to wait indefinitely for the done signal — the default, so an attended
-    interactive session is never killed mid-think. Unattended sweeps
-    (`coga recurring`) arm it so one stuck agent can't starve later tasks.
-
-    `session_limit`, when set, is a wall-clock cap measured from spawn. It fires
-    even while the child is *still producing output* — the case liveness-interval
-    misses, e.g. an agent stuck in an output-producing loop that keeps the PTY
-    busy but never signals done. Also a `timeout` outcome. Leave None for no
-    wall-clock cap.
+    A quiet interval starts a check. Only its unanswered grace or a hard
+    wall-clock limit triggers timeout. A nonpositive wrap delay means the
+    initial prompt already requests handoff.
 
     `output_fd` / `input_fd` exist for tests; production callers leave them
     None and the supervisor proxies the real stdio.
 
-    `output_tail`, when given, receives every chunk of child PTY output so the
+    `output_tail` captures PTY output until a challenge is typed so the
     caller can report what a failed session printed, even if the terminal UI
     cleared it on exit. Only the POSIX PTY path feeds it: the non-TTY
     fallback and native Windows leave the child on the inherited stdio.
     """
+    liveness_interval = liveness_interval if liveness_interval and liveness_interval > 0 else None
+    session_limit = session_limit if session_limit and session_limit > 0 else None
     if os.name == "nt":
         from coga import repl_supervisor_nt
 
@@ -412,6 +395,7 @@ def run_with_done_marker(
     child_env = dict(env)
     child_env[SENTINEL_ENV] = sentinel_path
 
+    session_start = time.monotonic()
     try:
         pid, master_fd = pty.fork()
     except BaseException:
@@ -475,8 +459,16 @@ def run_with_done_marker(
     term_deadline: float | None = None
     sent_kill = False
     done_signalled = False
-    session_start = time.monotonic()
-    last_activity = session_start
+    watch = Watch(
+        session_start, liveness_interval, session_limit, wrap_delay, wrap_request,
+        bootstrap, secret_values, injected if injected is not None else [],
+    )
+    readers = [master_fd, stdin_fd]
+
+    def send(key: bytes) -> None:
+        if output_tail is not None and key.startswith(b"Coga liveness check"):
+            output_tail.suppress()
+        _forward_input(master_fd, key)
 
     def _trigger_term(reason: str, *, kind: str) -> None:
         nonlocal sent_term, term_kind, term_reason, term_deadline
@@ -499,103 +491,68 @@ def run_with_done_marker(
     try:
         try:
             while True:
-                # After SIGTERM, give the child a grace period to exit; if it
-                # ignores SIGTERM, escalate to SIGKILL so the sweep can move on.
-                if sent_term and not sent_kill:
-                    timeout: float = max(0.0, (term_deadline or 0) - time.monotonic())
-                else:
-                    timeout = _SENTINEL_POLL_INTERVAL
+                now = time.monotonic()
+                deadline = term_deadline if sent_term else min(watch.hard, watch.grace)
+                timeout = _SENTINEL_POLL_INTERVAL
+                if deadline is not None and not sent_kill:
+                    timeout = min(timeout, max(0, deadline - now))
                 try:
-                    rlist, _, _ = select.select(
-                        [master_fd, stdin_fd], [], [], timeout
-                    )
-                except OSError as exc:
-                    if exc.errno == errno.EINTR:
-                        continue
-                    raise
+                    ready, _, _ = select.select(readers, [], [], timeout)
+                except InterruptedError:
+                    continue
 
-                if (
-                    sent_term
-                    and not sent_kill
-                    and time.monotonic() >= (term_deadline or 0)
-                ):
-                    sent_kill = True
-                    _notify(
-                        f"child still alive after {_KILL_GRACE_SECONDS}s — "
-                        "escalating to SIGKILL"
-                    )
+                for fd in ready:
                     try:
-                        os.killpg(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-
-                # Latch the observation even mid-teardown: a liveness stop can
-                # race the agent's own done signal, and that evidence is kept
-                # apart from the teardown cause.
-                if not done_signalled and _sentinel_signals_done(
-                    sentinel_path, session_id
-                ):
-                    done_signalled = True
-                    if not sent_term:
-                        _trigger_term(
-                            "sentinel-file (COGA_DONE_SENTINEL touched)",
-                            kind="done",
-                        )
-
-                if (
-                    not sent_term
-                    and terminal_status is not None
-                    and not completion_pending(sentinel_path)
-                ):
-                    status = terminal_status()
-                    if status is not None:
-                        _trigger_term(
-                            f"ticket-terminal ({status}; done signal not observed)",
-                            kind="done",
-                        )
-
-                if (
-                    liveness_interval is not None
-                    and not sent_term
-                    and time.monotonic() - last_activity >= liveness_interval
-                ):
-                    _trigger_term(
-                        f"liveness-interval (no REPL activity for {liveness_interval:g}s)",
-                        kind="timeout",
-                    )
-
-                if (
-                    session_limit is not None
-                    and not sent_term
-                    and time.monotonic() - session_start >= session_limit
-                ):
-                    _trigger_term(
-                        f"session-limit (wall-clock exceeded {session_limit:g}s)",
-                        kind="timeout",
-                    )
-
-                if master_fd in rlist:
-                    try:
-                        chunk = os.read(master_fd, 4096)
-                    except OSError:
-                        chunk = b""
-                    if not chunk:
-                        break
-                    last_activity = time.monotonic()
-                    if output_tail is not None:
-                        output_tail.feed(chunk)
-                    try:
-                        os.write(out_fd, chunk)
-                    except OSError:
-                        pass
-                if stdin_fd in rlist:
-                    try:
-                        data = os.read(stdin_fd, 4096)
+                        data = os.read(fd, 4096)
                     except OSError:
                         data = b""
-                    if data:
+                    if not data:
+                        readers.remove(fd)
+                    elif fd == master_fd:
+                        watch.output(time.monotonic(), data)
+                        if output_tail is not None:
+                            output_tail.feed(data)
+                        try:
+                            os.write(out_fd, data)
+                        except OSError:
+                            pass
+                    elif not sent_term:
+                        watch.human(time.monotonic(), data, _notify)
                         _forward_input(master_fd, data)
-                        last_activity = time.monotonic()
+
+                # Reap independently of EOF. A different session can retain
+                # the slave, or the agent can close it and ignore TERM.
+                if sent_term or master_fd not in readers or master_fd not in ready:
+                    exited, status = os.waitpid(pid, os.WNOHANG)
+                    if exited:
+                        elapsed = time.monotonic() - session_start
+                        break
+
+                if not done_signalled and _sentinel_signals_done(sentinel_path, session_id):
+                    done_signalled = True
+                    if not sent_term:
+                        _trigger_term("sentinel-file (COGA_DONE_SENTINEL touched)", kind="done")
+                if sent_term:
+                    if not sent_kill and time.monotonic() >= (term_deadline or 0):
+                        sent_kill = True
+                        _notify(f"child still alive after {_KILL_GRACE_SECONDS}s — escalating to SIGKILL")
+                        try:
+                            os.killpg(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    continue
+
+                pending = completion_pending(sentinel_path)
+                if not pending and terminal_status is not None:
+                    terminal = terminal_status()
+                    if terminal is not None:
+                        _trigger_term(
+                            f"ticket-terminal ({terminal}; done signal not observed)", kind="done",
+                        )
+                        continue
+                reason = watch.tick(time.monotonic(), pending or master_fd not in readers, send)
+                if reason:
+                    _trigger_term(reason, kind="timeout")
         finally:
             if old_attrs is not None:
                 try:
@@ -612,7 +569,6 @@ def run_with_done_marker(
                     pass
             signal.signal(signal.SIGWINCH, prev_winch)
 
-        _, status = os.waitpid(pid, 0)
         # One last look once the child is gone: a signal written just before
         # exit (or after the last poll) is still evidence the agent signalled
         # done. Observation only — it does not feed `_classify_exit`.
@@ -620,6 +576,7 @@ def run_with_done_marker(
             done_signalled = True
         exec_failed = os.path.exists(exec_failure_path)
     finally:
+        os.close(master_fd)
         remove_sentinel_dir(sentinel_dir)
 
     code, kind, notes = _classify_exit(status, term_kind)
@@ -629,6 +586,7 @@ def run_with_done_marker(
     return ReplOutcome(
         code, kind, reason, done_signalled,
         exec_failed=exec_failed and kind == "natural" and code == 127,
+        elapsed_seconds=elapsed,
     )
 
 

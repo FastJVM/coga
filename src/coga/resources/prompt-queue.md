@@ -26,6 +26,16 @@ unavailable.
   `coga mark done bootstrap/<name>` releases that stateless session, while
   `coga slack` is only a non-terminal FYI. If the command cannot proceed,
   include the failure in your final report rather than trying to block a
-  nonexistent task, then still run that completion.
+  nonexistent task, then run that completion unless a session limit
+  requested wrap-up. An unfinished delegate must withhold done at wrap-up.
+  Give a final progress report and wait for timeout so the period stays blocked.
   A normal final response or an agent CLI `task_complete` event still does not
   signal Coga and does not release the queue.
+- For a Coga liveness check, reply without tools with the code reversed
+  and a short status ending in a period. Report a just-denied permission
+  with `DENIED` first in the status. Then continue your work or wait.
+  Without a matching reply the supervisor stops you after 120 seconds.
+- A session limit can request wrap-up before a hard stop. Stop new work.
+  On a task, record progress, remaining work, surviving PIDs or uncertainty,
+  and the exact resume command on the blackboard. Run the requested
+  `coga block` immediately afterward. Never assume a job survived.

@@ -845,7 +845,7 @@ def _unfinished_reason(
 ) -> str:
     """Why a launch returned with its run still open, for the blocker ask."""
     if kind == "timeout":
-        return f"timed out after {int(elapsed)}s"
+        return detail or f"timed out after {int(elapsed)}s"
     if code and kind == "script-failed":
         reason = f"{SCRIPT_ENTRY_POINT} exited {code}"
         # The script chain already supplied one redacted line from the audit report.
@@ -920,7 +920,7 @@ def _run_delegated_task(
         )
         cfg = load_config(cfg.repo_root)
         if result.kind == "timeout":
-            return DelegatedRunResult(result.exit_code or _TIMEOUT_EXIT_CODE, "timeout")
+            return DelegatedRunResult(result.exit_code or _TIMEOUT_EXIT_CODE, "timeout", result.detail)
         if result.kind != "done" or result.exit_code:
             message = (
                 f"{delegate} ended without its done signal ({result.kind or 'unknown'})"
@@ -1002,7 +1002,6 @@ def _launch_period(
                 cfg, ref, agent_override=agent_override, liveness_interval=liveness_interval,
                 session_limit=session_limit, launch_context=_recurring_launch_context(interactive),
             )
-            detail = result.detail
         else:
             from coga.launch import launch_recurring_period
 
@@ -1011,7 +1010,7 @@ def _launch_period(
                 session_limit=session_limit, launch_context=_recurring_launch_context(interactive),
                 agent_spawn_refusal=agent_spawn_refusal,
             )
-        kind, code = result.kind, result.exit_code
+        kind, code, detail = result.kind, result.exit_code, result.detail
     except LaunchBail as exc:
         code, detail = exc.code, exc.reason or ""
         if exc.script_failed:

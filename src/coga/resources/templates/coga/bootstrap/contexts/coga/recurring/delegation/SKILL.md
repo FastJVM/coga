@@ -26,5 +26,7 @@ A materialized period freezes a stateless agent-backed `bootstrap/<name>`
 target. Deterministic phases belong in a workflow script or `ticket.py`.
 The delegated workflow has one agent-held step and no completion gate.
 After preflight the runner records the period start locally and executes the
-bootstrap agent. Its done signal completes the local period. An unexpected
+bootstrap agent. Its done signal completes the local period. At limit wrap-up an
+unfinished delegate reports progress and withholds done. Timeout leaves
+the period blocked with the supervisor's reason, as for a direct launch. An unexpected
 exit reports failure and retains the ticket.

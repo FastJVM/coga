@@ -524,6 +524,7 @@ def run(
             variable=spawn.variable or _BATCH_VAR_PLACEHOLDER,
             comspec=spawn.shell[0] if spawn.shell else None,
         )
+        session_start = time.monotonic()
         tree = ProcessTree(
             spawn.argv,
             interactive=True,
@@ -537,7 +538,6 @@ def run(
         previous_handlers = _ignore_interrupts()
         sent_kill = False
         term_deadline = 0.0
-        session_start = time.monotonic()
 
         def trigger_term(reason: str, *, kind: str) -> None:
             nonlocal sent_term, term_kind, term_reason, term_deadline
@@ -600,10 +600,11 @@ def run(
                 and time.monotonic() - session_start >= session_limit
             ):
                 trigger_term(
-                    f"session-limit (wall-clock exceeded {session_limit:g}s)",
+                    f"session limit reached ({session_limit:g}s, reported denials 0)",
                     kind="timeout",
                 )
 
+        elapsed = time.monotonic() - session_start
         # One last look once the child is gone. Observation only.
         if not done_signalled and _sentinel_signals_done(sentinel_path, session_id):
             done_signalled = True
@@ -631,7 +632,7 @@ def run(
     for note in notes:
         notify(note)
     reason = term_reason if kind == term_kind else None
-    return ReplOutcome(exit_code, kind, reason, done_signalled)
+    return ReplOutcome(exit_code, kind, reason, done_signalled, elapsed_seconds=elapsed)
 
 
 # Indirection so Linux tests can substitute a fake tree.

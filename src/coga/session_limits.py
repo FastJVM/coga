@@ -52,3 +52,21 @@ def resolve_session_limit(cfg: Config) -> float | None:
     """Resolve env > config; no caller arms an implicit wall-clock cap."""
     present, value = _env_seconds("COGA_REPL_SESSION_LIMIT")
     return value if present else cfg.launch_session_limit
+
+
+def resolve_task_budget(cfg: Config, *, default: float | None) -> float | None:
+    name = "COGA_MEGALAUNCH_TASK_BUDGET"
+    if name not in os.environ:
+        return cfg.megalaunch_task_budget if cfg.megalaunch_task_budget_present else default
+    try:
+        seconds = float(os.environ[name])
+    except ValueError:
+        raise ConfigError(f"{name} must be finite seconds") from None
+    if not math.isfinite(seconds):
+        raise ConfigError(f"{name} must be finite seconds")
+    return seconds if seconds > 0 else None
+
+
+def wrap_after(limit: float) -> float:
+    """Time to work before reserving the final ten minutes or half the cap."""
+    return limit - min(600, limit / 2)

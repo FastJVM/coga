@@ -2157,3 +2157,11 @@ def test_removed_launch_keys(repo: Path, file: str, old: str, new: str) -> None:
         stream.write(f"\n[launch]\nunknown = true\n{new} = 1\n{old} = 2\n")
     with pytest.raises(ConfigError, match=new):
         load_config(repo)
+
+
+@pytest.mark.parametrize("value", ["inf", "nan", "'later'", "false"])
+def test_malformed_queue_budget(repo: Path, value: str) -> None:
+    with (repo / "coga.toml").open("a") as stream:
+        stream.write(f"\n[launch]\nmegalaunch_task_budget = {value}\n")
+    with pytest.raises(ConfigError, match="megalaunch_task_budget"):
+        load_config(repo)
