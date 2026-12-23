@@ -23,7 +23,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -237,6 +237,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1410
 reviewed: e7ca1b3c4960dece3433a5feefa81e88db604bdf
 branch: coga/recurring-for-token-usage-per-users
 base: main
