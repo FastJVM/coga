@@ -193,3 +193,28 @@ def test_display_erase_only_invalidates_affected_rows(erase: bytes, matches: boo
     reply = Reply("BJVWRATD")
     reply.feed(b"\x1b[22;1HDTAR" + erase + b"\x1b[22;5HWVJB")
     assert reply.matched == matches
+
+
+@pytest.mark.parametrize("chunks", [
+    [b"\x1b[200~draft\n\x1b[201~"],
+    [b"\x1b[200~draft", b"\r", b"\x1b[20", b"1~"],
+    [b"\x1b]11;rgb:1/2/3\x1b\\draft\x1b]10;rgb:4/5/6\x1b\\"],
+])
+def test_pasted_or_interleaved_draft_defers_wrap(chunks: list[bytes]) -> None:
+    w = watch(100)
+    keys = []
+    for chunk in chunks:
+        w.human(5, chunk, pytest.fail)
+    w.tick(50, False, keys.append)
+    assert not keys
+    w.human(51, b"\r", pytest.fail)
+    w.tick(52, False, keys.append)
+    assert keys == [b"\x1b"]
+
+
+def test_split_colour_report_does_not_interrupt_or_clear_draft() -> None:
+    w = watch()
+    w.human(1, b"draft", pytest.fail)
+    w.human(2, b"\x1b]11;rgb:1/2/3\x1b", pytest.fail)
+    w.human(3, b"\\", pytest.fail)
+    assert w.draft and w.activity == 1

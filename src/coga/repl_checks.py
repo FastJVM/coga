@@ -207,8 +207,10 @@ def challenge(code: str, bootstrap: bool) -> str:
 # Terminal queries answered by the terminal itself (cursor, device, colour,
 # focus, keyboard protocol). Other input can be a real keystroke.
 _PROTOCOL = re.compile(
-    rb"\x1b(?:\[(?:[?\d;>]*[Rc]|\?[\d;]*u|[IO]|[\d;]*t)|\][^\x07]*(?:\x07|\x1b\\))"
+    rb"\x1b(?:\[(?:[?\d;>]*[Rc]|\?[\d;]*u|[IO]|[\d;]*t)|\][^\x07\x1b]*(?:\x07|\x1b\\))"
 )
+_PARTIAL_REPORT = re.compile(rb"\x1b(?:\[[?\d;>]*|\][^\x07\x1b]*\x1b?)\Z")
+_PASTE_BOUNDARY = re.compile(rb"(\x1b\[20[01]~)")
 
 
 class Watch:
@@ -231,6 +233,7 @@ class Watch:
         self.injected = injected
         self.activity = start
         self.draft = False
+        self.in_paste = False
         self.protocol = b""
         self.code = ""
         self.paste = ""
@@ -264,11 +267,8 @@ class Watch:
         self.protocol = b""
         # A query reply can straddle reads. A lone Esc remains a human
         # cancellation. Keep only incomplete protocol prefixes.
-        start = keys.rfind(b"\x1b")
-        if start >= 0 and len(keys) - start <= 512 and re.fullmatch(
-            rb"\x1b(?:\[[?\d;>]*|\][^\x07]*)", keys[start:]
-        ):
-            self.protocol, keys = keys[start:], keys[:start]
+        if partial := _PARTIAL_REPORT.search(keys, max(0, len(keys) - 512)):
+            self.protocol, keys = partial[0], keys[:partial.start()]
         if not keys:
             return
         self.activity = now
@@ -278,12 +278,20 @@ class Watch:
             self.paste = ""
             self.typed = False
             self.next_key = self.retry = _NEVER
-        # Navigation keys interrupt injection but do not type a draft.
-        for key in re.sub(rb"\x1b\[[0-9;]*[A-FH~]", b"", keys):
-            if key in (3, 13, 10, 21, 27):
-                self.draft = False
-            elif key >= 32 and key != 127:
+        for part in _PASTE_BOUNDARY.split(keys):
+            # Newlines inside a bracketed paste are text, never submission.
+            if part == b"\x1b[200~":
+                self.in_paste = True
                 self.draft = True
+            elif part == b"\x1b[201~":
+                self.in_paste = False
+            elif not self.in_paste:
+                # Navigation keys interrupt injection but do not type a draft.
+                for key in re.sub(rb"\x1b\[[0-9;]*[A-FH~]", b"", part):
+                    if key in (3, 13, 10, 21, 27):
+                        self.draft = False
+                    elif key >= 32 and key != 127:
+                        self.draft = True
 
     def _reason(self, cause: str) -> str:
         text = f"{cause}, reported denials {self.denials}"
