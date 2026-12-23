@@ -3,7 +3,7 @@ title: fix coga show
 status: active
 owner: nicktoper
 created: 2026-11-23 23:11
-workflow: null
+workflow: code/with-review
 ---
 
 ## Description
@@ -11,46 +11,166 @@ workflow: null
 `coga show <ticket>` is hard to read and leaves out what the owner wants to see.
 Rewrite its report (`src/coga/resources/templates/coga/bootstrap/show/ticket.py`,
 the command ticket's own `ticket.py`) so one call answers "where is this ticket,
-what did it cost, and is it healthy".
+what did it cost, and is it healthy", then shows the text.
 
 ### Problems today
 
-- **Frontmatter is mangled.** The whole `ticket.md`, YAML header included, is
-  passed through `rich.markdown.Markdown`. The header collapses into a paragraph
-  (`title: … status: … owner: …` on one line), and nested workflow steps merge
-  keys (`name: design contexts:`, `assignee: owner step: 3 (review-design)
-  agent: claude`). Fields look missing because they are buried mid-line.
-- **The raw event log is dumped.** Every `events.log` line is printed verbatim.
-  Session records are multi-KB JSON objects (`[system] {"agent": …,
-  "cache_read_input_tokens": …}`), so the useful history drowns in noise.
-- **Token usage is missing.** Those same records carry input, output and cache
-  tokens, model, elapsed time and turns, but show never totals them.
+- **Frontmatter is mangled.** The whole `ticket.md`, YAML header included, goes
+  through `rich.markdown.Markdown`. Fields run together on one line, and `step:`
+  and `agent:` end up inside the last workflow step.
+- **The event log is last, and raw.** It sits below the whole ticket text
+  (about 190-220 lines down on the two examples), and session records print as
+  multi-KB JSON.
+- **Token usage is missing**, although those records carry it.
 - **No health check.** Show does not say whether the ticket validates.
+- **Some text disappears.** Rich drops inline HTML, so an unquoted `<ref>` in
+  the prose is silently lost.
+
+### Layout (approved by the owner)
+
+Sections in this order. Values are illustrative and shortened to fit here;
+where this sketch and "Done when" differ, "Done when" wins.
+
+```
+━━ simplify/9-delete-the-one-shot-migrations… ━━━━━━━━━━━━
+Title      9-Delete the one-shot migrations after migrating…
+Status     blocked
+Step       1 of 4, implement
+Operator   claude (derived)
+Owner      nicktoper
+Agent      claude
+Created    2026-12-07 11:54
+Validation clean
+
+Workflow   code/with-review   (enter git/ticket-enter, exit git/ticket-exit)
+ ▶ 1 implement          agent         requires branch
+   2 peer-review        other-agent
+   3 push-and-open-pr   agent         requires pr, runs git/push-and-open-pr
+   4 review             owner
+
+━━ History ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+2026-12-17 12:05  nicktoper  launched (operator=claude, agent=claude)
+2026-12-17 21:33  claude     blocked: Wait until 2027-01-31 (bridge expiry…
+2026-12-17 21:33  system     session: claude, claude-opus-5-5, implement, done, 9h28m
+
+━━ Usage ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+             sessions   input   output   cache read   cache write
+implement           1      44     8.4k         1.3M          108k
+claude, opus-5-5    1      44     8.4k         1.3M          108k
+Total               1      44     8.4k         1.3M          108k
+
+━━ Description ━━━  ━━ Context ━━━  ━━ Blackboard ━━━ (one after another)
+```
 
 ### Done when
 
-- Frontmatter renders as a structured header: title, status, owner, operator
-  (derived), agent, created, current step, and the frozen workflow's steps
-  with assignee and gate, the current step marked. Every frontmatter field
-  present in the file is shown; none is dropped or merged.
-- Body and blackboard still render as Markdown, frontmatter excluded.
-- The event log is summarised, not dumped: one short line per event (time,
-  actor, what happened, step), with session records reduced to agent, model,
-  step, exit kind and elapsed time.
-- A usage section totals tokens (input, output, cache read/write) per step and
-  per agent/model, plus overall, using the shared usage read API
-  ([coga/usage](context:coga/usage)) rather than re-parsing JSON by hand.
-- Ideally, a validation section lists `coga validate --task <ticket>` findings
-  for this ticket, or says it is clean.
+- **Header:** every frontmatter field in the file is shown on its own line or in
+  the workflow table, including step `contexts`, ticket `contexts`, `secrets`
+  references and extension fields. None is dropped or merged. The operator is
+  shown as derived, and the current step is marked.
+- **Field values:** every YAML shape is readable. `null` and empty values show as
+  a dash, `false` and `0` show as themselves, lists show one item per line or
+  comma-separated, and nested mappings and multi-line strings are indented under
+  their field. No Python `repr` such as `{'x': 1}` or `datetime.date(…)` appears.
+- **Validation:** findings from validating this ticket are listed in the header
+  area, or it says clean. Findings do not change the exit code.
+- **History:** every event is shown, oldest first, with time, actor and message.
+  Messages wrap and are never cut, because `coga status` sends people here for
+  the full blocker reason. A session record becomes one summary: agent, model,
+  step, exit kind and elapsed time, leaving out any value the record lacks. A
+  session that did not complete, or whose usage is unknown, also shows its
+  outcome status and the recorded reason and failure text (`usage_reason`,
+  `failure_exception`, `failure_output`), because no other report prints them.
+- **Line breaks:** the log stores breaks inside a message as literal `\n` and
+  `\r\n`. Show turns them into real line breaks, with continuation lines indented
+  under the message. LF and CRLF versions of a ticket and its log give the same
+  output, and no stray carriage return reaches the terminal.
+- **Usage:** sessions and input, output, cache-read and cache-write tokens, per
+  step, per agent and model, and overall. If some sessions have unknown usage,
+  say how many, since the totals are then a minimum. Usage counts the same
+  sessions History shows.
+- **Text:** each `##` section and the blackboard get a visible header and their
+  contents render as Markdown. A `##` inside a code fence is not a header.
+  Unquoted `<ref>` text is visible. The ticket guide comment stays hidden; an inline
+  comment in the middle of prose may show.
+- **Empty sections:** no events, no usage or an empty blackboard each say so in
+  one dim line. Body text before the first `##` is still shown.
+- Output stays readable when piped and at 80 columns.
 - Tests cover a live ticket with a frozen workflow and session records, a
-  draft, and a `bootstrap/<name>` target. The `coga show` report docs are
-  updated in the same PR.
+  never-launched `active` ticket with `workflow: null`, a
+  `bootstrap/<name>` target, malformed frontmatter, a failed or unknown-usage
+  session, 80-column output, each field shape
+  above, and CRLF ticket and log files. The docs listed under Context change in the same PR.
 
 ## Context
 
 Reproduce with `coga show v1/08-make-coga-s-built-in-commands-agent-agnostic`
-(frontmatter mangling) and any ticket with session records, such as
-`simplify/9-…` (raw JSON log). `coga/cli` points `show` at its report ticket.
+(frontmatter) and
+`coga show simplify/9-delete-the-one-shot-migrations-after-migrating-e`
+(raw JSON log).
+
+### Use existing libraries
+
+The owner asked whether Python code already does this. A search on 2026-12-22
+found no library that displays YAML frontmatter as a header above rendered
+Markdown; `madcatter`, built on Rich, only strips it. Add no dependency. Rich
+(already required, `>=13`) supplies `Table`, `Rule` and `Markdown`, and Coga
+already parses the rest:
+
+- `Ticket.parse` / `read_ticket` for frontmatter, `taskfile.split_body` for the
+  blackboard (`blackboard_required=False` for bootstrap targets), and
+  `taskfile.without_html_comments` for the guide comment.
+- `rich.markdown.Markdown.elements` can be overridden in a subclass, so `##`
+  headings render as a `Rule` without splitting the text by hand. Parsing with
+  markdown-it's `html` option off keeps `<ref>` visible. Both were tried on
+  Rich 15 and work; Rich 13 is untested. `Markdown.__init__` builds its own
+  parser, so the subclass replaces `parsed` and must enable tables and
+  strikethrough again.
+- `logfile.task_log_lines` returns encoded lines from the ticket's `events.log`
+  and matching session logs; `logfile.parse_events` turns such lines into
+  decoded `LogEvent`s. It takes bytes, so join the lines with `\n`, end with a
+  newline and encode.
+- CRLF files already parse correctly: `Ticket.read` normalises them, and
+  `parse_events` accepts CRLF line endings. The visible bug is that show prints
+  log lines still encoded, so a multi-line message shows `\n` as text. Use the
+  decoded `LogEvent.message` and change any `\r\n` or `\r` in it to `\n`. An event it cannot parse has no timestamp: print it raw.
+- `usage.UsageRecord.from_json` recognises a session record. Pass the records
+  found in History to `usage.rollup` for the totals. Do not use
+  `usage.load_records` here: it also reads retired logs, so a recreated
+  `recurring/<name>` ticket would count sessions its History does not show.
+  `rollup` groups by one key, so for agent plus model, filter the records by
+  agent and roll up by model.
+- `validate.validate_task(cfg, slug)` returns the findings, including config
+  warnings such as a missing user. It resolves tasks only, so for
+  `bootstrap/<name>` omit the validation line.
+
+Bootstrap targets also have no derived operator and no live `events.log`, but
+can have session-log lines.
+
+### Constraints
+
+- Keep the code beside its command ticket, in `ticket.py`. It may import shared
+  core modules but not another report, and core must not import it.
+- `coga show` runs read-only and must work with no configured user, TTY or
+  network.
+- A ticket whose frontmatter cannot be parsed should fail with the
+  `TicketError` message and exit 2, following "fail loud". Today it prints the
+  mangled file instead. Do not build a fallback renderer.
+- Out of scope: new flags, JSON output, dollar costs, and changes to
+  `coga status`, `coga usage` or the log format.
+
+### Docs and tests to update
+
+- `bootstrap/show/ticket.md` owns the report's behavior.
+- `coga/tickets/authoring` describes `coga show`; `coga/usage` says it "still
+  prints every line", which stops being literally true for session records.
+  Read `coga/usage` ("The read API") before writing the usage section. These
+  are cited, not attached, because the ticket edits them. All three live under
+  `src/coga/resources/templates/coga/bootstrap/`.
+- Existing tests are in `tests/test_views.py` (`render_show`),
+  `tests/test_commands.py` (`test_show_*`) and `tests/test_cli.py`
+  (`test_show_runs_without_user`). Several assert `ticket.md`, `event log` or
+  `no log entries` in the output and need updating.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
