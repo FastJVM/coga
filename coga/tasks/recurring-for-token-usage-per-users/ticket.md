@@ -3,7 +3,7 @@ title: recurring for token usage per users
 status: active
 owner: nicktoper
 created: 2026-12-08 16:47
-workflow: null
+workflow: code/with-review
 ---
 
 ## Description
@@ -13,27 +13,118 @@ see weekly who spent how many tokens, on which agents and models.
 
 ### Today
 
-`coga/recurring/usage-report` reports usage weekly, but records carry no
-per-person field, so usage is not attributed to anyone
-(`coga/recurring/usage-report/ticket.md`, `report.py:55`). Session records in
-each ticket's `events.log` are written by `[system]` and name the agent,
-model and tokens, but not the human who launched the session.
+The weekly `coga/recurring/usage-report` job posts token totals split by agent
+and by model. Usage records (`coga.usage.UsageRecord`) name the agent, model
+and tokens but no person, so usage is not attributed to anyone. The `user` in
+the report header is only the person whose checkout ran the job.
 
 ### Done when
 
-- Every session usage record names the Coga user who launched it (the
-  configured `user` of the launching checkout). For a recurring or unattended
-  run, it names the owner the run is credited to. Older records without the
-  field are reported as "unattributed", not guessed.
-- The recurring usage report, or a new recurring job if that reads better,
-  breaks the period's tokens (input, output, cache read/write) down per user,
-  and within each user per agent/model, with totals.
-- The read API ([coga/usage](context:coga/usage)) exposes the user field so
-  `coga usage` can filter or group by user.
-- Tests cover attributed, unattributed and recurring-run records. The usage
-  topic and the report template are updated in the same PR.
+- Every new usage record carries a `user` field. First match wins:
+  1. delegated recurring run: the owner of the recurring run;
+  2. `coga ticket` authoring session: the configured `user` of the launching
+     checkout, whatever ticket is being edited;
+  3. any other recurring run, by sweep or by hand: the run ticket's owner;
+  4. attended session, including stateless ones such as `coga chat`: the
+     configured `user`;
+  5. anything else (for example megalaunch): the ticket's owner.
+
+  When the owner is empty, use the configured `user`.
+- Older records without the field are reported as `(unattributed)`, never
+  guessed.
+- The existing weekly `usage-report` post gains a per-user breakdown: for each
+  user, the four token categories (input, cache write, cache read, output) and
+  a total, then the same for each agent/model pair under that user, one line
+  per row. The `(unattributed)` row is shown when it has any session. User
+  totals add up to the report's overall total. `--json` carries the same data;
+  its shape is the implementer's choice.
+- `coga usage` accepts `--by user` and `--user <name>` (exact match), in text
+  and `--json` output. `--user "(unattributed)"` selects records without a user.
+- Tests cover attributed, unattributed, recurring, delegated recurring and
+  other unattended records.
+- The topics and templates listed under Context are updated in the same PR.
 
 ## Context
+
+### Decisions (nicktoper, 2026-12-22)
+
+- Extend the existing `usage-report` job; do not add a second recurring job.
+- Names and per-person token counts are posted to the channel the report
+  already uses. This is intended.
+- Keep the `coga usage` command. It is already an alias for the
+  `bootstrap/usage` ticket, so extend that ticket's `ticket.py`.
+- This reverses the "per-person attribution" out-of-scope line in the
+  `coga-dev/usage-report/post` topic. Remove that line; the other exclusions
+  there still stand.
+
+### Where the code is
+
+- `coga.usage`: `UsageRecord` (`to_json`, `from_json`), `capture_session`,
+  `rollup` and `_group_key`. `rollup` groups by one key and rejects unknown
+  `by` values; the report needs a user split and agent/model within user.
+  `_group_key` labels missing values `(unknown)`, so `user` needs its own
+  `(unattributed)` label.
+- `from_json` reads named keys and ignores others. Earlier optional fields
+  such as `exit_kind` were added without raising `USAGE_SCHEMA`, and old
+  records read back as null. Do the same for `user`.
+- `launch.spawn_agent_session` is the shared spawn path and the only caller of
+  `capture_session`. It has `cfg.current_user`, the ticket and
+  `launch_context` (`compose.LaunchContext`: `attended`, `megalaunch` or
+  `recurring`). Its callers are `coga launch`,
+  `bootstrap/megalaunch/ticket.py` and `bootstrap/ticket/ticket.py`; the last
+  sets `stateless_identity`, which identifies an authoring session.
+- Identify a recurring run by `ref.directory == "recurring"`, as `launch.py`
+  already does for its owner gate. `launch_context` is not enough: a direct
+  `coga launch recurring/<name>` and `coga recurring launch --interactive`
+  are both `attended`.
+- Delegated recurring runs are the trap. The spawned session's ref and ticket
+  are the `bootstrap/<name>` target's, with no `recurring` directory and no
+  run owner. Both delegation entries go through
+  `recurring_runner._run_delegated_task`, which holds the run's ticket. Pass
+  its owner from there through `launch.launch_with_before_spawn`,
+  `launch._launch` and `launch._LaunchInvocation` to `spawn_agent_session`.
+  Background, cited rather than attached: `coga/recurring/delegation`
+  (`src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/delegation/SKILL.md`).
+- `src/coga/resources/templates/coga/bootstrap/usage/ticket.py` holds the
+  `coga usage` options (`BY_CHOICES`) and table.
+- `coga/recurring/usage-report/report.py` holds `build_report`, `Report` and
+  `render`. It is the only copy; `ticket.py` beside it posts the text.
+- Tests: `tests/test_usage.py`, `tests/test_usage_report.py`, and
+  `tests/test_launch.py`, which already asserts captured usage fields.
+
+### Topics to update in the same PR
+
+Cited, not attached, because this ticket edits them. Read each before
+changing the matching code.
+
+- `coga/usage`:
+  `src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md`
+  ("The read API").
+- `coga-dev/internals/activity-capture`:
+  `docs/contexts/coga-dev/internals/activity-capture/SKILL.md` ("Record
+  schema" and "Capture point and gates").
+- `coga-dev/usage-report/post`:
+  `docs/contexts/coga-dev/usage-report/post/SKILL.md` ("Content" and the
+  out-of-scope paragraph).
+- `coga-dev/internals/agent-spawn`:
+  `docs/contexts/coga-dev/internals/agent-spawn/SKILL.md` (per-caller spawn
+  parameters), if `spawn_agent_session` gains one.
+- `coga/workflows/usage-report/post.md` (`## post` lists the report's splits).
+- `coga/recurring/usage-report/ticket.md` (says usage is not attributed per
+  person) and `src/coga/resources/templates/coga/bootstrap/usage/ticket.md`
+  (lists the groupings).
+
+### Expect
+
+- Early reports are mostly `(unattributed)`.
+- Recurring usage mostly lands on one person, because the repo's `owner` runs
+  the sweep and a template without an owner takes its creator's name.
+
+### Out of scope
+
+- Dollar figures, budgets and plan comparison.
+- Backfilling or rewriting old records.
+- Removing or renaming `coga usage`.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
