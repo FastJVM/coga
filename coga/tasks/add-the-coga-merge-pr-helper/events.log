@@ -1,1 +1,4 @@
 2026-12-10 16:05 v1 [add-the-coga-merge-pr-helper] [system] migrated (draft → active): the draft status was removed
+2026-12-22 18:41 v1 [add-the-coga-merge-pr-helper] [human:nicktoper] prepared for launch (workflow code/design-then-implement frozen, step 1 (design), agent claude)
+2026-12-22 18:41 v1 [add-the-coga-merge-pr-helper] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-22 18:44 v1 [add-the-coga-merge-pr-helper] [human:nicktoper] canceled (active → canceled): Superseded by coga merge-prs (#1389, #1401); owner chose to keep conflict rebases in coga resolve-conflicts

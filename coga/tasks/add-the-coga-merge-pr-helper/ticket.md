@@ -1,11 +1,41 @@
 ---
 title: Add the coga merge PR helper
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-11-24 12:37
-workflow: code/design-then-implement
+workflow:
+  name: code/design-then-implement
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: design
+    contexts:
+    - coga/steps/code/design
+    assignee: agent
+  - name: evaluate-design
+    contexts:
+    - coga/steps/code/review-design
+    assignee: other-agent
+  - name: review-design
+    assignee: owner
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    assignee: owner
 contexts:
 - coga-dev/principles
+agent: claude
 ---
 
 ## Description
@@ -133,3 +163,23 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/add-the-coga-merge-pr-helper
+base: main
+remote: origin
+
+## Design findings (2026-12-22)
+
+- `coga merge-prs` (`bootstrap/merge-prs/ticket.md`, #1389, made manual-only
+  in #1401) already does most of this ticket: feedback, verification, review,
+  owner-gate merges, exact-head merge, draft/fork rules, per-PR report, and
+  closure through `coga close-merged`.
+- Unmet: conflict resolution. `merge-prs` reports `conflicting` and skips by
+  design ("Rebasing is not this command's job"); `coga resolve-conflicts`
+  owns rebases. The command is also not spelled `coga merge`.
+- `bootstrap/address-pr-comments`, cited in the Context, was deleted 2026-12-20.
+- Owner decision (2026-12-22, in session): cancel as superseded by `merge-prs`.
+  Conflicting PRs keep the two-command path: `coga resolve-conflicts`, then
+  `coga merge-prs`. Folding rebases into `merge-prs` and renaming it were declined.
