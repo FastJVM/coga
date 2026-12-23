@@ -34,7 +34,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 contexts:
 - coga-dev/principles
@@ -55,7 +55,7 @@ leaves a handoff and blocks for a human. A forced stop must say why.
 
 ### Acceptance criteria
 
-- [ ] Ship the terminology change as the **first implementation commit**.
+- [x] Ship the terminology change as the **first implementation commit**.
   Replace `--idle-timeout`, `COGA_REPL_IDLE_TIMEOUT`, `[launch].idle_timeout`
   with `--liveness-interval`, `COGA_REPL_LIVENESS_INTERVAL`,
   `[launch].liveness_interval`. Replace `--max-session`,
@@ -69,24 +69,24 @@ leaves a handoff and blocks for a human. A forced stop must say why.
   Only migration diagnostics and the spellings needed to reject them may
   match. Review live task-tree documentation such as `coga/tasks/blocks/README.md`
   separately. Leave historical tickets and audit lines intact.
-- [ ] On POSIX, every supervised REPL with an armed interval asks after
+- [x] On POSIX, every supervised REPL with an armed interval asks after
   that much quiet. A fresh, correct reply keeps the same session alive and
   rearms the interval. Test two successive checks, both real reply shapes
   below, quoted prompts, echo, a previous code, wrong replies, fragmented
   bytes, redraws and human input. Verify Claude resumes its background
   wait. See live evidence below.
-- [ ] A silent agent and one that starts redrawing after the check both
+- [x] A silent agent and one that starts redrawing after the check both
   time out 120 s after the first submission without a match. Only one
   Enter retry occurs. No supervisor keys go to a session with a matching
   sentinel, pending Coga command, terminal release or teardown in progress.
   Exercise these races between keys as well as at the initial trigger.
-- [ ] Megalaunch gives each ticket 3,600 s of agent wall time by default
+- [x] Megalaunch gives each ticket 3,600 s of agent wall time by default
   on POSIX. Exercise a sweep, directory run, dependency relaunch, explicit
   pick, two tickets and a fresh invocation. For example, after 2,400 s
   the same ticket has 1,200 s left even across a long script. With an
   explicit 900 s session limit the next session gets 900 s. Advancing a
   step, emitting output and answering a check cannot replenish the budget.
-- [ ] Every armed POSIX session limit requests wrap-up once, including
+- [x] Every armed POSIX session limit requests wrap-up once, including
   on a busy turn and on a plain launch with an explicit flag. Test the
   default request at 3,000 cumulative seconds, a short limit, a late
   step, exhausted time, and overlap with a check. A cooperating task
@@ -94,12 +94,12 @@ leaves a handoff and blocks for a human. A forced stop must say why.
   resume command on its blackboard. Its ordinary `coga block` leaves an
   open ask and a `blocked` queue row. No automatic retry. Ignoring the
   request produces a `failed` row at the limit, even under continuous output.
-- [ ] Both forced stops produce supervisor kind `timeout`, exit 124 and
+- [x] Both forced stops produce supervisor kind `timeout`, exit 124 and
   the specific safe reason below. Verify the launch console, queue summary,
   ticket event and direct and delegated recurring paths. Preserve real
   crash classification and late sentinel evidence. A stubborn child and
   a separate session holding the PTY slave cannot stall teardown.
-- [ ] Cover default, override, disarm and native Windows cases below.
+- [x] Cover default, override, disarm and native Windows cases below.
   Preserve unattended Codex approval settings. Ship the topic, template,
   prompt and README updates with the implementation. Record Linux suite
   and validation results per `coga-dev/testing/verification`. Native Windows
@@ -1089,3 +1089,127 @@ Tests cover each case, and the docs state the rule.
   `coga alive` text replaces it.
 - Idle detection on native Windows.
 - Repairing the solarmonero campaign.
+
+## Implementation
+
+Owner confirmed in attended implementation that pending Coga commands can
+defer the first Enter indefinitely with only an interval. Submitted grace
+and hard deadlines still run. Suppress diagnostic tails after a check
+because interleaved redraws can split secrets. Use path-specific resume
+instructions and withhold completion on unfinished bootstrap wrap-up.
+
+Rename landed first as ca08382bb. Focused Linux runs exercised both PTY
+reply shapes, grace and key races, separate slave and stubborn child,
+real block on a fixture ticket, safe stderr and event output, budget
+routes and direct/delegated timeouts. No new overnight estimate in the
+current queue implementation. Native verification remains release-only.
+
+Live Linux probe through run_with_done_marker on 9dcf67764, Claude Code
+2.1.356 Sonnet in an isolated 120x40 scratch repo, background sleep 35,
+10 s quiet trigger, one challenge answered at 29.07 s, then touch DONE
+observed at 41.49 s. First attempt stopped at folder trust before start.
+The successful trace uses CSI G between words, now a regression fixture.
+The fixture replays the actual reply. No live Codex rerun.
+
+Final-head live verification used the same setup in a fresh scratch Git
+directory. The production supervisor submitted one challenge, accepted
+the reply at 29.00 s and observed DONE at 41.25 s after the sleep completed.
+This checks continuation, not survival under termination. No production
+ticket, hook or agent approval policy was changed by the probe.
+
+Review the new repl_checks.Watch and Reply, especially human keystrokes,
+pending commands, status sanitization and the distinction between a typed
+and a submitted check. QueueLimits in the packaged megalaunch ticket owns
+the per-run clock. The blocks README edit stays on base publication.
+For the overnight follow-up, three quiet nonresponders take about 51 min
+and three continuously busy failures can consume 3 h of agent time.
+
+## PR
+
+```yaml
+title: Check quiet agents and cap megalaunch time per ticket
+author: codex
+author_evidence: "Codex implemented the three commits in the attended implementation session. Claude was the subject of a disposable PTY test."
+head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
+base: b26cae4c6ffde56c1e0b34033453763a53c32afa
+depth: deep
+rationale: "Review PTY timing, secret handling, completion races and queue accounting together. Independent review is pending."
+implementation: "Rename settings, check quiet agents with a reversed code and reserve handoff time within a per-ticket queue budget. Preserve timeout detail through launch and recurring."
+deviations: "The owner accepted unbounded pending-command deferral before submission with no hard cap. Script steps need unblock first and owner assists need the explicit agent. A challenge clears the diagnostic tail to avoid leaking split secrets."
+limitations: "A draft can defer injection. Esc can interrupt work and process survival is uncertain. Native Windows and macOS verification is due at release. Live Codex evidence is from design."
+files:
+  README.md: "Explain when to choose attended work."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Record pending-command deferral."
+  docs/contexts/coga-dev/current-direction/SKILL.md: "Use the new launch terminology."
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: "Explain why the tail disappears and how synthetic requests are excluded."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Document polling, reply tracking and elapsed time."
+  src/coga/bump.py: "Use the new launch terminology."
+  src/coga/cli.py: "Reject retired flags before parsing, respecting the argument separator."
+  src/coga/commands/launch.py: "Expose the new options and Windows refusal."
+  src/coga/config.py: "Parse shared limits and distinguish disarm from absence."
+  src/coga/launch.py: "Compose the right handoff and propagate timing, diagnostics and usage exclusions."
+  src/coga/mark.py: "Use the new launch terminology."
+  src/coga/recurring_runner.py: "Keep the supervisor reason through both recurring paths."
+  src/coga/repl_checks.py: "Recognize fragmented replies, track drafts and schedule one key per poll."
+  src/coga/repl_supervisor.py: "Integrate checks and poll child exit independently of PTY closure."
+  src/coga/repl_supervisor_nt.py: "Keep Windows hard limits and report agent time."
+  src/coga/resources/prompt-attended.md: "Align session conduct with check and handoff instructions."
+  src/coga/resources/prompt-megalaunch.md: "Align session conduct with check and handoff instructions."
+  src/coga/resources/prompt-queue.md: "Align session conduct with check and handoff instructions."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Document shared policy and per-run overrides."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Describe deadlines, handoff, recovery and process survival."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Explain cumulative budgets across steps and retries."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/delegation/SKILL.md: "Keep unfinished delegated periods open on timeout."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: "Share a per-run budget and classify handoffs and forced stops."
+  src/coga/resources/templates/coga/coga.toml: "Show independent settings and defaults."
+  src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md: "Use the new launch terminology."
+  src/coga/session_limits.py: "Resolve overrides and calculate handoff lead."
+  tests/conftest.py: "Use the new launch terminology."
+  tests/fixtures/authoring_cancellation.py: "Use the new launch terminology."
+  tests/test_autofix_job.py: "Use the new launch terminology."
+  tests/test_cli.py: "Check migration errors, Windows refusal and separator pass-through."
+  tests/test_compose.py: "Pin the attended limit exception."
+  tests/test_config.py: "Reject stale names and malformed task budgets."
+  tests/test_done_marker_emission.py: "Use the new launch terminology."
+  tests/test_format_bridge.py: "Use the new launch terminology."
+  tests/test_launch.py: "Check event and stderr safety, explicit limits and resume paths."
+  tests/test_launch_script.py: "Use the new launch terminology."
+  tests/test_megalaunch.py: "Exercise budgets across routes, late prompts and cooperative block."
+  tests/test_recurring.py: "Verify both timeout reasons on direct and delegated runs."
+  tests/test_repl_checks.py: "Replay live terminal bytes and test timing races with a controlled clock."
+  tests/test_repl_supervisor.py: "Exercise real PTYs, stubborn children, release races and redraws."
+  tests/test_repl_supervisor_nt.py: "Verify native policy with the fake Windows process tree."
+  tests/test_retire.py: "Use the new launch terminology."
+  tests/test_usage.py: "Exclude an injected check from transcript counts."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "Independent peer review follows implementation."
+checks:
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q"
+    status: passed
+    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
+    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, 3335 passed, 27 skipped, 0 failed in 288.28 s. Native Windows, macOS and Python 3.11 floor evidence due at release."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json"
+    status: passed
+    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
+    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
+    detail: "Pop!_OS 24.04 LTS Linux, Python 3.12.12, exit 0, 144 valid, 48 obsolete-key and 2 large-blackboard warnings, 0 errors."
+  - command: "git diff --check origin/main...HEAD && git diff --check"
+    status: passed
+    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
+    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
+    detail: "Clean branch and working tree whitespace checks."
+  - command: "git grep -niE 'idle.timeout|max.session' -- . ':!docs/archive/**' ':!coga/tasks/**' ':!coga/log/**'"
+    status: passed
+    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
+    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
+    detail: "Only rejection code and migration tests. Live task README updated separately."
+  - command: "PYTHONPATH=$PWD/src .venv/bin/python \"$TMPDIR/probe.py\""
+    status: passed
+    head: b5607cbcf57cc88c6b0e8a852cccd3d0bbd08839
+    base: b26cae4c6ffde56c1e0b34033453763a53c32afa
+    detail: "Disposable Linux PTY probe using Claude Code 2.1.356 Sonnet, one of one checks answered at 29.00 s and DONE after the background wait at 41.25 s. See Implementation for the scenario."
+```
