@@ -2722,11 +2722,15 @@ def test_budget_handoff_blocks_once_and_requires_human(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from coga.blackboard import scan_blockers, update_blackboard
+    from coga.repl_supervisor import ReplOutcome
     from coga.taskfile import read_blackboard
     from typer.testing import CliRunner
 
     cfg = load_config(repo)
-    task, _ = _two_tasks(repo)
+    task = create_task(
+        cfg=cfg, title="Long build", workflow_name="code", contexts=[],
+        owner="marc", agent="claude", status="active", description="Do the work.",
+    )
     slug = task["slug"]
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kw: f"/usr/bin/{name}")
     monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "1200")
@@ -2740,7 +2744,9 @@ def test_budget_handoff_blocks_once_and_requires_human(
         return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1200)
 
     monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
-    run = run_megalaunch(cfg, selection=[slug])
+    # Run the dependency drain, which an explicit pick would skip.
+    run = run_megalaunch(cfg)
+    assert not run.results[0].drained
     assert run.results[0].outcome == "blocked" and run.results[0].detail == reason
     board = read_blackboard(task["path"] / "ticket.md")
     assert "Tests remain. PID unknown" in board
@@ -2750,6 +2756,20 @@ def test_budget_handoff_blocks_once_and_requires_human(
     run = run_megalaunch(cfg, selection=[slug])
     assert run.results[0].outcome == "failed"
     assert "session limit reached" in render_run_summary(run)
+
+    prompts = []
+
+    def resume(cmd, env, **kwargs):
+        assert kwargs["session_limit"] is None
+        prompts.append(" ".join(cmd))
+        return ReplOutcome(0, "natural")
+
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.run_with_done_marker", resume)
+    result = CliRunner().invoke(cli_app, ["launch", slug])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert len(prompts) == 1
+    assert "Resolve the open blocker first" in prompts[0] and reason in prompts[0]
 
 
 @pytest.mark.parametrize("spent", [2400, 3100, 3600])
