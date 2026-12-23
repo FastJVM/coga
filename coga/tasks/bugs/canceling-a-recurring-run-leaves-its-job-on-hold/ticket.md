@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -157,6 +157,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/bugs-canceling-a-recurring-run-leaves-its-job-on
 base: main
 remote: origin
+reviewed: 20e42be332965fefc27677d8df1bebdbeca7847e
 
 ## Handoff
 
@@ -166,27 +167,33 @@ clearing it could repeat partly done work.
 
 `recurring._is_leftover` is the single rule for sweep, named launch and list;
 `migrate-recurring-state` repeats it inline. A cancellation takes effect only
-once it is on the base, since sweeps read the fetched base. Nothing remains to
-implement; peer review is next.
+once it is on the base, since sweeps read the fetched base.
+
+Peer review reproduced a missed migration preflight. With a linked attachment,
+the bridge refused a done run before prompting but prompted for a canceled run.
+The worker checks again at deletion, after other migration writes can start.
+The bridge now preflights both statuses and preserves pending handoffs.
 
 ## PR
 
 ```yaml
 title: Free a recurring job when its run is canceled
 author: claude
-author_evidence: "Implement session ran in Claude Code (Claude Opus 5.6)."
-head: 08c223e7c06974a6637880c15500770adacc4de9
-base: 674fdcf0552535481e8e63b81f8077374ffea89c
+author_evidence: "Claude Code (Opus 5.6) implemented the fix. Codex added migration preflight coverage and corrected docstrings during peer review."
+head: 20e42be332965fefc27677d8df1bebdbeca7847e
+base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
 depth: deep
-rationale: "Reverses a documented choice and makes the sweep delete canceled run tickets; independent review has not happened yet."
+rationale: "The first sweep after upgrade can delete existing canceled run directories. Users who relied on cancellation to pause a job should disable or park it before sweeping."
 implementation: "The next sweep or named launch deletes a canceled run like a done leftover and retires its events. A pending exit handoff keeps it open. The list view and migrate-recurring-state follow the same rule."
 deviations: "None from the ticket's suggested fix. Also renames TemplateStatus.stale_done to leftover."
-limitations: "Canceling does not rerun an already serviced period; use coga recurring launch. Canceling no longer holds a job; disable or park it instead. Tested on Python 3.12.12 only, not the 3.11 floor. Native Windows and macOS checks are deferred to release."
+limitations: "Cancellation must reach the base. An already serviced period stays serviced unless explicitly rerun. Native Windows and macOS checks are deferred to release."
 files:
   docs/contexts/coga-dev/internals/recurring-admission/SKILL.md: "State the new leftover rule for scan admission."
   src/coga/commands/recurring.py: "Help text names canceling as a way to clear an open run."
+  src/coga/format_bridge.py: "Check canceled run deletion paths before migration begins."
   src/coga/recurring.py: "Share one leftover rule (done or canceled, no pending exit handoff) between the sweep, named launch and list view."
   src/coga/recurring_runner.py: "Messages say leftover run and name canceling as a remedy."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/format-migration/SKILL.md: "Clarify the files covered by migration preflight."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/important/SKILL.md: "Open-run alert wording includes canceling."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/notifications/producers/SKILL.md: "Open-run alert wording includes canceling."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md: "Open-run wording includes canceling."
@@ -196,23 +203,68 @@ files:
   src/coga/resources/templates/coga/bootstrap/migrate-recurring-state/ticket.py: "Apply the same rule in the migration command."
   src/coga/resources/templates/coga/bootstrap/recurring-list/ticket.py: "Show the leftover's actual status and the new remedy."
   src/coga/resources/templates/coga/recurring/dream/ticket.md: "Correct the description of recurring runs still on disk."
+  tests/test_format_bridge.py: "Verify linked attachments stop migration before the prompt for both done and canceled runs."
   tests/test_migrate_recurring_state.py: "Cover deleting a canceled run and update the message."
   tests/test_recurring.py: "Cover canceled runs in the sweep, force, named launch and pending handoff; update old expectations."
   tests/test_views.py: "Follow the stale_done to leftover rename."
 review:
-  reviewer: none
-  kind: none
-  status: pending
-  detail: "Peer review is the next workflow step."
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 20e42be332965fefc27677d8df1bebdbeca7847e
+  base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
+  detail: >-
+    Codex reviewed all 19 files against origin/main in a separate session from Claude's implementation.
+    Traced the sweep, forced and named runs, list output, migration, deletion failures and pending handoffs.
+    Reproduced the missing preflight for a linked attachment on a canceled run. Codex authored and
+    self-reviewed the preflight fix, its regression test and documentation corrections.
+    Rechecked the rebased patches and final diff. No unresolved findings.
 checks:
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider --durations=2 <files of one group>
+  - command: |-
+      export TERM=dumb PYTHONPATH=$PWD/src
+      ls -S tests/test_*.py | awk '{print (NR-1)%8, $0}' | awk '{files[$1]=files[$1]" "$2} END {for(i=0;i<8;i++) print i files[i]}' | xargs -P8 -n1 -d '\n' bash -c 'set -- $1; i=$1; shift; "$TMPDIR/review311/bin/python" -m pytest -q -p no:cacheprovider "$@" > "$TMPDIR/rerun-$i.log" 2>&1; rc=$?; tail -n 2 "$TMPDIR/rerun-$i.log"; exit "$rc"' _
     status: passed
-    head: 08c223e7c06974a6637880c15500770adacc4de9
-    base: 674fdcf0552535481e8e63b81f8077374ffea89c
-    detail: "Full suite, all 90 test files split into 8 groups run in parallel: 3282 passed, 27 skipped, 0 failed, matching 3309 collected. Longest group 90s. Pop!_OS 24.04 LTS, Python 3.12.12, TERM=dumb."
-  - command: coga validate --task bugs/canceling-a-recurring-run-leaves-its-job-on-hold --json
+    head: 20e42be332965fefc27677d8df1bebdbeca7847e
+    base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
+    detail: >-
+      Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. Full suite in 8 parallel groups using
+      all 90 test files. 3284 passed, 27 skipped, 0 failed. Longest group 177.62s. Dependencies installed in launch scratch with
+      UV_PROJECT_ENVIRONMENT="$TMPDIR/review311" UV_CACHE_DIR="$TMPDIR/uv-cache" uv sync
+      --frozen --extra test --python "$(command -v python3.11)" --no-install-project.
+  - command: |-
+      export TERM=dumb PYTHONPATH=$PWD/src
+      ls -S tests/test_*.py | awk '{i=(NR-1)%12; a[i]=a[i]" "$0} END {for(i=0;i<12;i++) print i a[i]}' | xargs -P12 -d '\n' -n1 bash -c 'set -- $1; i=$1; shift; "$TMPDIR/review311/bin/python" -m pytest -q -p no:cacheprovider "$@" > "$TMPDIR/final-$i.log" 2>&1; rc=$?; tail -1 "$TMPDIR/final-$i.log"; exit "$rc"' _
+    status: failed
+    head: 20e42be332965fefc27677d8df1bebdbeca7847e
+    base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
+    detail: >-
+      Earlier 12-group Linux run on Pop!_OS 24.04 LTS, CPython 3.11.15.
+      3283 passed, 27 skipped, 1 failed. Longest group 123.98s.
+      The PTY authoring test read an empty cancel-exit.json in the None case.
+      The fixture gates on file existence while writing JSON directly, consistent
+      with a timing race. This case cancels an ordinary ticket outside the recurring paths.
+  - command: "TERM=dumb PYTHONPATH=$PWD/src \"$TMPDIR/review311/bin/python\" -m pytest -q -p no:cacheprovider tests/test_ticket.py::test_ticket_cancellation_pty_finalizes_sibling_or_reports_retained_state"
     status: passed
-    head: 08c223e7c06974a6637880c15500770adacc4de9
-    base: 674fdcf0552535481e8e63b81f8077374ffea89c
-    detail: "ok_count 1, no issues."
+    head: 20e42be332965fefc27677d8df1bebdbeca7847e
+    base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
+    detail: "Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. Both PTY cases passed in 2.72s with zero skips or failures on the same tree."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src:$PWD/tests \"$TMPDIR/review311/bin/python\" -m pytest -q -p no:cacheprovider -p conftest \"$TMPDIR/test_canceled_git.py\""
+    status: passed
+    head: 20e42be332965fefc27677d8df1bebdbeca7847e
+    base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
+    detail: >-
+      Linux, Pop!_OS 24.04 LTS, CPython 3.11.15. One disposable integration test passed in 3.49s,
+      zero skipped or failed. Used the recurring step script fixture with a local bare remote,
+      blocked and canceled an overdue run via CLI, swept twice and checked a fresh clone.
+      The replacement advanced the cursor once. The retired log kept the block and one cancellation reason.
+  - command: "PYTHONPATH=$PWD/src \"$TMPDIR/review311/bin/python\" -m coga.cli validate --task bugs/canceling-a-recurring-run-leaves-its-job-on-hold --json"
+    status: passed
+    head: 20e42be332965fefc27677d8df1bebdbeca7847e
+    base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
+    detail: "One valid ticket, no issues."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 20e42be332965fefc27677d8df1bebdbeca7847e
+    base: 3572cf93daab00ef2bbba7cdd5bfd365d17f95f0
+    detail: "No whitespace errors."
 ```
