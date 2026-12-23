@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -150,6 +150,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/bugs-unblock-credits-a-person-when-an-agent-runs
 base: main
 remote: origin
+reviewed: d639f2c1aeab150fc448c62502322a325d3736b1
 
 ## Implement handoff
 
@@ -167,21 +168,29 @@ remote: origin
   It is a load-sensitive flake that predates this change: idle, 10/10 pass on
   both head and base; under CPU load, 2/10 fail on head and 1/10 on base.
   Not fixed here and no follow-up ticket filed.
-- Next: independent peer review, with a fresh full-suite run.
+
+## Peer review
+
+- Codex rebased the single implementation commit onto `f6f68ac6a` with
+  `git/ticket-enter`. The base added ticket state only. `git range-diff`
+  confirmed the same patch at `d639f2c1a`. Pushed with a lease on `60de954ed`.
+- Approved independently. The fresh Linux suite passed, including the earlier
+  supervisor failure. See PR checks for the current and historical receipts.
 
 ## PR
 
 ```yaml
 title: Credit the agent when it runs coga unblock
 author: claude
-author_evidence: Implement session ran Claude Code (Claude Opus 5.6).
-head: 60de954ed594f6f89234b12c60dead5ecc775b8a
-base: a63ea9db7a5676062f156eb5e9fc462c4740ea26
+author_evidence: "The implementation event records Claude Code (Claude Opus 5.6)."
+head: d639f2c1aeab150fc448c62502322a325d3736b1
+base: f6f68ac6a3aa4d8b2e048520ee7b0225d6fabb6b
 depth: deep
 rationale: >-
-  Small attribution change, but it touches the shared script launcher, the full
-  suite has one recorded failure (a flake also seen on the base), and
-  independent review has not happened yet.
+  The shared launcher now passes caller identity to stateless scripts.
+  Independent review and the full Linux suite passed on the rebased head.
+  The historical checks below include a supervisor timing failure also
+  reproduced on the base.
 implementation: >-
   The launcher passes the supervised session's agent to stateless command
   scripts as COGA_INVOKING_AGENT. coga unblock credits that agent in the log
@@ -190,22 +199,63 @@ deviations: >-
   Adds a launcher variable the ticket did not mention, because the script child
   never receives the session's supervision variables. Approved by the human.
 limitations: >-
-  Credits who ran the command, not who decided. Authoring sessions set no
-  supervision variables, so an unblock there still credits the human. Native
-  Windows and macOS verification is deferred to release. Python 3.11 not run.
+  Attribution follows the session. Relayed answers and shell commands within
+  a supervised agent session credit the agent. Unsupervised authoring sessions
+  credit the configured human. Python 3.11 coverage was limited to unblock.
+  Native Windows and macOS verification is deferred to release.
 files:
-  src/coga/launch_script.py: Pass the invoking agent to stateless command scripts.
-  src/coga/task_env.py: Define COGA_INVOKING_AGENT and clear it at each launch.
-  src/coga/resources/templates/coga/bootstrap/unblock/ticket.py: Credit the invoking agent, otherwise the human.
-  src/coga/resources/templates/coga/bootstrap/unblock/ticket.md: Document who is credited.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: Document the new variable.
-  tests/test_commands.py: Cover agent-session and terminal unblocks, single and batch.
+  src/coga/launch_script.py: "Pass the invoking agent to stateless command scripts."
+  src/coga/task_env.py: "Define COGA_INVOKING_AGENT and clear it at each launch."
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.py: "Use the same caller for the event and the resolution."
+  src/coga/resources/templates/coga/bootstrap/unblock/ticket.md: "Document who receives credit."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: "Document the variable and its limits."
+  tests/test_commands.py: "Exercise single and batch unblocks from agent sessions and terminals."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: d639f2c1aeab150fc448c62502322a325d3736b1
+  base: f6f68ac6a3aa4d8b2e048520ee7b0225d6fabb6b
+  detail: >-
+    Codex reviewed all six files independently of Claude's implementation,
+    with no session overlap or review edits to the implementation. Traced
+    supervision through launch and megalaunch, script environment clearing,
+    single and batch answers, validation and refusal paths. The same actor
+    reaches both records using existing formats. Inherited markers are cleared
+    and confer no authority. No unresolved findings.
 checks:
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: passed
+    head: d639f2c1aeab150fc448c62502322a325d3736b1
+    base: f6f68ac6a3aa4d8b2e048520ee7b0225d6fabb6b
+    detail: >-
+      Pop!_OS 24.04 Linux, Python 3.12.12. 3282 passed, 27 skipped, 0 failed
+      in 680.66s, including the previously flaky supervisor test.
+  - command: 'TERM=dumb PYTHONPATH=$PWD/src "$TMPDIR/review311/bin/python" -m pytest -q tests/test_commands.py -k unblock'
+    status: passed
+    head: d639f2c1aeab150fc448c62502322a325d3736b1
+    base: f6f68ac6a3aa4d8b2e048520ee7b0225d6fabb6b
+    detail: "Pop!_OS 24.04 Linux, Python 3.11.15. 19 passed, 125 deselected, 0 skipped, 0 failed in 19.60s."
+  - command: 'TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python "$TMPDIR/check_unblock_review.py"'
+    status: passed
+    head: d639f2c1aeab150fc448c62502322a325d3736b1
+    base: f6f68ac6a3aa4d8b2e048520ee7b0225d6fabb6b
+    detail: >-
+      Pop!_OS 24.04 Linux, Python 3.12.12. 4 passed, 0 skipped, 0 failed in
+      6.04s. Disposable CLI probe prompted on an active ticket with two open
+      asks and one prior answer. Checked cross-ticket supervision, incomplete
+      supervision and a clean terminal, retained history and repeat refusal
+      without writes.
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json --task bugs/unblock-credits-a-person-when-an-agent-runs-it
+    status: passed
+    head: d639f2c1aeab150fc448c62502322a325d3736b1
+    base: f6f68ac6a3aa4d8b2e048520ee7b0225d6fabb6b
+    detail: "Pop!_OS 24.04 Linux, Python 3.12.12. 1 OK, no issues or fixes in 0.51s."
+  - command: git diff --check origin/main..HEAD
+    status: passed
+    head: d639f2c1aeab150fc448c62502322a325d3736b1
+    base: f6f68ac6a3aa4d8b2e048520ee7b0225d6fabb6b
+    detail: "No whitespace errors in the reviewed diff."
   - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
     status: failed
     head: 60de954ed594f6f89234b12c60dead5ecc775b8a
