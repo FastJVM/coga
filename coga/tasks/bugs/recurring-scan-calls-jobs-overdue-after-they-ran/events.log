@@ -1,1 +1,3 @@
 2026-12-23 12:12 v1 [bugs/recurring-scan-calls-jobs-overdue-after-they-ran] [human:nicktoper] created (status=active)
+2026-12-23 13:09 v1 [bugs/recurring-scan-calls-jobs-overdue-after-they-ran] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-23 14:28 v1 [bugs/recurring-scan-calls-jobs-overdue-after-they-ran] [agent:claude] advanced to step 2 (peer-review) → codex

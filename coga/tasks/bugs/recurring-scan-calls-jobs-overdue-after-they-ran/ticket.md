@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -149,3 +149,65 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-recurring-scan-calls-jobs-overdue-after-the
+base: main
+remote: origin
+
+## Implement handoff
+
+- Owner approved the labels in session: `ready` / `overdue Nd` only for jobs
+  found due (launching, or refused for want of an agent). Serviced, open-run
+  and inactivity rows read `last due Mon Dec 21 09:00`.
+- Accepted tradeoff: a long-stuck open run no longer shows its age in days,
+  because the scan does not know whether that run covers this period.
+- Remaining: independent review. Native Windows and macOS checks are deferred
+  to release.
+
+## PR
+
+```yaml
+title: Call only due recurring jobs ready or overdue in the scan table
+author: claude
+author_evidence: >-
+  Implement session ran Claude Code (Claude Opus 5.6); see Implement handoff.
+head: 3af20dca0416ce685a77a3f53d3a7cd10226f56b
+base: 2a16f85053b78c5e1b894cc4be18f17b3d4dc9da
+depth: deep
+rationale: >-
+  Small display-only change with a passing full suite, but no independent
+  review has happened yet. The review step should reassess the depth.
+implementation: >-
+  scan_rows uses the ready/overdue label only for launchable jobs and agent
+  refusals. Serviced periods, open runs and inactivity skips use a new neutral
+  label with the firing's date, such as "last due Mon Dec 21 09:00".
+deviations: >-
+  None. The owner chose the open-run, inactivity and refusal labels the ticket
+  left open.
+limitations: >-
+  A long-stuck open run no longer shows its age in days. Tested on Linux with
+  Python 3.12 only; Python 3.11 was not run, and native Windows and macOS
+  checks are deferred to release.
+files:
+  src/coga/recurring_runner.py: >-
+    Add the neutral label and choose the label by whether the job is due.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: >-
+    Document what the scan table's time column means.
+  tests/test_recurring.py: >-
+    Cover every row type for weekly, monthly and under-24-hour firings.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Implement step; independent review belongs to a later step.
+checks:
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q
+    status: passed
+    head: 3af20dca0416ce685a77a3f53d3a7cd10226f56b
+    base: 2a16f85053b78c5e1b894cc4be18f17b3d4dc9da
+    detail: >-
+      3358 passed, 27 skipped in 445.77s on Pop!_OS 24.04, Python 3.12.12,
+      with the launch's COGA_* variables unset.
+```
