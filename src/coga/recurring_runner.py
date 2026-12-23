@@ -59,6 +59,9 @@ from coga.workspace_discovery import discover_coga_repos
 
 
 _RECURRING_LIVENESS_INTERVAL_SECONDS = 900.0
+# Per agent session. A session that keeps answering liveness checks would
+# otherwise hold up the rest of the sweep indefinitely.
+_RECURRING_SESSION_LIMIT_SECONDS = 7200.0
 
 
 def recurring_owner_refusal(cfg: Config) -> str | None:
@@ -989,7 +992,10 @@ def _launch_period(
     except RecurringStateError:
         state_path, recurring_before = None, None
     liveness_interval = resolve_liveness_interval(cfg, default=None if interactive else _RECURRING_LIVENESS_INTERVAL_SECONDS)
-    session_limit = resolve_session_limit(cfg)
+    # Native Windows gets no default: a limit there is a hard kill with no wrap-up.
+    session_limit = resolve_session_limit(
+        cfg, default=None if interactive or os.name == "nt" else _RECURRING_SESSION_LIMIT_SECONDS,
+    )
     kind: str | None = None
     code = 0
     detail = ""

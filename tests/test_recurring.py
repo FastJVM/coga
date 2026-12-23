@@ -3377,7 +3377,7 @@ def test_recurring_launch_invokes_launch(
 
     def fake_launch(task: str, **kwargs) -> LaunchResult:
         assert kwargs["liveness_interval"] == 900.0
-        assert kwargs["session_limit"] is None
+        assert kwargs["session_limit"] == (None if os.name == "nt" else 7200.0)
         assert kwargs["launch_context"] == "recurring"
         ticket = Ticket.read(dream_repo / "tasks" / task / "ticket.md")
         assert ticket.status == "active"
@@ -4197,6 +4197,7 @@ def _timeout_cfg(
     interval: float | None = None,
     interval_present: bool = False,
     session_limit: float | None = None,
+    session_limit_present: bool = False,
 ) -> SimpleNamespace:
     """Minimal stand-in for `Config` carrying only the launch-limit fields the
     timeout resolvers read — keeps these unit tests free of a full repo."""
@@ -4204,6 +4205,7 @@ def _timeout_cfg(
         launch_liveness_interval=interval,
         launch_liveness_interval_present=interval_present,
         launch_session_limit=session_limit,
+        launch_session_limit_present=session_limit_present,
     )
 
 
@@ -4263,19 +4265,85 @@ def test_recurring_liveness_interval_config_precedence(
 def test_recurring_session_limit_resolution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Session limit has no built-in default — None unless config or env sets it.
-    Precedence mirrors liveness-interval: env > `[launch].session_limit` > None."""
-    from coga.session_limits import resolve_session_limit as _recurring_session_limit
+    """Precedence is env > `[launch].session_limit` > the caller's default,
+    which is None for a caller that passes none (megalaunch)."""
+    from coga.session_limits import resolve_session_limit
 
+    configured = _timeout_cfg(session_limit=600.0, session_limit_present=True)
     monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
-    assert _recurring_session_limit(_timeout_cfg()) is None
-    assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) == 600.0
+    assert resolve_session_limit(_timeout_cfg()) is None
+    assert resolve_session_limit(_timeout_cfg(), default=7200.0) == 7200.0
+    assert resolve_session_limit(configured, default=7200.0) == 600.0
+    assert resolve_session_limit(_timeout_cfg(session_limit_present=True), default=7200.0) is None
 
     monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", "90")
-    assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) == 90.0
+    assert resolve_session_limit(configured, default=7200.0) == 90.0
     for disarm in ("0", "-5", "inf", "nan", "later"):
         monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", disarm)
-        assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) is None, disarm
+        assert resolve_session_limit(configured, default=7200.0) is None, disarm
+        assert resolve_session_limit(_timeout_cfg(), default=7200.0) is None, disarm
+
+
+@pytest.mark.parametrize("delegate", [False, True])
+@pytest.mark.parametrize(("config", "env", "os_name", "interactive", "expected"), [
+    (None, None, "posix", False, 7200.0),
+    ("0", None, "posix", False, None),
+    (None, "0", "posix", False, None),
+    ("3600", None, "posix", False, 3600.0),
+    ("3600", "90", "posix", False, 90.0),
+    (None, None, "posix", True, None),
+    (None, None, "nt", False, None),
+    ("3600", None, "nt", False, 3600.0),
+])
+def test_recurring_session_limit_reaches_launch(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, delegate: bool, config: str | None,
+    env: str | None, os_name: str, interactive: bool, expected: float | None,
+) -> None:
+    """Direct and delegated runs get the 2 h default only when unattended on
+    POSIX; config and env win, including an explicit `0`."""
+    from coga import recurring_runner
+
+    name = "weekly-check"
+    if delegate:
+        name = "delegate-check"
+        _write_delegating_template(repo, name)
+    if config is not None:
+        coga_toml = repo / "coga.toml"
+        coga_toml.write_text(
+            coga_toml.read_text(encoding="utf-8") + f"\n[launch]\nsession_limit = {config}\n",
+            encoding="utf-8", newline="\n",
+        )
+    monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
+    if env is not None:
+        monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", env)
+    monkeypatch.chdir(repo)
+    seen: list[tuple[str, float | None]] = []
+
+    def record(path: str):
+        def launch(*args, **kwargs) -> LaunchResult:
+            seen.append((path, kwargs["session_limit"]))
+            return LaunchResult(None)
+        return launch
+
+    monkeypatch.setattr("coga.launch.launch_recurring_period", record("direct"))
+    monkeypatch.setattr(recurring_runner, "_run_delegated_task", record("delegated"))
+    # Patch only the runner's view of the platform; pathlib reads os.name too.
+    monkeypatch.setattr(recurring_runner, "os", _OsNamed(os_name))
+
+    args = ["recurring", "launch", name]
+    CliRunner().invoke(app, [*args, "--interactive"] if interactive else args)
+
+    assert seen == [("delegated" if delegate else "direct", expected)]
+
+
+class _OsNamed:
+    """The real `os` module with a different `name`."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __getattr__(self, attr: str) -> object:
+        return getattr(os, attr)
 
 
 def test_bare_recurring_nothing_due(

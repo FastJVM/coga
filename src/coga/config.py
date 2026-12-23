@@ -118,6 +118,7 @@ class Config:
     launch_liveness_interval: float | None = None
     launch_liveness_interval_present: bool = False
     launch_session_limit: float | None = None
+    launch_session_limit_present: bool = False
     megalaunch_task_budget: float | None = None
     megalaunch_task_budget_present: bool = False
     launch_work_dir: Path | None = None
@@ -415,6 +416,7 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         launch_liveness_interval,
         launch_liveness_interval_present,
         launch_session_limit,
+        launch_session_limit_present,
         megalaunch_task_budget,
         megalaunch_task_budget_present,
         launch_work_dir,
@@ -476,6 +478,7 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
         recurring_idle_days=_parse_recurring(shared.get("recurring")),
         session_exit=_parse_session(shared.get("session")),
         launch_session_limit=launch_session_limit,
+        launch_session_limit_present=launch_session_limit_present,
         megalaunch_task_budget=megalaunch_task_budget,
         megalaunch_task_budget_present=megalaunch_task_budget_present,
         launch_work_dir=launch_work_dir,
@@ -1503,7 +1506,7 @@ def _parse_recurring(shared: object) -> int:
 
 def _parse_launch(
     shared: object, local: object,
-) -> tuple[float | None, bool, float | None, float | None, bool, Path | None]:
+) -> tuple[float | None, bool, float | None, bool, float | None, bool, Path | None]:
     """Parse scratch paths and shared queue limits in seconds.
 
     Nonpositive values disarm. Nonfinite values disarm the two REPL
@@ -1554,6 +1557,7 @@ def _parse_launch(
         _seconds("liveness_interval"),
         "liveness_interval" in shared,
         _seconds("session_limit"),
+        "session_limit" in shared,
         _seconds("megalaunch_task_budget"),
         "megalaunch_task_budget" in shared,
         local_work_dir or shared_work_dir,
