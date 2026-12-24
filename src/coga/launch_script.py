@@ -170,11 +170,20 @@ def _relay_stderr(
     with subprocess.Popen(argv, cwd=cwd, env=env, stderr=subprocess.PIPE) as process:
         assert process.stderr is not None
         try:
-            for raw in iter(process.stderr.readline, b""):
+            # A flushed prompt may wait for input before its newline. Relay
+            # bytes immediately, but keep whole lines for decoding and redaction.
+            pending = bytearray()
+            while raw := process.stderr.read1(8192):
                 view = memoryview(raw)
                 while view:
                     view = view[os.write(2, view):]
-                on_line(raw.decode("utf-8", "replace"))
+                for part in raw.splitlines(keepends=True):
+                    pending.extend(part)
+                    if part.endswith(b"\n"):
+                        on_line(pending.decode("utf-8", "replace"))
+                        pending.clear()
+            if pending:
+                on_line(pending.decode("utf-8", "replace"))
             returncode = process.wait()
         except BaseException as exc:
             # As `subprocess.run` does: never leave the child running, but let

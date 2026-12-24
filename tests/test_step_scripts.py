@@ -283,6 +283,41 @@ def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, exe
     assert read_ticket(ref).step == "3 (review)"
 
 
+def test_exit_relays_partial_lines_before_redacting_the_complete_url(ss, monkeypatch):
+    from coga.step_scripts import exit_failure
+
+    repo, ref, _ = ss
+    # Let the child finish the line only once the first part reaches fd 2.
+    seen = repo.root / "relayed"
+    write = os.write
+
+    def observe(fd: int, data: bytes) -> int:
+        count = write(fd, data)
+        if fd == 2 and b"https://user:" in bytes(data):
+            seen.touch()
+        return count
+
+    monkeypatch.setattr(os, "write", observe)
+    script = repo.coga_os / "workflows" / "_scripts" / "test" / "exit" / "run.py"
+    script.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "sys.stderr.buffer.write(b'https://user:')\n"
+        "sys.stderr.flush()\n"
+        "for _ in range(500):\n"
+        "    if Path('relayed').exists(): break\n"
+        "    time.sleep(0.01)\n"
+        "else: sys.exit(2)\n"
+        "sys.stderr.buffer.write(b'password@example.com/repo')\n"
+        "sys.exit(3)\n", encoding="utf-8",
+    )
+    result = CliRunner().invoke(app, ["sync", ref.id_slug])
+    assert result.exit_code == 3, result.output
+    failure = exit_failure(load_config(repo.coga_os), ref)
+    assert "https://[redacted]@example.com/repo" in failure
+    assert "password" not in failure
+
+
 def test_exit_failure_record_is_redacted_capped_and_cannot_split_the_section(ss, capfd):
     from coga.logfile import parse_events
     from coga.step_scripts import exit_failure
