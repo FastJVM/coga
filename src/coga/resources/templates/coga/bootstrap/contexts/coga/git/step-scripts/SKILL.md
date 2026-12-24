@@ -64,6 +64,12 @@ checkouts refuse. [Recurring publication](../../recurring/SKILL.md#publication)
    changes to the carried ticket files before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
+   Because it commits everything outside Coga state, a process that outlives
+   its step (a detached benchmark, a long export) must write outside the
+   tracked tree, for example to an ignored directory, until it finishes.
+   Otherwise the exit commits its partial output, and files it rewrites
+   after that commit make Git refuse the switch back to the base. Copy the
+   finished output in during a later step.
 2. It publishes one commit on `<remote>/<base>`, built in a temporary index
    from that ref: this ticket's files and its `events.log` (even when ignored
    by a `*.log` rule).
@@ -133,9 +139,10 @@ edits made without a step change. For `code/*` workflows it runs
 code on the ticket branch, switches to the base and publishes the ticket.
 Run `coga launch` (whose `enter` switches back) to resume branch work.
 
-It writes no lifecycle state and no audit line, and it ignores the
+It writes no lifecycle state, and it ignores the
 ticket's status. It exits with the script's code. A success clears a
-recorded `exit` failure; a failure records one, as after a step change. A
+recorded `exit` failure and writes no audit line; a failure records one and
+logs a `checkout-failure:` line, as after a step change. A
 ticket whose workflow declares no `exit` script is refused with exit 2.
 Unlike the `coga sync` that v1/03 removed, the kernel performs no Git work
 here; the script does. Its outermost process then runs the session publish

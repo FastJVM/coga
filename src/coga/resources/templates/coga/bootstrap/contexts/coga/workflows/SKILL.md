@@ -71,7 +71,11 @@ step, with the ticket environment and no secrets.
   `coga block` have written the ticket. A failure keeps that write, makes
   the command exit non-zero and stops both chained steps and new launches.
   The CLI records the failure under `## Step exit failure` in the local
-  blackboard. Before each run it clears the section so the hook can publish
+  blackboard: the time, the exit code, the script's stderr (Git's own message
+  for the Git scripts) and how to recover. The ticket's `events.log` gets the
+  same error on one line starting with `checkout-failure:`, which stays after
+  the section is cleared. Both keep at most the last 4,000 characters of the
+  stderr and drop credentials from URLs. Before each run it clears the section so the hook can publish
   the cleared ticket. If the hook fails again, the CLI records the new
   failure locally, including if publication succeeded and a later local
   Git operation failed. A session that ends without a step change runs no

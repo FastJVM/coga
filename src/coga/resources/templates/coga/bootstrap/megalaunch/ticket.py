@@ -105,7 +105,12 @@ from coga.readiness import (
     unlaunchable_reason,
 )
 from coga.launch import preparation_log_message
-from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
+from coga.step_scripts import (
+    StepScriptError,
+    exit_failure,
+    log_checkout_failure,
+    run_enter_before_step,
+)
 from coga.process_relay import run_foreground_child
 from coga.repl_supervisor import (
     EXPECTED_AGENT_ENV,
@@ -179,6 +184,7 @@ MegalaunchOutcome = Literal[
     "skipped-human-gate",
     "skipped-unresolved-blocker",
     "skipped-unlaunchable",
+    "skipped-exit-failure",
     "failed",
 ]
 
@@ -218,6 +224,7 @@ class MegalaunchRun:
             "skipped-human-gate": 0,
             "skipped-unresolved-blocker": 0,
             "skipped-unlaunchable": 0,
+            "skipped-exit-failure": 0,
             "failed": 0,
         }
         for result in self.results:
@@ -302,6 +309,7 @@ def run_megalaunch(
         if start_branch is not None:
             return_to_start_branch(cfg, start_branch)
     except StartBranchError as exc:
+        log_checkout_failure(cfg, "system", "megalaunch", "refused to start", str(exc))
         raise MegalaunchError(str(exc)) from exc
     token = _START_BRANCH.set(start_branch)
     try:
@@ -320,6 +328,10 @@ def run_megalaunch(
             except StartBranchError as exc:
                 print(f"megalaunch: could not return to `{start_branch}`: {exc}",
                       file=sys.stderr)
+                log_checkout_failure(
+                    cfg, "system", "megalaunch",
+                    f"interrupted; could not return to `{start_branch}`", str(exc),
+                )
         raise
     finally:
         _START_BRANCH.reset(token)
@@ -595,6 +607,16 @@ def _drain_satisfied_blockers(
             dependency = ", ".join(dict.fromkeys(resolutions.values()))
             if max_tasks is not None and attempted >= max_tasks:
                 return results
+            # Checked before any ask is answered: the ticket stays blocked,
+            # with its asks intact, until its old handoff is recovered.
+            if (old_failure := exit_failure(cfg, ref)) is not None:
+                drained_slugs.add(ref.id_slug)
+                _replace_result(
+                    results,
+                    _result(ref, "skipped-exit-failure", old_failure,
+                            _operator_name(cfg, ref, ticket)),
+                )
+                continue
 
             # Re-read the ticket and its blockers as one revision. The earlier
             # read established that this task is worth considering; this
@@ -1497,6 +1519,9 @@ def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> M
         try:
             return_to_start_branch(cfg, start)
         except StartBranchError as exc:
+            log_checkout_failure(
+                cfg, ref.id_slug, "megalaunch", f"could not return to `{start}`", str(exc),
+            )
             # The queue is abandoned, so the run must report a failure.
             return replace(
                 result,
@@ -1556,7 +1581,13 @@ def _launch_chain(
                 launched=launched,
             )
         if (failure := exit_failure(cfg, ref)) is not None:
-            return _result(ref, "failed", failure, launched=launched, stops_run=True)
+            if launched:
+                return _result(ref, "failed", failure, launched=True, stops_run=True)
+            # An earlier run's failure: this run touched nothing for the
+            # ticket, so it must not hold up the rest of the queue.
+            return _result(
+                ref, "skipped-exit-failure", failure, _operator_name(cfg, ref, ticket),
+            )
         candidate = _candidate_result(cfg, ref, ticket, explicit=explicit)
         if candidate is not None:
             return replace(candidate, launched=launched)
@@ -1967,6 +1998,7 @@ def render_run_summary(run: MegalaunchRun) -> str:
         "skipped-human-gate",
         "skipped-unresolved-blocker",
         "skipped-unlaunchable",
+        "skipped-exit-failure",
         "failed",
     ):
         lines.append(f"- {key}: {counts[key]}")
@@ -2561,6 +2593,7 @@ def _drain_post_text(run: MegalaunchRun) -> str | None:
         counts["skipped-unresolved-blocker"]
         + counts["skipped-human-gate"]
         + counts["skipped-unlaunchable"]
+        + counts["skipped-exit-failure"]
     )
     if not_launchable:
         parts.append(f"{not_launchable} not launchable")
