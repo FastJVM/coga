@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 agent: claude
 ---
 
@@ -167,6 +167,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1413
 reviewed: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
 branch: coga/megalaunch-strands-the-checkout-on-a-ticket-bran
 base: main
