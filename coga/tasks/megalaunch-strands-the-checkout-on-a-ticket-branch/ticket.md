@@ -4,7 +4,28 @@ title: Megalaunch strands the checkout on a ticket branch when a step leaves non
 status: active
 owner: nicktoper
 created: 2026-12-04 21:05
-workflow: code/with-review
+workflow:
+  name: code/with-review
+  enter: git/ticket-enter
+  exit: git/ticket-exit
+  steps:
+  - name: implement
+    contexts:
+    - coga/steps/code/implement
+    assignee: agent
+    requires: branch
+  - name: peer-review
+    contexts:
+    - coga/steps/code/peer-review
+    assignee: other-agent
+  - name: push-and-open-pr
+    assignee: agent
+    requires: pr
+    run: git/push-and-open-pr
+  - name: review
+    assignee: owner
+step: 2 (peer-review)
+agent: claude
 ---
 
 ## Description
@@ -143,3 +164,74 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/megalaunch-strands-the-checkout-on-a-ticket-bran
+base: main
+remote: origin
+
+## Handoff (implement)
+
+- Implemented and committed as e1e1ca092, rebased on origin/main. All "done means" items have tests.
+- Owner approved the plan in session, including losing Git's push progress meter during `exit` scripts.
+- Search `checkout-failure:` in `events.log` files and `coga/log/` for the follow-up ticket's evidence.
+- Review focus: `launch_script._relay_stderr` (Ctrl-C keeps the 0.25s grace) and the drain check before release.
+
+## PR
+
+```yaml
+title: Record Git's error when an exit script fails and skip old failures in megalaunch
+author: claude
+author_evidence: Implement session ran in Claude Code (Opus 5.6).
+head: e1e1ca092f34ae1beb1bbb983ba0c678057dba74
+base: b326e3977c3f5796a51b4fa01741c8ffb8614585
+depth: deep
+rationale: Changes how exit scripts are run and when the queue continues; no independent review yet.
+implementation: 'Relays the exit script''s stderr live while keeping the last 4,000 characters, with ANSI
+  codes and URL credentials removed. The text goes into the Step exit failure section and a checkout-failure:
+  line in events.log. Megalaunch logs a failed return and a refused start under the same prefix. A ticket
+  carrying an old failure is reported as skipped-exit-failure and the queue continues; a failure during
+  the run still stops it.'
+deviations: None from the ticket. ticket_git.run_op is unchanged because Git writes to the captured stderr.
+limitations: During exit scripts Git writes to a pipe, so git push loses its progress meter and colours
+  (owner accepted). Very long errors keep only their end. An interrupted run's failed return, and a refused
+  start, go to the session log because no ticket is known. Python 3.11 was not run; native Windows and
+  macOS checks are deferred to release.
+files:
+  src/coga/launch_script.py: Shared live stderr relay, used by script phases and exit hooks.
+  src/coga/step_scripts.py: Capture, clean, record and log exit failures.
+  src/coga/text.py: URL credential redaction.
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: New skip outcome, drain check before
+    release, failure log lines.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Document the skip and
+    what still stops the queue.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: Document what the failure
+    record holds.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: Document long-running
+    output and coga sync logging.
+  tests/test_megalaunch.py: Drain leaves a ticket with an old failure blocked and untouched.
+  tests/test_step_scripts.py: Round trip, redaction and cap; picked ticket now skips.
+  tests/test_ticket_enter_exit.py: Refused switch end to end, surviving log line, sweep skip, both megalaunch
+    log lines.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review belongs to a later workflow step.
+checks:
+- command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -rfE -p no:cacheprovider <files>
+  status: passed
+  head: e1e1ca092f34ae1beb1bbb983ba0c678057dba74
+  base: b326e3977c3f5796a51b4fa01741c8ffb8614585
+  detail: 'Full suite: all 91 test files split across 8 concurrent processes, each with its own TMPDIR.
+    3359 passed, 27 skipped, 0 failed in 160s. Pop!_OS 24.04 LTS, Python 3.12.12.'
+- command: .venv/bin/coga validate --task megalaunch-strands-the-checkout-on-a-ticket-branch
+  status: passed
+  head: e1e1ca092f34ae1beb1bbb983ba0c678057dba74
+  base: b326e3977c3f5796a51b4fa01741c8ffb8614585
+  detail: All good (1 tasks checked).
+- command: Native Windows and macOS full suites
+  status: not-run
+  detail: Deferred to release by policy.
+```

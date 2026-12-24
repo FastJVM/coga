@@ -1,2 +1,5 @@
 2026-12-10 16:05 v1 [megalaunch-strands-the-checkout-on-a-ticket-branch] [system] migrated (draft → active): the draft status was removed
 2026-12-23 15:51 v1 [megalaunch-strands-the-checkout-on-a-ticket-branch] [human:nicktoper] ticket authoring launched (interviewer=claude, agent=claude)
+2026-12-23 21:46 v1 [megalaunch-strands-the-checkout-on-a-ticket-branch] [human:nicktoper] prepared for launch (workflow code/with-review frozen, step 1 (implement), agent claude)
+2026-12-23 21:46 v1 [megalaunch-strands-the-checkout-on-a-ticket-branch] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-23 21:55 v1 [megalaunch-strands-the-checkout-on-a-ticket-branch] [agent:claude] advanced to step 2 (peer-review) → codex
