@@ -1670,6 +1670,11 @@ def _launch_chain(
                                launched=launched, stops_run=entered)
             launched = launched or phase.ran
             if phase.exit_code:
+                # A script can propagate a failed bump even without an enter
+                # hook. Its new exit failure takes precedence over the wrapper.
+                if (failure := exit_failure(cfg, ref)) is not None:
+                    return _result(ref, "failed", failure, launch_agent,
+                                   launched=launched, stops_run=True)
                 detail = f"script exited with code {phase.exit_code}"
                 if phase.stderr_tail:
                     detail += f": {last_line(phase.stderr_tail)}"

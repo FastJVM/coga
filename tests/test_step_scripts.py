@@ -443,6 +443,25 @@ def test_launch_enters_once_for_a_step_with_script_and_agent_phases(ss, monkeypa
     ]
 
 
+def test_megalaunch_stops_when_scripted_bump_fails_exit_without_enter(ss, monkeypatch):
+    from packaged.megalaunch import run_megalaunch
+
+    repo, ref, log = ss
+    ticket = read_ticket(ref)
+    del ticket.workflow["enter"]
+    ticket.write(ref.ticket_path)
+    monkeypatch.setenv("exit_EXIT_CODE", "7")
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+
+    run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
+
+    assert _calls(log) == ["exit 2 (implement) plain"]
+    (row,) = run.results
+    assert row.outcome == "failed" and row.launched and row.stops_run
+    assert "exit script 'test/exit' failed (exit 7)" in row.detail
+    assert f"coga sync {ref.id_slug}" in row.detail
+
+
 @pytest.mark.parametrize("first_step", ["script", "agent"])
 def test_megalaunch_preserves_launch_preparation_after_enter(ss, monkeypatch, first_step):
     from packaged.megalaunch import run_megalaunch
