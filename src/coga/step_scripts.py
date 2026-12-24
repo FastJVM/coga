@@ -236,6 +236,11 @@ def exit_failure(cfg: Config, ref: Any) -> str | None:
         region = read_blackboard(ticket_path, blackboard_required=False)
     except (OSError, UnicodeError, TaskFileError):
         region = ""  # Ticket readers and validation report malformed tickets.
+    return exit_failure_from_blackboard(ref, region)
+
+
+def exit_failure_from_blackboard(ref: TaskRef, region: str) -> str | None:
+    """Read the failure and recovery hint from a captured ticket revision."""
     for section in body_sections(region):
         if section.heading == EXIT_FAILURE_HEADING:
             contents = region[section.content_start:section.end].replace("\r\n", "\n").lstrip()
@@ -267,6 +272,7 @@ __all__ = [
     "EXIT_FAILURE_HEADING",
     "StepScriptError",
     "exit_failure",
+    "exit_failure_from_blackboard",
     "finish_transition",
     "log_checkout_failure",
     "preflight_exit",

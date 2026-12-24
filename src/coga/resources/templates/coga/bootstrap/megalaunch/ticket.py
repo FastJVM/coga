@@ -108,6 +108,7 @@ from coga.launch import preparation_log_message
 from coga.step_scripts import (
     StepScriptError,
     exit_failure,
+    exit_failure_from_blackboard,
     log_checkout_failure,
     run_enter_before_step,
 )
@@ -607,16 +608,6 @@ def _drain_satisfied_blockers(
             dependency = ", ".join(dict.fromkeys(resolutions.values()))
             if max_tasks is not None and attempted >= max_tasks:
                 return results
-            # Checked before any ask is answered: the ticket stays blocked,
-            # with its asks intact, until its old handoff is recovered.
-            if (old_failure := exit_failure(cfg, ref)) is not None:
-                drained_slugs.add(ref.id_slug)
-                _replace_result(
-                    results,
-                    _result(ref, "skipped-exit-failure", old_failure,
-                            _operator_name(cfg, ref, ticket)),
-                )
-                continue
 
             # Re-read the ticket and its blockers as one revision. The earlier
             # read established that this task is worth considering; this
@@ -694,6 +685,16 @@ def _drain_satisfied_blockers(
                         detail,
                         _operator_name(cfg, ref, ticket),
                     ),
+                )
+                continue
+
+            # Check the same revision as the asks before answering any of them.
+            if (old_failure := exit_failure_from_blackboard(ref, blocker_text)) is not None:
+                drained_slugs.add(ref.id_slug)
+                _replace_result(
+                    results,
+                    _result(ref, "skipped-exit-failure", old_failure,
+                            _operator_name(cfg, ref, ticket)),
                 )
                 continue
 

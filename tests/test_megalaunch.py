@@ -263,8 +263,9 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
         assert run.results[0].outcome == "skipped-unresolved-blocker"
 
 
+@pytest.mark.parametrize("partial", [False, True])
 def test_megalaunch_drain_skips_an_old_exit_failure_before_answering_asks(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+    repo: Path, monkeypatch: pytest.MonkeyPatch, partial: bool,
 ) -> None:
     from coga.blackboard import append_blocker, open_blockers, update_blackboard
     from coga.step_scripts import record_exit_failure
@@ -279,6 +280,8 @@ def test_megalaunch_drain_skips_an_old_exit_failure_before_answering_asks(
     )
     path = Path(blocked["path"]) / "ticket.md"
     append_blocker(path, actor="claude", reason=f"Depends on {dependency['slug']}")
+    if partial:
+        append_blocker(path, actor="claude", reason="Which region should we use?")
     ticket = Ticket.read(path)
     ticket.frontmatter["status"] = "blocked"
     ticket.write(path)
@@ -293,7 +296,7 @@ def test_megalaunch_drain_skips_an_old_exit_failure_before_answering_asks(
     assert row.outcome == "skipped-exit-failure" and "old failure" in row.detail
     assert run.counts["failed"] == 0
     assert path.read_bytes() == before
-    assert len(open_blockers(path)) == 1
+    assert len(open_blockers(path)) == (2 if partial else 1)
 
 
 def test_megalaunch_drain_keeps_ask_open_when_preparation_refuses(
