@@ -1,6 +1,6 @@
 ---
 title: 'validate-drift: empty-description — title-only live drafts'
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-12-07 13:29
 workflow:
@@ -12,7 +12,6 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 2 (human-executes)
 agent: claude
 ---
 
