@@ -11,4 +11,4 @@ its own `## Blocker reminders` watermark.
 
 ## Recurring
 
-serviced_period: 2026-12-23
+serviced_period: 2026-12-24

@@ -128,3 +128,9 @@ The blackboard is a notepad to be written to often as the human and agent works 
   resolved: [2026-12-23 18:34] [human:nicktoper] Re-blocking with a corrected ask: the first wording named a ticket, which megalaunch would treat as a dependency and release too early.
 
 - [ ] [2026-12-23 18:34] [agent:claude] id=20261223T183414 Wait until at least 3 weeks after the fix PR described in this ticket's Context has merged, and not before 2027-01-13. Checkable from the PR merge date; no human decision needed.
+
+---
+
+## Blocker reminders
+
+- 79612b1e77e3 last_reminded: 2026-12-24 12:26
