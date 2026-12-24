@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 agent: claude
 ---
 
@@ -167,71 +167,99 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+reviewed: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
 branch: coga/megalaunch-strands-the-checkout-on-a-ticket-bran
 base: main
 remote: origin
 
 ## Handoff (implement)
 
-- Implemented and committed as e1e1ca092, rebased on origin/main. All "done means" items have tests.
 - Owner approved the plan in session, including losing Git's push progress meter during `exit` scripts.
 - Search `checkout-failure:` in `events.log` files and `coga/log/` for the follow-up ticket's evidence.
-- Review focus: `launch_script._relay_stderr` (Ctrl-C keeps the 0.25s grace) and the drain check before release.
+
+## Peer review
+
+Codex approved the rebased head below. The original implementation is 5f6c48bef. Review corrections are 6b2cd8456 (failed scripted bump), 9f0dd405b (live partial lines), and 02bd52f6b (drain snapshot). All four patches survived the rebase unchanged, and the remote ticket branch matches HEAD. The Ctrl-C probe used a file as evidence because an interrupted stdout print was unreliable.
 
 ## PR
 
 ```yaml
 title: Record Git's error when an exit script fails and skip old failures in megalaunch
 author: claude
-author_evidence: Implement session ran in Claude Code (Opus 5.6).
-head: e1e1ca092f34ae1beb1bbb983ba0c678057dba74
-base: b326e3977c3f5796a51b4fa01741c8ffb8614585
+author_evidence: >-
+  Claude Code (Opus 5.6) implemented the change. Codex added three corrections during peer review.
+head: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
+base: 15417c1e3c33fdbff4a60e0e2730985a65279a26
 depth: deep
-rationale: Changes how exit scripts are run and when the queue continues; no independent review yet.
-implementation: 'Relays the exit script''s stderr live while keeping the last 4,000 characters, with ANSI
-  codes and URL credentials removed. The text goes into the Step exit failure section and a checkout-failure:
-  line in events.log. Megalaunch logs a failed return and a refused start under the same prefix. A ticket
-  carrying an old failure is reported as skipped-exit-failure and the queue continues; a failure during
-  the run still stops it.'
-deviations: None from the ticket. ticket_git.run_op is unchanged because Git writes to the captured stderr.
-limitations: During exit scripts Git writes to a pipe, so git push loses its progress meter and colours
-  (owner accepted). Very long errors keep only their end. An interrupted run's failed return, and a refused
-  start, go to the session log because no ticket is known. Python 3.11 was not run; native Windows and
-  macOS checks are deferred to release.
+rationale: >-
+  Inspect when the queue continues and which diagnostics reach tracked logs.
+  The stderr relay also serves script phases, and Codex reviewed its own corrections.
+implementation: >-
+  Failed exits keep Git's multiline error in the blackboard and a searchable checkout-failure:
+  event that survives sync. Megalaunch also logs refused starts and failed returns.
+  Sweeps, picks and dependency drains skip old failures without spending a launch slot
+  or answering blocked asks. A new exit failure stops the queue, including when a script
+  propagates a failed bump without an enter hook.
+deviations: "None. Capturing the exit script's stderr keeps the Git helper unchanged."
+limitations: >-
+  Exit hooks use a pipe, so Git loses its push progress meter and terminal colours as accepted.
+  Only the last 4,000 characters of cleaned stderr are kept. Refused starts and failed returns
+  during interruption use the session log. Recovery stays manual. Native Windows and macOS
+  checks are deferred to release.
 files:
-  src/coga/launch_script.py: Shared live stderr relay, used by script phases and exit hooks.
-  src/coga/step_scripts.py: Capture, clean, record and log exit failures.
-  src/coga/text.py: URL credential redaction.
-  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: New skip outcome, drain check before
-    release, failure log lines.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Document the skip and
-    what still stops the queue.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: Document what the failure
-    record holds.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: Document long-running
-    output and coga sync logging.
-  tests/test_megalaunch.py: Drain leaves a ticket with an old failure blocked and untouched.
-  tests/test_step_scripts.py: Round trip, redaction and cap; picked ticket now skips.
-  tests/test_ticket_enter_exit.py: Refused switch end to end, surviving log line, sweep skip, both megalaunch
-    log lines.
+  src/coga/launch_script.py: "Relay flushed bytes immediately and collect complete lines for diagnostics."
+  src/coga/step_scripts.py: "Record and parse multiline exit failures and append the durable log event."
+  src/coga/text.py: "Remove URL credentials before truncation."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: "Log checkout errors, skip old failures and stop on new ones."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Explain skips, stops and log locations."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Describe the failure record and retention."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: "Explain background output and failed sync logging."
+  tests/test_megalaunch.py: "Keep blocked asks intact for partial and complete dependency satisfaction."
+  tests/test_step_scripts.py: "Cover live output, redaction, truncation, picked skips and failed scripted bumps."
+  tests/test_ticket_enter_exit.py: "Exercise Git refusal, sync, sweep continuation and checkout logs."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review belongs to a later workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
+  base: 15417c1e3c33fdbff4a60e0e2730985a65279a26
+  detail: >-
+    Codex reviewed the full rebased diff independently of Claude's implementation session.
+    Reproduced and fixed delayed stderr prompts and a queue continuation after a failed scripted bump.
+    Checked the drain against the same revision as the asks. Re-reviewed all three corrections
+    and compared all four patches across rebase. No outstanding findings.
 checks:
-- command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -rfE -p no:cacheprovider <files>
-  status: passed
-  head: e1e1ca092f34ae1beb1bbb983ba0c678057dba74
-  base: b326e3977c3f5796a51b4fa01741c8ffb8614585
-  detail: 'Full suite: all 91 test files split across 8 concurrent processes, each with its own TMPDIR.
-    3359 passed, 27 skipped, 0 failed in 160s. Pop!_OS 24.04 LTS, Python 3.12.12.'
-- command: .venv/bin/coga validate --task megalaunch-strands-the-checkout-on-a-ticket-branch
-  status: passed
-  head: e1e1ca092f34ae1beb1bbb983ba0c678057dba74
-  base: b326e3977c3f5796a51b4fa01741c8ffb8614585
-  detail: All good (1 tasks checked).
-- command: Native Windows and macOS full suites
-  status: not-run
-  detail: Deferred to release by policy.
+  - command: >-
+      ls -S tests/test_*.py | xargs -P 10 -n 1 bash -c 'd=$(mktemp -d "$TMPDIR/peer.XXXXXX") && TMPDIR="$d" PYTHONPATH="$PWD/src" TERM=dumb .venv/bin/python -m pytest -q -rfE -p no:cacheprovider "$0" > "$TMPDIR/${0##*/}.out" 2>&1'
+    status: passed
+    head: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
+    base: 15417c1e3c33fdbff4a60e0e2730985a65279a26
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.12.12. All 91 files, 3,362 passed, 27 skipped, 0 failed in 110.69s."
+  - command: >-
+      PYTHONPATH=$PWD/src TERM=dumb "$TMPDIR/review311/bin/python" -m pytest -q -rfE -p no:cacheprovider tests/test_step_scripts.py tests/test_ticket_enter_exit.py tests/test_megalaunch.py -k 'exit_failure or scripted_bump or relays_partial or refused_switch or failed_return or refuses_to_start'
+    status: passed
+    head: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
+    base: 15417c1e3c33fdbff4a60e0e2730985a65279a26
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.11.15 in a disposable venv with test extras. 11 passed, 166 deselected, 0 skipped, 0 failed in 20.55s."
+  - command: PYTHONPATH=$PWD/src .venv/bin/python "$TMPDIR/check_interrupt.py"
+    status: passed
+    head: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
+    base: 15417c1e3c33fdbff4a60e0e2730985a65279a26
+    detail: >-
+      Linux Pop!_OS 24.04 LTS, Python 3.12.12. Disposable process-group SIGINT probe.
+      The child waited 80 ms and wrote its cleanup file before the relay returned 130
+      in 10 of 10 trials, 0 skipped, 0 failed in 5.75s.
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/coga validate --task "$COGA_TASK_SLUG"
+    status: passed
+    head: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
+    base: 15417c1e3c33fdbff4a60e0e2730985a65279a26
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.12.12. One task passed in 0.38s."
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 02bd52f6b48cc7222cfac7b2d0450f53266bfa89
+    base: 15417c1e3c33fdbff4a60e0e2730985a65279a26
+    detail: "No whitespace errors."
+  - command: Native Windows and macOS full suites
+    status: not-run
+    detail: "Deferred to release under the repository verification policy."
 ```
