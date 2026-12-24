@@ -1,0 +1,4 @@
+2026-12-23 18:31 v1 [decide-whether-to-prevent-megalaunch-strandings-fr] [human:nicktoper] created (status=active)
+2026-12-23 18:31 v1 [decide-whether-to-prevent-megalaunch-strandings-fr] [agent:claude] blocked: Wait until at least 3 weeks after the PR for megalaunch-strands-the-checkout-on-a-ticket-branch has merged (not before 2027-01-13). Checkable from the PR's merge date; no human decision needed.
+2026-12-23 18:34 v1 [decide-whether-to-prevent-megalaunch-strandings-fr] [human:nicktoper] unblocked (blocked → active): Re-blocking with a corrected ask: the first wording named a ticket, which megalaunch would treat as a dependency and release too early.
+2026-12-23 18:34 v1 [decide-whether-to-prevent-megalaunch-strandings-fr] [agent:claude] blocked: Wait until at least 3 weeks after the fix PR described in this ticket's Context has merged, and not before 2027-01-13. Checkable from the PR merge date; no human decision needed.
