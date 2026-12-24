@@ -1,6 +1,6 @@
 ---
 title: Verify PostHog telemetry with the live clean-wheel proof
-status: blocked
+status: canceled
 owner: nicktoper
 workflow:
   name: brief-for-human
@@ -11,7 +11,6 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 2 (human-executes)
 agent: claude
 ---
 
