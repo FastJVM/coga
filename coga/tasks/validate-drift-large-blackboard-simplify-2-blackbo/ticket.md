@@ -1,6 +1,6 @@
 ---
 title: 'validate-drift: large-blackboard — simplify-2 blackboard over threshold'
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-07 13:29
 workflow:
@@ -12,7 +12,6 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 3 (verify-read-only)
 agent: claude
 ---
 
@@ -143,7 +142,11 @@ Do not trim its blackboard.
 **Executed 2026-12-23 (at the owner's request):** steps 1 and 2 are done. The branch tip
 `4dabd8b9a21b3f7d961d80ddb15be8f1de96030c` was confirmed an ancestor of `origin/main`, then
 the branch was deleted locally and on `origin`; both checks came back empty.
-Remaining: step 3, then the owner bumps to `verify-read-only`.
+
+**Verified 2026-12-23 (verify-read-only): matches the task.** The branch is absent from
+`git for-each-ref refs/heads` and from `git ls-remote --heads origin` (exit 0, 144 heads
+listed). Tip `4dabd8b9a` is an ancestor of `origin/main`, so no commits were lost. The done
+ticket is still in place for Dream's Retro pass.
 
 **Outward-facing action:** deleting the remote branch. Its commits are all in `main`.
 
