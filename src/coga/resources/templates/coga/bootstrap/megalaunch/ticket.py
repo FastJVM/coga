@@ -845,7 +845,7 @@ def _author_if_stub(run: QueueRun, ref: TaskRef) -> None:
         ticket = read_ticket(ref)
     except _READ_ERRORS:
         return
-    if _is_stub(ticket):
+    if _is_stub(ticket) and exit_failure(run.cfg, ref) is None:
         _author_stub(run.cfg, ref, ticket, agent_override=run.agent_override)
 
 
@@ -1026,6 +1026,13 @@ def _candidate_result(
     # run without the branch it expects; the migration rewrites it.
     from coga.workflow import REMOVED_GIT_FIELD_HINT
 
+    # A failed exit can leave the next step pointing at the owner. Report
+    # the unfinished handoff before classifying this as a normal gate. It
+    # predates this launch, so it says nothing about the checkout.
+    if (failure := exit_failure(cfg, ref)) is not None:
+        return _result(
+            ref, "skipped-exit-failure", failure, _operator_name(cfg, ref, ticket),
+        )
     workflow = ticket.workflow
     if isinstance(workflow, dict) and workflow.get("git", "main") != "main":
         return _result(
@@ -1601,13 +1608,7 @@ def _launch_chain(
                 ref, "skipped-unlaunchable", f"status is {ticket.status}",
                 launched=launched,
             )
-        if (failure := exit_failure(cfg, ref)) is not None:
-            if not launched:
-                # An earlier run's failure: this run touched nothing for the
-                # ticket, so it says nothing about the checkout.
-                return _result(
-                    ref, "skipped-exit-failure", failure, _operator_name(cfg, ref, ticket),
-                )
+        if launched and (failure := exit_failure(cfg, ref)) is not None:
             return _result(ref, "failed", failure, launched=True, needs_recovery=True)
         candidate = _candidate_result(cfg, ref, ticket, explicit=explicit)
         if candidate is not None:
