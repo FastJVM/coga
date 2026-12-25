@@ -32,7 +32,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 5 (peer-review)
+step: 6 (open-pr)
 agent: claude
 ---
 
@@ -253,10 +253,9 @@ alias from this repo's `coga/coga.toml`, updated the announcement text in
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
-
 ## Dev
 
+reviewed: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
 branch: coga/v1-08-make-onboarding-a-ticket-and-built-ins-age
 base: main
 remote: origin
@@ -309,131 +308,211 @@ Tested with a patched package copy in a scratch repo, using fake agent binaries.
 
 Not run: the test suite and the clean-install harness.
 
-## Implementation handoff
+## Peer review
 
-- All acceptance criteria are met at `10cdc0150`; evidence is in `## PR`.
-- Owner confirmed the plan on 2026-12-24, including committing the `coga/coga.toml` edit.
-- Reviewer focus: `commands/init.py` next steps, `container.sh` `attended()` /
-  `onboarding_state()`, and the default-agent test matrix at the end of `tests/test_init.py`.
-- Remaining work: none for this step. Existing-repo effects are under `limitations`
-  and belong in the PR description.
+- The owner approved the plan on 2026-12-24, including the `coga/coga.toml` edit.
+- Rebased the implementation onto the ticket-state update on main. Git range-diff
+  confirmed that the implementation patch was unchanged.
+- Reproduced a gap with a scaffold that declares no agents and no installed CLI.
+  The launch suggestion was neutral but the preceding prerequisite named both
+  registry agents. The regression test failed before `17fe9a94e` and passed
+  with the fix. `c94fd31b9` corrects the description of a local test override.
+- The installed wheel passed init and validation in fresh repos with no CLI and
+  with only a Codex stand-in. Checked the old alias and frozen ticket against
+  the new package. Existing repos keep explicit choices.
+- Historical evidence from Claude at `10cdc01501abc4246db78db7ad74ba762a2db9b3`
+  (base `30a8f171adbbb3defb3ac49c880116ee83805476`): 3380 passed, 27 skipped
+  in 266.92s on Pop!_OS 24.04 LTS, Python 3.12.12. A fake Codex executable
+  received chat, chat with an override, both ticket forms and onboarding.
+  The titled interview exited 2 because the stand-in selected no workflow.
 
 ## PR
 
 ```yaml
 title: Make onboarding a launched ticket and built-ins agent-agnostic
 author: claude
-author_evidence: The implement step ran in a Claude Code session (Claude Opus 5.6).
-head: 10cdc01501abc4246db78db7ad74ba762a2db9b3
-base: 30a8f171adbbb3defb3ac49c880116ee83805476
+author_evidence: >-
+  Claude Code (Claude Opus 5.6) implemented the change. Codex added the init advice fix and corrected
+  a test description during peer review.
+head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+base: 5ca8d28f40563794531f2599be40984027f74fb9
 depth: deep
-rationale: Removes a public command, changes which agent runs chat and ticket sessions in
-  existing repos, and has no independent review yet.
-implementation: An empty repo is seeded with plan-your-project, which the user starts with
-  coga launch. The packaged chat, ticket and onboarding tickets name no agent, so the existing
-  fallback to the repo default selects one. Init no longer rewrites agent fields. The clean-install
-  harness runs the onboarding launch.
-deviations: None from the approved design. The owner confirmed including the coga/coga.toml
-  alias removal in this PR.
-limitations: Existing repos are not migrated. Their coga-build ticket and any build line in
-  their own coga.toml keep working; a repo that relied on the default alias uses coga launch
-  coga-build. An existing repo with default_agent = "codex" will see chat and ticket sessions
-  move from Claude to Codex. The clean-install harness checks onboarding only on releases
-  that seed the new ticket. No container clean-install run and no session with a real agent
-  CLI was performed. Native Windows and macOS runs are deferred to release, and the suite
-  ran on Python 3.12, not the 3.11 floor.
+rationale: >-
+  Review the removal of a public command and the change to agent selection for existing installations.
+implementation: >-
+  Fresh empty repos get an active plan-your-project ticket. Run `coga launch plan-your-project`
+  to freeze build/onboarding, seed the first step and record the default agent. The packaged chat
+  and ticket sessions use the existing agent selection rules. Init suggests only declared agents
+  and the clean-install harness runs the onboarding launch.
+deviations: >-
+  None. The owner approved removing the alias from this repo’s own coga/coga.toml.
+limitations: >-
+  Existing repos keep their coga-build ticket and any explicit build alias in their own coga.toml.
+  If you relied on the default alias, use `coga launch coga-build`. With `default_agent = "codex"`,
+  packaged chat and ticket sessions switch from Claude to Codex unless a more specific setting
+  applies. Before first launch, status shows the owner as operator and no step. The harness checks
+  onboarding only on releases that seed the new ticket. Native Windows and macOS checks are deferred
+  to release.
 files:
-  README.md: Replace coga build with coga launch plan-your-project and drop the default-to-Claude
-    claim.
-  coga/coga.toml: Remove this repo's own build alias, an edit the owner requested on 2026-12-24.
-  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: Update documentation for the onboarding
-    launch and unpinned targets.
-  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: Update documentation for the
-    onboarding launch and unpinned targets.
-  docs/contexts/coga-dev/internals/agent-config/SKILL.md: Update documentation for the onboarding
-    launch and unpinned targets.
-  docs/contexts/coga-dev/releasing/SKILL.md: Update documentation for the onboarding launch
-    and unpinned targets.
-  docs/contexts/coga-dev/testing/SKILL.md: Update documentation for the onboarding launch
-    and unpinned targets.
-  docs/contexts/coga-dev/testing/clean-install/SKILL.md: Update documentation for the onboarding
-    launch and unpinned targets.
-  docs/contexts/coga-dev/testing/clean-install/macos-aws/SKILL.md: Update documentation for
-    the onboarding launch and unpinned targets.
-  scripts/clean-install/container.sh: Rename the build phase to onboarding, launch the new
-    ticket, drop older-release paths.
-  scripts/clean-install/windows-walk.ps1: Match the init-passed wording.
-  src/coga/aliases.py: Rename ONBOARDING_TASK and remove the build default alias.
-  src/coga/authoring.py: Correct the docstring now that the packaged ticket sets no agent.
-  src/coga/commands/init.py: Remove agent stamping and point the next step at the onboarding
-    launch and default agent.
-  src/coga/commands/update.py: Scaffold the renamed onboarding ticket.
-  src/coga/config.py: Correct the [authoring] comment.
-  src/coga/launch.py: Reword the missing-onboarding explanation for the new slug.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: Update
-    documentation for the onboarding launch and unpinned targets.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: Update documentation
-    for the onboarding launch and unpinned targets.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: Update
-    documentation for the onboarding launch and unpinned targets.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md: Update documentation
-    for the onboarding launch and unpinned targets.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md: Update documentation
-    for the onboarding launch and unpinned targets.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: Update
-    documentation for the onboarding launch and unpinned targets.
-  src/coga/resources/templates/coga/bootstrap/orient/ticket.md: Remove the agent pin.
-  src/coga/resources/templates/coga/bootstrap/ticket/ticket.md: Remove the agent pin and explain
-    the local override.
-  src/coga/resources/templates/coga/coga.toml: Remove the shipped build alias and say default_agent
-    covers chat and ticket.
-  src/coga/resources/templates/coga/tasks/coga-build/ticket.md: Onboarding ticket renamed,
-    unpinned, with a bare workflow ref and no step.
-  src/coga/resources/templates/coga/tasks/plan-your-project/ticket.md: Onboarding ticket renamed,
-    unpinned, with a bare workflow ref and no step.
-  tests/required_package_resources.txt: Require the renamed ticket.
-  tests/test_aliases.py: Assert that coga build is an unknown command in a fresh repo.
-  tests/test_clean_install_harness.py: Cover the onboarding phase.
-  tests/test_init.py: Cover the unpinned ticket and agent selection in four repo setups across
-    five commands.
-  tests/test_launch.py: Follow the new slug and message.
-  tests/test_packaging.py: Follow the renamed ticket path.
+  README.md: >-
+    Replace coga build with coga launch plan-your-project and drop the default-to-Claude claim.
+  coga/coga.toml: >-
+    Remove this repo's own build alias, an edit the owner requested on 2026-12-24.
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  docs/contexts/coga-dev/internals/agent-config/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  docs/contexts/coga-dev/releasing/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  docs/contexts/coga-dev/testing/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  docs/contexts/coga-dev/testing/clean-install/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  docs/contexts/coga-dev/testing/clean-install/macos-aws/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  scripts/clean-install/container.sh: >-
+    Rename the build phase to onboarding, launch the new ticket, drop older-release paths.
+  scripts/clean-install/windows-walk.ps1: >-
+    Match the init-passed wording.
+  src/coga/aliases.py: >-
+    Rename ONBOARDING_TASK and remove the build default alias.
+  src/coga/authoring.py: >-
+    Correct the docstring now that the packaged ticket sets no agent.
+  src/coga/commands/init.py: >-
+    Remove agent stamping and show only configured choices in the prerequisites and onboarding
+    command.
+  src/coga/commands/update.py: >-
+    Scaffold the renamed onboarding ticket.
+  src/coga/config.py: >-
+    Correct the [authoring] comment.
+  src/coga/launch.py: >-
+    Reword the missing-onboarding explanation for the new slug.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: >-
+    Update documentation for the onboarding launch and unpinned targets.
+  src/coga/resources/templates/coga/bootstrap/orient/ticket.md: >-
+    Remove the agent pin.
+  src/coga/resources/templates/coga/bootstrap/ticket/ticket.md: >-
+    Remove the agent pin and explain the local override.
+  src/coga/resources/templates/coga/coga.toml: >-
+    Remove the shipped build alias and say default_agent covers chat and ticket.
+  src/coga/resources/templates/coga/tasks/coga-build/ticket.md: >-
+    Onboarding ticket renamed, unpinned, with a bare workflow ref and no step.
+  src/coga/resources/templates/coga/tasks/plan-your-project/ticket.md: >-
+    Onboarding ticket renamed, unpinned, with a bare workflow ref and no step.
+  tests/required_package_resources.txt: >-
+    Require the renamed ticket.
+  tests/test_aliases.py: >-
+    Assert that coga build is an unknown command in a fresh repo.
+  tests/test_clean_install_harness.py: >-
+    Cover the onboarding phase.
+  tests/test_init.py: >-
+    Cover four default-agent setups across five commands, the unprepared onboarding ticket and
+    next steps with no declared agents.
+  tests/test_launch.py: >-
+    Follow the new slug and message.
+  tests/test_packaging.py: >-
+    Follow the renamed ticket path.
+  tests/test_ticket.py: >-
+    Distinguish a local interviewer override in the precedence test from the unpinned packaged
+    ticket.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review belongs to the next workflow step, peer-review.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    Codex reviewed the full diff against origin/main independently of Claude’s implementation session.
+    I traced alias expansion, default and override resolution, first-launch preparation, refusal
+    paths, package contents and harness logging. I fixed and self-reviewed the undeclared-agent
+    installation advice and a stale test description, then rechecked the final head. No unresolved
+    findings.
 checks:
-- command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+- command: >-
+    TERM=dumb PYTHONPATH=$PWD/src PIP_CACHE_DIR="$TMPDIR/pip-cache" "$TMPDIR/review-venv/bin/python"
+    -m pytest -q
   status: passed
-  head: 10cdc01501abc4246db78db7ad74ba762a2db9b3
-  base: 30a8f171adbbb3defb3ac49c880116ee83805476
-  detail: 3380 passed, 27 skipped in 266.92s on Pop!_OS 24.04 LTS, Python 3.12.12.
-- command: .venv/bin/python -m coga.cli validate --json
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    3381 passed, 27 skipped in 283.43s, 0 failed on Pop!_OS 24.04 LTS (Linux), Python 3.11.15.
+    The suite uses simulated agent processes.
+- command: >-
+    COGA_SESSION_ROOT="$PWD/coga" PYTHONPATH=$PWD/src "$TMPDIR/review-venv/bin/python" -m coga.cli
+    validate --json
   status: passed
-  head: 10cdc01501abc4246db78db7ad74ba762a2db9b3
-  base: 30a8f171adbbb3defb3ac49c880116ee83805476
-  detail: Exit 0; 0 errors and 50 warnings.
-- command: coga init --user tester; coga validate --json; coga chat; coga chat --agent codex;
-    coga ticket; coga ticket 'Say hello'; coga launch plan-your-project; coga build
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    Exit 0 with 0 errors and 50 warnings (48 obsolete keys and 2 large blackboards) on Pop!_OS
+    24.04 LTS, Python 3.11.15.
+- command: >-
+    UV_CACHE_DIR="$TMPDIR/uv-cache" uv build --wheel --out-dir "$TMPDIR/wheel" && UV_CACHE_DIR="$TMPDIR/uv-cache"
+    uv venv --python 3.11 "$TMPDIR/installed" && UV_CACHE_DIR="$TMPDIR/uv-cache" uv pip install
+    --python "$TMPDIR/installed/bin/python" "$TMPDIR"/wheel/*.whl
   status: passed
-  head: 10cdc01501abc4246db78db7ad74ba762a2db9b3
-  base: 30a8f171adbbb3defb3ac49c880116ee83805476
-  detail: Terminal run in a fresh repo with only a fake codex executable on PATH. Every session
-    ran codex; onboarding froze step 1 and recorded agent codex; validate reported no issues;
-    coga build was an unknown command. The titled ticket then exited 2 as expected because
-    the fake agent chose no workflow.
-- command: 'git grep -nE ''coga[- ]build'' -- '':!docs/archive'' '':!coga/tasks'' '':!coga/log'';
-    grep -rn ''agent: claude'' src/coga/resources'
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    Built the branch wheel and installed it in a clean Python 3.11.15 environment on Pop!_OS 24.04
+    LTS.
+- command: |-
+    coga init --user tester
+    coga validate --json
+    coga status
+    coga build
   status: passed
-  head: 10cdc01501abc4246db78db7ad74ba762a2db9b3
-  base: 30a8f171adbbb3defb3ac49c880116ee83805476
-  detail: Only the exempt slug in coga-dev/current-direction and the test asserting the command
-    is gone; no agent pin remains.
-- command: ./scripts/clean-install/run.sh main
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    Fresh noninteractive wheel install without an agent CLI. One active ticket, owner as operator,
+    no step and no validation issues. The removed command exited 2 as expected.
+- command: |-
+    script -qec "coga init --user tester" /dev/null
+    coga validate --json
+    coga status
+    coga --help | grep -E " (chat|ticket|build) "
+  status: passed
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    Fresh wheel install in a terminal with only a Codex stand-in. Next steps offered only Codex,
+    validation reported no issues and help listed chat and ticket. The installed resolvers selected
+    Codex for all three targets in memory.
+- command: >-
+    git grep -nE 'coga[- ]build' -- ':!docs/archive' ':!coga/tasks' ':!coga/log'; grep -rn 'agent:
+    claude' src/coga/resources
+  status: passed
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    Only the historical ticket slug and the command-removal test matched. No Claude pin matched
+    in package resources.
+- command: >-
+    bash -n scripts/clean-install/container.sh && git diff --check origin/main...HEAD
+  status: passed
+  head: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
+  base: 5ca8d28f40563794531f2599be40984027f74fb9
+  detail: >-
+    Shell syntax and patch whitespace checks passed.
+- command: >-
+    ./scripts/clean-install/run.sh main
   status: not-run
-  detail: Needs a container and an attended, authenticated agent; harness behavior is covered
-    by stub tests.
+  detail: >-
+    The container walk targets main and attended checks require a real authenticated agent. Harness
+    tests used stubs. No live agent or release check ran during review.
 ```
 
 ## Superseded designs
