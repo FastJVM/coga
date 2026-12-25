@@ -103,8 +103,8 @@ Validation reports a frozen step script whose `run.py` does not resolve,
 and a leftover frozen `git:` mode, as `bad-shape`. A later workflow edit affects newly
 frozen tickets. Step context files, script files and inline instructions
 resolve from current definitions. Older snapshots retain their positions and step
-names. Legacy checkout-policy keys are ignored and validation reports them
-as obsolete.
+names. A legacy `checkout:` key on a frozen step is ignored, and validation
+does not report it: leave the snapshot as it is.
 
 When the current definition no longer lists a frozen step, composition and
 validation look for an inline `## <old-step-name>` section in the workflow
