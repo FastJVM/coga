@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from coga.cli import _BUILTIN_COMMANDS, _DEFAULT_ALIASES, _validate_aliases, app, main
-from coga.config import ConfigError
+from coga.config import ConfigError, load_config
 
 
 def _write(path: Path, text: str) -> None:
@@ -152,31 +152,26 @@ def test_default_chat_alias_dispatches_without_user_aliases_section(
     assert captured["argv"] == ["coga", "launch", "bootstrap/orient"]
 
 
-def test_build_is_default_alias_for_launch_coga_build() -> None:
-    """`coga build` is the onboarding entry point — a default alias expanding
-    to `launch coga-build`, not a built-in command."""
-    assert _DEFAULT_ALIASES["build"] == "launch coga-build"
-    assert "build" not in _BUILTIN_COMMANDS
-
-
-def test_default_build_alias_dispatches_without_user_aliases_section(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+def test_build_is_not_a_command_in_a_fresh_repo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A repo whose `coga.toml` has no `[aliases]` still routes `coga build`
-    to the packaged onboarding ticket."""
-    monkeypatch.chdir(repo)
+    """Onboarding is `coga launch plan-your-project`; `coga build` is gone from
+    the built-ins, the default aliases and the shipped `coga.toml`."""
+    assert "build" not in _DEFAULT_ALIASES
+    assert "build" not in _BUILTIN_COMMANDS
+    target = tmp_path / "fresh"
+    result = CliRunner().invoke(app, ["init", str(target), "--user", "marc"])
+    assert result.exit_code == 0, result.output
+    assert "build" not in load_config(target / "coga").aliases
+
+    monkeypatch.chdir(target)
     monkeypatch.setattr("sys.argv", ["coga", "build"])
-    monkeypatch.setattr("coga.cli._register_alias_placeholder", lambda *_: None)
-
-    captured: dict[str, list[str]] = {}
-
-    def fake_app() -> None:
-        import sys
-        captured["argv"] = list(sys.argv)
-
-    monkeypatch.setattr("coga.cli.app", fake_app)
-    main()
-    assert captured["argv"] == ["coga", "launch", "coga-build"]
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    assert "No such command 'build'" in capsys.readouterr().err
 
 
 def test_resolve_conflicts_is_default_alias_for_agent_command_ticket() -> None:
@@ -371,7 +366,7 @@ def test_default_alias_help_registers_outside_repo(
     assert captured["argv"] == ["coga", "launch", "bootstrap/orient", "--help"]
 
 
-@pytest.mark.parametrize("command", ["status", "build"])
+@pytest.mark.parametrize("command", ["status", "chat"])
 def test_main_missing_repo_points_to_init(
     command: str,
     tmp_path: Path,

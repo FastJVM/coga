@@ -1,6 +1,5 @@
 ---
 title: Orient an agent in this coga/ repo
-agent: claude
 contexts:
   - coga/architecture
   - coga/cli
@@ -27,5 +26,6 @@ committing to a ticket up front. For ticket-bound work, exit and `coga launch
 - Work in the current checkout. For Git-backed work, follow
   [coga/git](context:coga/git) and coordinate branch changes with the human.
 
-Launch and usage lines are still logged. Don't edit this ticket except to
-swap `agent:` to whichever agent type matches your `coga.toml`.
+Launch and usage lines are still logged. This ticket names no agent, so the
+session runs on the repo's default agent; `coga chat --agent <name>` picks
+another for one session.

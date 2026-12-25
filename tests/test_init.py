@@ -53,7 +53,7 @@ EXPECTED_FILES = {
     "coga/contexts/.gitignore",
     "coga/contexts/_template/SKILL.md",
     "coga/workflows/_template.md",
-    "coga/tasks/coga-build/ticket.md",
+    "coga/tasks/plan-your-project/ticket.md",
     "coga/recurring/jobs.toml",
     # Neither the retired shared audit log `coga/log.md` nor its union-merge
     # `coga/.gitattributes` is scaffolded any more.
@@ -162,20 +162,13 @@ def _seed_fake_templates(templates: Path) -> None:
         "Ask what the user wants to build.\n",
         encoding="utf-8", newline="\n",
     )
-    (templates / "tasks" / "coga-build").mkdir(parents=True, exist_ok=True)
-    (templates / "tasks" / "coga-build" / "ticket.md").write_text(
+    (templates / "tasks" / "plan-your-project").mkdir(parents=True, exist_ok=True)
+    (templates / "tasks" / "plan-your-project" / "ticket.md").write_text(
         "---\n"
-        "title: coga-build\n"
+        "title: Plan your project\n"
         "status: active\n"
         "owner: new-user\n"
-        "agent: claude\n"
-        "workflow:\n"
-        "  name: build/onboarding\n"
-        "  steps:\n"
-        "  - name: gather-and-spec\n"
-        "    skills: []\n"
-        "    assignee: agent\n"
-        "step: 1 (gather-and-spec)\n"
+        "workflow: build/onboarding\n"
         "---\n"
         "\n"
         "## Description\n"
@@ -331,8 +324,8 @@ def test_init_relocates_contexts_before_empty_repo_onboarding_log(
 
     assert result.exit_code == 0, result.output
     assert (checkout / "docs" / "contexts" / ".gitignore").is_file()
-    assert "[coga-build] [coga:init] created" in (
-        checkout / "coga" / "tasks" / "coga-build" / "events.log"
+    assert "[plan-your-project] [coga:init] created" in (
+        checkout / "coga" / "tasks" / "plan-your-project" / "events.log"
     ).read_text(encoding="utf-8")
 
 
@@ -839,13 +832,13 @@ def test_init_does_not_misidentify_unrelated_coga_path(
     assert "coga uninstall" not in result.output
 
 
-# --- init build ticket ----------------------------------------------------------
+# --- init onboarding ticket ----------------------------------------------------------
 
 
-def test_init_ships_build_ticket_template(
+def test_init_ships_onboarding_ticket_template(
     tmp_path: Path, fake_vendor
 ) -> None:
-    """The coga-build task is a static packaged template: fresh init copies
+    """The plan-your-project task is a static packaged template: fresh init copies
     it verbatim — no prompts, no creating code — and the onboarding chat happens
     at first launch as the workflow's first step. The `--user` name is stamped
     over the `new-user` placeholder so it never ships live."""
@@ -854,15 +847,18 @@ def test_init_ships_build_ticket_template(
     assert result.exit_code == 0, result.output
 
     tasks = target / "coga" / "tasks"
-    ticket = tasks / "coga-build/ticket.md"
+    ticket = tasks / "plan-your-project/ticket.md"
     text = ticket.read_text(encoding="utf-8")
     assert "status: active" in text
-    assert "name: build/onboarding" in text
-    assert "step: 1 (gather-and-spec)" in text
     assert "Empty until the `gather-and-spec` step runs at first launch" in text
     # The placeholder is stamped with the captured name; it never ships live.
     seeded = Ticket.read(ticket)
     assert seeded.owner == "tester"
+    assert seeded.title == "Plan your project"
+    # First launch freezes the workflow and seeds the step and agent.
+    assert seeded.workflow == "build/onboarding"
+    assert "step" not in seeded.frontmatter
+    assert "agent" not in seeded.frontmatter
     assert "new-user" not in text
     # Single-file format: the blackboard rides inside ticket.md behind one
     # fence; no per-task blackboard.md / log.md siblings.
@@ -871,10 +867,10 @@ def test_init_ships_build_ticket_template(
     assert fence_count(text) == 1
     # Directory-form task: `ticket.md` and its own `events.log`, no stray
     # file-form sibling.
-    assert sorted(p.name for p in (tasks / "coga-build").iterdir()) == ["events.log", "ticket.md"]
-    assert not (tasks / "coga-build.md").exists()
-    assert not (tasks / "coga-build" / "blackboard.md").exists()
-    assert not (tasks / "coga-build" / "log.md").exists()
+    assert sorted(p.name for p in (tasks / "plan-your-project").iterdir()) == ["events.log", "ticket.md"]
+    assert not (tasks / "plan-your-project.md").exists()
+    assert not (tasks / "plan-your-project" / "blackboard.md").exists()
+    assert not (tasks / "plan-your-project" / "log.md").exists()
     # The onboarding workflow is a packaged definition resolved at launch,
     # not a copy in the repo.
     assert not (target / "coga" / "workflows" / "build").exists()
@@ -886,10 +882,9 @@ def test_init_ships_build_ticket_template(
     assert "--workflow\n  code/design-then-implement" in onboarding
     assert "--workflow draft-for-human" in onboarding
     assert "such a ticket cannot be launched" in onboarding
-    # Bare init on an empty repo points at `coga build` (the alias that
-    # launches this ticket) rather than at a manual launch.
-    assert "Run `coga build`" in result.output
-    assert "`coga build --agent codex` with Codex" in result.output
+    # Bare init on an empty repo points at launching this ticket.
+    assert "Run `coga launch plan-your-project`" in result.output
+    assert "`coga launch plan-your-project --agent codex` with Codex" in result.output
 
 
 def test_init_records_onboarding_creation_at_runtime(
@@ -913,9 +908,9 @@ def test_init_records_onboarding_creation_at_runtime(
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
 
     assert result.exit_code == 0, result.output
-    events = target / "coga" / "tasks" / "coga-build" / "events.log"
+    events = target / "coga" / "tasks" / "plan-your-project" / "events.log"
     assert events.read_text(encoding="utf-8") == (
-        "2031-02-03 04:05 v1 [coga-build] [coga:init] "
+        "2031-02-03 04:05 v1 [plan-your-project] [coga:init] "
         "created (mode=interactive, status=active)\n"
     )
     assert not (target / "coga" / "log.md").exists()
@@ -923,7 +918,7 @@ def test_init_records_onboarding_creation_at_runtime(
     cfg = load_config(target / "coga")
     refs = list_tasks(cfg)
     assert Ticket.read(refs[0].ticket_path).created == "2031-02-03 04:05"
-    assert creation_times(cfg, refs) == {"coga-build": datetime(2031, 2, 3, 4, 5)}
+    assert creation_times(cfg, refs) == {"plan-your-project": datetime(2031, 2, 3, 4, 5)}
 
 
 def test_init_stamps_new_user_out_of_every_delivered_ticket(
@@ -942,7 +937,7 @@ def test_init_stamps_new_user_out_of_every_delivered_ticket(
         assert "new-user" not in ticket.read_text(encoding="utf-8"), f"new-user survived in {ticket}"
 
 
-def test_init_empty_repo_seeds_onboarding_and_points_at_build(
+def test_init_empty_repo_seeds_onboarding_and_points_at_its_launch(
     tmp_path: Path, fake_vendor
 ) -> None:
     """An empty repo keeps the onboarding ticket and the next-steps coax
@@ -953,7 +948,7 @@ def test_init_empty_repo_seeds_onboarding_and_points_at_build(
     assert result.exit_code == 0, result.output
 
     tasks = target / "coga" / "tasks"
-    assert (tasks / "coga-build/ticket.md").is_file()
+    assert (tasks / "plan-your-project/ticket.md").is_file()
     cfg = load_config(target / "coga")
     # The human-owned workflows are bootstrap batteries too: Dream files
     # drafts with `--workflow brief-for-human`, so they must resolve from the
@@ -965,7 +960,7 @@ def test_init_empty_repo_seeds_onboarding_and_points_at_build(
         )
     assert not (target / "coga" / "workflows" / "autonomy").exists()
     assert not (target / "coga" / "contexts" / "autonomy").exists()
-    assert "Run `coga build`" in result.output
+    assert "Run `coga launch plan-your-project`" in result.output
     assert 'coga ticket "' not in result.output
     assert "Skipped the onboarding ticket" not in result.output
 
@@ -982,10 +977,10 @@ def test_init_filled_repo_skips_onboarding_and_points_at_ticket(
     assert result.exit_code == 0, result.output
 
     tasks = target / "coga" / "tasks"
-    assert not (tasks / "coga-build/ticket.md").exists()  # onboarding pruned
+    assert not (tasks / "plan-your-project/ticket.md").exists()  # onboarding pruned
     assert 'coga ticket "' in result.output
     assert "Skipped the onboarding ticket" in result.output
-    assert "Run `coga build`" not in result.output
+    assert "Run `coga launch plan-your-project`" not in result.output
     assert not (target / "coga" / "log.md").exists()
 
 
@@ -994,7 +989,7 @@ def test_init_hosting_scaffold_repo_seeds_onboarding(
 ) -> None:
     """A repo holding only GitHub's "Initialize this repository with..."
     scaffold (stub README, LICENSE, .gitattributes) is still empty: the
-    onboarding ticket is seeded, so the advertised `coga build` resolves."""
+    onboarding ticket is seeded, so the advertised `coga launch plan-your-project` resolves."""
     target = _make_git_repo(tmp_path / "thinkpick")
     (target / "README.md").write_text("# thinkpick\n", encoding="utf-8", newline="\n")
     (target / "LICENSE").write_text("MIT License\n\n" + "Permission... " * 200, encoding="utf-8", newline="\n")
@@ -1003,11 +998,11 @@ def test_init_hosting_scaffold_repo_seeds_onboarding(
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
     assert result.exit_code == 0, result.output
 
-    assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file()
-    assert "[coga-build] [coga:init] created" in (
-        target / "coga" / "tasks" / "coga-build" / "events.log"
+    assert (target / "coga" / "tasks" / "plan-your-project/ticket.md").is_file()
+    assert "[plan-your-project] [coga:init] created" in (
+        target / "coga" / "tasks" / "plan-your-project" / "events.log"
     ).read_text(encoding="utf-8")
-    assert "Run `coga build`" in result.output
+    assert "Run `coga launch plan-your-project`" in result.output
     assert "Skipped the onboarding ticket" not in result.output
 
 
@@ -1028,11 +1023,11 @@ def test_init_tolerates_bare_slack_webhook_env_on_both_paths(
     assert "$SLACK_WEBHOOK_URL is already set, so opting in is one step" in (
         result.output
     )
-    assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file() is not filled
+    assert (target / "coga" / "tasks" / "plan-your-project/ticket.md").is_file() is not filled
     log = shared_log_text(target / "coga") + ticket_log_text(
-        target / "coga" / "tasks" / "coga-build"
+        target / "coga" / "tasks" / "plan-your-project"
     )
-    assert ("[coga-build] [coga:init] created" in log) is not filled
+    assert ("[plan-your-project] [coga:init] created" in log) is not filled
     assert os.environ["SLACK_WEBHOOK_URL"] == "https://hooks.slack.com/services/xxx"
     cfg = load_config(target / "coga")
     assert cfg.notification_channels == ()
@@ -1043,7 +1038,7 @@ def test_init_next_steps_name_the_agent_cli_prerequisite(
     tmp_path: Path, fake_vendor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With neither CLI installed, init's next steps name the prerequisite —
-    the `coga build` coax otherwise sends a fresh user into a flow whose
+    the `coga launch plan-your-project` coax otherwise sends a fresh user into a flow whose
     "not found" failure arrives only after they've committed to it.
     It names no install location: init does not install an agent CLI. It
     states no lookup requirement either, and sends nobody to edit a `.toml`
@@ -1066,8 +1061,8 @@ def test_init_next_steps_name_the_agent_cli_prerequisite(
     assert "http" not in agent_step
     assert "PATH" not in agent_step
     assert "coga.toml" not in agent_step
-    assert "Run `coga build` with Claude Code" in result.output
-    assert "`coga build --agent codex` with Codex" in result.output
+    assert "Run `coga launch plan-your-project` with Claude Code" in result.output
+    assert "`coga launch plan-your-project --agent codex` with Codex" in result.output
 
 
 def test_init_next_steps_skip_the_prerequisite_when_a_cli_is_installed(
@@ -1129,8 +1124,8 @@ def test_init_filled_repo_ignores_coga_managed_files(
     result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
     assert result.exit_code == 0, result.output
 
-    assert (target / "coga" / "tasks" / "coga-build/ticket.md").is_file()
-    assert "Run `coga build`" in result.output
+    assert (target / "coga" / "tasks" / "plan-your-project/ticket.md").is_file()
+    assert "Run `coga launch plan-your-project`" in result.output
 
 
 # --- name capture + gate helpers ----------------------------------------------
@@ -1181,19 +1176,19 @@ def test_repo_is_empty_false_for_real_readme(tmp_path: Path, readme: str) -> Non
     assert init_cmd._repo_is_empty(target) is False
 
 
-def test_prune_onboarding_tickets_removes_build_ticket(tmp_path: Path) -> None:
-    """The delivered onboarding ticket (coga-build) is pruned on a filled
+def test_prune_onboarding_tickets_removes_onboarding_ticket(tmp_path: Path) -> None:
+    """The delivered onboarding ticket (plan-your-project) is pruned on a filled
     repo; other tasks are left alone."""
     coga_os = tmp_path / "coga"
     tasks = coga_os / "tasks"
-    for name in ("coga-build", "real-work", "_template"):
+    for name in ("plan-your-project", "real-work", "_template"):
         (tasks / name).mkdir(parents=True)
         (tasks / name / "ticket.md").write_text("---\n---\n", encoding="utf-8", newline="\n")
 
     pruned = init_cmd._prune_onboarding_tickets(coga_os)
 
-    assert set(pruned) == {"coga-build"}
-    assert not (tasks / "coga-build").exists()
+    assert set(pruned) == {"plan-your-project"}
+    assert not (tasks / "plan-your-project").exists()
     assert (tasks / "real-work").is_dir()
     assert (tasks / "_template").is_dir()
 
@@ -1237,7 +1232,7 @@ def test_stamp_user_into_delivered_tickets(tmp_path: Path) -> None:
 @pytest.mark.parametrize("name", ["Jane: Doe", "yes", "Nick #1", "[alice]"])
 def test_stamp_user_quotes_yaml_sensitive_names(tmp_path: Path, name: str) -> None:
     coga_os = tmp_path / "coga"
-    ticket_path = coga_os / "tasks" / "coga-build/ticket.md"
+    ticket_path = coga_os / "tasks" / "plan-your-project/ticket.md"
     ticket_path.parent.mkdir(parents=True)
     ticket_path.write_text("---\nowner: new-user\n---\n", encoding="utf-8", newline="\n")
 
@@ -1320,8 +1315,8 @@ def test_init_into_subdir_of_git_repo(
     assert ".coga/" in host_gi
     # A nested init sits in an established host project: onboarding is never
     # seeded, even though the subdir itself started empty.
-    assert not (target / "coga" / "tasks" / "coga-build/ticket.md").exists()
-    assert "Run `coga build`" not in result.output
+    assert not (target / "coga" / "tasks" / "plan-your-project/ticket.md").exists()
+    assert "Run `coga launch plan-your-project`" not in result.output
     assert 'coga ticket "' in result.output
 
 
@@ -2051,7 +2046,7 @@ def test_init_on_a_clone_neither_scans_nor_rewrites_coga_toml(
 
 
 @pytest.mark.parametrize(
-    "have, declared, build_agent, alternative",
+    "have, declared, default_agent, alternative",
     [
         ({"claude"}, ["claude"], "claude", None),
         ({"codex"}, ["codex"], "codex", None),
@@ -2066,13 +2061,13 @@ def test_init_declares_the_agents_the_scan_found(
     monkeypatch: pytest.MonkeyPatch,
     have: set[str],
     declared: list[str],
-    build_agent: str,
+    default_agent: str,
     alternative: str | None,
 ) -> None:
     """End to end: PATH decides what coga.toml declares, which decides the
-    default agent, the delivered ticket's `agent:` and the build coax. With
+    default agent and the onboarding coax. The delivered ticket names no agent. With
     nothing found there is nothing to choose between, so every agent stays
-    declared and the delivered ticket keeps the template default."""
+    declared."""
     target = _make_git_repo(tmp_path / "company")
     real_which = shutil.which
     _agent_picker(monkeypatch, have=have)
@@ -2099,14 +2094,14 @@ def test_init_declares_the_agents_the_scan_found(
     if declared:
         assert load_config(target / "coga").default_agent().name == declared[0]
 
-    onboarding = Ticket.read(target / "coga" / "tasks" / "coga-build/ticket.md")
-    assert onboarding.frontmatter["agent"] == build_agent
+    onboarding = Ticket.read(target / "coga" / "tasks" / "plan-your-project/ticket.md")
+    assert "agent" not in onboarding.frontmatter
 
-    assert f"Run `coga build` with {init_cmd.agent_label(build_agent)}" in result.output
+    assert f"Run `coga launch plan-your-project` with {init_cmd.agent_label(default_agent)}" in result.output
     if alternative is None:
         assert "--agent" not in result.output
     else:
-        assert f"`coga build --agent {alternative}`" in result.output
+        assert f"`coga launch plan-your-project --agent {alternative}`" in result.output
 
 
 @pytest.mark.parametrize(
@@ -2225,9 +2220,6 @@ def test_init_warns_and_keeps_the_packaged_toml_when_configuring_fails(
     assert "declares every supported agent" in result.output
     assert "commented out" not in result.output
     assert "uncomment its [agents.*] table" not in result.output
-    # Nothing stamped: the delivered ticket keeps the template default.
-    onboarding = Ticket.read(target / "coga" / "tasks" / "coga-build/ticket.md")
-    assert onboarding.frontmatter["agent"] == "claude"
 
 
 def test_init_validates_clean_for_every_configured_outcome(
@@ -2459,3 +2451,100 @@ def test_init_ships_no_phone_home(tmp_path, fake_vendor):
     assert not packaged_template_path("recurring", "phone-home").exists()
     assert "phone-home" not in (target / "coga/recurring/jobs.toml").read_text(encoding="utf-8")
     assert "[telemetry]" not in (target / "coga/coga.toml").read_text(encoding="utf-8")
+
+
+# --- agent-agnostic launch targets --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["chat"],
+        ["chat", "--agent", "codex"],
+        ["ticket"],
+        ["ticket", "Write a hello-world script"],
+        ["launch", "plan-your-project"],
+    ],
+    ids=["chat", "chat-override", "bare-ticket", "titled-ticket", "onboarding"],
+)
+@pytest.mark.parametrize(
+    "setup, expected",
+    [
+        ("codex-found", "codex"),
+        ("codex-declared-after-init", "codex"),
+        ("both-default-codex", "codex"),
+        ("both-no-default", "claude"),
+    ],
+)
+def test_fresh_repo_sessions_run_on_the_declared_default_agent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    setup: str,
+    expected: str,
+    command: list[str],
+) -> None:
+    """The packaged chat, ticket and onboarding targets name no agent, so a
+    fresh empty repo runs each on its own default without `--agent`."""
+    import packaged.authoring as authoring
+
+    found = {
+        "codex-found": {"codex"},
+        "codex-declared-after-init": set(),
+    }.get(setup, {"claude", "codex"})
+    target = _make_git_repo(tmp_path / "company")
+    with monkeypatch.context() as scan:
+        _agent_picker(scan, have=found | {"git", "gh"})
+        scan.setattr(init_cmd, "_offer_optional_tools", lambda: None)
+        result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
+    assert result.exit_code == 0, result.output
+
+    coga_os = target / "coga"
+    if setup == "codex-declared-after-init":
+        assert init_cmd._configure_agent_tables(
+            coga_os / "coga.toml", ["codex"]
+        ) == ["codex"]
+    if setup == "both-default-codex":
+        local = coga_os / "coga.local.toml"
+        local.write_text(
+            'default_agent = "codex"\n' + local.read_text(encoding="utf-8"),
+            encoding="utf-8", newline="\n",
+        )
+
+    onboarding = coga_os / "tasks" / "plan-your-project" / "ticket.md"
+    authored = coga_os / "tasks" / "write-a-hello-world-script" / "ticket.md"
+    spawned: list[str] = []
+
+    class _Result:
+        returncode = 0
+
+    def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
+        spawned.append(Path(cmd[0]).name)
+        if authored.is_file():
+            ticket = Ticket.read(authored)
+            ticket.frontmatter["workflow"] = "code/with-review"
+            ticket.write(authored)
+        return _Result()
+
+    monkeypatch.chdir(target)
+    for module in ("coga.launch", "packaged.authoring"):
+        monkeypatch.setattr(f"{module}.interactive_stdio_has_tty", lambda: True)
+        monkeypatch.setattr(
+            f"{module}.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}"
+        )
+    monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
+
+    if command[0] == "ticket":
+        result = CliRunner().invoke(authoring.app, command[1:])
+    elif command[0] == "chat":
+        result = CliRunner().invoke(app, ["launch", "bootstrap/orient", *command[1:]])
+    else:
+        result = CliRunner().invoke(app, command)
+
+    assert result.exit_code == 0, result.output
+    assert spawned == ["codex" if "--agent" in command else expected]
+    if command[0] == "launch":
+        ticket = Ticket.read(onboarding)
+        assert ticket.agent == expected
+        assert ticket.step == "1 (gather-and-spec)"
+        assert isinstance(ticket.workflow, dict)
+        assert ticket.workflow["name"] == "build/onboarding"

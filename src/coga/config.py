@@ -361,8 +361,8 @@ def load_config(repo_root: Path | None = None, *, require_user: bool = True) -> 
             "[secrets] table."
         )
     # `[authoring]` is machine-local: which agent a quota-limited operator
-    # authors with is not repo policy. The committed install-level default is
-    # `bootstrap/ticket`'s own `agent:`.
+    # authors with is not repo policy. The committed equivalent is
+    # `agent:` in a repo-local copy of `bootstrap/ticket`.
     if "authoring" in shared:
         raise ConfigError(
             "[authoring] is machine-local and belongs in coga.local.toml, not "

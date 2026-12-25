@@ -509,22 +509,6 @@ def print_agent_scan() -> list[str]:
     return installed
 
 
-def _template_default_agent(template_root: Traversable) -> str | None:
-    """The default agent type of the packaged coga.toml, or None.
-
-    Mirrors `Config.default_agent`: a top-level `default_agent` naming a
-    declared type wins, else the first-declared `[agents.*]` table.
-    """
-    shared = tomllib.loads(template_root.joinpath("coga.toml").read_text(encoding="utf-8"))
-    agents = shared.get("agents")
-    if not isinstance(agents, dict) or not agents:
-        return None
-    named = shared.get("default_agent")
-    if isinstance(named, str) and named.strip() in agents:
-        return named.strip()
-    return next(iter(agents))
-
-
 _TABLE_START = re.compile(r"^[ \t]*\[")
 
 
@@ -654,23 +638,6 @@ def _configure_agent_tables(
             pass
         return None
     return expected
-
-
-def _stamp_agent_into_delivered_tickets(coga_os: Path, old: str, new: str) -> None:
-    """Point delivered tickets that name the old default agent at the new one.
-
-    The onboarding ticket ships `agent: claude`; once init makes another agent
-    the default, `coga build` should launch that one.
-    """
-    pattern = re.compile(rf"^agent:[ \t]*{re.escape(old)}[ \t]*$", re.M)
-    tasks = coga_os / "tasks"
-    if not tasks.is_dir():
-        return
-    for ticket in sorted(tasks.glob("**/ticket.md")):
-        text = ticket.read_text(encoding="utf-8")
-        new_text, count = pattern.subn(f"agent: {new}", text)
-        if count:
-            ticket.write_text(new_text, encoding="utf-8", newline="\n")
 
 
 def init(
@@ -963,7 +930,6 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
     # and the scan is about this machine.
     _offer_optional_tools()
     found_agent_clis = print_agent_scan() if _interactive() else None
-    template_default_agent = _template_default_agent(template_root)
 
     target.mkdir(parents=True, exist_ok=True)
 
@@ -1006,18 +972,6 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
             if found_agent_clis is None
             else _configure_agent_tables(coga_os / "coga.toml", found_agent_clis)
         )
-        # Point the delivered tickets' `agent:` at the first agent the file
-        # still declares — not the first found, which may be a registry entry
-        # the template never declared a table for.
-        if (
-            configured_agents
-            and template_default_agent is not None
-            and configured_agents[0] != template_default_agent
-        ):
-            _stamp_agent_into_delivered_tickets(
-                coga_os, template_default_agent, configured_agents[0]
-            )
-
         if is_empty:
             # The fresh onboarding ticket also gets an ordinary creation event.
             append_log(
@@ -1058,8 +1012,7 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
     if pruned_onboarding:
         typer.echo(
             "Skipped the onboarding ticket (this dir already has a project), "
-            "so `coga build` is unavailable here — create tasks with "
-            "`coga ticket` when you're ready."
+            "so create tasks with `coga ticket` when you're ready."
         )
     # Read the outcome back off disk rather than inferring it from the scan:
     # after a failed rewrite the packaged file is still there declaring
@@ -1111,7 +1064,7 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
             "software, so the CLI you run is your own:\n"
             "       uv tool install --python 3.11 coga"
         )
-    # `coga build` / `coga launch` drive an agent CLI that init deliberately
+    # `coga launch` and guided authoring drive an agent CLI that init deliberately
     # neither requires nor installs (see `coga.dependencies`) — name the
     # prerequisite here, and only for the user the scan shows has none, so a
     # fresh user isn't sent into the flow only to hit "not found".
@@ -1131,28 +1084,27 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
         )
         steps.append(
             f"No agent CLI was found — coga drives {drivable}. {remedy}"
-            "Agent-backed commands (`coga build`, `coga launch`, "
+            "Agent-backed commands (`coga launch`, `coga chat`, "
             "`coga ticket`) need one."
         )
     if is_empty:
         # Advertise only what coga.toml declares: a one-agent repo has no
-        # `--agent` alternative to offer. With nothing declared, the delivered
-        # ticket still names the template default, and the prerequisite line
-        # above has already said what to do first.
-        build_agent = (
-            declared_agents[0] if declared_agents else template_default_agent
-        ) or AGENT_CLIS[0].name
-        alternatives = "".join(
-            f", or `coga build --agent {name}` with {agent_label(name)}"
-            for name in declared_agents
-            if name != build_agent
-        )
+        # `--agent` alternative to offer, and with nothing declared the
+        # prerequisite line above has already said what to do first.
+        command = f"coga launch {ONBOARDING_TASK}"
+        choice = ""
+        if declared_agents:
+            default = load_config(coga_os).default_agent().name
+            choice = f" with {agent_label(default)}" + "".join(
+                f", or `{command} --agent {name}` with {agent_label(name)}"
+                for name in declared_agents
+                if name != default
+            )
         steps.append(
-            f"Run `coga build` with {agent_label(build_agent)}{alternatives} "
-            "— it launches the coga-build onboarding: one question "
-            "about what you want to build, then an agent-led chat that ends in "
-            "a short vision you sign off on and a flat batch of starter tickets "
-            "you can immediately `coga launch`."
+            f"Run `{command}`{choice} — it launches your first ticket: one "
+            "question about what you want to build, then an agent-led chat "
+            "that ends in a short vision you sign off on and a flat batch of "
+            "starter tickets you can immediately `coga launch`."
         )
     else:
         steps.append(
