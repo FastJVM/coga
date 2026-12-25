@@ -3289,3 +3289,17 @@ def test_megalaunch_cli_exits_1_after_a_failure_and_posts_the_stop_reason(
     assert "Passes: 2\nStopped: no launchable work left" in result.output
     (post,) = posts
     assert post.endswith("; 1 failed; 2 passes; stopped: no launchable work left")
+
+
+@pytest.mark.parametrize("pick", [True, False])
+def test_failed_handoff_is_reported_before_an_owner_gate(repo: Path, monkeypatch, pick):
+    cfg = load_config(repo)
+    task = _ticket(cfg, "Waiting for review", step="2 (review)")
+    _fail_exit(task)
+    _no_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg, selection=[task["slug"]] if pick else None)
+
+    (row,) = run.results
+    assert row.outcome == "failed" and not row.launched
+    assert "push rejected" in row.detail
