@@ -47,13 +47,20 @@ class SyncStopped(SessionPublishError):
 class SyncReport:
     """What `sync_checkout` completed, filled in as it goes."""
 
-    branch: str = ""
+    branch: str
     fast_forwarded_to: str | None = None
     commit: str | None = None
     committed: list[str] = field(default_factory=list)
     pushed_to: str | None = None
     switched_to: str | None = None
-    skipped: str | None = None
+
+
+@dataclass(frozen=True)
+class Checkout:
+    paths: StatePaths
+    branch: str
+    remote: str
+    base: str
 
 
 @dataclass(frozen=True)
@@ -173,13 +180,17 @@ def _droppable(paths: StatePaths, base: str, changes: Changes) -> list[str]:
     return [rel for rel, entry in entries.items() if entry == held.get(rel)]
 
 
-def _leave(paths: StatePaths, base: str, changes: Changes, report: SyncReport) -> None:
-    top = paths.top
+def _check_base(top: Path, base: str) -> None:
     if _ref_tip(top, f"refs/heads/{base}") is None:
         raise SyncStopped(f"`{base}` has no local branch; create it, then run "
                           "`coga sync` again")
     if _checked_out_elsewhere(top, base):
         raise SyncStopped(f"`{base}` is checked out in another worktree")
+
+
+def _leave(paths: StatePaths, base: str, changes: Changes, report: SyncReport) -> None:
+    top = paths.top
+    _check_base(top, base)
     held = set(_droppable(paths, base, changes))
     changes = Changes(changes.tracked,
                       [rel for rel in changes.untracked if rel not in held])
@@ -244,32 +255,39 @@ def _push_base(paths: StatePaths, remote: str, base: str, report: SyncReport) ->
     _out(top, "update-ref", tracking, report.commit)
 
 
-def sync_checkout(coga_root: Path, report: SyncReport) -> None:
-    """Commit every other change, then leave the branch or push the base."""
+def prepare_sync(coga_root: Path) -> Checkout | str:
+    """Check local refusals before publishing. Return a reason for a no-op."""
     top = git_top(coga_root)
     if top is None:
-        report.skipped = "not a Git work tree"
-        return
+        return "not a Git work tree"
     if not head_exists(top):
-        report.skipped = "the branch has no commit yet"
-        return
-    report.branch = _out(top, "branch", "--show-current")
-    if not report.branch:
-        report.skipped = "`HEAD` is detached"
-        return
+        return "the branch has no commit yet"
+    branch = _out(top, "branch", "--show-current")
+    if not branch:
+        return "`HEAD` is detached"
     remote = _remote_for(top)
     if remote is None:
-        report.skipped = "there is no remote"
-        return
+        return "there is no remote"
+    paths = StatePaths.for_root(top, coga_root)
+    _refuse_index(paths, other_changes(paths))
     try:
         base = _expected_base(remote, top)
     except RecurringCheckoutError as exc:
         raise SyncStopped(str(exc)) from exc
-    paths = StatePaths.for_root(top, coga_root)
-    with publish_lock(top):
+    if branch != base:
+        _check_base(top, base)
+    return Checkout(paths, branch, remote, base)
+
+
+def sync_checkout(checkout: Checkout, report: SyncReport) -> None:
+    """Recheck the checkout after publication, then commit and switch or push."""
+    paths = checkout.paths
+    with publish_lock(paths.top):
+        if _out(paths.top, "branch", "--show-current") != checkout.branch:
+            raise SyncStopped("the current branch changed during publication")
         changes = other_changes(paths)
         _refuse_index(paths, changes)
-        if report.branch != base:
-            _leave(paths, base, changes, report)
+        if checkout.branch != checkout.base:
+            _leave(paths, checkout.base, changes, report)
         elif changes.all:
-            _push_base(paths, remote, base, report)
+            _push_base(paths, checkout.remote, checkout.base, report)

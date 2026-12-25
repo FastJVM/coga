@@ -8,7 +8,8 @@ the Coga state paths that differ from `HEAD`: ticket files and logs under
 Without arguments it never commits other files, moves `HEAD` or changes the
 current branch.
 
-With `--leave` (`coga sync` run from a shell passes it), a clean publish is
+With `--leave` (`coga sync` run from a shell passes it), the script checks
+the branch and index before publishing. A clean publish is
 followed by `sync_checkout`: every other uncommitted change goes into one
 commit on the current branch. On a feature branch that commit is not pushed
 and the checkout switches to the base. On the base it is pushed. A report
@@ -31,13 +32,13 @@ from pathlib import Path
 from session_publish import (
     PublishResult,
     SessionPublishError,
-    _expected_base,
-    _remote_for,
     git_top,
     publish_session,
     _out,
 )
-from sync_checkout import SyncReport, left_uncommitted, sync_checkout, unpushed_commits
+from sync_checkout import (
+    Checkout, SyncReport, left_uncommitted, prepare_sync, sync_checkout, unpushed_commits,
+)
 
 PREFIX = "session-exit"
 HINT = "state left unpublished — run `coga sync` to retry"
@@ -56,6 +57,10 @@ def main(argv: list[str]) -> int:
     leaving = bool(argv)
     try:
         root = Path(os.environ["COGA_COGA_OS_ROOT"])
+        checkout = prepare_sync(root) if leaving else None
+        if isinstance(checkout, str):
+            say(f"state left unpublished, no other files committed: {checkout}")
+            return _stopped(root, 0)
         result = publish_session(root, leaving=leaving)
     except SessionPublishError as exc:
         say(f"{exc}; {HINT}")
@@ -72,20 +77,24 @@ def main(argv: list[str]) -> int:
         say(note)
     for warning in result.warnings:
         say(f"warning: {warning}")
-    return _sync(root, result) if leaving else 0
+    return _sync(root, checkout, result) if checkout else 0
 
 
-def _sync(root: Path, result: PublishResult) -> int:
+def _sync(root: Path, checkout: Checkout, result: PublishResult) -> int:
     """Handle every other change, then report what was done and what is left."""
     if result.warnings:
         say("state is published, but the local checkout did not catch up; fix the "
             "warning above, then run `coga sync` again")
-        _name_unpushed(root)
+        if checkout.branch == checkout.base:
+            commits = unpushed_commits(checkout.paths.top, checkout.remote, checkout.base)
+            if commits:
+                say(f"local `{checkout.base}` has commits not on "
+                    f"`{checkout.remote}/{checkout.base}`", commits)
         return _stopped(root, 1)
-    report = SyncReport()
+    report = SyncReport(branch=checkout.branch)
     code = 0
     try:
-        sync_checkout(root, report)
+        sync_checkout(checkout, report)
     except (SessionPublishError, OSError) as exc:
         code = 1
         failure = str(exc)
@@ -101,23 +110,10 @@ def _sync(root: Path, result: PublishResult) -> int:
     if code:
         say(f"stopped: {failure}")
         return _stopped(root, code)
-    if report.skipped:
-        say(f"no other files committed: {report.skipped}")
-    elif not (result.commit or report.commit or report.switched_to or report.fast_forwarded_to):
+    if not (result.commit or report.commit or report.switched_to or report.fast_forwarded_to):
         say("nothing to do")
     _where(root)
     return 0
-
-
-def _name_unpushed(root: Path) -> None:
-    top = git_top(root)
-    remote = _remote_for(top) if top else None
-    if top and remote:
-        base = _expected_base(remote, top)
-        if _out(top, "branch", "--show-current") == base:
-            commits = unpushed_commits(top, remote, base)
-            if commits:
-                say(f"local `{base}` has commits not on `{remote}/{base}`", commits)
 
 
 def _stopped(root: Path, code: int) -> int:

@@ -8,6 +8,10 @@ description: Session-end script — publish every unpublished Coga state path (t
 `coga sync` with no argument runs it on demand. Do not list it as a workflow
 step. `coga/git/session-publish` owns the contract.
 
+Only a shell sync passes `--leave`. It first checks the branch and index.
+For example, staged Coga state or a detached `HEAD` stops the run before
+any state reaches the remote.
+
 1. It lists the Coga state paths that differ from `HEAD`: changed, deleted
    and untracked files under `<coga root>/tasks/` (every `events.log`
    included even when ignored) and pending files under `<coga root>/log/`.

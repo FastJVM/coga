@@ -184,19 +184,25 @@ base.
 
 ## Sync from a shell
 
-`coga sync` with no argument, run as the outermost
-process, continues after a clean publish and commits every other uncommitted
-change ([what it does](../step-scripts/SKILL.md#manual-publish-coga-sync)).
-The automatic publish and a nested sync never do. The rules:
+`coga sync` with no argument, run as the outermost process, checks the
+checkout before publishing any state. On a detached `HEAD`, with no remote
+or no commit yet, it leaves everything local, says why and exits 0.
+It refuses with exit 1 and names the paths when Coga state is staged, a
+staged version differs from its working file, or an untracked directory is
+a nested Git repository. On a feature branch it also refuses if the local
+base is missing or checked out in another worktree. These checks leave the
+remote unchanged. Automatic publication and nested sync skip these checks
+and publish only Coga state.
+
+After the checks, shell sync publishes state and
+[handles the other changes](../step-scripts/SKILL.md#manual-publish-coga-sync).
+The two commits are separate. A later failure leaves published state on
+the base.
 
 - a failed publish, or one with a warning, stops it before any commit;
 - sync excludes Coga state from the commit. It selects every other tracked change,
   even one equal to the base's version. For the switch it drops only
   published Coga state and untracked files identical to the base's copy;
-- it refuses before committing, naming the paths, when a file's staged
-  version differs from its working file, when Coga state is staged, or over
-  an untracked nested Git repository. On a feature branch it also refuses
-  when the local base is missing or checked out in another worktree;
 - on the base it refuses when local commits are not on the remote, or when
   local edits block the fast-forward, so it never pushes a commit it did not
   make. With nothing to commit it neither fetches nor checks for these;
@@ -204,6 +210,4 @@ The automatic publish and a nested sync never do. The rules:
   If a hook changes the set of committed paths, sync stops before switching
   or pushing. Inspect the local commit and the hook before proceeding. A
   rejected push keeps the local commit; run `git pull --rebase`, then
-  `git push`;
-- on a detached `HEAD`, with no remote or no commit yet, it commits nothing,
-  says why and exits 0.
+  `git push`.

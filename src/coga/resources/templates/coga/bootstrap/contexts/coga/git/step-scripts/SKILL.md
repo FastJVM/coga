@@ -119,7 +119,9 @@ and runs even inside another `coga` process.
 Run from a shell (the outermost `coga` process), it also handles every other
 uncommitted change in the repository: modified, deleted, staged, and
 untracked files Git does not ignore, contexts and code alike. It passes
-`--leave` to the `[session] exit` script, which, after a clean publish:
+`--leave` to the `[session] exit` script. That script
+[checks the branch and index](../session-publish/SKILL.md#sync-from-a-shell)
+before publishing any state. After a clean publish it proceeds as follows.
 
 - **on a feature branch**, commits those changes there in one commit, `coga
   sync: uncommitted changes`, does not push it, and switches to the local

@@ -360,6 +360,8 @@ def test_sync_refuses_before_committing(sx, tmp_path, case):
     _seed(sx)
     _push_all(sx)
     sx.git("checkout", "-qb", "feature")
+    _pending_ticket(sx)
+    remote = _remote_head(sx)
     (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
     named = ""
     if case == "partial":
@@ -371,7 +373,6 @@ def test_sync_refuses_before_committing(sx, tmp_path, case):
         sx.git("rm", "-q", "--cached", "staged.py")
         named = "the staged version differs from the working file: staged.py"
     elif case == "state":
-        _pending_ticket(sx)
         sx.git("add", "coga/tasks/note.md")
         named = "Coga state is staged: coga/tasks/note.md"
     elif case == "nested":
@@ -387,6 +388,7 @@ def test_sync_refuses_before_committing(sx, tmp_path, case):
     result = _coga(sx, "sync")
     assert result.returncode == 1, result.stderr
     assert named in result.stderr, result.stderr
+    assert _remote_head(sx) == remote
     assert "left uncommitted" in result.stderr and "\n  code.py\n" in result.stderr
     assert result.stderr.endswith("the checkout is on `feature`\n")
     assert (sx.git("rev-parse", "HEAD"), sx.git("ls-files", "-s")) == (head, index)
@@ -523,33 +525,71 @@ def test_sync_fast_forward_already_contains_the_staged_edit(sx, tmp_path):
     assert sx.git("status", "--porcelain") == ""
 
 
-@pytest.mark.parametrize("case", ["detached", "no-remote"])
+@pytest.mark.parametrize("branch", ["main", "feature"])
+@pytest.mark.parametrize("case", ["state", "partial"])
+def test_sync_refuses_an_unsafe_index_before_publishing_state(sx, branch, case):
+    _seed(sx)
+    _push_all(sx)
+    if branch != "main":
+        sx.git("checkout", "-qb", branch)
+    note = _pending_ticket(sx)
+    code = sx.root / "code.py"
+    code.write_text("edit\n", encoding="utf-8")
+    if case == "state":
+        sx.git("add", "coga/tasks/note.md")
+        reason = "Coga state is staged: coga/tasks/note.md"
+    else:
+        sx.git("add", "code.py")
+        code.write_text("another edit\n", encoding="utf-8")
+        reason = "the staged version differs from the working file: code.py"
+    remote, index = _remote_head(sx), sx.git("ls-files", "-s")
+    working = code.read_bytes(), note.read_bytes()
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert reason in result.stderr and "state left unpublished" in result.stderr
+    assert _remote_head(sx) == sx.git("rev-parse", "HEAD").strip() == remote
+    assert _branch(sx) == branch and sx.git("ls-files", "-s") == index
+    assert (code.read_bytes(), note.read_bytes()) == working
+
+
+@pytest.mark.parametrize("case", ["detached", "no-remote", "unborn"])
 def test_sync_commits_nothing_where_it_cannot_publish(sx, case):
     if case == "detached":
         sx.git("checkout", "-q", "--detach")
-    else:
+    elif case == "no-remote":
         sx.git("remote", "remove", "origin")
+    else:
+        sx.git("checkout", "-q", "--orphan", "fresh")
+    note = _pending_ticket(sx)
     (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
-    head = sx.git("rev-parse", "HEAD")
+    remote = _remote_head(sx)
     result = _coga(sx, "sync")
     assert result.returncode == 0, result.stderr
-    assert "no other files committed" in result.stderr
-    assert ("detached" if case == "detached" else "no remote") in result.stderr
-    assert sx.git("rev-parse", "HEAD") == head and (sx.root / "code.py").exists()
+    reason = {"detached": "detached", "no-remote": "no remote", "unborn": "no commit yet"}
+    assert reason[case] in result.stderr and "unpublished" in result.stderr
+    assert _remote_head(sx) == remote
+    if case == "unborn":
+        assert sx.git("branch", "--list", "fresh") == ""
+    else:
+        assert sx.git("rev-parse", "HEAD").strip() == remote
+    assert note.exists() and (sx.root / "code.py").exists()
 
 
 @pytest.mark.parametrize("nested", [True, False])
 def test_session_end_and_nested_sync_commit_only_coga_state(sx, nested):
     sx.git("checkout", "-qb", "feature")
+    pending = sx.coga_os / "tasks" / "README.md"
+    pending.write_text("n\n", encoding="utf-8")
+    sx.git("add", "coga/tasks/README.md")
     (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
     head = sx.git("rev-parse", "HEAD")
     if nested:
-        _pending_ticket(sx)
         result = _coga(sx, "sync", COGA_SESSION_ROOT=str(sx.coga_os.resolve()))
     else:
         result = _stub(sx)
     assert result.returncode == 0, result.stderr
     assert "published" in result.stderr
+    assert _remote_show(sx, "coga/tasks/README.md") == "n\n"
     assert sx.git("rev-parse", "HEAD") == head and _branch(sx) == "feature"
     assert "?? code.py" in sx.git("status", "--porcelain")
     assert "code.py" not in _remote_files(sx, "code.py")

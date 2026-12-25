@@ -26,7 +26,9 @@ def sync(
     and return its exit code. Use this to retry a failed session publish.
     Inside a launch, the default script publishes only Coga state.
 
-    From a shell, the default script also commits all other changes, including
+    From a shell, the default script checks the branch and index first.
+    Staged Coga state or a detached HEAD stops it before publication.
+    After publishing state it commits all other changes, including
     untracked files Git does not ignore. On a feature branch it keeps the
     commit local and switches to the base. On the base it pushes directly
     without a PR. Check for secrets before running. The report lists every
