@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -82,6 +82,8 @@ When the switch to the ticket branch fails in `git/ticket-enter`, keep Git's err
 
 Tradeoff: sync can commit unfinished work and stray untracked files, and on the base it pushes them without a PR. The single commit and the full path list make that visible, but a secret pushed to the base cannot be taken back by a revert. A sync from a second terminal while an agent works in the same checkout also commits the agent's unfinished work and switches its branch. On a feature branch, the base still lacks the context edits until that branch merges.
 
+Added by the owner during implementation (2026-12-24): when a `coga launch` session ends without a step change (Ctrl+C, `/exit`, a crash or a time limit), run the workflow's `exit` script, so `git/ticket-exit` commits and pushes the ticket branch, publishes the ticket and returns to the base. Coga cannot tell Ctrl+C from another quit, because the agent CLI handles it and exits normally. Tradeoff: unfinished work is pushed to the ticket branch. Recurring runs and megalaunch are unchanged.
+
 ### Done when
 
 - Tests in `tests/test_session_exit.py` cover sync from a shell on a feature branch (code, context, deleted, staged and untracked files committed there, unpushed, checkout on the base) and on the base (committed and pushed), with a default and a relocated contexts directory, and with and without Coga state to publish.
@@ -90,6 +92,7 @@ Tradeoff: sync can commit unfinished work and stray untracked files, and on the 
 - Tests cover a deletion, a revert to the base's version and a mode change on a feature branch (all committed), a partially staged file, staged Coga state, and a base behind its remote.
 - Tests check the report's contents, and that session end and nested sync commit nothing beyond Coga state.
 - A test in `tests/test_ticket_enter_exit.py` covers the added `git/ticket-enter` line and shows that the checkout stays on its starting branch with local edits and the live ticket intact.
+- A test in `tests/test_ticket_enter_exit.py` covers a session that quits, crashes or is interrupted mid-step: branch pushed, checkout on the base, ticket published at the same step, and the next launch resumes.
 - `coga/git/session-publish`, `coga/git/step-scripts` (`Manual publish: coga sync`), the `coga sync` help text and the script docstrings and README describe the new behavior.
 
 ## Context
@@ -215,3 +218,72 @@ Do not auto-commit context edits: they can be unfinished, and they belong to the
 - Tests cover the `git/session-exit` warning with a default and a relocated contexts directory, with and without Coga state to publish, and no warning when contexts are clean.
 - A test covers the `git/ticket-enter` refusal message, and shows that the checkout stays on its starting branch with the local edits and live ticket intact.
 - `coga/git/session-publish` and `coga/git/step-scripts` describe both messages.
+
+## Handoff
+
+Implement (Claude, 2026-12-24) is done and committed. The owner approved the sync plan, including refusing untracked nested Git repositories, and added the Ctrl+C requirement in session.
+
+- Launch runs `exit` for every session that ends without a step change (`_exit_unfinished_step` in `src/coga/launch.py`): Ctrl+C in an agent CLI looks like a normal quit.
+- `git commit --only` is deliberate: Git then refuses during an unfinished merge instead of completing it.
+- Review closely: `_droppable` in `sync_checkout.py` (what may be deleted before the switch) and the new launch exit.
+
+## PR
+
+```yaml
+title: Make coga sync handle every change and return to the base when a session quits
+author: claude
+author_evidence: >-
+  Implement session ran Claude Opus 5.6 in Claude Code.
+head: a430401ca2415044fd01fd97efce0c4e15c8ed37
+base: f4774cebf966f714014ff1e73a46cc1336cbf29e
+depth: deep
+rationale: >-
+  Sync now commits arbitrary files and pushes them on the base, and quitting a
+  launch now pushes the ticket branch. No independent review yet.
+implementation: >-
+  A shell coga sync publishes Coga state, then commits every other change. On a
+  feature branch the commit stays local and the checkout switches to the base;
+  on the base it is pushed. A launch session that ends without a step change
+  runs the workflow exit script. ticket-enter suggests coga sync when a switch fails.
+deviations: >-
+  Two additions agreed with the owner in session: running exit when a session
+  ends mid-step, and refusing untracked nested Git repositories.
+limitations: >-
+  Ctrl+C was tested with simulated session endings, not a real agent CLI. A
+  failed push on quit records a step exit failure that blocks the next launch
+  until coga sync <ticket>. Quitting before any work still pushes an empty
+  ticket branch. Megalaunch and recurring runs are unchanged. Python 3.11 was
+  not run; native Windows and macOS checks are deferred to release.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: "Documents the new behavior."
+  src/coga/commands/sync.py: "Help text for the new behavior."
+  src/coga/launch.py: "Runs the exit script when a session ends without a step change."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Documents the new behavior."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md: "Documents the new behavior."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: "Documents the new behavior."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Documents the new behavior."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md: "Documents the new behavior."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/run.py: "Runs the sync after a clean publish and prints the report."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py: "Drops leave_branch, replaced by sync_checkout."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/sync_checkout.py: "New module that commits other changes, then switches or pushes."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md: "Documents the new behavior."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/run.py: "Suggests coga sync when the switch fails."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: "Docstring names the new caller."
+  tests/required_package_resources.txt: "Lists the new packaged module."
+  tests/test_session_exit.py: "Covers sync from a shell, refusals, failures and unchanged automatic publishes."
+  tests/test_ticket_enter_exit.py: "Covers the ticket-enter hint and sessions ending mid-step."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review belongs to a later workflow step.
+checks:
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp <per chunk> <node ids>
+    status: passed
+    head: a430401ca2415044fd01fd97efce0c4e15c8ed37
+    base: f4774cebf966f714014ff1e73a46cc1336cbf29e
+    detail: >-
+      Full suite, 3395 passed, 27 skipped, 0 failed in 83s; all 3422 collected
+      tests ran, split by node id across 12 parallel processes. Pop!_OS 24.04,
+      Python 3.12.12.
+```
