@@ -198,7 +198,7 @@ def effective_step_role(steps: Sequence[Any], step_index: int) -> str:
     for idx in range(min(step_index, len(steps)), 0, -1):
         entry = steps[idx - 1]
         role = entry.get("assignee") if isinstance(entry, Mapping) else None
-        if role:
+        if role is not None:
             return str(role)
     return "owner"
 
@@ -270,6 +270,8 @@ def resolve_operator(
     label = ref.id_slug if ref is not None else None
     idx = ticket.step_index() if step_index is None else step_index
     if idx is None:
+        if ticket.step is not None and not isinstance(ticket.step, str):
+            raise OperatorResolutionError("`step:` must be a string of the form N (step-name)")
         if ticket.status in TERMINAL_STATUSES:
             # Terminal tasks keep no `step:`, so there is nobody holding them.
             return None
