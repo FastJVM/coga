@@ -22,17 +22,18 @@ A bare or directory run repeats a [sweep](#bare-sweep) and its
 [dependency drain](#dependency-drain) until a pass launches nothing. Each pass
 lists the tickets again, so it picks up new tickets, unblocked tickets and
 tickets whose owner passed a gate, once that state is in this checkout. Work
-that becomes ready after the last pass waits for another run. A run that
-launched something always pays for one extra, empty pass. `--pick` runs its
-selection once, without a drain.
+that becomes ready after the last pass waits for another run. A productive
+sweep normally ends with one extra, empty pass. `--pick` runs its selection
+once, without a drain.
 
 A failed ticket gets one `failed` row and is left alone for the rest of the
 run: not swept, drained, released or retried. The queue then moves on to the
 next ticket, however many have failed. A ticket fails when it cannot be read,
 prepared or started, when its script or agent fails, times out or makes no
 progress, or when its handoff fails. An unexpected error while handling a
-ticket counts too; its traceback goes to stderr. An owner gate, a block, an
-open dependency and a cancellation are normal outcomes.
+ticket counts too. Its traceback goes to stderr. An owner gate, a deliberate
+block, an open dependency and a cancellation are normal outcomes. A recorded
+exit failure takes precedence even if the next step belongs to the owner.
 
 The queue stops early only when the checkout cannot be reused
 ([recovery](#recovery)). An interrupt, or an error that prevents listing the
@@ -88,7 +89,9 @@ comes from the base, so an old copy on a ticket branch never replaces newer
 state. When the base changed the same file, the
 [session publish](../git/session-publish/SKILL.md) rules decide whether the
 two versions merge. If they do not, Megalaunch names the paths and stops
-before changing either version. A switch or fast-forward that fails stops the queue with
+before changing either version. This includes deleting a ticket when the
+base has newer events. A return also stops if restoring an attachment would
+replace a directory. A failed switch or fast-forward stops the queue with
 Git's message. Before switching, it refuses when the branch has commits its
 upstream lacks and names them. Coga never pushes commits, so the next
 publish from the remote tip would leave the branch diverged; push or rebase
@@ -103,9 +106,9 @@ A failed publish appends `session publish failed (exit N)` and the
 
 ### Recovery
 
-After a failure, or when a step ends after `enter` without completing its
-handoff, Megalaunch checks the checkout before it switches or publishes
-anything, with or without step scripts in the workflow. It needs a checked-out
+After a script, agent or enter hook fails, or when a step ends after `enter`
+without completing its handoff, Megalaunch checks the checkout before it
+switches or publishes the item. This applies even without workflow hooks. It needs a checked-out
 branch, nothing staged, and no tracked or untracked changes outside Coga state
 (ignored files do not count). Changes that were there before the run count too, so
 start with a clean checkout.
@@ -202,7 +205,9 @@ finished dependency; other entries keep their asks and answers untouched.
 Partial resolutions update the blocked ticket locally and do not use its
 launch. After all asks are answered, the queue checks the ticket
 can launch and releases it to `active`. A ticket that cannot launch keeps its
-remaining asks.
+remaining asks. Before writing answers, Megalaunch checks that the captured
+ticket still matches the file. A change stops that ticket and preserves the
+new version. A skipped stub can become ready later in the run.
 After a launch the drain restarts at the oldest blocked ticket. It launches
 each ticket at most once per run.
 

@@ -3357,3 +3357,53 @@ def test_drain_preserves_an_exit_failure_recorded_while_checking_dependencies(
     assert open_blockers(path) == before
     (row,) = run.results
     assert row.outcome == "failed" and "push rejected" in row.detail
+
+
+@pytest.mark.parametrize("fail_enter", [False, True])
+def test_megalaunch_reports_a_third_pass_after_an_owner_gate(
+    repo: Path, monkeypatch, fail_enter: bool,
+) -> None:
+    from typer.testing import CliRunner
+    from coga.step_scripts import StepScriptError
+
+    cfg = load_config(repo)
+    gated = _ticket(cfg, "Aaa gated")
+    middle = _ticket(cfg, "Bbb middle", status="paused")
+    _ticket(cfg, "Ccc last")
+    entries = 0
+
+    def enter(cfg, ref, workflow, scope):
+        nonlocal entries
+        if ref.id_slug == gated["slug"]:
+            entries += 1
+            if entries == 2 and fail_enter:
+                raise StepScriptError("cannot reenter")
+        return False
+
+    def handoff(ref):
+        _edit(gated, step="2 (review)")
+
+    def activate(ref):
+        _edit(middle, status="active")
+        return 7
+
+    def resume(ref):
+        _edit(gated, step="1 (implement)")
+        return 127
+
+    monkeypatch.setattr("packaged.megalaunch.run_enter_before_step", enter)
+    monkeypatch.setattr("packaged.megalaunch.notification.post", lambda *a, **kw: None)
+    launched = _spawns(monkeypatch, handoff, activate, resume)
+    result = CliRunner().invoke(app, ["megalaunch"])
+
+    assert result.exit_code == 1
+    assert "aaa-gated: completed" in result.output and " (pass 1)" in result.output
+    assert "ccc-last: failed - agent exited with code 7 (pass 1)" in result.output
+    assert "bbb-middle: failed - agent could not start (exited with code 127) (pass 2)" in result.output
+    if fail_enter:
+        assert "aaa-gated: failed - enter script: cannot reenter (pass 3)" in result.output
+        assert "Passes: 3" in result.output and "- failed: 3" in result.output
+    else:
+        assert "aaa-gated: completed - task done (pass 3)" in result.output
+        assert "Passes: 4" in result.output and "- failed: 2" in result.output
+    assert len(launched) == (3 if fail_enter else 4)
