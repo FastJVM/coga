@@ -116,48 +116,22 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Owner decision (2026-12-24)
 
-## Brief for the owner (2026-12-24)
+Option A. Stop warning about ignored `checkout:` keys on frozen steps.
+The warning suggests a repair that would rewrite historical snapshots.
+Losing visibility of this key is acceptable. Leave the snapshots intact
+and retain other `obsolete-key` checks.
 
-**Goal.** Decide what happens to the `obsolete-key` warnings on frozen
-`checkout:` keys, so Dream stops carrying the class as undecided.
+Created [stop-warning-on-frozen-checkout-keys](../stop-warning-on-frozen-checkout-keys/ticket.md)
+with `code/agent-merge` for implementation, regression coverage, the
+`coga/workflows` update, peer review and merge. Start it from the owner's
+terminal with `coga launch stop-warning-on-frozen-checkout-keys`.
 
-**Current state** (`coga validate --json`, main at bfb1a49d0). 48 warnings on
-9 tickets, down from 97 on 20. PR #1279 merged 2026-11-24, so main now emits
-the warning (`src/coga/validate.py:1140`). No shipped workflow declares the key,
-so new tickets do not get it.
-- 7 done: add-the-megalaunch-dependency-resolution-append-lo,
-  correct-script-tickets-on-which-supervisor-variabl,
-  fix-the-google-skills-dead-helper-invocation-paths,
-  fix-the-windows-aws-walk-step-and-add-the-v1-14-at, v1/microkernel/13, 14, 16
-- 1 canceled: v1/microkernel/17
-- 1 live: v1/04-script-or-agent-one-executor-model-and-one-launch (blocked, step 2)
-
-The terminal tickets are still on disk after the W52 Dream PRs; why Retro has
-not deleted them was not checked.
-
-**Options**
-- A (agent recommendation): delete the `if "checkout" in step:` block. The key is
-  ignored and snapshots must stay intact, so the warning asks for nothing.
-  Costs a small code PR; stale keys become invisible. No context entry needed
-  once the class is empty.
-- B: accept the warnings and record that in `coga-dev/current-direction`.
-  No code change; the warnings stay until the 9 tickets are gone.
-
-**Steps**
-1. Choose A or B.
-2. A: create a `code/*` ticket for the deletion and merge its PR. Keep this
-   ticket open until then. B: add an "In force" entry containing the exact line
-   `validate-drift: obsolete-key`, the decision, the rationale, and the scope
-   (only "workflow step #N ignores its legacy checkout key" on frozen
-   snapshots), then merge it.
-3. Report the result here and run `coga bump` on this ticket.
-
-**Irreversible action.** None in A or B; both revert through Git. Do not edit
-the frozen snapshots or delete tickets just to clear the warnings.
-
-**Done check.** A: `coga validate --json` shows no "legacy checkout key"
-message. B: the tagged entry is on main and covers every remaining member.
-Other `obsolete-key` messages (`scope: repo`, `launch_generation`,
-`period_generation`) are outside both options.
+At 7794d3576, validation found 48 legacy checkout warnings on 9 tickets,
+two unrelated large-blackboard warnings and no errors. The installed
+`coga` uses a separate source tree. On main after merge, run
+`PYTHONPATH="$PWD/src" coga validate --json` to check this checkout.
+Keep this ticket open until the PR is merged and there are zero
+`legacy checkout key` messages. Record the PR and result here, then run
+`coga bump validate-drift-obsolete-key-frozen-workflow-steps`.
