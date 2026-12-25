@@ -32,7 +32,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 3 (review-design)
+step: 4 (implement)
 agent: claude
 ---
 
