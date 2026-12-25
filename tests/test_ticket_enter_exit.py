@@ -1840,3 +1840,25 @@ def test_return_to_start_branch_keeps_mode_when_merging_an_attachment(te, tmp_pa
 
     assert attachment.read_text(encoding="utf-8") == "echo updated\n"
     assert os.access(attachment, os.X_OK)
+
+
+def test_return_to_start_branch_leaves_a_replaced_attachment_in_place(te):
+    from packaged.megalaunch import StartBranchError, return_to_start_branch
+
+    repo, ref, other = te
+    attachment = ref.path / "notes"
+    attachment.write_text("original\n", encoding="utf-8")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Add notes")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", "-q", "-c", "coga/side")
+    attachment.unlink()
+    attachment.mkdir()
+    live = attachment / "draft.txt"
+    live.write_text("unique draft\n", encoding="utf-8")
+
+    with pytest.raises(StartBranchError, match="notes"):
+        return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert live.read_text(encoding="utf-8") == "unique draft\n"
+    assert _branch(repo) == "coga/side"

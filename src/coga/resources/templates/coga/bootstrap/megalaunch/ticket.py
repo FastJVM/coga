@@ -1377,7 +1377,8 @@ def _return_carrying_state(cfg: Config, publisher: Any, top: Path, branch: str) 
                 _git(top, "switch", "--no-overwrite-ignore", branch)
                 notes.append(f"returned to `{branch}` from `{current or 'detached HEAD'}`")
             elif upstream:
-                _git(top, "merge", "--ff-only", "--quiet", upstream)
+                _git(top, "merge", "--ff-only", "--no-autostash",
+                     "--no-overwrite-ignore", "--quiet", upstream)
             moved = True
         finally:
             if moved:
@@ -1423,6 +1424,15 @@ def _plan_carry(
         top, _git(top, "merge-base", "HEAD", destination).stdout.strip(), paths)
     committed = [rel for rel in {**head, **split} if head.get(rel) != split.get(rel)]
     edits = sorted({*live, *committed})
+    # The return saves and restores individual files. Restoring a tracked
+    # file over a directory can silently remove even ignored children.
+    for rel in edits:
+        path = top / rel
+        if path.is_dir() and not path.is_symlink():
+            raise StartBranchError(f"cannot restore a file over directory {rel}")
+        if any((top / parent).is_symlink() or (top / parent).is_file()
+               for parent in Path(rel).parents):
+            raise StartBranchError(f"cannot restore {rel} through a file or symlink")
     recorded = publisher.publish_base.bases(top, edits, head)
     # Publish bases describe the branch sessions publish to. On another start
     # branch, a destination that did not move is still behind the live file.
