@@ -1137,12 +1137,6 @@ def _check_step_shape(
     run = step.get("run")
     if run is not None:
         out.extend(_check_step_run(cfg, task_label, ticket.workflow["steps"], idx, run))
-    if "checkout" in step:
-        out.append(Issue(
-            kind="obsolete-key", task=task_label,
-            message=f"workflow step #{idx} ignores its legacy checkout key",
-            severity="warn",
-        ))
     return out
 
 
