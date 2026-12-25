@@ -248,7 +248,7 @@ def _template(
     instance: str | None = None,
     instance_status: str | None = None,
     error: str | None = None,
-    stale_done: bool = False,
+    leftover: bool = False,
     serviced: bool = False,
 ) -> TemplateStatus:
     """A synthetic `list_templates` row; `instance` is the period task's leaf
@@ -269,7 +269,7 @@ def _template(
         instance=ref,
         instance_status=instance_status,
         error=error,
-        stale_done=stale_done,
+        leftover=leftover,
         serviced=serviced,
     )
 
@@ -291,7 +291,7 @@ def test_recurring_footer_counts_period_states_via_template_due() -> None:
     None of them earns a named line."""
     rows = [
         _template("fresh"),
-        _template("stale", instance="stale", instance_status="done", stale_done=True),
+        _template("stale", instance="stale", instance_status="done", leftover=True),
         _template("reaped", serviced=True),
         _template("live", instance="live", instance_status="active"),
     ]

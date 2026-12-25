@@ -435,7 +435,7 @@ def _print_table(scan: DueScan) -> None:
 
 @dataclass
 class _Publication:
-    """What this sweep or named launch reports: the finished leftovers it
+    """What this sweep or named launch reports: the leftover runs it
     deleted and whether an outcome line failed to reach the session log.
     The worktree's final push publishes everything (`run_in_worktree`).
     """
@@ -488,7 +488,7 @@ def _report_open_run(
         reason += f": {task.detail}"
     detail = (
         f"{task.ref.id_slug} is {task.status}; the sweep creates no new run "
-        "until a human finishes or deletes it"
+        "until a human finishes, cancels or deletes it"
     )
     if task.detail:
         detail += f". {task.detail}"
@@ -514,7 +514,7 @@ def _report_scan(
     line here; created runs get theirs after they launch.
     """
     for ref in scan.removed_runs:
-        typer.echo(f"Deleted finished run {ref.id_slug}")
+        typer.echo(f"Deleted leftover run {ref.id_slug}")
     for task in scan.tasks:
         if task.created and task.ref is not None:
             typer.echo(f"Created {task.ref.id_slug}")
@@ -1125,11 +1125,11 @@ def _run_named(
         _log_outcome(cfg, pub, name, _current_period(cfg, name), "failed", str(exc))
         return 2
     for removed in pub.removed:
-        typer.echo(f"Deleted finished run {removed.id_slug}")
+        typer.echo(f"Deleted leftover run {removed.id_slug}")
     if not outcome.created:
         status, detail = run_status(cfg, outcome.ref)
         typer.echo(
-            f"{outcome.ref.id_slug} is an open run ({status}); finish or delete it "
+            f"{outcome.ref.id_slug} is an open run ({status}); finish, cancel or delete it "
             "before launching recurring/" + name,
             err=True,
         )

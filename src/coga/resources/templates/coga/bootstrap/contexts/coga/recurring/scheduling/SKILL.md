@@ -43,7 +43,7 @@ is one template error that leaves healthy jobs running.
 
 For each enabled template, in order:
 
-1. A `done` run ticket without a `## Step exit failure` record is a leftover:
+1. A `done` or `canceled` run ticket without a `## Step exit failure` record is a leftover:
    it is deleted (and its removal published with the sweep's state commit).
 2. The sweep skips every other open run, alerts its owner and logs
    `skipped (open run (<status>))`. For a blocked run, the alert and log

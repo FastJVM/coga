@@ -30,15 +30,22 @@ is parked and ignored.
   worktree's push publishes the removal. A `done` leftover (one finished by
   hand without that script) is deleted by the next sweep unless it carries
   a `## Step exit failure` record; `coga sync <ref>` retries that handoff.
+- Canceling a run (`coga mark canceled recurring/<name> --message <reason>`)
+  frees its job: once the cancellation is on the base, the next sweep or named
+  launch deletes the run like a `done` leftover, under the same exception. Its
+  events, the reason included, move to the retired log. `serviced_period:`
+  does not change, so the job runs again in its next period; to rerun the
+  current one, use `coga recurring launch <name>`. To pause a job, disable or
+  park it ([selection and state](templates/SKILL.md#selection-and-state)).
 - A run the launch leaves open (timeout, failed `ticket.py`, refused or
   unfinished agent session) is blocked by the runner as actor
   `system:recurring`, through the same write as `coga block`. That ticket is
   the failure record: answer it with `coga unblock`, then `coga launch` it to
-  completion, or delete it. That work happens in your own checkout, outside
+  completion, or cancel or delete it. That work happens in your own checkout, outside
   any recurring worktree; commit and push the result, including the run's
   removal, yourself. When a step hands off to a human, the open ask
   names the person whose action the workflow needs.
-- While a run ticket exists in any status, the template is an **open run**:
+- While any other run ticket exists, the template has an **open run**:
   the sweep skips it and reports its status and any open ask or pending
   exit handoff in the [alert and outcome line](scheduling/SKILL.md#what-a-sweep-does-per-template).
   `--force` does not override this.
@@ -108,7 +115,7 @@ run from. The command ticket is temporary and will be removed.
 
 It writes the greatest valid ledger period into each enabled template's
 `## Recurring` section (creating a package-backed job's carrier when needed)
-and never lowers a value already there. It deletes `done` run tickets unless
+and never lowers a value already there. It deletes `done` and `canceled` run tickets unless
 they carry a pending exit handoff, and lists every other run as an open run.
 It reports malformed ledger lines and refs whose template is absent or
 parked; a template with only malformed lines needs `serviced_period:` set by
@@ -123,7 +130,7 @@ A sweep never runs this migration. If the tree being swept contains
 temporary format bridge ([coga/git/format-migration](../git/format-migration/SKILL.md))
 still covers a named launch: it asks first when attended, and otherwise
 refuses with the command. The bridge uses the same selection rules: it keeps
-a higher existing value, deletes eligible `done` runs and retires their logs,
+a higher existing value, deletes eligible `done` and `canceled` runs and retires their logs,
 and leaves open runs and pending exit handoffs.
 
 ## Checkout policy

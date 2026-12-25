@@ -90,16 +90,16 @@ def _print_templates_table(
             )
             continue
         name = s.name if s.origin != "package" else f"{s.name} [dim](bundled)[/dim]"
-        if s.instance is not None and s.stale_done:
+        if s.instance is not None and s.leftover:
             state = "due" if s.due else "ran this period"
             period = (
-                f"[yellow]finished run, deleted next sweep — {state}"
+                f"[yellow]{s.instance_status} run, deleted next sweep — {state}"
                 f" · {s.instance.id_slug}[/yellow]"
             )
         elif s.instance is not None:
             period = (
                 f"[red]open run ({s.instance_status}) — skipped until "
-                f"finished or deleted · {s.instance.id_slug}[/red]"
+                f"finished, canceled or deleted · {s.instance.id_slug}[/red]"
             )
         elif s.due:
             period = "[green]due — not created[/green]"

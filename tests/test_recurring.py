@@ -56,6 +56,7 @@ from coga.workspace_discovery import discover_coga_repos
 from conftest import (
     derived_operator,
     init_git_repo,
+    retired_log_text,
     seed_recent_activity,
     shared_log_text,
     ticket_log_text,
@@ -965,7 +966,7 @@ def test_recurring_list_reports_prior_period_done_task_as_due(repo: Path) -> Non
     current = list_templates(cfg, now=week_17)[0]
     assert current.instance == first.tasks[0].ref
     assert current.instance_status == "done"
-    assert current.stale_done is True
+    assert current.leftover is True
     assert current.open_run is False
     assert current.serviced is True
     assert current.due is False
@@ -975,7 +976,7 @@ def test_recurring_list_reports_prior_period_done_task_as_due(repo: Path) -> Non
     )[0]
     assert next_period.instance == first.tasks[0].ref
     assert next_period.instance_status == "done"
-    assert next_period.stale_done is True
+    assert next_period.leftover is True
     assert next_period.due is True
     # The read-only view does not delete the leftover itself.
     assert Ticket.read(first.tasks[0].ref.ticket_path).status == "done"
@@ -1326,7 +1327,7 @@ def test_scan_due_deletes_a_done_leftover_and_skips_the_serviced_period(
     assert scan.tasks[0].open_run is False
     assert scan.due == []
     log = shared_log_text(cfg.repo_root)  # sweep lines: the session log
-    assert "deleted finished run left by an earlier completion" in log
+    assert "deleted leftover done run" in log
 
     # The next period creates a fresh run.
     later = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
@@ -1334,16 +1335,65 @@ def test_scan_due_deletes_a_done_leftover_and_skips_the_serviced_period(
     assert later.removed_runs == []
 
 
-def test_scan_due_keeps_a_done_run_with_a_pending_exit_handoff_open(
-    repo: Path,
+def test_canceling_a_run_frees_its_job_for_the_next_period(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A `done` run carrying `## Step exit failure` is a pending handoff: an
+    """The next sweep deletes a canceled run and keeps its events. The period
+    it serviced stays serviced; the following one gets a new run."""
+    cfg = load_config(repo)
+    now = datetime(2026, 4, 22, 10, 0, 0)
+    ref = scan_due(cfg, now=now).tasks[0].ref
+    monkeypatch.chdir(repo)
+    canceled = CliRunner().invoke(
+        app, ["mark", "canceled", ref.id_slug, "--message", "script fixed"]
+    )
+    assert canceled.exit_code == 0, canceled.output
+    listed = list_templates(cfg, now=datetime(2026, 4, 29, 10, 0, 0))[0]
+    assert (listed.leftover, listed.open_run, listed.due) == (True, False, True)
+
+    same_period = scan_due(cfg, now=now)
+
+    assert [r.id_slug for r in same_period.removed_runs] == [ref.id_slug]
+    assert not ref.path.exists()
+    assert same_period.open_runs == []
+    assert same_period.due == []
+    assert "script fixed" in retired_log_text(repo, ref.id_slug)
+    assert "deleted leftover canceled run" in shared_log_text(repo)
+
+    later = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
+    assert [t.ref.id_slug for t in later.due] == [ref.id_slug]
+
+
+def test_scan_due_replaces_a_canceled_run_when_the_job_is_due(repo: Path) -> None:
+    """One sweep both deletes the canceled run and creates the due one."""
+    cfg = load_config(repo)
+    ref = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0)).tasks[0].ref
+    for now, force in (
+        (datetime(2026, 4, 29, 10, 0, 0), False),
+        (datetime(2026, 4, 29, 10, 0, 0), True),
+    ):
+        ticket = Ticket.read(ref.ticket_path)
+        ticket.frontmatter["status"] = "canceled"
+        ticket.write(ref.ticket_path)
+
+        scan = scan_due(cfg, now=now, force=force)
+
+        assert [r.id_slug for r in scan.removed_runs] == [ref.id_slug]
+        assert [t.created for t in scan.due] == [True]
+        assert Ticket.read(ref.ticket_path).status == "active"
+
+
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_scan_due_keeps_a_closed_run_with_a_pending_exit_handoff_open(
+    repo: Path, status: str,
+) -> None:
+    """A closed run carrying `## Step exit failure` is a pending handoff: an
     open run, never deleted, even under `--force`."""
     cfg = load_config(repo)
     first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
     ref = first.tasks[0].ref
     ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "done"
+    ticket.frontmatter["status"] = status
     ticket.frontmatter.pop("step", None)
     ticket.write(ref.ticket_path)
     append_blackboard_report(
@@ -1357,7 +1407,7 @@ def test_scan_due_keeps_a_done_run_with_a_pending_exit_handoff_open(
         assert ref.ticket_path.is_file()
         task = scan.tasks[0]
         assert task.open_run is True
-        assert task.status == "done"
+        assert task.status == status
         assert "rejected push" in task.detail
         assert scan.due == []
 
@@ -1630,9 +1680,8 @@ def test_headless_scan_reports_an_existing_run_as_open_not_as_a_script(
     assert Ticket.read(outcome.ref.ticket_path).status == status
 
 
-@pytest.mark.parametrize("status", ["canceled", "blocked"])
 def test_headless_scan_does_not_refuse_unlaunchable_current_period(
-    repo: Path, status: str
+    repo: Path,
 ) -> None:
     """An existing run nothing would launch is an open run, not an agent
     refusal, even in a sweep that cannot spawn agents."""
@@ -1641,7 +1690,7 @@ def test_headless_scan_does_not_refuse_unlaunchable_current_period(
         cfg, "weekly-check", now=datetime(2026, 4, 22, 10, 0, 0)
     )
     ticket = Ticket.read(outcome.ref.ticket_path)
-    ticket.frontmatter["status"] = status
+    ticket.frontmatter["status"] = "blocked"
     ticket.write(outcome.ref.ticket_path)
 
     scan = scan_due(
@@ -1654,7 +1703,7 @@ def test_headless_scan_does_not_refuse_unlaunchable_current_period(
     assert "weekly-check" not in _agent_refusals(scan)
     assert scan.errors == []
     [task] = [task for task in scan.tasks if task.template == "weekly-check"]
-    assert task.status == status
+    assert task.status == "blocked"
     assert task.open_run is True
     assert task not in scan.due
 
@@ -2972,11 +3021,11 @@ def test_scan_due_skips_an_active_run_left_by_a_dead_sweep(repo: Path) -> None:
     assert second.open_runs == [existing]
 
 
-@pytest.mark.parametrize("status", ["blocked", "canceled"])
+@pytest.mark.parametrize("status", ["active", "blocked"])
 def test_scan_due_skips_an_open_run_in_any_status_even_under_force(
     repo: Path, status: str
 ) -> None:
-    """Any non-`done` run is an open run: `--force` does not relaunch,
+    """A run that is not closed is an open run: `--force` does not relaunch,
     reactivate or replace it, and a headless forced sweep does not report it
     as an agent refusal."""
     cfg = load_config(repo)
@@ -3488,10 +3537,11 @@ def test_recurring_launch_skips_an_active_orphan(
     assert "skipped" not in ticket_log_text(orphan.ref.path)
 
 
-def test_recurring_launch_deletes_a_done_leftover_and_runs_again(
-    dream_repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_recurring_launch_deletes_a_leftover_and_runs_again(
+    dream_repo: Path, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
-    """A named launch is an explicit request: a `done` leftover is deleted
+    """A named launch is an explicit request: a closed leftover is deleted
     and the current period runs again, whatever `serviced_period` says."""
     calls: list[str] = []
     monkeypatch.setattr(
@@ -3502,17 +3552,20 @@ def test_recurring_launch_deletes_a_done_leftover_and_runs_again(
     assert first.exit_code == 0, first.output
     cfg = load_config(dream_repo)
     [ref] = list_tasks(cfg)
-    assert Ticket.read(ref.ticket_path).status == "done"  # leftover
+    ticket = Ticket.read(ref.ticket_path)
+    assert ticket.status == "done"  # leftover
+    ticket.frontmatter["status"] = status
+    ticket.write(ref.ticket_path)
 
     result = CliRunner().invoke(app, ["recurring", "launch", "dream"])
 
     assert result.exit_code == 0, result.output
-    assert "Deleted finished run recurring/dream" in result.output
+    assert "Deleted leftover run recurring/dream" in result.output
     assert "Created recurring/dream" in result.output
     assert calls == ["recurring/dream", "recurring/dream"]
     period = read_serviced_period(dream_repo / "recurring" / "dream" / "ticket.md")
     lines = _sweep_lines(cfg, "dream")
-    assert any("deleted finished run left by an earlier completion" in l for l in lines)
+    assert any(f"deleted leftover {status} run" in l for l in lines)
     assert [l for l in lines if f"run {period} ok" in l].__len__() == 2
 
 
@@ -3647,7 +3700,7 @@ def test_forced_dream_rerun_creates_a_fresh_run_with_the_new_default_agent(
 
     rerun = CliRunner().invoke(app, ["recurring", "--force"])
     assert rerun.exit_code == 0, rerun.output
-    assert "Deleted finished run recurring/dream" in rerun.output
+    assert "Deleted leftover run recurring/dream" in rerun.output
     assert seen == ["claude", "codex"]
 
 
@@ -4036,7 +4089,7 @@ def test_open_run_skip_alert_names_the_blocked_runs_failure_line(
     [alert] = [a for a in alerts if "recurring/script-check* skipped" in a]
     assert alert.endswith(
         "recurring/script-check is blocked; the sweep creates no new run until "
-        f"a human finishes or deletes it. Open ask: ticket.py exited 1: {failure}"
+        f"a human finishes, cancels or deletes it. Open ask: ticket.py exited 1: {failure}"
     )
     line = _sweep_lines(load_config(repo), "script-check")[-1]
     assert line.endswith(

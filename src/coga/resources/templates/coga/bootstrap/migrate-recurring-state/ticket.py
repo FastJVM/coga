@@ -2,9 +2,9 @@
 
 Recurring used to decide "already serviced" by reading `created|reused
 recurring/<name> for <period>` lines back from `coga/log.md`. It now reads the
-template's own `## Recurring` / `serviced_period:` field, and finished runs are
-deleted at completion. Until a template is migrated the sweep, a named launch,
-and `coga validate` refuse it rather than re-fire a serviced period.
+template's own `## Recurring` / `serviced_period:` field. Until a template is
+migrated the sweep, a named launch, and `coga validate` refuse it to avoid
+repeating a serviced period.
 
 Run from the repo, after upgrading coga::
 
@@ -19,11 +19,11 @@ already there. Malformed ledger lines are reported; a template with only
 malformed lines is left for a human to set `serviced_period:` by hand. Refs
 whose template is gone or not enabled are reported and skipped.
 
-It also lists run tickets under `coga/tasks/recurring/`. A `done` run is
+It also lists run tickets under `coga/tasks/recurring/`. A `done` or `canceled` run is
 deleted with `--apply`, unless it carries a pending exit handoff (`## Step exit
 failure`): finish that with `coga sync <slug>` first. Any other run is an open
-run the sweep now skips (with a notification) until a human finishes or
-deletes it.
+run the sweep now skips (with a notification) until a human finishes,
+cancels or deletes it.
 
 The changes stay in the working tree; commit and publish them like any other
 edit. Running it again after `--apply` reports nothing to do.
@@ -169,18 +169,18 @@ def _migrate_runs(cfg: Config, *, apply: bool) -> tuple[list[str], int]:
             problems += 1
             lines.append(f"{slug}: unreadable run ticket: {exc}")
             continue
-        if status != "done":
+        if status not in ("done", "canceled"):
             lines.append(
                 f"{slug}: open run ({status}); the sweep skips recurring/"
-                f"{slug.split('/', 1)[1]} until a human finishes or deletes it"
+                f"{slug.split('/', 1)[1]} until a human finishes, cancels or deletes it"
             )
             continue
         failure = exit_failure(cfg, ref)
         if failure is not None:
-            lines.append(f"{slug}: done run with a pending exit handoff kept; {failure}")
+            lines.append(f"{slug}: {status} run with a pending exit handoff kept; {failure}")
             continue
         if not apply:
-            lines.append(f"{slug}: would delete finished run")
+            lines.append(f"{slug}: would delete {status} run")
             continue
         try:
             with record_changes(cfg, lambda: deletion_paths(cfg, ref.path)) as working:
@@ -188,9 +188,9 @@ def _migrate_runs(cfg: Config, *, apply: bool) -> tuple[list[str], int]:
                 run_delete_task(working, replace(ref, path=directory))
         except DeleteTaskError as exc:
             problems += 1
-            lines.append(f"{slug}: cannot delete finished run: {exc}")
+            lines.append(f"{slug}: cannot delete {status} run: {exc}")
             continue
-        lines.append(f"{slug}: deleted finished run")
+        lines.append(f"{slug}: deleted {status} run")
     return lines, problems
 
 
