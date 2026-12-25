@@ -3303,3 +3303,22 @@ def test_failed_handoff_is_reported_before_an_owner_gate(repo: Path, monkeypatch
     (row,) = run.results
     assert row.outcome == "failed" and not row.launched
     assert "push rejected" in row.detail
+
+
+def test_drain_rechecks_a_skipped_stub_after_a_later_launch(repo: Path, monkeypatch):
+    cfg = load_config(repo)
+    done = _ticket(cfg, "Dependency", status="done", step=None)
+    stub = _ticket(cfg, "Aaa missing workflow", workflow=None, step=None)
+    ready = _ticket(cfg, "Bbb ready")
+    for task in (stub, ready):
+        _block_on(task, f"Depends on {done['slug']}")
+
+    def supply_workflow(ref):
+        _edit(stub, workflow="code")
+        _finish(ref)
+
+    launched = _spawns(monkeypatch, supply_workflow)
+    run = run_megalaunch(cfg)
+
+    assert launched == [ready["slug"], stub["slug"]]
+    assert run.counts["drained"] == 2 and len(run.results) == 2

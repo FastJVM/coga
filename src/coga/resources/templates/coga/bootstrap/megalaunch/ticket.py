@@ -283,8 +283,7 @@ class QueueRun:
         result = replace(result, pass_number=self.pass_number)
         earlier = [row for row in self.results if row.slug == result.slug]
         if result.provisional:
-            if any(not row.provisional or (row.drained and not result.drained)
-                   for row in earlier):
+            if any(not row.provisional for row in earlier):
                 return
             if earlier:
                 self.results[self.results.index(earlier[0])] = result
@@ -590,6 +589,7 @@ def _drain_satisfied_blockers(run: QueueRun) -> None:
             if run.stop_reason is not None:
                 return
             if result.launched:
+                run.drained.add(ref.id_slug)
                 break
         else:
             return
@@ -678,8 +678,6 @@ def _drain_candidate(
         # progress does not consume the task's one drain launch.
         failed = _resolve_partial_dependency_blockers(cfg, ref, ticket, answers=answers)
         return failed or unresolved(ticket, remaining)
-
-    run.drained.add(ref.id_slug)
 
     # Validate the prospective launch before writing anything.
     # `_release_for_launch` then writes the release to `active`, the
