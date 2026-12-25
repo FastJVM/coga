@@ -17,7 +17,8 @@ Script-backed recurring task. `coga launch` runs the period task's reserved
 the event logs with the template's `report.py` — a header naming the
 configured user, total tokens split into non-cache-read and cache-read
 amounts, sessions, the four token categories, labeled per-agent and per-model
-splits, the unknown-session floor — and
+splits, a per-user split with agent/model rows under each user, the
+unknown-session floor — and
 posts it once to the important Slack route with `fatal=False`, so a delivery
 miss is reported without leaving the period `active`. The same text is
 printed ad hoc by `python coga/recurring/usage-report/report.py`.

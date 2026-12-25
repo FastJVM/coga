@@ -121,6 +121,9 @@ Secrets are minted per step from the freshly read config and ticket.
 - `include_blocker_preamble=False` and `stateless_identity` for authoring.
 - `launch_context` selects the one session-conduct layer
   (`coga/prompt-composition`).
+- `delegated_run_owner`: recurring delegation only, through
+  `launch_with_before_spawn`; the run's owner (`""` when it has none), for
+  [usage attribution](../activity-capture/SKILL.md#user-attribution).
 
 Otherwise argv is
 `<cli> [launch_args...] [name_flag title] [session_id_flag uuid] <prompt>`.

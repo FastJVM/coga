@@ -18,6 +18,8 @@ from coga.repl_supervisor import terminal_text
 
 
 USAGE_SCHEMA = 2
+# Group label of records without a `user`.
+UNATTRIBUTED = "(unattributed)"
 MAX_ACTIVITY_CHARS = 500
 MAX_FAILURE_OUTPUT_CHARS = 4096
 TRUNCATION_MARKER = "…"
@@ -111,6 +113,8 @@ class UsageRecord:
     exit_kind: ExitKind | None = None
     failure_output: str | None = None
     failure_exception: str | None = None
+    # Who the tokens are attributed to; null on records written before the field.
+    user: str | None = None
     schema: int = USAGE_SCHEMA
 
     def to_json(self) -> str:
@@ -167,6 +171,7 @@ class UsageRecord:
                 failure_exception=_optional_str_value(
                     data.get("failure_exception")
                 ),
+                user=_optional_str_value(data.get("user")),
                 schema=schema,
             )
         except KeyError as exc:
@@ -294,6 +299,7 @@ def capture_session(
     failure_output_truncated: bool = False,
     failure_exception: str | None = None,
     launch_marker: str | None = None,
+    user: str | None = None,
 ) -> None:
     """Parse the session's transcript and append its usage record.
 
@@ -385,6 +391,7 @@ def capture_session(
         exit_kind=exit_kind,
         failure_output=failure_output,
         failure_exception=failure_exception or None,
+        user=user or None,
     )
     try:
         append_record(cfg, record)
@@ -457,15 +464,24 @@ def rollup(
     since: str | datetime | None = None,
     until: str | datetime | None = None,
     task: str | None = None,
+    user: str | None = None,
 ) -> Rollup:
-    if by not in {None, "task", "model", "agent", "step"}:
-        raise ValueError("--by must be one of: task, model, agent, step")
+    """Total the matching records, overall and per `by` group.
+
+    `user` matches the group label exactly, so `UNATTRIBUTED` selects records
+    without a user. `by="agent/model"` keys each group `<agent> / <model>`; it
+    serves the weekly report and `coga usage --by` does not offer it.
+    """
+    if by not in {None, "task", "model", "agent", "step", "user", "agent/model"}:
+        raise ValueError("--by must be one of: task, model, agent, step, user")
     since_dt = _parse_filter_ts(since, is_until=False)
     until_dt = _parse_filter_ts(until, is_until=True)
     filtered = [
         record
         for record in records
-        if _record_matches(record, since=since_dt, until=until_dt, task=task)
+        if _record_matches(
+            record, since=since_dt, until=until_dt, task=task, user=user
+        )
     ]
     overall = _build_row("overall", filtered)
     groups: list[RollupRow] = []
@@ -1204,8 +1220,11 @@ def _record_matches(
     since: datetime | None,
     until: datetime | None,
     task: str | None,
+    user: str | None,
 ) -> bool:
     if task is not None and record.slug != task:
+        return False
+    if user is not None and _group_key(record, "user") != user:
         return False
     ts = _parse_ts(record.ts)
     if ts is None:
@@ -1238,6 +1257,10 @@ def _build_row(key: str, records: list[UsageRecord]) -> RollupRow:
 def _group_key(record: UsageRecord, by: str) -> str:
     if by == "task":
         return record.slug
+    if by == "user":
+        return record.user or UNATTRIBUTED
+    if by == "agent/model":
+        return f"{_group_key(record, 'agent')} / {_group_key(record, 'model')}"
     value = getattr(record, by)
     return str(value) if value else "(unknown)"
 

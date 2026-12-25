@@ -59,9 +59,31 @@ maximum overlap is the longest configured value in UTF-8 bytes minus one,
 applied conservatively as a character count before expanding redaction markers.
 `coga launch` prints both to stderr after the
 REPL exits. `usage_reason`, `exit_code`, `exit_kind`, `failure_output` and
-`failure_exception` were added without a schema bump, so records written
-before them read back with them null. Schema-1 records stay readable with activity fields null and roll up
+`failure_exception`, and later `user`, were added without a schema bump, so
+records written before them read back with them null. Schema-1 records stay readable with activity fields null and roll up
 unchanged.
+
+### User attribution
+
+`user` names the person the session's tokens are attributed to.
+`launch._usage_user` picks it; first match wins:
+
+1. a delegated recurring run: the recurring run's owner. The session's own
+   ticket is the `bootstrap/<name>` delegate, so
+   `recurring_runner._run_delegated_task` passes the owner down as
+   `delegated_run_owner`;
+2. a `coga ticket` authoring session (`stateless_identity`): the configured
+   `user`, whatever ticket is being edited;
+3. any other recurring run (`ref.directory == "recurring"`), by sweep or by
+   hand: the run ticket's owner. `launch_context` cannot decide this, because
+   a hand launch is `attended`;
+4. an attended session, stateless ones included: the configured `user`;
+5. anything else, such as megalaunch: the ticket's owner.
+
+An empty owner falls back to the configured `user`. Records without the field
+are reported as `(unattributed)`, never guessed or backfilled.
+
+### Outcome status
 
 `outcome_status` describes how the process ended, independent of token
 parsing, and never whether the work succeeded. `spawn_agent_session` derives
