@@ -32,7 +32,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 6 (open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -255,6 +255,7 @@ alias from this repo's `coga/coga.toml`, updated the announcement text in
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1415
 reviewed: c94fd31b99ee341fd78ebe07ce6507835f0b0c55
 branch: coga/v1-08-make-onboarding-a-ticket-and-built-ins-age
 base: main
