@@ -36,7 +36,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 6 (push-and-open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -347,6 +347,7 @@ checks:
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1414
 reviewed: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
 branch: coga/overnight-2-make-megalaunch-loop-until-no-approv
 base: main
