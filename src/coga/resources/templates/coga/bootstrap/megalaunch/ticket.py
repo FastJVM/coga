@@ -676,7 +676,9 @@ def _drain_candidate(
     if remaining := [blocker for blocker in blockers if blocker not in answers]:
         # A later launch may finish another dependency. Partial
         # progress does not consume the task's one drain launch.
-        failed = _resolve_partial_dependency_blockers(cfg, ref, ticket, answers=answers)
+        failed = _resolve_partial_dependency_blockers(
+            cfg, ref, ticket, answers=answers, region=blocker_text, captured=captured,
+        )
         return failed or unresolved(ticket, remaining)
 
     # Validate the prospective launch before writing anything.
@@ -695,7 +697,7 @@ def _drain_candidate(
             f"resolved finished dependency {dependency}"
         ),
         prepared=prepared[0],
-        blocker_resolution=("system", answers),
+        blocker_resolution=("system", answers), captured=captured,
     )
     if failed is not None:
         return _as_drained(failed, dependency)
@@ -1896,13 +1898,16 @@ def _write_preparation(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
 
 def _resolve_partial_dependency_blockers(
     cfg: Config, ref: TaskRef, ticket: Ticket, *, answers: dict[Blocker, str],
+    region: str, captured: bytes,
 ) -> MegalaunchResult | None:
     try:
-        region = read_blackboard(ref.ticket_path)
-        replace_blackboard(ref.ticket_path, resolve_blockers_text(region, "system", answers))
+        replace_blackboard(
+            ref.ticket_path, resolve_blockers_text(region, "system", answers),
+            expected_bytes=captured,
+        )
         append_log(cfg, ref.id_slug, "megalaunch", "resolved finished dependency blockers (still blocked)")
     except (OSError, TaskFileError) as exc:
-        return _result(ref, "failed", str(exc), _operator_name(cfg, ref, ticket))
+        return _result(ref, "failed", exit_failure(cfg, ref) or str(exc), _operator_name(cfg, ref, ticket))
     return None
 
 
@@ -2086,7 +2091,7 @@ __all__ = [
 def _release_for_launch(
     cfg: Config, ref: TaskRef, ticket: Ticket, *,
     log_message: str, prepared: Ticket,
-    blocker_resolution: tuple[str, dict[Blocker, str]],
+    blocker_resolution: tuple[str, dict[Blocker, str]], captured: bytes,
 ) -> MegalaunchResult | None:
     """Release a blocked ticket whose dependency finished: set `active`, write
     its launch preparation and the resolved asks in one ticket write."""
@@ -2096,6 +2101,9 @@ def _release_for_launch(
         _, region = split_body(prepared.body)
         prepared.body = with_blackboard(prepared.body, resolve_blockers_text(region or "", actor, answers))
         assert_task_valid(cfg, ref, action="release dependency", ticket_override=prepared)
+        if ref.ticket_path.read_bytes() != captured:
+            reason = exit_failure(cfg, ref) or "ticket changed before dependency release; retry"
+            return _result(ref, "failed", reason, _operator_name(cfg, ref, ticket))
         prepared.write(ref.ticket_path)
         append_log(cfg, ref.id_slug, actor, log_message)
     except (OSError, TaskFileError, TaskValidationError) as exc:

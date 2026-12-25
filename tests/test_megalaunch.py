@@ -3323,3 +3323,37 @@ def test_drain_rechecks_a_skipped_stub_after_a_later_launch(repo: Path, monkeypa
 
     assert launched == [ready["slug"], stub["slug"]]
     assert run.counts["drained"] == 2 and len(run.results) == 2
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_drain_preserves_an_exit_failure_recorded_while_checking_dependencies(
+    repo: Path, monkeypatch, partial: bool,
+):
+    import packaged.megalaunch as command
+    from coga.blackboard import open_blockers
+
+    cfg = load_config(repo)
+    done = _ticket(cfg, "Done", status="done", step=None)
+    waiting = _ticket(cfg, "Waiting")
+    _block_on(waiting, f"Needs {done['slug']}", *(["Which region?"] if partial else []))
+    path = waiting["path"] / "ticket.md"
+    before = open_blockers(path)
+    check = command._finished_blocker_dependencies
+    checks = 0
+
+    def finish_check(run, blockers):
+        nonlocal checks
+        answers = check(run, blockers)
+        checks += 1
+        if checks == 2:
+            _fail_exit(waiting)
+        return answers
+
+    monkeypatch.setattr(command, "_finished_blocker_dependencies", finish_check)
+    launched = _spawns(monkeypatch)
+    run = run_megalaunch(cfg)
+
+    assert not launched and Ticket.read(path).status == "blocked"
+    assert open_blockers(path) == before
+    (row,) = run.results
+    assert row.outcome == "failed" and "push rejected" in row.detail
