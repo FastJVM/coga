@@ -1331,3 +1331,534 @@ def test_rebase_keeps_the_pre_rebase_publish_base(te, recover):
     assert "## Dev" in ref.ticket_path.read_text(encoding="utf-8")
     with pytest.raises(PublishRefused, match="ticket.md"):
         publish_session(repo.coga_os)
+
+
+# --- megalaunch: recovery between tickets ------------------------------------------
+
+
+PLAIN = """---
+name: plain
+description: No step scripts.
+steps:
+  - name: implement
+    assignee: agent
+  - name: review
+    assignee: owner
+---
+
+## implement
+Implement it.
+
+## review
+Review it.
+"""
+
+
+@pytest.fixture
+def mega(te, monkeypatch):
+    """`te` with a queue whose sessions run a per-ticket action."""
+    import packaged.megalaunch as megalaunch_module
+
+    repo, ref, other = te
+    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
+    actions: dict = {}
+    started: list[tuple[str, str]] = []
+
+    def fake_spawn(cfg, task, ticket, agent, **kwargs):
+        started.append((task.id_slug, _branch(repo)))
+        action = actions.get(task.id_slug)
+        if action is None:
+            _bump_from(kwargs["env"], task.id_slug)
+            return AgentSessionResult(0, "natural")
+        return AgentSessionResult(action() or 0, "natural")
+
+    monkeypatch.setattr(megalaunch_module, "spawn_agent_session", fake_spawn)
+
+    def run(**kwargs):
+        return megalaunch_module.run_megalaunch(load_config(repo.coga_os), **kwargs)
+
+    return repo, ref, other, actions, started, run
+
+
+def _plain(repo, *refs) -> None:
+    """Move tickets to a workflow without step scripts, and publish them."""
+    (repo.coga_os / "workflows" / "plain.md").write_text(PLAIN, encoding="utf-8")
+    for ref in refs:
+        ticket = read_ticket(ref)
+        ticket.frontmatter["workflow"] = "plain"
+        ticket.frontmatter.pop("step", None)
+        ticket.write(ref.ticket_path)
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Plain tickets")
+    repo.git("push", "-q", "origin", "main")
+
+
+def _set_status(ref, status: str) -> None:
+    ticket = read_ticket(ref)
+    ticket.frontmatter["status"] = status
+    ticket.write(ref.ticket_path)
+
+
+def _push_from_clone(repo, tmp_path, message: str, edit) -> None:
+    """Commit `edit(clone root)` on `main` from another checkout."""
+    clone = tmp_path / f"clone-{message}"
+    subprocess.run(["git", "clone", "-q", str(repo.origin), str(clone)], check=True)
+    edit(clone)
+    for args in (("add", "-A"),
+                 ("-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", message),
+                 ("push", "-q", "origin", "main")):
+        subprocess.run(["git", "-C", str(clone), *args], check=True)
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_megalaunch_return_keeps_a_newer_block_on_the_base(mega, monkeypatch, fails):
+    """An old ticket branch holds an old copy of every other ticket."""
+    repo, ref, other, actions, started, run = mega
+    _implement_step(repo, ref, monkeypatch)
+    assert launch(ref.id_slug).exit_code == 0  # cuts the branch while `other` is active
+    ticket = read_ticket(ref)
+    ticket.frontmatter["step"] = "1 (implement)"
+    ticket.write(ref.ticket_path)
+    from coga.blackboard import append_blocker
+
+    append_blocker(other.ticket_path, actor="human", reason="Hold this back")
+    _set_status(other, "blocked")
+    assert _invoke("sync").exit_code == 0
+    blocked = other.ticket_path.read_bytes()
+    if fails:
+        actions[ref.id_slug] = lambda: 7
+
+    result = run()
+
+    assert [slug for slug, _ in started if slug == other.id_slug] == []
+    assert _branch(repo) == "main"
+    assert other.ticket_path.read_bytes() == blocked
+    assert _remote_ticket(repo, other).status == "blocked"
+    rows = {row.slug: row for row in result.results}
+    assert rows[ref.id_slug].outcome == ("failed" if fails else "completed")
+    assert rows[other.id_slug].outcome == "skipped-unresolved-blocker"
+    if fails:
+        assert rows[ref.id_slug].detail == "agent exited with code 7; returned to `main`"
+
+
+@pytest.mark.parametrize("local_base", ["behind", "advanced"])
+def test_return_to_start_branch_takes_a_newer_block(te, tmp_path, local_base):
+    from packaged.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    rel = _rel(repo, other.ticket_path)
+    repo.git("switch", "-q", "-c", "coga/side")
+    _push_from_clone(repo, tmp_path, "block", lambda top: (top / rel).write_text(
+        (top / rel).read_text(encoding="utf-8").replace("status: active", "status: blocked", 1),
+        encoding="utf-8"))
+    if local_base == "advanced":
+        repo.git("fetch", "-q", "origin", "main:main")
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert read_ticket(other).status == "blocked"
+    assert repo.git("status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("switch", [False, True])
+@pytest.mark.parametrize("theirs", ["edit", "delete"])
+def test_return_to_start_branch_refuses_conflicting_ticket_edits(te, tmp_path, switch, theirs):
+    from packaged.megalaunch import StartBranchError, return_to_start_branch
+
+    repo, ref, other = te
+    rel = _rel(repo, other.ticket_path)
+    if switch:
+        repo.git("switch", "-q", "-c", "coga/side")
+    start, head = _branch(repo), repo.git("rev-parse", "main")
+
+    def change(top):
+        if theirs == "delete":
+            (top / rel).unlink()
+        else:
+            (top / rel).write_text((top / rel).read_text(encoding="utf-8").replace(
+                "Do the work.", "Do their work."), encoding="utf-8")
+
+    _push_from_clone(repo, tmp_path, "conflict", change)
+    mine = other.ticket_path.read_text(encoding="utf-8").replace("Do the work.", "Do my work.")
+    other.ticket_path.write_text(mine, encoding="utf-8")
+
+    with pytest.raises(StartBranchError, match=re.escape(rel)):
+        return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == start and repo.git("rev-parse", "main") == head
+    assert other.ticket_path.read_text(encoding="utf-8") == mine
+
+
+def test_return_to_start_branch_merges_separate_edits_to_one_ticket(te, tmp_path):
+    from packaged.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    rel = _rel(repo, other.ticket_path)
+    repo.git("switch", "-q", "-c", "coga/side")
+    _push_from_clone(repo, tmp_path, "status", lambda top: (top / rel).write_text(
+        (top / rel).read_text(encoding="utf-8").replace("status: active", "status: blocked", 1),
+        encoding="utf-8"))
+    with other.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("\nlive note\n")
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert read_ticket(other).status == "blocked"
+    assert other.ticket_path.read_text(encoding="utf-8").endswith("live note\n")
+
+
+def test_return_to_start_branch_keeps_deletions(te):
+    """A deleted attachment stays deleted, committed on the branch or not."""
+    from packaged.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    live, committed = ref.path / "live.txt", ref.path / "committed.txt"
+    for path in (live, committed):
+        path.write_text("x\n", encoding="utf-8")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Attachments")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", "-q", "-c", "coga/side")
+    committed.unlink()
+    repo.git("commit", "-qam", "Drop one")
+    live.unlink()
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert _branch(repo) == "main"
+    assert not live.exists() and not committed.exists()
+
+
+def test_return_to_start_branch_keeps_live_state_on_a_branch_that_is_not_the_base(te):
+    """Sessions publish to `main`; a stacked start branch lags behind its files."""
+    from packaged.megalaunch import return_to_start_branch
+    from packaged.session_publish import publish_session
+
+    repo, ref, other = te
+    repo.git("switch", "-q", "-c", "work")
+    repo.git("push", "-q", "-u", "origin", "work")
+    repo.git("switch", "-q", "-c", "coga/side")
+    with other.ticket_path.open("a", encoding="utf-8") as stream:
+        stream.write("\nlive note\n")
+    text = other.ticket_path.read_text(encoding="utf-8")
+    assert publish_session(repo.coga_os).commit  # and records its publish base
+
+    return_to_start_branch(load_config(repo.coga_os), "work")
+
+    assert _branch(repo) == "work"
+    assert other.ticket_path.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("dirty", [True, False])
+@pytest.mark.parametrize("kind", ["agent", "script"])
+def test_megalaunch_checks_for_code_after_a_failure_without_an_enter_hook(
+    mega, monkeypatch, dirty, kind,
+):
+    repo, ref, other, actions, started, run = mega
+    _plain(repo, ref, other)
+    wip = repo.root / "wip.py"
+    if kind == "agent":
+        def fail():
+            if dirty:
+                wip.write_text("x = 1\n", encoding="utf-8")
+            return 7
+        actions[ref.id_slug] = fail
+    else:
+        monkeypatch.setattr("coga.launch_script.post", lambda *args, **kwargs: None)
+        body = f"open({str(wip)!r}, 'w').write('x = 1')\n" if dirty else ""
+        (ref.path / "ticket.py").write_text(f"{body}raise SystemExit(7)\n", encoding="utf-8")
+
+    result = run(selection=[ref.id_slug, other.id_slug])
+
+    first = result.results[0]
+    assert first.outcome == "failed" and first.launched
+    assert f"{kind} exited with code 7" in first.detail
+    if dirty:
+        assert [row.slug for row in result.results] == [ref.id_slug]
+        assert first.stops_run and "wip.py" in first.detail
+        assert result.stop_reason == f"checkout needs recovery: {ref.id_slug}"
+        assert wip.is_file()
+    else:
+        assert "returned to" not in first.detail
+        assert started[-1] == (other.id_slug, "main")
+        assert result.stop_reason == "selection finished"
+
+
+@pytest.mark.parametrize("problem", ["staged-code", "staged-state", "tracked", "untracked", "detached"])
+def test_megalaunch_leaves_an_unsafe_checkout_in_place(mega, problem):
+    repo, ref, other, actions, started, run = mega
+
+    def fail():
+        if problem == "detached":
+            repo.git("switch", "-q", "--detach")
+        elif problem == "staged-state":
+            repo.git("add", _rel(repo, ref.ticket_path))
+        elif problem == "tracked":
+            (repo.root / ".gitignore").write_text("changed\n", encoding="utf-8")
+        else:
+            (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
+            if problem == "staged-code":
+                repo.git("add", "wip.py")
+        return 1
+
+    actions[ref.id_slug] = fail
+    published = repo.git("ls-remote", "origin", "refs/heads/main")
+    result = run()
+
+    (row,) = result.results
+    assert row.outcome == "failed" and row.stops_run
+    named = {"detached": "HEAD is detached", "tracked": ".gitignore",
+             "staged-state": _rel(repo, ref.ticket_path)}.get(problem, "wip.py")
+    assert "agent exited with code 1; checkout needs recovery: " in row.detail and named in row.detail
+    assert result.stop_reason == f"checkout needs recovery: {ref.id_slug}"
+    assert _branch(repo) == ("" if problem == "detached" else started[0][1])
+    assert repo.git("ls-remote", "origin", "refs/heads/main") == published
+    assert len(started) == 1
+
+
+@pytest.mark.parametrize("dirty", [True, False])
+def test_megalaunch_checks_the_checkout_when_an_entered_ticket_is_removed(mega, dirty):
+    import shutil
+
+    repo, ref, other, actions, started, run = mega
+
+    def remove():
+        shutil.rmtree(ref.path)
+        if dirty:
+            (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
+
+    actions[ref.id_slug] = remove
+    result = run(selection=[ref.id_slug, other.id_slug])
+
+    row = result.results[0]
+    if dirty:
+        assert row.outcome == "failed" and "completed: task removed by agent" in row.detail
+        assert len(result.results) == 1
+    else:
+        assert row.outcome == "completed" and row.detail.startswith("task removed by agent")
+        assert not ref.path.exists() or not ref.ticket_path.exists()
+        assert started[-1][0] == other.id_slug
+
+
+@pytest.mark.parametrize("dirty", [True, False])
+@pytest.mark.parametrize("kind", ["agent", "script"])
+def test_megalaunch_reports_a_ticket_left_unreadable(mega, dirty, kind):
+    repo, ref, other, actions, started, run = mega
+    broken = b"---\ntitle: [\n---\n"
+
+    def corrupt():
+        ref.ticket_path.write_bytes(broken)
+        if dirty:
+            (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
+
+    if kind == "agent":
+        actions[ref.id_slug] = corrupt
+    else:
+        (ref.path / "ticket.py").write_text(
+            "import os\nfrom pathlib import Path\n"
+            f"Path(os.environ['COGA_TASK_TICKET']).write_bytes({broken!r})\n"
+            + ("Path('wip.py').write_text('x = 1')\n" if dirty else ""),
+            encoding="utf-8",
+        )
+    result = run()
+
+    failures = [row for row in result.results if row.slug == ref.id_slug]
+    assert len(failures) == 1 and failures[0].launched
+    assert "unreadable ticket" in failures[0].detail
+    assert ref.ticket_path.read_bytes() == broken
+    assert [slug for slug, _ in started if slug == ref.id_slug] == (
+        [ref.id_slug] if kind == "agent" else [])
+    if dirty:
+        assert "wip.py" in failures[0].detail and failures[0].stops_run
+        assert _branch(repo).startswith("coga/") and len(result.results) == 1
+        assert (repo.root / "wip.py").exists()
+    else:
+        assert _branch(repo) == "main"
+        assert started[-1][0] == other.id_slug
+
+
+@pytest.mark.parametrize("dirty", [True, False])
+def test_megalaunch_recovers_after_an_enter_failure(mega, monkeypatch, dirty):
+    """The hook can fail after switching, before the chain knows it entered."""
+    import packaged.megalaunch as megalaunch_module
+    from coga.step_scripts import StepScriptError
+
+    repo, ref, other, actions, started, run = mega
+    real = megalaunch_module.run_enter_before_step
+
+    def enter(cfg, task, workflow, scope):
+        entered = real(cfg, task, workflow, scope)
+        if task.id_slug == ref.id_slug:
+            if dirty:
+                (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
+                raise RuntimeError("boom")
+            raise StepScriptError("late failure")
+        return entered
+
+    monkeypatch.setattr(megalaunch_module, "run_enter_before_step", enter)
+    result = run()
+
+    row = result.results[0]
+    assert row.outcome == "failed" and not row.launched
+    if dirty:
+        assert "RuntimeError: boom" in row.detail and "wip.py" in row.detail
+        assert started == [] and _branch(repo).startswith("coga/")
+    else:
+        assert row.detail == "enter script: late failure; returned to `main`"
+        assert {slug for slug, _ in started} == {other.id_slug}
+
+
+def test_megalaunch_recovers_after_an_exit_failure_and_keeps_the_record(mega, monkeypatch):
+    from coga.step_scripts import exit_failure
+
+    repo, ref, other, actions, started, run = mega
+    actions[ref.id_slug] = lambda: _record_exit(ref) or 9
+
+    def _record_exit(task):
+        from coga.blackboard import update_blackboard
+        from coga.step_scripts import record_exit_failure
+
+        update_blackboard(task.ticket_path, lambda region: record_exit_failure(
+            region, "push rejected.", "Recover it."))
+
+    result = run()
+
+    row = result.results[0]
+    assert "push rejected." in row.detail and "code 9" not in row.detail
+    assert row.detail.endswith("; returned to `main`")
+    assert exit_failure(load_config(repo.coga_os), ref) is not None
+    assert started[-1][0] == other.id_slug
+
+    started.clear()
+    again = run()  # seen before any work: reported, not recovered
+    row = next(row for row in again.results if row.slug == ref.id_slug)
+    assert row.outcome == "failed" and not row.launched and "returned to" not in row.detail
+
+
+def test_megalaunch_interrupt_leaves_a_dirty_checkout_in_place(mega, capsys):
+    repo, ref, other, actions, started, run = mega
+
+    def interrupt():
+        (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    actions[ref.id_slug] = interrupt
+    with pytest.raises(KeyboardInterrupt):
+        run()
+    assert _branch(repo) == started[0][1] and len(started) == 1
+    assert (repo.root / "wip.py").is_file()
+    assert "wip.py. The checkout was left in place" in capsys.readouterr().err
+
+
+def test_megalaunch_stops_on_a_conflicting_return_with_the_original_failure(mega, tmp_path):
+    repo, ref, other, actions, started, run = mega
+    rel = _rel(repo, ref.ticket_path)
+
+    def conflict():
+        _push_from_clone(repo, tmp_path, "conflict", lambda top: (top / rel).write_text(
+            (top / rel).read_text(encoding="utf-8").replace("Do the work.", "Do their work."),
+            encoding="utf-8"))
+        ref.ticket_path.write_text(ref.ticket_path.read_text(encoding="utf-8").replace(
+            "Do the work.", "Do my work."), encoding="utf-8")
+        return 5
+
+    actions[ref.id_slug] = conflict
+    result = run()
+
+    (row,) = result.results
+    assert row.detail.startswith("agent exited with code 5; could not return to `main`: ")
+    assert rel in row.detail and row.stops_run
+    assert result.stop_reason == "could not return to `main`"
+    assert "Do my work." in ref.ticket_path.read_text(encoding="utf-8")
+    assert _remote_ticket(repo, ref).body.count("Do their work.") == 1
+    assert len(started) == 1
+
+
+@pytest.mark.parametrize("failure", ["blocked-exit", "spawn-error"])
+def test_megalaunch_failed_pick_cannot_pass_dirty_code_to_next_pick(mega, failure):
+    from coga.blackboard import append_blocker
+
+    repo, ref, other, actions, started, run = mega
+    _plain(repo, ref, other)
+    if failure == "blocked-exit":
+        append_blocker(ref.ticket_path, actor="human", reason="Which region?")
+        _set_status(ref, "blocked")
+
+    def fail():
+        (repo.root / "wip.py").write_text("pending\n", encoding="utf-8")
+        if failure == "spawn-error":
+            raise OSError("lost the PTY")
+        return 7
+
+    actions[ref.id_slug] = fail
+    result = run(selection=[ref.id_slug, other.id_slug])
+
+    assert started == [(ref.id_slug, "main")]
+    (row,) = result.results
+    assert row.outcome == "failed" and row.stops_run and "wip.py" in row.detail
+    assert ("lost the PTY" if failure == "spawn-error" else "code 7") in row.detail
+
+
+def test_return_to_start_branch_refuses_deletion_over_a_new_event(te, tmp_path):
+    import shutil
+    from packaged.megalaunch import StartBranchError, return_to_start_branch
+
+    repo, ref, other = te
+    log = _rel(repo, other.path / "events.log")
+    repo.git("switch", "-q", "-c", "coga/side")
+    shutil.rmtree(other.path)
+
+    def add_event(top):
+        with (top / log).open("a", encoding="utf-8") as stream:
+            stream.write("new event on main\n")
+
+    _push_from_clone(repo, tmp_path, "event", add_event)
+    with pytest.raises(StartBranchError, match=re.escape(log)):
+        return_to_start_branch(load_config(repo.coga_os), "main")
+    assert _branch(repo) == "coga/side"
+    assert not other.path.exists()
+    assert repo.git("show", f"origin/main:{log}").endswith("new event on main\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable bit")
+def test_return_to_start_branch_keeps_mode_when_merging_an_attachment(te, tmp_path):
+    from packaged.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    attachment = ref.path / "check.sh"
+    attachment.write_text("echo original\n", encoding="utf-8")
+    rel = _rel(repo, attachment)
+    repo.git("add", rel)
+    repo.git("commit", "-qm", "Add attachment")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", "-q", "-c", "coga/side")
+    attachment.chmod(0o755)
+    _push_from_clone(repo, tmp_path, "edit", lambda top: (top / rel).write_text(
+        "echo updated\n", encoding="utf-8"))
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert attachment.read_text(encoding="utf-8") == "echo updated\n"
+    assert os.access(attachment, os.X_OK)
+
+
+def test_return_to_start_branch_leaves_a_replaced_attachment_in_place(te):
+    from packaged.megalaunch import StartBranchError, return_to_start_branch
+
+    repo, ref, other = te
+    attachment = ref.path / "notes"
+    attachment.write_text("original\n", encoding="utf-8")
+    repo.git("add", "-A")
+    repo.git("commit", "-qm", "Add notes")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", "-q", "-c", "coga/side")
+    attachment.unlink()
+    attachment.mkdir()
+    live = attachment / "draft.txt"
+    live.write_text("unique draft\n", encoding="utf-8")
+
+    with pytest.raises(StartBranchError, match="notes"):
+        return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert live.read_text(encoding="utf-8") == "unique draft\n"
+    assert _branch(repo) == "coga/side"

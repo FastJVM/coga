@@ -49,6 +49,9 @@ GIT_LIB_CONSUMERS = (
     "bootstrap/migrate-step-scripts/ticket.py",
 )
 GIT_LIB = tuple(f"bootstrap/workflows/_scripts/git/_lib/{name}.py" for name in sorted(GIT_LIB_MODULES))
+# Megalaunch decides what crosses a branch switch with the session publisher's
+# own reconcile rules, so the two can never disagree.
+SESSION_PUBLISH_CONSUMERS = ("bootstrap/megalaunch/ticket.py",)
 # Import names of the runtime dependencies in `pyproject.toml`.
 RUNTIME_IMPORTS = {"typer", "rich", "yaml", "tomli_w", "tomlkit", "croniter", "requests"}
 
@@ -80,6 +83,8 @@ def test_packaged_code_imports_only_stdlib_runtime_and_core(rel):
     allowed = set(sys.stdlib_module_names) | RUNTIME_IMPORTS | {"coga"}
     if rel in GIT_LIB_CONSUMERS or rel in GIT_LIB:
         allowed |= GIT_LIB_MODULES
+    if rel in SESSION_PUBLISH_CONSUMERS:
+        allowed |= {"session_publish"}
     imports = _top_level_imports(path)
     assert imports <= allowed, (rel, imports - allowed)
     text = path.read_text(encoding="utf-8")
@@ -87,6 +92,8 @@ def test_packaged_code_imports_only_stdlib_runtime_and_core(rel):
     if rel in GIT_LIB_CONSUMERS and imports & GIT_LIB_MODULES:
         # The library is loaded only through the local-first resolver.
         assert 'sys.path.insert(0, str(script_library("git/_lib")))' in text, rel
+    if rel in SESSION_PUBLISH_CONSUMERS:
+        assert 'resolve_script_library(cfg.repo_root, "git/session-exit")' in text, rel
 
 
 def test_kernel_never_imports_or_path_loads_packaged_code():
