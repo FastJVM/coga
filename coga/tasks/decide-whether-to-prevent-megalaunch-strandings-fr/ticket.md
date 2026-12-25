@@ -129,6 +129,9 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 - [ ] [2026-12-23 18:34] [agent:claude] id=20261223T183414 Wait until at least 3 weeks after the fix PR described in this ticket's Context has merged, and not before 2027-01-13. Checkable from the PR merge date; no human decision needed.
 
+- [ ] [2026-12-24 17:30] [agent:claude] id=20261224T173054 Wait until 2027-01-14: 3 weeks after PR #1413 merged (91d991cab) and coga-installed was updated to it, both on 2026-12-24 about 17:30 PST. Exit-script errors are captured from then on in repos launched with that install. Checkable from the date; no human decision needed.
+
+
 ---
 
 ## Blocker reminders
