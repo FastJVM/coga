@@ -1,7 +1,7 @@
 ---
 title: Remove the retired per-repo Coga install from .coga and account for everything
   Coga writes
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-12-04 11:00
 workflow:
@@ -34,7 +34,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (review-design)
 agent: claude
 ---
 
@@ -484,3 +483,33 @@ on an ordinary repair pass. Dream's `validate-drift/run.py` defaults to fixing.
 Five focused Linux tests passed against the current behavior (retired
 state and orphan repair, fresh and relocated init, Dream classification
 coverage and local fix filtering). These are baseline checks only.
+
+### Cancellation (owner decision, 2026-12-24)
+
+Canceled at `review-design`; nothing was implemented. Q1-Q4 are moot.
+
+- Nothing in `src/coga` writes or reads `.coga/` any more, so leftovers cannot
+  grow.
+- The inventory, scanner and `--fix` rules conflict with the "Fail loud"
+  principle as extended on 2026-12-08 (`2d13c6ed3`): no code to detect,
+  diagnose or work around a rare case.
+- `.coga/data` can hold the only copy of work, so a person has to inspect it.
+
+Accepted cost: other upgraders are not told about a leftover vendored install.
+
+Cleanup by hand, 2026-12-24 (paths are under `~/Code`):
+
+- Kept: `solarmonero/coga/.coga/data` (7.8 GB, 82,072 files). Nearly all of it
+  is experiment output in `evidence/` directories; the owner decides. Under
+  `tasks/core/slices-native/` it has `rebase-saved/` backups in `1-poc-*`,
+  `2-real-test-*` and `3b-gem5-*`, and a `step-exit-failed` marker in `1-poc-*`.
+- Kept: `coga/coga/.coga/data` (this repo). It has `rebase-saved/` copies of old
+  tickets and `bootstrap/orient/cleanup-backup-1796077184/`.
+- Deleted: `.venv/`, `bin/` and `COGA_PIN` in `tablet/coga/.coga` and
+  `codex/multiply/coga/.coga` (vendored Coga 0.3.0, about 171 MB each, unused).
+  Their other entries were left in place.
+
+Possible docs follow-ups, no ticket created:
+`docs/release-notes/retired-coga-state.md` does not mention the vendored
+install and still says to keep `recurring-runs/` and `recurring-clone/`; the
+"accounts for everything it writes" principle could be its own docs ticket.
