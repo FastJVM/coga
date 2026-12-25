@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -65,7 +65,7 @@ Derived from the incident and the scripts; not yet run in a throwaway repo.
 
 `coga sync` with no argument, run from a shell, handles every uncommitted change in the checkout and reports what it did. In order:
 
-1. Publish Coga state (`<coga root>/tasks/`, `<coga root>/log/`) to the base, as today. If it fails, or succeeds with a warning that makes sync exit 1 today, stop before committing anything.
+1. Check the local branch and index before publishing anything (owner clarification during peer review). A detached HEAD or staged Coga state must leave the remote unchanged. Then publish Coga state (`<coga root>/tasks/`, `<coga root>/log/`) to the base, as today. If it fails, or succeeds with a warning that makes sync exit 1 today, stop before committing other files.
 2. Find every other uncommitted change anywhere in the repository: modified, deleted, staged, and untracked files Git does not ignore. This includes code, contexts and a contexts directory relocated by `[layout] contexts`.
 3. Commit them on the current branch in one commit. Never include Coga state paths, even staged ones: a ticket branch must not carry ticket state. Commit every tracked change, even when the base holds the same bytes: dropping one could undo a deletion, a revert or a mode change. Only published Coga state, and untracked files identical to the base's copy, may be dropped for the switch.
 4. On a feature branch, do not push the commit. Switch to the base. Check that the switch is possible (the local base exists and no other worktree has it checked out) before committing.
@@ -198,6 +198,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/bugs-coga-says-nothing-about-context-edits-a-ses
 base: main
 remote: origin
+reviewed: db6ee663368e98d4d1d34b10d5d76b715c4a539e
 
 ## Superseded designs
 
@@ -221,11 +222,16 @@ Do not auto-commit context edits: they can be unfinished, and they belong to the
 
 ## Handoff
 
-Implement (Claude, 2026-12-24) is done and committed. The owner approved the sync plan, including refusing untracked nested Git repositories, and added the Ctrl+C requirement in session.
+The owner approved refusing untracked nested Git repositories and added
+the Ctrl+C requirement during implementation. Keep `git commit --only` so Git
+refuses during an unfinished merge.
 
-- Launch runs `exit` for every session that ends without a step change (`_exit_unfinished_step` in `src/coga/launch.py`): Ctrl+C in an agent CLI looks like a normal quit.
-- `git commit --only` is deliberate: Git then refuses during an unfinished merge instead of completing it.
-- Review closely: `_droppable` in `sync_checkout.py` (what may be deleted before the switch) and the new launch exit.
+Peer review (Codex) rebased onto 868811024, verified the live ticket and
+original patch survived, then pushed the reviewed head with a lease.
+The owner confirmed that shell sync should check first and publish nothing
+on a local refusal. Added checks before publication for detached HEAD,
+unsafe staging, nested repositories and base availability. Automatic and
+nested publication retain their state-only behavior.
 
 ## PR
 
@@ -233,27 +239,31 @@ Implement (Claude, 2026-12-24) is done and committed. The owner approved the syn
 title: Make coga sync handle every change and return to the base when a session quits
 author: claude
 author_evidence: >-
-  Implement session ran Claude Opus 5.6 in Claude Code.
-head: a430401ca2415044fd01fd97efce0c4e15c8ed37
-base: f4774cebf966f714014ff1e73a46cc1336cbf29e
+  Claude Opus 5.6 in Claude Code implemented the change. Codex authored
+  five correction commits during peer review.
+head: db6ee663368e98d4d1d34b10d5d76b715c4a539e
+base: 8688110243597ef1008c9f7962c7ec2f9d2456ed
 depth: deep
 rationale: >-
-  Sync now commits arbitrary files and pushes them on the base, and quitting a
-  launch now pushes the ticket branch. No independent review yet.
+  Shell sync can push untracked files directly to the base. Quitting a
+  launch can publish unfinished work. Review these publication boundaries
+  and the failure reports before merging.
 implementation: >-
-  A shell coga sync publishes Coga state, then commits every other change. On a
-  feature branch the commit stays local and the checkout switches to the base;
-  on the base it is pushed. A launch session that ends without a step change
-  runs the workflow exit script. ticket-enter suggests coga sync when a switch fails.
+  Shell sync checks the branch and index before publishing Coga state,
+  then commits the remaining changes. On a
+  feature branch the commit stays local and the checkout switches to the base.
+  On the base it is pushed. Launch runs the workflow exit script when an
+  agent session ends without a step change. A failed ticket switch suggests coga sync.
 deviations: >-
-  Two additions agreed with the owner in session: running exit when a session
-  ends mid-step, and refusing untracked nested Git repositories.
+  The owner added exit on mid-step quit and refusal of untracked nested
+  Git repositories during implementation. During review the owner confirmed
+  that local branch and index checks must precede state publication.
 limitations: >-
-  Ctrl+C was tested with simulated session endings, not a real agent CLI. A
-  failed push on quit records a step exit failure that blocks the next launch
-  until coga sync <ticket>. Quitting before any work still pushes an empty
-  ticket branch. Megalaunch and recurring runs are unchanged. Python 3.11 was
-  not run; native Windows and macOS checks are deferred to release.
+  Session endings were simulated. A failed exit blocks the next launch until
+  recovery. A hook that changes the committed paths leaves a local commit
+  for inspection. Git commit --only refused a file replaced by a directory
+  in a probe, leaving the deletion staged and new files on disk. Native
+  Windows and macOS verification is deferred to release.
 files:
   docs/contexts/coga-dev/codebase/SKILL.md: "Documents the new behavior."
   src/coga/commands/sync.py: "Help text for the new behavior."
@@ -261,6 +271,7 @@ files:
   src/coga/resources/templates/coga/bootstrap/contexts/coga/cli/SKILL.md: "Documents the new behavior."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md: "Documents the new behavior."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: "Documents the new behavior."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Names the additional workflow exit trigger."
   src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: "Documents the new behavior."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md: "Documents the new behavior."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/run.py: "Runs the sync after a clean publish and prints the report."
@@ -268,22 +279,44 @@ files:
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/sync_checkout.py: "New module that commits other changes, then switches or pushes."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md: "Documents the new behavior."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/run.py: "Suggests coga sync when the switch fails."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: "Explains when unfinished code can be pushed."
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: "Docstring names the new caller."
   tests/required_package_resources.txt: "Lists the new packaged module."
   tests/test_session_exit.py: "Covers sync from a shell, refusals, failures and unchanged automatic publishes."
   tests/test_ticket_enter_exit.py: "Covers the ticket-enter hint and sessions ending mid-step."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review belongs to a later workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: db6ee663368e98d4d1d34b10d5d76b715c4a539e
+  base: 8688110243597ef1008c9f7962c7ec2f9d2456ed
+  detail: >-
+    Codex reviewed the full diff against origin/main and exercised real
+    disposable repositories and bare remotes. Separate from Claude's
+    implementation session, Codex wrote and self-reviewed the corrections
+    for literal paths, already-applied staged edits, agent exec failure,
+    unexpected commit paths or ancestry, help text and pre-publication checks.
+    Confirmed that detached HEAD, staged state and partial staging leave
+    the remote unchanged. No outstanding must-fix findings.
 checks:
-  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp <per chunk> <node ids>
+  - command: 'PYTHONPATH=$PWD/src TERM=dumb "$TMPDIR/py311/bin/python" "$TMPDIR/review_suite.py"'
     status: passed
-    head: a430401ca2415044fd01fd97efce0c4e15c8ed37
-    base: f4774cebf966f714014ff1e73a46cc1336cbf29e
+    head: db6ee663368e98d4d1d34b10d5d76b715c4a539e
+    base: 8688110243597ef1008c9f7962c7ec2f9d2456ed
     detail: >-
-      Full suite, 3395 passed, 27 skipped, 0 failed in 83s; all 3422 collected
-      tests ran, split by node id across 12 parallel processes. Pop!_OS 24.04,
-      Python 3.12.12.
+      Pop!_OS 24.04 LTS, Python 3.11.15. Full Linux suite in 121.59s.
+      3405 passed, 27 skipped, 0 failed. Scratch driver ran python -m pytest
+      -q -p no:cacheprovider --collect-only then the same invocation without
+      --collect-only on node IDs [i::12] for i from 0 to 11, with per-process
+      temp roots. All 3432 unique IDs accounted for.
+  - command: 'git diff --check origin/main...HEAD'
+    status: passed
+    head: db6ee663368e98d4d1d34b10d5d76b715c4a539e
+    base: 8688110243597ef1008c9f7962c7ec2f9d2456ed
+    detail: "No whitespace errors."
+  - command: 'PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m coga.cli validate --task "$COGA_TASK_SLUG" --json'
+    status: passed
+    head: db6ee663368e98d4d1d34b10d5d76b715c4a539e
+    base: 8688110243597ef1008c9f7962c7ec2f9d2456ed
+    detail: "One valid ticket, no issues."
 ```
