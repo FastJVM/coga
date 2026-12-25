@@ -221,20 +221,59 @@ def require_unstaged_carried_paths(paths: TicketPaths) -> None:
 
 
 def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
-    """Switch branches with the live ticket, attachments and pending logs."""
+    """Switch branches with the live ticket, attachments and pending logs.
+
+    Other tickets' files stay put, except copies `target` already holds: Git
+    refuses to switch over them, so they are dropped and the switch brings
+    the same bytes back. A failed switch restores them.
+    """
     require_unstaged_carried_paths(paths)
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
         carried = save_carried_files(paths, backup)
         bases = carried_bases(paths, carried)
+        held = _held_by_target(paths, target, carried, backup)
+        _save_files(paths.top, held, backup)
         switched = False
         try:
-            clear_carried_changes(paths, carried)
+            clear_carried_changes(paths, (*carried, *held))
             run_op(f"git switch {target}", "switch", "--no-overwrite-ignore", *switch_args)
             switched = True
         finally:
             restore_carried_files(paths, backup, carried, switched=switched)
+            if not switched:
+                _restore_files(paths.top, held, backup)
     keep_publish_bases(paths, bases)
+
+
+def _held_by_target(
+    paths: TicketPaths, target: str, carried: tuple[str, ...], scratch: Path,
+) -> tuple[str, ...]:
+    """Changed Coga state outside `carried` that local `target` holds unchanged.
+
+    A session that edits or creates other tickets on a ticket branch publishes
+    them to the base and leaves the copies here. Staged paths are never listed.
+    """
+    tip = ref_tip(f"refs/heads/{target}")
+    if tip is None:
+        return ()
+    specs = [f":(top,literal){rel}" for rel in (paths.tasks_rel, paths.logs_rel) if rel]
+
+    def listed(*args: str, env: dict[str, str] | None = None) -> set[str]:
+        return set(filter(None, out(*args, "-z", "--", *specs, env=env).split("\0")))
+
+    # Ignored files count: an ignored `events.log` blocks the switch too.
+    changed = listed("diff", "--name-only", "--no-renames", "HEAD")
+    changed |= listed("ls-files", "--others", "--full-name")
+    changed -= {*carried, *listed("diff", "--cached", "--name-only", "--no-renames")}
+    if not changed:
+        return ()
+    # Let Git compare the work tree with the target, modes and filters included.
+    env = dict(os.environ, GIT_INDEX_FILE=str(scratch / ".target-index"))
+    out("read-tree", tip, env=env)
+    differ = listed("diff", "--name-only", "--no-renames", env=env)
+    differ |= listed("ls-files", "--others", "--full-name", env=env)
+    return tuple(sorted(changed - differ))
 
 
 def _non_logs(paths: TicketPaths, carried: tuple[str, ...]) -> list[str]:
