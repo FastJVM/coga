@@ -17,7 +17,7 @@ keeping each carried file's [publish base](../session-publish/SKILL.md).
   branch) and `remote:` (the base's upstream remote or `origin`).
   If the base tip still tracks loose tickets, commit their conversion on
   the base and launch again. A new branch inherits that committed tree.
-- Already on the recorded branch (a session ended without a step change), it
+- Already on the recorded branch (an earlier `exit` failed or was killed), it
   checks the tree at `HEAD`.
 - It refuses a detached `HEAD`, a `branch:` without `base:` or `remote:`, a
   recorded branch that exists neither locally nor as `<remote>/<branch>`, and
@@ -41,8 +41,15 @@ ticket's `coga/*` branch or HEAD is detached. The step carries the live
 ticket and attachments onto the new branch. Commit or unstage staged
 changes to those paths before creating the branch.
 
+When local changes block the switch, Git names the files and the script
+suggests `coga sync`, then launching again.
+
 `git/ticket-exit` runs once after `coga bump`, `coga mark done|canceled` and
-`coga block` have written the ticket.
+`coga block` have written the ticket, and when a `coga launch` session ends
+without a step change, for example on Ctrl+C or `/exit`
+([step scripts](../../workflows/SKILL.md#step-scripts)). Unfinished code is
+then committed and pushed on the ticket branch, and the checkout returns to
+the base.
 
 In a detached recurring worktree, a completed PR ticket whose recorded
 remote and base match the run's publication target stays in that batch.
@@ -109,18 +116,29 @@ as described in [step scripts](../../workflows/SKILL.md#step-scripts).
 now and exits with its code. It is the retry after a failed session publish
 and runs even inside another `coga` process.
 
-Run from a shell (the outermost `coga` process), it also leaves a feature
-branch: it passes `--leave` to the `[session] exit` script, which, after a
-successful publish on a branch other than the base, switches to the local
-base. Every file in the way is dropped only when the local base holds the
-same bytes: published Coga state, and any other file already committed to
-the base. Untracked files the base lacks stay and travel with the switch.
-Staged changes, a change the base lacks, or a local base that missed the
-publish refuse with exit 1, name the cause, and switch nothing; the state
-stays published. On the base it does not switch. Nested in a launch it never
-passes `--leave`, so an agent's `coga sync` keeps it on its ticket branch.
-Run `coga launch` (whose `enter` switches back) to resume branch work. A
-custom `[session] exit` script must accept `--leave`, even if it ignores it.
+Run from a shell (the outermost `coga` process), it also handles every other
+uncommitted change in the repository: modified, deleted, staged, and
+untracked files Git does not ignore, contexts and code alike. It passes
+`--leave` to the `[session] exit` script, which, after a clean publish:
+
+- **on a feature branch**, commits those changes there in one commit, `coga
+  sync: uncommitted changes`, does not push it, and switches to the local
+  base. `coga launch` (whose `enter` switches back) resumes the branch work.
+  The base lacks the edits until that branch merges;
+- **on the base**, fetches and fast-forwards, commits, and pushes to
+  `<remote>/<base>` with no PR;
+- **reports** the Coga state published, every file committed, the branch and
+  commit, whether it was pushed, and the branch the checkout is on. After a
+  failure it reports what completed, the cause and what is left, and exits 1.
+
+Sync can therefore commit unfinished work and stray files, and on the base it
+pushes them. Read the listed paths: a revert does not take back a pushed
+secret. Running it from a second terminal while an agent works in the same
+checkout commits that agent's work and switches its branch.
+[Session publish](../session-publish/SKILL.md#sync-from-a-shell) lists what it
+refuses. Nested in a launch it never passes `--leave`, so an agent's `coga
+sync` publishes only Coga state and stays on its ticket branch. A custom
+`[session] exit` script must accept `--leave`, even if it ignores it.
 
 This is also the way off a merged or stale ticket branch, one whose commits
 `<remote>/<base>` already has. The publish merges the branch's Coga state

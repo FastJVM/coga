@@ -17,7 +17,7 @@ def sync(
     task: Optional[str] = typer.Argument(
         None,
         help="Task ID or id-slug (any unique prefix). Omit to publish all "
-        "unpublished Coga state now (the session exit).",
+        "unpublished Coga state now and, from a shell, commit every other change.",
     ),
 ) -> None:
     """Publish now: all unpublished Coga state, or one ticket's `exit` script.
@@ -25,8 +25,10 @@ def sync(
     With no argument, run the `[session] exit` script (default
     `git/session-exit`) now and exit with its code, even inside another
     `coga` process: it is the retry after a failed session publish. Run from
-    a shell on a ticket branch, it then switches to the base, dropping only
-    files the base already holds.
+    a shell, it then commits every other uncommitted change, untracked files
+    included. On a feature branch the commit is not pushed and the checkout
+    switches to the base. On the base the commit is pushed. It lists every
+    file it committed.
 
     With a ticket, run its workflow `exit` script as a step change would: the
     manual publish path, for example after a rejected push or offline work.
@@ -44,8 +46,8 @@ def sync(
         if not cfg.session_exit:
             typer.echo("[session] exit is empty; session publication is disabled.")
             return
-        # Only a sync run from a shell leaves the branch; one nested in a
-        # launch must not pull a working agent off its ticket branch.
+        # Only a sync run from a shell commits other files and leaves the
+        # branch; one nested in a launch must not disturb a working agent.
         code = run_session_exit(cfg, ("--leave",) if owns_session() else ())
         if code:
             raise typer.Exit(code)

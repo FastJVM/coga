@@ -1,0 +1,258 @@
+"""Commit what the session publish leaves behind, then return to the base.
+
+`coga sync` run from a shell calls `sync_checkout` (`run.py --leave`) after a
+clean `publish_session`. Every uncommitted change outside Coga state goes into
+one commit on the current branch. On a feature branch the commit stays local
+and the checkout switches to the base. On the base it is pushed. Every refusal
+comes before the commit; nothing is discarded, forced or retried.
+`coga/git/session-publish` owns the contract.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from coga.recurring_checkout import RecurringCheckoutError
+
+from session_publish import (
+    Entry,
+    SessionPublishError,
+    StatePaths,
+    _checked_out_elsewhere,
+    _expected_base,
+    _git,
+    _out,
+    _push,
+    _ref_tip,
+    _remote_for,
+    _z,
+    fetch_base,
+    git_top,
+    head_exists,
+    publish_lock,
+    snapshot,
+    state_candidates,
+)
+
+COMMIT_MESSAGE = "coga sync: uncommitted changes"
+
+
+class SyncStopped(SessionPublishError):
+    """Sync cannot go on; the message says why and what to do."""
+
+
+@dataclass
+class SyncReport:
+    """What `sync_checkout` completed, filled in as it goes."""
+
+    branch: str = ""
+    commit: str | None = None
+    committed: list[str] = field(default_factory=list)
+    pushed_to: str | None = None
+    switched_to: str | None = None
+    skipped: str | None = None
+
+
+@dataclass(frozen=True)
+class Changes:
+    """Uncommitted paths outside Coga state, relative to the work tree."""
+
+    tracked: list[str]
+    untracked: list[str]
+
+    @property
+    def all(self) -> list[str]:
+        return sorted({*self.tracked, *self.untracked})
+
+
+def _is_state(paths: StatePaths, rel: str) -> bool:
+    return any(rel == root or rel.startswith(f"{root}/")
+               for root in (paths.tasks_rel, paths.logs_rel))
+
+
+def other_changes(paths: StatePaths) -> Changes:
+    """Changes against `HEAD` outside Coga state, and untracked files."""
+    top = paths.top
+    tracked = _z(_out(top, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
+    untracked = _z(_out(top, "ls-files", "--others", "--exclude-standard",
+                        "--full-name", "-z"))
+    # A path staged as deleted and still on disk is in both lists.
+    return Changes(
+        [rel for rel in tracked if not _is_state(paths, rel)],
+        [rel for rel in untracked if not _is_state(paths, rel) and rel not in tracked],
+    )
+
+
+def left_uncommitted(coga_root: Path) -> list[str]:
+    """The other changes still in the checkout, for the report of a failure."""
+    top = git_top(coga_root)
+    if top is None or not head_exists(top):
+        return []
+    return other_changes(StatePaths.for_root(top, coga_root)).all
+
+
+def _tree(top: Path, rev: str) -> dict[str, tuple[str, str]]:
+    entries = {}
+    for record in _z(_out(top, "ls-tree", "-r", "-z", "--full-tree", rev)):
+        meta, _, rel = record.partition("\t")
+        mode, _, oid = meta.split()
+        entries[rel] = (mode, oid)
+    return entries
+
+
+def _refuse_index(paths: StatePaths, changes: Changes) -> None:
+    """Refuse an index one whole-file commit cannot represent."""
+    top = paths.top
+    nested = [rel for rel in changes.untracked if rel.endswith("/")]
+    if nested:
+        raise SyncStopped(f"nested Git repositories: {', '.join(nested)}; "
+                          "move or ignore them, then run `coga sync` again")
+    staged = _z(_out(top, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"))
+    state = [rel for rel in staged if _is_state(paths, rel)]
+    if state:
+        raise SyncStopped(f"Coga state is staged: {', '.join(state)}; "
+                          "unstage it, then run `coga sync` again")
+    unstaged = set(_z(_out(top, "diff", "--name-only", "--no-renames", "-z")))
+    indexed = set(_z(_out(top, "ls-files", "--full-name", "-z")))
+    partial = [
+        rel for rel in staged
+        if rel in unstaged or (rel not in indexed and (
+            (top / rel).is_symlink() or (top / rel).is_file()))
+    ]
+    if partial:
+        raise SyncStopped(
+            f"the staged version differs from the working file: {', '.join(partial)}; "
+            "stage or unstage the whole file, then run `coga sync` again")
+
+
+def _pathspecs(rels: list[str]) -> bytes:
+    return os.fsencode("".join(f":(top,literal){rel}\0" for rel in rels))
+
+
+def _commit(top: Path, changes: Changes, report: SyncReport) -> None:
+    """Commit exactly `changes`. `--only` makes Git refuse during a merge."""
+    from_stdin = ("--pathspec-from-file=-", "--pathspec-file-nul")
+    if changes.untracked:
+        _out(top, "add", "--intent-to-add", *from_stdin, input=_pathspecs(changes.untracked))
+    done = _git(top, "commit", "--only", "--quiet", "-m", COMMIT_MESSAGE, *from_stdin,
+                input=_pathspecs(changes.all))
+    if done.returncode != 0:
+        if changes.untracked:
+            _out(top, "reset", "--quiet", *from_stdin, input=_pathspecs(changes.untracked))
+        raise SyncStopped("`git commit` failed: "
+                          + os.fsdecode(done.stderr or done.stdout).strip())
+    report.commit = _out(top, "rev-parse", "HEAD")
+    report.committed = _z(_out(top, "diff-tree", "--no-commit-id", "-r", "--no-renames",
+                               "--name-only", "-z", "HEAD"))
+
+
+def _droppable(paths: StatePaths, base: str, changes: Changes) -> list[str]:
+    """Coga state and untracked files the local base holds exactly.
+
+    Dropping them for the switch loses nothing. Coga state the base lacks
+    refuses.
+    """
+    head, held = _tree(paths.top, "HEAD"), _tree(paths.top, f"refs/heads/{base}")
+    state = state_candidates(paths)
+    entries: dict[str, Entry] = snapshot(
+        paths, state + [rel for rel in changes.untracked if rel in held], head, held)
+    # Listed but equal to `HEAD`: not a change, so it cannot block the switch.
+    differ = [rel for rel in state
+              if entries[rel] != held.get(rel) and entries[rel] != head.get(rel)]
+    if differ:
+        raise SyncStopped(f"`{base}` lacks this Coga state: {', '.join(differ)}; "
+                          "run `coga sync` again")
+    return [rel for rel, entry in entries.items() if entry == held.get(rel)]
+
+
+def _leave(paths: StatePaths, base: str, changes: Changes, report: SyncReport) -> None:
+    top = paths.top
+    if _ref_tip(top, f"refs/heads/{base}") is None:
+        raise SyncStopped(f"`{base}` has no local branch; create it, then run "
+                          "`coga sync` again")
+    if _checked_out_elsewhere(top, base):
+        raise SyncStopped(f"`{base}` is checked out in another worktree")
+    held = set(_droppable(paths, base, changes))
+    changes = Changes(changes.tracked,
+                      [rel for rel in changes.untracked if rel not in held])
+    if changes.all:
+        _commit(top, changes, report)
+    # Check again: a commit hook or another process may have written since.
+    drop = _droppable(paths, base, other_changes(paths))
+    head = _tree(top, "HEAD")
+    for rel in drop:
+        if rel not in head and os.path.lexists(top / rel):
+            (top / rel).unlink()
+    tracked = [rel for rel in drop if rel in head]
+    if tracked:
+        _out(top, "restore", "--source=HEAD", "--worktree", "--pathspec-from-file=-",
+             "--pathspec-file-nul", input=_pathspecs(tracked))
+    _out(top, "switch", "--no-overwrite-ignore", base)
+    report.switched_to = base
+
+
+def unpushed_commits(top: Path, remote: str, base: str) -> list[str]:
+    return _out(top, "log", "--format=%h %s", f"refs/remotes/{remote}/{base}..HEAD").splitlines()
+
+
+def _push_base(paths: StatePaths, remote: str, base: str, report: SyncReport) -> None:
+    top = paths.top
+    try:
+        fetch_base(base, remote, top)
+    except RecurringCheckoutError as exc:
+        raise SyncStopped(str(exc)) from exc
+    tracking = f"refs/remotes/{remote}/{base}"
+    unpushed = unpushed_commits(top, remote, base)
+    if unpushed:
+        raise SyncStopped(
+            f"local `{base}` has commits not on `{remote}/{base}`: {'; '.join(unpushed)}; "
+            "push or rebase them, then run `coga sync` again")
+    merged = _git(top, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore",
+                  "--quiet", tracking)
+    if merged.returncode != 0:
+        raise SyncStopped(f"could not fast-forward `{base}`: "
+                          + os.fsdecode(merged.stderr or merged.stdout).strip())
+    _commit(top, other_changes(paths), report)
+    assert report.commit is not None
+    recover = ("the commit is kept locally; run `git pull --rebase`, then `git push`")
+    try:
+        accepted = _push(top, remote, base, report.commit)
+    except SessionPublishError as exc:
+        raise SyncStopped(f"{exc}; {recover}") from exc
+    if not accepted:
+        raise SyncStopped(f"`{remote}/{base}` moved and rejected the push; {recover}")
+    report.pushed_to = f"{remote}/{base}"
+    _out(top, "update-ref", tracking, report.commit)
+
+
+def sync_checkout(coga_root: Path, report: SyncReport) -> None:
+    """Commit every other change, then leave the branch or push the base."""
+    top = git_top(coga_root)
+    if top is None:
+        report.skipped = "not a Git work tree"
+        return
+    if not head_exists(top):
+        report.skipped = "the branch has no commit yet"
+        return
+    report.branch = _out(top, "branch", "--show-current")
+    if not report.branch:
+        report.skipped = "`HEAD` is detached"
+        return
+    remote = _remote_for(top)
+    if remote is None:
+        report.skipped = "there is no remote"
+        return
+    try:
+        base = _expected_base(remote, top)
+    except RecurringCheckoutError as exc:
+        raise SyncStopped(str(exc)) from exc
+    paths = StatePaths.for_root(top, coga_root)
+    with publish_lock(top):
+        changes = other_changes(paths)
+        _refuse_index(paths, changes)
+        if report.branch != base:
+            _leave(paths, base, changes, report)
+        elif changes.all:
+            _push_base(paths, remote, base, report)

@@ -1,8 +1,8 @@
 """Publish everything a Coga session left, as one commit on the base.
 
 The `git/session-exit` step script calls `publish_session`, which never touches
-code, `HEAD` or the current branch; only `leave_branch` switches. `coga/git/session-publish` owns the
-contract; in short:
+code, `HEAD` or the current branch (`sync_checkout` does, for `coga sync` run
+from a shell). `coga/git/session-publish` owns the contract; in short:
 
 - **Candidates** are Coga state paths that differ from `HEAD` (content, mode
   or type): changed, deleted and untracked files under `<coga root>/tasks/`
@@ -38,9 +38,6 @@ contract; in short:
 - **Switch hint**: on another branch the published paths still differ from
   `HEAD`, which blocks `git switch <base>`; a note names the command that
   discards them.
-- **Leave** (`leave_branch`, `coga sync` only): after a publish, drop every
-  blocking file the local base already holds byte for byte and switch to the
-  base; refuse, naming the paths, when anything else is in the way.
 """
 
 from __future__ import annotations
@@ -819,7 +816,7 @@ def write_back(paths: StatePaths, snap: dict[str, Entry],
 def publish_session(coga_root: Path, *, leaving: bool = False) -> PublishResult:
     """Publish every unpublished Coga state path; see the module docstring.
 
-    `leaving` drops the switch hint: `leave_branch` runs next.
+    `leaving` drops the switch hint: `sync_checkout` runs next.
     """
     result = PublishResult()
     top = git_top(coga_root)
@@ -911,82 +908,13 @@ def switch_hint(branch: str, base: str, published: list[str],
             f"root: {' && '.join(steps)} (megalaunch does this itself)")
 
 
-class LeaveRefused(SessionPublishError):
-    """`coga sync` published the state but could not leave the feature branch."""
-
-
-def _working_oid(top: Path, rel: str) -> str | None:
-    if not os.path.lexists(top / rel):
-        return None
-    return _out(top, "hash-object", f"--path={rel}", "--", rel)
-
-
-def _base_oid(top: Path, base: str, rel: str) -> str | None:
-    completed = _git(top, "rev-parse", "--verify", "--quiet", f"refs/heads/{base}:{rel}")
-    return os.fsdecode(completed.stdout).strip() or None
-
-
-def leave_branch(coga_root: Path) -> str | None:
-    """Switch a feature branch to the base after a publish; return a note.
-
-    Every path that blocks the switch is dropped only when the local base
-    holds the same bytes: published Coga state, and any other file already
-    committed to the base. Staged changes, or a change the base lacks,
-    refuse with every path named and nothing touched. Untracked files the
-    base does not have stay and travel with the switch. On the base, on a
-    detached `HEAD`, or without a remote, this does nothing.
-    """
-    top = git_top(coga_root)
-    if top is None or not head_exists(top):
-        return None
-    branch = _out(top, "branch", "--show-current")
-    remote = _remote_for(top)
-    if not branch or remote is None:
-        return None
-    try:
-        base = _expected_base(remote, top)
-    except RecurringCheckoutError as exc:
-        raise LeaveRefused(str(exc)) from exc
-    if branch == base:
-        return None
-    if _ref_tip(top, f"refs/heads/{base}") is None:
-        raise LeaveRefused(f"`{base}` has no local branch; switch to it by hand")
-    staged = _z(_out(top, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"))
-    if staged:
-        raise LeaveRefused(f"staged changes on `{branch}`: {', '.join(staged)}; "
-                           f"commit or unstage them, then run `coga sync` again")
-    paths = StatePaths.for_root(top, coga_root)
-    tracked = set(_z(_out(top, "diff", "--name-only", "--no-renames", "-z", "HEAD")))
-    untracked = set(state_candidates(paths)) - tracked
-    untracked |= {rel for rel in _z(_out(top, "ls-files", "--others", "--exclude-standard",
-                                         "--full-name", "-z"))
-                  if _base_oid(top, base, rel) is not None}
-    differ = sorted(rel for rel in tracked | untracked
-                    if _working_oid(top, rel) != _base_oid(top, base, rel))
-    if differ:
-        raise LeaveRefused(f"`{base}` lacks these changes on `{branch}`: "
-                           f"{', '.join(differ)}; commit or stash them, then run "
-                           f"`coga sync` again")
-    # The base holds every one of these files as they are: dropping the
-    # working copies loses nothing.
-    if tracked:
-        _out(top, "restore", "--source=HEAD", "--worktree", "--",
-             *(f":(top,literal){rel}" for rel in sorted(tracked)))
-    for rel in sorted(untracked):
-        (top / rel).unlink()
-    _out(top, "switch", "--no-overwrite-ignore", base)
-    return f"switched from `{branch}` to `{base}`; `coga launch` returns to the ticket branch"
-
-
 __all__ = [
     "PublishRefused",
     "PublishResult",
     "SessionPublishError",
     "StatePaths",
-    "LeaveRefused",
     "catch_up_base",
     "reconcile",
-    "leave_branch",
     "write_back",
     "publish_lock",
     "publish_session",

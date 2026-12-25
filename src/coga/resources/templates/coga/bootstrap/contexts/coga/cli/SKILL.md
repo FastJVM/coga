@@ -90,7 +90,8 @@ except help, `--version`, read-only launches (`status`, `show`, `usage`),
 `recurring` and its subcommands, `run recurring-scan`, `init`, `uninstall` and
 `sync` with no argument, which
 publishes itself. The command keeps its own exit status if automatic publication fails.
-`coga sync` retries publication and returns the publisher’s exit status.
+`coga sync` retries publication and returns the publisher’s exit status. From a
+shell it also commits every other change ([manual publish](../git/step-scripts/SKILL.md#manual-publish-coga-sync)).
 
 `sync` is reserved for the built-in. Rename or remove an existing `[aliases]`
 entry named `sync` before running commands in that checkout.
