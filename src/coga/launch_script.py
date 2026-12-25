@@ -13,7 +13,7 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple, Sequence
+from typing import Callable, NamedTuple, Sequence
 
 import typer
 
@@ -157,6 +157,47 @@ def _normalize_exit_code(returncode: int) -> int:
 _STDERR_LINE_LIMIT = 300
 
 
+def _relay_stderr(
+    argv: list[str], *, cwd: Path, env: dict[str, str], on_line: Callable[[str], None],
+) -> int:
+    """Run `argv`, relaying its stderr live and passing each line to `on_line`."""
+    # Relay to fd 2, the stream the child would have inherited, not to a
+    # possibly swapped `sys.stderr`.
+    try:
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    with subprocess.Popen(argv, cwd=cwd, env=env, stderr=subprocess.PIPE) as process:
+        assert process.stderr is not None
+        try:
+            # A flushed prompt may wait for input before its newline. Relay
+            # bytes immediately, but keep whole lines for decoding and redaction.
+            pending = bytearray()
+            while raw := process.stderr.read1(8192):
+                view = memoryview(raw)
+                while view:
+                    view = view[os.write(2, view):]
+                for part in raw.splitlines(keepends=True):
+                    pending.extend(part)
+                    if part.endswith(b"\n"):
+                        on_line(pending.decode("utf-8", "replace"))
+                        pending.clear()
+            if pending:
+                on_line(pending.decode("utf-8", "replace"))
+            returncode = process.wait()
+        except BaseException as exc:
+            # As `subprocess.run` does: never leave the child running, but let
+            # one that got the same Ctrl-C restore its files first.
+            if isinstance(exc, KeyboardInterrupt):
+                try:
+                    process.wait(timeout=0.25)
+                except subprocess.TimeoutExpired:
+                    pass
+            process.kill()
+            raise
+    return _normalize_exit_code(returncode)
+
+
 def _run_teeing_stderr(
     argv: list[str],
     *,
@@ -179,39 +220,25 @@ def _run_teeing_stderr(
     # A multi-line secret can straddle stderr reads. Redact its individual
     # lines before applying either limit, including to a single long line.
     secret_lines = [line for value in secret_values for line in value.splitlines()]
-    # Relay to fd 2, the stream the child would have inherited, not to a
-    # possibly swapped `sys.stderr`.
-    try:
-        sys.stderr.flush()
-    except (OSError, ValueError):
-        pass
-    with subprocess.Popen(argv, cwd=cwd, env=env, stderr=subprocess.PIPE) as process:
-        assert process.stderr is not None
-        try:
-            for raw in iter(process.stderr.readline, b""):
-                view = memoryview(raw)
-                while view:
-                    view = view[os.write(2, view):]
-                line = redact_values(raw.decode("utf-8", "replace"), secret_lines)
-                line = strip_ansi(line).rstrip()
-                if not line:
-                    continue
-                header = line.rfind(TRACEBACK_HEADER)
-                if header >= 0:
-                    saw_traceback = True
-                    report = cap_tail(line[header:], TRACEBACK_LIMIT)
-                elif saw_traceback:
-                    report = cap_tail(report + "\n" + line, TRACEBACK_LIMIT)
-                else:
-                    report = line.strip()
-                    if len(report) > _STDERR_LINE_LIMIT:
-                        report = report[:_STDERR_LINE_LIMIT - 1] + "…"
-        except BaseException:
-            # As `subprocess.run` does: never leave the child running.
-            process.kill()
-            raise
-        returncode = process.wait()
-    return _normalize_exit_code(returncode), report or None
+
+    def keep(raw_line: str) -> None:
+        nonlocal report, saw_traceback
+        line = strip_ansi(redact_values(raw_line, secret_lines)).rstrip()
+        if not line:
+            return
+        header = line.rfind(TRACEBACK_HEADER)
+        if header >= 0:
+            saw_traceback = True
+            report = cap_tail(line[header:], TRACEBACK_LIMIT)
+        elif saw_traceback:
+            report = cap_tail(report + "\n" + line, TRACEBACK_LIMIT)
+        else:
+            report = line.strip()
+            if len(report) > _STDERR_LINE_LIMIT:
+                report = report[:_STDERR_LINE_LIMIT - 1] + "…"
+
+    code = _relay_stderr(argv, cwd=cwd, env=env, on_line=keep)
+    return code, report or None
 
 
 def run_script_phase(
@@ -629,7 +656,10 @@ def prepare_launch_hook(cfg: Config, hook_ref: str, tmp_scope: TmpScope) -> Path
     return target / "run.py"
 
 
-def run_launch_hook(cfg: Config, ref: TaskRef, script: Path, tmp_scope: TmpScope) -> int:
+def run_launch_hook(
+    cfg: Config, ref: TaskRef, script: Path, tmp_scope: TmpScope,
+    on_stderr: Callable[[str], None] | None = None,
+) -> int:
     """Run one workflow step script (`enter` / `exit`) as a subprocess.
 
     Git-free: the kernel only supplies the ticket and tmp environment and
@@ -637,29 +667,29 @@ def run_launch_hook(cfg: Config, ref: TaskRef, script: Path, tmp_scope: TmpScope
     """
     ticket = read_ticket(ref)
     env = apply_task_env(step_script_env(ticket.secrets), cfg, ref, ticket)
-    return run_hook_script(cfg, script, env, tmp_scope)
+    return run_hook_script(cfg, script, env, tmp_scope, on_stderr=on_stderr)
 
 
 def run_hook_script(
     cfg: Config, script: Path, env: dict[str, str], tmp_scope: TmpScope,
-    args: Sequence[str] = (),
+    args: Sequence[str] = (), *, on_stderr: Callable[[str], None] | None = None,
 ) -> int:
     """Run a copied step script from the host repo root; return its exit code.
 
     Shared by workflow `enter`/`exit` scripts (with the ticket env) and the
     ticket-free session exit (`coga.session`). Supervisor variables never
-    reach the script.
+    reach the script. With `on_stderr`, each stderr line is also passed to it
+    while still reaching the terminal; without it the script inherits stderr.
     """
     env = dict(env)
     for key in ("COGA_SUPERVISED", SENTINEL_ENV, EXPECTED_TASK_ENV,
                 EXPECTED_STEP_ENV, EXPECTED_AGENT_ENV, "COGA_SCRIPT_HELP"):
         env.pop(key, None)
     env = apply_tmp_env(env, tmp_scope)
-    completed = subprocess.run(
-        [sys.executable, str(script), *args],
-        cwd=host_repo_root(cfg),
-        env=env, check=False,
-    )
+    argv = [sys.executable, str(script), *args]
+    if on_stderr is not None:
+        return _relay_stderr(argv, cwd=host_repo_root(cfg), env=env, on_line=on_stderr)
+    completed = subprocess.run(argv, cwd=host_repo_root(cfg), env=env, check=False)
     return _normalize_exit_code(completed.returncode)
 
 

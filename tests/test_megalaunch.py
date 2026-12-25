@@ -263,6 +263,42 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
         assert run.results[0].outcome == "skipped-unresolved-blocker"
 
 
+@pytest.mark.parametrize("partial", [False, True])
+def test_megalaunch_drain_skips_an_old_exit_failure_before_answering_asks(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, partial: bool,
+) -> None:
+    from coga.blackboard import append_blocker, open_blockers, update_blackboard
+    from coga.step_scripts import record_exit_failure
+
+    cfg = load_config(repo)
+    dependency, blocked = (
+        create_task(
+            cfg=cfg, title=title, workflow_name="code", contexts=[], owner="marc",
+            agent="claude", status="active", description="Do the work.",
+        )
+        for title in ("A dependency", "B dependent")
+    )
+    path = Path(blocked["path"]) / "ticket.md"
+    append_blocker(path, actor="claude", reason=f"Depends on {dependency['slug']}")
+    if partial:
+        append_blocker(path, actor="claude", reason="Which region should we use?")
+    ticket = Ticket.read(path)
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(path)
+    update_blackboard(path, lambda region: record_exit_failure(region, "old failure", "Sync."))
+    before = path.read_bytes()
+    launched = _done_on_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [dependency["slug"]]
+    row = next(r for r in run.results if r.slug == blocked["slug"])
+    assert row.outcome == "skipped-exit-failure" and "old failure" in row.detail
+    assert run.counts["failed"] == 0
+    assert path.read_bytes() == before
+    assert len(open_blockers(path)) == (2 if partial else 1)
+
+
 def test_megalaunch_drain_keeps_ask_open_when_preparation_refuses(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

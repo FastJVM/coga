@@ -38,6 +38,14 @@ def redact_values(text: str, values: Iterable[str]) -> str:
     return text
 
 
+_URL_USERINFO_RE = re.compile(r"(?<=://)[^/\s]+@")
+
+
+def redact_url_credentials(text: str) -> str:
+    """Drop the `user:password@` part of every URL, as Git prints remotes."""
+    return _URL_USERINFO_RE.sub("[redacted]@", text)
+
+
 def last_line(text: str) -> str:
     """The last non-empty line of `text` (a one-line summary of a report)."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -46,5 +54,5 @@ def last_line(text: str) -> str:
 
 __all__ = [
     "ANSI_RE", "TRACEBACK_HEADER", "TRACEBACK_LIMIT", "cap_tail",
-    "last_line", "redact_values", "strip_ansi",
+    "last_line", "redact_url_credentials", "redact_values", "strip_ansi",
 ]
