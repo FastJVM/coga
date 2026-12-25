@@ -1,6 +1,6 @@
 ---
 title: Wire agent skills on Windows without symlink privilege
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-11-20 17:21
 workflow:
@@ -32,7 +32,6 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 3 (review-design)
 agent: claude
 ---
 

@@ -1,0 +1,2 @@
+2026-12-24 17:33 v1 [v1/07-wire-agent-skills-on-windows-without-symlink-pr] [human:nicktoper] ticket authoring launched (interviewer=claude, agent=claude)
+2026-12-24 17:34 v1 [v1/07-wire-agent-skills-on-windows-without-symlink-pr] [human:nicktoper] canceled (active → canceled): Obsolete: PR #1352 removed agent skill links, so there is no symlink left to fail on Windows.
