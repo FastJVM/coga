@@ -1,6 +1,6 @@
 ---
 title: A ticket held by a dead session can be taken over silently from another clone
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-12-15 15:21
 agent: claude
@@ -34,7 +34,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (review-design)
 ---
 
 ## Description
