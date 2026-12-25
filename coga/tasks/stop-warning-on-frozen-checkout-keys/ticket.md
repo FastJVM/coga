@@ -1,6 +1,6 @@
 ---
 title: Stop warning on frozen checkout keys
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-24 19:00
 agent: claude
@@ -25,7 +25,6 @@ workflow:
   - name: merge
     assignee: agent
     run: code/merge-pr
-step: 4 (merge)
 ---
 
 ## Description
