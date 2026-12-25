@@ -314,6 +314,7 @@ class QueueRun:
 
 # Errors about the queue or its scratch area, not about the ticket in hand.
 _QUEUE_ERRORS = (run_state.RunStateError, TaskLayoutError)
+_READ_ERRORS = (TicketError, OSError, UnicodeError)
 
 
 def _guard(ref: TaskRef, work: Callable[..., Any], *args: Any) -> Any:
@@ -544,7 +545,7 @@ def _sweep_candidate(run: QueueRun, ref: TaskRef) -> Ticket | MegalaunchResult |
         # source directory). A vanished ref is not a failure — skip it
         # (the sweep never named it, so nothing is owed back).
         return None
-    except TicketError as exc:
+    except _READ_ERRORS as exc:
         return _result(ref, "failed", f"unreadable ticket: {exc}")
 
     # On a shared repo a sweep must not launch other people's tickets, so a
@@ -621,7 +622,7 @@ def _drain_candidate(
         ticket = read_ticket(ref)
     except TicketNotFoundError:
         return None
-    except TicketError as exc:
+    except _READ_ERRORS as exc:
         return _result(ref, "failed", f"unreadable ticket: {exc}")
     if not _owner_in_scope(ticket, run.owner_filter) or ticket.status != "blocked":
         return None
@@ -708,7 +709,7 @@ def _drain_candidate(
         ticket = read_ticket(ref)
     except TicketNotFoundError:
         return _as_drained(_result(ref, "completed", "task was removed"), dependency)
-    except TicketError as exc:
+    except _READ_ERRORS as exc:
         return _as_drained(_result(ref, "failed", f"unreadable ticket: {exc}"), dependency)
     candidate = _candidate_result(cfg, ref, ticket, explicit=False)
     if candidate is not None:
@@ -748,7 +749,7 @@ def _prerequisite_finished(run: QueueRun, slug: str) -> bool:
         return read_ticket(ref).status == "done"
     except TicketNotFoundError:
         return True
-    except TicketError:
+    except _READ_ERRORS:
         run.unfinished.add(slug)
         return False
 
@@ -832,7 +833,7 @@ def _run_selection(run: QueueRun, queue: list[TaskRef], *, author_stubs: bool) -
 def _author_if_stub(run: QueueRun, ref: TaskRef) -> None:
     try:
         ticket = read_ticket(ref)
-    except TicketError:
+    except _READ_ERRORS:
         return
     if _is_stub(ticket):
         _author_stub(run.cfg, ref, ticket, agent_override=run.agent_override)
@@ -844,7 +845,7 @@ def _picked_candidate(run: QueueRun, ref: TaskRef) -> Ticket | MegalaunchResult:
         ticket = read_ticket(ref)
     except TicketNotFoundError:
         return _result(ref, "skipped-unlaunchable", "task no longer exists")
-    except TicketError as exc:
+    except _READ_ERRORS as exc:
         return _result(ref, "failed", f"unreadable ticket: {exc}")
     if ticket.status in TERMINAL_STATUSES:
         return _result(
@@ -968,7 +969,7 @@ def launchable_candidates(
     for ref in filter_tasks_under(_tasks_in_service_order(cfg), directory, cfg):
         try:
             ticket = read_ticket(ref)
-        except TicketError:
+        except _READ_ERRORS:
             continue
         if ticket.status in TERMINAL_STATUSES:
             continue
@@ -995,7 +996,15 @@ def _tasks_in_service_order(cfg: Config) -> list[TaskRef]:
     instead, but a confirmed selection still launches in this drain order.
     """
     refs = list_tasks(cfg)
-    return service_order(refs, creation_times(cfg, refs))
+    created = {}
+    for ref in refs:
+        try:
+            created.update(creation_times(cfg, [ref]))
+        except (OSError, UnicodeError):
+            # Sort unreadable tickets as undated. Only the in-scope reread
+            # can decide whether to report a failure for this ticket.
+            continue
+    return service_order(refs, created)
 
 
 def _candidate_result(
@@ -1565,7 +1574,7 @@ def _launch_chain(
     for step_count in range(max_steps_per_task):
         try:
             ticket = read_ticket(ref)
-        except TicketError as exc:
+        except _READ_ERRORS as exc:
             return _result(ref, "failed", f"unreadable ticket: {exc}", launched=launched)
         if ticket.status not in VALID_STATUSES:
             return _result(ref, "failed", f"invalid status {ticket.status!r}", launched=launched)
@@ -1667,7 +1676,8 @@ def _launch_chain(
                 # The phase rereads the ticket and config after the script, so
                 # an error can mean a refusal before it or damage done by it.
                 ran = isinstance(exc, TicketError) or _script_exited(ref, log_size)
-                detail = f"unreadable ticket: {exc}" if isinstance(exc, TicketError) else str(exc)
+                unreadable = ran and isinstance(exc, (TicketError, UnicodeDecodeError))
+                detail = f"unreadable ticket: {exc}" if unreadable else str(exc)
                 return _result(ref, "failed", detail, launch_agent,
                                launched=launched or ran, needs_recovery=entered or ran)
             launched = progress.launched = launched or phase.ran
@@ -1730,7 +1740,7 @@ def _launch_chain(
                            launched=True, needs_recovery=entered)
         try:
             after = read_ticket(ref)
-        except TicketError as exc:
+        except _READ_ERRORS as exc:
             return _result(ref, "failed", f"unreadable ticket: {exc}", launch_agent,
                            launched=True)
         warning = unsignalled_advance_warning(
@@ -2242,7 +2252,7 @@ def _confirm_author_stubs(cfg: Config, selection: list[str]) -> bool:
         try:
             if _is_stub(read_ticket(ref)):
                 stubs.append(ref.id_slug)
-        except TicketError:
+        except _READ_ERRORS:
             continue
     if not stubs:
         return False

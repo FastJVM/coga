@@ -2941,10 +2941,13 @@ def test_megalaunch_reports_each_failure_once_and_moves_on(
     assert run.passes == (1 if mode == "pick" else 2)
 
 
-def test_megalaunch_reports_an_unreadable_ticket_and_runs_the_next(repo: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("broken", [b"---\ntitle: [\n---\n", b"\xff"])
+def test_megalaunch_reports_an_unreadable_ticket_and_runs_the_next(
+    repo: Path, monkeypatch, broken: bytes,
+) -> None:
     cfg = load_config(repo)
     bad, good = _ticket(cfg, "Aaa bad"), _ticket(cfg, "Bbb good")
-    (Path(bad["path"]) / "ticket.md").write_text("---\ntitle: [\n---\n", encoding="utf-8")
+    (Path(bad["path"]) / "ticket.md").write_bytes(broken)
     launched = _spawns(monkeypatch)
 
     run = run_megalaunch(cfg)

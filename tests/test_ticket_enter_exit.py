@@ -1641,7 +1641,8 @@ def test_megalaunch_checks_the_checkout_when_an_entered_ticket_is_removed(mega, 
 
 
 @pytest.mark.parametrize("dirty", [True, False])
-def test_megalaunch_reports_a_ticket_the_agent_left_unreadable(mega, dirty):
+@pytest.mark.parametrize("kind", ["agent", "script"])
+def test_megalaunch_reports_a_ticket_left_unreadable(mega, dirty, kind):
     repo, ref, other, actions, started, run = mega
     broken = b"---\ntitle: [\n---\n"
 
@@ -1650,19 +1651,30 @@ def test_megalaunch_reports_a_ticket_the_agent_left_unreadable(mega, dirty):
         if dirty:
             (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
 
-    actions[ref.id_slug] = corrupt
+    if kind == "agent":
+        actions[ref.id_slug] = corrupt
+    else:
+        (ref.path / "ticket.py").write_text(
+            "import os\nfrom pathlib import Path\n"
+            f"Path(os.environ['COGA_TASK_TICKET']).write_bytes({broken!r})\n"
+            + ("Path('wip.py').write_text('x = 1')\n" if dirty else ""),
+            encoding="utf-8",
+        )
     result = run()
 
     failures = [row for row in result.results if row.slug == ref.id_slug]
     assert len(failures) == 1 and failures[0].launched
     assert "unreadable ticket" in failures[0].detail
     assert ref.ticket_path.read_bytes() == broken
+    assert [slug for slug, _ in started if slug == ref.id_slug] == (
+        [ref.id_slug] if kind == "agent" else [])
     if dirty:
         assert "wip.py" in failures[0].detail and failures[0].stops_run
-        assert _branch(repo) == started[0][1] and len(started) == 1
+        assert _branch(repo).startswith("coga/") and len(result.results) == 1
+        assert (repo.root / "wip.py").exists()
     else:
         assert _branch(repo) == "main"
-        assert {slug for slug, _ in started} == {ref.id_slug, other.id_slug}
+        assert started[-1][0] == other.id_slug
 
 
 @pytest.mark.parametrize("dirty", [True, False])
