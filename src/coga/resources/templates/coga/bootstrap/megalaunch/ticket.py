@@ -1714,19 +1714,21 @@ def _launch_chain(
                 assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
             before = (ticket.status, ticket.step)
             prior_asks = open_blockers(ref.ticket_path) if ticket.status == "blocked" else []
-            session = spawn_agent_session(
-                cfg, ref, ticket, prepared_agent.agent,
-                env=run_state.apply_tmp_env(prepared_agent.env, tmp_scope),
-                actor="megalaunch",
-                log_message=f"launched by megalaunch (agent: {launch_agent})",
-                name=ticket.title, liveness_interval=limits.interval, session_limit=hard,
-                wrap_delay=wrap,
-                launch_context="megalaunch", composed_prompt=prepared_agent.prompt,
-            )
         except (AgentPreparationError, OSError, TaskValidationError) as exc:
             return _result(ref, "failed", str(exc), launch_agent,
                            launched=launched, needs_recovery=entered)
 
+        # Once control passes to the session even an OS error can follow
+        # work in the checkout. Let the chain guard require recovery.
+        session = spawn_agent_session(
+            cfg, ref, ticket, prepared_agent.agent,
+            env=run_state.apply_tmp_env(prepared_agent.env, tmp_scope),
+            actor="megalaunch",
+            log_message=f"launched by megalaunch (agent: {launch_agent})",
+            name=ticket.title, liveness_interval=limits.interval, session_limit=hard,
+            wrap_delay=wrap,
+            launch_context="megalaunch", composed_prompt=prepared_agent.prompt,
+        )
         launched = progress.launched = True
         limits.debit(ref.id_slug, session.elapsed_seconds)
         if getattr(session, "exec_failed", False):
@@ -1757,7 +1759,7 @@ def _launch_chain(
                            launched=True)
         stop = _chain_stop_result(cfg, ref, after, entered=entered)
         if stop is not None and stop.outcome == "blocked" and (
-            session.termination_kind != "timeout" or before[0] != "blocked"
+            before[0] != "blocked"
             or open_blockers(ref.ticket_path) != prior_asks
         ):
             return stop

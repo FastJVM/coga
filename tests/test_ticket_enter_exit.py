@@ -1772,3 +1772,28 @@ def test_megalaunch_stops_on_a_conflicting_return_with_the_original_failure(mega
     assert "Do my work." in ref.ticket_path.read_text(encoding="utf-8")
     assert _remote_ticket(repo, ref).body.count("Do their work.") == 1
     assert len(started) == 1
+
+
+@pytest.mark.parametrize("failure", ["blocked-exit", "spawn-error"])
+def test_megalaunch_failed_pick_cannot_pass_dirty_code_to_next_pick(mega, failure):
+    from coga.blackboard import append_blocker
+
+    repo, ref, other, actions, started, run = mega
+    _plain(repo, ref, other)
+    if failure == "blocked-exit":
+        append_blocker(ref.ticket_path, actor="human", reason="Which region?")
+        _set_status(ref, "blocked")
+
+    def fail():
+        (repo.root / "wip.py").write_text("pending\n", encoding="utf-8")
+        if failure == "spawn-error":
+            raise OSError("lost the PTY")
+        return 7
+
+    actions[ref.id_slug] = fail
+    result = run(selection=[ref.id_slug, other.id_slug])
+
+    assert started == [(ref.id_slug, "main")]
+    (row,) = result.results
+    assert row.outcome == "failed" and row.stops_run and "wip.py" in row.detail
+    assert ("lost the PTY" if failure == "spawn-error" else "code 7") in row.detail
