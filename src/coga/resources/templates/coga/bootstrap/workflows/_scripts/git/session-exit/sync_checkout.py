@@ -146,7 +146,12 @@ def _commit(top: Path, changes: Changes, report: SyncReport) -> None:
                           + os.fsdecode(done.stderr or done.stdout).strip())
     report.commit = _out(top, "rev-parse", "HEAD")
     report.committed = _z(_out(top, "diff-tree", "--no-commit-id", "-r", "--no-renames",
-                               "--name-only", "-z", "HEAD"))
+                               "--name-only", "-z", report.commit))
+    # A Git hook can change even the temporary index used by commit --only.
+    unexpected = sorted(set(report.committed) ^ set(changes.all))
+    if unexpected:
+        raise SyncStopped("the commit differs from the selected paths: "
+                          f"{', '.join(unexpected)}; inspect the local commit and Git hooks")
 
 
 def _droppable(paths: StatePaths, base: str, changes: Changes) -> list[str]:
@@ -211,20 +216,23 @@ def _push_base(paths: StatePaths, remote: str, base: str, report: SyncReport) ->
             f"local `{base}` has commits not on `{remote}/{base}`: {'; '.join(unpushed)}; "
             "push or rebase them, then run `coga sync` again")
     before = _out(top, "rev-parse", "HEAD")
+    tip = _out(top, "rev-parse", tracking)
     merged = _git(top, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore",
-                  "--quiet", tracking)
+                  "--quiet", tip)
     if merged.returncode != 0:
         raise SyncStopped(f"could not fast-forward `{base}`: "
                           + os.fsdecode(merged.stderr or merged.stdout).strip())
-    after = _out(top, "rev-parse", "HEAD")
-    if after != before:
-        report.fast_forwarded_to = after
+    if tip != before:
+        report.fast_forwarded_to = tip
     changes = other_changes(paths)
     if not changes.all:  # The fast-forward can already contain the staged edit.
         return
     _refuse_index(paths, changes)
     _commit(top, changes, report)
     assert report.commit is not None
+    if _out(top, "rev-parse", f"{report.commit}^") != tip:
+        raise SyncStopped(f"the commit's parent is not `{remote}/{base}`; "
+                          "inspect the local commits before pushing")
     recover = ("the commit is kept locally; run `git pull --rebase`, then `git push`")
     try:
         accepted = _push(top, remote, base, report.commit)

@@ -190,7 +190,7 @@ change ([what it does](../step-scripts/SKILL.md#manual-publish-coga-sync)).
 The automatic publish and a nested sync never do. The rules:
 
 - a failed publish, or one with a warning, stops it before any commit;
-- the commit never holds Coga state. It holds every other tracked change,
+- sync excludes Coga state from the commit. It selects every other tracked change,
   even one equal to the base's version. For the switch it drops only
   published Coga state and untracked files identical to the base's copy;
 - it refuses before committing, naming the paths, when a file's staged
@@ -200,7 +200,9 @@ The automatic publish and a nested sync never do. The rules:
 - on the base it refuses when local commits are not on the remote, or when
   local edits block the fast-forward, so it never pushes a commit it did not
   make. With nothing to commit it neither fetches nor checks for these;
-- a failed commit (a hook, an unfinished merge) leaves the edits in place. A
+- a failed commit (a hook, an unfinished merge) leaves the edits in place.
+  If a hook changes the set of committed paths, sync stops before switching
+  or pushing. Inspect the local commit and the hook before proceeding. A
   rejected push keeps the local commit; run `git pull --rebase`, then
   `git push`;
 - on a detached `HEAD`, with no remote or no commit yet, it commits nothing,

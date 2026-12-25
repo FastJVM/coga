@@ -428,6 +428,23 @@ def test_a_failed_sync_commit_loses_nothing(sx, case):
     assert _branch(sx) == "feature"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="shell hook")
+def test_sync_stops_if_a_hook_adds_ticket_state_to_the_commit(sx):
+    before = _remote_head(sx)
+    hook = sx.root / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho changed > coga/tasks/note.md\n"
+                    "git add coga/tasks/note.md\n", encoding="utf-8")
+    hook.chmod(0o755)
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert "differs from the selected paths: coga/tasks/note.md" in result.stderr
+    assert "(not pushed)" in result.stderr
+    assert _remote_head(sx) == before
+    assert sx.git("show", "HEAD:code.py") == "edit\n"
+
+
 def test_a_failed_publish_stops_sync_before_the_commit(sx, tmp_path):
     ticket = _ticket(sx, "both") / "ticket.md"
     _commit_in(_clone(sx, tmp_path), _rel(sx, ticket), "remote\n")
