@@ -27,7 +27,7 @@ listed; done and canceled tickets keep their old numbers until deleted.
 | — | [Make push-and-open-pr fit large diffs under GitHub's PR body limit](make-push-and-open-pr-fit-large-diffs-under-github/ticket.md) |
 | | **Agents and Windows** |
 | 07 | [Wire agent skills on Windows without symlink privilege](07-wire-agent-skills-on-windows-without-symlink-pr/ticket.md) |
-| 08 | [Make coga's built-in commands agent-agnostic](08-make-coga-s-built-in-commands-agent-agnostic/ticket.md) |
+| 08 | [Make onboarding a launched ticket and built-in commands agent-agnostic](08-make-onboarding-a-ticket-and-built-ins-agent-agnostic/ticket.md) |
 | 09 | [Make adding a third agent one registry edit](09-make-adding-a-third-agent-one-registry-edit/ticket.md) |
 | | **Install and release evidence** |
 | 10 | [Test install on Windows](10-test-install-on-windows/ticket.md) |
