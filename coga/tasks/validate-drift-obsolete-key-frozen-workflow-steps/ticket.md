@@ -1,7 +1,7 @@
 ---
 title: 'validate-drift: obsolete-key — frozen workflow steps carry the legacy checkout
   key'
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: brief-for-human
@@ -12,7 +12,6 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 2 (human-executes)
 agent: claude
 ---
 
@@ -123,15 +122,18 @@ The warning suggests a repair that would rewrite historical snapshots.
 Losing visibility of this key is acceptable. Leave the snapshots intact
 and retain other `obsolete-key` checks.
 
-Created [stop-warning-on-frozen-checkout-keys](../stop-warning-on-frozen-checkout-keys/ticket.md)
-with `code/agent-merge` for implementation, regression coverage, the
-`coga/workflows` update, peer review and merge. Start it from the owner's
-terminal with `coga launch stop-warning-on-frozen-checkout-keys`.
+## Result (2026-12-24)
 
-At 7794d3576, validation found 48 legacy checkout warnings on 9 tickets,
-two unrelated large-blackboard warnings and no errors. The installed
-`coga` uses a separate source tree. On main after merge, run
-`PYTHONPATH="$PWD/src" coga validate --json` to check this checkout.
-Keep this ticket open until the PR is merged and there are zero
-`legacy checkout key` messages. Record the PR and result here, then run
-`coga bump validate-drift-obsolete-key-frozen-workflow-steps`.
+[PR #1416](https://github.com/FastJVM/coga/pull/1416) merged as
+`607dc2072` on main. The change covers the validator, regression test
+and `coga/workflows`. Frozen tickets were untouched. The
+[code ticket](../stop-warning-on-frozen-checkout-keys/ticket.md) records
+peer review and the Linux suite (3,363 passed, 27 skipped).
+
+On main at `6a66ae6c6`, `PYTHONPATH="$PWD/src" coga validate --json`
+reported 147 OK and zero errors. All 48 checkout warnings across 9
+tickets disappeared. The two unrelated `large-blackboard` warnings
+matched the baseline exactly. Plain `coga validate --json` still reports
+the 48 warnings because it loads a separate installation from
+`/home/n/Code/coga-installed/src`. Use the checkout command above
+to verify the merged code until that installation is updated.
