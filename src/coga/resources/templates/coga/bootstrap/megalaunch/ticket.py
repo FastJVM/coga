@@ -1382,7 +1382,14 @@ def _return_carrying_state(cfg: Config, publisher: Any, top: Path, branch: str) 
                 gone = [rel for rel, entry in carry.items() if entry is None]
                 _restore_live_state(top, backup, kept, gone)
                 for rel, data in merged.items():
-                    (top / rel).write_bytes(data)
+                    target = top / rel
+                    target.write_bytes(data)
+                    # The merge can combine a local mode change with new
+                    # destination bytes. Git checked out the destination mode.
+                    mode = target.stat().st_mode
+                    executable = carry[rel][0] == "100755"
+                    if os.name != "nt" and executable != bool(mode & 0o100):
+                        target.chmod(mode | 0o111 if executable else mode & ~0o111)
             else:
                 _restore_live_state(top, backup, [r for r in present if r in live], absent)
         if _git(top, "rev-parse", "HEAD").stdout.strip() != before:

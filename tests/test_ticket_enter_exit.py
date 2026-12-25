@@ -1818,3 +1818,25 @@ def test_return_to_start_branch_refuses_deletion_over_a_new_event(te, tmp_path):
     assert _branch(repo) == "coga/side"
     assert not other.path.exists()
     assert repo.git("show", f"origin/main:{log}").endswith("new event on main\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable bit")
+def test_return_to_start_branch_keeps_mode_when_merging_an_attachment(te, tmp_path):
+    from packaged.megalaunch import return_to_start_branch
+
+    repo, ref, other = te
+    attachment = ref.path / "check.sh"
+    attachment.write_text("echo original\n", encoding="utf-8")
+    rel = _rel(repo, attachment)
+    repo.git("add", rel)
+    repo.git("commit", "-qm", "Add attachment")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("switch", "-q", "-c", "coga/side")
+    attachment.chmod(0o755)
+    _push_from_clone(repo, tmp_path, "edit", lambda top: (top / rel).write_text(
+        "echo updated\n", encoding="utf-8"))
+
+    return_to_start_branch(load_config(repo.coga_os), "main")
+
+    assert attachment.read_text(encoding="utf-8") == "echo updated\n"
+    assert os.access(attachment, os.X_OK)
