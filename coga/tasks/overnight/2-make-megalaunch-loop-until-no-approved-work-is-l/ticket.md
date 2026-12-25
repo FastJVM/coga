@@ -36,20 +36,20 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
 ## Description
 
-Let the owner approve tickets during the day and leave `coga megalaunch` running overnight in a terminal such as tmux. Keep the TTY and existing workflow gates. At the end, print one summary showing what ran, what failed and why the queue stopped.
+Let the owner line up tickets during the day and leave `coga megalaunch` running overnight in a terminal such as tmux. Keep the TTY and existing workflow gates. At the end, print one summary showing what ran, what failed and why the queue stopped.
 
-**Prerequisite for implementation.** Wait for overnight/1 to merge, rebase onto that work and recheck its approval contract before coding. Overnight/1 owns `megalaunch: true` and its checks. This ticket applies them throughout the run.
+**No approval field.** Megalaunch takes every available ticket in scope, as it does today. The owner chooses a night's work with a sub-directory (`coga megalaunch <dir>`) and holds a ticket back with `coga block`. This ticket does not depend on overnight/1.
 
 ### Design decision
 
-- **Sweep until empty.** Bare and directory runs repeat the service-ordered sweep and its dependency drain by default. Stop at the first pass with zero launches, including drain launches. A productive daytime run pays one extra scan. Approvals missed by the last scan wait for another invocation. `--pick` runs once without a drain.
-- **Continue after safe recovery.** Keep failures visible and never retry a failed ticket in the same run. Preserve newer approvals and withdrawals on every return to the start branch. After a script or agent fails, check for dirty code even when the workflow has no `enter` hook and the checkout is already on the start branch. Stop on dirty code or conflicting state. Leave commits on their ticket branch.
+- **Sweep until empty.** Bare and directory runs repeat the service-ordered sweep and its dependency drain by default. Stop at the first pass with zero launches, including drain launches. A productive daytime run pays one extra scan. Work that becomes ready after the last scan waits for another invocation. `--pick` runs once without a drain.
+- **Continue after safe recovery.** Keep failures visible and never retry a failed ticket in the same run. Preserve newer ticket state, such as a block, on every return to the start branch. After a script or agent fails, check for dirty code even when the workflow has no `enter` hook and the checkout is already on the start branch. Stop on dirty code or conflicting state. Leave commits on their ticket branch.
 - **Respect unfinished handoffs.** Coga writes a transition before the exit script runs. A ticket can say `done` while its code is still on a local branch. Until recovery, leave that ticket's blockers alone and keep asks that depend on it open. Unrelated work can continue.
 - **Move on after each error.** Record one `failed` row with the ticket and cause, exclude its slug for the rest of this invocation and continue with the next eligible ticket as soon as the checkout is safe. Even a series of failures never stops the queue by itself. No retry, backoff, task count limit or run deadline. Keep the existing session and per-ticket limits.
 
@@ -63,18 +63,18 @@ A failed row makes the final exit code 1 even when later tickets succeed. An ord
 
 #### Passes and dependency drain
 
-- [ ] Preserve service order, owner, directory, approval and launch gates on every pass. Reread each candidate when reached. Pick up new tickets, approvals and owner handoffs visible locally by the next pass if still eligible and the run continues. In pass 1 a fake session approves an already visited in-scope ticket or creates a new active approved ticket. It runs in pass 2. The empty pass 3 ends the run with `Passes: 3` and `Stopped: no launchable work left`. Also test a later ref becoming eligible within pass 1 and an initially empty sweep (one pass).
+- [ ] Preserve service order, owner, directory and launch gates on every pass. Reread each candidate when reached. Pick up new tickets, unblocked tickets and owner handoffs visible locally by the next pass if still eligible and the run continues. In pass 1 a fake session unblocks an already visited in-scope ticket or creates a new active launchable ticket. It runs in pass 2. The empty pass 3 ends the run with `Passes: 3` and `Stopped: no launchable work left`. Also test a later ref becoming eligible within pass 1 and an initially empty sweep (one pass).
 - [ ] `--pick` and `--pick <dir>` run one pass without a drain. Apply the same recovery and no-retry rules to picks. A normal finish reports `selection finished`.
 - [ ] After any `failed` row, exclude that slug immediately from all further sweep, drain and selection work in this invocation. In particular, a failed exit can leave a blocked ticket with a satisfied dependency. Do not answer its asks, release it, relaunch it or add another row, even in the same pass.
 - [ ] **Failed prerequisite.** An ask naming A stays open if A failed in this run or still has a `## Step exit failure` record, even if A says `done`. In a fresh invocation, B must still wait while A's record remains. After recovery clears the record, a later run can release B if A is done. Test A outside the queue's owner or directory scope too. Checking A as a dependency never launches it or adds an out-of-scope row.
 - [ ] An ask naming both failed A and finished C stays open. A separate ask naming only C can resolve. If A failed and then disappeared this run, its disappearance cannot satisfy the ask. A normally retired prerequisite still counts as finished.
-- [ ] **Failed dependent.** When an approved, in-scope blocked ticket B has a recorded exit failure, leave its status, asks and answers unchanged. Test both partially and fully satisfied dependencies. Replace any provisional skip with one non-launched `failed` row giving the exit diagnostic. Skip preparation, resolution, release and launch for B. An unrelated ready drain candidate still launches. After recovery, a new run can process B normally.
+- [ ] **Failed dependent.** When an in-scope blocked ticket B has a recorded exit failure, leave its status, asks and answers unchanged. Test both partially and fully satisfied dependencies. Replace any provisional skip with one non-launched `failed` row giving the exit diagnostic. Skip preparation, resolution, release and launch for B. An unrelated ready drain candidate still launches. After recovery, a new run can process B normally.
 - [ ] Retain known dependency refs across passes, including finished and deleted tasks and refs outside the launch directory. Preserve the drain's one-launch-per-slug rule across the run. Partial answers do not use a launch. Preserve the existing exclusion for session-limit blockers.
 - [ ] Stop at owner gates such as review-design and PR review. A ticket can launch again once the owner passes the gate. Its existing per-ticket agent-time budget is shared across chains and passes, including the drain. Test that a second chain sees the remaining time. The eight-step cap applies to each chain.
 
 #### Checkout and failure handling
 
-- [ ] On any return, preserve newer unrelated state on the start branch, including updates fetched for fast-forward. In real Git, branch A while B is approved, withdraw B on the base, then enter A's old branch and fail cleanly. Recovery must leave B unapproved in the worktree and after publication. Neither this pass nor the next launches B. Cover an ordinary return too, and keep `test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch` green.
+- [ ] On any return, preserve newer unrelated state on the start branch, including updates fetched for fast-forward. In real Git, branch A while B is active, block B on the base, then enter A's old branch and fail cleanly. Recovery must leave B blocked in the worktree and after publication. Neither this pass nor the next launches B. Cover an ordinary return too, and keep `test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch` green.
 - [ ] Retain genuine branch edits and live ticket files, attachments, deletions and pending logs. If competing versions cannot safely be reconciled, stop before overwriting either version, name the paths and report failure. Test a conflicting edit to the same ticket and a base-only deletion. No stale file may be restored over a newer base and then published.
 - [ ] Check recovery after a script or agent fails, an enter exception (even before `entered` is assigned), an incomplete handoff after enter, or an exit failure recorded during the chain. Require an attached branch, nothing staged, no tracked or non-ignored untracked changes outside Coga state and no conflicting Coga changes. On success, sync the start branch, run the usual per-item session publish and continue with the next eligible ticket. Append ``; returned to `<start>` `` only if the branch changed. Preserve the original outcome, including a skip or completed handoff. A failed step stays `failed`.
 - [ ] **Failure without an enter hook.** In real Git, pick two tickets on the start branch. Have the first write `wip.py` and exit 7. Test both a script and an agent. Stop before the second ticket, leave the file intact and report the exit and unsafe path. Repeat with a clean failure and verify the second ticket starts on the base. Also test a clean failure after switching to a ticket branch.
@@ -101,9 +101,9 @@ Keep production changes in `src/coga/resources/templates/coga/bootstrap/megalaun
 1. **One invocation.** In `_run_megalaunch_from` construct the existing `QueueLimits` once. Keep its per-slug time accounting intact. Add private run state for failed and drained slugs, known refs, pass number, stop reason and accumulated rows. Remove `max_tasks` and the `attempted` counters from the queue API, sweep, drain and selection. Carry explicit stop reasons from the failure sites instead of parsing detail strings.
 2. **Passes.** Number the first pass 1. Each sweep pass lists `_tasks_in_service_order(cfg)`, updates known refs before `filter_tasks_under` and passes the filtered snapshot to `_run_sweep`. Retain the drain's own re-listing and restart after each drain launch. Check failed slugs before reading a candidate in either loop. Use actual launches in this pass to decide whether to start another. A non-launched failure alone never starts another pass. Keep `_run_selection` separate.
    - In `_finished_blocker_dependencies` match names against all known refs. For each matched slug, check run failures before applying the retirement rule, and check the recorded exit failure before accepting `done`. Apply both checks on the initial and captured reads. Remember observed prerequisite failures for the rest of the run, even without a result row, so a later deletion cannot turn them into successful retirements. Keep failed refs in name matching so an ask naming several tickets cannot silently drop a requirement.
-   - In `_drain_satisfied_blockers` check the dependent's own exit record after the scope, owner, approval and blocked gates, before selecting answers. Recheck on the captured revision before either partial resolution or release. A recorded failure here is a non-launched failure. Preserve overnight/1's snapshot and approval checks.
+   - In `_drain_satisfied_blockers` check the dependent's own exit record after the scope, owner and blocked gates, before selecting answers. Recheck on the captured revision before either partial resolution or release. A recorded failure here is a non-launched failure.
 3. **Stops and rows.** Record each failure and exclude its slug before moving on. Keep this state in memory for this invocation only. Stamp `MegalaunchResult` with its pass. Replace `_replace_result` and audit `_has_result` so only provisional skips can be hidden or replaced. All failure paths, including scan and preparation errors, update the failed set. Track `passes` and `stop_reason` on `MegalaunchRun`. Update `render_run_summary` and `_drain_post_text`.
-4. **Recovery.** Give `MegalaunchResult` a `needs_recovery` flag distinct from `stops_run`. Audit literal stops and `stops_run=entered` in `_launch_chain` and `_chain_stop_result`, including overnight/1's post-enter approval checks. Mark enter exceptions unconditionally for recovery. In `_launch_until_stop`, require the check for `needs_recovery` or any launched failure, regardless of `entered` or the current branch. Ordinary successful returns still protect newer base state but skip the extra code cleanliness check. At the top-of-loop exit-failure check use `needs_recovery=launched`. Recognize recorded exit failures independently of `stop.stops_run` before handling agent timeout or exit code. Route `session.exec_failed` through normal failure recovery.
+4. **Recovery.** Give `MegalaunchResult` a `needs_recovery` flag distinct from `stops_run`. Audit literal stops and `stops_run=entered` in `_launch_chain` and `_chain_stop_result`. Mark enter exceptions unconditionally for recovery. In `_launch_until_stop`, require the check for `needs_recovery` or any launched failure, regardless of `entered` or the current branch. Ordinary successful returns still protect newer base state but skip the extra code cleanliness check. At the top-of-loop exit-failure check use `needs_recovery=launched`. Recognize recorded exit failures independently of `stop.stops_run` before handling agent timeout or exit code. Route `session.exec_failed` through normal failure recovery.
    - Handle ticket parse and read errors at the post-session reread inside `_launch_chain`. Preserve `launched=True` and the diagnostic, then route the result through the recovery check. Do not let a routine ticket error escape the queue or turn an interrupt into a result row.
    - Handle `TicketError` from the script's post-execution reread at the `run_script_phase` call in `_launch_chain`. It can escape before `phase.ran` is available. Record the executed script as `launched=True` and route it through the same failure handling as an unreadable post-agent ticket. Keep this handler separate from preparation and preflight errors. Preserve the existing nonzero `phase.exit_code` path and the intentional removal case.
    - Isolate unexpected `Exception` failures at the individual ticket boundary, including selection preparation, sweep classification, drain writes and chain execution. Preserve whether work launched. Guard recovery before continuing if the checkout may have changed. Do not catch interrupts, queue-wide errors or recovery failures as ordinary ticket errors.
@@ -111,7 +111,7 @@ Keep production changes in `src/coga/resources/templates/coga/bootstrap/megalaun
    - When recovery is required, check before any switch, fast-forward or per-item publication. Share the state-path classification with `_leave_ticket_branch`. Use `tasks_dir(cfg)` and `logs_dir(cfg)`, including ignored event logs. Convert a refused recovery to an explicit failed stop with the original detail and cause. Outside Git there is no branch to recover.
    - In `return_to_start_branch` separate live changes against `HEAD` from committed ticket-branch changes since the merge base. Comparing all paths directly with the start branch mistakes base-only updates for branch edits. Check the actual destination including fetched advances before mutating the checkout. Use the publish base recorded by the Git step scripts for a carried file when available. A live edit to the current ticket may start from a newer base copy than its branch contains. Preserve changes unique to either side and refuse ambiguous overlaps before restoring files. The same protection applies on ordinary returns. Keep the existing session publisher and its failure reporting.
 5. **CLI and docs.** Remove the task cap from CLI parsing, help and documentation. Update the module and command docstrings and sweep and run docs. In `src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md` add Passes, revise Sessions and Budget, agent, scope, summary, and explain tmux, recovery, the no-retry rule and the existing per-ticket time budget. Update “Dependencies and supersession” in the sibling `lifecycle/SKILL.md` with the failed-handoff exception for Megalaunch. Link it from “Dependency drain” and keep explicit human answers and recurring blocker checks unchanged. Check the session-publish topic for consistency.
-6. **Tests.** Use fake sessions in `tests/test_megalaunch.py`. Replace cap-specific tests with coverage of continued draining, fresh approval checks and leaving later picks unprepared after an immediate stop. Use `te` in `tests/test_ticket_enter_exit.py` for Git returns, including a fetched withdrawal and conflicting edits. Change failed-start tests to expect continuation when safe. Keep coverage for uncommitted code, ordinary nonzero exits and genuine branch commits.
+6. **Tests.** Use fake sessions in `tests/test_megalaunch.py`. Replace cap-specific tests with coverage of continued draining, fresh status checks and leaving later picks unprepared after an immediate stop. Use `te` in `tests/test_ticket_enter_exit.py` for Git returns, including a fetched block and conflicting edits. Change failed-start tests to expect continuation when safe. Keep coverage for uncommitted code, ordinary nonzero exits and genuine branch commits.
 
 ### Out of scope
 
@@ -120,13 +120,13 @@ Keep production changes in `src/coga/resources/templates/coga/bootstrap/megalaun
 - Automatic WIP commits, stashes, discards, retries of failed tickets or a new code cleanliness check on ordinary successful returns.
 - Closing abandoned PRs, deleting ticket branches or resetting a ticket for a fresh implementation. The owner will handle cleanup separately. Megalaunch preserves the branch and PR after a failure.
 - A summary file or blackboard. Stdout in tmux and the existing notification are the morning record.
-- Defining the approval field, writer or approval policy. Overnight/1 owns them.
+- An approval field or any other per-ticket opt-in. Sub-directories and `coga block` cover it.
 
 ## Context
 
 ### Integration notes
 
-- Overnight/1 changes the same edge script. Verify approval checks on fresh ticket views after rebasing. Picks remain explicit. When integrating overnight/1, retain its approval-withdrawal checks and adapt any cap-based assertions to actual launches. Overnight/3's draft assumes a task cap and will need separate alignment.
+- Overnight/3's draft assumes a task cap and will need separate alignment.
 - The design branch predates `QueueLimits` on `main`. The 900-second quiet interval triggers a liveness check. Preserve the rebased session limits, wrap-up behavior and per-ticket budget across all passes.
 - `src/coga/step_scripts.py::exit_failure` reads a persistent `## Step exit failure` record. Only the operator's deliberate recovery clears it. A clean branch return must never imply the exit succeeded.
 - The owner chose to loop within Megalaunch on 2026-12-10 and confirmed default looping on 2026-12-23. On 2026-12-24 the owner dropped the task cap, proposed deadline and consecutive-failure cutoff. The canceled `nightly-auto-drain-run-for-ready-tickets` had broader scope.
@@ -135,7 +135,7 @@ Keep production changes in `src/coga/resources/templates/coga/bootstrap/megalaun
 
 The design review reproduced these failures with disposable fixtures on the existing queue. Use them to test the revised behavior.
 
-- **Branch return.** On an old ticket branch, `return_to_start_branch` treated every difference from the base as a branch edit. Even with a clean index and tree, it restored an unrelated ticket's withdrawn approval. Preserve genuine branch edits as covered by `tests/test_ticket_enter_exit.py::test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch`.
+- **Branch return.** On an old ticket branch, `return_to_start_branch` treated every difference from the base as a branch edit. Even with a clean index and tree, it restored an older copy of an unrelated ticket over its newer state on the base. Preserve genuine branch edits as covered by `tests/test_ticket_enter_exit.py::test_return_to_start_branch_keeps_ticket_state_committed_on_the_branch`.
 - **Exception cleanup.** A malformed ticket after agent exit raised `TicketError`. The outer cleanup switched to main with both the broken ticket and an untracked `wip.py` and produced no summary.
 - **No enter hook.** In a two-pick Git run, the first agent wrote `wip.py` and exited 7. The next agent saw that file because `_launch_chain` tied recovery to `entered`.
 - **Script reread.** A sibling `ticket.py` left invalid YAML and exited 0. `src/coga/launch_script.py::run_script_phase` raised `TicketError` before returning its result, bypassing the queue summary.
@@ -229,14 +229,88 @@ ordinary ticket.
 
 ## Owner review
 
-2026-12-24 — The owner approved the revised design and requested advancement to implementation. Overnight/1 was still at owner review on local main (`d42ca14a3`). Verify its merge before coding.
+2026-12-24 — The owner approved the revised design and requested advancement to implementation.
 
 2026-12-24 — The ticket on main outlives a disposable implementation. The owner chose to separate cleanup from overnight/2. Keep the recovery rules above. Report each ticket error once and move on without retrying that ticket during the run. No task cap, deadline or consecutive-failure cutoff.
+
+2026-12-24, implement session: the owner dropped the approval field as overkill. Sub-directories choose the work and `coga block` holds a ticket back. The spec above no longer mentions approval, and overnight/1 is no longer a prerequisite; the owner cancels it separately. The title still says "approved" because agents may not edit frontmatter.
 
 ### Review verification
 
 - Baseline on `440902c78e69eccd5837c3294326f26347c430d3`, Linux Pop!_OS 24.04 LTS, Python 3.12.12. `TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest` gave 3,184 passed, 27 skipped, 0 failed in 360.30s. This covers existing code only. Native Windows and macOS checks are deferred to release.
 - `.venv/bin/python -m coga.validate --task "$COGA_TASK_SLUG" --json` passed. Prompt composition includes the spec and review with the owner step unchanged. `.venv/bin/python -m coga.validate --json` exited 1 with two unrelated `session-publish-refuses-*` tickets missing the `coga/git/session-publish` context. This branch predates the `coga/git/session-publish` topic on main. Revalidate after rebase.
+
+## Implementation handoff
+
+Implemented by Claude (Opus 5.6) at `4abaff18bdc829b65370b88a472d09e7903e3b59`, on `origin/main` `b24cbac94631f03722e81a5cf46f51d6cd48b4be`. The ticket no longer has an approval field, by owner decision in this session.
+
+- **Return rules.** `_plan_carry` in megalaunch's `ticket.py` reuses `state_candidates`, `snapshot` and `reconcile` from `git/session-exit/session_publish.py` instead of adding a second policy. Separate edits to one ticket merge; conflicts refuse before anything changes. This adds an edge-to-edge import, declared in `tests/test_edge_distribution.py` and documented in `coga/edge-code`. Peer review should judge that coupling.
+- **Return order.** The local start branch is fast-forwarded before the switch, so the checkout changes once.
+- **Failure row for an unexpected spawn error.** `launched` is true only once the agent session has returned; recovery is checked either way.
+- **Prerequisites.** An unreadable prerequisite also stays unfinished for the rest of the run, so deleting it later does not satisfy an ask.
+- **Not started.** Overnight/3's draft still assumes `--max-tasks`. Overnight/1 is obsolete and is the owner's to cancel.
+
+## PR
+
+```yaml
+title: Run megalaunch until no launchable work is left
+author: claude
+author_evidence: >-
+  Implement session ran Claude Code with Opus 5.6; see the implementation handoff.
+head: 4abaff18bdc829b65370b88a472d09e7903e3b59
+base: b24cbac94631f03722e81a5cf46f51d6cd48b4be
+depth: deep
+rationale: >-
+  Changes how an unattended queue continues after failures and which Coga state
+  crosses a branch switch, so a mistake could lose or overwrite ticket state.
+implementation: >-
+  Bare and directory runs repeat the sweep and dependency drain until a pass
+  launches nothing. Each failed ticket gets one row and is skipped for the rest
+  of the run. After a failure the checkout is inspected before any switch or
+  publish, and the run stops only when it cannot be reused. Returning to the
+  start branch carries only this checkout's own edits, decided by the session
+  publisher's reconcile rules. A failed handoff no longer satisfies a dependency.
+  The summary and notification report passes and the stop reason. The
+  --max-tasks option is removed.
+deviations: >-
+  The owner dropped the approval field during implementation, so nothing here
+  depends on overnight/1. Megalaunch now imports the session publisher's module,
+  which required extending the edge-import allowlist test. The notification says
+  "1 pass" rather than "1 passes".
+limitations: >-
+  Tests fake the agent sessions; no real overnight run was made. Verified on
+  Python 3.12 only (the 3.11 floor got a syntax check of ticket.py). Native
+  Windows and macOS checks are deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md: Tell forks of git/session-exit what megalaunch imports.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md: Say which queue items are followed by a publish.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Add the failed-handoff exception to the dependency contract.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Document passes, failures, recovery and the summary.
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.md: Refresh the policy summary.
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: Implement passes, recovery, safe return and reporting.
+  tests/test_edge_distribution.py: Declare the session publisher import and its resolver.
+  tests/test_megalaunch.py: Cover passes, failures, drain rules, rows and CLI; replace cap tests.
+  tests/test_ticket_enter_exit.py: Cover returns and recovery in real Git repositories.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the next workflow step.
+checks:
+  - command: PYTHONPATH="$PWD/src" TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider <file group>
+    status: passed
+    head: 4abaff18bdc829b65370b88a472d09e7903e3b59
+    base: b24cbac94631f03722e81a5cf46f51d6cd48b4be
+    detail: >-
+      Full suite of 3,442 collected tests, run as six concurrent groups that
+      together hold every tests/test_*.py file once. 3,415 passed, 27 skipped,
+      0 failed in 81s. Linux Pop!_OS 24.04 LTS, Python 3.12.12.
+  - command: .venv/bin/python -m coga.validate --json
+    status: passed
+    head: 4abaff18bdc829b65370b88a472d09e7903e3b59
+    base: b24cbac94631f03722e81a5cf46f51d6cd48b4be
+    detail: Exit 0 with no errors; 50 warnings (48 obsolete-key, 2 large-blackboard).
+```
 
 ## Dev
 
