@@ -83,7 +83,9 @@ step, with the ticket environment and no secrets.
   `coga launch` also runs `exit` when an agent session ends without a step
   change: Ctrl+C, `/exit`, a crash or a time limit. Agent CLIs handle Ctrl+C
   themselves and exit normally, so launch cannot tell these apart. The ticket
-  keeps its step, and the next launch resumes it. Recurring runs and
+  keeps its step, and the next launch resumes it. When the supervisor
+  reports that the agent executable failed to start, there was no session
+  and launch skips this exit. Recurring runs and
   megalaunch keep their own handling of unfinished sessions.
 
   To recover, fix the cause and rerun the script with `coga sync <ticket>`,

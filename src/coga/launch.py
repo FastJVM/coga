@@ -1148,7 +1148,8 @@ class _LaunchInvocation:
                 _warn_unsignalled_advance(
                     self.ref, state_before_session, done_signalled=session.done_signalled,
                 )
-                self._exit_unfinished_step(state_before_session)
+                if not session.exec_failed:
+                    self._exit_unfinished_step(state_before_session)
             if session.termination_kind == "timeout":
                 # A timeout ends chaining even if a done signal arrived late.
                 # Recurring's in-process caller asks for the kind so it can

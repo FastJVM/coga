@@ -107,7 +107,8 @@ steps, terminal states and blocked states stop the chain.
 Agent sessions also stop on process failure or a liveness limit.
 
 A workflow's `enter` step script runs before each step of the chain, and its
-`exit` script runs inside the lifecycle command that changes the step
+`exit` script runs inside the lifecycle command that changes the step or
+when an agent session ends with the step unchanged
 ([coga/workflows](../workflows/SKILL.md#step-scripts)). Launch copies the
 script's directory into the launch `$TMPDIR` and runs it with the ticket and tmp
 environment and no secrets. A failed `enter` refuses the step before its
