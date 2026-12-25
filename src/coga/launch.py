@@ -171,10 +171,11 @@ DEFAULT_DISCUSSION_TEMPLATES = {
     "codex": "-c developer_instructions={prompt}",
 }
 def _onboarding_missing_message() -> str:
-    """Explain a `coga build` miss without claiming why the ticket is gone."""
+    """Explain a missing onboarding ticket without claiming why the ticket is gone."""
     return (
         f"The {ONBOARDING_TASK!r} onboarding ticket is not in this repo, so "
-        "`coga build` has nothing to launch. `coga init` seeds it only on an "
+        f"`coga launch {ONBOARDING_TASK}` has nothing to launch. "
+        "`coga init` seeds it only on an "
         "empty repo (no project content beyond a stock README, LICENSE, "
         "or .gitattributes), so it was either skipped at init or removed "
         'since. Author tasks with `coga ticket "<title>"` instead.'

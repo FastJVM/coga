@@ -95,13 +95,13 @@ pitfalls live in [coga-dev/testing/environment](../../testing/environment/SKILL.
   patches only `update_cmd`, so `_do_init` still copies the real packaged
   template; tests comparing against the packaged `coga.toml` use
   `_PACKAGED_COGA_TOML`.
-- **`coga validate` does not check bootstrap tickets' pinned `agent:`.** Its
+- **`coga validate` does not check a bootstrap ticket's `agent:`.** Its
   `unknown-agent` / `missing-main-agent` check (`validate._check_main_agent`)
   runs only on refs from `list_tasks(cfg)`, which walks `coga/tasks/`, so a
-  `bootstrap/ticket` or `bootstrap/orient` whose `agent: claude` names an
-  undeclared type (a Codex-only repo) validates clean and fails only when
-  `coga ticket` or `coga chat` resolves the operator. A delivered onboarding
-  ticket such as `coga-build` lives under `tasks/` and is checked. Separately,
+  repo-local `bootstrap/ticket` or `bootstrap/orient` whose `agent:` names an
+  undeclared type validates clean and fails only when `coga ticket` or
+  `coga chat` resolves the operator. The packaged copies name no agent. The
+  onboarding ticket `plan-your-project` lives under `tasks/` and is checked. Separately,
   validate's success line prints `All good (1 tasks checked).` with no
   singular form (`validate.py`, cosmetic, no ticket).
 - **Calling a Typer command from Python passes `OptionInfo` sentinels** for

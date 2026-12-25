@@ -57,7 +57,7 @@ FRESH_SCAFFOLDS: tuple[str, ...] = (
     "contexts/.gitignore",     # keeps an empty (relocatable) contexts root tracked
     "contexts/_template",      # ignored authoring starter
     "workflows/_template.md",  # ignored authoring starter
-    "tasks/coga-build",        # mutable onboarding task (pruned on filled repos)
+    "tasks/plan-your-project", # mutable onboarding task (pruned on filled repos)
 )
 
 # Bundled recurring jobs a fresh repo selects explicitly (`recurring/jobs.toml`).

@@ -182,11 +182,11 @@ bash /tmp/coga-clean-install/macos-walk.sh ticket "Write a hello-world script" -
 
 Check `~/clean-install/repo/coga/tasks/` to confirm the ticket was written.
 
-The attended first-run `coga build` is not reachable here yet:
+The attended first-run onboarding launch is not reachable here yet:
 `macos-walk.sh` dispatches only `baseline`, `reset`, `walk`, `ticket` and `vnc`
-to the shared `container.sh`, with no `build` passthrough, so the
-`coga-clean-install build [--agent NAME]` continuation exists only for the
-Linux harness. A macOS clean-install record must say that `coga build` was not
+to the shared `container.sh`, with no `onboarding` passthrough, so the
+`coga-clean-install onboarding [--agent NAME]` continuation exists only for the
+Linux harness. A macOS clean-install record must say that onboarding was not
 exercised until a passthrough lands (unticketed follow-up).
 
 **Use VNC for GUI flows** (the CLT dialog, a browser on the Mac):

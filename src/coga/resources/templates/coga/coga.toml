@@ -6,9 +6,9 @@ version = 1
 # machine only (local wins); either value must name a configured type or
 # config load fails. Seeding the step writes it into the ticket's `agent:`
 # (at `coga create --workflow` or first launch), so changing it affects only
-# tickets seeded afterwards. It does not move `coga chat` or `coga ticket`:
-# their packaged tickets pin `agent: claude`. Use `--agent` for either command;
-# `[authoring] agent` in coga.local.toml also selects the `coga ticket` interviewer.
+# tickets seeded afterwards. `coga chat` and `coga ticket` sessions run on it
+# too. Use `--agent` to pick another agent for one session; `[authoring] agent`
+# in coga.local.toml selects only the `coga ticket` interviewer.
 # default_agent = "claude"
 
 # Optional: the one operator who may run recurring sweeps in this repo.
@@ -202,10 +202,6 @@ channels = []
 
 [aliases]
 chat = "launch bootstrap/orient"
-# `build` is first-run onboarding — it launches the packaged `coga-build`
-# ticket (one question → agent-led chat → vision → starter tickets). Requires
-# an already-init'd repo; `coga init` captures your name beforehand.
-build = "launch coga-build"
 # `pick` opens the interactive megalaunch picker — a memorable name for
 # `coga megalaunch --pick`. A trailing directory still scopes it
 # (`coga pick marketing`).

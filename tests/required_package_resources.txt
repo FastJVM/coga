@@ -104,7 +104,7 @@ src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.md
 src/coga/resources/templates/coga/recurring/blocker-reminders/ticket.py
 src/coga/resources/templates/coga/recurring/dream/ticket.md
 src/coga/resources/templates/coga/recurring/resolve-conflicts/ticket.md
-src/coga/resources/templates/coga/tasks/coga-build/ticket.md
+src/coga/resources/templates/coga/tasks/plan-your-project/ticket.md
 src/coga/resources/templates/coga/workflows/_template.md
 src/coga/resources/ticket.md
 src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.md

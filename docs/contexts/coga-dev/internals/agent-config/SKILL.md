@@ -53,8 +53,9 @@ stamp, and the `other-agent` peer of a stepless ticket derives from it.
 More specific knobs win: a recurring agent-backed launch uses `--agent`,
 else the period's `agent:`; the authoring interviewer reaches the
 default only after `[authoring] agent`, `COGA_AUTHORING_AGENT`, and the
-ticket's own `agent:`. The packaged `bootstrap/ticket`, `bootstrap/orient`,
-and onboarding tickets pin `agent: claude`, which outranks the default.
+ticket's own `agent:`. The packaged `bootstrap/ticket`, `bootstrap/orient`
+and onboarding tickets name no agent, so they reach the default in any repo;
+an `agent:` in a repo-local copy of a bootstrap ticket outranks it.
 See [coga/init](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md#agent-clis)
 for how the fresh init scan chooses which tables to leave enabled
 (`commands/init.py` `_configure_agent_tables`).

@@ -1144,8 +1144,8 @@ def test_ticket_target_agent_beats_bootstrap_agent(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A ticket whose `agent:` is codex gets a codex interview, even though
-    bootstrap/ticket ships `agent: claude`."""
+    """The target ticket's Codex choice takes precedence over a local
+    `bootstrap/ticket` override that selects Claude."""
     _authoring_setup(repo, bootstrap_agent="claude")
     slug = _stub_with_agent(repo, "codex")
     captured: dict[str, object] = {}

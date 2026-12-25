@@ -12,7 +12,8 @@ commit the shared files when ready if you use Git.
 
 In an existing Coga workspace without a configured machine-local user,
 the same invocation writes the local identity. It preserves the shared configuration. If the project directory
-is empty, the scaffold supplies the first-run `coga build` ticket. Files a
+is empty, the scaffold supplies the first-run `plan-your-project` ticket, which you
+start with `coga launch plan-your-project`. Files a
 hosting provider creates with a new repo do not count as content. A
 subdirectory of a larger Git repository never gets that ticket, even when empty.
 
@@ -39,7 +40,7 @@ with the upgrade, repair or `coga uninstall` menu.
 
 ## Agent CLIs
 
-Agent-backed work, including `coga build`, guided `coga ticket` authoring,
+Agent-backed work, including `coga chat`, guided `coga ticket` authoring,
 and the agent phase of `coga launch`, requires the configured CLI. Install
 an agent CLI such as `claude` or `codex` separately. Init can run before
 you install one.
@@ -48,13 +49,14 @@ Interactive fresh init reports which supported agent CLIs it found on PATH.
 If it finds at least one, it comments out the `[agents.*]` tables for the
 missing CLIs. To enable one later, uncomment its table. The shipped config
 has no `default_agent` key, so the first remaining table supplies the default.
-If the default changes, init updates scaffolded tickets that name the former
-default. If the rewrite fails, init keeps the packaged agent tables and warns.
+The onboarding ticket names no agent; its first launch records the default.
+If the rewrite fails, init keeps the packaged agent tables and warns.
 
 Non-interactive init and an interactive scan that finds no agent CLIs both
-keep the packaged agent tables. The next steps tell you to install an agent
-CLI if init finds none. When launch or guided authoring cannot find the
-configured binary, the error names the `[agents.<name>]` table. Set its
+keep the packaged agent tables. If init finds no CLI, the next steps suggest
+installing one of the declared agents. With no declarations, they ask you to
+install an agent CLI and enable its table. When launch or guided authoring
+cannot find the configured binary, the error names the `[agents.<name>]` table. Set its
 `cli` in `coga.toml` to the executable name on PATH or its full path.
 
 ## Supporting tools

@@ -48,20 +48,11 @@ top-level setting, placed before any `[table]` in `coga/coga.local.toml`:
 default_agent = "codex"
 ```
 
-This does not change a ticket that already names its agent or select the interviewer
-for `coga chat` and `coga ticket`. Use `coga chat --agent codex` or
-`coga ticket "Your task title" --agent codex` for those sessions.
-
-One limit to know in a repo that declares Codex but not Claude Code. The
-packaged `coga chat` and `coga ticket` tickets pin `agent: claude`, and a
-`--agent` override cannot repair a pin that names an undeclared type, so
-`coga chat` fails there even with `--agent codex`; `coga ticket --agent codex`
-works, because authoring checks the override first. `coga build` works, because
-init points its ticket at the agent it found. Uncommenting `[agents.claude]`
-gets `coga chat` past that routing check, since the pin is a name matched
-against this file — but the session then needs the `claude` binary like any
-other launch. Making those commands agent-agnostic is the real fix and is
-tracked separately.
+This does not change a ticket that already names its agent. It also selects the
+agent for `coga chat` and the `coga ticket` interviewer, unless something more
+specific does ([authoring agent](../tickets/authoring/SKILL.md)). For one
+session, use `coga chat --agent codex` or
+`coga ticket "Your task title" --agent codex`.
 
 The comments beside `default_agent` and `[agents.*]` in the
 [shipped configuration](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/coga.toml)
@@ -138,8 +129,8 @@ generic check, so the actionable message survives:
 
 - `[assignees]` and `[megalaunch]` in `coga.toml`;
 - `[secrets]` in `coga.local.toml` (secrets are declared inline on tickets);
-- `[authoring]` in `coga.toml` (machine-local; the install-level default is
-  `agent:` in a [local bootstrap override](../tickets/authoring/SKILL.md));
+- `[authoring]` in `coga.toml` (machine-local; to set the interviewer for the whole
+  repo, use `agent:` in a [local bootstrap override](../tickets/authoring/SKILL.md));
 - `[slack]` in either file (moved under `[notification.slack]`);
 - `auto`, `skip_permissions`, `skip_permissions_argv` in any
   `[agents.<name>]`, reported against the file that contains them.

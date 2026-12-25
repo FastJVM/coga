@@ -85,7 +85,7 @@ it from the supervisor outcome:
 it never races the agent's own log appends) and before callers handle
 non-zero or timeout results. Because every agent launch goes through that
 shared spawn path (`coga-dev/internals/agent-spawn`), ordinary steps, chained
-steps, `coga chat`, `coga ticket`, `coga build` and other bootstrap sessions,
+steps, `coga chat`, `coga ticket` and other bootstrap sessions,
 and megalaunch children each emit exactly one record.
 
 - **Agent sessions only.** Deterministic scripts and recipes (Dream workers,

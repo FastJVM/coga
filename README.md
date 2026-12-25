@@ -35,7 +35,7 @@ flowchart TD
 
 Tickets and their blackboards capture the work in progress. Contexts keep reusable knowledge beyond an individual ticket; that knowledge can guide later sessions, while discoveries can change which work comes next.
 
-1. **Start with a question or outcome.** `coga build` can propose an initial plan; `coga ticket` helps discuss and refine one task. Both leave editable tickets, not a fixed spec.
+1. **Start with a question or outcome.** `coga launch plan-your-project` can propose an initial plan; `coga ticket` helps discuss and refine one task. Both leave editable tickets, not a fixed spec.
 2. **Work and record what changes.** `coga launch` gives the agent the ticket, selected contexts, and current workflow step. Findings, decisions, and open questions can go into the ticket's blackboard.
 3. **Keep what outlives the ticket.** Move shared constraints, decisions, and reusable procedures into project contexts. Work tickets can be retired without discarding the useful knowledge they produced.
 4. **Replan from the findings.** Revise, split, defer, or create tickets, then launch the next session with the updated context. Use human review gates or delegate unattended work where appropriate.
@@ -182,7 +182,7 @@ Choose how to begin:
 
 ```sh
 # New, otherwise empty project: discuss the idea and draft a first plan
-coga build
+coga launch plan-your-project
 
 # Repo with existing files: describe your first task
 coga ticket "<title>"
@@ -191,10 +191,9 @@ coga ticket "<title>"
 coga status
 ```
 
-To use Codex explicitly, run `coga build --agent codex` or
-`coga ticket "Your task title" --agent codex`.
-In the shipped setup, chat and ticket interviews default to Claude even when
-new tasks use Codex. You can also edit any ticket directly in Markdown.
+These sessions run on your default agent. To use Codex for one, add
+`--agent codex`, as in `coga launch plan-your-project --agent codex` or
+`coga ticket "Your task title" --agent codex`. You can also edit any ticket directly in Markdown.
 
 For a walkthrough to a reviewed PR, follow [Your first task](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/first-task/SKILL.md).
 That path needs a GitHub remote you can push to and

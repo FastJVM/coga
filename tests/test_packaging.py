@@ -105,7 +105,7 @@ EXPECTED_BOOTSTRAP_RESOURCES = (
     "coga/resources/templates/coga/recurring/blocker-checks/ticket.md",
     "coga/resources/templates/coga/recurring/blocker-checks/ticket.py",
     "coga/resources/templates/coga/recurring/blocker-checks/resolve.py",
-    "coga/resources/templates/coga/tasks/coga-build/ticket.md",
+    "coga/resources/templates/coga/tasks/plan-your-project/ticket.md",
     "coga/resources/templates/coga/bootstrap/contexts/coga/steps/direct/body/SKILL.md",
 )
 
@@ -902,7 +902,7 @@ def test_executable_context_instructions_honor_layout_override() -> None:
     ).read_text(encoding="utf-8")
     onboarding = (repo_root / PACKAGED_ROOT / "bootstrap/workflows/build/onboarding.md").read_text(encoding="utf-8")
     onboarding_ticket = (
-        repo_root / "src/coga/resources/templates/coga/tasks/coga-build/ticket.md"
+        repo_root / "src/coga/resources/templates/coga/tasks/plan-your-project/ticket.md"
     ).read_text(encoding="utf-8")
 
     assert "coga/contexts/**/SKILL.md" not in knowledge_scan

@@ -1322,13 +1322,14 @@ def test_direct_recurring_delegate_rejects_period_ticket_script(
 def test_launch_missing_onboarding_ticket_explains_filled_init(
     active_task: Path,
 ) -> None:
-    """`coga build` → `launch coga-build` with no onboarding ticket explains
-    that init skips it on a filled repo (or it was removed) and what to do
+    """`coga launch plan-your-project` with no onboarding ticket explains that
+    init skips it on a filled repo (or it was removed) and what to do
     instead, rather than the bare resolver miss."""
-    result = CliRunner().invoke(app, ["launch", "coga-build"])
+    result = CliRunner().invoke(app, ["launch", "plan-your-project"])
 
     assert result.exit_code == 2
-    assert "No task matches 'coga-build'" in result.output
+    assert "No task matches 'plan-your-project'" in result.output
+    assert "`coga launch plan-your-project` has nothing to launch" in result.output
     assert "skipped at init or removed since" in result.output
     assert 'coga ticket "<title>"' in result.output
 
@@ -1910,8 +1911,8 @@ def test_launch_agent_override_follows_consecutive_agent_role_steps(
 ) -> None:
     """An explicit agent keeps a same-role chain on the selected CLI.
 
-    This is the shape used by coga-build: both onboarding steps explicitly
-    declare the workflow role ``agent``. The override remains in-memory and
+    This is the shape used by plan-your-project: both onboarding steps
+    explicitly declare the workflow role ``agent``. The override remains in-memory and
     never rewrites the ticket's own main-agent choice.
     """
     ref = _create_chain_task(active_task)
@@ -2835,15 +2836,15 @@ def test_launch_writes_nothing_extra_when_nothing_needs_preparing(
     assert "prepared for launch" not in _read_log(active_task)
 
 
-@pytest.mark.parametrize("slug", ["fix-retry-logic", "coga-build"])
+@pytest.mark.parametrize("slug", ["fix-retry-logic", "plan-your-project"])
 def test_launch_agent_not_in_path(
     active_task: Path, monkeypatch: pytest.MonkeyPatch, slug: str
 ) -> None:
     """Every launch, including onboarding, gives only the `coga.toml` remedy."""
-    if slug == "coga-build":
+    if slug == "plan-your-project":
         create_task(
             cfg=load_config(active_task),
-            title="coga-build",
+            title="plan-your-project",
             workflow_name="direct/body",
             contexts=[],
             owner="marc",
