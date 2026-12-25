@@ -1,6 +1,6 @@
 ---
 title: Batch tickets that launch an ordered list of tickets
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-12-10 15:52
 contexts:
@@ -37,7 +37,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (review-design)
 ---
 
 ## Description
