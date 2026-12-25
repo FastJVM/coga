@@ -25,7 +25,7 @@ workflow:
   - name: merge
     assignee: agent
     run: code/merge-pr
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -127,13 +127,12 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
-
 ## Dev
 
 branch: coga/stop-warning-on-frozen-checkout-keys
 base: main
 remote: origin
+reviewed: 30ded806176056924bdb319afffae686b7ec0498
 
 ## Implement handoff
 
@@ -146,14 +145,21 @@ remote: origin
   on a step carrying the key is still an error.
 - Validation before and after: 48 legacy checkout warnings on 9 tickets, now 0.
   The two `large-blackboard` warnings are unchanged; no errors either way.
-- Rebase: `git/ticket-enter/run.py rebase` fetched, then Git refused because
-  `validate-drift-obsolete-key-frozen-workflow-steps` has uncommitted owner
-  edits. Live files were restored with `run.py restore`, and those edits were left alone.
-  No rebase was needed: after the fetch `origin/main` equaled the merge base
-  (0 behind). If main moves, a rebase will hit the same refusal until
-  those edits are published.
-- Remaining: peer review, PR, merge. After merge the owner verifies on main and
-  advances the original ticket.
+
+## Peer review
+
+- Codex rebased onto the ticket-state commit 75a6b0df6 with the packaged
+  ticket-enter script. Temporarily stashed only the original ticket's two
+  modified files. Verified both tickets and logs byte for byte after restoring
+  the edits. Git range-diff matched 6c09546b0 to 30ded8061 with no patch change.
+- Compared the base and branch validators on the same checkout. Only the
+  48 expected warnings disappeared. A disposable seeded repo also confirmed
+  that a valid frozen step with `checkout:` passes task validation unmodified,
+  an invalid gate still fails, and `launch_generation`, `period_generation`
+  and recurring `scope: repo` still produce three distinct obsolete-key warnings.
+- Pushed 30ded8061 with an explicit lease on 6c09546b0. Approved for PR
+  publication. After merge the owner verifies on main and advances the
+  original ticket separately.
 
 ## PR
 
@@ -162,13 +168,13 @@ title: Stop warning on frozen checkout keys
 author: claude
 author_evidence: >-
   Implement session ran in Claude Code (claude-opus-5-6); see Implement handoff.
-head: 6c09546b078c33ccc71e6dd20455925df398b99f
-base: 7794d3576b82c6580b54b60d388c769fd2b19d44
-depth: skim
+head: 30ded806176056924bdb319afffae686b7ec0498
+base: 75a6b0df6d1b0d4986592fbbf482b2edb823d0ae
+depth: merge
 rationale: >-
-  Small removal of one advisory warning, with a regression test and a full
-  Linux run. Read the description for the accepted loss of visibility.
-  Independent review is still pending at the implement step.
+  The only diagnostic removed is the one the owner chose to retire. Independent
+  review, a comparison of all repository findings and the full Linux suite
+  found no regressions.
 implementation: >-
   Validation no longer reports a legacy `checkout:` key on a frozen workflow
   step. The key was already ignored at runtime, and the warning invited people
@@ -189,24 +195,46 @@ files:
   tests/test_validate.py: >-
     Cover a frozen step with the key: no warning, and other step errors still surface.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 30ded806176056924bdb319afffae686b7ec0498
+  base: 75a6b0df6d1b0d4986592fbbf482b2edb823d0ae
   detail: >-
-    Independent review belongs to the next workflow step, peer-review.
+    Codex reviewed the full three-file diff independently, with no overlap
+    with Claude's implementation session. Traced repository and single-task
+    validation through the frozen step checks. A seeded repo confirmed that
+    invalid gates still fail and scope, launch_generation and period_generation
+    still warn. No findings or corrections.
 checks:
   - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
     status: passed
-    head: 6c09546b078c33ccc71e6dd20455925df398b99f
-    base: 7794d3576b82c6580b54b60d388c769fd2b19d44
+    head: 30ded806176056924bdb319afffae686b7ec0498
+    base: 75a6b0df6d1b0d4986592fbbf482b2edb823d0ae
     detail: >-
-      3363 passed, 27 skipped, 0 failed in 350.87s on Pop!_OS 24.04, Python 3.12.12.
-  - command: PYTHONPATH="$PWD/src" coga validate --json
+      3363 passed, 27 skipped, 0 failed in 336.24s on Pop!_OS 24.04 LTS
+      (Linux), Python 3.12.12.
+  - command: |
+      case_id=tests/test_validate.py::test_frozen_step_legacy_checkout_key_is_silent
+      TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -p no:cacheprovider -q "$case_id"
     status: passed
-    head: 6c09546b078c33ccc71e6dd20455925df398b99f
-    base: 7794d3576b82c6580b54b60d388c769fd2b19d44
+    head: 30ded806176056924bdb319afffae686b7ec0498
+    base: 75a6b0df6d1b0d4986592fbbf482b2edb823d0ae
     detail: >-
-      Legacy checkout warnings went from 48 on 9 tickets to 0. The same two
-      large-blackboard warnings remain and there are no errors. Run on the
-      identical source tree just before commit.
+      1 passed, 0 skipped, 0 failed in 0.13s on Pop!_OS 24.04 LTS (Linux),
+      Python 3.12.12. The same test against the base validator failed as
+      expected in 0.23s on the two legacy checkout warnings.
+  - command: |
+      mkdir -p "$TMPDIR/base"
+      git archive 75a6b0df6d1b0d4986592fbbf482b2edb823d0ae src | tar -x -C "$TMPDIR/base"
+      PYTHONPATH="$TMPDIR/base/src" coga validate --json > "$TMPDIR/base.json"
+      PYTHONPATH="$PWD/src" coga validate --json > "$TMPDIR/review.json"
+    status: passed
+    head: 30ded806176056924bdb319afffae686b7ec0498
+    base: 75a6b0df6d1b0d4986592fbbf482b2edb823d0ae
+    detail: >-
+      On Pop!_OS 24.04 LTS (Linux), Python 3.14.4, base (0.742s) and head
+      (0.684s) both reported 147 OK and zero errors. Only the 48 checkout
+      warnings across 9 tickets disappeared. The remaining two large-blackboard
+      warnings matched exactly.
 ```
