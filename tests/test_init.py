@@ -1065,6 +1065,26 @@ def test_init_next_steps_name_the_agent_cli_prerequisite(
     assert "`coga launch plan-your-project --agent codex` with Codex" in result.output
 
 
+def test_init_next_steps_name_no_agent_when_none_declared(
+    tmp_path: Path, fake_vendor: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scaffold with no agent tables must not suggest an undeclared CLI."""
+    target = _make_git_repo(tmp_path / "company")
+    monkeypatch.setattr(init_cmd, "packaged_template_root", lambda: fake_vendor)
+    monkeypatch.setattr(init_cmd, "_installed_agent_clis", lambda: [])
+
+    result = CliRunner().invoke(app, ["init", str(target), "--user", "tester"])
+
+    assert result.exit_code == 0, result.output
+    steps = result.output.split("Next steps:", 1)[1].replace(str(target), "")
+    assert "No agent CLI was found" in steps
+    assert "[agents.*]" in steps
+    assert "Run `coga launch plan-your-project`" in steps
+    assert "--agent" not in steps
+    for agent in AGENT_CLIS:
+        assert agent.name not in steps.lower()
+
+
 def test_init_next_steps_skip_the_prerequisite_when_a_cli_is_installed(
     tmp_path: Path, fake_vendor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2380,8 +2400,8 @@ def test_configure_agent_tables_skips_a_found_agent_with_no_packaged_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A registry agent the template never declared has nothing to comment out
-    and is not declared either, so it must not become the default: the return
-    value is what callers stamp, and it omits the undeclared name."""
+    and is not declared either, so it must not become the default or appear
+    among the launch choices."""
     coga_toml, _ = _packaged_toml_copy(tmp_path)
     monkeypatch.setattr(
         init_cmd, "AGENT_CLIS", (AgentCLI("gizmo", "Gizmo Build"), *AGENT_CLIS)

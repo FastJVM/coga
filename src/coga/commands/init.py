@@ -562,10 +562,8 @@ def _configure_agent_tables(
     `Config.default_agent` reads; returns None, leaving coga.toml untouched, on
     any failure.
 
-    Callers must read the returned list rather than `found`: a registry agent
-    the packaged template never declared has no table to comment out and is
-    skipped, so it is found yet undeclared, and treating it as the default
-    would stamp an `agent:` that `coga validate` reports as unknown.
+    A registry agent the packaged template never declared has no table to
+    comment out. Even if found, it cannot be offered as a launch choice.
 
     Two traps shape the rewrite. Commenting "every line to the next table
     header" would swallow the eighty-line unattended-runs block, because
@@ -1075,15 +1073,18 @@ def _do_init(path: Path, *, user: str | None = None) -> None:
     # commented out) sends the reader to the file, because there installing is
     # half the remedy and the other half is an uncomment.
     if not (found_agent_clis if found_agent_clis is not None else _installed_agent_clis()):
-        drivable = " or ".join(f"{agent.display} (`{agent.name}`)" for agent in AGENT_CLIS)
-        remedy = (
-            "Install one, then uncomment its [agents.*] table in "
-            f"{coga_os / 'coga.toml'}. "
-            if not declared_agents
-            else ""
-        )
+        if declared_agents:
+            choices = " or ".join(
+                f"{agent_label(name)} (`{name}`)" for name in declared_agents
+            )
+            remedy = f"Install {choices}."
+        else:
+            remedy = (
+                "Install an agent CLI and enable its [agents.*] table in "
+                f"{coga_os / 'coga.toml'}."
+            )
         steps.append(
-            f"No agent CLI was found — coga drives {drivable}. {remedy}"
+            f"No agent CLI was found. {remedy} "
             "Agent-backed commands (`coga launch`, `coga chat`, "
             "`coga ticket`) need one."
         )
