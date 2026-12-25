@@ -1431,12 +1431,6 @@ def _plan_carry(
         rel: entry for rel, entry in publisher.snapshot(paths, edits, head, bases).items()
         if entry != bases[rel] and entry != tip.get(rel)
     }
-    # Logs have no publish base. A ticket deleted here takes its log with it;
-    # `ticket.md` carries the check that nobody changed the ticket meanwhile.
-    for rel in work:
-        ticket = f"{rel.rpartition('/')[0]}/ticket.md"
-        if work[rel] is None and paths.is_log(rel) and ticket in work and work[ticket] is None:
-            bases[rel] = tip.get(rel)
     decided = publisher.reconcile(paths, work, bases, tip, split)
     problems = [str(refusal) for refusal in decided.refused]
     carry = {rel: entry for rel, entry in decided.changes.items() if entry != tip.get(rel)}

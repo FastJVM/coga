@@ -1797,3 +1797,24 @@ def test_megalaunch_failed_pick_cannot_pass_dirty_code_to_next_pick(mega, failur
     (row,) = result.results
     assert row.outcome == "failed" and row.stops_run and "wip.py" in row.detail
     assert ("lost the PTY" if failure == "spawn-error" else "code 7") in row.detail
+
+
+def test_return_to_start_branch_refuses_deletion_over_a_new_event(te, tmp_path):
+    import shutil
+    from packaged.megalaunch import StartBranchError, return_to_start_branch
+
+    repo, ref, other = te
+    log = _rel(repo, other.path / "events.log")
+    repo.git("switch", "-q", "-c", "coga/side")
+    shutil.rmtree(other.path)
+
+    def add_event(top):
+        with (top / log).open("a", encoding="utf-8") as stream:
+            stream.write("new event on main\n")
+
+    _push_from_clone(repo, tmp_path, "event", add_event)
+    with pytest.raises(StartBranchError, match=re.escape(log)):
+        return_to_start_branch(load_config(repo.coga_os), "main")
+    assert _branch(repo) == "coga/side"
+    assert not other.path.exists()
+    assert repo.git("show", f"origin/main:{log}").endswith("new event on main\n")
