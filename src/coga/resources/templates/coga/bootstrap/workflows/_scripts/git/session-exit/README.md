@@ -38,8 +38,9 @@ step. `coga/git/session-publish` owns the contract.
    publish is followed by `sync_checkout.py`: it commits every other
    uncommitted change on the current branch. On a feature branch it keeps
    the commit local and switches to the local base. On the base it
-   fast-forwards first, then pushes the commit. It refuses before
-   committing, reports every path and exits 1 on a failure.
+   fast-forwards first, then pushes the commit. It lists the committed paths
+   and exits 1 on a failure. A failed check after committing keeps the commit
+   local for inspection.
 
 Outside a Git work tree it does nothing. With no commit or no remote it says
 the state is unpublished and exits 0. A failure exits non-zero with

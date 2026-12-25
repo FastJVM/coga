@@ -3,8 +3,8 @@
 `coga sync` run from a shell calls `sync_checkout` (`run.py --leave`) after a
 clean `publish_session`. Every uncommitted change outside Coga state goes into
 one commit on the current branch. On a feature branch the commit stays local
-and the checkout switches to the base. On the base it is pushed. Every refusal
-comes before the commit; nothing is discarded, forced or retried.
+and the checkout switches to the base. On the base it is pushed. A failed
+check after the commit leaves it local for inspection.
 `coga/git/session-publish` owns the contract.
 """
 

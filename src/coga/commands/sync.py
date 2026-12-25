@@ -20,21 +20,23 @@ def sync(
         "unpublished Coga state now and, from a shell, commit every other change.",
     ),
 ) -> None:
-    """Publish now: all unpublished Coga state, or one ticket's `exit` script.
+    """Publish Coga state or run one ticket's `exit` script.
 
-    With no argument, run the `[session] exit` script (default
-    `git/session-exit`) now and exit with its code, even inside another
-    `coga` process: it is the retry after a failed session publish. Run from
-    a shell, it then commits every other uncommitted change, untracked files
-    included. On a feature branch the commit is not pushed and the checkout
-    switches to the base. On the base the commit is pushed. It lists every
-    file it committed.
+    With no argument, run the session exit script (default `git/session-exit`)
+    and return its exit code. Use this to retry a failed session publish.
+    Inside a launch, the default script publishes only Coga state.
 
-    With a ticket, run its workflow `exit` script as a step change would: the
-    manual publish path, for example after a rejected push or offline work.
-    It writes no lifecycle state: the script gets the same ticket environment
-    the kernel gives it after `bump`, `mark done|canceled` or `block`.
-    Success clears a recorded `exit` failure; failure records one.
+    From a shell, the default script also commits all other changes, including
+    untracked files Git does not ignore. On a feature branch it keeps the
+    commit local and switches to the base. On the base it pushes directly
+    without a PR. Check for secrets before running. The report lists every
+    file committed.
+
+    With a ticket, run its workflow `exit` script as a step change would,
+    for example after a rejected push or offline work. This leaves lifecycle
+    state unchanged and gives the script the same ticket environment as
+    `bump`, `mark done|canceled` or `block`. Success clears a recorded
+    `exit` failure. A failure records one.
     """
     if task is None:
         try:
