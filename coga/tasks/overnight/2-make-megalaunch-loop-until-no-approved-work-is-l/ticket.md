@@ -36,7 +36,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 5 (peer-review)
+step: 6 (push-and-open-pr)
 agent: claude
 ---
 
@@ -235,20 +235,21 @@ ordinary ticket.
 
 2026-12-24, implement session: the owner dropped the approval field as overkill. Sub-directories choose the work and `coga block` holds a ticket back. The spec above no longer mentions approval, and overnight/1 is no longer a prerequisite; the owner cancels it separately. The title still says "approved" because agents may not edit frontmatter.
 
-### Review verification
-
-- Baseline on `440902c78e69eccd5837c3294326f26347c430d3`, Linux Pop!_OS 24.04 LTS, Python 3.12.12. `TERM=dumb PYTHONPATH="$PWD/src" .venv/bin/python -m pytest` gave 3,184 passed, 27 skipped, 0 failed in 360.30s. This covers existing code only. Native Windows and macOS checks are deferred to release.
-- `.venv/bin/python -m coga.validate --task "$COGA_TASK_SLUG" --json` passed. Prompt composition includes the spec and review with the owner step unchanged. `.venv/bin/python -m coga.validate --json` exited 1 with two unrelated `session-publish-refuses-*` tickets missing the `coga/git/session-publish` context. This branch predates the `coga/git/session-publish` topic on main. Revalidate after rebase.
-
 ## Implementation handoff
 
 Implemented by Claude (Opus 5.6) at `4abaff18bdc829b65370b88a472d09e7903e3b59`, on `origin/main` `b24cbac94631f03722e81a5cf46f51d6cd48b4be`. The ticket no longer has an approval field, by owner decision in this session.
 
-- **Return rules.** `_plan_carry` in megalaunch's `ticket.py` reuses `state_candidates`, `snapshot` and `reconcile` from `git/session-exit/session_publish.py` instead of adding a second policy. Separate edits to one ticket merge; conflicts refuse before anything changes. This adds an edge-to-edge import, declared in `tests/test_edge_distribution.py` and documented in `coga/edge-code`. Peer review should judge that coupling.
+- **Return rules.** `_plan_carry` in megalaunch's `ticket.py` reuses `state_candidates`, `snapshot` and `reconcile` from `git/session-exit/session_publish.py` instead of adding a second policy. Separate edits to one ticket merge; conflicts refuse before anything changes. This adds an edge-to-edge import, declared in `tests/test_edge_distribution.py` and documented in `coga/edge-code`.
 - **Return order.** The local start branch is fast-forwarded before the switch, so the checkout changes once.
 - **Failure row for an unexpected spawn error.** `launched` is true only once the agent session has returned; recovery is checked either way.
 - **Prerequisites.** An unreadable prerequisite also stays unfinished for the rest of the run, so deleting it later does not satisfy an ask.
 - **Not started.** Overnight/3's draft still assumes `--max-tasks`. Overnight/1 is obsolete and is the owner's to cancel.
+
+## Peer review
+
+Codex rebased both implementation commits with the packaged ticket-enter script. Range-diff showed unchanged patches. The shared publisher import keeps the same conflict rules on return and publication. A local fork must keep the documented Python interface.
+
+Regression tests reproduced and now cover invalid ticket bytes, dirty checkouts after blocked picks and session errors, failed handoffs at owner gates, premature drain exclusion, late exit records during resolution, conflicting log deletions, lost executable bits and a directory replacing a file. Empty picks print a summary. A third-pass handoff keeps both rows even if the second enter fails.
 
 ## PR
 
@@ -256,64 +257,97 @@ Implemented by Claude (Opus 5.6) at `4abaff18bdc829b65370b88a472d09e7903e3b59`, 
 title: Run megalaunch until no launchable work is left
 author: claude
 author_evidence: >-
-  Implement session ran Claude Code with Opus 5.6; see the implementation handoff.
-head: 4abaff18bdc829b65370b88a472d09e7903e3b59
-base: b24cbac94631f03722e81a5cf46f51d6cd48b4be
+  Claude Code (Opus 5.6) implemented the queue. Codex added corrections and
+  regression tests during peer review.
+head: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
+base: 7b84e9ffc60e8f7f89abd297b19576c080031e72
 depth: deep
 rationale: >-
-  Changes how an unattended queue continues after failures and which Coga state
-  crosses a branch switch, so a mistake could lose or overwrite ticket state.
+  Review how the queue decides to continue after failure and which ticket
+  edits cross a Git branch switch. A mistake could lose work or start
+  another ticket in an unsafe checkout.
 implementation: >-
-  Bare and directory runs repeat the sweep and dependency drain until a pass
-  launches nothing. Each failed ticket gets one row and is skipped for the rest
-  of the run. After a failure the checkout is inspected before any switch or
-  publish, and the run stops only when it cannot be reused. Returning to the
-  start branch carries only this checkout's own edits, decided by the session
-  publisher's reconcile rules. A failed handoff no longer satisfies a dependency.
-  The summary and notification report passes and the stop reason. The
-  --max-tasks option is removed.
+  Bare and directory runs repeat ordered sweeps and dependency drains until
+  a pass launches nothing. Picks run once. Failures stay in the summary and
+  exclude the slug for the run. A failed handoff keeps dependent asks open.
+  Before continuing after failure, Megalaunch checks the checkout and
+  reconciles live changes against the fetched start branch. The summary and
+  notification include the pass count and stop reason. Removed --max-tasks.
 deviations: >-
-  The owner dropped the approval field during implementation, so nothing here
-  depends on overnight/1. Megalaunch now imports the session publisher's module,
-  which required extending the edge-import allowlist test. The notification says
-  "1 pass" rather than "1 passes".
+  The owner dropped the approval field and the dependency on overnight/1.
+  Megalaunch reuses the Git session publisher's reconciliation code. Local
+  forks of git/session-exit must preserve that interface. The notification
+  uses the singular for one pass.
 limitations: >-
-  Tests fake the agent sessions; no real overnight run was made. Verified on
-  Python 3.12 only (the 3.11 floor got a syntax check of ticket.py). Native
-  Windows and macOS checks are deferred to release.
+  Tests used simulated agent sessions and real disposable Git repositories.
+  No live overnight run. Python 3.11 received a syntax check only. Native
+  Windows and macOS verification is deferred to release.
 files:
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md: Tell forks of git/session-exit what megalaunch imports.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md: Say which queue items are followed by a publish.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: Add the failed-handoff exception to the dependency contract.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: Document passes, failures, recovery and the summary.
-  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.md: Refresh the policy summary.
-  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: Implement passes, recovery, safe return and reporting.
-  tests/test_edge_distribution.py: Declare the session publisher import and its resolver.
-  tests/test_megalaunch.py: Cover passes, failures, drain rules, rows and CLI; replace cap tests.
-  tests/test_ticket_enter_exit.py: Cover returns and recovery in real Git repositories.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/edge-code/SKILL.md: "Tell forks of git/session-exit what megalaunch imports."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md: "Say which queue items are followed by a publish."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Add the failed-handoff exception to the dependency contract."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Document passes, failures, recovery and the summary."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.md: "Refresh the policy summary."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: "Implement passes, recovery, safe return and reporting."
+  tests/test_edge_distribution.py: "Declare the session publisher import and its resolver."
+  tests/test_megalaunch.py: "Cover passes, repeated launches, handoff failures, dependency checks and CLI reporting."
+  tests/test_ticket_enter_exit.py: "Cover returns and recovery in real Git repositories."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
+  base: 7b84e9ffc60e8f7f89abd297b19576c080031e72
+  detail: >-
+    Codex (GPT-6), separate from Claude's implementation session, reviewed
+    the full nine-file diff against origin/main, traced CLI and failure paths,
+    reproduced defects with fake sessions and real Git remotes, and reviewed
+    the corrected head. Codex self-reviewed its own follow-up commits.
+    Corrections cover unreadable tickets, dirty failed picks, exit records,
+    drain eligibility, empty selections and preservation of logs and attachments.
+    The documented edge import keeps conflict decisions consistent with
+    publication. No unresolved must-fix findings.
 checks:
-  - command: PYTHONPATH="$PWD/src" TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider <file group>
+  - command: |-
+      export PYTHONPATH="$PWD/src" TERM=dumb
+      for i in {0..5}; do
+        .venv/bin/python -m pytest -q -p no:cacheprovider $(ls -S tests/test_*.py | awk -v i="$i" '(NR-1)%6==i') > "$TMPDIR/review-$i.log" 2>&1 &
+      done
+      wait
     status: passed
-    head: 4abaff18bdc829b65370b88a472d09e7903e3b59
-    base: b24cbac94631f03722e81a5cf46f51d6cd48b4be
-    detail: >-
-      Full suite of 3,442 collected tests, run as six concurrent groups that
-      together hold every tests/test_*.py file once. 3,415 passed, 27 skipped,
-      0 failed in 81s. Linux Pop!_OS 24.04 LTS, Python 3.12.12.
-  - command: .venv/bin/python -m coga.validate --json
+    head: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
+    base: 7b84e9ffc60e8f7f89abd297b19576c080031e72
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.12.12. Full suite in six concurrent groups covering all 91 files once. All six exited 0. Of 3,457 collected tests, 3,430 passed, 27 skipped and 0 failed in 111 seconds wall time."
+  - command: |-
+      PYTHONPATH="$PWD/src" TERM=dumb coga validate --json
     status: passed
-    head: 4abaff18bdc829b65370b88a472d09e7903e3b59
-    base: b24cbac94631f03722e81a5cf46f51d6cd48b4be
-    detail: Exit 0 with no errors; 50 warnings (48 obsolete-key, 2 large-blackboard).
+    head: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
+    base: 7b84e9ffc60e8f7f89abd297b19576c080031e72
+    detail: "Exit 0 on Linux Pop!_OS 24.04 LTS, Python 3.12.12. No errors and 50 warnings (48 obsolete-key and 2 large-blackboard)."
+  - command: |-
+      git diff --check origin/main...HEAD
+    status: passed
+    head: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
+    base: 7b84e9ffc60e8f7f89abd297b19576c080031e72
+    detail: "No whitespace errors."
+  - command: |-
+      python3.11 -m py_compile src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py tests/test_megalaunch.py tests/test_ticket_enter_exit.py tests/test_edge_distribution.py
+    status: passed
+    head: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
+    base: 7b84e9ffc60e8f7f89abd297b19576c080031e72
+    detail: "All four changed Python files compiled on Linux Pop!_OS 24.04 LTS, Python 3.11.15."
+  - command: |-
+      PYTHONPATH="$PWD/src" TERM=dumb .venv/bin/python -m coga.cli megalaunch --help
+    status: passed
+    head: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
+    base: 7b84e9ffc60e8f7f89abd297b19576c080031e72
+    detail: "Help explains repeated passes and one-shot picks. Neither removed limit appears."
+
 ```
 
 ## Dev
 
+reviewed: 9c8e9949fe701cca3ab487736bfc274b0ab36ad8
 branch: coga/overnight-2-make-megalaunch-loop-until-no-approv
 base: main
 remote: origin
