@@ -98,6 +98,8 @@ def test_megalaunch_help_describes_drain_order() -> None:
     assert result.exit_code == 0, result.output
     assert "oldest-first" in help_text
     assert "naming convention" in help_text
+    assert "until a pass launches nothing" in help_text
+    assert "--max-tasks" not in help_text and "--stop-by" not in help_text
     assert all(prefix in help_text for prefix in ("1-", "2-", "3-"))
 
 
@@ -382,52 +384,6 @@ def test_megalaunch_dependency_drain_reaches_fixed_point(
     assert run.counts["drained"] == 2
     assert run.counts["completed"] == 3
     assert len({result.slug for result in run.results}) == 3
-
-
-def test_megalaunch_drain_shares_max_tasks_budget(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A main-sweep launch can exhaust the budget before a dependency drain."""
-    from coga.blackboard import append_blocker, open_blockers
-
-    cfg = load_config(repo)
-    blocked = create_task(
-        cfg=cfg,
-        title="Budget blocked",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-        description="Do the work.",
-    )
-    dependency = create_task(
-        cfg=cfg,
-        title="Budget dependency",
-        workflow_name="code",
-        contexts=[],
-        owner="marc",
-        agent="claude",
-        status="active",
-        description="Do the work.",
-    )
-    append_blocker(
-        Path(blocked["path"]) / "ticket.md",
-        actor="claude",
-        reason=f"Waiting for {dependency['slug']}",
-    )
-    ticket = Ticket.read(blocked["path"] / "ticket.md")
-    ticket.frontmatter["status"] = "blocked"
-    ticket.write(blocked["path"] / "ticket.md")
-    launched = _done_on_spawn(monkeypatch)
-
-    run = run_megalaunch(cfg, max_tasks=1)
-
-    assert launched == [dependency["slug"]]
-    assert run.counts["launched"] == 1
-    assert run.counts["drained"] == 0
-    assert Ticket.read(blocked["path"] / "ticket.md").status == "blocked"
-    assert len(open_blockers(Path(blocked["path"]) / "ticket.md")) == 1
 
 
 def test_megalaunch_drain_normalizes_trailing_slash_directory_scope(
@@ -789,7 +745,7 @@ def test_megalaunch_selection_blocked_pick_keeps_status_and_ask(
     ]
 
 
-def test_megalaunch_sweep_owner_first_bare_ref_preserves_launch_budget(
+def test_megalaunch_sweep_leaves_an_owner_first_bare_ref_untouched(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg = load_config(repo)
@@ -809,7 +765,7 @@ def test_megalaunch_sweep_owner_first_bare_ref_preserves_launch_budget(
     before = handoff_path.read_bytes()
     spawned = _done_on_spawn(monkeypatch)
 
-    run = run_megalaunch(cfg, max_tasks=1)
+    run = run_megalaunch(cfg)
 
     assert [(row.slug, row.outcome) for row in run.results] == [
         (handoff["slug"], "skipped-human-gate"), (ready["slug"], "completed"),
@@ -894,21 +850,25 @@ def test_megalaunch_selection_does_not_prepare_pick_without_agent_cli(
     assert _log_lines_for(cfg, pick["slug"], "prepared for launch") == []
 
 
-def test_megalaunch_selection_leaves_picks_beyond_max_tasks_unprepared(
+def test_megalaunch_selection_leaves_picks_after_a_stop_unprepared(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`--max-tasks` stops before the second pick, so it is never prepared:
-    nothing on disk claims work began on a session that never started."""
+    """A run that stops never prepares the later picks: nothing on disk
+    claims work began on a session that never started."""
+    import packaged.megalaunch as command
+
     cfg = load_config(repo)
     first = _ticket(cfg, "Aaa reached pick", workflow="code", step=None)
     second = _ticket(cfg, "Bbb unreached pick", workflow="code", step=None)
     before = (Path(second["path"]) / "ticket.md").read_bytes()
-
     launched = _done_on_spawn(monkeypatch)
+    monkeypatch.setattr(command, "_settle", lambda cfg, result: command.replace(
+        result, outcome="failed", stops_run=True, stop_reason="checkout needs recovery: x"))
 
-    run_megalaunch(cfg, selection=[first["slug"], second["slug"]], max_tasks=1)
+    run = run_megalaunch(cfg, selection=[first["slug"], second["slug"]])
 
     assert launched == [first["slug"]]
+    assert run.stop_reason == "checkout needs recovery: x"
     assert (Path(second["path"]) / "ticket.md").read_bytes() == before
     assert _log_lines_for(cfg, second["slug"], "prepared for launch") == []
 
@@ -2318,7 +2278,7 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
     assert all(Ticket.read(ref.ticket_path).status == "active" for ref, _ in candidates)
 
 
-# --- an agent that fails to start stops the run ------------------------------
+# --- an agent that fails to start -------------------------------------------
 
 
 def _agent_exec_fails(
@@ -2371,25 +2331,23 @@ def _unprepare(task_dir: Path) -> None:
     ticket.write(task_dir / "ticket.md")
 
 
-def test_megalaunch_pick_retains_failed_start_and_prepares_no_later_pick(
+def test_megalaunch_reports_failed_starts_and_tries_later_picks(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coga.blackboard import open_blockers
 
     cfg = load_config(repo)
     first, second = _two_tasks(repo)
-    before = {task["slug"]: (Path(task["path"]) / "ticket.md").read_bytes() for task in (first, second)}
     spawned = _agent_exec_fails(monkeypatch)
 
     run = run_megalaunch(cfg, selection=[first["slug"], second["slug"]])
 
-    assert spawned == [first["slug"]]
-    assert [result.slug for result in run.results] == [first["slug"]]
-    row = run.results[0]
-    assert row.outcome == "failed" and row.stops_run and row.launched
-    assert "exited with code 127" in row.detail
+    assert len(spawned) == 2
+    assert [result.slug for result in run.results] == [first["slug"], second["slug"]]
+    for row in run.results:
+        assert row.outcome == "failed" and row.launched and not row.stops_run
+        assert row.detail == "agent could not start (exited with code 127)"
     assert Ticket.read(first["path"] / "ticket.md").status == "active"
-    assert (Path(second["path"]) / "ticket.md").read_bytes() == before[second["slug"]]
     assert open_blockers(Path(first["path"]) / "ticket.md") == []
 
 
@@ -2404,7 +2362,6 @@ def test_megalaunch_posix_pty_distinguishes_exec_failure_from_agent_exit(
 
     cfg = load_config(repo)
     first, second = _two_tasks(repo)
-    before = [(Path(task["path"]) / "ticket.md").read_bytes() for task in (first, second)]
     artifact = repo / "work.txt"
     agent = repo / "claude"
     if exit_code is None:
@@ -2433,11 +2390,9 @@ def test_megalaunch_posix_pty_distinguishes_exec_failure_from_agent_exit(
         os.close(master)
 
     if exit_code is None:
-        assert [row.slug for row in run.results] == [first["slug"]]
-        assert run.results[0].stops_run
-        assert "exited with code 127" in run.results[0].detail
+        assert [row.slug for row in run.results] == [first["slug"], second["slug"]]
+        assert all("could not start (exited with code 127)" in row.detail for row in run.results)
         assert Ticket.read(first["path"] / "ticket.md").status == "active"
-        assert (Path(second["path"]) / "ticket.md").read_bytes() == before[1]
         assert not artifact.exists()
     else:
         assert artifact.read_text() == "workedworked"
@@ -2814,3 +2769,520 @@ def test_budget_across_script_and_late_prompt(
                         calls.append(kw["session_limit"]) or ReplOutcome(124, "timeout"))
     run_megalaunch(cfg)
     assert calls == [3600]
+
+
+# --- passes, failures and the morning summary -----------------------------------------
+
+
+def _edit(task: dict, **fields) -> None:
+    path = Path(task["path"]) / "ticket.md"
+    ticket = Ticket.read(path)
+    for key, value in fields.items():
+        if value is None:
+            ticket.frontmatter.pop(key, None)
+        else:
+            ticket.frontmatter[key] = value
+    ticket.write(path)
+
+
+def _block_on(task: dict, *reasons: str) -> None:
+    from coga.blackboard import append_blocker
+
+    for reason in reasons:
+        append_blocker(Path(task["path"]) / "ticket.md", actor="claude", reason=reason)
+    _edit(task, status="blocked")
+
+
+def _fail_exit(task: dict) -> None:
+    from coga.blackboard import update_blackboard
+    from coga.step_scripts import record_exit_failure
+
+    update_blackboard(
+        Path(task["path"]) / "ticket.md",
+        lambda region: record_exit_failure(region, "push rejected.", "Recover it."),
+    )
+
+
+def _spawns(monkeypatch: pytest.MonkeyPatch, *actions) -> list[str]:
+    """Each launch consumes one action: a callable run on the ref (returning an
+    exit code or None), or an int exit code. Afterwards tickets finish."""
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
+    launched: list[str] = []
+    pending = list(actions)
+
+    def spawn(cfg, ref, ticket, agent, **kwargs):  # type: ignore[no-untyped-def]
+        launched.append(ref.id_slug)
+        action = pending.pop(0) if pending else _finish
+        code = action if isinstance(action, int) else action(ref)
+        if code == 127:
+            return AgentSessionResult(127, "natural", exec_failed=True)
+        return AgentSessionResult(code or 0, "natural")
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    return launched
+
+
+def _finish(ref) -> None:
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["status"] = "done"
+    ticket.frontmatter.pop("step", None)
+    ticket.write(ref.ticket_path)
+
+
+def _rows(run) -> list[tuple[str, str, int]]:
+    return [(row.slug, row.outcome, row.pass_number) for row in run.results]
+
+
+@pytest.mark.parametrize("arrival", ["unblocked", "created", "later-in-pass"])
+def test_megalaunch_picks_up_work_that_becomes_ready_during_the_run(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, arrival: str,
+) -> None:
+    cfg = load_config(repo)
+    late = _ticket(cfg, "Late")
+    first = _ticket(cfg, "Middle")
+    _edit(first, created="2026-01-02 10:00")
+    _edit(late, created="2026-01-03 10:00" if arrival == "later-in-pass" else "2026-01-01 10:00")
+    if arrival == "created":
+        import shutil
+
+        shutil.rmtree(late["path"])
+    else:
+        _block_on(late, "Which region?")
+
+    def ready(ref) -> None:
+        if arrival == "created":
+            _ticket(cfg, "Late")
+        else:
+            from coga.blackboard import resolve_blockers_text, open_blockers, update_blackboard
+
+            path = Path(late["path"]) / "ticket.md"
+            answers = {blocker: "eu" for blocker in open_blockers(path)}
+            update_blackboard(path, lambda r: resolve_blockers_text(r, "marc", answers))
+            _edit(late, status="active")
+        _finish(ref)
+
+    launched = _spawns(monkeypatch, ready)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [first["slug"], late["slug"]]
+    assert run.counts["completed"] == 2 and len(run.results) == 2
+    summary = render_run_summary(run)
+    if arrival == "later-in-pass":
+        assert run.passes == 2
+    else:
+        assert _rows(run)[-1] == (late["slug"], "completed", 2)
+        assert run.passes == 3
+        assert "Passes: 3\nStopped: no launchable work left" in summary
+        assert f"- {late['slug']}: completed - task done (pass 2)" in summary
+
+
+def test_megalaunch_empty_sweep_is_one_pass(repo: Path, monkeypatch) -> None:
+    from packaged.megalaunch import _drain_post_text
+
+    _no_spawn(monkeypatch)
+    run = run_megalaunch(load_config(repo))
+    assert (run.passes, run.stop_reason, run.results) == (1, "no launchable work left", [])
+    assert "Passes: 1\nStopped: no launchable work left" in render_run_summary(run)
+    assert _drain_post_text(run) is None
+
+
+def test_megalaunch_pick_runs_once_without_a_drain(repo: Path, monkeypatch) -> None:
+    cfg = load_config(repo)
+    pick = _ticket(cfg, "Pick")
+    waiting = _ticket(cfg, "Waiting")
+    _block_on(waiting, f"Depends on {pick['slug']}")
+    launched = _spawns(monkeypatch)
+
+    run = run_megalaunch(cfg, selection=[pick["slug"]])
+
+    assert launched == [pick["slug"]]
+    assert (run.passes, run.stop_reason) == (1, "selection finished")
+    assert "(pass" not in render_run_summary(run)
+
+
+def test_megalaunch_survives_its_directory_being_retired(repo: Path, monkeypatch) -> None:
+    import shutil
+
+    cfg = load_config(repo)
+    task = create_task(
+        cfg=cfg, title="Only", directory="batch", workflow_name="code", contexts=[],
+        owner="marc", agent="claude", status="active", description="Do the work.",
+    )
+    launched = _spawns(monkeypatch, lambda ref: shutil.rmtree(repo / "tasks" / "batch"))
+
+    run = run_megalaunch(cfg, directory="batch")
+
+    assert launched == [task["slug"]]
+    assert _rows(run) == [(task["slug"], "completed", 1)]
+    assert (run.passes, run.stop_reason) == (2, "no launchable work left")
+
+
+@pytest.mark.parametrize("mode", ["sweep", "pick"])
+def test_megalaunch_reports_each_failure_once_and_moves_on(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, mode: str,
+) -> None:
+    cfg = load_config(repo)
+    tasks = [_ticket(cfg, f"Task {n}") for n in range(1, 6)]
+    slugs = [task["slug"] for task in tasks]
+    for number, task in enumerate(tasks):
+        _edit(task, created=f"2026-01-0{number + 1} 10:00")
+    launched = _spawns(monkeypatch, 1, 127, 2, lambda ref: None)
+
+    run = run_megalaunch(cfg, selection=slugs if mode == "pick" else None)
+
+    assert launched == slugs
+    assert [(row.slug, row.outcome) for row in run.results] == [
+        *((slug, "failed") for slug in slugs[:4]), (slugs[4], "completed")]
+    assert [row.detail for row in run.results[:4]] == [
+        "agent exited with code 1", "agent could not start (exited with code 127)",
+        "agent exited with code 2", "agent exited without changing task state",
+    ]
+    assert run.passes == (1 if mode == "pick" else 2)
+
+
+def test_megalaunch_reports_an_unreadable_ticket_and_runs_the_next(repo: Path, monkeypatch) -> None:
+    cfg = load_config(repo)
+    bad, good = _ticket(cfg, "Aaa bad"), _ticket(cfg, "Bbb good")
+    (Path(bad["path"]) / "ticket.md").write_text("---\ntitle: [\n---\n", encoding="utf-8")
+    launched = _spawns(monkeypatch)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [good["slug"]]
+    failed = [row for row in run.results if row.slug == bad["slug"]]
+    assert len(failed) == 1 and failed[0].outcome == "failed" and not failed[0].launched
+    assert "unreadable ticket" in failed[0].detail
+    assert run.passes == 2
+
+
+def test_megalaunch_does_not_drain_a_ticket_that_failed_in_this_run(repo: Path, monkeypatch) -> None:
+    """A failed exit can leave a blocked ticket whose dependency is finished."""
+    cfg = load_config(repo)
+    done = _ticket(cfg, "Dependency")
+    _edit(done, status="done", step=None)
+    task = _ticket(cfg, "Worker")
+    path = Path(task["path"]) / "ticket.md"
+
+    def block_then_fail(ref) -> None:
+        _block_on(task, f"Depends on {done['slug']}")
+        _fail_exit(task)
+
+    launched = _spawns(monkeypatch, block_then_fail)
+    run = run_megalaunch(cfg)
+
+    assert launched == [task["slug"]]
+    assert _rows(run) == [(task["slug"], "failed", 1)]
+    assert "push rejected" in run.results[0].detail
+    assert Ticket.read(path).status == "blocked"
+    assert "automatically resolved" not in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("when", "scope"), [
+    ("in-run", "same"), ("earlier", "same"), ("earlier", "other-owner"),
+    ("earlier", "other-directory"),
+])
+def test_megalaunch_keeps_asks_on_a_failed_handoff_open(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, when: str, scope: str,
+) -> None:
+    from coga.blackboard import open_blockers, update_blackboard
+    from coga.step_scripts import _clear_exit_failure
+
+    cfg = load_config(repo)
+    prerequisite = _ticket(cfg, "Aaa prerequisite")
+    dependent = create_task(
+        cfg=cfg, title="Dependent", directory="batch", workflow_name="code", contexts=[],
+        owner="marc", agent="claude", status="active", description="Do the work.",
+    )
+    _block_on(dependent, f"Depends on {prerequisite['slug']}")
+    if scope == "other-owner":
+        _edit(prerequisite, owner="lea")
+
+    def done_but_not_handed_off(ref=None) -> None:
+        _edit(prerequisite, status="done", step=None)
+        _fail_exit(prerequisite)
+
+    if when == "in-run":
+        launched = _spawns(monkeypatch, done_but_not_handed_off)
+    else:
+        done_but_not_handed_off()
+        launched = _spawns(monkeypatch)
+    directory = "batch" if scope == "other-directory" else None
+
+    run = run_megalaunch(cfg, directory=directory)
+
+    assert launched == ([prerequisite["slug"]] if when == "in-run" else [])
+    assert len(open_blockers(Path(dependent["path"]) / "ticket.md")) == 1
+    assert (dependent["slug"], "skipped-unresolved-blocker") in [r[:2] for r in _rows(run)]
+    assert [r[1] for r in _rows(run) if r[0] == prerequisite["slug"]] == (
+        ["failed"] if when == "in-run" else [])
+
+    # A fresh run after recovery releases it.
+    launched.clear()
+    assert run_megalaunch(cfg, directory=directory).counts["launched"] == 0
+    update_blackboard(Path(prerequisite["path"]) / "ticket.md", _clear_exit_failure)
+    run = run_megalaunch(cfg, directory=directory)
+    assert launched == [dependent["slug"]] and run.counts["drained"] == 1
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_megalaunch_failed_prerequisite_holds_every_ask_that_names_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, deleted: bool,
+) -> None:
+    """Deleting a failed ticket later in the run is not a retirement."""
+    import shutil
+
+    from coga.blackboard import read_blockers
+
+    cfg = load_config(repo)
+    failed, finished = _ticket(cfg, "Aaa failed"), _ticket(cfg, "Bbb finished")
+    dependent = _ticket(cfg, "Dependent")
+    _block_on(dependent, f"Needs {failed['slug']} and {finished['slug']}",
+              f"Needs {finished['slug']}")
+
+    def fail(ref) -> None:
+        _edit(failed, status="done", step=None)
+        _fail_exit(failed)
+
+    def finish_and_retire(ref) -> None:
+        if deleted:
+            shutil.rmtree(failed["path"])
+        shutil.rmtree(finished["path"])  # a normal retirement still counts
+
+    launched = _spawns(monkeypatch, fail, finish_and_retire)
+    run = run_megalaunch(cfg)
+
+    assert launched == [failed["slug"], finished["slug"]]
+    blockers = read_blockers(Path(dependent["path"]) / "ticket.md")
+    assert [blocker.resolved for blocker in blockers] == [False, True]
+    assert Ticket.read(dependent["path"] / "ticket.md").status == "blocked"
+    assert run.counts["failed"] == 1
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_megalaunch_leaves_a_dependent_with_a_failed_exit_alone(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, partial: bool,
+) -> None:
+    from coga.blackboard import update_blackboard
+    from coga.step_scripts import _clear_exit_failure
+
+    cfg = load_config(repo)
+    done = _ticket(cfg, "Dependency")
+    _edit(done, status="done", step=None)
+    broken, ready = _ticket(cfg, "Broken"), _ticket(cfg, "Ready")
+    _block_on(broken, f"Depends on {done['slug']}", *(["Which region?"] if partial else []))
+    _fail_exit(broken)
+    _block_on(ready, f"Depends on {done['slug']}")
+    path = Path(broken["path"]) / "ticket.md"
+    before = path.read_bytes()
+    launched = _spawns(monkeypatch)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [ready["slug"]]
+    assert path.read_bytes() == before
+    (row,) = [row for row in run.results if row.slug == broken["slug"]]
+    assert row.outcome == "failed" and not row.launched and "push rejected" in row.detail
+
+    update_blackboard(path, _clear_exit_failure)
+    launched.clear()
+    run_megalaunch(cfg)
+    assert launched == ([] if partial else [broken["slug"]])
+
+
+def test_megalaunch_relaunches_after_an_owner_handoff_with_the_same_budget(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second chain gets its own row and what is left of the time budget."""
+    cfg = load_config(repo)
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kw: f"/usr/bin/{name}")
+    monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "3600")
+    _write(repo / "workflows" / "gated.md", """
+        ---
+        name: gated
+        steps:
+          - name: implement
+            assignee: agent
+          - name: review
+            assignee: owner
+          - name: finish
+            assignee: agent
+        ---
+        ## implement
+        Write it.
+        ## review
+        Review it.
+        ## finish
+        Finish it.
+    """)
+    gated = _ticket(cfg, "Aaa gated", workflow="gated", step=None)
+    other = _ticket(cfg, "Bbb other")
+    limits: list[tuple[str, float | None]] = []
+
+    def spawn(cfg, ref, ticket, agent, **kwargs):  # type: ignore[no-untyped-def]
+        limits.append((ref.id_slug, kwargs["session_limit"]))
+        if ref.id_slug == other["slug"]:
+            _edit(gated, step="3 (finish)")  # the owner passes the gate
+            _finish(ref)
+        elif ticket.step == "1 (implement)":
+            _edit(gated, step="2 (review)")
+        else:
+            _finish(ref)
+        return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1000)
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    run = run_megalaunch(cfg)
+
+    assert [row.detail for row in run.results if row.outcome == "failed"] == []
+    assert _rows(run) == [
+        (gated["slug"], "completed", 1), (other["slug"], "completed", 1),
+        (gated["slug"], "completed", 2),
+    ]
+    assert run.counts["launched"] == 3
+    if os.name != "nt":
+        assert [cap for slug, cap in limits if slug == gated["slug"]] == [3600, 2600]
+
+
+def test_megalaunch_drains_a_ticket_at_most_once_per_run(repo: Path, monkeypatch) -> None:
+    cfg = load_config(repo)
+    done, later = _ticket(cfg, "Done"), _ticket(cfg, "Later")
+    _edit(done, status="done", step=None)
+    _edit(later, status="done", step=None)
+    waiting = _ticket(cfg, "Waiting")
+    _block_on(waiting, f"Depends on {done['slug']}")
+    launched = _spawns(monkeypatch, lambda ref: _block_on(waiting, f"Depends on {later['slug']}"))
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [waiting["slug"]]
+    assert _rows(run) == [(waiting["slug"], "blocked", 1)]
+    assert run.passes == 2
+
+
+def test_queue_run_keeps_launches_and_failures_and_only_the_latest_skip(repo: Path) -> None:
+    from packaged.megalaunch import MegalaunchResult, QueueLimits, QueueRun
+
+    run = QueueRun(load_config(repo), QueueLimits(None, None, None), None, 8)
+    row = MegalaunchResult
+    run.record(row("a", "skipped-human-gate", "old"))
+    run.record(row("b", "completed", "done", launched=True))
+    run.pass_number = 2
+    run.record(row("a", "skipped-human-gate", "new"))
+    assert [(r.slug, r.detail, r.pass_number) for r in run.results] == [("a", "new", 2), ("b", "done", 1)]
+    run.record(row("a", "completed", "ran", launched=True))
+    run.record(row("a", "skipped-human-gate", "later"))
+    run.record(row("b", "failed", "enter script: no"))
+    assert [(r.slug, r.detail) for r in run.results] == [
+        ("b", "done"), ("a", "ran"), ("b", "enter script: no")]
+    assert run.failed == {"b"}
+
+
+@pytest.mark.parametrize("where", ["sweep", "drain", "pick", "check"])
+def test_megalaunch_isolates_an_unexpected_error_to_its_ticket(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys, where: str,
+) -> None:
+    import packaged.megalaunch as command
+
+    cfg = load_config(repo)
+    bad, good = _ticket(cfg, "Aaa bad"), _ticket(cfg, "Bbb good")
+    if where == "drain":
+        done = _ticket(cfg, "Dependency")
+        _edit(done, status="done", step=None)
+        _block_on(bad, f"Depends on {done['slug']}")
+        _block_on(good, f"Depends on {done['slug']}")
+    target = {"drain": "_release_for_launch", "check": "_prepare_for_launch"}.get(
+        where, "script_entry_point")
+    real = getattr(command, target)
+
+    def explode(*args, **kwargs):  # type: ignore[no-untyped-def]
+        if any(getattr(arg, "id_slug", None) == bad["slug"] for arg in args):
+            raise RuntimeError("boom")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(command, target, explode)
+    launched = _spawns(monkeypatch)
+    selection = [bad["slug"], good["slug"]] if where in {"pick", "check"} else None
+
+    run = run_megalaunch(cfg, selection=selection)
+
+    assert launched == [good["slug"]]
+    (row,) = [row for row in run.results if row.slug == bad["slug"]]
+    assert (row.outcome, row.detail, row.launched) == ("failed", "RuntimeError: boom", False)
+    assert "Traceback" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, "layout"])
+def test_megalaunch_propagates_interrupts_and_queue_errors(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, error,
+) -> None:
+    from coga.tasks import TaskLayoutError
+
+    cfg = load_config(repo)
+    _ticket(cfg, "Aaa"), _ticket(cfg, "Bbb")
+
+    def action(ref):  # type: ignore[no-untyped-def]
+        if error == "layout":
+            (repo / "tasks" / "loose.md").write_text(
+                "---\ntitle: Loose\nstatus: active\n---\n", encoding="utf-8")
+            _finish(ref)
+            return
+        raise error
+
+    launched = _spawns(monkeypatch, action)
+    with pytest.raises(TaskLayoutError if error == "layout" else error):
+        run_megalaunch(cfg)
+    assert len(launched) == (2 if error == "layout" else 1)
+
+
+@pytest.mark.parametrize("code", [0, 7])
+def test_megalaunch_reports_a_script_that_breaks_its_ticket(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, code: int,
+) -> None:
+    cfg = load_config(repo)
+    bad, good = _ticket(cfg, "Aaa bad"), _ticket(cfg, "Bbb good")
+    broken = "---\ntitle: [\n---\n"
+    (Path(bad["path"]) / "ticket.py").write_text(
+        "import os, sys\nfrom pathlib import Path\n"
+        f"Path(os.environ['COGA_TASK_TICKET']).write_text({broken!r})\n"
+        f"print('the cause', file=sys.stderr)\nsys.exit({code})\n", encoding="utf-8")
+    monkeypatch.setattr("coga.launch_script.post", lambda *args, **kwargs: None)
+    launched = _spawns(monkeypatch)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [good["slug"]]
+    (row,) = [row for row in run.results if row.slug == bad["slug"]]
+    assert row.outcome == "failed" and row.launched
+    assert ("unreadable ticket" in row.detail if code == 0
+            else row.detail == "script exited with code 7: the cause")
+
+
+@pytest.mark.parametrize("flag", ["--max-tasks", "--stop-by"])
+def test_megalaunch_refuses_removed_limits_before_any_work(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, flag: str,
+) -> None:
+    from typer.testing import CliRunner
+
+    _ticket(load_config(repo), "Ready")
+    _no_spawn(monkeypatch)
+    result = CliRunner().invoke(app, ["megalaunch", flag, "1"])
+    assert result.exit_code == 2, result.output
+
+
+def test_megalaunch_cli_exits_1_after_a_failure_and_posts_the_stop_reason(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typer.testing import CliRunner
+
+    cfg = load_config(repo)
+    _ticket(cfg, "Aaa bad"), _ticket(cfg, "Bbb good")
+    _spawns(monkeypatch, 3)
+    posts: list[str] = []
+    monkeypatch.setattr("packaged.megalaunch.notification.post", lambda cfg, msg: posts.append(msg))
+
+    result = CliRunner().invoke(app, ["megalaunch"])
+
+    assert result.exit_code == 1
+    assert "Passes: 2\nStopped: no launchable work left" in result.output
+    (post,) = posts
+    assert post.endswith("; 1 failed; 2 passes; stopped: no launchable work left")

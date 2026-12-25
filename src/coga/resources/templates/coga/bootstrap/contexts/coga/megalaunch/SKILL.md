@@ -1,6 +1,6 @@
 ---
 name: coga/megalaunch
-description: How `coga megalaunch` selects, orders, gates, and runs queued work — the owner-scoped sweep and picker (`--owner`, `--all-owners`), the `--pick` staged selection, drain order, the post-sweep dependency drain, `--max-tasks` accounting, `--agent`, and the run summary.
+description: How `coga megalaunch` selects, orders, gates, and runs queued work — the owner-scoped sweep and picker (`--owner`, `--all-owners`), the `--pick` staged selection, drain order, repeated passes, the dependency drain, what a failure does, checkout recovery, `--agent`, and the run summary.
 ---
 
 # Coga megalaunch
@@ -10,6 +10,33 @@ description: How `coga megalaunch` selects, orders, gates, and runs queued work 
 for it. `megalaunch` expands to `launch bootstrap/megalaunch --`; `pick` expands
 directly to `launch bootstrap/megalaunch -- --pick`. For one task,
 `coga launch <slug>` ([launch](../launch/SKILL.md)) is the attended path.
+
+To work through a queue overnight, start it in a terminal that outlives your
+connection, such as tmux, and read the [summary](#budget-agent-scope-summary)
+in the morning. Choose the work with a sub-directory (`coga megalaunch <dir>`)
+and hold a ticket back with `coga block`.
+
+## Passes
+
+A bare or directory run repeats a [sweep](#bare-sweep) and its
+[dependency drain](#dependency-drain) until a pass launches nothing. Each pass
+lists the tickets again, so it picks up new tickets, unblocked tickets and
+tickets whose owner passed a gate, once that state is in this checkout. Work
+that becomes ready after the last pass waits for another run. A run that
+launched something always pays for one extra, empty pass. `--pick` runs its
+selection once, without a drain.
+
+A failed ticket gets one `failed` row and is left alone for the rest of the
+run: not swept, drained, released or retried. The queue then moves on to the
+next ticket, however many have failed. A ticket fails when it cannot be read,
+prepared or started, when its script or agent fails, times out or makes no
+progress, or when its handoff fails. An unexpected error while handling a
+ticket counts too; its traceback goes to stderr. An owner gate, a block, an
+open dependency and a cancellation are normal outcomes.
+
+The queue stops early only when the checkout cannot be reused
+([recovery](#recovery)). An interrupt, or an error that prevents listing the
+queue, ends the command without a summary.
 
 ## Sessions
 
@@ -21,8 +48,8 @@ announce its plan and continue, and to end in `coga block` when it truly
 needs the owner; a normal final reply does not release the queue. See [quiet checks and handoff](../launch/SKILL.md#quiet-checks-and-handoff).
 The queue defaults to checking after 900 quiet seconds and on POSIX gives
 each ticket 3,600 seconds of agent time per invocation. The full ticket
-slug shares that budget across steps, dependency relaunches, directory
-runs and picks. Each spawn through exit counts, including waits and
+slug shares that budget across steps, passes, dependency relaunches,
+directory runs and picks. Each spawn through exit counts, including waits and
 in-session commands. Preparation, separate scripts, publication outside
 the session, usage capture and picker interviews are free. A new run
 starts fresh. Native Windows only enforces explicitly enabled hard caps.
@@ -36,17 +63,14 @@ the queue reports failure and a resume command. A cooperative limit block
 requires human attention and never triggers a dependency retry. See
 [settings](../configuration/SKILL.md#launch-limits).
 
-A task chains through at most 8
-agent steps per run (`failed: exceeded 8 unattended steps`), and an exit that
+Each time it launches, a task chains through at most 8
+agent steps (`failed: exceeded 8 unattended steps`), and an exit that
 changes neither step nor status is `failed`.
 
 The queue reads local tickets. A workflow script runs before the agent
 phase. A script that bumps chains to the next step, and one that leaves
 its step open hands it to the agent. The queue stops a ticket when it
 reaches an owner-held step or a script or agent failure.
-If a workflow's step script fails or a step ends after `enter` without
-completing its handoff, Megalaunch stops the queue so the operator can
-recover the checkout before another ticket starts.
 
 In a Git checkout, Megalaunch starts from the branch that is checked out and
 refuses a detached `HEAD`. On a `coga/*` ticket branch it switches to the
@@ -58,13 +82,17 @@ Coga state, or Coga state the base lacks (run `coga sync`). Before the first
 ticket and after each one, it switches back to that branch and
 fast-forwards it to its upstream (or `origin/<branch>`), so every ticket
 branches from the current base. The live ticket files (`events.log`
-included) and pending `coga/log/` files cross the switch. A switch or fast-forward that fails stops the queue with
+included) and pending `coga/log/` files cross the switch. A file crosses only
+if it was edited here, compared with the version it came from; anything else
+comes from the base, so an old copy on a ticket branch never replaces newer
+state. When the base changed the same file, the
+[session publish](../git/session-publish/SKILL.md) rules decide whether the
+two versions merge. If they do not, Megalaunch names the paths and stops
+before changing either version. A switch or fast-forward that fails stops the queue with
 Git's message. Before switching, it refuses when the branch has commits its
 upstream lacks and names them. Coga never pushes commits, so the next
 publish from the remote tip would leave the branch diverged; push or rebase
-them first. A refusal before the first ticket launches nothing; after a
-ticket it stops the queue. A stopped ticket leaves the checkout where it is,
-for recovery.
+them first. A refusal before the first ticket launches nothing.
 
 An outermost Megalaunch runs the
 [session publish](../git/session-publish/SKILL.md), after each ticket that leaves the queue running, so its late
@@ -72,6 +100,26 @@ log lines and other Coga state reach the base before the next one starts.
 A failed publish appends `session publish failed (exit N)` and the
 `coga sync` hint to the ticket's result detail and does not stop the queue. The outermost
 `coga megalaunch` process still publishes once more when it ends.
+
+### Recovery
+
+After a failure, or when a step ends after `enter` without completing its
+handoff, Megalaunch checks the checkout before it switches or publishes
+anything, with or without step scripts in the workflow. It needs a checked-out
+branch, nothing staged, and no tracked or untracked changes outside Coga state
+(ignored files do not count). Changes that were there before the run count too, so
+start with a clean checkout.
+
+- **Safe:** it returns to the start branch, publishes and continues. The row
+  ends with ``returned to `<branch>` `` if the branch changed. Commits stay on
+  the ticket branch. A failed handoff keeps its `## Step exit failure` record:
+  a clean return does not finish it.
+- **Unsafe:** it changes nothing, reports `failed` with the paths and stops the
+  run with `checkout needs recovery: <slug>`. Commit, stash or remove the
+  changes, then run Megalaunch again.
+
+A return that fails stops the run with ``could not return to `<branch>` ``.
+The row keeps the original failure too.
 
 ## Owner filter
 
@@ -118,8 +166,8 @@ A picker run has three stages:
    writing; a stub still unready reports `skipped-unlaunchable` now.
 3. **Launch** — each pick is reread and reclassified when reached, then
    preflighted, and only then is its preparation written (logged
-   `prepared for launch … via coga megalaunch`). A pick not reached under
-   `--max-tasks` stays untouched.
+   `prepared for launch … via coga megalaunch`). A pick not reached because
+   the run stopped stays untouched.
 
 A picked blocked ticket with open asks resumes with the resolve-or-re-block
 preamble and returns to `blocked` if the ask stays open; an ask-less one is
@@ -141,39 +189,46 @@ same order; a selection filters it, so pick order never sets run order. `coga va
 
 ## Dependency drain
 
-After a bare sweep, megalaunch re-lists the blocked tickets inside the same
+After each sweep, megalaunch re-lists the blocked tickets inside the same
 owner filter and directory scope. Draining another owner's tickets answers
 nothing on their behalf: only blockers whose named dependency has finished
 resolve, under the [dependency contract](../lifecycle/SKILL.md#dependencies-and-supersession).
+That contract also keeps an ask open when the named ticket's handoff failed.
+A blocked ticket whose own last handoff failed gets a `failed` row, and its
+status, asks and answers stay as they are.
 The ticket and its open asks are recaptured as exact bytes before selecting
 satisfied entries. Each selected entry gets an automatic answer naming its
 finished dependency; other entries keep their asks and answers untouched.
-Partial resolutions update the blocked ticket locally and consume no
-launch attempt. After all asks are answered, the queue checks the ticket
+Partial resolutions update the blocked ticket locally and do not use its
+launch. After all asks are answered, the queue checks the ticket
 can launch and releases it to `active`. A ticket that cannot launch keeps its
 remaining asks.
-After a launch the drain restarts at the oldest blocked ticket.
+After a launch the drain restarts at the oldest blocked ticket. It launches
+each ticket at most once per run.
 
 ## Budget, agent, scope, summary
 
-An owner-held first step consumes no launch slot, including when the workflow
-is still a bare reference. `--max-tasks` counts launch attempts across sweep, drain, and selection; a
-`skipped-*` reclassification at the exact reread consumes nothing, a real
-attempt counts even if it fails. `--agent` must be configured and applies to
+There is no limit on the number of tickets, failures or hours in a run, only
+the [time limits](#sessions) on each session and ticket. `--agent` must be configured and applies to
 stub interviews plus each task's first launched step only. `DIR` scopes to
 `tasks/<DIR>/` like `coga status <dir>`; an unknown directory fails loud.
 
 The summary counts launched, drained, completed, canceled, blocked,
 skipped-human-gate, skipped-unresolved-blocker, skipped-unlaunchable, and
-failed, one row per task; one notification line follows. A failed start has a row naming the task. Any `failed` row exits 1; usage errors
+failed. `Passes:` and `Stopped:` say how far the run got and why it ended:
+`no launchable work left`, `selection finished`, or one of the
+[recovery](#recovery) reasons. Every launch and every failure has its own row,
+marked with its pass when there were several; a ticket that was only skipped
+has one row, the latest. One notification line follows, unless there are no
+rows. Any `failed` row exits 1, even when later tickets succeed; usage errors
 exit 2.
 
 ## Editable implementation
 
 The packaged `bootstrap/megalaunch/ticket.md` has a sibling `ticket.py` that
 holds the complete policy: the picker, filters,
-service-order selection, dependency policy, budgets, stop classification and
-summary. It is a stateless script invocation, creating no tracking task or
+service-order selection, dependency policy, passes, recovery, stop
+classification and summary. It is a stateless script invocation, creating no tracking task or
 agent for itself. Its child steps may run a script or an agent.
 
 [Script tickets](../script-tickets/SKILL.md#stateless-command-help-and-interrupts)

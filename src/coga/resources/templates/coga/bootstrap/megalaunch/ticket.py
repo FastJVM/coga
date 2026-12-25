@@ -8,8 +8,11 @@ crashed or was torn down mid-step. After that pass, a fixed-point dependency dra
 re-lists the same owner's blocked tickets: when an open blocker names a known
 task that is now done (or was deleted after finishing), megalaunch resolves
 that ask with an explicit automatic answer. The dependent relaunches only
-when no open asks remain. Each
-drain launch restarts the walk; a full pass with no launch ends the run.
+when no open asks remain. Each drain launch restarts the walk. A sweep and its
+drain are one pass; passes repeat until one launches nothing, so work that
+becomes ready during the run is picked up. A failed ticket gets one `failed`
+row and is left alone for the rest of the run. The queue moves on when the
+checkout is safe to reuse and stops when it is not.
 
 An **explicit selection** (the `--pick` picker) runs only the
 named tasks — whatever their owner; the owner flags only shape the list the
@@ -61,6 +64,7 @@ import signal
 import sys
 import time
 import tomllib
+import traceback
 
 if os.name == "posix":
     import select
@@ -71,7 +75,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Callable, Literal
 from coga import notification, run_state
 from coga.authoring import resolve_authoring_agent
 from coga.blackboard import (
@@ -90,7 +94,7 @@ from coga.launch import (
 from coga.launch_script import run_script_phase, script_entry_point
 from coga.session_limits import resolve_liveness_interval, resolve_session_limit, resolve_task_budget, wrap_after
 from coga.config import Config, ConfigError, find_checkout_root, load_config
-from coga.paths import TICKET_LOG_NAME, logs_dir, tasks_dir
+from coga.paths import TICKET_LOG_NAME, logs_dir, resolve_script_library, tasks_dir
 from coga.recurring_checkout import RecurringCheckoutError, _expected_base, base_remote
 from coga.logfile import append_log
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
@@ -191,8 +195,18 @@ class MegalaunchResult:
     agent: str | None = None
     launched: bool = False
     drained: bool = False
-    # The agent failed to start: every megalaunch loop stops after this row.
+    # The step may have left this checkout unfit for the next ticket. A
+    # launched failure implies it.
+    needs_recovery: bool = False
+    # The checkout cannot be reused: the run ends after this row, for this reason.
     stops_run: bool = False
+    stop_reason: str | None = None
+    pass_number: int = 1
+
+    @property
+    def provisional(self) -> bool:
+        """A skip that a later pass or the drain may still turn into work."""
+        return not self.launched and self.outcome.startswith("skipped-")
 
 
 @dataclass(frozen=True)
@@ -206,6 +220,8 @@ class MegalaunchRun:
     # "every owner" for `--all-owners`. `None` for the default (operator's
     # own) sweep and for explicit selections.
     owner_scope: str | None = None
+    passes: int = 1
+    stop_reason: str = ""
 
     @property
     def counts(self) -> dict[str, int]:
@@ -225,10 +241,99 @@ class MegalaunchRun:
         return counts
 
 
+@dataclass
+class QueueRun:
+    """What one invocation remembers across its passes. Never written to disk."""
+
+    cfg: Config
+    limits: QueueLimits
+    agent_override: str | None
+    max_steps_per_task: int
+    owner_filter: str | None = None
+    directory: str | None = None
+    results: list[MegalaunchResult] = field(default_factory=list)
+    # Failed slugs: no further sweep, drain or selection work this run.
+    failed: set[str] = field(default_factory=set)
+    # Prerequisites seen with a failed handoff, whether or not they have a row.
+    unfinished: set[str] = field(default_factory=set)
+    # Slugs that used their one drain launch.
+    drained: set[str] = field(default_factory=set)
+    # Every ref ever listed; a finished ticket may be deleted before its
+    # dependent is reached.
+    known: dict[str, TaskRef] = field(default_factory=dict)
+    pass_number: int = 1
+    launches_in_pass: int = 0
+    stop_reason: str | None = None
+
+    def list_tasks(self) -> list[TaskRef]:
+        refs = _tasks_in_service_order(self.cfg)
+        self.known.update((ref.id_slug, ref) for ref in refs)
+        return refs
+
+    def in_directory(self, refs: list[TaskRef]) -> list[TaskRef]:
+        """`filter_tasks_under` once the directory was validated: a later pass
+        may find it gone because its tickets finished and were retired."""
+        if self.directory is None:
+            return refs
+        target = self.directory.strip("/")
+        return [ref for ref in refs if is_under(ref.directory, target)]
+
+    def record(self, result: MegalaunchResult) -> None:
+        """Keep every launch and failure; keep only a slug's latest skip."""
+        result = replace(result, pass_number=self.pass_number)
+        earlier = [row for row in self.results if row.slug == result.slug]
+        if result.provisional:
+            if any(not row.provisional or (row.drained and not result.drained)
+                   for row in earlier):
+                return
+            if earlier:
+                self.results[self.results.index(earlier[0])] = result
+                return
+        else:
+            self.results = [row for row in self.results
+                            if row.slug != result.slug or not row.provisional]
+        self.results.append(result)
+        self.launches_in_pass += result.launched
+        if result.outcome == "failed":
+            self.failed.add(result.slug)
+        if result.stops_run:
+            self.stop_reason = result.stop_reason
+
+    def launch(self, ref: TaskRef, ticket: Ticket, *, explicit: bool = False) -> MegalaunchResult:
+        return _launch_until_stop(
+            self.cfg,
+            ref,
+            ticket,
+            owner_filter=self.owner_filter,
+            agent_override=self.agent_override,
+            max_steps_per_task=self.max_steps_per_task,
+            limits=self.limits,
+            explicit=explicit,
+        )
+
+
+# Errors about the queue or its scratch area, not about the ticket in hand.
+_QUEUE_ERRORS = (run_state.RunStateError, TaskLayoutError)
+
+
+def _guard(ref: TaskRef, work: Callable[..., Any], *args: Any) -> Any:
+    """`work(*args)`, with an unexpected error turned into the ticket's row."""
+    try:
+        return work(*args)
+    except _QUEUE_ERRORS:
+        raise
+    except Exception as exc:  # noqa: BLE001 - one ticket must not end the night
+        return _unexpected(ref, exc)
+
+
+def _unexpected(ref: TaskRef, exc: Exception, **fields: bool) -> MegalaunchResult:
+    traceback.print_exception(exc, file=sys.stderr)
+    return _result(ref, "failed", f"{type(exc).__name__}: {exc}", **fields)
+
+
 def run_megalaunch(
     cfg: Config | None = None,
     *,
-    max_tasks: int | None = None,
     agent_override: str | None = None,
     directory: str | None = None,
     selection: list[str] | None = None,
@@ -237,7 +342,8 @@ def run_megalaunch(
     all_owners: bool = False,
     max_steps_per_task: int = 8,
 ) -> MegalaunchRun:
-    """Attempt launchable `active` tasks sequentially.
+    """Attempt launchable `active` tasks sequentially, pass after pass, until a
+    pass launches nothing. An explicit selection runs once.
 
     `directory` narrows the sweep to that `tasks/` sub-tree (nested tasks
     included), same semantics as `coga status <dir>` — an unknown directory
@@ -307,17 +413,20 @@ def run_megalaunch(
     try:
         return _run_megalaunch_from(
             cfg,
-            max_tasks=max_tasks, agent_override=agent_override,
+            agent_override=agent_override,
             directory=directory, selection=selection, author_stubs=author_stubs,
             owner=owner, all_owners=all_owners, owner_filter=owner_filter,
             max_steps_per_task=max_steps_per_task,
         )
     except BaseException:
-        # An interrupted session skips its own return; try once on the way out.
+        # An interrupted session skips its own return; try once on the way out,
+        # and never let that attempt replace the original error.
         if start_branch is not None:
             try:
+                if (problem := _recovery_problem(cfg)) is not None:
+                    raise StartBranchError(f"{problem}. The checkout was left in place")
                 return_to_start_branch(cfg, start_branch)
-            except StartBranchError as exc:
+            except Exception as exc:  # noqa: BLE001
                 print(f"megalaunch: could not return to `{start_branch}`: {exc}",
                       file=sys.stderr)
         raise
@@ -328,7 +437,6 @@ def run_megalaunch(
 def _run_megalaunch_from(
     cfg: Config,
     *,
-    max_tasks: int | None,
     agent_override: str | None,
     directory: str | None,
     selection: list[str] | None,
@@ -345,49 +453,45 @@ def _run_megalaunch_from(
         resolve_task_budget(cfg, default=None if os.name == "nt" else 3600.0),
     )
 
+    run = QueueRun(
+        cfg, limits, agent_override, max_steps_per_task,
+        owner_filter=owner_filter, directory=directory,
+    )
     # Validates the directory up front (fail loud on a typo) and narrows the
     # queue before any ticket is read, so out-of-scope work is never counted.
-    all_tasks = _tasks_in_service_order(cfg)
-    queue = filter_tasks_under(all_tasks, directory, cfg)
-    explicit = selection is not None
-    if explicit:
-        wanted = set(selection or [])
+    queue = filter_tasks_under(run.list_tasks(), directory, cfg)
+    if selection is not None:
+        wanted = set(selection)
         queue = [ref for ref in queue if ref.id_slug in wanted]
         missing = wanted - {ref.id_slug for ref in queue}
         if missing:
             listed = ", ".join(sorted(missing))
             raise MegalaunchError(f"Selected tasks not found: {listed}")
-        results = _run_selection(
-            cfg,
-            queue,
-            agent_override=agent_override,
-            author_stubs=author_stubs,
-            max_tasks=max_tasks,
-            max_steps_per_task=max_steps_per_task,
-            limits=limits,
-        )
+        _run_selection(run, queue, author_stubs=author_stubs)
+        stop_reason = run.stop_reason or "selection finished"
     else:
-        results = _run_sweep(
-            cfg,
-            queue,
-            known_refs=all_tasks,
-            directory=directory,
-            owner_filter=owner_filter,
-            agent_override=agent_override,
-            max_tasks=max_tasks,
-            max_steps_per_task=max_steps_per_task,
-            limits=limits,
-        )
+        while True:
+            run.launches_in_pass = 0
+            _run_sweep(run, queue)
+            if run.stop_reason is None:
+                _drain_satisfied_blockers(run)
+            if run.stop_reason is not None or not run.launches_in_pass:
+                break
+            run.pass_number += 1
+            queue = run.in_directory(run.list_tasks())
+        stop_reason = run.stop_reason or "no launchable work left"
 
     return MegalaunchRun(
         started_at=started_at,
         agent_override=agent_override,
         directory=directory,
         selection=tuple(selection) if selection is not None else None,
-        results=results,
+        results=run.results,
         owner_scope=(
             "every owner" if all_owners else owner
         ),
+        passes=run.pass_number,
+        stop_reason=stop_reason,
     )
 
 
@@ -414,403 +518,239 @@ def _owner_in_scope(ticket: Ticket, owner_filter: str | None) -> bool:
     return owner_filter is None or ticket.owner == owner_filter
 
 
-def _run_sweep(
-    cfg: Config,
-    queue: list[TaskRef],
-    *,
-    known_refs: list[TaskRef],
-    directory: str | None,
-    owner_filter: str | None,
-    agent_override: str | None,
-    max_tasks: int | None,
-    max_steps_per_task: int,
-    limits: QueueLimits,
-) -> list[MegalaunchResult]:
-    """The unattended sweep: the target owner's ready `active`
-    work (the operator's own by default), one launchable step at a time.
-    Terminal tasks and unlaunchable stubs (no workflow or an empty
-    `## Description`) are skipped silently, and blocked work waits until the
-    post-sweep dependency drain. A
-    blocker that names a known task finished by this run is resolved and
-    relaunched without a human; every other blocker remains reported and
-    parked.
+def _run_sweep(run: QueueRun, queue: list[TaskRef]) -> None:
+    """One unattended sweep of the target owner's ready `active` work (the
+    operator's own by default). Terminal tasks and unlaunchable stubs are
+    skipped silently; blocked work is reported and waits for the drain.
     """
-    results: list[MegalaunchResult] = []
-    attempted = 0
     for ref in queue:
-        if max_tasks is not None and attempted >= max_tasks:
-            break
-        try:
-            ticket = read_ticket(ref)
-        except TicketNotFoundError:
-            # The queue is a snapshot; a session launched earlier in this
-            # sweep may legitimately reap a finished task (retire deletes the
-            # source directory). A vanished ref is not a failure — skip it
-            # (the sweep never named it, so nothing is owed back).
+        if ref.id_slug in run.failed:
             continue
-        except TicketError as exc:
-            results.append(_result(ref, "failed", f"unreadable ticket: {exc}"))
+        found = _guard(ref, _sweep_candidate, run, ref)
+        if found is None:
             continue
-
-        # Scope the sweep to the target owner's work — the running operator's
-        # own unless `--owner`/`--all-owners` said otherwise. On a shared repo
-        # a daily sweep must not launch other people's tickets, so a ticket
-        # outside the filter is skipped silently — it never enters `results`,
-        # so other owners' work doesn't inflate the summary counts.
-        # `ticket.owner` is `None` when the field is absent, so owner-less
-        # tickets are excluded by any named filter. Part 1 guarantees
-        # `current_user` is a real configured name, never a guess, so the
-        # default filter is trustworthy for unattended runs.
-        if not _owner_in_scope(ticket, owner_filter):
-            continue
-        if ticket.status not in {"active", "blocked"}:
-            continue
-        # A stub is not ready yet; the sweep never named it, so it owes no
-        # result row. Only an explicit pick reports `skipped-unlaunchable`.
-        if ticket.status == "active" and unlaunchable_reason(ticket) is not None:
-            continue
-        candidate = _candidate_result(cfg, ref, ticket, explicit=False)
-        if candidate is not None:
-            results.append(candidate)
-            continue
-
-        result = _launch_until_stop(
-            cfg,
-            ref,
-            ticket,
-            owner_filter=owner_filter,
-            agent_override=agent_override,
-            max_steps_per_task=max_steps_per_task,
-            limits=limits,
-        )
-        # A peer can move a queued candidate behind a sweep gate before the
-        # exact reread. Such a reclassification was never a launch attempt and
-        # must not consume the shared max-tasks budget. A task that launched
-        # before later chaining into a gate still counts.
-        if result.launched or not result.outcome.startswith("skipped-"):
-            attempted += 1
-        results.append(result)
-        if result.stops_run:
-            # Stop the queue and its dependency drain when the checkout
-            # needs recovery or the agent transport cannot start.
-            return results
-    return _drain_satisfied_blockers(
-        cfg,
-        results,
-        known_refs=known_refs,
-        directory=directory,
-        owner_filter=owner_filter,
-        attempted=attempted,
-        max_tasks=max_tasks,
-        agent_override=agent_override,
-        max_steps_per_task=max_steps_per_task,
-        limits=limits,
-    )
+        run.record(run.launch(ref, found) if isinstance(found, Ticket) else found)
+        if run.stop_reason is not None:
+            return
 
 
-def _drain_satisfied_blockers(
-    cfg: Config,
-    results: list[MegalaunchResult],
-    *,
-    known_refs: list[TaskRef],
-    directory: str | None,
-    owner_filter: str | None,
-    attempted: int,
-    max_tasks: int | None,
-    agent_override: str | None,
-    max_steps_per_task: int,
-    limits: QueueLimits,
-) -> list[MegalaunchResult]:
+def _sweep_candidate(run: QueueRun, ref: TaskRef) -> Ticket | MegalaunchResult | None:
+    """The ticket to launch, the row that explains why not, or None to skip it."""
+    try:
+        ticket = read_ticket(ref)
+    except TicketNotFoundError:
+        # The queue is a snapshot; a session launched earlier in this
+        # sweep may legitimately reap a finished task (retire deletes the
+        # source directory). A vanished ref is not a failure — skip it
+        # (the sweep never named it, so nothing is owed back).
+        return None
+    except TicketError as exc:
+        return _result(ref, "failed", f"unreadable ticket: {exc}")
+
+    # On a shared repo a sweep must not launch other people's tickets, so a
+    # ticket outside the owner filter is skipped silently and never inflates
+    # the summary counts. `ticket.owner` is `None` when the field is absent,
+    # so any named filter excludes owner-less tickets.
+    if not _owner_in_scope(ticket, run.owner_filter):
+        return None
+    if ticket.status not in {"active", "blocked"}:
+        return None
+    # A stub is not ready yet; the sweep never named it, so it owes no
+    # result row. Only an explicit pick reports `skipped-unlaunchable`.
+    if ticket.status == "active" and unlaunchable_reason(ticket) is not None:
+        return None
+    return _candidate_result(run.cfg, ref, ticket, explicit=False) or ticket
+
+
+def _drain_satisfied_blockers(run: QueueRun) -> None:
     """Relaunch blocked work whose named task dependency has finished.
 
-    Only tickets inside `owner_filter` (the sweep's target owner) drain. The
-    drain answers nothing on anyone's behalf — it resolves only blockers whose
-    named dependency is already done — so it follows the sweep's owner.
+    Only tickets inside the run's owner filter drain. The drain answers
+    nothing on anyone's behalf — it resolves only blockers whose named
+    dependency is already done — so it follows the sweep's owner.
 
-    The current task tree is re-listed on every pass so work created during
-    the main sweep is visible. Refs seen earlier remain known after deletion:
-    a finished task may legitimately be retired and removed before its
-    dependent reaches this drain.
+    The task tree is re-listed after every drain launch so work created
+    meanwhile is visible. Each task may launch from the drain at most once per
+    run, preventing a new blocker from relaunching it forever.
+    """
+    while True:
+        for ref in run.in_directory(run.list_tasks()):
+            if ref.id_slug in run.failed or ref.id_slug in run.drained:
+                continue
+            found = _guard(ref, _drain_candidate, run, ref)
+            if found is None:
+                continue
+            if isinstance(found, MegalaunchResult):
+                run.record(found)
+                continue
+            ticket, dependency = found
+            result = _as_drained(run.launch(ref, ticket), dependency)
+            run.record(result)
+            if run.stop_reason is not None:
+                return
+            if result.launched:
+                break
+        else:
+            return
+
+
+def _drain_candidate(
+    run: QueueRun, ref: TaskRef,
+) -> tuple[Ticket, str] | MegalaunchResult | None:
+    """Release one blocked ticket whose named dependencies all finished.
+
+    Returns the released ticket and its dependency, the row to report instead,
+    or None when the ticket is not the drain's business.
 
     A partial resolution rewrites only the blackboard and keeps the task
     blocked. Once every remaining ask is satisfied, prospective launch
     preparation validates first, then one ticket write records the release to
     `active`, the preparation and the resolution together. A ticket that cannot
-    be prepared keeps its remaining asks. Each task
-    may launch from the drain at most once, preventing a new blocker from
-    relaunching it forever.
+    be prepared keeps its remaining asks.
     """
-    # `filter_tasks_under` accepts a human-friendly leading/trailing slash and
-    # normalizes it for the main queue. Apply the same normalization to the
-    # re-listed drain scope so the two phases cover exactly the same subtree.
-    scope_directory = directory.strip("/") if directory is not None else None
-    known = {ref.id_slug: ref for ref in known_refs}
-    drained_slugs: set[str] = set()
+    cfg = run.cfg
 
-    while max_tasks is None or attempted < max_tasks:
-        launched_in_pass = False
-        current_refs = _tasks_in_service_order(cfg)
-        for current in current_refs:
-            known[current.id_slug] = current
+    def unresolved(ticket: Ticket, blockers: list[Blocker]) -> MegalaunchResult:
+        return _result(
+            ref, "skipped-unresolved-blocker",
+            "; ".join(blocker.reason for blocker in blockers) or "status is blocked",
+            _operator_name(cfg, ref, ticket),
+        )
 
-        for ref in current_refs:
-            if scope_directory is not None and not is_under(
-                ref.directory, scope_directory
-            ):
-                continue
-            if ref.id_slug in drained_slugs:
-                continue
-            try:
-                ticket = read_ticket(ref)
-            except TicketNotFoundError:
-                continue
-            except TicketError as exc:
-                if not _has_result(results, ref.id_slug):
-                    _replace_result(
-                        results,
-                        _result(ref, "failed", f"unreadable ticket: {exc}"),
-                    )
-                continue
-            if not _owner_in_scope(ticket, owner_filter) or ticket.status != "blocked":
-                continue
+    try:
+        ticket = read_ticket(ref)
+    except TicketNotFoundError:
+        return None
+    except TicketError as exc:
+        return _result(ref, "failed", f"unreadable ticket: {exc}")
+    if not _owner_in_scope(ticket, run.owner_filter) or ticket.status != "blocked":
+        return None
+    # The ticket's own last handoff failed: its asks and status stay as they
+    # are until someone recovers it.
+    if (failure := exit_failure(cfg, ref)) is not None:
+        return _result(ref, "failed", failure, _operator_name(cfg, ref, ticket))
+    blockers = open_blockers(ref.ticket_path)
+    resolutions = _finished_blocker_dependencies(run, blockers)
+    if not resolutions:
+        return unresolved(ticket, blockers)
+    dependency = ", ".join(dict.fromkeys(resolutions.values()))
 
-            blockers = open_blockers(ref.ticket_path)
-            if not _has_result(results, ref.id_slug):
-                detail = (
-                    "; ".join(blocker.reason for blocker in blockers)
-                    or "status is blocked"
-                )
-                _replace_result(
-                    results,
-                    _result(
-                        ref,
-                        "skipped-unresolved-blocker",
-                        detail,
-                        _operator_name(cfg, ref, ticket),
-                    ),
-                )
-            resolutions = _finished_blocker_dependencies(blockers, known)
-            if not resolutions:
-                continue
-            dependency = ", ".join(dict.fromkeys(resolutions.values()))
-            if max_tasks is not None and attempted >= max_tasks:
-                return results
+    # Re-read the ticket and its blockers as one revision. The earlier
+    # read established that this task is worth considering; this
+    # snapshot is what the release plus resolution write starts from.
+    try:
+        captured = ref.ticket_path.read_bytes()
+        ticket = Ticket.parse(captured.decode("utf-8"))
+        blocker_text = read_blackboard(ref.ticket_path, expected_bytes=captured)
+    except FileNotFoundError:
+        return _as_drained(
+            _result(ref, "failed", "ticket disappeared before dependency release"),
+            dependency,
+        )
+    except (OSError, UnicodeDecodeError, TicketError, TaskFileError) as exc:
+        return _as_drained(
+            _result(ref, "failed", f"unreadable ticket before dependency release: {exc}"),
+            dependency,
+        )
+    if not _owner_in_scope(ticket, run.owner_filter) or ticket.status != "blocked":
+        return _result(
+            ref, "failed", "ticket changed before dependency release; retry",
+            _operator_name(cfg, ref, ticket),
+        )
+    if (failure := exit_failure(cfg, ref)) is not None:
+        return _result(ref, "failed", failure, _operator_name(cfg, ref, ticket))
+    blockers = [b for b in parse_blockers_text(blocker_text) if not b.resolved]
+    resolutions = _finished_blocker_dependencies(run, blockers)
+    if not resolutions:
+        return unresolved(ticket, blockers)
 
-            # Re-read the ticket and its blockers as one revision. The earlier
-            # read established that this task is worth considering; this
-            # snapshot is what the release plus resolution write starts from.
-            try:
-                captured = ref.ticket_path.read_bytes()
-            except FileNotFoundError:
-                captured = None
-            if captured is None:
-                drained_slugs.add(ref.id_slug)
-                _replace_result(
-                    results,
-                    _as_drained(
-                        _result(
-                            ref,
-                            "failed",
-                            "ticket disappeared before dependency release",
-                        ),
-                        dependency,
-                    ),
-                )
-                continue
-            try:
-                ticket = Ticket.parse(captured.decode("utf-8"))
-                blocker_text = read_blackboard(
-                    ref.ticket_path,
-                    expected_bytes=captured,
-                )
-            except (
-                OSError,
-                UnicodeDecodeError,
-                TicketError,
-                TaskFileError,
-            ) as exc:
-                drained_slugs.add(ref.id_slug)
-                _replace_result(
-                    results,
-                    _as_drained(
-                        _result(
-                            ref,
-                            "failed",
-                            f"unreadable ticket before dependency release: {exc}",
-                        ),
-                        dependency,
-                    ),
-                )
-                continue
-            if not _owner_in_scope(ticket, owner_filter) or ticket.status != "blocked":
-                _replace_result(
-                    results,
-                    _result(
-                        ref,
-                        "failed",
-                        "ticket changed before dependency release; retry",
-                        _operator_name(cfg, ref, ticket),
-                    ),
-                )
-                continue
-            blockers = [
-                blocker
-                for blocker in parse_blockers_text(blocker_text)
-                if not blocker.resolved
-            ]
-            resolutions = _finished_blocker_dependencies(blockers, known)
-            if not resolutions:
-                detail = (
-                    "; ".join(blocker.reason for blocker in blockers)
-                    or "status is blocked"
-                )
-                _replace_result(
-                    results,
-                    _result(
-                        ref,
-                        "skipped-unresolved-blocker",
-                        detail,
-                        _operator_name(cfg, ref, ticket),
-                    ),
-                )
-                continue
+    dependency = ", ".join(dict.fromkeys(resolutions.values()))
+    answers = {
+        blocker: (
+            "Coga megalaunch automatically resolved this blocker after "
+            f"dependency {finished} finished."
+        )
+        for blocker, finished in resolutions.items()
+    }
+    if remaining := [blocker for blocker in blockers if blocker not in answers]:
+        # A later launch may finish another dependency. Partial
+        # progress does not consume the task's one drain launch.
+        failed = _resolve_partial_dependency_blockers(cfg, ref, ticket, answers=answers)
+        return failed or unresolved(ticket, remaining)
 
-            dependency = ", ".join(dict.fromkeys(resolutions.values()))
-            answers = {
-                blocker: (
-                    "Coga megalaunch automatically resolved this blocker after "
-                    f"dependency {finished} finished."
-                )
-                for blocker, finished in resolutions.items()
-            }
-            if any(blocker not in answers for blocker in blockers):
-                failure = _resolve_partial_dependency_blockers(
-                    cfg, ref, ticket, answers=answers
-                )
-                if failure is not None:
-                    drained_slugs.add(ref.id_slug)
-                    _replace_result(results, failure)
-                else:
-                    remaining = "; ".join(
-                        blocker.reason for blocker in blockers if blocker not in answers
-                    )
-                    _replace_result(
-                        results,
-                        _result(
-                            ref, "skipped-unresolved-blocker", remaining,
-                            _operator_name(cfg, ref, ticket),
-                        ),
-                    )
-                # A later launch may finish another dependency. Partial
-                # progress does not consume the task's one drain launch.
-                continue
+    run.drained.add(ref.id_slug)
 
-            drained_slugs.add(ref.id_slug)
+    # Validate the prospective launch before writing anything.
+    # `_release_for_launch` then writes the release to `active`, the
+    # preparation and these answers in one ticket write; a refusal
+    # leaves the blocked ticket and its actionable ask untouched.
+    prepared = _prepare_for_launch(cfg, ref, ticket)
+    if isinstance(prepared, MegalaunchResult):
+        return _as_drained(prepared, dependency)
+    failed = _release_for_launch(
+        cfg,
+        ref,
+        ticket,
+        log_message=(
+            "unblocked (blocked → active) — coga megalaunch "
+            f"resolved finished dependency {dependency}"
+        ),
+        prepared=prepared[0],
+        blocker_resolution=("system", answers),
+    )
+    if failed is not None:
+        return _as_drained(failed, dependency)
 
-            # Validate the prospective launch before writing anything.
-            # `_release_for_launch` then writes the release to `active`, the
-            # preparation and these answers in one ticket write; a refusal
-            # leaves the blocked ticket and its actionable ask untouched.
-            prepared = _prepare_for_launch(cfg, ref, ticket)
-            if isinstance(prepared, MegalaunchResult):
-                _replace_result(results, _as_drained(prepared, dependency))
-                continue
-            failure = _release_for_launch(
-                cfg,
-                ref,
-                ticket,
-                log_message=(
-                    "unblocked (blocked → active) — coga megalaunch "
-                    f"resolved finished dependency {dependency}"
-                ),
-                prepared=prepared[0],
-                    blocker_resolution=("system", answers),
-            )
-            if failure is not None:
-                _replace_result(results, _as_drained(failure, dependency))
-                continue
-
-            try:
-                # The combined write changed both frontmatter and blackboard.
-                # Re-read before launch so the launch starts from the ticket
-                # just written.
-                ticket = read_ticket(ref)
-            except TicketNotFoundError:
-                _replace_result(
-                    results,
-                    _result(
-                        ref,
-                        "completed",
-                        f"dependency {dependency} finished; task was removed",
-                        drained=True,
-                    ),
-                )
-                continue
-            except TicketError as exc:
-                _replace_result(
-                    results,
-                    _result(
-                        ref,
-                        "failed",
-                        f"dependency {dependency} finished; unreadable ticket: {exc}",
-                        drained=True,
-                    ),
-                )
-                continue
-
-            candidate = _candidate_result(cfg, ref, ticket, explicit=False)
-            if candidate is not None:
-                _replace_result(results, _as_drained(candidate, dependency))
-                continue
-
-            result = _launch_until_stop(
-                cfg,
-                ref,
-                ticket,
-                owner_filter=owner_filter,
-                agent_override=agent_override,
-                max_steps_per_task=max_steps_per_task,
-                limits=limits,
-            )
-            # The exact launch reread can reclassify a dependency release
-            # just like a main-sweep candidate. Only real attempts share the
-            # budget; a late gate skip leaves room for the next dependency.
-            if result.launched or not result.outcome.startswith("skipped-"):
-                attempted += 1
-            _replace_result(results, _as_drained(result, dependency))
-            if result.stops_run:
-                return results
-            if result.launched:
-                launched_in_pass = True
-                break
-
-        if not launched_in_pass:
-            break
-    return results
+    try:
+        # The combined write changed both frontmatter and blackboard.
+        # Re-read before launch so the launch starts from the ticket
+        # just written.
+        ticket = read_ticket(ref)
+    except TicketNotFoundError:
+        return _as_drained(_result(ref, "completed", "task was removed"), dependency)
+    except TicketError as exc:
+        return _as_drained(_result(ref, "failed", f"unreadable ticket: {exc}"), dependency)
+    candidate = _candidate_result(cfg, ref, ticket, explicit=False)
+    if candidate is not None:
+        return _as_drained(candidate, dependency)
+    return ticket, dependency
 
 
 def _finished_blocker_dependencies(
-    blockers: list[Blocker], known_refs: dict[str, TaskRef]
+    run: QueueRun, blockers: list[Blocker],
 ) -> dict[Blocker, str]:
     """Map each satisfied open blocker record to its exact finished task refs."""
-    slugs = sorted(known_refs, key=lambda slug: (-len(slug), slug))
-    finished: dict[str, bool] = {}
+    slugs = sorted(run.known, key=lambda slug: (-len(slug), slug))
     resolutions: dict[Blocker, str] = {}
     for blocker in blockers:
         if blocker.resolved or blocker.reason.startswith("session limit: resume with "):
             continue
         named = [slug for slug in slugs if _reason_names_task(blocker.reason, slug)]
-        for slug in named:
-            if slug not in finished:
-                try:
-                    finished[slug] = read_ticket(known_refs[slug]).status == "done"
-                except TicketNotFoundError:
-                    finished[slug] = True
-                except TicketError:
-                    finished[slug] = False
-        if named and all(finished[slug] for slug in named):
+        if named and all([_prerequisite_finished(run, slug) for slug in named]):
             resolutions[blocker] = ", ".join(named)
     return resolutions
+
+
+def _prerequisite_finished(run: QueueRun, slug: str) -> bool:
+    """Whether a named ticket is done and handed off, or was retired.
+
+    Coga writes `done` before the exit script runs, so a failed exit means the
+    work may still be on a local branch. A failure seen once counts for the
+    whole run: deleting the ticket afterwards must not look like a retirement.
+    """
+    if slug in run.failed or slug in run.unfinished:
+        return False
+    ref = run.known[slug]
+    if exit_failure(run.cfg, ref) is not None:
+        run.unfinished.add(slug)
+        return False
+    try:
+        return read_ticket(ref).status == "done"
+    except TicketNotFoundError:
+        return True
+    except TicketError:
+        run.unfinished.add(slug)
+        return False
 
 
 def _reason_names_task(reason: str, slug: str) -> bool:
@@ -822,24 +762,6 @@ def _reason_names_task(reason: str, slug: str) -> bool:
     ) is not None
 
 
-def _has_result(results: list[MegalaunchResult], slug: str) -> bool:
-    return any(result.slug == slug for result in results)
-
-
-def _replace_result(
-    results: list[MegalaunchResult], replacement: MegalaunchResult
-) -> None:
-    """Keep one row per task, its first-seen order, and any prior launch."""
-    for index, result in enumerate(results):
-        if result.slug == replacement.slug:
-            results[index] = replace(
-                replacement,
-                launched=result.launched or replacement.launched,
-            )
-            return
-    results.append(replacement)
-
-
 def _as_drained(result: MegalaunchResult, dependency: str) -> MegalaunchResult:
     return replace(
         result,
@@ -848,16 +770,7 @@ def _as_drained(result: MegalaunchResult, dependency: str) -> MegalaunchResult:
     )
 
 
-def _run_selection(
-    cfg: Config,
-    queue: list[TaskRef],
-    *,
-    agent_override: str | None,
-    author_stubs: bool,
-    max_tasks: int | None,
-    max_steps_per_task: int,
-    limits: QueueLimits,
-) -> list[MegalaunchResult]:
+def _run_selection(run: QueueRun, queue: list[TaskRef], *, author_stubs: bool) -> None:
     """The explicit picker path, staged so all human-in-the-loop prep lands
     before the first launch: **prepare** (author picked stubs, when the
     operator opted in), then **check** (validate every pick against the
@@ -872,8 +785,6 @@ def _run_selection(
     workflow and seeded step are written inside its own launch, after the
     preflights that can still refuse it.
     """
-    results: list[MegalaunchResult] = []
-
     # Phase 1 — Prepare. When the operator opted in (the CLI's one-shot batch
     # prompt, asked only when the pick contains stubs), run the guided
     # `coga ticket` authoring interview on each picked stub (no workflow or an
@@ -882,17 +793,11 @@ def _run_selection(
     # unreadable/vanished ref is left for phase 2 to report.
     if author_stubs:
         for ref in queue:
-            try:
-                ticket = read_ticket(ref)
-            except TicketError:
-                continue
-            if _is_stub(ticket):
-                _author_stub(
-                    cfg,
-                    ref,
-                    ticket,
-                    agent_override=agent_override,
-                )
+            if (failed := _guard(ref, _author_if_stub, run, ref)) is not None:
+                # The interview may have touched the checkout.
+                run.record(_settle(run.cfg, replace(failed, needs_recovery=True)))
+                if run.stop_reason is not None:
+                    return
 
     # Phase 2 — Check. Validate every pick against the prepared view launch
     # would give it, and report the ones that still can't launch. Nothing is
@@ -902,107 +807,67 @@ def _run_selection(
     # after any earlier picked ticket has finished running.
     launch_plan: list[TaskRef] = []
     for ref in queue:
-        try:
-            ticket = read_ticket(ref)
-        except TicketNotFoundError:
-            results.append(
-                _result(ref, "skipped-unlaunchable", "task no longer exists")
-            )
+        if ref.id_slug in run.failed:
             continue
-        except TicketError as exc:
-            results.append(_result(ref, "failed", f"unreadable ticket: {exc}"))
-            continue
-        if ticket.status in TERMINAL_STATUSES:
-            results.append(
-                _result(
-                    ref,
-                    "skipped-unlaunchable",
-                    f"status is {ticket.status}",
-                    _operator_name(cfg, ref, ticket),
-                )
-            )
-            continue
-        blockers = open_blockers(ref.ticket_path)
-        candidate = _candidate_result(
-            cfg, ref, ticket, explicit=True, blockers=blockers
-        )
-        if candidate is not None:
-            results.append(candidate)
-            continue
-        # Prepare only — a blocked pick keeps its status and open asks for the
-        # launch-time preamble. A refusal is reported with nothing written.
-        prepared = _prepare_for_launch(cfg, ref, ticket)
-        if isinstance(prepared, MegalaunchResult):
-            results.append(prepared)
-            continue
-        # Preparation freezes the snapshot, seeds step 1, and selects a main
-        # agent — all routing inputs. Classify that prospective state before
-        # admitting the pick to the plan, with the same open asks.
-        candidate = _candidate_result(
-            cfg, ref, prepared[0], explicit=True, blockers=blockers
-        )
-        if candidate is not None:
-            results.append(candidate)
-            continue
-        launch_plan.append(ref)
+        refused = _guard(ref, _check_pick, run, ref)
+        if refused is not None:
+            run.record(refused)
+        else:
+            launch_plan.append(ref)
 
-    # Phase 3 — Launch. Activate and run the plan one entry at a time,
-    # honouring `--max-tasks` over the launches.
-    attempted = 0
+    # Phase 3 — Launch. Prepare and run the plan one entry at a time. Each
+    # fresh ticket is reclassified instead of carrying phase-2 decisions across
+    # earlier agent sessions: a newly blocked pick must retain the
+    # resume/re-block contract.
     for ref in launch_plan:
-        if max_tasks is not None and attempted >= max_tasks:
-            # `--max-tasks` stops the run here and preparation is deferred
-            # into each launch, so a pick the run never reaches is left
-            # untouched on disk. Re-pick it to run it.
-            break
-        try:
-            ticket = read_ticket(ref)
-        except TicketNotFoundError:
-            results.append(
-                _result(ref, "skipped-unlaunchable", "task no longer exists")
-            )
-            continue
-        except TicketError as exc:
-            results.append(_result(ref, "failed", f"unreadable ticket: {exc}"))
-            continue
-        # Deferring preparation widens the window between the check phase and
-        # the launch. Reclassify the fresh ticket instead of carrying phase-2
-        # decisions across earlier agent sessions: a newly blocked pick must
-        # retain the resume/re-block contract.
-        if ticket.status in TERMINAL_STATUSES:
-            results.append(
-                _result(
-                    ref,
-                    "skipped-unlaunchable",
-                    f"status is {ticket.status}",
-                    _operator_name(cfg, ref, ticket),
-                )
-            )
-            continue
-        candidate = _candidate_result(cfg, ref, ticket, explicit=True)
-        if candidate is not None:
-            results.append(candidate)
-            continue
-        result = _launch_until_stop(
-            cfg,
-            ref,
-            ticket,
-            agent_override=agent_override,
-            max_steps_per_task=max_steps_per_task,
-            limits=limits,
-            explicit=True,
-            owner_filter=None,
+        found = _guard(ref, _picked_candidate, run, ref)
+        run.record(
+            run.launch(ref, found, explicit=True) if isinstance(found, Ticket) else found
         )
-        # A selected candidate can cross a current-step, routing, or terminal
-        # gate at the exact reread just like a sweep candidate.  Only a real
-        # attempt consumes the shared limit.
-        if result.launched or not result.outcome.startswith("skipped-"):
-            attempted += 1
-        results.append(result)
-        if result.stops_run:
+        if run.stop_reason is not None:
             # Later picks stay untouched: none is reread or prepared.
-            break
-    return results
+            return
+
+
+def _author_if_stub(run: QueueRun, ref: TaskRef) -> None:
+    try:
+        ticket = read_ticket(ref)
+    except TicketError:
+        return
+    if _is_stub(ticket):
+        _author_stub(run.cfg, ref, ticket, agent_override=run.agent_override)
+
+
+def _picked_candidate(run: QueueRun, ref: TaskRef) -> Ticket | MegalaunchResult:
+    """A fresh read of the pick, or the row that explains why it cannot launch."""
+    try:
+        ticket = read_ticket(ref)
+    except TicketNotFoundError:
+        return _result(ref, "skipped-unlaunchable", "task no longer exists")
+    except TicketError as exc:
+        return _result(ref, "failed", f"unreadable ticket: {exc}")
+    if ticket.status in TERMINAL_STATUSES:
+        return _result(
+            ref, "skipped-unlaunchable", f"status is {ticket.status}",
+            _operator_name(run.cfg, ref, ticket),
+        )
+    return _candidate_result(run.cfg, ref, ticket, explicit=True) or ticket
+
+
+def _check_pick(run: QueueRun, ref: TaskRef) -> MegalaunchResult | None:
+    """Phase 2 for one pick: the row to report, or None when it can launch."""
+    ticket = _picked_candidate(run, ref)
+    if isinstance(ticket, MegalaunchResult):
+        return ticket
+    # Prepare only — a blocked pick keeps its status and open asks for the
+    # launch-time preamble. A refusal is reported with nothing written.
+    prepared = _prepare_for_launch(run.cfg, ref, ticket)
+    if isinstance(prepared, MegalaunchResult):
+        return prepared
+    # Preparation freezes the snapshot, seeds step 1, and selects a main
+    # agent — all routing inputs. Classify that prospective state before
+    # admitting the pick to the plan, with the same open asks.
+    return _candidate_result(run.cfg, ref, prepared[0], explicit=True)
 
 
 def invoke_ticket_authoring(cfg: Config, ref: TaskRef, *, agent_name: str) -> int:
@@ -1261,6 +1126,64 @@ def _rel(top: Path, path: Path) -> str:
     return path.resolve().relative_to(top).as_posix()
 
 
+def _paths_z(top: Path, *args: str) -> list[str]:
+    return [path for path in _git(top, *args).stdout.split("\0") if path]
+
+
+@dataclass(frozen=True)
+class CheckoutChanges:
+    """What the checkout holds that `HEAD` does not."""
+
+    staged: list[str]
+    tracked: list[str]
+    untracked: list[str]
+    code: list[str]  # tracked or untracked, outside Coga state
+
+
+def _checkout_changes(cfg: Config, top: Path) -> CheckoutChanges:
+    state_roots = [_rel(top, tasks_dir(cfg)), _rel(top, logs_dir(cfg))]
+    tracked = _paths_z(top, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+    untracked = _paths_z(top, "ls-files", "--others", "--exclude-standard",
+                         "--full-name", "-z")
+    # Event logs are live state even when an adopter's `*.log` rule ignores them.
+    untracked += [
+        p for p in _paths_z(top, "ls-files", "--others", "--ignored", "--exclude-standard",
+                            "--full-name", "-z", "--", *state_roots)
+        if p.startswith(f"{state_roots[1]}/") or p.endswith(f"/{TICKET_LOG_NAME}")
+    ]
+    return CheckoutChanges(
+        staged=_paths_z(top, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"),
+        tracked=tracked,
+        untracked=untracked,
+        code=[p for p in (*tracked, *untracked)
+              if not any(p.startswith(f"{root}/") for root in state_roots)],
+    )
+
+
+def _recovery_problem(cfg: Config) -> str | None:
+    """Why the checkout cannot be reused after a failure, or None when it can.
+
+    Only looks; nothing is switched, restored or published. Commits stay on
+    their ticket branch, so they are no obstacle. Conflicting Coga state is
+    found by `return_to_start_branch`, before it changes anything.
+    """
+    top = find_checkout_root(cfg.repo_root)
+    if top is None:
+        return None
+    top = top.resolve()
+    try:
+        if not _git(top, "branch", "--show-current").stdout.strip():
+            return "HEAD is detached"
+        changes = _checkout_changes(cfg, top)
+    except StartBranchError as exc:
+        return str(exc)
+    if changes.staged:
+        return f"staged changes: {', '.join(changes.staged)}"
+    if changes.code:
+        return f"uncommitted changes outside Coga state: {', '.join(changes.code)}"
+    return None
+
+
 def capture_start_branch(cfg: Config) -> str | None:
     """The branch this run returns to, or None outside a Git checkout.
 
@@ -1301,33 +1224,17 @@ def _leave_ticket_branch(cfg: Config, top: Path, branch: str) -> str:
             f"The checkout is on the ticket branch `{branch}` and the base "
             f"`{base}` has no local branch. Switch to it, then run megalaunch again."
         )
-    staged = [p for p in _git(top, "diff", "--cached", "--name-only", "-z", "HEAD")
-              .stdout.split("\0") if p]
-    if staged:
+    changes = _checkout_changes(cfg, top)
+    tracked, untracked = changes.tracked, changes.untracked
+    if changes.staged:
         raise StartBranchError(
             f"The checkout is on the ticket branch `{branch}` with staged changes: "
-            f"{', '.join(staged)}. Commit or unstage them, then run megalaunch again."
+            f"{', '.join(changes.staged)}. Commit or unstage them, then run megalaunch again."
         )
-    state_roots = [_rel(top, tasks_dir(cfg)), _rel(top, logs_dir(cfg))]
-
-    def is_state(rel: str) -> bool:
-        return any(rel.startswith(f"{root}/") for root in state_roots)
-
-    tracked = [p for p in _git(top, "diff", "--name-only", "--no-renames", "-z", "HEAD")
-               .stdout.split("\0") if p]
-    untracked = [p for p in _git(top, "ls-files", "--others", "--exclude-standard",
-                                 "--full-name", "-z").stdout.split("\0") if p]
-    # Event logs are live state even when an adopter's `*.log` rule ignores them.
-    untracked += [
-        p for p in _git(top, "ls-files", "--others", "--ignored", "--exclude-standard",
-                        "--full-name", "-z", "--", *state_roots).stdout.split("\0")
-        if p and (p.startswith(f"{state_roots[1]}/") or p.endswith(f"/{TICKET_LOG_NAME}"))
-    ]
-    code = [p for p in (*tracked, *untracked) if not is_state(p)]
-    if code:
+    if changes.code:
         raise StartBranchError(
             f"The checkout is on the ticket branch `{branch}` with uncommitted "
-            f"changes outside Coga state: {', '.join(code)}. Commit or stash them, "
+            f"changes outside Coga state: {', '.join(changes.code)}. Commit or stash them, "
             f"switch to `{base}`, then run megalaunch again."
         )
     unpublished = [p for p in (*tracked, *untracked)
@@ -1365,25 +1272,44 @@ def _tree_oid(top: Path, rev: str, rel: str) -> str | None:
     return listed.split()[2] if listed else None
 
 
+def _session_publish(cfg: Config) -> Any:
+    """The session publisher's module. Its candidate, snapshot and reconcile
+    rules decide what may cross a branch switch, so a return never carries
+    state that the publish would refuse."""
+    directory = str(resolve_script_library(cfg.repo_root, "git/session-exit"))
+    if directory not in sys.path:
+        sys.path.append(directory)
+    import session_publish
+
+    return session_publish
+
+
 def return_to_start_branch(cfg: Config, branch: str) -> str:
     """Switch back to `branch` and fast-forward it to its upstream.
 
     Returns a one-line note of what moved. Raises `StartBranchError` when the
-    switch or the fast-forward fails; the live ticket state is restored first.
+    live Coga state conflicts with the destination, before anything changes,
+    or when Git refuses the move, after the live state is restored.
     """
     top = find_checkout_root(cfg.repo_root)
     if top is None:
         return ""
-    top = top.resolve()
-    tasks_rel = _rel(top, tasks_dir(cfg))
-    logs_rel = _rel(top, logs_dir(cfg))
-    specs = ["--", f":(top,literal){tasks_rel}", f":(top,literal){logs_rel}"]
+    publisher = _session_publish(cfg)
+    try:
+        return _return_carrying_state(cfg, publisher, top.resolve(), branch)
+    except (OSError, publisher.SessionPublishError,
+            publisher.publish_base.PublishBaseError) as exc:
+        raise StartBranchError(str(exc)) from exc
 
-    staged = _git(top, "diff", "--cached", "--name-only", *specs).stdout.strip()
+
+def _return_carrying_state(cfg: Config, publisher: Any, top: Path, branch: str) -> str:
+    paths = publisher.StatePaths.for_root(top, cfg.repo_root)
+    staged = _paths_z(top, "diff", "--cached", "--name-only", "--no-renames", "-z", "--",
+                      f":(top,literal){paths.tasks_rel}", f":(top,literal){paths.logs_rel}")
     if staged:
         raise StartBranchError(
             "Unstage the ticket state before megalaunch returns to "
-            f"`{branch}`: {', '.join(staged.splitlines())}"
+            f"`{branch}`: {', '.join(staged)}"
         )
     current = _git(top, "branch", "--show-current").stdout.strip()
     upstream = _sync_upstream(top, branch)
@@ -1401,55 +1327,124 @@ def return_to_start_branch(cfg: Config, branch: str) -> str:
                 f"`{upstream}`, then run megalaunch again."
             )
 
-    changed =[p for p in _git(top, "diff", "--name-only", "-z", "HEAD", *specs)
-               .stdout.split("\0") if p]
-    untracked = [p for p in _git(top, "ls-files", "--others", "--exclude-standard",
-                                 "--full-name", "-z", *specs).stdout.split("\0") if p]
-    # Event logs are live state even when an adopter's `*.log` rule ignores them.
-    untracked += [
-        p for p in _git(top, "ls-files", "--others", "--ignored", "--exclude-standard",
-                        "--full-name", "-z", *specs).stdout.split("\0")
-        if p and (p.startswith(f"{logs_rel}/") or p.endswith(f"/{TICKET_LOG_NAME}"))
-    ]
-    # A workflow may have committed ticket state on the ticket branch. Those
-    # files are clean against HEAD but newer than the start branch's copies,
-    # so carry every ticket file that differs from the start branch too.
-    committed: list[str] = []
-    if current != branch:
-        committed = [p for p in _git(top, "diff", "--name-only", "-z",
-                                     f"refs/heads/{branch}", *specs).stdout.split("\0") if p]
+    live = publisher.state_candidates(paths)
+    carry, merged = _plan_carry(
+        publisher, paths, live, branch=branch,
+        destination=upstream or f"refs/heads/{branch}", upstream=upstream,
+    )
 
     notes = []
+    before = _git(top, "rev-parse", f"refs/heads/{branch}").stdout.strip()
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
         # A symlink attachment (dangling, or to a directory) is live state
         # too: back it up as a link, and never mistake it for a deletion.
-        live = [rel for rel in dict.fromkeys((*changed, *untracked, *committed))
-                if (top / rel).is_symlink() or (top / rel).is_file()]
-        deleted = [rel for rel in changed if not os.path.lexists(top / rel)]
-        for rel in live:
+        present = [rel for rel in dict.fromkeys((*live, *carry))
+                   if (top / rel).is_symlink() or (top / rel).is_file()]
+        absent = [rel for rel in live if not os.path.lexists(top / rel)]
+        for rel in present:
             target = backup / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(top / rel, target, follow_symlinks=False)
+        moved = False
         try:
-            tracked = [rel for rel in changed if rel not in untracked]
+            in_head = set(_paths_z(top, "ls-tree", "-r", "-z", "--full-tree", "--name-only",
+                                   "HEAD", "--", paths.tasks_rel, paths.logs_rel))
+            tracked = [rel for rel in live if rel in in_head]
             if tracked:
                 _git(top, "restore", "--source=HEAD", "--worktree", "--",
                      *(f":(top,literal){rel}" for rel in tracked))
-            for rel in untracked:
-                (top / rel).unlink(missing_ok=True)
+            for rel in live:
+                if rel not in in_head:
+                    (top / rel).unlink(missing_ok=True)
+            # One checkout update, straight to the synced tip.
             if current != branch:
+                if upstream:
+                    _git(top, "fetch", "--quiet", ".", f"{upstream}:refs/heads/{branch}")
                 _git(top, "switch", "--no-overwrite-ignore", branch)
                 notes.append(f"returned to `{branch}` from `{current or 'detached HEAD'}`")
-            if upstream:
-                before = _git(top, "rev-parse", "HEAD").stdout.strip()
+            elif upstream:
                 _git(top, "merge", "--ff-only", "--quiet", upstream)
-                after = _git(top, "rev-parse", "HEAD").stdout.strip()
-                if after != before:
-                    notes.append(f"fast-forwarded `{branch}` to `{upstream}`")
+            moved = True
         finally:
-            _restore_live_state(top, backup, live, deleted)
+            if moved:
+                kept = [rel for rel, entry in carry.items()
+                        if entry is not None and rel not in merged]
+                gone = [rel for rel, entry in carry.items() if entry is None]
+                _restore_live_state(top, backup, kept, gone)
+                for rel, data in merged.items():
+                    (top / rel).write_bytes(data)
+            else:
+                _restore_live_state(top, backup, [r for r in present if r in live], absent)
+        if _git(top, "rev-parse", "HEAD").stdout.strip() != before:
+            notes.append(f"fast-forwarded `{branch}` to `{upstream}`")
     return "; ".join(notes)
+
+
+def _plan_carry(
+    publisher: Any, paths: Any, live: list[str], *,
+    branch: str, destination: str, upstream: str | None,
+) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """Which Coga state to put on `destination`: this checkout's own edits.
+
+    An edit is a file whose bytes differ from the version it was derived from:
+    live against its publish base (`HEAD` unless a step script recorded
+    another), or committed on this branch since it left the destination.
+    Everything else comes from the destination, so an old copy on a ticket
+    branch never replaces newer state. A path both sides changed is merged by
+    the publisher's rules or refused by name.
+
+    Returns the entries to write (None deletes) and the bytes of merged files.
+    """
+    top = paths.top
+    head = publisher._tree_entries(top, "HEAD", paths)
+    tip = publisher._tree_entries(top, destination, paths)
+    split = publisher._tree_entries(
+        top, _git(top, "merge-base", "HEAD", destination).stdout.strip(), paths)
+    committed = [rel for rel in {**head, **split} if head.get(rel) != split.get(rel)]
+    edits = sorted({*live, *committed})
+    recorded = publisher.publish_base.bases(top, edits, head)
+    # Publish bases describe the branch sessions publish to. On another start
+    # branch, a destination that did not move is still behind the live file.
+    publishes_here = True
+    if upstream is not None:
+        try:
+            publishes_here = branch == _expected_base(base_remote(branch, top), top)
+        except RecurringCheckoutError:
+            pass  # no resolvable base: nothing was ever published or recorded
+    bases = dict(head)
+    for rel in edits:
+        bases[rel] = recorded[rel] if recorded[rel] != head.get(rel) else split.get(rel)
+        if not publishes_here and tip.get(rel) in (head.get(rel), split.get(rel)):
+            bases[rel] = tip.get(rel)
+
+    work = {
+        rel: entry for rel, entry in publisher.snapshot(paths, edits, head, bases).items()
+        if entry != bases[rel] and entry != tip.get(rel)
+    }
+    # Logs have no publish base. A ticket deleted here takes its log with it;
+    # `ticket.md` carries the check that nobody changed the ticket meanwhile.
+    for rel in work:
+        ticket = f"{rel.rpartition('/')[0]}/ticket.md"
+        if work[rel] is None and paths.is_log(rel) and ticket in work and work[ticket] is None:
+            bases[rel] = tip.get(rel)
+    decided = publisher.reconcile(paths, work, bases, tip, split)
+    problems = [str(refusal) for refusal in decided.refused]
+    carry = {rel: entry for rel, entry in decided.changes.items() if entry != tip.get(rel)}
+    staying = [rel for rel in tip if carry.get(rel, tip[rel]) is not None]
+    problems += [
+        f"{rel} (displaces {other} on `{branch}`)"
+        for rel, entry in carry.items() if entry is not None
+        for other in staying
+        if other.startswith(f"{rel}/") or rel.startswith(f"{other}/")
+    ]
+    if problems:
+        raise StartBranchError(
+            f"this checkout and `{branch}` both changed Coga state: {'; '.join(problems)}"
+        )
+    merged = {rel: publisher._blob(top, entry[1])
+              for rel, entry in decided.merged.items() if rel in carry}
+    return carry, merged
 
 
 def _sync_upstream(top: Path, branch: str) -> str | None:
@@ -1483,27 +1478,57 @@ def _restore_live_state(
 _START_BRANCH: ContextVar[str | None] = ContextVar("megalaunch_start_branch", default=None)
 
 
+@dataclass
+class ChainProgress:
+    """What a chain did so far, for the row of an unexpected error."""
+
+    launched: bool = False
+
+
 def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> MegalaunchResult:
     """Run one child's step chain inside its own launch tmp scope, then
     return the checkout to the run's start branch so the next ticket never
     branches from this one's."""
+    progress = ChainProgress()
     with run_state.launch_tmp_scope(cfg) as scope:
-        result = _launch_chain(cfg, ref, ticket, tmp_scope=scope, **kwargs)
-    start = _START_BRANCH.get()
-    if result.stops_run:
-        # A stopping row leaves the checkout as it is, for recovery.
-        return result
-    if start is not None:
         try:
-            return_to_start_branch(cfg, start)
+            result = _launch_chain(
+                cfg, ref, ticket, tmp_scope=scope, progress=progress, **kwargs)
+        except _QUEUE_ERRORS:
+            raise
+        except Exception as exc:  # noqa: BLE001 - one ticket must not end the night
+            result = _unexpected(ref, exc, launched=progress.launched, needs_recovery=True)
+    return _settle(cfg, result)
+
+
+def _settle(cfg: Config, result: MegalaunchResult) -> MegalaunchResult:
+    """Leave the checkout ready for the next ticket, or stop the run.
+
+    After a failure the checkout is inspected first: uncommitted code, staged
+    changes or a detached `HEAD` stop the run with everything left in place.
+    """
+    start = _START_BRANCH.get()
+    if start is not None:
+        recovering = result.needs_recovery or (result.launched and result.outcome == "failed")
+        original = (result.detail if result.outcome == "failed"
+                    else f"{result.outcome}: {result.detail}")
+        if recovering and (problem := _recovery_problem(cfg)) is not None:
+            reason = f"checkout needs recovery: {result.slug}"
+            return replace(
+                result, outcome="failed", detail=f"{original}; checkout needs recovery: {problem}",
+                stops_run=True, stop_reason=reason,
+            )
+        try:
+            note = return_to_start_branch(cfg, start)
         except StartBranchError as exc:
             # The queue is abandoned, so the run must report a failure.
+            reason = f"could not return to `{start}`"
             return replace(
-                result,
-                outcome="failed",
-                detail=f"{result.outcome}: {result.detail}; could not return to `{start}`: {exc}",
-                stops_run=True,
+                result, outcome="failed", detail=f"{original}; {reason}: {exc}",
+                stops_run=True, stop_reason=reason,
             )
+        if recovering and note.startswith("returned to "):
+            result = replace(result, detail=f"{result.detail}; returned to `{start}`")
     return _publish_session(cfg, result)
 
 
@@ -1532,6 +1557,7 @@ def _launch_chain(
     explicit: bool = False,
     owner_filter: str | None,
     tmp_scope: run_state.TmpScope,
+    progress: ChainProgress,
 ) -> MegalaunchResult:
     from coga.bump import OperatorResolutionError, resolve_operator
 
@@ -1556,7 +1582,9 @@ def _launch_chain(
                 launched=launched,
             )
         if (failure := exit_failure(cfg, ref)) is not None:
-            return _result(ref, "failed", failure, launched=launched, stops_run=True)
+            # Recorded before this chain did anything, it says nothing about
+            # the checkout.
+            return _result(ref, "failed", failure, launched=launched, needs_recovery=launched)
         candidate = _candidate_result(cfg, ref, ticket, explicit=explicit)
         if candidate is not None:
             return replace(candidate, launched=launched)
@@ -1604,12 +1632,12 @@ def _launch_chain(
                 ticket = read_ticket(ref)
                 prepared = _prepare_for_launch(cfg, ref, ticket)
                 if isinstance(prepared, MegalaunchResult):
-                    return replace(prepared, launched=launched, stops_run=True)
+                    return replace(prepared, launched=launched, needs_recovery=True)
                 ticket, changed = prepared
         except (StepScriptError, TicketError, OSError, ConfigError,
                 tomllib.TOMLDecodeError) as exc:
             return _result(ref, "failed", f"enter script: {exc}", launch_agent,
-                           launched=launched, stops_run=True)
+                           launched=launched, needs_recovery=True)
         if entered:
             # Recompute routing from the entered checkout's config and ticket.
             try:
@@ -1617,15 +1645,16 @@ def _launch_chain(
                 entry = script_entry_point(ref, ticket, cfg=cfg)
             except (OperatorResolutionError, OSError, ConfigError, ValueError) as exc:
                 return _result(ref, "failed", str(exc), launch_agent,
-                               launched=launched, stops_run=True)
+                               launched=launched, needs_recovery=True)
             if operator is None or operator.is_human:
                 who = "no operator" if operator is None else operator.name
                 return _result(ref, "completed", f"handed off to {who}",
-                               launched=launched, stops_run=True)
+                               launched=launched, needs_recovery=True)
             launch_agent = (agent_override or operator.name) if step_count == 0 else operator.name
 
         if entry is not None:
             before_step = ticket.step
+            log_size = _log_size(ref)
             try:
                 if changed:
                     _write_preparation(cfg, ref, ticket)
@@ -1634,19 +1663,26 @@ def _launch_chain(
                     cfg, ref, ticket, stateless=False, failure_important=True,
                     tmp_scope=tmp_scope,
                 )
-            except (OSError, ValueError, TaskValidationError, ConfigError) as exc:
-                return _result(ref, "failed", str(exc), launch_agent,
-                               launched=launched, stops_run=entered)
-            launched = launched or phase.ran
+            except (OSError, ValueError, TicketError, TaskValidationError, ConfigError) as exc:
+                # The phase rereads the ticket and config after the script, so
+                # an error can mean a refusal before it or damage done by it.
+                ran = isinstance(exc, TicketError) or _script_exited(ref, log_size)
+                detail = f"unreadable ticket: {exc}" if isinstance(exc, TicketError) else str(exc)
+                return _result(ref, "failed", detail, launch_agent,
+                               launched=launched or ran, needs_recovery=entered or ran)
+            launched = progress.launched = launched or phase.ran
             if phase.exit_code:
+                if (failure := exit_failure(cfg, ref)) is not None:
+                    return _result(ref, "failed", failure, launch_agent,
+                                   launched=launched, needs_recovery=True)
                 detail = f"script exited with code {phase.exit_code}"
                 if phase.stderr_tail:
                     detail += f": {last_line(phase.stderr_tail)}"
                 return _result(ref, "failed", detail,
-                               launch_agent, launched=launched, stops_run=entered)
+                               launch_agent, launched=launched, needs_recovery=entered)
             if phase.ticket is None:
                 return _result(ref, "completed", "task removed by script", launch_agent,
-                               launched=launched, stops_run=entered)
+                               launched=launched, needs_recovery=entered)
             cfg = phase.cfg or cfg
             ticket = phase.ticket
             stop = _chain_stop_result(cfg, ref, ticket, entered=entered)
@@ -1679,20 +1715,24 @@ def _launch_chain(
             )
         except (AgentPreparationError, OSError, TaskValidationError) as exc:
             return _result(ref, "failed", str(exc), launch_agent,
-                           launched=launched, stops_run=entered)
+                           launched=launched, needs_recovery=entered)
 
-        launched = True
+        launched = progress.launched = True
         limits.debit(ref.id_slug, session.elapsed_seconds)
         if getattr(session, "exec_failed", False):
             return _result(
                 ref, "failed",
-                f"agent failed to start (exited with code {session.exit_code})",
-                launch_agent, launched=True, stops_run=True,
+                f"agent could not start (exited with code {session.exit_code})",
+                launch_agent, launched=True,
             )
         if not ref.ticket_path.exists():
             return _result(ref, "completed", "task removed by agent", launch_agent,
-                           launched=True, stops_run=entered)
-        after = read_ticket(ref)
+                           launched=True, needs_recovery=entered)
+        try:
+            after = read_ticket(ref)
+        except TicketError as exc:
+            return _result(ref, "failed", f"unreadable ticket: {exc}", launch_agent,
+                           launched=True)
         warning = unsignalled_advance_warning(
             ref.id_slug,
             before,
@@ -1701,12 +1741,14 @@ def _launch_chain(
         )
         if warning:
             typer.secho(warning, fg=typer.colors.YELLOW, err=True)
+        # A failed handoff explains the row better than how the agent ended.
+        if (failure := exit_failure(cfg, ref)) is not None:
+            return _result(ref, "failed", failure, _operator_name(cfg, ref, after),
+                           launched=True)
         stop = _chain_stop_result(cfg, ref, after, entered=entered)
-        if stop is not None and (
-            (stop.outcome == "blocked" and (
-                session.termination_kind != "timeout" or before[0] != "blocked"
-                or open_blockers(ref.ticket_path) != prior_asks
-            )) or (stop.outcome == "failed" and stop.stops_run)
+        if stop is not None and stop.outcome == "blocked" and (
+            session.termination_kind != "timeout" or before[0] != "blocked"
+            or open_blockers(ref.ticket_path) != prior_asks
         ):
             return stop
         if session.termination_kind == "timeout":
@@ -1722,7 +1764,6 @@ def _launch_chain(
                 detail,
                 _operator_name(cfg, ref, after),
                 launched=True,
-                stops_run=entered,
             )
         if session.exit_code != 0:
             return _result(
@@ -1731,7 +1772,6 @@ def _launch_chain(
                 f"agent exited with code {session.exit_code}",
                 _operator_name(cfg, ref, after),
                 launched=True,
-                stops_run=entered,
             )
         if stop is not None:
             return stop
@@ -1742,12 +1782,22 @@ def _launch_chain(
                 "agent exited without changing task state",
                 _operator_name(cfg, ref, after),
                 launched=True,
-                stops_run=entered,
             )
     return _result(
         ref, "failed", f"exceeded {max_steps_per_task} unattended steps",
         _operator_name(cfg, ref, ticket), launched=launched,
     )
+
+
+def _log_size(ref: TaskRef) -> int:
+    path = ref.path / TICKET_LOG_NAME
+    return path.stat().st_size if path.is_file() else 0
+
+
+def _script_exited(ref: TaskRef, since: int) -> bool:
+    """Whether the ticket's log gained a script exit line after byte `since`."""
+    path = ref.path / TICKET_LOG_NAME
+    return path.is_file() and b"script exited with code" in path.read_bytes()[since:]
 
 
 def _preparation_refusal(
@@ -1853,7 +1903,6 @@ def _chain_stop_result(
     if failure is not None:
         return _result(
             ref, "failed", failure, _operator_name(cfg, ref, after), launched=True,
-            stops_run=True,
         )
     if after.status == "blocked":
         blockers = open_blockers(ref.ticket_path)
@@ -1884,7 +1933,7 @@ def _chain_stop_result(
             f"status is {after.status}",
             _operator_name(cfg, ref, after),
             launched=True,
-            stops_run=entered,
+            needs_recovery=entered,
         )
     from coga.bump import OperatorResolutionError, resolve_operator
 
@@ -1929,8 +1978,7 @@ def _result(
     agent: str | None = None,
     *,
     launched: bool = False,
-    drained: bool = False,
-    stops_run: bool = False,
+    needs_recovery: bool = False,
 ) -> MegalaunchResult:
     return MegalaunchResult(
         slug=ref.id_slug,
@@ -1938,8 +1986,7 @@ def _result(
         detail=detail,
         agent=agent,
         launched=launched,
-        drained=drained,
-        stops_run=stops_run,
+        needs_recovery=needs_recovery,
     )
 
 
@@ -1957,6 +2004,7 @@ def render_run_summary(run: MegalaunchRun) -> str:
         lines.extend(["", f"Selection: {', '.join(run.selection)}"])
     if run.owner_scope is not None:
         lines.extend(["", f"Owner: {run.owner_scope}"])
+    lines.extend(["", f"Passes: {run.passes}", f"Stopped: {run.stop_reason}"])
     lines.extend(["", "Counts:"])
     for key in (
         "launched",
@@ -1974,7 +2022,8 @@ def render_run_summary(run: MegalaunchRun) -> str:
     if not run.results:
         lines.append("- none")
     for result in run.results:
-        lines.append(f"- {result.slug}: {result.outcome} - {result.detail}")
+        suffix = f" (pass {result.pass_number})" if run.passes > 1 else ""
+        lines.append(f"- {result.slug}: {result.outcome} - {result.detail}{suffix}")
     return "\n".join(lines) + "\n"
 
 
@@ -2088,15 +2137,6 @@ def megalaunch(
             "--pick and the sweep. Cannot be combined with --owner."
         ),
     ),
-    max_tasks: int | None = typer.Option(
-        None,
-        "--max-tasks",
-        min=1,
-        help=(
-            "Stop after this many launch attempts; dependency-drain retries "
-            "count against the same budget."
-        ),
-    ),
     agent: str | None = typer.Option(
         None,
         "--agent",
@@ -2108,7 +2148,12 @@ def megalaunch(
         ),
     ),
 ) -> None:
-    """Drain launchable tasks sequentially.
+    """Drain launchable tasks sequentially until none is left.
+
+    A bare or directory run repeats its sweep and dependency drain until a
+    pass launches nothing, then prints one summary. A failed ticket is
+    reported once and not retried in the same run. --pick runs its selection
+    once.
 
     Tasks drain oldest-first by `created:`. Naming tasks
     in a sub-directory with numeric prefixes such as `1-`, `2-`, `3-`
@@ -2153,7 +2198,6 @@ def megalaunch(
     try:
         run = run_megalaunch(
             cfg,
-            max_tasks=max_tasks,
             agent_override=agent,
             directory=directory,
             selection=selection,
@@ -2543,7 +2587,7 @@ def _picker_view(
 
 
 def _drain_post_text(run: MegalaunchRun) -> str | None:
-    """One live line: what was drained.
+    """One live line: what was drained and why the run stopped.
 
     Silent when the run had no results at all — an empty repo is lifecycle
     noise, not an outcome a teammate needs within minutes.
@@ -2576,6 +2620,8 @@ def _drain_post_text(run: MegalaunchRun) -> str | None:
     if run.selection is not None:
         scope.append("selected")
     label = f"Megalaunch drain ({', '.join(scope)})" if scope else "Megalaunch drain"
+    parts.append(f"{run.passes} pass{'' if run.passes == 1 else 'es'}")
+    parts.append(f"stopped: {run.stop_reason}")
     return label + ": " + "; ".join(parts)
 
 
