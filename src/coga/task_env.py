@@ -21,6 +21,9 @@ SCRIPT_READ_ONLY_ENV = "COGA_SCRIPT_READ_ONLY"
 # The directory a stateless command was invoked from. Its script runs from the
 # host repo root, so a relative path operand resolves against this instead.
 INVOCATION_CWD_ENV = "COGA_INVOCATION_CWD"
+# The agent whose supervised session invoked a stateless command. Attribution
+# only: the script child loses the session's own supervision variables.
+INVOKING_AGENT_ENV = "COGA_INVOKING_AGENT"
 
 # Every task-scoped variable `apply_task_env` owns. The metadata members are
 # rebuilt by `build_task_env`; script attribution and narrower launch
@@ -38,6 +41,7 @@ TASK_ENV_KEYS = (
     "COGA_SCRIPT_HELP",
     SCRIPT_READ_ONLY_ENV,
     INVOCATION_CWD_ENV,
+    INVOKING_AGENT_ENV,
     "COGA_ASSIST_AGENT",
 )
 

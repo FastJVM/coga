@@ -1,4 +1,4 @@
-"""`coga unblock` — record the human answer and release blocked work.
+"""`coga unblock` — record the answer and release blocked work.
 
 Unblocking resolves the open asks and sets a `blocked` ticket back to
 `active`. It does not prepare the ticket for launch: the next `coga launch`
@@ -16,6 +16,7 @@ import typer
 from coga.blackboard import Blocker, open_blockers, parse_blockers_text, resolve_open_blockers_text
 from coga.config import Config, ConfigError, load_config
 from coga.logfile import append_log
+from coga.task_env import INVOKING_AGENT_ENV
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import (
     TaskLayoutError, TaskNotFoundError, TaskRef, list_tasks, read_ticket, resolve_task,
@@ -166,7 +167,10 @@ def _apply_unblock(
     cfg: Config, ref: TaskRef, answer: str, prompted_asks: list[Blocker] | None,
 ) -> None:
     """Resolve asks and update the ticket in one local write."""
-    actor = f"human:{cfg.current_user}"
+    # Credit who ran the command, not the step's operator: a person may answer
+    # an agent step from their own terminal.
+    agent = os.environ.get(INVOKING_AGENT_ENV)
+    actor = f"agent:{agent}" if agent else f"human:{cfg.current_user}"
     try:
         ticket = read_ticket(ref)
         asks = _check_unblockable(ref, ticket)

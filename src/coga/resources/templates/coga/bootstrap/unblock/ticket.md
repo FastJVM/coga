@@ -12,7 +12,9 @@ An answer returns a blocked ticket to `active` at its existing step. A missing
 workflow definition can be repaired before the next launch. Other validation
 errors still require repair before unblock. Active tickets can
 also receive answers while keeping their status. Each resolution writes the local
-ticket once and records the answer under the configured human in the audit log.
+ticket once. The audit log and the resolved ask credit whoever ran the command:
+the agent when it runs in a supervised `coga launch` session, otherwise the
+configured human. An agent relaying a person's answer is still credited as the agent.
 
 To customize the prompts, selection or answer handling, copy the packaged
 `bootstrap/unblock/` directory to `coga/bootstrap/unblock/` in your repo
