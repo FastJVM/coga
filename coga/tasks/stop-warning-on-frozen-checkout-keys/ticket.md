@@ -25,7 +25,7 @@ workflow:
   - name: merge
     assignee: agent
     run: code/merge-pr
-step: 3 (push-and-open-pr)
+step: 4 (merge)
 ---
 
 ## Description
@@ -129,6 +129,7 @@ ordinary ticket.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1416
 branch: coga/stop-warning-on-frozen-checkout-keys
 base: main
 remote: origin
