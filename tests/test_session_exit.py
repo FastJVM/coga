@@ -331,6 +331,15 @@ def test_sync_commits_changes_that_match_the_base(sx, tmp_path):
     assert _branch(sx) == "main" and sx.git("status", "--porcelain") == ""
 
 
+def test_sync_keeps_leading_whitespace_in_paths(sx):
+    name = " leading space.txt"
+    (sx.root / name).write_text("mine\n", encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert _remote_show(sx, name) == "mine\n"
+    assert f"\n  {name}\n" in result.stderr
+
+
 def test_sync_drops_an_untracked_file_the_base_holds(sx):
     sx.git("checkout", "-qb", "feature")
     sx.git("checkout", "-q", "main")
@@ -481,6 +490,20 @@ def test_sync_on_a_base_behind_its_remote(sx, tmp_path, blocked):
         assert result.returncode == 0, result.stderr
         assert sx.git("rev-parse", "HEAD~").strip() == theirs
         assert _remote_head(sx) == sx.git("rev-parse", "HEAD").strip()
+
+
+def test_sync_fast_forward_already_contains_the_staged_edit(sx, tmp_path):
+    _seed(sx)
+    _push_all(sx)
+    _commit_in(_clone(sx, tmp_path), "code.py", "same\n")
+    theirs = _remote_head(sx)
+    (sx.root / "code.py").write_text("same\n", encoding="utf-8")
+    sx.git("add", "code.py")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert f"fast-forwarded `main` to {theirs[:12]}" in result.stderr
+    assert sx.git("rev-parse", "HEAD").strip() == _remote_head(sx) == theirs
+    assert sx.git("status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize("case", ["detached", "no-remote"])

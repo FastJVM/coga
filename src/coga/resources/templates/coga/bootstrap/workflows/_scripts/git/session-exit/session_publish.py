@@ -118,7 +118,8 @@ def _out(top: Path, *args: str, env: dict[str, str] | None = None,
             f"`git {' '.join(args)}` failed: "
             f"{os.fsdecode(completed.stderr or completed.stdout).strip()}"
         )
-    return os.fsdecode(completed.stdout).strip()
+    # NUL-delimited listings can start with whitespace belonging to a path.
+    return os.fsdecode(completed.stdout).rstrip("\r\n")
 
 
 def _ref_tip(top: Path, ref: str) -> str | None:

@@ -89,6 +89,8 @@ def _sync(root: Path, result: PublishResult) -> int:
     except (SessionPublishError, OSError) as exc:
         code = 1
         failure = str(exc)
+    if report.fast_forwarded_to:
+        say(f"fast-forwarded `{report.branch}` to {report.fast_forwarded_to[:12]}")
     if report.commit:
         pushed = f"pushed to `{report.pushed_to}`" if report.pushed_to else "not pushed"
         say(f"committed {len(report.committed)} file(s) on `{report.branch}` as "
@@ -101,7 +103,7 @@ def _sync(root: Path, result: PublishResult) -> int:
         return _stopped(root, code)
     if report.skipped:
         say(f"no other files committed: {report.skipped}")
-    elif not (result.commit or report.commit or report.switched_to):
+    elif not (result.commit or report.commit or report.switched_to or report.fast_forwarded_to):
         say("nothing to do")
     _where(root)
     return 0

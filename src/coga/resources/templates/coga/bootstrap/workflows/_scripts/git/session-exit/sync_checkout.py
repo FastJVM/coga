@@ -48,6 +48,7 @@ class SyncReport:
     """What `sync_checkout` completed, filled in as it goes."""
 
     branch: str = ""
+    fast_forwarded_to: str | None = None
     commit: str | None = None
     committed: list[str] = field(default_factory=list)
     pushed_to: str | None = None
@@ -209,12 +210,20 @@ def _push_base(paths: StatePaths, remote: str, base: str, report: SyncReport) ->
         raise SyncStopped(
             f"local `{base}` has commits not on `{remote}/{base}`: {'; '.join(unpushed)}; "
             "push or rebase them, then run `coga sync` again")
+    before = _out(top, "rev-parse", "HEAD")
     merged = _git(top, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore",
                   "--quiet", tracking)
     if merged.returncode != 0:
         raise SyncStopped(f"could not fast-forward `{base}`: "
                           + os.fsdecode(merged.stderr or merged.stdout).strip())
-    _commit(top, other_changes(paths), report)
+    after = _out(top, "rev-parse", "HEAD")
+    if after != before:
+        report.fast_forwarded_to = after
+    changes = other_changes(paths)
+    if not changes.all:  # The fast-forward can already contain the staged edit.
+        return
+    _refuse_index(paths, changes)
+    _commit(top, changes, report)
     assert report.commit is not None
     recover = ("the commit is kept locally; run `git pull --rebase`, then `git push`")
     try:
