@@ -102,10 +102,12 @@ launch_args = "--no-daemon"
 # COGA_REPL_LIVENESS_INTERVAL and COGA_REPL_SESSION_LIMIT override the
 # quiet check interval and hard per-session limit. COGA_MEGALAUNCH_TASK_BUDGET
 # overrides the per-ticket budget for one megalaunch run (default off on Windows).
-# Set any one to 0 to disable it independently.
+# Set any one to 0 to disable it independently. Unattended recurring sessions
+# default to the session_limit below (none on Windows); megalaunch has no
+# default session limit, so setting it here also caps megalaunch sessions.
 #   [launch]
 #   liveness_interval = 900
-#   session_limit = 0
+#   session_limit = 7200
 #   megalaunch_task_budget = 3600
 # Launch scratch defaults to system temp. To override it, set an existing
 # absolute directory outside the checkout, usually in coga.local.toml.

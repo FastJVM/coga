@@ -503,11 +503,12 @@ def test_default_agent_is_first_declared(repo: Path) -> None:
 
 def test_launch_limits_default_to_none(repo: Path) -> None:
     """No `[launch]` table → both liveness limits are unset (config contributes
-    no default; the recurring sweep supplies its own idle default)."""
+    no default; the recurring sweep supplies its own)."""
     cfg = load_config(repo)
     assert cfg.launch_liveness_interval is None
     assert cfg.launch_liveness_interval_present is False
     assert cfg.launch_session_limit is None
+    assert cfg.launch_session_limit_present is False
 
 
 def test_launch_limits_parsed(repo: Path) -> None:
@@ -521,14 +522,15 @@ def test_launch_limits_parsed(repo: Path) -> None:
     assert cfg.launch_liveness_interval == 600.0
     assert cfg.launch_liveness_interval_present is True
     assert cfg.launch_session_limit == 3600.0
+    assert cfg.launch_session_limit_present is True
 
 
 def test_launch_limits_non_positive_disarm(repo: Path) -> None:
     """A `<= 0` value disarms that limit (None), matching the env override.
 
-    Liveness interval has a built-in recurring default, so the presence bit is
-    load-bearing: `liveness_interval = 0` must mean "explicitly disabled", not
-    "omitted, fall back to 900s".
+    Both limits have built-in recurring defaults, so the presence bits are
+    load-bearing: `0` must mean "explicitly disabled", not "omitted, fall back
+    to the default".
     """
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")
@@ -539,6 +541,7 @@ def test_launch_limits_non_positive_disarm(repo: Path) -> None:
     assert cfg.launch_liveness_interval is None
     assert cfg.launch_liveness_interval_present is True
     assert cfg.launch_session_limit is None
+    assert cfg.launch_session_limit_present is True
 
 
 def test_launch_limit_non_number_rejected(repo: Path) -> None:

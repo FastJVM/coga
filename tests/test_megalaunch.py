@@ -2808,6 +2808,32 @@ def test_budget_handoff_blocks_once_and_requires_human(
     assert "Resolve the open blocker first" in prompts[0] and reason in prompts[0]
 
 
+def test_megalaunch_has_no_default_session_limit(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The recurring 2 h default stays out of megalaunch: with its task budget
+    disarmed, a session runs without any wall-clock cap."""
+    cfg = load_config(repo)
+    task = create_task(
+        cfg=cfg, title="Alpha", workflow_name="code", contexts=[],
+        owner="marc", agent="claude", status="active", description="Do the work.",
+    )
+    monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
+    monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "0")
+    seen = []
+
+    def spawn(cfg, ref, ticket, agent, **kwargs):
+        seen.append(kwargs["session_limit"])
+        ticket.frontmatter["status"] = "done"
+        ticket.frontmatter.pop("step", None)
+        ticket.write(ref.ticket_path)
+        return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1)
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    run_megalaunch(cfg, selection=[task["slug"]])
+    assert seen == [None]
+
+
 @pytest.mark.parametrize("spent", [2400, 3100, 3600])
 def test_budget_across_script_and_late_prompt(
     repo: Path, monkeypatch: pytest.MonkeyPatch, spent: int,

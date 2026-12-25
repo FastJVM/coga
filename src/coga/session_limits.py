@@ -48,10 +48,18 @@ def resolve_liveness_interval(cfg: Config, *, default: float | None) -> float | 
     return default
 
 
-def resolve_session_limit(cfg: Config) -> float | None:
-    """Resolve env > config; no caller arms an implicit wall-clock cap."""
+def resolve_session_limit(cfg: Config, *, default: float | None = None) -> float | None:
+    """Resolve env > explicit config > the caller's default.
+
+    Unattended recurring passes a default. Megalaunch passes none because
+    its task budget already bounds each ticket.
+    """
     present, value = _env_seconds("COGA_REPL_SESSION_LIMIT")
-    return value if present else cfg.launch_session_limit
+    if present:
+        return value
+    if cfg.launch_session_limit_present:
+        return cfg.launch_session_limit
+    return default
 
 
 def resolve_task_budget(cfg: Config, *, default: float | None) -> float | None:

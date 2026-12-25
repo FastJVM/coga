@@ -179,9 +179,19 @@ Megalaunch and recurring read shared `[launch]` settings in seconds.
 `COGA_REPL_LIVENESS_INTERVAL` overrides `liveness_interval` and
 `COGA_REPL_SESSION_LIMIT` overrides `session_limit`. Unset values use the
 caller's defaults. Nonpositive or nonfinite settings and unparseable
-environment overrides disable that setting only. Recurring defaults to
-a 900-second quiet interval when unattended, none when interactive,
-and no session cap. Plain launch takes explicit flags only.
+environment overrides disable that setting only. Plain launch takes
+explicit flags only.
+
+| Recurring run | Quiet interval default | Session limit default |
+|---|---|---|
+| Unattended, POSIX | 900 seconds | 7,200 seconds |
+| `--interactive` | none | none |
+| Native Windows | unsupported | none |
+
+The recurring session limit applies to each agent session, so a run with
+several agent steps gets a fresh limit for each. A run stopped at the limit is
+blocked. Resume longer work with `coga launch`, or raise `session_limit`.
+Megalaunch has no default session limit; its task budget bounds each ticket.
 
 Only megalaunch reads `megalaunch_task_budget`, overridden by
 `COGA_MEGALAUNCH_TASK_BUDGET`. This requires finite seconds. Zero or a
