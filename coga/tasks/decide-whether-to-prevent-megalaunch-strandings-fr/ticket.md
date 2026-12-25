@@ -137,3 +137,5 @@ The blackboard is a notepad to be written to often as the human and agent works 
 ## Blocker reminders
 
 - 79612b1e77e3 last_reminded: 2026-12-24 12:26
+
+- bd41773df27b last_reminded: 2026-12-25 15:12
