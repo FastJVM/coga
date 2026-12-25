@@ -1822,6 +1822,7 @@ def test_megalaunch_cli_quit_launches_nothing(
     assert result.exit_code == 0, result.output
     assert launched == []
     assert "Nothing selected" in result.output
+    assert "Passes: 1\nStopped: selection finished" in result.output
     assert Ticket.read(ref["path"] / "ticket.md").status == "active"
 
 

@@ -2012,7 +2012,7 @@ def render_run_summary(run: MegalaunchRun) -> str:
     if run.directory is not None:
         lines.extend(["", f"Directory: {run.directory}"])
     if run.selection is not None:
-        lines.extend(["", f"Selection: {', '.join(run.selection)}"])
+        lines.extend(["", f"Selection: {', '.join(run.selection) or 'none'}"])
     if run.owner_scope is not None:
         lines.extend(["", f"Owner: {run.owner_scope}"])
     lines.extend(["", f"Passes: {run.passes}", f"Stopped: {run.stop_reason}"])
@@ -2197,7 +2197,11 @@ def megalaunch(
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         sys.exit(2)
     if selection is not None and not selection:
-        # The picker (or an empty candidate list) already said why.
+        # Keep an empty selection a no-op, including in a Git checkout.
+        typer.echo(render_run_summary(MegalaunchRun(
+            started_at=datetime.now(timezone.utc), directory=directory,
+            selection=(), agent_override=agent, stop_reason="selection finished",
+        )))
         return
 
     # A picked selection that includes stubs gets one batch question: run the
