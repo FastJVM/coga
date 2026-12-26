@@ -31,7 +31,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 6 (open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -228,6 +228,7 @@ The `claude` and `codex` peers are required: with three types configured, `bump.
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1420
 branch: coga/v1-09-make-adding-a-third-agent-one-registry-edi
 base: main
 remote: origin
