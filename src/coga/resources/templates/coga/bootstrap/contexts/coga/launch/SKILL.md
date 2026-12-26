@@ -108,7 +108,9 @@ without the done signal ends the session without completing a delegate.
    the agent checks and preparation and run one session. A refusal keeps
    the script's work. Both phases count as one step.
 
-After either child, stop at the first applicable outcome. A failed agent
+After either child, check the original ticket path. If it disappeared,
+the launch ends even if its slug now matches another ticket by prefix.
+Stop at the first applicable outcome. A failed agent
 start comes first, followed by a recorded exit failure, a missing ticket,
 a block, a timeout, a nonzero exit and a terminal status. A timed-out
 session counts as blocked only if it recorded a new ask. The child exit

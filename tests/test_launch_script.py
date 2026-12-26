@@ -590,6 +590,26 @@ def test_nonzero_script_exit_survives_unreadable_ticket_result(
 
 
 
+def test_run_ticket_does_not_follow_a_prefix_after_script_deletion(script_repo: Path) -> None:
+    ref = _create_script_task(script_repo, """
+        from pathlib import Path
+        Path(__file__).with_name("ticket.md").unlink()
+    """)
+    cfg = load_config(script_repo)
+    other = create_task(
+        cfg=cfg, title="Deterministic check followup", workflow_name="direct/body",
+        contexts=[], owner="marc", agent="claude", status="active", description="Separate task.",
+    )
+    assert other["slug"].startswith(ref.id_slug)
+
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        result = launch_module.run_ticket(
+            cfg, ref, launch_module.LaunchOptions(agent_refusal="unexpected handoff"), scope,
+        )
+
+    assert (result.reason, result.exit_code, result.executor) == ("gone", 0, "script")
+
+
 def test_missing_script_on_chained_step_becomes_agent_handoff(
     script_repo: Path,
 ) -> None:

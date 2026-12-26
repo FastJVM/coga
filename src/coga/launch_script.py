@@ -48,7 +48,6 @@ from coga.tasks import (
     TaskNotFoundError,
     TaskRef,
     read_ticket,
-    resolve_target,
 )
 from coga.ticket import Ticket, TicketError
 from coga.text import (
@@ -311,17 +310,11 @@ def run_script_phase(
     if exit_code == 0:
         if ticket_read_error is not None:
             raise ticket_read_error
-        # User code may change project configuration or select another branch. The caller uses
-        # this result for handoff classification and agent setup, so return a
-        # config, target, and ticket derived after the child boundary rather
-        # than the objects captured before execution.
-        cfg = load_config(cfg.repo_root)
-        try:
-            ref = resolve_target(cfg, ref.id_slug)
-        except TaskNotFoundError:
-            after = None
-        else:
-            after = read_ticket(ref)
+        # A script may switch branches. Refresh config for the handoff, but
+        # keep the exact ticket read above. Resolving its slug again could
+        # match a different ticket by prefix after this one was deleted.
+        if after is not None:
+            cfg = load_config(cfg.repo_root)
         # A bootstrap script is a command implementation: preserve its stdout
         # for callers such as ``$(coga <verb>)`` by keeping framing on stderr.
         typer.echo(f"{ref.id_slug}: script ran successfully", err=stateless)
