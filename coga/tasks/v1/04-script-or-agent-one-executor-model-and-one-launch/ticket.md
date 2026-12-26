@@ -1,6 +1,6 @@
 ---
 title: 'Script or agent: one executor model and one launch loop'
-status: blocked
+status: active
 owner: nicktoper
 created: 2026-11-20 17:10
 contexts:
@@ -57,8 +57,8 @@ that ordinary launch, recurring and megalaunch all call. A step is a script, an
 agent, or a human handoff. Done means the rule exists once, and someone can
 read or change it in one place.
 
-Do `v1/one-child-environment-and-one-script-runner` first. This ticket builds
-on its runner and environment helpers.
+This builds on the runner and environment helpers from
+`v1/one-child-environment-and-one-script-runner`, merged as #1418.
 
 ### Settled by the owner
 
@@ -275,9 +275,16 @@ Consequences of having one loop:
 
 ## Context
 
-Facts checked against `main` at df1d2c678 on 2026-12-25. Recheck them once the
-first ticket has merged.
+The symbols and callers below were rechecked against `main` at 927638a20, which
+includes #1418, on 2026-12-25.
 
+- **Helpers from #1418.** `task_env.clear_launch_env` removes the outer launch's
+  task and supervisor variables. `task_env.clear_task_env` removes only the task
+  ones. `process_relay.run_foreground_child` runs every script child and returns
+  its normalized exit code. Use these; do not add others.
+- **Line counts before this ticket**, at 927638a20: `launch.py` 2418,
+  `launch_script.py` 683, `recurring_runner.py` 1151, megalaunch's `ticket.py`
+  2628. Total 6880.
 - **The three loops.** `launch._LaunchInvocation._supervise_steps`,
   `launch_script.run_script_chain`, and `_launch_chain` in
   `src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py`. The first
@@ -601,9 +608,11 @@ As one PR, a session-end regression would be hard to separate from a loop regres
 
 ## Blockers
 
-- [ ] [2026-11-20 17:18] [agent:codex] id=20261120T171827 Relaunch evaluate-design from a clean, current main checkout. The supplied checkout is on refresh-v1-microkernel-readmes-after-retro, with an unmerged implementation commit for refresh-the-v1-microkernel-task-readmes-after-the still in progress. Its ticket and log modifications already match fetched origin/main. Preserve that branch and its commit when returning the checkout to main.
+- [x] [2026-11-20 17:18] [agent:codex] id=20261120T171827 Relaunch evaluate-design from a clean, current main checkout. The supplied checkout is on refresh-v1-microkernel-readmes-after-retro, with an unmerged implementation commit for refresh-the-v1-microkernel-task-readmes-after-the still in progress. Its ticket and log modifications already match fetched origin/main. Preserve that branch and its commit when returning the checkout to main.
+  resolved: [2026-12-25 22:41] [human:nicktoper] Use the current main checkout. The earlier checkout problem is gone, and #1418 is merged.
 
-- [ ] [2026-12-03 13:16] [agent:codex] id=20261203T131624 Please confirm that evaluate-design may use the ticket branch entered from current main at 5f7d07e35 with existing task, log, reminder and autofix changes, or provide the clean checkout requested earlier. The README branch still exists and git cherry confirms main contains the patch from 258ca14c7.
+- [x] [2026-12-03 13:16] [agent:codex] id=20261203T131624 Please confirm that evaluate-design may use the ticket branch entered from current main at 5f7d07e35 with existing task, log, reminder and autofix changes, or provide the clean checkout requested earlier. The README branch still exists and git cherry confirms main contains the patch from 258ca14c7.
+  resolved: [2026-12-25 22:41] [human:nicktoper] Use the current main checkout. The earlier checkout problem is gone, and #1418 is merged.
 
 
 ---
