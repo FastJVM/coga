@@ -25,8 +25,14 @@ lifecycle bookkeeping, with no wrapper session in between.
 A materialized period freezes a stateless agent-backed `bootstrap/<name>`
 target. Deterministic phases belong in a workflow script or `ticket.py`.
 The delegated workflow has one agent-held step and no completion gate.
-After preflight the runner records the period start locally and executes the
-bootstrap agent. Its done signal completes the local period. At limit wrap-up an
-unfinished delegate reports progress and withholds done. Timeout leaves
-the period blocked with the supervisor's reason, as for a direct launch. An unexpected
-exit reports failure and retains the ticket.
+The caller checks recurring ownership, enters the period step, prepares
+the period and logs `starting delegate` before checking the bootstrap
+agent. A refusal leaves the preparation in place. The period stays active
+for retry or the sweep blocks it with the reason.
+
+Ordinary launch, the recurring runner and megalaunch all run the frozen
+target through the [same launch rule](../../launch/SKILL.md#the-step-chain).
+Megalaunch charges the period’s time budget. Only the bootstrap agent’s
+done signal completes the period and runs its exit hook. A clean exit
+without that signal, a crash or a timeout leaves the period unfinished.
+At wrap-up an unfinished delegate reports progress and withholds done.

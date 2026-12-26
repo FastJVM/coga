@@ -119,9 +119,9 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   script ([coga/git/format-migration](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/format-migration/SKILL.md)).
 - `migration_files.py` records the two format workers’ file changes in
   invocation scratch for verified publication and byte-preserving rollback.
-- `launch.py` owns launch supervision and writes the preparation
-  `readiness` stages (`_prepare_for_launch`, `_commit_launch_preparation`,
-  `preparation_log_message`). `launch_script.py`
+- `launch.py` owns the shared step loop (`run_ticket`), one agent session
+  (`spawn_agent_session`) and the single preparation writer
+  (`commit_launch_preparation`). `launch_script.py`
   resolves workflow scripts and ticket scripts and runs step scripts
   (`run_hook_script`). `task_env.py` owns the names of
   every variable that identifies a Coga session, their two clearing helpers

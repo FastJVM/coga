@@ -1191,12 +1191,12 @@ def test_launch_routes_materialized_recurring_delegate_from_ticket(
     )
     calls: list[tuple[str, str]] = []
 
-    def fake_delegated(task_cfg, ref, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_delegated(task_cfg, ref, options, scope):  # type: ignore[no-untyped-def]
         calls.append((ref.id_slug, Ticket.read(ref.ticket_path).delegate or ""))
-        return recurring_cmd.DelegatedRunResult(0, "done")
+        return launch_module.LaunchResult("done")
 
     monkeypatch.chdir(active_task)
-    monkeypatch.setattr(recurring_cmd, "_run_delegated_task", fake_delegated)
+    monkeypatch.setattr(recurring_cmd, "run_delegated_task", fake_delegated)
 
     result = CliRunner().invoke(app, ["launch", created["slug"]])
 
@@ -1228,11 +1228,11 @@ def test_direct_recurring_launch_uses_local_control_without_a_remote(
     git_repo.git("remote", "remove", "origin")
     launched: list[str] = []
 
-    def fake_delegated(task_cfg, ref, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_delegated(task_cfg, ref, options, scope):  # type: ignore[no-untyped-def]
         launched.append(ref.id_slug)
-        return recurring_cmd.DelegatedRunResult(0, "done")
+        return launch_module.LaunchResult("done")
 
-    monkeypatch.setattr(recurring_cmd, "_run_delegated_task", fake_delegated)
+    monkeypatch.setattr(recurring_cmd, "run_delegated_task", fake_delegated)
 
     result = CliRunner().invoke(app, ["launch", created["slug"]])
 
@@ -1277,7 +1277,7 @@ def test_direct_recurring_task_enforces_recurring_launch_gates_before_dispatch(
     )
     monkeypatch.setattr(
         recurring_cmd,
-        "_run_delegated_task",
+        "run_delegated_task",
         lambda task_cfg, ref, **kwargs: launches.append(ref.id_slug),
     )
 
@@ -3130,13 +3130,13 @@ def bootstrap_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.parametrize(
-    "outcome",
+    ("outcome", "reason"),
     [
-        ReplOutcome(exit_code=0, kind="done"),
-        ReplOutcome(exit_code=0, kind="natural"),
-        ReplOutcome(exit_code=7, kind="natural"),
-        ReplOutcome(exit_code=143, kind="crash"),
-        ReplOutcome(exit_code=_TIMEOUT_EXIT_CODE, kind="timeout"),
+        (ReplOutcome(exit_code=0, kind="done"), "done"),
+        (ReplOutcome(exit_code=0, kind="natural"), "ended"),
+        (ReplOutcome(exit_code=7, kind="natural"), "crashed"),
+        (ReplOutcome(exit_code=143, kind="crash"), "crashed"),
+        (ReplOutcome(exit_code=_TIMEOUT_EXIT_CODE, kind="timeout"), "timeout"),
     ],
     ids=("done", "natural-zero", "natural-nonzero", "crash", "timeout"),
 )
@@ -3144,10 +3144,9 @@ def test_launch_returns_spawned_bootstrap_termination_kind(
     bootstrap_repo: Path,
     monkeypatch: pytest.MonkeyPatch,
     outcome: ReplOutcome,
+    reason: str,
 ) -> None:
-    """An in-process delegator can distinguish the bootstrap done sentinel
-    from every spawned failure; pre-spawn refusals raise LaunchBail.
-    """
+    """A delegator can distinguish the done signal from a clean exit."""
     _allow_interactive_tty(monkeypatch)
     monkeypatch.setattr(
         "coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}"
@@ -3161,55 +3160,16 @@ def test_launch_returns_spawned_bootstrap_termination_kind(
         lambda **kwargs: None,
     )
 
-    kind = launch_module.launch(
-        "bootstrap/orient",
-        args=[],
-        agent_override=None,
-        prompt_report=False,
-        liveness_interval=900.0,
-        session_limit=None,
-        return_timeout=True,
-    )
+    cfg = load_config(bootstrap_repo)
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        result = launch_module.run_ticket(
+            cfg, launch_module.resolve_target(cfg, "bootstrap/orient"),
+            launch_module.LaunchOptions(launch_context="recurring"), scope,
+        )
 
-    assert kind.kind == outcome.kind
-    assert kind.exit_code == outcome.exit_code
-
-
-def test_launch_before_spawn_callback_runs_at_bootstrap_spawn_boundary(
-    bootstrap_repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The in-process hook runs after preflight but before the agent starts."""
-    events: list[str] = []
-    _allow_interactive_tty(monkeypatch)
-    monkeypatch.setattr(
-        "coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}"
-    )
-
-    def fake_supervisor(*args, **kwargs) -> ReplOutcome:  # type: ignore[no-untyped-def]
-        assert events == ["before-spawn"]
-        events.append("spawn")
-        return ReplOutcome(exit_code=0, kind="done")
-
-    monkeypatch.setattr(
-        "coga.launch.run_with_done_marker", fake_supervisor
-    )
-    monkeypatch.setattr(
-        "coga.launch.usage_tracking.capture_session",
-        lambda **kwargs: None,
-    )
-
-    kind = launch_module.launch_with_before_spawn(
-        "bootstrap/orient",
-        agent_override=None,
-        liveness_interval=900.0,
-        session_limit=None,
-        return_timeout=True,
-        launch_context="recurring",
-        before_spawn=lambda: events.append("before-spawn"),
-    )
-
-    assert kind.kind == "done"
-    assert events == ["before-spawn", "spawn"]
+    assert result.reason == reason
+    assert result.session_kind == outcome.kind
+    assert result.exit_code == outcome.exit_code
 
 
 def test_python_launch_uses_ordinary_defaults(
@@ -3226,7 +3186,7 @@ def test_python_launch_uses_ordinary_defaults(
         return ReplOutcome(0, "natural")
     monkeypatch.setattr(launch_module, "run_with_done_marker", supervisor)
     result = launch_module.launch("bootstrap/orient")
-    assert result == launch_module.LaunchResult()
+    assert result.reason == "ended"
     assert len(calls) == 1
 
 
@@ -3273,7 +3233,7 @@ def test_python_launch_translates_signal_after_unwinding_library_handlers(
 def test_python_launch_translates_dependency_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     def dependency_exit(*args, **kwargs):
         raise SystemExit(17)
-    monkeypatch.setattr(launch_module, "_launch", dependency_exit)
+    monkeypatch.setattr(launch_module, "load_config", dependency_exit)
     with pytest.raises(launch_module.LaunchBail) as caught:
         launch_module.launch("ordinary-task")
     assert caught.value.code == 17
@@ -3300,29 +3260,6 @@ def test_successive_launches_keep_arguments_and_refusal_state_separate(
     assert '["first invocation"]' in prompts[0]
     assert '["second invocation"]' in prompts[1]
     assert "first invocation" not in prompts[1]
-
-
-def test_launch_before_spawn_callback_skipped_on_preflight_refusal(
-    bootstrap_repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A CLI preflight refusal cannot publish caller-owned start state."""
-    events: list[str] = []
-    _allow_interactive_tty(monkeypatch)
-    monkeypatch.setattr("coga.launch.shutil.which", lambda name: None)
-
-    with pytest.raises(launch_module.LaunchBail) as excinfo:
-        launch_module.launch_with_before_spawn(
-            "bootstrap/orient",
-            agent_override=None,
-            liveness_interval=900.0,
-            session_limit=None,
-            return_timeout=True,
-            launch_context="recurring",
-            before_spawn=lambda: events.append("before-spawn"),
-        )
-
-    assert excinfo.value.code == 2
-    assert events == []
 
 
 def test_local_bootstrap_ticket_resolves_without_packaged_twin(
@@ -3768,10 +3705,8 @@ def test_human_assist_without_tty_refuses_before_alignment(
         launch_module.launch(
             str(created["slug"]),
             agent_override="claude",
-            prompt_report=False,
             liveness_interval=None,
             session_limit=None,
-            return_timeout=False,
         )
 
     assert excinfo.value.code == 2
@@ -3794,10 +3729,8 @@ def test_human_assist_without_tty_does_not_protect_rewritten_log(
         launch_module.launch(
             str(created["slug"]),
             agent_override="claude",
-            prompt_report=False,
             liveness_interval=None,
             session_limit=None,
-            return_timeout=False,
         )
 
     assert excinfo.value.code == 2
@@ -3838,119 +3771,6 @@ def test_launch_bootstrap_unknown_ticket(
     result = runner.invoke(app, ["launch", "bootstrap/does-not-exist"])
     assert result.exit_code == 2
     assert "bootstrap/does-not-exist" in (result.output + (result.stderr or ""))
-
-
-# --- unit: supervisor stop logic (agent rotation vs human handoff) -------------
-
-
-def _wf_ticket(
-    step: str,
-    second_role: str = "other-agent",
-    status: str = "active",
-    agent: str = "claude",
-) -> Ticket:
-    """Build an in-memory 2-step-workflow ticket for stop-reason tests.
-
-    The *roles* decide who holds each step, so `second_role` is what a
-    stop-reason test varies — there is no stored assignment to set.
-    """
-    return Ticket(
-        frontmatter={
-            "status": status,
-            "owner": "marc",
-            "agent": agent,
-            "step": step,
-            "workflow": {
-                "name": "test/wf",
-                "steps": [
-                    {"name": "a", "assignee": "agent"},
-                    {"name": "b", "assignee": second_role},
-                ],
-            },
-        },
-        body="",
-    )
-
-
-def test_harness_chains_across_agent_rotation(active_task: Path) -> None:
-    """main -> peer (an `other-agent` step) must NOT stop."""
-    from coga.launch import _harness_stop_reason
-
-    cfg = load_config(active_task)
-    ref = list_tasks(cfg)[0]
-    before = _wf_ticket("1 (a)")
-    after = _wf_ticket("2 (b)")
-    assert _harness_stop_reason(ref, before, after, cfg) is None
-
-
-def test_harness_chains_same_agent(active_task: Path) -> None:
-    from coga.launch import _harness_stop_reason
-
-    cfg = load_config(active_task)
-    ref = list_tasks(cfg)[0]
-    before = _wf_ticket("1 (a)", "agent")
-    after = _wf_ticket("2 (b)", "agent")
-    assert _harness_stop_reason(ref, before, after, cfg) is None
-
-
-def test_harness_stops_on_human_handoff(active_task: Path) -> None:
-    """A next step the workflow hands to the owner returns control."""
-    from coga.launch import _harness_stop_reason
-
-    cfg = load_config(active_task)
-    ref = list_tasks(cfg)[0]
-    before = _wf_ticket("1 (a)", "owner")
-    after = _wf_ticket("2 (b)", "owner")
-    reason = _harness_stop_reason(ref, before, after, cfg)
-    assert reason is not None
-    assert "hands off to marc" in reason
-
-
-def test_harness_stops_on_terminal_and_blocked(active_task: Path) -> None:
-    from coga.launch import _harness_stop_reason
-
-    cfg = load_config(active_task)
-    ref = list_tasks(cfg)[0]
-    before = _wf_ticket("1 (a)", "claude")
-    done = _wf_ticket("2 (b)", "claude", status="done")
-    canceled = _wf_ticket("2 (b)", "claude", status="canceled")
-    assert "done" in (_harness_stop_reason(ref, before, done, cfg) or "")
-    assert "canceled" in (_harness_stop_reason(ref, before, canceled, cfg) or "")
-
-
-def test_harness_stops_when_no_progress(active_task: Path) -> None:
-    from coga.launch import _harness_stop_reason
-
-    cfg = load_config(active_task)
-    ref = list_tasks(cfg)[0]
-    before = _wf_ticket("1 (a)", "claude")
-    after = _wf_ticket("1 (a)", "claude")
-    reason = _harness_stop_reason(ref, before, after, cfg)
-    assert reason is not None
-    assert "still on" in reason
-
-
-def test_harness_stops_on_workflowless_task_without_marking_done(
-    active_task: Path,
-) -> None:
-    """A workflow-less task left active reports 'no workflow to chain',
-    not the misleading 'still on no workflow step' no-progress message."""
-    from coga.launch import _harness_stop_reason
-
-    cfg = load_config(active_task)
-    ref = list_tasks(cfg)[0]
-    wfless = Ticket(
-        frontmatter={
-            "status": "active",
-            "assignee": "claude",
-            "workflow": None,
-        },
-        body="",
-    )
-    reason = _harness_stop_reason(ref, wfless, wfless, cfg)
-    assert reason is not None
-    assert "no workflow to chain" in reason
-    assert "still on" not in reason
 
 
 def test_launch_interactive_rotates_across_agents(
@@ -4090,8 +3910,8 @@ def test_launch_rotation_stops_when_next_agent_cli_missing(
     )
 
     result = CliRunner().invoke(app, ["launch", slug])
-    assert result.exit_code == 0, result.output
-    # Only claude ran; codex CLI missing → stop cleanly, hand back to caller.
+    assert result.exit_code == 2, result.output
+    # Only claude ran. The missing peer CLI refuses the next step.
     assert len(calls) == 1, calls
     assert calls[0][0] == "claude"
     assert "Agent CLI 'codex' not found" in result.output
@@ -4139,10 +3959,8 @@ def test_conduct_is_a_composed_layer_not_a_prompt_suffix(
         "fix-retry-logic",
         args=[],
         agent_override=None,
-        prompt_report=False,
         liveness_interval=None,
         session_limit=None,
-        return_timeout=False,
     )
 
     # The public CLI spelling is attended, and it appends no conduct.
@@ -4227,11 +4045,7 @@ def test_launch_preflight_names_the_missing_file_too(
     def boom(*_args, **_kwargs):  # type: ignore[no-untyped-def]
         raise FileNotFoundError(2, "No such file or directory", missing)
 
-    def never_compose(*_args, **_kwargs):  # type: ignore[no-untyped-def]
-        raise AssertionError("a refused preflight must not compose")
-
-    monkeypatch.setattr("coga.launch.resolve_prompt_layers", boom)
-    monkeypatch.setattr("coga.launch.compose_prompt", never_compose)
+    monkeypatch.setattr("coga.compose.resolve_prompt_layers", boom)
     monkeypatch.setattr(
         "coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}"
     )
@@ -4270,7 +4084,6 @@ def _count_prompt_work(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
         return real_resolve(*args, **kwargs)
 
     monkeypatch.setattr("coga.launch.compose_prompt", compose)
-    monkeypatch.setattr("coga.launch.resolve_prompt_layers", resolve)
     monkeypatch.setattr("coga.compose.resolve_prompt_layers", resolve)
     return counts
 
@@ -4279,9 +4092,8 @@ def test_plain_attended_launch_composes_its_first_prompt_once(
     active_task: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The entry preflight resolves the layers; the spawn composes once from
-    them, rendering the ticket it starts on (now `active`) and the
-    checkout notice."""
+    """Preflight composes once from the prospective active ticket.
+    The session uses that exact prompt."""
     _allow_slack(monkeypatch)
     _allow_interactive_tty(monkeypatch)
     counts = _count_prompt_work(monkeypatch)
@@ -4307,7 +4119,7 @@ def test_plain_attended_launch_composes_its_first_prompt_once(
     assert len(prompts) == 1
     assert "Status: active" in prompts[0]
     assert "## Checkout (runtime)" not in prompts[0]
-    assert "using preflighted prompt" not in result.output
+    assert "using preflighted prompt" in result.output
 
 
 def test_plain_attended_launch_refuses_missing_layer_before_lifecycle_write(
@@ -4332,7 +4144,7 @@ def test_plain_attended_launch_refuses_missing_layer_before_lifecycle_write(
 
     assert result.exit_code != 0
     assert "references context 'missing/topic'" in result.output
-    assert counts == {"compose": 0, "resolve": 1}
+    assert counts == {"compose": 1, "resolve": 1}
     assert ref.ticket_path.read_bytes() == original
     assert (log.read_bytes() if log.exists() else None) == log_before
     assert slack == []
@@ -4521,15 +4333,12 @@ def test_delegated_orientation_keeps_callers_checkout(
     session = _CheckoutSession(git_repo, actions=[lambda _ref: False])
     _checkout_launch_env(monkeypatch, session)
 
-    launch_module.launch_with_before_spawn(
-        "bootstrap/orient",
-        agent_override=None,
-        liveness_interval=None,
-        session_limit=None,
-        return_timeout=True,
-        launch_context="recurring",
-        before_spawn=lambda: None,
-    )
+    cfg = load_config(git_repo.coga_os)
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        launch_module.run_ticket(
+            cfg, launch_module.resolve_target(cfg, "bootstrap/orient"),
+            launch_module.LaunchOptions(launch_context="recurring"), scope,
+        )
 
     assert [seen[:2] for seen in session.seen] == [("feature/delegated", None)]
     assert _branch_and_tip(git_repo) == before

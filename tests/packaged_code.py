@@ -4,7 +4,7 @@ Packaged code lives beside its owner under `src/coga/resources/templates/`
 and is run as a script, never imported by core. Tests still want module
 objects to call and monkeypatch. `load_packaged_module` loads one file by
 path and registers it in `sys.modules` under a stable name, so string targets
-such as `monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", ...)`
+such as `monkeypatch.setattr("coga.launch.spawn_agent_session", ...)`
 and repeated loads see one module object.
 
 `install()` (called from conftest) adds a `packaged.<name>` import finder for

@@ -18,11 +18,14 @@ from coga.aliases import DEFAULT_ALIASES, validate_aliases
 from coga.blackboard import append_blocker_text, open_blockers
 from coga.compose import LaunchContext
 from coga.config import Config, ConfigError, ConfigParseError, in_recurring_worktree, load_config
-from coga.launch import LaunchBail, interactive_stdio_has_tty
+from coga.launch import (
+    LaunchBail, LaunchLimits, LaunchOptions, LaunchResult, commit_launch_preparation,
+    interactive_stdio_has_tty,
+)
 from coga.launch_script import SCRIPT_ENTRY_POINT
 from coga.logfile import append_log, append_session_log
 from coga.mark import mark_blocked, mark_done
-from coga.readiness import LAUNCH_PREP_ERRORS, prepare_launch, prepared_copy, refusal_message
+from coga.readiness import LAUNCH_PREP_ERRORS, prepared_copy, refusal_message
 from coga.notification import notify
 from coga.paths import log_path
 from coga.workflow import WorkflowError
@@ -41,8 +44,7 @@ from coga.recurring_state import (
     restore_recurring_section,
     snapshot_recurring_section,
 )
-from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
-from coga.run_state import RunStateError, preflight_work_dir
+from coga.run_state import RunStateError, TmpScope, launch_tmp_scope, preflight_work_dir
 from coga.session_limits import resolve_liveness_interval, resolve_session_limit
 from coga.step_scripts import (
     StepScriptError,
@@ -54,7 +56,7 @@ from coga.step_scripts import (
 from coga.taskfile import TaskFileError, split_body, with_blackboard
 from coga.tasks import TaskRef, read_ticket
 from coga.ticket import Ticket, TicketError
-from coga.validate import LEGACY_SHARED_LOG_MESSAGE, TaskValidationError, assert_task_valid
+from coga.validate import LEGACY_SHARED_LOG_MESSAGE, TaskValidationError
 from coga.workspace_discovery import discover_coga_repos
 
 
@@ -247,21 +249,6 @@ def _record_outcome(
         fg=typer.colors.RED,
         err=True,
     )
-
-
-@dataclass(frozen=True)
-class DelegatedRunResult:
-    """Exit status plus the delegated supervisor's termination class.
-
-    `detail` carries a refusal's reason (an enter-script failure, a bad
-    status) into the outcome line, as `LaunchBail.reason` does for an
-    ordinary period.
-    """
-
-    exit_code: int
-    kind: str | None
-    detail: str = ""
-
 
 
 def _template_description(cfg: Config, template: str) -> str | None:
@@ -844,6 +831,8 @@ def _unfinished_reason(
     agent_spawn_refusal: str | None,
 ) -> str:
     """Why a launch returned with its run still open, for the blocker ask."""
+    if kind == "agent-refused" and agent_spawn_refusal:
+        return _one_line(agent_spawn_refusal)
     if kind == "timeout":
         return detail or f"timed out after {int(elapsed)}s"
     if code and kind == "script-failed":
@@ -861,79 +850,50 @@ def _unfinished_reason(
     return "agent session ended with the step open"
 
 
-def _run_delegated_task(
-    cfg: Config, ref: TaskRef, *, agent_override: str | None = None,
-    liveness_interval: float | None = None, session_limit: float | None = None,
-    launch_context: LaunchContext = "recurring",
-) -> DelegatedRunResult:
-    from coga.launch import launch_with_before_spawn
+def run_delegated_task(
+    cfg: Config, ref: TaskRef, options: LaunchOptions, scope: TmpScope,
+) -> LaunchResult:
+    """Enter and finish the period around one stateless bootstrap launch."""
+    from coga.launch import run_ticket
 
+    result = LaunchResult()
     try:
+        if failure := exit_failure(cfg, ref):
+            return LaunchResult("exit-failed", 1, failure)
         ticket = read_ticket(ref)
         delegate = frozen_task_delegate(ref, ticket)
         if delegate is None:
             raise RecurringError(f"{ref.id_slug} has no frozen delegate")
-        resolve_agent_delegate(cfg, delegate)
         assert_frozen_delegation(ref, ticket, require_step=False)
         if ticket.status != "active":
             raise RecurringError(f"{ref.id_slug} is {ticket.status}; cannot start its delegate")
-        # Launch readiness before `enter`, on direct and scheduled dispatch
-        # alike: an undescribed or unroutable period never runs its scripts.
-        try:
-            prepared_copy(cfg, ref, ticket)
-        except LAUNCH_PREP_ERRORS as exc:
-            raise RecurringError(refusal_message(ref.id_slug, exc)) from exc
-        # The delegate launches a bootstrap target, not the run, so the run's
-        # own step scripts run here: `enter` before the delegate starts,
-        # `exit` after the runner completes the run below.
-        failed_exit = exit_failure(cfg, ref)
-        if failed_exit is not None:
-            raise RecurringError(failed_exit)
-        preflight_work_dir(cfg)
-        try:
-            if run_enter_before_step(cfg, ref, ticket.workflow, None):
-                ticket = read_ticket(ref)
-        except StepScriptError as exc:
-            raise RecurringError(
-                f"Cannot start {ref.id_slug} step {ticket.step}: {exc}; the "
-                "delegate did not start."
-            ) from exc
+        ticket, changed = prepared_copy(cfg, ref, ticket)
+        hard, _ = options.limits.caps()
+        if options.limits.budget is not None and hard is not None and hard <= 0:
+            return LaunchResult("budget-spent", 1, f"session limit exhausted, resume with coga launch {ref.id_slug}")
+        if run_enter_before_step(cfg, ref, ticket.workflow, scope):
+            result = result._replace(entered=True)
+            cfg = load_config(cfg.repo_root)
+            if failure := exit_failure(cfg, ref):
+                return result._replace(reason="exit-failed", exit_code=1, detail=failure)
+            ticket = read_ticket(ref)
+            if frozen_task_delegate(ref, ticket) != delegate or ticket.status != "active":
+                raise RecurringError(f"{ref.id_slug} changed during enter; delegate did not start.")
+            ticket, changed = prepared_copy(cfg, ref, ticket)
+        assert_frozen_delegation(ref, ticket)
+        commit_launch_preparation(cfg, ref, ticket, changed, options.actor)
+        append_log(cfg, ref.id_slug, "system", f"starting delegate {delegate}")
+        target = resolve_agent_delegate(cfg, delegate)
+        result = run_ticket(cfg, target, options, scope)._replace(entered=result.entered)
+        if result.session_kind != "done" or result.reason != "done" or result.exit_code:
+            return result._replace(exit_code=result.exit_code or 2)
 
-        def start_period() -> None:
-            try:
-                changed = prepare_launch(cfg, ref, ticket)
-            except LAUNCH_PREP_ERRORS as exc:
-                raise RecurringError(refusal_message(ref.id_slug, exc)) from exc
-            assert_task_valid(cfg, ref, action="launch delegate", ticket_override=ticket)
-            if changed:
-                from coga.launch import preparation_log_message
-
-                ticket.write(ref.ticket_path)
-                append_log(cfg, ref.id_slug, "system", preparation_log_message(ticket))
-            assert_frozen_delegation(ref, ticket)
-            append_log(cfg, ref.id_slug, "system", f"started delegate {delegate}")
-
-        result = launch_with_before_spawn(
-            delegate, agent_override=agent_override, liveness_interval=liveness_interval,
-            session_limit=session_limit, return_timeout=True, launch_context=launch_context,
-            before_spawn=start_period,
-        )
         cfg = load_config(cfg.repo_root)
-        if result.kind == "timeout":
-            return DelegatedRunResult(result.exit_code or _TIMEOUT_EXIT_CODE, "timeout", result.detail)
-        if result.kind != "done" or result.exit_code:
-            message = (
-                f"{delegate} ended without its done signal ({result.kind or 'unknown'})"
-            )
-            typer.echo(f"{message}.", err=True)
-            return DelegatedRunResult(result.exit_code or 2, result.kind or "unknown", message)
         if ref.ticket_path.is_file():
             try:
                 current = read_ticket(ref)
             except (OSError, UnicodeError, TicketError) as exc:
-                message = f"Cannot finalize delegated run {ref.id_slug}: {exc}"
-                typer.echo(message, err=True)
-                return DelegatedRunResult(2, "refused", message)
+                raise RecurringError(f"Cannot finalize delegated run {ref.id_slug}: {exc}") from exc
             if current.status == "active":
                 assert_frozen_delegation(ref, current)
                 mark_done(
@@ -942,14 +902,15 @@ def _run_delegated_task(
                 )
                 code = run_exit_after_transition(cfg, ref, current.workflow)
                 if code:
-                    return DelegatedRunResult(code, "refused", "the exit script failed")
-        return DelegatedRunResult(0, "done")
-    except LaunchBail as exc:
-        typer.echo(exc.reason or str(exc), err=True)
-        return DelegatedRunResult(exc.code, "refused", exc.reason or str(exc))
-    except (ConfigError, RecurringError, TicketError, TaskValidationError, RunStateError) as exc:
-        typer.echo(str(exc), err=True)
-        return DelegatedRunResult(2, "refused", str(exc))
+                    return result._replace(reason="exit-failed", exit_code=code, detail="the exit script failed")
+        return result
+    except StepScriptError as exc:
+        return LaunchResult("enter-failed", 2, f"Cannot start {ref.id_slug} step {ticket.step}: {exc}; "
+                            "the delegate did not start.", cause=exc)
+    except LAUNCH_PREP_ERRORS as exc:
+        return result._replace(reason="refused", exit_code=2, detail=refusal_message(ref.id_slug, exc), cause=exc)
+    except (ConfigError, RecurringError, TicketError, TaskValidationError, OSError, ValueError) as exc:
+        return result._replace(reason="refused", exit_code=2, detail=str(exc), cause=exc)
 
 
 def _launch_period(
@@ -998,10 +959,14 @@ def _launch_period(
         if frozen_task_delegate(ref, ticket):
             if agent_spawn_refusal:
                 raise LaunchBail(2, agent_spawn_refusal)
-            result = _run_delegated_task(
-                cfg, ref, agent_override=agent_override, liveness_interval=liveness_interval,
-                session_limit=session_limit, launch_context=_recurring_launch_context(interactive),
+            options = LaunchOptions(
+                agent_override=agent_override, launch_context=_recurring_launch_context(interactive),
+                limits=LaunchLimits(liveness_interval, session_limit), handle_signals=True,
             )
+            with launch_tmp_scope(cfg) as scope:
+                result = run_delegated_task(cfg, ref, options, scope)
+            if result.detail:
+                typer.echo(result.detail, err=True)
         else:
             from coga.launch import launch_recurring_period
 
@@ -1010,14 +975,20 @@ def _launch_period(
                 session_limit=session_limit, launch_context=_recurring_launch_context(interactive),
                 agent_spawn_refusal=agent_spawn_refusal,
             )
-        kind, code, detail = result.kind, result.exit_code, result.detail
+        kind, code, detail = result.reason, result.exit_code, result.detail
+        if result.session_kind == "timeout":
+            kind = "timeout"
+        elif result.executor == "script" and kind == "blocked":
+            kind = "script"
+        elif kind == "unchanged":
+            detail = ""
     except LaunchBail as exc:
         code, detail = exc.code, exc.reason or ""
         if exc.script_failed:
             kind = "script-failed"
         if detail:
             typer.echo(detail, err=True)
-    except (RecurringError, TicketError, TaskValidationError, OSError) as exc:
+    except (RecurringError, TicketError, TaskValidationError, RunStateError, OSError) as exc:
         code, detail, kind = 2, str(exc), "refused"
         typer.echo(f"{ref.id_slug}: {exc}", err=True)
     handoff = None if code else _human_handoff(cfg, ref)

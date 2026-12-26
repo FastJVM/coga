@@ -82,32 +82,47 @@ recorded. A blocked script requires an answer before launching. See
 
 ## Phases and routing
 
-First, launch resolves the current step and any deterministic phase. A step
-with `run:` selects that script. Other steps use the ticket's `ticket.py`
-when present. The script can advance the step or leave agent work open.
-If the step routes to the owner, launch stops at that handoff. An explicit
-`--agent` can start a human-step assist, with audit attribution to the
-selected agent. [Script tickets](../script-tickets/SKILL.md) and
-[human assist](../human-assist/SKILL.md) own the details.
-
-## Agent preflight order
-
-For an agent phase, launch resolves the operator and checks the terminal
-and agent CLI before running the workflow's `enter` script. It resolves
-secrets and prepares the prompt from the checkout `enter` left, then writes
-the launch's lifecycle state and starts the session. Windows command
-packaging and terminal support belong to the agent executor. Launch and
-usage audit lines append to the local log.
+The step’s `run:` selects a workflow script. Otherwise a sibling
+`ticket.py` supplies the deterministic phase. Agent sessions use the
+current operator or an authorized override. On Windows the agent owns
+the console. See [options and exits](#options-and-exits).
 
 ## The step chain
 
-An advancing script or agent hands the next step back to the supervisor.
-It resolves the next executor from the current ticket file. Owner-held
-steps, terminal states and blocked states stop the chain.
-Agent sessions also stop on process failure or a liveness limit.
+Ordinary launch, recurring and megalaunch follow the same rule. Each
+step can run a script, an agent, or both in that order. A stateless bootstrap
+target runs just its script or one agent. A clean bootstrap agent exit
+without the done signal ends the session without completing a delegate.
 
-A workflow's `enter` step script runs before each step of the chain, and its
-`exit` script runs inside the lifecycle command that changes the step
+1. Check for a recorded exit failure, terminal status, owner handoff,
+   unroutable step, blocked script, step limit and spent budget, in order.
+   Only ordinary launch with an explicit `--agent` can
+   [assist](../human-assist/SKILL.md) if the initial step belongs to the owner.
+   Before an agent, check the caller's refusal, terminal and CLI in order.
+2. Run the workflow's `enter` script if present, then reload config and
+   ticket and repeat the checks in the resulting checkout.
+3. Resolve the script's secrets or prepare the agent's prompt, secrets and
+   command. Only then write any [launch preparation](../lifecycle/SKILL.md#launch-readiness).
+4. Run the [selected script](../script-tickets/SKILL.md#classifier) at
+   most once per step in this launch. If it leaves that step open, repeat
+   the agent checks and preparation and run one session. A refusal keeps
+   the script's work. Both phases count as one step.
+
+After either child, stop at the first applicable outcome. A failed agent
+start comes first, followed by a recorded exit failure, a missing ticket,
+a block, a timeout, a nonzero exit and a terminal status. A timed-out
+session counts as blocked only if it recorded a new ask. The child exit
+code survives even when another reason wins, including 124 for a timeout.
+A failed exit hook after a clean child returns 1.
+
+An active ticket on a new step starts the rule again. An agent that leaves
+the same step active ends the launch, even if it answered a blocker.
+An unavailable agent on a later step refuses with exit 2. Trailing
+arguments reach each agent. An override follows consecutive steps explicitly
+declaring `assignee: agent`. An inherited role, owner or peer ends that
+continuation for the rest of the launch.
+
+The workflow’s `exit` script runs inside the lifecycle command that changes the step
 ([coga/workflows](../workflows/SKILL.md#step-scripts)). Launch copies the
 script's directory into the launch `$TMPDIR` and runs it with the ticket and tmp
 environment and no secrets. A failed `enter` refuses the step before its

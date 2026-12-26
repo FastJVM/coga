@@ -24,12 +24,10 @@ pitfalls live in [coga-dev/testing/environment](../../testing/environment/SKILL.
   copy. `readiness.LAUNCH_PREP_ERRORS` encodes the refusals raised before any
   byte is written: `TicketTerminal`, `WorkflowMissing`, `DescriptionMissing`,
   `WorkflowError`, `RequiredExtensionMissing`, and `MainAgentUnavailable`;
-  `refusal_message` renders them. Callers write once, after their own
-  preflights: launch through `_prepare_for_launch` then
-  `_commit_launch_preparation` (`assert_task_valid` on the prospective ticket,
-  write, `preparation_log_message` audit line); the recurring delegate in its
-  `before_spawn`; megalaunch through its own `_prepare_for_launch` and
-  `_write_preparation`. During dependency drain, `_release_for_launch` adds
+  `refusal_message` renders them. `launch.commit_launch_preparation` validates the
+  prospective ticket and writes and logs changes. The shared loop calls it
+  after preflight. Delegation calls it before bootstrap preflight.
+  During dependency drain, `_release_for_launch` adds
   the blocker answers to the prepared copy and validates it before writing
   release and preparation together. See
   [coga/megalaunch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md).

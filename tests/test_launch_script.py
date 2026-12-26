@@ -20,8 +20,6 @@ from coga import launch as launch_module
 from coga.config import Config, load_config
 from coga.create import create_task
 from coga.launch_script import (
-    ScriptChainResult,
-    run_script_chain,
     run_script_phase,
     script_entry_point,
 )
@@ -474,14 +472,12 @@ def test_script_block_returns_internal_script_stop_kind(
         ref.id_slug,
         args=[],
         agent_override=None,
-        prompt_report=False,
         liveness_interval=None,
         session_limit=None,
-        return_timeout=True,
         script_failure_important=True,
     )
 
-    assert kind.kind == "script"
+    assert kind.reason == "blocked" and kind.executor == "script"
     assert Ticket.read(ref.ticket_path).status == "blocked"
 
 
@@ -617,20 +613,14 @@ def test_missing_script_on_chained_step_becomes_agent_handoff(
             raise SystemExit(result.returncode)
         """,
     )
-    ticket = Ticket.read(ref.ticket_path)
-
-    outcome = run_script_chain(
-        load_config(script_repo),
-        ref,
-        ticket,
-        set(),
-    )
-
+    cfg = load_config(script_repo)
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        outcome = launch_module.run_ticket(
+            cfg, ref, launch_module.LaunchOptions(agent_refusal="agent unavailable"), scope,
+        )
     assert outcome.exit_code == 0
-    assert outcome.needs_agent is True
-    assert outcome.stop_reason is None
-    assert outcome.ticket is not None
-    assert outcome.ticket.step == "2 (finish)"
+    assert outcome.reason == "agent-refused"
+    assert Ticket.read(ref.ticket_path).step == "2 (finish)"
     assert script_entry_point(ref) is None
 
 
@@ -1418,7 +1408,7 @@ def test_read_only_python_api_reuses_script_executor_without_launch_effects(
     for name in ("spawn_agent_session",):
         monkeypatch.setattr(launch_module, name, _fail(name))
     monkeypatch.setattr("coga.launch_script.run_foreground_child", script_spawn)
-    result = launch_module.launch("bootstrap/inspect", args=["two words", ""], read_only=True)
+    result = launch_module.read_only_launch("bootstrap/inspect", args=["two words", ""])
     assert result.exit_code == 9
     assert len(calls) == 1
     argv, kwargs = calls[0]
@@ -1444,7 +1434,8 @@ def test_agent_preparation_checks_order_without_repo_writes(script_repo: Path, m
     prepared = launch_module.prepare_agent_launch(cfg, ref, ticket, "claude")
     assert calls == ["cli", "prompt", "secrets", "command"]
     assert prepared.prompt == "validated prompt"
-    assert prepared.env == {"TOKEN": "scoped"}
+    assert prepared.env["TOKEN"] == "scoped"
+    assert prepared.env["COGA_EXPECTED_AGENT"] == "claude"
     assert prepared.agent == cfg.agent_type("claude")
     assert {p: p.read_bytes() for p in script_repo.rglob("*") if p.is_file()} == before
 
@@ -1891,7 +1882,7 @@ def test_workflow_run_step_hands_off_to_owner(script_repo: Path, monkeypatch, en
     elif entry == "megalaunch":
         from packaged import megalaunch
 
-        monkeypatch.setattr(megalaunch, "interactive_stdio_has_tty", lambda: True)
+        monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
         run = megalaunch.run_megalaunch(cfg, selection=[slug])
         assert run.counts["completed"] == 1
     else:
@@ -2297,3 +2288,164 @@ def test_failed_script_redacts_declared_secrets_from_its_stderr_tail(
     (args, _), = notifications
     assert "[redacted]" in str(args[1])
     assert secret not in str(args[1])
+
+
+@pytest.mark.parametrize(("action", "reason", "code"), [
+    ("unchanged", "unchanged", 0), ("done", "done", 0), ("canceled", "canceled", 0),
+    ("advance", "step-limit", 1), ("handoff", "handoff", 0),
+    ("exec", "exec-failed", 127), ("gone", "gone", 17),
+    ("advance-crash", "crashed", 17), ("advance-exit-failure", "exit-failed", 1),
+    ("block-timeout", "blocked", 124), ("timeout", "timeout", 124),
+    ("budget", "budget-spent", 1),
+])
+def test_run_ticket_agent_decisions(
+    script_repo: Path, monkeypatch: pytest.MonkeyPatch, action: str, reason: str, code: int,
+) -> None:
+    ref = _create_two_step_script_task(
+        script_repo, "pass", second_assignee="owner" if action == "handoff" else "agent",
+    )
+    cfg = load_config(script_repo)
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr(launch_module.shutil, "which", lambda name: name)
+    calls = []
+
+    def spawn(cfg, target, ticket, agent, **kwargs):
+        calls.append(ticket.step)
+        assert kwargs["session_limit"] == 600
+        if os.name != "nt":
+            assert kwargs["wrap_delay"] == 0
+        current = Ticket.read(ref.ticket_path)
+        if action in {"done", "canceled"}:
+            current.frontmatter.update(status=action)
+            current.frontmatter.pop("step")
+        elif action in {"advance", "advance-crash", "advance-exit-failure", "handoff", "budget"}:
+            current.frontmatter.update(step="2 (finish)")
+        elif action == "block-timeout":
+            current.frontmatter.update(status="blocked")
+        current.write(ref.ticket_path)
+        if action == "gone":
+            ref.ticket_path.unlink()
+        if action == "advance-exit-failure":
+            replace_blackboard(ref.ticket_path, "\n## Step exit failure\n\nfailed to publish\n")
+        if action == "block-timeout":
+            append_blocker(ref.ticket_path, "agent:claude", "Need an owner")
+        if action.endswith("timeout"):
+            return launch_module.AgentSessionResult(124, "timeout", "session limit reached")
+        if action == "exec":
+            return launch_module.AgentSessionResult(127, "natural", exec_failed=True)
+        status = 17 if action in {"gone", "advance-crash"} else 0
+        return launch_module.AgentSessionResult(status, "natural", elapsed_seconds=600)
+
+    monkeypatch.setattr(launch_module, "spawn_agent_session", spawn)
+    options = launch_module.LaunchOptions(
+        max_steps=2 if action == "budget" else 1,
+        limits=launch_module.LaunchLimits(budget=3600, remaining=600),
+    )
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        result = launch_module.run_ticket(cfg, ref, options, scope)
+    assert (result.reason, result.exit_code) == (reason, code), result
+    assert result.launched and calls == ["1 (prepare)"]
+    if action.endswith("timeout"):
+        assert result.session_kind == "timeout"
+    if action == "budget":
+        assert result.agent_seconds == 600
+
+
+@pytest.mark.parametrize(("action", "reason", "code"), [
+    ("failed", "script-failed", 17), ("done-exit-failure", "exit-failed", 17),
+    ("blocked", "blocked", 2), ("headless", "agent-refused", 0), ("cli", "refused", 2),
+])
+def test_run_ticket_script_decisions(
+    script_repo: Path, monkeypatch: pytest.MonkeyPatch, action: str, reason: str, code: int,
+) -> None:
+    ref = _create_script_task(script_repo, f"""
+        import os
+        from pathlib import Path
+        from coga.ticket import Ticket
+        from coga.taskfile import replace_blackboard
+        path = Path(os.environ["COGA_TASK_TICKET"])
+        if {action!r} == "done-exit-failure":
+            ticket = Ticket.read(path)
+            ticket.frontmatter.update(status="done")
+            ticket.frontmatter.pop("step")
+            ticket.write(path)
+            replace_blackboard(path, "\\n## Step exit failure\\n\\nexit failed\\n")
+        raise SystemExit(17 if {action!r} in ("failed", "done-exit-failure") else 0)
+    """)
+    if action == "blocked":
+        ticket = Ticket.read(ref.ticket_path)
+        ticket.frontmatter.update(status="blocked")
+        ticket.write(ref.ticket_path)
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: action == "cli")
+    monkeypatch.setattr(launch_module.shutil, "which", lambda name: None)
+    cfg = load_config(script_repo)
+    options = launch_module.LaunchOptions(agent_refusal="sweep refusal" if action == "headless" else None)
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        result = launch_module.run_ticket(cfg, ref, options, scope)
+    assert (result.reason, result.exit_code) == (reason, code), result
+    assert result.launched == (action != "blocked")
+    if action == "headless":
+        assert "sweep refusal" in result.detail and "TTY" not in result.detail
+    if action == "cli":
+        assert "deterministic work was kept" in result.detail and "CLI" in result.detail
+
+
+@pytest.mark.parametrize("refusal", ["secret", "oversized", "enter", "reload"])
+def test_run_ticket_preflight_preserves_enter_work(
+    script_repo: Path, monkeypatch: pytest.MonkeyPatch, refusal: str,
+) -> None:
+    from coga.step_scripts import StepScriptError
+
+    ref = _create_script_task(script_repo, "raise AssertionError('should not run')")
+    if refusal != "secret":
+        (ref.task_dir / "ticket.py").unlink()
+    cfg = load_config(script_repo)
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter.pop("step")
+    if refusal == "secret":
+        ticket.frontmatter["secrets"] = [{"TOKEN": "env:ABSENT_TOKEN"}]
+        monkeypatch.delenv("ABSENT_TOKEN", raising=False)
+    ticket.write(ref.ticket_path)
+    before = ref.ticket_path.read_bytes()
+    log = ref.task_dir / "events.log"
+    audit = log.read_bytes()
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr(launch_module.shutil, "which", lambda cli: None if cli == "missing" else cli)
+
+    def enter(*args):
+        nonlocal before
+        if refusal == "enter":
+            raise StepScriptError("enter failed", code=7)
+        if refusal == "secret":
+            return False
+        replace_blackboard(ref.ticket_path, "\n## Dev\n\nbranch: entered\n")
+        before = ref.ticket_path.read_bytes()
+        if refusal == "reload":
+            config = script_repo / "coga.toml"
+            config.write_text(config.read_text().replace('cli = "claude"', 'cli = "missing"'))
+        return True
+
+    monkeypatch.setattr(launch_module, "run_enter_before_step", enter)
+    if refusal == "oversized":
+        monkeypatch.setattr(launch_module, "agent_command_refusal", lambda *a, **kw: "oversized")
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        result = launch_module.run_ticket(cfg, ref, launch_module.LaunchOptions(), scope)
+    assert not result.launched
+    assert result.reason == ("enter-failed" if refusal == "enter" else "refused")
+    assert result.entered == (refusal in {"oversized", "reload"})
+    assert {"secret": "ABSENT_TOKEN", "reload": "missing", "oversized": "oversized",
+            "enter": "enter failed"}[refusal] in result.detail
+    assert ref.ticket_path.read_bytes() == before and log.read_bytes() == audit
+
+
+@pytest.mark.parametrize("conduct", ["attended", "recurring"])
+def test_recurring_override_never_assists_owner(script_repo: Path, monkeypatch, conduct: str) -> None:
+    ref = _create_two_step_script_task(script_repo, "pass", first_assignee="owner")
+    (ref.task_dir / "ticket.py").unlink()
+    monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr(launch_module, "spawn_agent_session", _fail("owner assist"))
+    result = launch_module.launch_recurring_period(
+        ref.id_slug, agent_override="codex", launch_context=conduct,
+        liveness_interval=None, session_limit=None,
+    )
+    assert result.reason == "handoff" and result.exit_code == 2 and not result.launched

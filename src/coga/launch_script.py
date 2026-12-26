@@ -12,7 +12,7 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, NamedTuple, Sequence
+from typing import Callable, Sequence
 
 import typer
 
@@ -27,7 +27,6 @@ from coga.config import (
     step_script_env,
 )
 from coga.logfile import append_log
-from coga.lifecycle import TERMINAL_STATUSES
 from coga.paths import load_workflow, resolve_script_library
 from coga.notification import post
 from coga.run_state import TmpScope, apply_tmp_env
@@ -70,20 +69,6 @@ class ScriptPhaseResult:
     # line) for the audit line; one-line summaries
     # use `text.last_line` of it. The full stream still reaches the terminal.
     stderr_tail: str | None = None
-
-
-class ScriptChainResult(NamedTuple):
-    """Result of consecutive deterministic steps before an agent handoff."""
-
-    exit_code: int
-    ticket: Ticket | None
-    needs_agent: bool
-    stop_reason: str | None
-    cfg: Config | None = None
-    ref: TargetRef | None = None
-    # True only when the `ticket.py` phase itself exited non-zero (not an
-    # `enter` refusal before it), so callers can name what failed.
-    script_failed: bool = False
 
 
 def resolve_step_script(cfg: Config, run: str) -> Path:
@@ -195,6 +180,7 @@ def run_script_phase(
     args: Sequence[str] = (),
     failure_important: bool = False,
     tmp_scope: TmpScope | None = None,
+    env: dict[str, str] | None = None,
 ) -> ScriptPhaseResult:
     """Execute one deterministic phase with the current ticket environment.
 
@@ -224,7 +210,10 @@ def run_script_phase(
             ref=ref,
         )
 
-    env = build_launch_env(cfg, ticket.secrets)
+    if env is None:
+        env = build_launch_env(cfg, ticket.secrets)
+    if not read_only:
+        _echo_script_iteration(cfg, ref, ticket, stateless=stateless)
     # The scoped names now hold the resolved values; keep them to redact the
     # stderr tail before it reaches the audit log or a notification.
     secret_values = launch_secret_values(env)
@@ -346,200 +335,6 @@ def run_script_phase(
     )
 
 
-def run_script_chain(
-    cfg: Config,
-    ref: TargetRef,
-    ticket: Ticket,
-    ran_steps: set[str | None],
-    *,
-    args: Sequence[str] = (),
-    failure_important: bool = False,
-    tmp_scope: TmpScope | None = None,
-) -> ScriptChainResult:
-    """Run consecutive deterministic steps until a human or agent takes over."""
-    stateless = isinstance(ref, BootstrapRef)
-    current = ticket
-    while current.step not in ran_steps:
-        step_key = current.step
-        ran_steps.add(step_key)
-        _echo_script_iteration(cfg, ref, current, stateless=stateless)
-
-        before = current
-        # Enter only a step this chain will run as a script; an agent step
-        # is entered by the supervisor right before its session starts.
-        if not stateless and script_entry_point(ref, before, cfg=cfg) is not None:
-            entered = _enter_step(cfg, ref, before, tmp_scope)
-            if isinstance(entered, ScriptChainResult):
-                return entered
-            before = entered
-        phase = run_script_phase(
-            cfg,
-            ref,
-            before,
-            stateless=stateless,
-            args=args,
-            failure_important=failure_important,
-            tmp_scope=tmp_scope,
-        )
-        cfg = phase.cfg or cfg
-        ref = phase.ref or ref
-        if not phase.ran:
-            ran_steps.discard(step_key)
-            return _classify_script_handoff(
-                cfg,
-                ref,
-                phase.ticket,
-                stateless=stateless,
-                )
-        if phase.exit_code != 0:
-            # The failure line (the last line of what the audit line records)
-            # becomes the bail reason, so a recurring run's blocker ask
-            # names the error, not only the exit code.
-            return ScriptChainResult(
-                phase.exit_code,
-                phase.ticket,
-                False,
-                last_line(phase.stderr_tail or "") or None,
-                cfg,
-                ref,
-                script_failed=True,
-            )
-
-        after = phase.ticket
-        if stateless:
-            return ScriptChainResult(0, after, False, None, cfg, ref)
-        from coga.step_scripts import exit_failure
-
-        if (failure := exit_failure(cfg, ref)) is not None:
-            return ScriptChainResult(
-                1, after, False, f"{failure} Stopping before the next step", cfg, ref,
-            )
-        if after is None:
-            return ScriptChainResult(
-                0,
-                None,
-                False,
-                "Launch: task directory removed by script — nothing to chain",
-                cfg,
-                ref,
-            )
-        if after.status != "active":
-            if after.status in TERMINAL_STATUSES:
-                reason = f"{ref.id_slug}: task is {after.status}"
-            else:
-                reason = f"{ref.id_slug}: task status is {after.status!r}"
-            return ScriptChainResult(0, after, False, reason, cfg, ref)
-
-        # An unchanged step is the completion-contract signal for row three:
-        # deterministic preparation succeeded and the agent continues that
-        # same open unit of work. A changed step gets its own deterministic
-        # phase before any agent preflight or prompt composition, unless the
-        # workflow handed control to the owner. The deterministic chain must
-        # honor the same approval boundary as the agent supervisor instead of
-        # running ticket.py on somebody else's turn.
-        if after.step == before.step:
-            return ScriptChainResult(0, after, True, None, cfg, ref)
-        try:
-            operator = resolve_operator(cfg, ref, after)
-        except OperatorResolutionError as exc:
-            return ScriptChainResult(
-                0, after, False, f"{ref.id_slug}: {exc}; stopping", cfg, ref
-            )
-        if operator is None or operator.is_human:
-            who = "nobody" if operator is None else operator.name
-            return ScriptChainResult(
-                0,
-                after,
-                False,
-                f"{ref.id_slug}: next step hands off to {who}; "
-                "returning to caller",
-                cfg,
-                ref,
-            )
-        current = after
-
-    return ScriptChainResult(0, current, True, None, cfg, ref)
-
-
-def _enter_step(
-    cfg: Config, ref: TargetRef, ticket: Ticket, tmp_scope: TmpScope | None,
-) -> "Ticket | ScriptChainResult":
-    """Run the workflow's `enter` script before one script phase.
-
-    Returns the ticket re-read from the checkout the script left, or a failed
-    chain result naming the failure.
-    """
-    from coga.step_scripts import StepScriptError, run_enter_before_step
-
-    try:
-        ran = run_enter_before_step(cfg, ref, ticket.workflow, tmp_scope)
-    except StepScriptError as exc:
-        # The reason travels with the result so a caller that records the
-        # failure (the recurring sweep's run record) can say why, not just
-        # report a bare exit code.
-        reason = (
-            f"Cannot start {ref.id_slug} step {ticket.step}: {exc}; the step "
-            "did not run."
-        )
-        return ScriptChainResult(exc.code or 1, ticket, False, reason, cfg, ref)
-    if not ran:
-        return ticket
-    return read_ticket(ref)
-
-
-def _classify_script_handoff(
-    cfg: Config,
-    ref: TargetRef,
-    ticket: Ticket | None,
-    *,
-    stateless: bool,
-) -> ScriptChainResult:
-    """Classify fresh state after a formerly-scripted phase no longer runs."""
-    if stateless:
-        return ScriptChainResult(0, ticket, True, None, cfg, ref)
-    if ticket is None:
-        return ScriptChainResult(
-            0,
-            None,
-            False,
-            "Launch: task directory removed before script — nothing to chain",
-            cfg,
-            ref,
-        )
-    if ticket.status != "active":
-        if ticket.status in TERMINAL_STATUSES:
-            reason = f"{ref.id_slug}: task is {ticket.status}"
-        else:
-            reason = f"{ref.id_slug}: task status is {ticket.status!r}"
-        return ScriptChainResult(0, ticket, False, reason, cfg, ref)
-    try:
-        operator = resolve_operator(cfg, ref, ticket)
-    except OperatorResolutionError as exc:
-        return ScriptChainResult(
-            0, ticket, False, f"{ref.id_slug}: {exc}; stopping", cfg, ref
-        )
-    if operator is None:
-        return ScriptChainResult(
-            0,
-            ticket,
-            False,
-            f"{ref.id_slug}: next step has no operator; returning to caller",
-            cfg,
-            ref,
-        )
-    if operator.is_human:
-        return ScriptChainResult(
-            0,
-            ticket,
-            False,
-            f"{ref.id_slug}: next step hands off to {operator.name}; "
-            "returning to caller",
-            cfg,
-            ref,
-        )
-    return ScriptChainResult(0, ticket, True, None, cfg, ref)
-
-
 def _echo_script_iteration(
     cfg: Config,
     ref: TargetRef,
@@ -629,9 +424,7 @@ __all__ = [
     "prepare_launch_hook",
     "run_hook_script",
     "run_launch_hook",
-    "ScriptChainResult",
     "ScriptPhaseResult",
-    "run_script_chain",
     "run_script_phase",
     "script_entry_point",
 ]
