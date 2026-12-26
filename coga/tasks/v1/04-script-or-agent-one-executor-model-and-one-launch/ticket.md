@@ -43,7 +43,7 @@ workflow:
   - name: review
     assignee: owner
     checkout: reuse-required
-step: 5 (peer-review)
+step: 6 (open-pr)
 agent: claude
 ---
 
@@ -273,6 +273,14 @@ Consequences of having one loop:
 12. **Signal handling lasts for one ticket.** Restoring handlers afterward
     lets a later period's first script still receive a keyboard interrupt.
     The hidden `--return-timeout` switch goes away with the old launch API.
+13. **The decision uses the original ticket path.** A successful script
+    can no longer redirect a launch by deleting a ticket whose slug is a
+    prefix of another. The loop counts the script before reading the result
+    and reloads config only for a handoff. A broken config cannot hide a
+    recorded exit failure. The internal `ScriptPhaseResult` drops `cfg` and
+    `ref` and carries a ticket only for failure reporting.
+14. **A malformed blackboard produces a refusal.** Reading the prompt or
+    blockers reports the cause and preserves a failing child's exit code.
 
 Preserve megalaunch’s deletion behavior. A failed script that removes the
 ticket fails the row. An agent that removes it completes the row even on a
@@ -435,6 +443,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+reviewed: d793474c21b0d1b156a91a28f66c44df955cedf2
 branch: coga/v1-04-script-or-agent-one-executor-model-and-one
 base: main
 remote: origin
@@ -454,17 +463,23 @@ remote: origin
 
 ## Implementation
 
-Codex implemented the shared rule and caller policies in 80ef22475. The
-owner decisions above resolve all evaluator questions. The result records
-the last executor separately from the session kind so an earlier agent
-cannot hide a later script failure when the ticket disappears.
+Codex implemented the shared rule and caller policies in 80ef22475
+(rebased to f1a857add). The owner decisions resolve the evaluator questions.
+A separate last-executor field keeps an earlier agent from hiding a
+later script failure when the ticket disappears.
 
-The first full run exposed three workflow diagnostics masked by an empty
-description. Restored workflow errors first. All 37 focused tests passed.
-The packaged ticket-enter rebase reconciled the branch with origin/main
-at 639ec6187. Final Linux checks passed on the rebased commit. Review
-should focus on precedence after enter, queue stops and delegate completion.
-Native Windows and macOS checks are deferred to release.
+## Peer review
+
+Codex reviewed the full diff in a separate session. Both sessions used
+Codex, so this counts as self-review. The packaged ticket-enter rebase
+and range-diff confirmed the original patch on 8bf6f2374. Five additive
+commits cover reproduced findings with regression tests. They pin the
+original path on deletion, preserve exit codes on malformed blackboards,
+exclude existing asks from timeout attribution, refuse an empty explicit
+agent and count scripts before fallible handoff reads.
+
+On d793474c2, 72 focused Python 3.11 checks passed. Python 3.12 ran the full
+suite with 3405 passes and 27 skips. Validation found no errors. Native Windows and macOS checks are deferred to release.
 
 ## PR
 
@@ -472,13 +487,19 @@ Native Windows and macOS checks are deferred to release.
 title: "Run scripts and agents through one ticket loop"
 author: "codex"
 author_evidence: "Codex implemented this change. The implement launch event records launch_agent=codex."
-head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
-base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
+head: "d793474c21b0d1b156a91a28f66c44df955cedf2"
+base: "8bf6f237472bcc879c0989a02b660c8598b38d0e"
 depth: "deep"
-rationale: "Review the order of failure handling, writes across checkout changes and budget accounting across sessions. The change affects all three launch paths and independent review is pending."
-implementation: "Ordinary launch, recurring and megalaunch use launch.run_ticket for every step decision. Caller policy governs admission, delegation and queue rows. Script and agent phases share one preparation writer. Line counts fell from 2,418 to 1,534 in launch.py, 683 to 476 in launch_script.py, 1,151 to 1,122 in recurring_runner.py and 2,628 to 2,357 in megalaunch/ticket.py. Total 6,880 to 5,489, down 1,391."
-deviations: "Owner decisions preserve enter writes, inner headless refusal code 0 and sweep exit 2. Recurring and megalaunch cannot assist owner steps. Authorized queue delegates use the period budget and require a bootstrap done signal. LaunchResult adds executor to preserve deletion outcomes. A failed script deleting its ticket fails the row, while an agent deleting it completes the row even on nonzero exit. Both retain the exit code. Unchanged agents fail the queue row. Megalaunch now uses shared progress and audit wording. Signal handlers are restored after each ticket and the hidden --return-timeout option was removed."
-limitations: "Verified locally on Linux with simulated agent sessions. Python 3.11 lacks pytest here, so the run covers 3.12 only. Native Windows and macOS verification is deferred to release."
+rationale: "All three launch paths now share failure handling and write ordering. Review checkout changes, the delegate completion boundary and time accounting across relaunches. Both sessions used Codex."
+implementation: "Ordinary launch, recurring and megalaunch use launch.run_ticket for step progression. Callers own admission, delegation and queue rows. One function persists launch preparation. Line counts fell from 2,418 to 1,534 in launch.py, 683 to 445 in launch_script.py, 1,151 to 1,122 in recurring_runner.py and 2,628 to 2,357 in megalaunch/ticket.py. Total 6,880 to 5,458, down 1,422."
+deviations: >-
+  Enter writes survive refusal. Headless handoffs return 0 internally and the sweep exits 2 for blocked or skipped work.
+  Only ordinary launch permits owner assists. Megalaunch charges delegates to the period budget, requires the bootstrap done signal and fails unchanged rows.
+  LaunchResult.executor preserves deletion outcomes. Failed script deletion fails the row and agent deletion completes it even on nonzero exit.
+  The queue shares launch audit wording. Handlers are restored per ticket and the hidden --return-timeout option is gone.
+  The loop checks the original path and reloads config only for script handoff. ScriptPhaseResult drops cfg and ref and carries a ticket only for failure reporting.
+  Malformed blackboards produce refusals with the underlying cause and preserve child exit codes.
+limitations: "Agent sessions were simulated on Pop!_OS 24.04 LTS. Python 3.11 coverage was focused. The full suite ran on Python 3.12. Native Windows and macOS checks are deferred to release."
 files:
   docs/contexts/coga-dev/codebase/SKILL.md: "Point readers to the one step loop."
   docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Correct launch and delegation implementation references."
@@ -513,26 +534,37 @@ files:
   tests/test_step_scripts.py: "Keep hook ordering and exit failures covered through the shared executor."
   tests/test_ticket_enter_exit.py: "Exercise branch restoration and queue stops with shared spawning."
 review:
-  reviewer: "none"
-  kind: "none"
-  status: "not-run"
-  detail: "Independent review is a separate workflow step after implementation."
+  reviewer: "codex"
+  kind: "self"
+  status: "passed"
+  head: "d793474c21b0d1b156a91a28f66c44df955cedf2"
+  base: "8bf6f237472bcc879c0989a02b660c8598b38d0e"
+  detail: >-
+    Codex reviewed the full 32-file diff against origin/main in a fresh session, reproduced failures with regression tests and reviewed the five corrective commits.
+    The original patch survived rebase unchanged. The fixes prevent prefix retargeting after deletion, lost child codes on malformed blackboards,
+    false new asks at timeout, silent fallback on an empty agent override and lost script attribution on handoff errors.
+    Checked entry points, preparation writes, budget and queue stops, recurring ownership and signal-gated completion. No outstanding must-fix findings.
 checks:
   - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest"
     status: "passed"
-    head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
-    base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
-    detail: "Pop!_OS 24.04 LTS, Python 3.12.12, 3397 passed, 27 skipped in 271.99s, 0 failed."
+    head: "d793474c21b0d1b156a91a28f66c44df955cedf2"
+    base: "8bf6f237472bcc879c0989a02b660c8598b38d0e"
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12, 3405 passed, 27 skipped, 0 failed in 277.83s."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src \"$TMPDIR/review311/bin/python\" -m pytest -q tests/test_{launch,launch_script,megalaunch,recurring,step_scripts,ticket_enter_exit}.py -k 'run_ticket or nonzero_script_exit or script_phase_receives or removed_by_child or picked_delegate or delegated_enter or delegated_preflight or reloaded_after_script or agent_override or budget or exit_failure or reloaded_after_enter or reloads_config_after_enter'"
+    status: "passed"
+    head: "d793474c21b0d1b156a91a28f66c44df955cedf2"
+    base: "8bf6f237472bcc879c0989a02b660c8598b38d0e"
+    detail: "Pop!_OS 24.04 LTS, Python 3.11.15 in a scratch venv, 72 passed, 670 deselected, 0 skipped or failed in 9.29s."
   - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/coga validate --json"
     status: "passed"
-    head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
-    base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
-    detail: "Pop!_OS 24.04 LTS, Python 3.12.12, 149 OK, 0 errors and 2 unrelated large-blackboard warnings in 0.45s."
+    head: "d793474c21b0d1b156a91a28f66c44df955cedf2"
+    base: "8bf6f237472bcc879c0989a02b660c8598b38d0e"
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12, 149 OK, 0 errors and 2 unrelated large-blackboard warnings in 0.459s."
   - command: "git diff --check origin/main...HEAD"
     status: "passed"
-    head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
-    base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
-    detail: "No whitespace errors in the implementation diff."
+    head: "d793474c21b0d1b156a91a28f66c44df955cedf2"
+    base: "8bf6f237472bcc879c0989a02b660c8598b38d0e"
+    detail: "No whitespace errors in the reviewed diff."
 ```
 
 ## Evaluator review
