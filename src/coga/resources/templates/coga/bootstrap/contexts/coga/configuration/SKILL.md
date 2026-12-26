@@ -111,13 +111,17 @@ example here; it was run live on Linux only.
    init commented the shared table out, also give `cli` and `file`. Every Coga
    that reads the file must know `prompt_flag`; an older one rejects it as an
    unknown key.
-4. **Verify with a small ticket** in a disposable repo. `coga launch` should
-   end by itself after the agent's `coga bump`, with the bump credited to
-   `agent:<name>` in `events.log` and no "saw no done signal" warning.
+4. **Verify with a small ticket** in a disposable repo. Pick a workflow
+   with an agent step followed by an owner step. Run
+   `coga launch <slug> --agent opencode` and check that the session ends
+   at the owner step without a "saw no done signal" warning. The ticket's
+   `events.log` should credit the bump to `agent:opencode`.
 
-`discussion` is only for a CLI that accepts a system prompt on its command
-line. Without it, `coga chat` and `coga ticket` send the prompt as the first
-message, with the interview's kickoff token as its last line.
+With a configured or built-in `discussion` template, `coga chat` and
+`coga ticket` pass the prompt as system or developer context. The interview
+kickoff is a separate message, preceded by `prompt_flag` if set. Without a
+template, both commands send the prompt as the first message, with the
+interview's kickoff token as its last line.
 
 Limits with OpenCode, most of which apply to any agent added this way:
 
@@ -126,12 +130,18 @@ Limits with OpenCode, most of which apply to any agent added this way:
 - `coga usage` reports its sessions as unknown
   ([coga/usage](../usage/SKILL.md)).
 - `coga init` does not detect it.
-- A prompt over 120,000 bytes is delivered as a pointer to a temporary file
-  outside the repo. OpenCode asks permission for each part it reads, so choose
-  "Allow always", which lasts for that session. Such a launch needs someone
-  present: an animation behind the question keeps the quiet check from firing,
-  and an unattended queue waits for its ticket budget
+- On Linux, a prompt over 120,000 bytes is delivered as a pointer to a
+  temporary file outside the repo. Stay present, check the requested path
+  against the prompt file Coga printed and choose "Allow once" for each
+  read. "Allow always" can grant access to the entire shared directory
+  (`/tmp/*`). An animation behind the question keeps the quiet check from
+  firing, so an unattended queue waits for its ticket budget
   ([coga/megalaunch](../megalaunch/SKILL.md)).
+- When Coga stops OpenCode, its final lines can overwrite the agent's exit
+  banner. The terminal remains usable.
+- If the CLI is missing from `PATH`, the error points to `coga.toml` even
+  when the agent is declared only in `coga.local.toml`. Check the file
+  that sets `cli`.
 - A misspelled or retired model name gives no error. OpenCode silently uses
   its own default model, possibly under other data terms. Check the model name
   under the input box, and run `opencode models` for the current list.
