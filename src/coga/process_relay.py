@@ -48,11 +48,12 @@ def run_foreground_child(
                 previous[signum] = signal.signal(signum, lambda *_: None)
     try:
         process = subprocess.Popen(
-            list(argv), cwd=cwd, env=env, stderr=subprocess.PIPE if on_stderr else None,
+            list(argv), cwd=cwd, env=env,
+            stderr=subprocess.PIPE if on_stderr is not None else None,
         )
         if terminated:
             forward_termination(signal.SIGTERM, None)
-        if on_stderr:
+        if on_stderr is not None:
             try:
                 _relay_lines(process.stderr, on_stderr)
             except KeyboardInterrupt:
@@ -68,7 +69,7 @@ def run_foreground_child(
             process.wait()
         raise
     finally:
-        if process is not None and on_stderr:
+        if process is not None and on_stderr is not None:
             process.stderr.close()
         for signum, handler in previous.items():
             signal.signal(signum, handler)

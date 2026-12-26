@@ -1655,6 +1655,22 @@ def test_foreground_script_wait_restores_handlers_and_forwards_once(monkeypatch:
     assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
 
 
+def test_foreground_relay_delivers_lines_to_an_empty_collector(tmp_path: Path) -> None:
+    from coga.process_relay import run_foreground_child
+
+    class Lines(list[str]):
+        def __call__(self, line: str) -> None:
+            self.append(line)
+
+    lines = Lines()
+    code = run_foreground_child(
+        [sys.executable, "-c", r"import sys; sys.stderr.buffer.write(b'one\ntwo')"],
+        cwd=tmp_path, env=os.environ, on_stderr=lines,
+    )
+    assert code == 0
+    assert lines == ["one\n", "two"]
+
+
 @pytest.mark.parametrize("relayed", [False, True])
 def test_foreground_interrupt_grants_one_grace_period_then_reaps(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, relayed: bool,
