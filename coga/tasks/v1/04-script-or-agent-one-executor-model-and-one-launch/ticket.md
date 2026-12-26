@@ -43,7 +43,7 @@ workflow:
   - name: review
     assignee: owner
     checkout: reuse-required
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -120,61 +120,61 @@ ends with `ended`.
 ### Acceptance criteria
 
 The loop
-- [ ] `launch.run_ticket(cfg, ref, options, tmp_scope) -> LaunchResult` is the only code
+- [x] `launch.run_ticket(cfg, ref, options, tmp_scope) -> LaunchResult` is the only code
   that moves from one step to the next. `run_script_chain`, `ScriptChainResult`,
   `_classify_script_handoff`, `_LaunchInvocation`, `_launch`,
   `_harness_stop_reason` and `_require_agent_after_script` are gone from
   `src/coga`. `_launch_chain` and `_chain_stop_result` are gone from
   megalaunch's `ticket.py`.
-- [ ] Tests run every outcome in the rule through `run_ticket`, and these
+- [x] Tests run every outcome in the rule through `run_ticket`, and these
   overlaps: an `exit` script fails after the step advanced; a script marks the
   ticket done but its `exit` script fails; an agent exits nonzero after
   advancing; a session blocks at wrap-up and then times out; the ticket is
   deleted and the agent exits nonzero; `enter` changes the config; the agent's
   CLI is missing after a script did its work.
-- [ ] A launch refused before anything runs leaves the ticket and its log
-  unchanged. That includes a missing secret and an oversized command. The
-  delegated-period exception is listed under "Behavior that changes".
-- [ ] Megalaunch with `--agent` never runs an agent on a step a human owns,
+- [x] Before an executor starts, a missing secret, oversized command or other
+  refusal leaves no launch preparation or launch audit. The workflow's own
+  `enter` writes remain. See the delegated-period exception below.
+- [x] Megalaunch with `--agent` never runs an agent on a step a human owns,
   including the first step of a ticket that has not been prepared yet.
-- [ ] A headless recurring sweep still reports its own refusal, with exit 0,
-  not a missing terminal.
-- [ ] One function writes a launch preparation, used by launch, megalaunch and
+- [x] A headless script handoff returns agent-refused with exit 0 and the
+  caller’s refusal. The sweep still exits 2 on blocked or skipped work.
+- [x] One function writes a launch preparation, used by launch, megalaunch and
   delegated periods. Megalaunch's `_write_preparation` and the write inside
   `recurring_runner.start_period` are gone.
 
 Callers
-- [ ] The options hold plain data and no callbacks: `args`, `agent_override`,
+- [x] The options hold plain data and no callbacks: `args`, `agent_override`,
   `allow_assist`, `launch_context`, `actor`, `max_steps`, `limits`,
   `agent_refusal`, `failure_important` and `handle_signals`. `prompt_report`,
   `return_timeout`, `require_agent_target`, `record_launch`,
   `recurring_authorized`, `format_bridge` and `before_final_spawn` no longer
   exist as launch parameters.
-- [ ] `--prompt-report` and `--read-only` are their own functions and never
+- [x] `--prompt-report` and `--read-only` are their own functions and never
   enter the loop. A prompt report still runs no ticket code and creates no
   scratch directory. Read-only dispatch keeps its documented contract.
-- [ ] The recurring-owner check, the format bridge and the agent-only check for
+- [x] The recurring-owner check, the format bridge and the agent-only check for
   a delegate are made by the callers that need them, before `run_ticket`.
-- [ ] A delegated period calls `run_ticket` once. `launch_with_before_spawn` is
+- [x] A delegated period calls `run_ticket` once. `launch_with_before_spawn` is
   gone. The period still completes only when the delegate sends its done
   signal, never on a clean exit or a kill.
-- [ ] Megalaunch keeps selection, ordering, owner scope, budgets, the return to
+- [x] Megalaunch keeps selection, ordering, owner scope, budgets, the return to
   the start branch and session publication. It calls `run_ticket` once per
   ticket and turns the result into its summary row. A ticket left unchanged by
   its agent is still `failed`, so a run without progress does not look
   successful.
-- [ ] A megalaunch ticket still gets one time budget across all its sessions,
+- [x] A megalaunch ticket still gets one time budget across all its sessions,
   wrap-up included, and across a later relaunch in the same run.
 
 Size
-- [ ] In `spawn_agent_session`, parameters no caller passes are removed,
+- [x] In `spawn_agent_session`, parameters no caller passes are removed,
   starting with `commit_log` and `validate_before_spawn`. `record_launch` is
   always true, so it goes too.
-- [ ] The PR reports line counts before and after for `launch.py`,
+- [x] The PR reports line counts before and after for `launch.py`,
   `launch_script.py`, `recurring_runner.py` and megalaunch's `ticket.py`. Their
   total goes down.
-- [ ] The docs listed under Context describe the one rule.
-- [ ] `python -m pytest` passes and `coga validate --json` reports no errors.
+- [x] The docs listed under Context describe the one rule.
+- [x] `python -m pytest` passes and `coga validate --json` reports no errors.
 
 ### Proposed shape
 
@@ -262,6 +262,22 @@ Consequences of having one loop:
    checked.** If the delegate is refused, the period has still been prepared.
    It stays `active`, or the sweep blocks it with the reason, so it can be
    launched again. Checking the delegate twice would resolve its secrets twice.
+9. **Recurring and megalaunch never assist an owner step**, including under
+   interactive recurring conduct with an explicit agent override.
+10. **Megalaunch checks recurring ownership and runs authorized frozen
+    delegates through the bootstrap target** with the period’s queue limits.
+    Only that target’s done signal permits period completion.
+11. **Megalaunch uses the shared launch progress and audit messages.** The
+    actor identifies megalaunch. The agent launch line records the operator
+    and actual worker, and the preparation line loses its queue suffix.
+12. **Signal handling lasts for one ticket.** Restoring handlers afterward
+    lets a later period's first script still receive a keyboard interrupt.
+    The hidden `--return-timeout` switch goes away with the old launch API.
+
+Preserve megalaunch’s deletion behavior. A failed script that removes the
+ticket fails the row. An agent that removes it completes the row even on a
+nonzero exit. The loop retains the code for both and the queue stops after
+an entered step loses its ticket.
 
 ### Out of scope
 
@@ -429,11 +445,95 @@ remote: origin
   environment and script-runner work into
   `v1/one-child-environment-and-one-script-runner`, which goes first; keep both
   in v1, because a small surface is part of being hackable.
-- 2026-12-25, proposed in the rewrite for the owner to confirm: the list under
-  "Behavior that changes", and megalaunch keeping `failed` for an unchanged step.
+- 2026-12-25, owner confirmed changes 1–10, unchanged queue rows failed,
+  headless inner 0 and sweep 2, preserving enter writes and retaining the
+  queue’s executor-specific deletion outcomes. See Behavior that changes.
 - 2026-12-25: a cold review of the rewrite was folded into the body. One
   suggestion was not taken: checking a delegate before preparing its period
   (change 8 says why).
+
+## Implementation
+
+Codex implemented the shared rule and caller policies in 80ef22475. The
+owner decisions above resolve all evaluator questions. The result records
+the last executor separately from the session kind so an earlier agent
+cannot hide a later script failure when the ticket disappears.
+
+The first full run exposed three workflow diagnostics masked by an empty
+description. Restored workflow errors first. All 37 focused tests passed.
+The packaged ticket-enter rebase reconciled the branch with origin/main
+at 639ec6187. Final Linux checks passed on the rebased commit. Review
+should focus on precedence after enter, queue stops and delegate completion.
+Native Windows and macOS checks are deferred to release.
+
+## PR
+
+```yaml
+title: "Run scripts and agents through one ticket loop"
+author: "codex"
+author_evidence: "Codex implemented this change. The implement launch event records launch_agent=codex."
+head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
+base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
+depth: "deep"
+rationale: "Review the order of failure handling, writes across checkout changes and budget accounting across sessions. The change affects all three launch paths and independent review is pending."
+implementation: "Ordinary launch, recurring and megalaunch use launch.run_ticket for every step decision. Caller policy governs admission, delegation and queue rows. Script and agent phases share one preparation writer. Line counts fell from 2,418 to 1,534 in launch.py, 683 to 476 in launch_script.py, 1,151 to 1,122 in recurring_runner.py and 2,628 to 2,357 in megalaunch/ticket.py. Total 6,880 to 5,489, down 1,391."
+deviations: "Owner decisions preserve enter writes, inner headless refusal code 0 and sweep exit 2. Recurring and megalaunch cannot assist owner steps. Authorized queue delegates use the period budget and require a bootstrap done signal. LaunchResult adds executor to preserve deletion outcomes. A failed script deleting its ticket fails the row, while an agent deleting it completes the row even on nonzero exit. Both retain the exit code. Unchanged agents fail the queue row. Megalaunch now uses shared progress and audit wording. Signal handlers are restored after each ticket and the hidden --return-timeout option was removed."
+limitations: "Verified locally on Linux with simulated agent sessions. Python 3.11 lacks pytest here, so the run covers 3.12 only. Native Windows and macOS verification is deferred to release."
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: "Point readers to the one step loop."
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: "Correct launch and delegation implementation references."
+  docs/contexts/coga-dev/internals/activity-capture/SKILL.md: "Distinguish the session record from the queue outcome at timeout."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Describe the shared run contract and the single-session API."
+  docs/contexts/coga-dev/internals/compose/SKILL.md: "Keep prompt-only dispatch separate from execution."
+  docs/contexts/coga-dev/microkernel/SKILL.md: "Describe core orchestration and caller-owned policy."
+  docs/contexts/coga-dev/testing/agent-trials/SKILL.md: "Update the trial guidance for the shared entry point."
+  src/coga/commands/bump.py: "Point the lifecycle comment at the shared decision rule."
+  src/coga/commands/launch.py: "Dispatch reports and readers separately from ordinary work."
+  src/coga/commands/recurring.py: "Send recurring list directly to read-only dispatch."
+  src/coga/launch.py: "Own step routing, preflight, preparation, limits and child results."
+  src/coga/launch_script.py: "Find and run a single script with resolved secrets."
+  src/coga/recurring.py: "Point the delegate contract at its runner."
+  src/coga/recurring_runner.py: "Prepare periods, require bootstrap completion and interpret results."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/human-assist/SKILL.md: "Limit explicit assists to initial attended launches."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "Define the order of checks, phases and outcomes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md: "Document when preparation persists."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md: "Explain queue policy, overrides, audit and outcomes."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/delegation/SKILL.md: "Explain the period write boundary and done signal."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: "Link open-step handoff to the shared chain rule."
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: "Route admitted work and delegates through the loop, debit budgets and map queue rows."
+  src/coga/resources/templates/coga/bootstrap/retire/ticket.py: "Use the simplified ordinary launch API."
+  tests/packaged_code.py: "Update the spawn patch example."
+  tests/test_format_bridge.py: "Exercise migration admission at caller boundaries."
+  tests/test_launch.py: "Exercise ordinary and bootstrap outcomes and the new call signatures."
+  tests/test_launch_script.py: "Cover precedence, preflight writes and script handoff through run_ticket."
+  tests/test_megalaunch.py: "Exercise queue overrides, ownership, deletion rows and time limits."
+  tests/test_recurring.py: "Cover delegated periods, queue authorization, timeouts and headless refusal."
+  tests/test_retire.py: "Use the current launch contract in retirement tests."
+  tests/test_session_exit.py: "Exercise publication around a ticket result."
+  tests/test_step_scripts.py: "Keep hook ordering and exit failures covered through the shared executor."
+  tests/test_ticket_enter_exit.py: "Exercise branch restoration and queue stops with shared spawning."
+review:
+  reviewer: "none"
+  kind: "none"
+  status: "not-run"
+  detail: "Independent review is a separate workflow step after implementation."
+checks:
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest"
+    status: "passed"
+    head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
+    base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12, 3397 passed, 27 skipped in 271.99s, 0 failed."
+  - command: "TERM=dumb PYTHONPATH=$PWD/src .venv/bin/coga validate --json"
+    status: "passed"
+    head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
+    base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
+    detail: "Pop!_OS 24.04 LTS, Python 3.12.12, 149 OK, 0 errors and 2 unrelated large-blackboard warnings in 0.45s."
+  - command: "git diff --check origin/main...HEAD"
+    status: "passed"
+    head: "80ef224755e4c3c60d9cab23092bcf3f37f535f6"
+    base: "639ec618757c2ed9c01d61c0294a4dd86a1c153a"
+    detail: "No whitespace errors in the implementation diff."
+```
 
 ## Evaluator review
 
