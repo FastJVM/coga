@@ -43,7 +43,7 @@ workflow:
   - name: review
     assignee: owner
     checkout: reuse-required
-step: 6 (open-pr)
+step: 7 (review)
 agent: claude
 ---
 
@@ -443,6 +443,7 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1419
 reviewed: d793474c21b0d1b156a91a28f66c44df955cedf2
 branch: coga/v1-04-script-or-agent-one-executor-model-and-one
 base: main
@@ -480,6 +481,14 @@ agent and count scripts before fallible handoff reads.
 
 On d793474c2, 72 focused Python 3.11 checks passed. Python 3.12 ran the full
 suite with 3405 passes and 27 skips. Validation found no errors. Native Windows and macOS checks are deferred to release.
+
+## Open PR
+
+Claude opened #1419 at the reviewed head d793474c2, using the PR script's
+rendered title and body plus an attribution line. The script then reused it.
+Main had moved only by a ticket-state commit, so no rebase was needed and the
+receipts still apply. No tests were rerun in this step. The owner review is
+next. Both author and reviewer were Codex, so no independent review exists.
 
 ## PR
 
