@@ -49,404 +49,280 @@ agent: claude
 
 ## Description
 
-Follow-up to the plain-Git ticket. Make script and agent two executors of one step model, deterministic by default, and collapse launch's three step loops and mode flags into one loop with callers. Owner finds the current script/ticket model unsatisfying; this ticket redesigns it.
+Coga is hackable by design, so the code a person must read to change how it
+runs work has to stay small. Today the rule for "what happens after a step
+ends" is written three times, in `launch.py`, `launch_script.py` and
+megalaunch's `ticket.py`, and the copies disagree. Replace them with one loop
+that ordinary launch, recurring and megalaunch all call. A step is a script, an
+agent, or a human handoff. Done means the rule exists once, and someone can
+read or change it in one place.
 
-Depends on `v1/03-use-git-like-everyone-remove-coga-s-publication-ab`: read
-its "Target model" and "Owner decisions" first. That ticket removes Git
-from the kernel; this one reshapes what remains of launch. **Implement this
-ticket only after v1/03 has merged**, and build on its merged code. This spec
-does not repeat the deletions v1/03 owns: claims, leases, the control relay,
-the checkout boundary, the chat guard, exit 75, publication and re-parking of
-blocked tickets. It also takes v1/03's `run:` steps and blocked-launch rule as
-given. Where v1/03's final shape differs from its spec, follow its merged code
-and record the difference on the blackboard.
+Do `v1/one-child-environment-and-one-script-runner` first. This ticket builds
+on its runner and environment helpers.
 
-This ticket owns what v1/03 left to it (v1/03 "Out of scope" and its
-evaluator item 5): the single step loop, the executor shape, environment
-consolidation, mode flags, the done sentinel, the terminal-status probe and
-`coga exit`.
+### Settled by the owner
 
-### Settled (owner, 2026-11-19)
+- A ticket is a script, an agent, or text. It is deterministic by default, and
+  an agent is called only for judgment. (2026-11-19)
+- A script that leaves its step open hands the same step to the agent. A script
+  failure is not escalated inside the ticket. (2026-11-19)
+- `coga exit` is dropped. Sessions keep ending through today's done signal,
+  and `bump`, `mark` and `block` keep sending it. (2026-12-25)
+- This ships before 1.0, because a small surface is part of the product.
+  (2026-12-25)
 
-- A ticket is a script, an agent, or text. Deterministic by default: an
-  agent is called only for judgment. Rationale: a script computes once; an
-  LLM recomputes the whole model per token, which is waste when it sits at
-  the core of routine work (crons, opening PRs).
-- The documented hybrid chaining in `coga/script-tickets` stays. A failure
-  is not escalated inside the ticket: it becomes another ticket.
-- **Agent session end: the session ends itself, explicitly.** The
-  supervisor passes the agent's PID (`COGA_AGENT_PID`). `mark`, `bump` and
-  `block` only write the ticket and know nothing about sessions, because a
-  `coga chat` or coordinator session changes other tickets without ending.
-  When the agent has finished its step it runs `coga exit`, which SIGTERMs
-  that PID (name confirmed by the owner; `suicide` rejected for a public CLI
-  and because it trips model safety behavior). An agent that forgets leaves
-  the session open until the human or the idle limit closes it; that costs
-  time, not tokens. The supervisor only spawns, waits, then re-reads the
-  ticket to decide what follows (status or step changed: chain; otherwise
-  normal exit or crash), plus idle and max-session limits. A `<END>` stdout
-  marker was rejected: tool output is captured by the agent CLI, rendered
-  with escapes, prone to false positives, and invisible on Windows.
-- **Git helpers are workflow steps.** v1/03 decision 13 settled this: a step
-  may declare `run: <name>`. Here `run:` becomes one input to the script
-  executor.
+### The rule
 
-### Target model (this design)
+For each step, in this order:
 
-1. **A step has up to two executors, always in this order: script, then
-   agent.** The script executor is chosen per step: the current step's
-   `run:` skill (`run.py`) when declared, else the task's sibling
-   `ticket.py`, else none. It runs at most once per step per launch, as
-   today. The agent executor is the step's derived agent operator. An
-   owner-held step has no executor: the loop stops there ("text").
-2. **One rule after every executor: re-read the ticket.**
-   - Ticket gone, or status no longer `in_progress` or `blocked`: stop.
-   - Step changed: start the new step, subject to the stop rules below.
-     State wins over exit code. Agent CLIs report SIGTERM inconsistently,
-     so an agent that bumped and was then ended by `coga exit` chains even if
-     its exit code is non-zero.
-   - Step unchanged: run the step's next executor. After a script, that is
-     the agent, which is the documented hybrid. After the agent there is no
-     next executor, so the loop stops with reason `unchanged`. That is
-     exit 0 when the session ended normally (exit 0 or SIGTERM) and a crash
-     (its exit code) otherwise. Megalaunch reports it as `stopped`, not
-     `failed` (see Open Questions). This replaces today's split, where
-     "unchanged" means "agent continues" after a script and "failure" after a
-     megalaunch agent.
-3. **One loop, many callers.** `launch.run_ticket(cfg, ref, options)` is the
-   only step loop. The CLI, megalaunch, recurring periods, recurring
-   delegation and chat call it with options; prompt-report and read-only
-   dispatch never enter it.
-4. **The supervisor spawns, waits and classifies, and nothing more.** It
-   reports exit code, `ended` (SIGTERM, or exit 15 for the Windows wrapper)
-   or `timeout` (idle or max-session limit). It knows nothing about tickets.
-5. **One environment function, one script spawn, one agent spawn.**
+1. **Check.** Stop on the first of: a recorded exit failure, a terminal status,
+   a human handoff, a step nobody can run, a blocked script step, the step
+   limit, a spent time budget. If an agent runs next, then check, in this
+   order: the caller's `agent_refusal`, the terminal, the agent's CLI. Nothing
+   has been written yet.
+2. **Enter.** Run the workflow's `enter` script. If one ran, re-read the config
+   and ticket and repeat the check, because `enter` can switch branches.
+3. **Preflight, then write.** For a script, resolve its secrets. For an agent,
+   run the full `prepare_agent_launch` (prompt, secrets, command size). Only
+   then write the launch preparation, if there is one.
+4. **Script.** Run the step's script if it has one, at most once per step per
+   launch, then decide.
+5. **Agent.** If the script left the step open, or there was none, run one agent
+   session, then decide. After a script, first repeat the agent checks and
+   preflight; a refusal here says that the script's work was kept.
+
+**Decide.** Re-read the ticket and take the first match:
+
+1. The agent process could not start: `exec-failed`.
+2. An exit failure is recorded: `exit-failed`.
+3. The ticket is gone: `gone`.
+4. The status is `blocked`: `blocked`. If the session timed out, this applies
+   only when it recorded a new ask.
+5. The session timed out: `timeout`.
+6. The exit code is nonzero: `script-failed` or `crashed`.
+7. The status is no longer `active`: `done` or `canceled`.
+8. The step changed: start again at 1 with the new step.
+9. Nothing changed: after a script, go on to the agent. After an agent, stop
+   with `unchanged`.
+
+The reason never hides a failed process. `exit_code` keeps the child's nonzero
+code whatever the reason is, and is 1 for an exit failure after a clean child.
+The done signal already turns a normal finish into exit 0.
+
+A human handoff has one exception. With `allow_assist` and `--agent`, an agent
+may run the first step of a launch even if a human owns it. Ordinary launch
+allows this. Megalaunch and recurring do not.
+
+A bootstrap target has no steps: run its script if it has one, otherwise one
+agent session, then stop. An agent that exits cleanly without its done signal
+ends with `ended`.
 
 ### Acceptance criteria
 
-Executors and environment:
-- [ ] `task_env.child_env()` is the only builder of a child environment for
-      a Coga-spawned script or agent. It resolves secrets and scrubs
-      1Password auth through `config.build_launch_env`, then removes every
-      key in a new `task_env.SESSION_ENV_KEYS`: the `TASK_ENV_KEYS`
-      namespace plus `COGA_AGENT` and `COGA_AGENT_PID`. It then applies
-      task metadata when a target is given, and sets `COGA_SCRIPT_TASK` for a
-      stateful script. The current hand-rolled scrubs in
-      `launch_script.run_script_phase`,
-      `launch_script.run_bootstrap_script_help`,
-      `recurring_clone.run_clone_template` and
-      `authoring.invoke_ticket_authoring` call it.
-      `rg -n "for key in \(\*TASK_ENV_KEYS|for key in TASK_ENV_KEYS" src`
-      matches only `task_env.py`.
-- [ ] `executor.run_script()` (new `src/coga/executor.py`) is the only code
-      that spawns a `ticket.py` or `run:` script. The four current sites
-      (`run_script_phase`'s `run_foreground_child` and `subprocess.run`
-      branches, `run_bootstrap_script_help`, `recurring_clone._run_clone_script`)
-      call it. It owns `128 + N` exit normalization. The clone sweep's
-      timeout and output capture are parameters of it, not a second
-      primitive.
-- [ ] The agent executor is one function, `agent_session.run_agent_session()`
-      (new `src/coga/agent_session.py`; `spawn_agent_session` and its
-      command-building helpers move there from `launch.py`). The loop and
-      `commands/ticket.py` authoring are its only callers.
-      `repl_supervisor`, `repl_supervisor_nt` and `_nt_session_wrapper` are
-      imported only by `agent_session.py` and their own tests.
-      Terminal/PTY and Windows specifics stay in those modules.
+The loop
+- [ ] `launch.run_ticket(cfg, ref, options, tmp_scope) -> LaunchResult` is the only code
+  that moves from one step to the next. `run_script_chain`, `ScriptChainResult`,
+  `_classify_script_handoff`, `_LaunchInvocation`, `_launch`,
+  `_harness_stop_reason` and `_require_agent_after_script` are gone from
+  `src/coga`. `_launch_chain` and `_chain_stop_result` are gone from
+  megalaunch's `ticket.py`.
+- [ ] Tests run every outcome in the rule through `run_ticket`, and these
+  overlaps: an `exit` script fails after the step advanced; a script marks the
+  ticket done but its `exit` script fails; an agent exits nonzero after
+  advancing; a session blocks at wrap-up and then times out; the ticket is
+  deleted and the agent exits nonzero; `enter` changes the config; the agent's
+  CLI is missing after a script did its work.
+- [ ] A launch refused before anything runs leaves the ticket and its log
+  unchanged. That includes a missing secret and an oversized command. The
+  delegated-period exception is listed under "Behavior that changes".
+- [ ] Megalaunch with `--agent` never runs an agent on a step a human owns,
+  including the first step of a ticket that has not been prepared yet.
+- [ ] A headless recurring sweep still reports its own refusal, with exit 0,
+  not a missing terminal.
+- [ ] One function writes a launch preparation, used by launch, megalaunch and
+  delegated periods. Megalaunch's `_write_preparation` and the write inside
+  `recurring_runner.start_period` are gone.
 
-One loop:
-- [ ] `launch.run_ticket(cfg, ref, options) -> LoopResult` is the only step
-      loop. `launch_script.run_script_chain`, `_classify_script_handoff`,
-      `launch._LaunchInvocation` (with `_supervise_steps`,
-      `_run_initial_script`, `_prepare_agent`), `launch._launch` and the
-      `while` loop in `coga_edge/megalaunch._launch_until_stop` are gone.
-- [ ] Each iteration reads the ticket once. The read after an executor is the
-      next iteration's read. Each step resolves its operator exactly once into
-      a `Step` record that later checks reuse. `_target_operator`,
-      `_operator_display`, `_explicit_step_role` and
-      `_prospective_activation_identity` are deleted or reduced to reads of
-      `Step`. A test counts `resolve_operator` calls in a two-step chain
-      (one per step).
-- [ ] The rule in Target model §2 holds and is tested through `run_ticket`.
-      If a script bumps, the next step runs. If a script leaves the step
-      open, the agent runs on the same step. If an agent leaves it unchanged,
-      the loop stops with `unchanged`, exit 0. If an agent bumps and exits
-      non-zero, the next step still runs. If a script fails, the loop stops
-      with the script's code.
-- [ ] Megalaunch runs script executors. A megalaunch pick whose task has
-      `ticket.py`, or whose current step declares `run:`, runs that script
-      before any agent, and a deterministic bump chains without an agent.
-      `tests/test_megalaunch.py` covers both.
-- [ ] One `in_progress` writer. `mark.mark_in_progress` is the only code that
-      sets `status: in_progress`:
-      `rg -n "\"status\"\] = \"in_progress\"" src` matches only `mark.py`.
-      Launch reaches it only through `launch._start()`, once per
-      `run_ticket` call. `_start()` auto-activates draft or paused tickets,
-      then moves `active` to `in_progress`, and leaves `blocked` alone
-      (v1/03 decision 6). A test asserts one "started" log line per launch
-      for both a script-first and an agent-first ticket.
+Callers
+- [ ] The options hold plain data and no callbacks: `args`, `agent_override`,
+  `allow_assist`, `launch_context`, `actor`, `max_steps`, `limits`,
+  `agent_refusal`, `failure_important` and `handle_signals`. `prompt_report`,
+  `return_timeout`, `require_agent_target`, `record_launch`,
+  `recurring_authorized`, `format_bridge` and `before_final_spawn` no longer
+  exist as launch parameters.
+- [ ] `--prompt-report` and `--read-only` are their own functions and never
+  enter the loop. A prompt report still runs no ticket code and creates no
+  scratch directory. Read-only dispatch keeps its documented contract.
+- [ ] The recurring-owner check, the format bridge and the agent-only check for
+  a delegate are made by the callers that need them, before `run_ticket`.
+- [ ] A delegated period calls `run_ticket` once. `launch_with_before_spawn` is
+  gone. The period still completes only when the delegate sends its done
+  signal, never on a clean exit or a kill.
+- [ ] Megalaunch keeps selection, ordering, owner scope, budgets, the return to
+  the start branch and session publication. It calls `run_ticket` once per
+  ticket and turns the result into its summary row. A ticket left unchanged by
+  its agent is still `failed`, so a run without progress does not look
+  successful.
+- [ ] A megalaunch ticket still gets one time budget across all its sessions,
+  wrap-up included, and across a later relaunch in the same run.
 
-Modes become callers:
-- [ ] `run_ticket`'s `LoopOptions` holds caller inputs only: `agent_override`,
-      `idle_timeout`, `max_session`, `max_steps`, `args` (stateless script
-      operands), `conduct` (prompt conduct layer), `actor`, `agent_refusal`
-      (headless recurring) and `failure_important`. The implementer may drop
-      a field that turns out unused, but must not add a mode flag.
-      `prompt_report`, `return_timeout`, `require_agent_target`,
-      `record_launch`, `recurring_authorized`, `before_recompose`,
-      `before_final_spawn` and `direct_chat` no longer exist.
-- [ ] `--prompt-report` calls `launch.report_prompt(task)`, which composes
-      and prints without entering the loop. `--read-only` calls
-      `launch.run_read_only(task, args)`, which runs the script executor once
-      for a stateless bootstrap target.
-- [ ] Recurring delegation calls `run_ticket` once for its bootstrap target.
-      `launch_with_before_spawn`, `_RecomposeAfterLaunchPublication` and the
-      second `_launch` pass are gone. Any `launch_recurring_period` that
-      survives v1/03 becomes a plain caller with no callbacks.
-- [ ] The plain CLI's "period tasks need the recurring runner" refusal
-      (today `recurring_authorized=False`) is a check in the CLI caller before
-      `run_ticket`. The delegation path's agent-only target check (today
-      `require_agent_target=True`) is a check in the delegation caller.
-- [ ] `LoopResult` carries a stop reason (`done`, `handoff`, `paused`,
-      `blocked`, `canceled`, `gone`, `unchanged`, `ended`, `timeout`,
-      `failed`, `refused`), the exit code, a one-line detail, the last ticket
-      read, and whether an agent ran. Each caller maps it: the CLI to an exit
-      status, megalaunch to its summary row, recurring to period handling.
-
-Session end:
-- [ ] On POSIX the supervisor sets `COGA_AGENT_PID` in the child between
-      `fork` and `exec` to `os.getpid()`, so it names the exec'd agent CLI.
-      This covers both the `pty.fork` path and the non-TTY `os.fork` path in
-      `repl_supervisor.run_with_done_marker` (rename it `run_supervised`).
-      On Windows, `_nt_session_wrapper` sets it to its own PID before it
-      starts the agent. `repl_supervisor_nt.run` terminates the job when the
-      wrapper exits, so killing the wrapper ends the agent tree.
-- [ ] New core command `coga exit` (`src/coga/commands/exit.py`). It reads
-      `COGA_AGENT_PID`. If that PID is an ancestor of the current process
-      (`oscompat.is_ancestor_process`: `/proc` on Linux, `ps -o ppid=` on
-      macOS, a Toolhelp snapshot on Windows), it sends `SIGTERM` (`os.kill`;
-      on Windows `TerminateProcess`) and exits 0. Otherwise it prints
-      `Step finished: exit this session to continue.` and exits 0. That
-      covers an unset variable, a PID that is not an ancestor (for example
-      inside a PID namespace), and a refused signal. It never signals a
-      process that is not an ancestor. `tests/test_exit.py` covers all four
-      cases with a real ancestor child on POSIX.
-- [ ] The done-signal machinery is gone: `SENTINEL_ENV`
-      (`COGA_DONE_SENTINEL`), `EXPECTED_TASK_ENV`, `EXPECTED_STEP_ENV`,
-      `EXPECTED_AGENT_ENV`, `COGA_SUPERVISED`, `emit_done_marker`,
-      `deferred_done_marker` (and its `cli.main` wrapper), `_PENDING_INFIX` /
-      `.pending-<pid>`, `_mark_completion_pending`, `completion_pending`,
-      `_sentinel_signals_done`, `remove_sentinel_dir`,
-      `unsignalled_advance_warning`, `launch._warn_unsignalled_advance`,
-      `launch._terminal_status_probe`, `build_supervised_step_env`,
-      `AgentSessionResult.done_signalled` and the `done` termination kind.
-      `rg -n "SENTINEL|EXPECTED_(TASK|STEP|AGENT)|COGA_SUPERVISED|done_marker|done_signalled|terminal_status" src`
-      finds nothing. `tests/test_done_marker_emission.py` is deleted.
-- [ ] Inside a supervised agent session, attribution and the stale-step bump
-      guard keep working. The guard is `commands/bump.py`'s check that
-      refuses a bump composed for another step. Both now read the task
-      metadata the session already carries: `COGA_TASK_TICKET` (path),
-      `COGA_TASK_STEP` (composed step) and new `COGA_AGENT` (the spawned
-      agent nickname). The presence of `COGA_AGENT_PID` is what means
-      "supervised". `commands/common`'s actor derivation, `commands/bump.py`,
-      `commands/owner.py` and `pr_assist.py` switch over. The existing
-      attribution and stale-bump tests pass after the rename.
-- [ ] `bump`, `mark`, `block`, `unblock` and `owner` print no
-      "Supervised launch: …" hints and touch no session state. A stateless
-      bootstrap session ends with `coga exit`. `coga mark done
-      bootstrap/<name>` refuses with a message naming `coga exit` (see Open
-      Questions). All packaged prompts, skills and topics that say `coga mark
-      done bootstrap/<name>` say `coga exit` instead.
-- [ ] `src/coga/resources/prompt-ticket.md` ("Finishing the step") and
-      `prompt-megalaunch.md` say: run `coga bump` / `mark` / `block` as the
-      transition, then `coga exit`. They also say an agent that forgets leaves
-      the session open. The `coga/launch` topic's step-chain section states the
-      §2 rule.
-- [ ] Sandbox reachability is verified and recorded in `coga/sandboxes`. For
-      Claude Code and Codex on Linux, with their CLI versions, record whether
-      `coga exit` run through the agent's command tool ends the session or
-      falls back to the message. Windows native verification follows the
-      release tier in `coga-dev/testing`. The implementation PR records only
-      the mocked Windows test.
-
-Dead code and size:
-- [ ] `launch._prospective_assist_ticket` and any other private function in
-      `launch.py`, `launch_script.py`, `agent_session.py` and `executor.py`
-      with no caller are deleted, along with re-export forwarders such as
-      launch's import-only re-exports. The PR lists the deleted symbols.
-      `launch_script.py` is folded into `launch.py` / `executor.py` or kept
-      only if it still has a reason to exist.
-- [ ] The PR description reports `wc -l` before and after for `launch.py`,
-      `launch_script.py`, `repl_supervisor*.py` and `coga_edge/megalaunch.py`.
-
-Docs and verification:
-- [ ] The topics and prompts listed in Context "Docs to update" describe the
-      new model. `REQUIRED_BOOTSTRAP_CONTEXT_REFS` and
-      `tests/required_package_resources.txt` still match.
-      `coga-dev/microkernel` "Open command placements" lists `coga exit` with
-      its reason (it reads the supervisor's env contract, which must be
-      co-versioned with the package).
-- [ ] `python -m pytest` passes and `coga validate --json` reports no
-      errors. The PR lists both commands with results.
+Size
+- [ ] In `spawn_agent_session`, parameters no caller passes are removed,
+  starting with `commit_log` and `validate_before_spawn`. `record_launch` is
+  always true, so it goes too.
+- [ ] The PR reports line counts before and after for `launch.py`,
+  `launch_script.py`, `recurring_runner.py` and megalaunch's `ticket.py`. Their
+  total goes down.
+- [ ] The docs listed under Context describe the one rule.
+- [ ] `python -m pytest` passes and `coga validate --json` reports no errors.
 
 ### Proposed shape
 
-Work in this order. Each stage keeps the suite green, so the PR reads commit
-by commit.
+`run_ticket` stays in `launch.py`. `launch_script.py` keeps finding and running
+one script. No new module is needed, and `spawn_agent_session` does not move:
+moving it would add a file without removing any code.
 
-**§1 One environment function.** In `task_env.py`, add
-`SESSION_ENV_KEYS = (*TASK_ENV_KEYS, "COGA_AGENT", "COGA_AGENT_PID")` and
+**Result.** Extend `LaunchResult` instead of adding a second type. It carries:
 
-    def child_env(cfg, *, secrets, ref=None, ticket=None, script=False) -> dict[str, str]
+- `reason`: one of the outcomes above, or `handoff`, `refused`,
+  `agent-refused`, `enter-failed`, `step-limit` or `budget-spent`
+- `exit_code` and a one-line `detail`
+- `session_kind`: how the last agent session ended, which delegation and the
+  recurring timeout record need
+- `launched`: whether a script or agent ran
+- `entered`: whether `enter` ran for the step the loop stopped on
+- `agent_seconds`: total agent time
+- `cause`: the exception behind a refusal, if any
 
-It calls `build_launch_env(cfg, secrets)`, pops `SESSION_ENV_KEYS`, applies
-`build_task_env(cfg, ref, ticket)` when `ref` is given, and sets
-`SCRIPT_TASK_ENV` when `script` and `ref` is not a `BootstrapRef`. Callers add
-their own extras afterward: the help marker, the clone scope variables, the
-assist keys that survive v1/03, and `COGA_AGENT` for an agent step. Migrate
-the four scrub sites named in the acceptance criteria. Authoring keeps
-passing no secrets (`secrets=None`) and the parent environment as today.
+Megalaunch needs `launched` and `entered` together: it skips an old exit
+failure only when both are false, and otherwise stops the queue. It needs
+`cause` to choose its skip message. A blocked script step returns `blocked`
+with `launched` false and exit code 2.
 
-**§2 One script spawn.** New `src/coga/executor.py`:
+**Blocked at wrap-up.** When a session records a new ask and then times out,
+`reason` is `blocked` and `exit_code` stays 124. Megalaunch reads the reason,
+the shell sees the code, and recurring reads `session_kind`. All three report
+what they report today.
 
-    class ScriptExit(NamedTuple): code: int; output: str | None
-    def run_script(argv, *, cwd, env, timeout=None, capture=False) -> ScriptExit
+**Time limits.** `limits` holds the liveness interval, the session limit, the
+original budget and the seconds left. Both budget numbers are needed: wrap-up
+is timed from the original budget, so with 600 s left of 3,600 it is due now.
+The loop does the arithmetic that `QueueLimits.caps` does today and subtracts
+what each session used. Megalaunch then subtracts `agent_seconds` from the
+ticket's remaining budget.
 
-Build it on `process_relay.run_foreground_child`, which already defers SIGINT
-and forwards SIGTERM, so stateful scripts gain the same interrupt behavior as
-stateless ones. Use the `oscompat.ProcessTree` path that
-`recurring_clone._run_clone_script` uses when `timeout`/`capture` is set.
-Move `_normalize_exit_code` here. Also add `script_for_step(ref, ticket) ->
-Path | None`: the `run:` skill's `run.py` when the current step declares one
-(v1/03's resolver), else `ticket.py`. It replaces `script_entry_point` at
-every caller.
+**Step limit.** `max_steps` counts steps started. A script and an agent on the
+same step count once. It is checked after the terminal and handoff checks, so a
+ticket that finishes on its last allowed step is not a failure.
 
-**§3 Session end.** Add `coga exit` and `oscompat.is_ancestor_process(pid)`.
-In `repl_supervisor`, set `COGA_AGENT_PID` in the forked child before
-`execvpe` (both fork paths). Do the same in `_nt_session_wrapper` before its
-`subprocess.run`, and have `repl_supervisor_nt.run` terminate the job when the
-wrapper exits. Delete the sentinel directory, polling and `.pending-`
-machinery listed in the acceptance criteria. The classifier returns `exit`
-(with code), `ended` (SIGTERM / `128+15`, or Windows wrapper exit 15) or
-`timeout`. Switch attribution, the stale-step guard, `owner` and `pr_assist`
-to `COGA_TASK_TICKET` / `COGA_TASK_STEP` / `COGA_AGENT` / `COGA_AGENT_PID`.
-Delete `emit_done_marker` calls from `commands/bump.py`, `commands/mark.py`
-and `commands/block.py`, the "Supervised launch" hints, and
-`cli.main`'s `deferred_done_marker` wrapper. Make `mark done bootstrap/<name>`
-refuse. Update `prompt-ticket.md`, `prompt-megalaunch.md` and every packaged
-`mark done bootstrap/` instruction to `coga exit`. Then verify sandbox
-reachability by hand and record it in `coga/sandboxes`.
+**Delegated periods.** Prepare the period and log `starting delegate` just
+before calling `run_ticket`, not from a callback inside it.
 
-**§4 Agent executor module.** Move `spawn_agent_session`,
-`prepare_agent_launch`, `build_agent_command`, `_agent_command_parts`,
-`_plan_windows_agent_command`, `agent_command_refusal`,
-`require_representable_agent_command`, `AgentSessionResult` and their private
-helpers from `launch.py` to `src/coga/agent_session.py`. Rename the entry
-point to `run_agent_session`. Drop keyword parameters that no caller uses once
-v1/03 and §3 have landed (expect `before_recompose`, `validate_before_spawn`,
-`before_spawn`, `validate_after_spawn`, `after_spawn_release`,
-`record_launch_on_spawn`, `commit_log`, `checkout_notice`, `assist_branch`
-if v1/03 dropped assists). Point `commands/ticket.py` at the new module.
+**Scratch and signals.** Each caller opens one launch scratch scope and passes
+it in. With `handle_signals`, the loop installs today's handlers just before the
+first agent phase, not earlier: a script interrupted before that must still
+raise `KeyboardInterrupt`, so that a recurring sweep stops. Ordinary and
+recurring launch set it. Megalaunch must not.
 
-**§5 The loop.** In `launch.py`:
+**Kept as is.** The warning about a ticket that moved without a done signal
+still samples the state just before the spawn. Trailing arguments still reach
+every agent session in the chain. The preparation log line names its actor, so
+megalaunch's `via coga megalaunch` suffix goes.
 
-    @dataclass(frozen=True)
-    class Step:            # derived once per iteration
-        key: str | None    # ticket.step
-        role: str | None   # effective role
-        operator: Operator | None
-        agent: str | None  # nickname to spawn, override rule applied
-        script: Path | None
+**Order of work.** Add `run_ticket` with its tests, switch ordinary launch,
+then recurring, then megalaunch, and delete each old loop as its last caller
+goes. Keep the suite green at each commit.
 
-    def run_ticket(cfg, ref, options: LoopOptions) -> LoopResult:
-        ticket = read_ticket(ref)
-        # refusals before any write: terminal status, owner step without
-        # override, missing TTY/CLI when the first executor is an agent
-        started = False; scripted = set(); agent_steps = 0
-        while True:
-            step = _step(cfg, ref, ticket, options, previous)   # one resolve_operator
-            if stop := _stop_before(step, ticket): return stop
-            if not started: ticket = _start(cfg, ref, ticket, options.actor); started = True
-            if step.script and ticket.status != "blocked" and step.key not in scripted:
-                scripted.add(step.key)
-                code = run_script(...).code
-                after = _reread(ref)
-                if code: return failed(code)
-                if _changed(ticket, after): ticket = after; continue
-                ticket = after                      # unchanged -> agent, same step
-            if options.agent_refusal: return refused
-            agent_steps += 1
-            if options.max_steps and agent_steps > options.max_steps: return failed(...)
-            session = run_agent_session(...)
-            after = _reread(ref)
-            if ref is stateless: return ended/exit/timeout from session
-            if session.timeout: return timeout
-            if not _changed(ticket, after): return unchanged(session)
-            ticket = after
+### Behavior that changes
 
-Keep today's `--agent` continuation rule: the override follows directly
-consecutive steps that explicitly declare `agent`. Compute it inside
-`_step()`. Keep the stop rules from `_harness_stop_reason`: owner handoff,
-terminal/paused/blocked status, no workflow, unroutable operator, missing CLI
-and a deleted task directory. Express them as `_stop_before()` /
-`_changed()`. `_start()` wraps `_auto_activate` plus `mark_in_progress`, and
-it is the only caller of `mark_in_progress` in launch code.
-`launch.launch()` (CLI) resolves the target, applies the CLI-only refusals,
-calls `run_ticket` and maps `LoopResult` to an exit code. Use 0 for `done`,
-`handoff`, `paused`, `blocked`, `canceled`, `gone`, `ended` and a clean
-`unchanged`. Use the child's code for a failed script or crashed agent, 124
-for a timeout and 2 for a refusal.
+Anything not listed here stays as it is. If the implementation finds another
+difference, add it to this list and to the PR.
 
-**§6 Callers.**
-- `commands/launch.py`: `--prompt-report` calls `report_prompt`,
-  `--read-only` calls `run_read_only`, and everything else calls `launch()`.
-- `coga_edge/megalaunch._launch_until_stop`: keep the exact re-read and the
-  sweep gates (owner filter, status, candidate check), then make one
-  `run_ticket` call with `max_steps=max_steps_per_task`,
-  `conduct="megalaunch"` and an actor of `megalaunch`. Map `LoopResult` to
-  `MegalaunchResult`, with `unchanged` → `stopped`. Delete the megalaunch-side
-  `resolve_operator` routing, its own `in_progress`/activation write and its
-  call to `unsignalled_advance_warning`.
-- `recurring_runner`: delegation makes one `run_ticket` call on the bootstrap
-  target after marking the period `in_progress` (through `mark_in_progress`).
-  The period's completion follows the Open Questions answer. Period launches
-  call `run_ticket` with `agent_refusal` for headless sweeps.
-- `commands/recurring.py list` and the `retire` bootstrap `ticket.py` use
-  `run_read_only` / `launch()` as appropriate.
-- `coga chat` stays the alias `launch bootstrap/orient`, with no chat code in
-  launch.
+Where the copies disagree:
 
-**§7 Delete** `_LaunchInvocation`, `_launch`, `run_script_chain`,
-`_classify_script_handoff`, `_routing_identity` (its moving-sync reason left
-with v1/03), `_require_agent_after_script`, `_prospective_assist_ticket` and
-every helper left without a caller. Fold what remains of `launch_script.py`
-(`_echo_script_iteration`, help dispatch) into `launch.py` or `executor.py`.
+1. **A resumed session answers its blocker but does not finish the step.**
+   Launch stops and megalaunch starts another session. The loop stops, because
+   the session that cleared the blocker was expected to do the work.
+2. **`--agent` on megalaunch.** Launch applies it to consecutive steps that
+   declare `agent`. Megalaunch applies it to the first step only. The loop uses
+   launch's rule.
+3. **A blocked ticket that still needs preparing.** Megalaunch prepares it and
+   launch does not. The loop prepares it, and it stays blocked.
 
-**§8 Docs** (see Context) **and §9 tests.** Rewrite
-`tests/test_launch_script.py` and the chain parts of `tests/test_launch.py`
-against `run_ticket`. Rewrite `tests/test_repl_supervisor.py` and
-`tests/test_repl_supervisor_nt.py` around spawn, wait, classification and
-`COGA_AGENT_PID`. Delete `tests/test_done_marker_emission.py`. Adapt
-`tests/test_env_isolation.py` to `child_env`, and update `conftest.py`
-fixtures that set the old env names. Add `tests/test_exit.py`, the
-megalaunch script cases and the one-started-line test. Update the seeded
-fixture only if its `deterministic/check.md` path changes behavior.
+Consequences of having one loop:
+
+4. **Megalaunch checks owner scope and open asks once**, when it picks the
+   ticket, instead of before every step.
+5. **A later step whose agent is missing or cannot be worked out** ends ordinary
+   launch with `refused` and exit 2. Today it prints a notice and exits 0.
+6. **A script-first launch writes its preparation after `enter`**, not before.
+7. **Megalaunch checks the agent CLI before `enter`**, so a missing CLI no
+   longer stops the whole queue.
+8. **A delegated period is prepared and logged before its delegate is
+   checked.** If the delegate is refused, the period has still been prepared.
+   It stays `active`, or the sweep blocks it with the reason, so it can be
+   launched again. Checking the delegate twice would resolve its secrets twice.
 
 ### Out of scope
 
-- Anything v1/03 owns: Git, checkouts, publication, claims, leases, `run:`
-  parsing and validation, the blocked-launch rule, `git/*` workflow steps.
-- Changing what a script may do (the `coga/script-tickets` contract, exit
-  semantics, `COGA_TASK_*` meanings) beyond the env-name swap in §3.
-- Prompt composition (`compose.py`) beyond removing parameters that only fed
-  deleted callbacks.
-- Human-assist semantics. Whatever v1/03 keeps passes through `child_env`
-  extras unchanged.
-- New recurring behavior: scheduling, autofix and clone sweeps keep their
-  logic and only switch to `child_env` / `run_script`.
-- Windows native verification (release tier).
-- Splitting `recurring_runner.py` beyond its calls into launch.
+- `coga exit`, the done signal, the sentinel file, `COGA_SUPERVISED` and
+  `COGA_EXPECTED_*`. They all stay.
+- The script and environment helpers, which the first ticket owns.
+- The quiet-agent check, wrap-up messages and the terminal supervisors.
+- Megalaunch's selection, picker, blocker drain and start-branch handling.
+- Recurring scheduling, publication and state handling.
+- Windows native verification, which happens at release.
 
 ## Context
+
+Facts checked against `main` at df1d2c678 on 2026-12-25. Recheck them once the
+first ticket has merged.
+
+- **The three loops.** `launch._LaunchInvocation._supervise_steps`,
+  `launch_script.run_script_chain`, and `_launch_chain` in
+  `src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py`. The first
+  calls the second. The third repeats both.
+- **Result users.** `LaunchResult` and `LaunchBail` are read by
+  `commands/launch.py`, `commands/recurring.py`, `recurring_runner.py` and the
+  packaged `retire/ticket.py`. The packaged `ticket/ticket.py` also catches
+  `LaunchBail`. A refusal raises `LaunchBail` in ordinary
+  launch, while megalaunch needs a row. Let `run_ticket` return `refused` and
+  let `launch.launch` raise.
+- **Preparation.** `readiness.prepared_copy` checks and prepares without
+  writing. `launch._commit_launch_preparation` validates, writes and logs.
+- **Exit failures.** `step_scripts.exit_failure` reads the recorded
+  `## Step exit failure`. A command whose `exit` script failed still sends the
+  done signal, so the step can have advanced while the handoff failed. That is
+  why the check comes first.
+- **Session publication** runs in the outermost `cli.main`, and in megalaunch
+  after each ticket (`_publish_session`). Neither belongs in the loop.
+- **Import direction.** Megalaunch may import `coga.launch`. Nothing in
+  `src/coga/` may import a file under `resources/templates/`, so the mapping to
+  summary rows stays in megalaunch.
+- **Blocked tickets.** An attended launch resumes a blocked agent step that has
+  open asks. A blocked script step refuses until `coga unblock --answer`.
+- **Why `coga exit` was dropped.** Codex's command sandbox on Linux has its own
+  process IDs, so a command inside it cannot signal the agent. The done signal
+  is a file and does not have that problem. It also already ignores commands
+  that act on another ticket. History is under Superseded designs on the
+  blackboard.
+
+### Docs to update
+
+User topics under
+`src/coga/resources/templates/coga/bootstrap/contexts/coga/`: `launch` ("The
+step chain", which should state the rule), `script-tickets` ("Chaining"),
+`megalaunch` (`--agent`, owner scope, log suffix), `recurring/delegation`,
+`human-assist` and `lifecycle` ("Launch readiness").
+
+Development topics under `docs/contexts/coga-dev/`: `internals/agent-spawn`
+(cited, not attached, because this ticket rewrites it: read it whole before
+changing the loop), `internals/compose`, `internals/activity-capture`,
+`microkernel` ("Settled orchestration boundary"), `codebase` and
+`testing/agent-trials`.
+
+Find the rest with
+`rg -l "run_script_chain|_LaunchInvocation|_supervise_steps|launch_with_before_spawn|_launch_chain|_harness_stop_reason" src docs/contexts tests`.
 
 <!-- Ticket guide — keep this comment when filling in or updating the ticket.
 It documents field shapes; these are examples, not values to copy into every
@@ -533,108 +409,6 @@ template settings owned by coga/recurring/templates; do not add them to an
 ordinary ticket.
 -->
 
-### Codebase facts (design survey, 2026-11-20, branch at c18dbdd0d, before v1/03)
-
-Symbols first. Module sizes are navigational and will drift once v1/03
-lands. Today: `launch.py` 4,631 lines, `launch_script.py` 702,
-`repl_supervisor.py` 1,055, `repl_supervisor_nt.py` 675,
-`coga_edge/megalaunch.py` 2,533.
-
-- **Three loops.** `launch._LaunchInvocation._supervise_steps` re-reads the
-  ticket and calls `launch_script.run_script_chain` for each new step, then
-  spawns through `spawn_agent_session` and decides chaining with
-  `_harness_stop_reason`. `run_script_chain` loops scripts on its own and
-  returns `needs_agent` when the step is unchanged.
-  `coga_edge/megalaunch._launch_until_stop` has a third `while` loop that
-  calls `claimed_session.run_claimed_agent_session` directly and never runs
-  `ticket.py`. It returns `failed` with "agent exited without changing task
-  state" when `(step, status)` is unchanged.
-- **`_launch` phases.** `launch._launch` builds a `_LaunchInvocation` from 16
-  keyword inputs and runs `_prepare_target`, `_align_and_classify`,
-  `_run_initial_script` and `_prepare_agent`, then `_supervise_steps`. Its
-  callers are `launch.launch` (CLI: `direct_chat` for `bootstrap/orient`,
-  plus a separate `read_only` branch that calls
-  `launch_script.run_script_phase`), `launch.launch_recurring_period`
-  (passes `before_final_spawn=capture_launched_period_lease`,
-  `recurring_authorized=True`) and `launch.launch_with_before_spawn`. The last
-  one is called by `recurring_runner` delegation. It runs `_launch` once with
-  `before_recompose`, catches `_RecomposeAfterLaunchPublication`, then runs
-  `_launch` again with `record_launch=False`.
-- **Four script spawns.** `run_script_phase` uses
-  `process_relay.run_foreground_child` for stateless targets and
-  `subprocess.run` otherwise. `run_bootstrap_script_help` uses
-  `run_foreground_child`. `recurring_clone.run_clone_template` uses
-  `_run_clone_script` (a `ProcessTree` with timeout and captured output).
-- **Env scrubs.** `config.build_launch_env` is the shared base (secrets plus
-  `scrub_op_auth_env`). Four callers then hand-pop `TASK_ENV_KEYS` plus the
-  session keys: `run_script_phase`, `run_bootstrap_script_help`,
-  `recurring_clone.run_clone_template` and
-  `authoring.invoke_ticket_authoring`. `repl_supervisor.build_supervised_step_env`
-  adds `COGA_SUPERVISED` and `COGA_EXPECTED_*` on the agent side.
-- **`in_progress` writes.** `launch._start_session` and
-  `launch_script.run_script_phase` call `mark.mark_in_progress`.
-  `claimed_session` (megalaunch) calls it too and also sets the field
-  directly while preparing a claim. `launch._prepare_agent` sets
-  `frontmatter["status"] = "in_progress"` on a prospective copy.
-- **Done signal.** `commands/bump.py`, `commands/mark.py` and
-  `commands/block.py` call `repl_supervisor.emit_done_marker(session_id=slug)`.
-  `cli.main` wraps every command in `deferred_done_marker()`, which writes a
-  `.pending-<pid>` marker. `run_with_done_marker` polls the
-  `COGA_DONE_SENTINEL` file (`_sentinel_signals_done`) and the
-  `terminal_status` callback, which is `launch._terminal_status_probe`.
-  `repl_supervisor_nt.run` mirrors it with `completion_pending` /
-  `remove_sentinel_dir`.
-- **`EXPECTED_*` consumers beyond the sentinel:** `commands/common` actor
-  derivation credits `agent:<COGA_EXPECTED_AGENT>` when `COGA_SUPERVISED` and
-  `COGA_EXPECTED_TASK` match the target. The stale-step guard in
-  `commands/bump.py` refuses a bump when `COGA_EXPECTED_STEP` differs.
-  `commands/owner.py` refuses reassignment from the ticket's own supervised
-  session. `pr_assist.py` reads `COGA_EXPECTED_TASK`.
-  `_human_completes_active_owner_step` and the rewind refusal in `bump.py`
-  read `COGA_SUPERVISED`. Every one of these must move to the new names, not
-  be dropped.
-- **Spawn points for `COGA_AGENT_PID`.** `repl_supervisor.run_with_done_marker`
-  uses `pty.fork()` then `os.execvpe` for a TTY and `os.fork()` then
-  `os.execvpe` otherwise, so the child can set its own PID before exec. On
-  Windows, `oscompat.ProcessTree(interactive=True)` runs
-  `_nt_session_wrapper.py`, which joins the Job and then spawns the agent.
-  `_TTY_SANITIZE` already resets the terminal after a kill.
-- **Megalaunch conduct.** `compose.LaunchContext` is
-  `Literal["attended", "megalaunch", "recurring"]`. It selects
-  `prompt-attended.md`, `prompt-megalaunch.md` or `prompt-queue.md`.
-- **Dead code.** `launch._prospective_assist_ticket` has no references.
-- **Stateless completion.** `coga mark done bootstrap/<name>` is the
-  documented end of an agent-backed bootstrap session (`coga/cli` "Stateless
-  command completion"). Recurring delegation finalizes the period only when
-  the launch kind is `done`, which comes from that signal.
-
-### Docs to update
-
-User topics (package copies under
-`src/coga/resources/templates/coga/bootstrap/contexts/coga/`):
-- `launch` (step chain, options and exits, the §2 rule)
-- `script-tickets` (Chaining, Completion attribution, `COGA_TASK_*` contract
-  with `COGA_AGENT` / `COGA_AGENT_PID`)
-- `cli` (replace "Stateless command completion" with `coga exit`; add the
-  command)
-- `megalaunch` (script phase, `stopped`)
-- `recurring/delegation` and `recurring/scheduling/inactivity`
-- `lifecycle` (no session side effects)
-- `sandboxes` (signal reachability findings)
-- `edge-code` and `notifications/producers` (done-marker mentions)
-
-Prompts and packaged tickets: `prompt-ticket.md`, `prompt-megalaunch.md`,
-`prompt-queue.md`, and the `bootstrap/slack`, `bootstrap/address-pr-comments`
-and `bootstrap/resolve-conflicts` tickets.
-
-Coga-dev: `coga-dev/internals/agent-spawn` (rewrite around executor/loop),
-`coga-dev/internals/compose`, `coga-dev/codebase` (source map: `executor.py`,
-`agent_session.py`), `coga-dev/codebase/gotchas`, and `coga-dev/microkernel`
-("the ticket.py script phase" and the `coga exit` placement). Before editing,
-re-run `rg -l "mark done bootstrap|done sentinel|COGA_SUPERVISED|COGA_EXPECTED"`
-over `src/coga/resources docs/contexts`, because v1/03 rewrites some of these
-files.
-
 <!-- coga:blackboard -->
 ## Dev
 
@@ -642,8 +416,37 @@ branch: coga/v1-04-script-or-agent-one-executor-model-and-one
 base: main
 remote: origin
 
+## Decisions
 
-## Open Questions
+- 2026-12-25, owner: drop `coga exit` and keep the done signal; split the
+  environment and script-runner work into
+  `v1/one-child-environment-and-one-script-runner`, which goes first; keep both
+  in v1, because a small surface is part of being hackable.
+- 2026-12-25, proposed in the rewrite for the owner to confirm: the list under
+  "Behavior that changes", and megalaunch keeping `failed` for an unchanged step.
+- 2026-12-25: a cold review of the rewrite was folded into the body. One
+  suggestion was not taken: checking a delegate before preparing its period
+  (change 8 says why).
+
+## Superseded designs
+
+### 2026-12-25 — One PR that also replaced the done signal with `coga exit`
+
+Superseded by: the current Description, plus
+`v1/one-child-environment-and-one-script-runner`.
+Reason: the spec described the tree before v1/03. Its session-end half could
+not work from inside Codex's Linux sandbox, and the owner dropped it.
+
+The plan was for the supervisor to pass the agent's PID as `COGA_AGENT_PID`, and
+for a new `coga exit` command to send SIGTERM to that PID if it was an ancestor
+process. `bump`, `mark` and `block` would then only write the ticket, and the
+sentinel file, `COGA_SUPERVISED` and `COGA_EXPECTED_*` would go. It also planned
+new `executor.py` and `agent_session.py` modules and one `child_env()` builder.
+The owner's original reason (2026-11-19) was that a coordinator session changes
+other tickets without ending. The done signal already ignores other tickets.
+The full text is in Git: `git show df1d2c678:coga/tasks/v1/04-script-or-agent-one-executor-model-and-one-launch/ticket.md`.
+
+#### Open Questions
 
 Design step, 2026-11-20. Recommendations first; the owner decides in review-design.
 
@@ -673,7 +476,7 @@ Design step, 2026-11-20. Recommendations first; the owner decides in review-desi
    `script-tickets` and `lifecycle` topics document them. Accept the rename
    with no compatibility alias? Recommend yes (pre-1.0).
 
-## Design notes
+#### Design notes
 
 - Spec written against the pre-v1/03 tree (branch at c18dbdd0d). Implement
   only after v1/03 merges; its review-design is still open. Evaluator items 2
@@ -690,7 +493,111 @@ Design step, 2026-11-20. Recommendations first; the owner decides in review-desi
   unrelated in-namespace PID. Refusing non-ancestors makes the sandbox case
   fall back to the message.
 
----
+#### Evaluator review
+
+**Verdict.** Still needed, but not ready to implement. The three step loops, the mode flags and the scattered environment scrubs all still exist. The spec describes a tree that is gone, though: `in_progress`, `draft` and `paused` were removed, megalaunch moved to an edge `ticket.py`, and enter/exit scripts, session publication, liveness checks and per-ticket budgets were added. The `coga exit` half has a verified failure: Codex's Linux sandbox uses its own PID namespace, so the signal cannot reach the agent. Respec against current main, split the ticket, and gate `coga exit` separately.
+
+Checked by reading source and one local sandbox probe. The test suite was not run. Inferences are marked.
+
+##### Status of each part
+
+| Part | Today | Class |
+| --- | --- | --- |
+| One loop | Three: `launch._LaunchInvocation._supervise_steps`, `launch_script.run_script_chain`, `_launch_chain` in `bootstrap/megalaunch/ticket.py` | To do |
+| Megalaunch runs scripts | `_launch_chain` calls `run_script_phase` and chains without an agent | Done |
+| Script spawn | Three functions, six branches: `run_script_phase` (3), `run_hook_script` (2), `run_bootstrap_script_help` (1). The clone site is gone | Rework |
+| Child env | Seven scrubs outside `apply_task_env`: the three functions above, megalaunch `invoke_ticket_authoring`, close-merged `mark_done`, `session.session_exit_env`, `recurring_checkout.detach_from_invoker` | Rework |
+| Agent executor module | `spawn_agent_session` is shared but still in `launch.py` | To do |
+| Single `in_progress` writer | Status and `mark_in_progress` are gone | Obsolete |
+| Prompt-report, read-only | Read-only already branches off in `launch.launch`; prompt-report is still a flag inside `_LaunchInvocation` | Partly done |
+| Delegation | The second `_launch` pass is gone; `launch_with_before_spawn` and its callback remain | Partly done |
+| Done-signal removal | Machinery intact and now used more widely | Rework, owner decision |
+| Dead code | `_prospective_assist_ticket`, `_routing_identity` and `_RecomposeAfterLaunchPublication` are gone. In `spawn_agent_session`, `commit_log` is unused and no caller passes `validate_before_spawn` | Mostly done |
+
+##### Must fix before implementation
+
+1. **`coga exit` cannot end a sandboxed Codex session.**
+   - Evidence: `codex sandbox -- sh -c 'readlink /proc/self/ns/pid'` (codex-cli 0.180.0, this machine) reported a different PID namespace from the host, with the shell as PID 2. That a launched agent's command tool behaves the same is inferred.
+   - The spec's ancestor check would then always print the fallback message. Today's sentinel is a file, so it does not depend on PIDs.
+   - Scenario: Codex bumps, then `coga exit` does nothing. Plain `coga launch` has no default idle limit, so it waits for a human. In megalaunch, `repl_checks.Watch` asks the quiet agent a question; an agent that answers stays alive until the budget ends. The `timeout` then stops the chain although the step advanced.
+   - The settled premise that "the idle limit closes it" predates `Watch`.
+   - Resolution: make the sandbox probe a precondition, not a late acceptance criterion. If it fails, keep a file channel.
+
+2. **Externally caused SIGTERM breaks exit classification.**
+   - `_classify_exit` reports an unrequested SIGTERM as `crash`, 143. `launch._session_outcome_status` maps `crash` to `failed`, and usage capture then records `failure_output`. Unless `ended` is threaded through both, plus `usage.ExitKind`, every normal session logs as a failure.
+   - `_TTY_SANITIZE` is written only when `sent_term` is true. The spec's claim that it "already resets the terminal after a kill" is false for `coga exit`.
+   - Process-group kill and SIGKILL escalation are also lost, so an agent that ignores SIGTERM stays open.
+
+3. **Delegated completion would report false success.** `_run_delegated_task` completes a period only on kind `done`. `prompt-queue.md` and `recurring/delegation` tell an unfinished delegate to withhold done and wait for timeout. Open Question 1 recommends accepting exit 0 or SIGTERM, so a human `/exit` or an outside `kill` would mark the period done. That violates fail loud. Resolution: require an explicit completion record.
+
+4. **"Supervised" changes meaning.** The spec equates it with the presence of `COGA_AGENT_PID`, set by the supervisor for every agent. `bootstrap/ticket/ticket.py` spawns authoring against a real task without `COGA_SUPERVISED`. Under the new rule, `coga owner` would refuse in authoring, the stale-step guard would arm, and completions would be credited to the agent. Resolution: carry a separate witness, or exempt authoring explicitly.
+
+5. **Enter/exit scripts are missing from the loop.**
+   - `run_enter_before_step` can switch branches, after which config, ticket, operator and script must be re-read. This contradicts "each iteration reads the ticket once" and "one `resolve_operator` per step".
+   - `step_scripts.exit_failure` must stop the chain even when the step advanced. The §2 rule "step changed: start the new step" would run on from a failed handoff.
+   - Resolution: put enter, reload and the exit-failure check into §2 and the pseudocode.
+
+6. **`run_script()` would lose failure evidence.** `_run_teeing_stderr` keeps a redacted traceback for the audit log, which `recurring/autofix` reads. Hook scripts use `_relay_stderr`. The spec's signature has only `timeout` and `capture`, and `run_foreground_child` captures nothing. Its justification, the clone sweep, no longer exists. Resolution: replace those parameters with a stderr line callback, and cover `run_hook_script`.
+
+7. **`child_env()` cannot always call `build_launch_env`.** Step scripts, the session exit and authoring use `config.step_script_env`, which removes launch credentials without resolving any. `build_launch_env(cfg, None)` does not strip an outer launch's scoped secrets. Resolution: specify two credential policies.
+
+8. **`LoopOptions` and `LoopResult` are too small for megalaunch.**
+
+| Landed since | What the loop must carry |
+| --- | --- |
+| Enter/exit | Tmp scope, reloaded config, whether enter ran, `enter-failed` and `exit-failed` reasons |
+| Budgets (`QueueLimits`) | Per-session limit and wrap delay computed before each spawn; `elapsed_seconds` returned after |
+| Liveness and wrap-up | Interval, wrap delay, timeout reason |
+| Failed exec | An `exec-failed` reason, which stops the queue |
+| Launch tmp scope | Exactly one per chain, opened by one named owner |
+| Session publication, start-branch return | Stay in megalaunch, after the loop returns |
+| Read-only | Stays outside, with `sweep=False` |
+| Import direction | Megalaunch may import `run_ticket`; core may not import megalaunch, so result mapping stays at the edge |
+
+   One scalar `max_session` cannot express a budget that shrinks across sessions.
+
+9. **Two loops disagree and the spec does not choose.** If a resumed session unblocks but leaves the step open, `_harness_stop_reason` stops, while `_launch_chain` sees a changed `(status, step)` and relaunches. `_changed()` is undefined. State which wins.
+
+10. **Stale or untestable acceptance criteria.**
+    - Delete the `in_progress` writer criterion, the `paused` stop reason and `_start()` activation. The live equivalent is one launch-preparation writer; today there are three (`launch._commit_launch_preparation`, megalaunch `_write_preparation`, `start_period` in `recurring_runner`).
+    - Remove or repoint `coga_edge/megalaunch`, `recurring_clone`, `authoring.invoke_ticket_authoring`, `commands/ticket.py`, `claimed_session`, `_prospective_activation_identity` and `bootstrap/address-pr-comments`.
+    - The env grep fails today in `session.py`, `recurring_checkout.py`, megalaunch and close-merged.
+    - The sentinel grep must also cover `git/push-and-open-pr/run.py` and `code/merge-pr/run.py`, which import `deferred_done_marker`.
+    - "`repl_supervisor` imported only by `agent_session`" conflicts with the authoring script's use of `AgentCliNotFound` and with the ban on re-exports.
+    - Add `bootstrap/merge-prs`, `coga/changing-coga`, `prompt-attended.md` and the `repl_checks.challenge` text to the update list.
+
+##### Does the ordering hold?
+
+Mostly. `bump`, `mark` and `block` run the exit script before returning, so a later `coga exit` follows it. Session publication runs in the outermost `cli.main`, after the agent has gone. One trap: these commands exit non-zero when the exit script fails, yet still signal done. An agent running `coga bump && coga exit` would never exit in that case. The prompt must say to run `coga exit` regardless.
+
+##### Owner decisions
+
+1. **Keep the settled `coga exit` design?** Its stated reason was that coordinator sessions change other tickets without ending. The slug-scoped sentinel already ignores other tickets. With the sandbox result, I recommend keeping the sentinel for now and reopening this one decision.
+2. **Open Questions: all five are still live.**
+   - 1: reject the current recommendation (see must-fix 3).
+   - 2: refusing `mark done bootstrap/<name>` reverses the 2026-11-17 decision recorded in `coga-dev/microkernel`, "Settled orchestration boundary".
+   - 3: megalaunch checks `counts["failed"]` after a run, so `stopped` could let a no-progress run look successful.
+   - 4: `coga-dev/microkernel` says all placements are settled, and `v1/README.md` requires that table empty before ticket 14. Record `coga exit` as settled, not open.
+   - 5: the rename also reaches packaged scripts and any local forks of them (fork impact inferred).
+3. **Is this still a v1 blocker?** `v1/README.md` places 04 before publication. `launch.py` is now 2,418 lines against the 4,631 cited, so part of the original pressure has gone.
+4. **Split the ticket?** See below.
+
+##### Recommended split
+
+1. **Environment and script spawn** (§1, §2). No behavior change. Delivers one scrub list and one script runner that keeps stderr evidence.
+2. **One loop** (§4 to §7), after 1, keeping today's done signal. Delivers `run_ticket`, callers instead of flags, and megalaunch on the shared loop. Move the agent module in its own first commit.
+3. **Session end** (§3), after 2 and only if the probe and owner decision support it. It can be canceled without affecting 1 or 2.
+
+As one PR, a session-end regression would be hard to separate from a loop regression.
+
+##### Optional
+
+- **Workflow.** `code/design-then-implement` fits. The legacy `checkout` keys only warn. The frozen `open-pr` step still has instructions in the current workflow, but spends an agent session where `push-and-open-pr` is now a script. New sibling tickets would get the current snapshot.
+- **Blockers.** Both open asks concern old checkouts. Answer them with `coga unblock` before relaunching.
+- **Contexts.** The attached three are right. Attach `coga-dev/internals/agent-spawn`, which owns the supervisor contract being rewritten. Cite `coga-dev/microkernel`, `coga/lifecycle` and `coga/megalaunch`.
+- **Prompt size.** No layer exceeds 40%. Description is the largest at about 32%, and a split would shrink it.
+- **Sizes as justification.** None found. Module sizes are labelled navigational, and the `wc -l` criterion only reports. Refresh or drop the old numbers.
+- **Principles.** The ancestor check across `/proc`, `ps` and Toolhelp is new per-platform code whose main outcome in a sandbox is a fallback message. That sits poorly with "do not write code to work around a rare case" and the thin-overlay principle.
 
 ## Blockers
 
