@@ -206,12 +206,21 @@ def challenge(code: str, bootstrap: bool) -> str:
     )
 
 
-# Terminal queries answered by the terminal itself (cursor, device, colour,
-# focus, keyboard protocol). Other input can be a real keystroke.
+# Terminal queries answered by the terminal itself: CSI reports (cursor, device,
+# mode, focus, keyboard protocol), OSC colours, DCS strings (version, capability,
+# setting) and APC graphics. Other input can be a real keystroke, so DCS and APC
+# need their reply introducer: a bare `ESC P` is Alt+P.
 _PROTOCOL = re.compile(
-    rb"\x1b(?:\[(?:[?\d;>]*[Rc]|\?[\d;]*u|[IO]|[\d;]*t)|\][^\x07\x1b]*(?:\x07|\x1b\\))"
+    rb"\x1b(?:\[(?:[?\d;>]*[Rc]|\?[\d;]*[unS]|\??[\d;]*\$y|[IO]|[\d;]*t)"
+    rb"|\][^\x07\x1b]*(?:\x07|\x1b\\)"
+    rb"|(?:P(?:[>!]\||[01][$+]r)|_G)[^\x1b]*\x1b\\)"
 )
-_PARTIAL_REPORT = re.compile(rb"\x1b(?:\[[?\d;>]*|\][^\x07\x1b]*\x1b?)\Z")
+_PARTIAL_REPORT = re.compile(
+    rb"\x1b(?:\[[?\d;<>$]*|\][^\x07\x1b]*\x1b?"
+    rb"|(?:P(?:[>!]\||[01][$+]r)|_G)[^\x1b]*\x1b?|P(?:[>!]|[01][$+]?)?|_)\Z"
+)
+# Arrow and editing keys, and SGR mouse reports.
+_NAVIGATION = re.compile(rb"\x1b\[(?:[0-9;]*[A-FH~]|<[\d;]*[Mm])")
 _PASTE_BOUNDARY = re.compile(rb"(\x1b\[20[01]~)")
 
 
@@ -288,8 +297,9 @@ class Watch:
             elif part == b"\x1b[201~":
                 self.in_paste = False
             elif not self.in_paste:
-                # Navigation keys interrupt injection but do not type a draft.
-                for key in re.sub(rb"\x1b\[[0-9;]*[A-FH~]", b"", part):
+                # Navigation keys and the mouse interrupt injection but do not
+                # type a draft.
+                for key in _NAVIGATION.sub(b"", part):
                     if key in (3, 13, 10, 21, 27):
                         self.draft = False
                     elif key >= 32 and key != 127:

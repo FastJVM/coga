@@ -127,10 +127,21 @@ Limits with OpenCode, most of which apply to any agent added this way:
   ([coga/usage](../usage/SKILL.md)).
 - `coga init` does not detect it.
 - A prompt over 120,000 bytes is delivered as a pointer to a temporary file
-  outside the repo. OpenCode asks permission to read it, so such a launch
-  needs someone present.
-- OpenCode's free models change without notice, and every prompt carries repo
-  content to the model's provider. Read the provider's data terms first.
+  outside the repo. OpenCode asks permission for each part it reads, so choose
+  "Allow always", which lasts for that session. Such a launch needs someone
+  present: an animation behind the question keeps the quiet check from firing,
+  and an unattended queue waits for its ticket budget
+  ([coga/megalaunch](../megalaunch/SKILL.md)).
+- A misspelled or retired model name gives no error. OpenCode silently uses
+  its own default model, possibly under other data terms. Check the model name
+  under the input box, and run `opencode models` for the current list.
+- One Esc does not interrupt a command OpenCode is running, so a session-limit
+  wrap-up request waits for that command to finish.
+- OpenCode loads its global configuration in every launch. The tools of a large
+  MCP server can fill a free model's context before any work starts, and they
+  are available to that model.
+- Free models change without notice, and every prompt carries repo content to
+  the model's provider. Read the provider's data terms first.
 
 ## Allowlists
 

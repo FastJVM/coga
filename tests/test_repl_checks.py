@@ -151,6 +151,42 @@ def test_protocol_fragments_and_navigation_leave_no_draft() -> None:
     assert not w.draft
 
 
+@pytest.mark.parametrize("reply", [
+    b"\x1bP>|tmux 3.4\x1b\\",  # version, which OpenCode asks for at startup
+    b"\x1bP1+r544e=787465726d\x1b\\",  # terminfo capability
+    b"\x1bP1$r0m\x1b\\",  # setting
+    b"\x1bP!|00000000\x1b\\",  # device id
+    b"\x1b_Gi=1;OK\x1b\\",  # graphics support
+    b"\x1b[?2026;2$y",  # mode
+    b"\x1b[?997;1n",  # colour scheme
+])
+def test_terminal_replies_are_not_a_draft_however_they_are_split(reply: bytes) -> None:
+    # A read ending in a bare Esc stays a human cancellation, so start after it.
+    for cut in range(2, len(reply) + 1):
+        w = watch()
+        keys = []
+        for chunk in (reply[:cut], reply[cut:]):
+            if chunk:
+                w.human(9, chunk, pytest.fail)
+        assert not w.draft
+        assert w.activity == 0
+        w.tick(10, False, keys.append)
+        assert keys == [b"\x1b"]
+
+
+def test_mouse_movement_is_activity_but_not_a_draft() -> None:
+    w = watch()
+    w.human(5, b"\x1b[<35;10;5M\x1b[<0;10;5m", pytest.fail)
+    assert w.activity == 5 and not w.draft
+
+
+def test_alt_p_then_typing_is_still_a_draft() -> None:
+    w = watch()
+    w.human(5, b"\x1bP", pytest.fail)
+    w.human(6, b"lan", pytest.fail)
+    assert w.draft and w.activity == 6
+
+
 @pytest.mark.parametrize(("raw", "secret"), [
     ("checking ALPHA BRAVO.", "ALPHA\nBRAVO.CHARLIE"),
     ("checking ALPHA\r\nBRAVO.", "ALPHABRAVO.CHARLIE"),
