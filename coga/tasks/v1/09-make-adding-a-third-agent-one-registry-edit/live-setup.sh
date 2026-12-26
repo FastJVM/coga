@@ -17,6 +17,13 @@ chmod +x "$LIVE/bin/opencode"
 
 export PATH="$LIVE/bin:$CHECKOUT/.venv/bin:$PATH"  # the branch's coga, for you and the agent's shell
 export OPENCODE_DISABLE_CLAUDE_CODE=1              # keep ~/.claude skills and rules out of the free provider
+# Turn off every globally configured MCP server for this shell: their tools would
+# reach the free provider, and a large one (Linear, ~170K tokens) fills the context.
+export OPENCODE_CONFIG_CONTENT=$(python3 -c '
+import json, pathlib
+path = pathlib.Path.home() / ".config/opencode/opencode.json"
+servers = json.loads(path.read_text()).get("mcp", {}) if path.exists() else {}
+print(json.dumps({"mcp": {name: {**conf, "enabled": False} for name, conf in servers.items()}}))')
 unset COGA_LOCAL_CONFIG
 
 git init -q --bare -b main "$LIVE/origin.git"      # local remote only
@@ -131,12 +138,18 @@ for slug in ("big-prompt", "stall/1-big"):
 PY
 git add -A && git commit -qm "Scenario tickets" && git push -q || return 1
 
+ours() {  # OpenCode processes started from this disposable repo's shell
+  local pid
+  for pid in $(pgrep -f "^$REAL_OPENCODE" | sort); do
+    tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "LIVE=$LIVE" && echo "$pid"
+  done
+}
 run() {  # <label> <command...>: run it, keeping the terminal output and what it left behind
   local label=$1 log before status; shift
-  log="$LIVE/logs/$label.txt"; before=$(pgrep -x opencode | sort)
+  log="$LIVE/logs/$label.txt"; before=$(ours)
   script -q -e -c "$(printf '%q ' "$@")" "$log"; status=$?
   { echo; echo "== exit $status"; echo "== new opencode processes still running:"
-    comm -13 <(echo "$before") <(pgrep -x opencode | sort)
+    comm -13 <(echo "$before") <(ours)
     echo "== tty: $(stty -a | tr '\n' ' ')"; echo "== git:"; git status --short; } >> "$log"
   echo "[$label] exit $status"
 }
@@ -154,7 +167,7 @@ s7c()  { run 7c coga ticket existing-idea --agent opencode; }
 s8()   { run 8 env COGA_LOCAL_CONFIG="$LIVE/claude-default.toml" coga megalaunch queue --agent opencode; }
 s9()   { run 9 coga recurring launch live-job --agent opencode; }
 s10a() { run 10a coga launch big-prompt; }
-s10b() { run 10b env COGA_REPL_LIVENESS_INTERVAL=30 coga megalaunch stall; }
+s10b() { run 10b env COGA_REPL_LIVENESS_INTERVAL=30 COGA_MEGALAUNCH_TASK_BUDGET=80 coga megalaunch stall; }
 s11a() { run 11a coga launch bad-model --agent badmodel; }
 s11b() { run 11b env PATH="$CHECKOUT/.venv/bin:/usr/bin:/bin" coga launch wait-for-me; }
 s11c() { run 11c coga launch wait-for-me; }
@@ -170,15 +183,16 @@ DASH_SLUG=$(cd coga/tasks && ls -d -- *dash*)
 
 scenarios() { cat <<'TXT'
 Hands-off (watch only; each closes by itself):
-  s1  s3  s4a  s4b  s5  s8  s9  s14  s15
+  s1  s3  s5  s8  s9  s14  s15
   s12a   4 min limit: expect a wrap-up request at 2 min, then a block
   s12b   1 min limit: expect Coga to stop it at 60 s
   s12d   quiet check after about 30 s, stopped about 2 min later
-  s10b   about 3 min: first ticket stalls and is stopped, second one runs
+  s10b   first ticket stalls and is stopped by its 80 s budget, second one runs
 At the keyboard:
+  s4a s4b   accept Claude's folder-trust and permission questions if it asks
   s6     ask "What is this repo?", then quit OpenCode
   s7a s7b s7c   read the greeting, then quit OpenCode
-  s10a   allow the one permission question, then watch
+  s10a   choose "Allow always" at the permission question, then watch
   s11a   note what the bad model does, then quit
   s11b   should refuse at once
   s11c   wait for "ready", then quit OpenCode

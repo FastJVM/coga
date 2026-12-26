@@ -31,7 +31,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 4 (implement)
+step: 5 (peer-review)
 agent: claude
 ---
 
@@ -47,36 +47,36 @@ Then work in rounds, all inside the `implement` step: run every scenario, log th
 
 Code:
 
-- [ ] `[agents.<name>]` accepts an optional string `prompt_flag`, default empty. A non-string fails config load with the same style of message as `launch_args`. With it unset, `claude` and `codex` argv are unchanged.
-- [ ] With `prompt_flag` set, an ordinary launch builds `<cli> [launch_args] [name_flag title] [session_id_flag id] <prompt_flag> <prompt>`.
-- [ ] When a discussion session has no `discussion` template (configured or built in), the kickoff is joined to the end of the prompt, on its own last line, and sent as one message. This holds with or without `prompt_flag`.
-- [ ] When a `discussion` template applies, the prompt still goes through it and the kickoff stays a separate message, preceded by `prompt_flag` when that is set.
-- [ ] POSIX and Windows order the arguments the same way, from the same function, for the same form of prompt (inline text or pointer). A Windows `.cmd` agent with a merged kickoff is not refused for a raw line break.
-- [ ] The `command:` line printed at launch does not print the prompt text, including when the kickoff is merged into it.
-- [ ] No code branches on the name `opencode`. `AGENT_CLIS`, the packaged tables, `DEFAULT_DISCUSSION_TEMPLATES` and `usage.parser_key_for_cli` still know two agents.
-- [ ] The new tests need no network, credential or installed OpenCode.
+- [x] `[agents.<name>]` accepts an optional string `prompt_flag`, default empty. A non-string fails config load with the same style of message as `launch_args`. With it unset, `claude` and `codex` argv are unchanged.
+- [x] With `prompt_flag` set, an ordinary launch builds `<cli> [launch_args] [name_flag title] [session_id_flag id] <prompt_flag> <prompt>`.
+- [x] When a discussion session has no `discussion` template (configured or built in), the kickoff is joined to the end of the prompt, on its own last line, and sent as one message. This holds with or without `prompt_flag`.
+- [x] When a `discussion` template applies, the prompt still goes through it and the kickoff stays a separate message, preceded by `prompt_flag` when that is set.
+- [x] POSIX and Windows order the arguments the same way, from the same function, for the same form of prompt (inline text or pointer). A Windows `.cmd` agent with a merged kickoff is not refused for a raw line break.
+- [x] The `command:` line printed at launch does not print the prompt text, including when the kickoff is merged into it.
+- [x] No code branches on the name `opencode`. `AGENT_CLIS`, the packaged tables, `DEFAULT_DISCUSSION_TEMPLATES` and `usage.parser_key_for_cli` still know two agents.
+- [x] The new tests need no network, credential or installed OpenCode.
 
 Registry parity:
 
-- [ ] A test in `tests/test_dependencies.py` fails, naming the fix, unless the packaged live `[agents.*]` names in file order equal `[a.name for a in AGENT_CLIS]`, each table's `cli` equals its name, and each table's `file` is in `init._AGENT_GUIDE_FILES`. A missing `agents`, `cli` or `file` gives that repair message, not a `KeyError`.
-- [ ] Temporarily adding `AgentCLI("gizmo")` makes that test, run by node ID, fail with its missing-table message. Report the output in the PR; do not commit the record.
-- [ ] The comment above `AGENT_CLIS` no longer says a new agent is one edit. It says the packaged table must follow the record and that the parity test enforces it. The `AgentCLI` docstring's `cli`-equals-name paragraph points at the test.
+- [x] A test in `tests/test_dependencies.py` fails, naming the fix, unless the packaged live `[agents.*]` names in file order equal `[a.name for a in AGENT_CLIS]`, each table's `cli` equals its name, and each table's `file` is in `init._AGENT_GUIDE_FILES`. A missing `agents`, `cli` or `file` gives that repair message, not a `KeyError`.
+- [x] Temporarily adding `AgentCLI("gizmo")` makes that test, run by node ID, fail with its missing-table message. Report the output in the PR; do not commit the record.
+- [x] The comment above `AGENT_CLIS` no longer says a new agent is one edit. It says the packaged table must follow the record and that the parity test enforces it. The `AgentCLI` docstring's `cli`-equals-name paragraph points at the test.
 
 Bug hunt, following "Scenarios" and "Rounds" in Context:
 
-- [ ] `bugs.md`, beside this ticket, records every scenario in every round as pass, bug or not run, with a reason for each "not run", plus the OpenCode version, model, date and tested commit of each round.
-- [ ] Every bug in `bugs.md` has reproduction steps, expected result, actual result, and an outcome: fixed here (with its test), or the slug of its ticket.
-- [ ] The last round ran the full list and found no new bug and no open blocker. If round 3 does not reach that, nicktoper decided what happens next and the decision is recorded.
+- [x] `bugs.md`, beside this ticket, records every scenario in every round as pass, bug or not run, with a reason for each "not run", plus the OpenCode version, model, date and tested commit of each round.
+- [x] Every bug in `bugs.md` has reproduction steps, expected result, actual result, and an outcome: fixed here (with its test), or the slug of its ticket.
+- [x] The last round ran the full list and found no new bug and no open blocker. If round 3 does not reach that, nicktoper decided what happens next and the decision is recorded.
 - [ ] If argument building, spawning, supervisor or config code changes after the last round, including in `peer-review`, the affected scenarios (at least 1, 2 and 7) are run again and recorded in `bugs.md` with the new commit.
-- [ ] `live-setup.sh` builds everything the scenarios need with one `source`, and never uses a hosted Git remote.
-- [ ] Every bug not fixed here has its own launchable ticket: description, workflow, and a link back to its reproduction copied into the body.
+- [x] `live-setup.sh` builds everything the scenarios need with one `source`, and never uses a hosted Git remote.
+- [x] Every bug not fixed here has its own launchable ticket: description, workflow, and a link back to its reproduction copied into the body.
 
 Handoffs and docs:
 
-- [ ] A test loads three agents with the snippet's `peer` values and resolves `other-agent` as claude → codex, codex → claude, opencode → claude.
-- [ ] `coga/configuration` explains how to add an agent end to end, with OpenCode as the worked example and its limits listed. The other docs named in Context are updated.
-- [ ] nicktoper has the `coga.local.toml` snippet from Context, with a note to apply it only once their installed Coga includes `prompt_flag`.
-- [ ] `python -m pytest` and `coga validate --json` pass.
+- [x] A test loads three agents with the snippet's `peer` values and resolves `other-agent` as claude → codex, codex → claude, opencode → claude.
+- [x] `coga/configuration` explains how to add an agent end to end, with OpenCode as the worked example and its limits listed. The other docs named in Context are updated.
+- [x] nicktoper has the `coga.local.toml` snippet from Context, with a note to apply it only once their installed Coga includes `prompt_flag`.
+- [x] `python -m pytest` and `coga validate --json` pass.
 
 ### Proposed shape
 
@@ -234,7 +234,101 @@ remote: origin
 
 ## Handoff
 
-- 2026-12-26: Scope changed during `implement`, before any code was written. Next: add `prompt_flag`, extend `live-setup.sh`, then ask nicktoper to start round 1.
+- 2026-12-26: `implement` is finished. `bugs.md` holds both rounds. Round 2 ran
+  the full list with no new bug and no open blocker.
+- Beyond `prompt_flag`, the hunt found and fixed one blocker: a terminal's
+  reply to a query counted as a human draft and suppressed every liveness
+  check and wrap-up request (`src/coga/repl_checks.py`).
+- Filed: `bugs/a-spinner-behind-a-question-stops-the-liveness-che`,
+  `bugs/coga-prints-over-old-text-after-stopping-a-full-sc`,
+  `bugs/missing-agent-cli-error-names-the-wrong-config-fil`.
+- Grant, 2026-12-26: nicktoper made an exception to the no-`coga launch` rule,
+  so the implementing agent ran the scenario launches in the disposable repos.
+- For peer review: a change to argument building, spawning, the supervisor or
+  config needs scenarios 1, 2 and 7 again, recorded in `bugs.md`.
+- In the disposable repo Claude's `peer` is `opencode`, for scenario 4; the
+  snippet's own peers are covered by a test.
+- A rehearsal slip ran coga commands in this checkout, so 73b654e31 published a
+  draft `live-setup.sh` to main early. No repair needed.
+- After the merge, nicktoper applies the `coga.local.toml` snippet from Context,
+  only once the installed Coga includes `prompt_flag`.
+
+## PR
+
+```yaml
+title: Support agents that take the prompt behind a flag, such as OpenCode
+author: claude
+author_evidence: "The implement session ran Claude Code (claude-opus-5-6)."
+head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
+base: 73b654e31e9544a310fa53b459b0c3f5509241b6
+depth: deep
+rationale: >-
+  Changes how every agent command is built and what the supervisor counts as
+  human typing, which controls liveness checks and session limits. Tests and
+  two live rounds pass, but no independent review has run yet.
+implementation: >-
+  Adds the optional prompt_flag agent key. One function now positions the
+  prompt and the interview kickoff on POSIX and Windows, and joins them into
+  one message for an agent with no discussion template. Claude and Codex
+  commands are unchanged. The supervisor no longer takes a terminal's reply to
+  a query, or mouse movement, for a half-typed draft; that had silently turned
+  off liveness checks and wrap-up requests under OpenCode. A parity test keeps
+  AGENT_CLIS and the packaged agent tables in step. With a temporary
+  AgentCLI("gizmo") record it fails with: AGENT_CLIS names ['gizmo'] but the
+  packaged coga.toml has no live [agents.<name>] table for it; add one to
+  src/coga/resources/templates/coga/coga.toml.
+deviations: >-
+  The supervisor fix in repl_checks.py goes beyond prompt_flag; it was the one
+  blocker the live rounds found. The implementing agent ran the live rounds in
+  tmux under an owner exception.
+limitations: >-
+  OpenCode was run live on Linux only; Windows has argument tests only, and
+  native Windows and macOS checks are deferred to release. Three non-blocking
+  bugs are filed under bugs/. The suite ran on Python 3.12, not the 3.11 floor.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: "Name the registry and its parity test."
+  docs/contexts/coga-dev/internals/agent-config/SKILL.md: "Document the prompt_flag key."
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: "Document the argv shape and who positions the kickoff."
+  src/coga/config.py: "Parse and validate prompt_flag."
+  src/coga/dependencies.py: "Comments only; say what a new agent record also needs."
+  src/coga/launch.py: "Position prompt and kickoff in one function and hide the prompt on the console line."
+  src/coga/repl_checks.py: "Stop reading terminal replies and mouse reports as a human draft (bug B1)."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Add the key and the Adding another agent section."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: "State what does not count as a draft."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/interview/SKILL.md: "Say where the kickoff token is in a merged message."
+  src/coga/resources/templates/coga/coga.toml: "Explain prompt_flag beside the other keys."
+  tests/test_commands.py: "Resolve other-agent with three configured agents."
+  tests/test_config.py: "Cover the prompt_flag default, overlay and type check."
+  tests/test_dependencies.py: "Enforce registry and packaged table parity."
+  tests/test_launch.py: "Cover argv order, merged kickoff, Windows plans and the console line."
+  tests/test_repl_checks.py: "Cover terminal replies, mouse reports and Alt+P."
+  tests/test_ticket.py: "Cover guided authoring with a prompt_flag agent."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: "Peer review is the next workflow step."
+checks:
+  - command: .venv/bin/python -m pytest -q -p no:cacheprovider <test files>
+    status: passed
+    head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
+    base: 73b654e31e9544a310fa53b459b0c3f5509241b6
+    detail: >-
+      3399 passed, 27 skipped, 0 failed in 69s. All 91 test files, split over
+      nine parallel processes. Pop!_OS 24.04, Python 3.12.12.
+  - command: .venv/bin/coga validate --json
+    status: passed
+    head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
+    base: 73b654e31e9544a310fa53b459b0c3f5509241b6
+    detail: "No errors; three existing warnings on unrelated tickets."
+  - command: source live-setup.sh, then every scenario (bugs.md, round 2)
+    status: passed
+    head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
+    base: 73b654e31e9544a310fa53b459b0c3f5509241b6
+    detail: >-
+      Run on de13dd84b, whose src, tests and docs are identical to this head.
+      No new bug; 10b shows the known, filed bug B2.
+```
 
 ## Superseded designs
 
