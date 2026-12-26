@@ -84,7 +84,9 @@ recorded. A blocked script requires an answer before launching. See
 
 The step’s `run:` selects a workflow script. Otherwise a sibling
 `ticket.py` supplies the deterministic phase. Agent sessions use the
-current operator or an authorized override. On Windows the agent owns
+current operator or an authorized override. An explicit `--agent` must
+name a configured agent, including when a shell variable supplies the
+value. On Windows the agent owns
 the console. See [options and exits](#options-and-exits).
 
 ## The step chain

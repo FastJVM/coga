@@ -290,7 +290,7 @@ def run_ticket(
                 if ticket.status == "blocked" and not open_blockers(ref.ticket_path):
                     _bail(f"Cannot launch {slug}: it is blocked but has no open blocker asks to resolve.")
                 assert operator is not None
-                worker = override or operator.name
+                worker = operator.name if override is None else override
                 agent = cfg.agent_type(worker)
                 if shutil.which(agent.cli) is None:
                     _bail(agent_cli_missing_message(agent.name, agent.cli))

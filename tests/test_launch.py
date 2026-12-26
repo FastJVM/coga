@@ -3549,6 +3549,19 @@ def test_launch_regular_task_does_not_use_discussion_template(
     assert "Fix retry logic" in _prompt_arg(cmd)
 
 
+def test_launch_refuses_empty_agent_override_before_spawn(
+    bootstrap_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_interactive_tty(monkeypatch)
+    monkeypatch.setattr(launch_module.shutil, "which", lambda name: name)
+    monkeypatch.setattr(launch_module, "spawn_agent_session", lambda *a, **kw: pytest.fail("spawned default"))
+
+    result = CliRunner().invoke(app, ["launch", "bootstrap/orient", "--agent", ""])
+
+    assert result.exit_code == 2, result.output
+    assert "Agent type '' is not defined" in result.output
+
+
 def test_launch_bootstrap_agent_override_uses_requested_agent(
     bootstrap_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
