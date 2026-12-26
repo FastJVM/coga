@@ -1367,7 +1367,7 @@ def test_read_only_refusals_never_publish_or_prepare_agents(
     before = {p: p.read_bytes() for p in read_only_repo.rglob("*") if p.is_file()}
     for name in ("spawn_agent_session",):
         monkeypatch.setattr(launch_module, name, _fail(name))
-    monkeypatch.setattr("coga.launch_script.subprocess.run", _fail("script spawn"))
+    monkeypatch.setattr("coga.launch_script.run_foreground_child", _fail("script spawn"))
     monkeypatch.setattr("coga.cli._register_alias_placeholder", lambda *_: None)
     argv = ["inspect"] if alias else ["launch", "--read-only", "bootstrap/inspect"]
     monkeypatch.setattr(sys, "argv", ["coga", *argv])
@@ -1410,15 +1410,14 @@ def test_read_only_vanished_script_refuses_without_agent_fallback(read_only_repo
 def test_read_only_python_api_reuses_script_executor_without_launch_effects(
     read_only_repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
     _write(read_only_repo / "bootstrap" / "inspect" / "ticket.py", "pass\n")
     calls = []
     def script_spawn(argv, **kwargs):
         calls.append((argv, kwargs))
-        return SimpleNamespace(returncode=9)
+        return 9
     for name in ("spawn_agent_session",):
         monkeypatch.setattr(launch_module, name, _fail(name))
-    monkeypatch.setattr("coga.launch_script.subprocess.run", script_spawn)
+    monkeypatch.setattr("coga.launch_script.run_foreground_child", script_spawn)
     result = launch_module.launch("bootstrap/inspect", args=["two words", ""], read_only=True)
     assert result.exit_code == 9
     assert len(calls) == 1
@@ -1426,7 +1425,8 @@ def test_read_only_python_api_reuses_script_executor_without_launch_effects(
     assert argv[0] == sys.executable
     assert argv[2:] == ["two words", ""]
     assert kwargs["cwd"] == read_only_repo.parent
-    assert not {"capture_output", "stdin", "stdout", "stderr"} & kwargs.keys()
+    assert set(kwargs) == {"cwd", "env", "defer_interrupt"}  # streams stay inherited
+    assert kwargs["defer_interrupt"] is False
 
 
 
@@ -1523,14 +1523,13 @@ def test_report_dispatch_uses_read_executor_without_writer_effects(
     read_only_repo: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str],
 ) -> None:
     from coga.cli import main
-    from types import SimpleNamespace
     for name in ("spawn_agent_session",):
         monkeypatch.setattr(launch_module, name, _fail(name))
     calls = []
     def script_spawn(command, **kwargs):
         calls.append((command, kwargs))
-        return SimpleNamespace(returncode=0)
-    monkeypatch.setattr("coga.launch_script.subprocess.run", script_spawn)
+        return 0
+    monkeypatch.setattr("coga.launch_script.run_foreground_child", script_spawn)
     monkeypatch.setattr("coga.cli._register_alias_placeholder", lambda *_: None)
     monkeypatch.setattr(sys, "argv", ["coga", *argv])
     with pytest.raises(SystemExit) as exc:
@@ -1591,7 +1590,7 @@ def test_script_help_has_no_launch_identity_or_git_calls(script_repo: Path, monk
         seen.update(env)
         assert cwd == script_repo.parent
         assert argv[-1] == "--help"
-        return 0, False
+        return 0
     for key in (*TASK_ENV_KEYS, "COGA_SUPERVISED", "COGA_DONE_SENTINEL", "COGA_EXPECTED_TASK", "COGA_EXPECTED_STEP", "COGA_EXPECTED_AGENT"):
         monkeypatch.setenv(key, "outer")
     monkeypatch.setattr("coga.launch_script.run_foreground_child", child)
@@ -1650,10 +1649,75 @@ def test_foreground_script_wait_restores_handlers_and_forwards_once(monkeypatch:
             assert callable(signal.getsignal(signal.SIGINT))
             return code
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: Child())
-    result, terminated = run_foreground_child(["child"], cwd=tmp_path, env={}, defer_interrupt=True)
-    assert result == expected and terminated
+    result = run_foreground_child(["child"], cwd=tmp_path, env={}, defer_interrupt=True)
+    assert result == expected
     assert forwarded == [signal.SIGTERM]
     assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
+
+
+# The child ignores the interrupt it sends, so only the parent can end it.
+_INTERRUPTS_PARENT = """\
+import os, signal, sys, time
+from pathlib import Path
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+Path(sys.argv[1] if sys.argv[1:] else os.environ["PID_FILE"]).write_text(str(os.getpid()))
+os.kill(os.getppid(), signal.{signum})
+time.sleep(60)
+"""
+
+
+def _assert_child_gone(pid_file: Path) -> None:
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals to the parent")
+@pytest.mark.parametrize("relayed", [False, True])
+@pytest.mark.parametrize("signum,error", [("SIGINT", KeyboardInterrupt), ("SIGTERM", SystemExit)])
+def test_foreground_child_never_survives_an_interrupted_parent(
+    tmp_path: Path, relayed: bool, signum: str, error: type[BaseException],
+) -> None:
+    import signal
+    from coga.process_relay import run_foreground_child
+
+    def terminate(number, _frame):  # as `coga launch` installs
+        raise SystemExit(128 + number)
+
+    pid_file = tmp_path / "pid"
+    # An earlier in-process launch can leave its own SIGINT handler behind.
+    previous = {
+        signal.SIGINT: signal.signal(signal.SIGINT, signal.default_int_handler),
+        signal.SIGTERM: signal.signal(signal.SIGTERM, terminate),
+    }
+    try:
+        with pytest.raises(error):
+            run_foreground_child(
+                [sys.executable, "-c", _INTERRUPTS_PARENT.format(signum=signum), str(pid_file)],
+                cwd=tmp_path, env=dict(os.environ),
+                on_stderr=(lambda line: None) if relayed else None,
+            )
+        assert signal.getsignal(signal.SIGTERM) is terminate
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+    _assert_child_gone(pid_file)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals to the parent")
+def test_ctrl_c_on_a_stateful_script_stops_the_launch(script_repo: Path, tmp_path: Path) -> None:
+    ref = _create_script_task(script_repo, _INTERRUPTS_PARENT.format(signum="SIGINT"))
+    pid_file = tmp_path / "pid"
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coga.cli", "launch", ref.id_slug], cwd=script_repo,
+        env={**os.environ, "PID_FILE": str(pid_file)},
+        capture_output=True, text=True, encoding="utf-8", check=False, timeout=30,
+    )
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    _assert_child_gone(pid_file)
+    ticket = Ticket.read(ref.ticket_path)
+    assert (ticket.status, ticket.step) == ("active", "1 (execute)")
 
 
 # --- `coga slack` through its default alias and real script phase -------------

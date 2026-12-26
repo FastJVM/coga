@@ -25,7 +25,12 @@ from coga.repl_supervisor import (
     EXPECTED_TASK_ENV,
     SENTINEL_ENV,
 )
-from coga.task_env import TASK_ENV_KEYS
+from coga.task_env import (
+    SUPERVISOR_ENV_KEYS,
+    TASK_ENV_KEYS,
+    clear_launch_env,
+    clear_task_env,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,6 +63,18 @@ def test_no_launch_owned_variable_reaches_a_test() -> None:
         key for key in _EXPECTED_LAUNCH_OWNED_ENV if key in os.environ
     )
     assert leaked == []
+
+
+def test_clear_helpers_remove_their_groups_and_keep_the_session() -> None:
+    session = {"COGA_SESSION_ROOT": "r", "COGA_SESSION_ID": "i", "COGA_SESSION_NESTED": "1"}
+    supervisor = dict.fromkeys(SUPERVISOR_ENV_KEYS, "outer")
+    assert set(supervisor) | set(TASK_ENV_KEYS) == set(_EXPECTED_LAUNCH_OWNED_ENV)
+    env = {**session, **supervisor, **dict.fromkeys(TASK_ENV_KEYS, "outer")}
+
+    clear_task_env(env)
+    assert env == {**session, **supervisor}
+    clear_launch_env(env)
+    assert env == session
 
 
 def test_guard_scrubs_metadata_inherited_from_a_supervised_parent(

@@ -114,14 +114,10 @@ from coga.step_scripts import (
 )
 from coga.process_relay import run_foreground_child
 from coga.repl_supervisor import (
-    EXPECTED_AGENT_ENV,
-    EXPECTED_STEP_ENV,
-    EXPECTED_TASK_ENV,
-    SENTINEL_ENV,
     build_supervised_step_env,
     unsignalled_advance_warning,
 )
-from coga.task_env import TASK_ENV_KEYS
+from coga.task_env import clear_launch_env
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
 from coga.taskfile import TaskFileError, read_blackboard, replace_blackboard, split_body, with_blackboard
@@ -1031,16 +1027,13 @@ def _run_selection(
 def invoke_ticket_authoring(cfg: Config, ref: TaskRef, *, agent_name: str) -> int:
     """Run the command ticket with attached streams and an exact picked slug."""
     env = os.environ.copy()
-    for key in (*TASK_ENV_KEYS, "COGA_SUPERVISED", SENTINEL_ENV,
-                EXPECTED_TASK_ENV, EXPECTED_STEP_ENV, EXPECTED_AGENT_ENV):
-        env.pop(key, None)
+    clear_launch_env(env)
     env["COGA_AUTHORING_EXISTING_TARGET"] = "1"
-    code, _ = run_foreground_child(
+    return run_foreground_child(
         [sys.executable, "-m", "coga.cli", "launch", "bootstrap/ticket", "--",
          ref.id_slug, "--agent", agent_name],
         cwd=cfg.repo_root, env=env, defer_interrupt=True,
     )
-    return code
 
 
 def _author_stub(
