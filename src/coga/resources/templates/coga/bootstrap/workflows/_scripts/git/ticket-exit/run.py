@@ -1,7 +1,8 @@
 """`exit` step script for branch workflows.
 
 Coga runs this after every step change (`coga bump`, `coga mark done|canceled`,
-`coga block`) of a ticket whose workflow declares `exit: git/ticket-exit`:
+`coga block`), and when a launched session ends without one, for a ticket whose
+workflow declares `exit: git/ticket-exit`:
 
 1. On the ticket branch, check that the base's copy of the ticket's
    `events.log` is one this checkout extends, then commit everything except

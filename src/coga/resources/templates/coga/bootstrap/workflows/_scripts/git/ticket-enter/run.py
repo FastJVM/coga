@@ -148,10 +148,17 @@ def enter() -> int:
             paths, local or tracking, branch=branch, base=base, remote=remote,
             start=start,
         )
-        if local:
-            switch_carrying(paths, branch, "--", branch)
-        else:
-            switch_carrying(paths, branch, "-c", branch, "--track", f"{remote}/{branch}")
+        switch_args = (
+            ("--", branch) if local
+            else ("-c", branch, "--track", f"{remote}/{branch}")
+        )
+        try:
+            switch_carrying(paths, branch, *switch_args)
+        except TicketGitError as exc:
+            raise TicketGitError(
+                f"{exc}\nIf local changes block the switch, run `coga sync`, "
+                "then launch again."
+            ) from exc
         print(f"{PREFIX}: switched to `{branch}`", file=sys.stderr)
         return 0
 

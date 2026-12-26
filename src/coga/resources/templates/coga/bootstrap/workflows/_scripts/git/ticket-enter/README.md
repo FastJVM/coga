@@ -20,7 +20,8 @@ list it as a workflow step. See `coga/git/step-scripts` ("Branch step scripts").
 - The live ticket files (`events.log` included) and pending `coga/log/`
   files accompany the switch, each keeping the publish base the session
   publish compares the remote against (`coga/git`, "Session publish"). Git
-  names any other modified file that blocks the switch.
+  names any other modified file that blocks the switch, and the script
+  suggests `coga sync`.
 
 ## Rebase onto the base
 

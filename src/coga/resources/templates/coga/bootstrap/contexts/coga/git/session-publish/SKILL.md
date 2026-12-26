@@ -32,7 +32,7 @@ content, mode or type: changed, deleted and untracked files under
 even when ignored; parked directories and group `README.md` files
 included) and pending files under `coga/log/`. Never code, `coga.toml`,
 `coga.local.toml`, `context.md`, `contexts/`, `workflows/` or
-`recurring/`. A path equal to `HEAD` is not a change, so
+`recurring/`; only [`coga sync` from a shell](#sync-from-a-shell) commits those. A path equal to `HEAD` is not a change, so
 an untouched old copy of a ticket on an old branch, or a ticket the branch
 predates, is never published. Only changed entries are written into the
 remote tip's tree. If adding a file would displace a remote-only directory
@@ -111,7 +111,7 @@ restore only the tracked files you saved. Run
 `git switch <base> && git merge --ff-only <remote>/<base>`, then reconcile
 your changes there and run `coga sync`. Consequences:
 
-- the publisher never pushes commits. A local commit on the base that
+- the publisher never pushes existing commits. A local commit on the base that
   touches Coga state makes `HEAD` differ from the remote, so those paths
   refuse. On the base the refusal names the unpushed commits; push or
   rebase them, then run `coga sync`. Agents leave Coga state uncommitted
@@ -140,8 +140,7 @@ so on a branch other than the base the published paths still differ from
 remain there, whether this run pushed them or an earlier session did, the
 script prints a note with a command that discards them (`git restore` for
 tracked paths, `git clean -fx` for new ones) and then switches. `coga sync`
-run from a shell does this itself ([manual publish](../step-scripts/SKILL.md#manual-publish-coga-sync))
-and prints no note.
+run from a shell switches by itself and prints no note.
 [Megalaunch](../../megalaunch/SKILL.md) does this itself from a `coga/*`
 ticket branch.
 
@@ -182,3 +181,33 @@ On a branch other than the base, Git still lists published ticket paths as
 modified against that branch's `HEAD`; "published" there means the remote
 has every byte. A clean `git status` under `coga/` is expected only on the
 base.
+
+## Sync from a shell
+
+`coga sync` with no argument, run as the outermost process, checks the
+checkout before publishing any state. On a detached `HEAD`, with no remote
+or no commit yet, it leaves everything local, says why and exits 0.
+It refuses with exit 1 and names the paths when Coga state is staged, a
+staged version differs from its working file, or an untracked directory is
+a nested Git repository. On a feature branch it also refuses if the local
+base is missing or checked out in another worktree. These checks leave the
+remote unchanged. Automatic publication and nested sync skip these checks
+and publish only Coga state.
+
+After the checks, shell sync publishes state and
+[handles the other changes](../step-scripts/SKILL.md#manual-publish-coga-sync).
+The two commits are separate. A later failure leaves published state on
+the base.
+
+- a failed publish, or one with a warning, stops it before any commit;
+- sync excludes Coga state from the commit. It selects every other tracked change,
+  even one equal to the base's version. For the switch it drops only
+  published Coga state and untracked files identical to the base's copy;
+- on the base it refuses when local commits are not on the remote, or when
+  local edits block the fast-forward, so it never pushes a commit it did not
+  make. With nothing to commit it neither fetches nor checks for these;
+- a failed commit (a hook, an unfinished merge) leaves the edits in place.
+  If a hook changes the set of committed paths, sync stops before switching
+  or pushing. Inspect the local commit and the hook before proceeding. A
+  rejected push keeps the local commit; run `git pull --rebase`, then
+  `git push`.

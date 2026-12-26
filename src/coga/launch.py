@@ -116,7 +116,9 @@ from coga.ticket import (
     TicketError,
     TicketNotFoundError,
 )
-from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
+from coga.step_scripts import (
+    StepScriptError, exit_failure, run_enter_before_step, run_exit_script,
+)
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import REMOVED_GIT_FIELD_HINT, WorkflowError
 
@@ -1128,6 +1130,9 @@ class _LaunchInvocation:
                     record_launch=self.record_launch,
                     resolved_layers=resolved_layers,
                 )
+            except (KeyboardInterrupt, SystemExit):
+                self._exit_unfinished_step(state_before_session)
+                raise
             except ComposeError as exc:
                 _bail(str(exc))
             except AgentCliNotFound:
@@ -1143,6 +1148,8 @@ class _LaunchInvocation:
                 _warn_unsignalled_advance(
                     self.ref, state_before_session, done_signalled=session.done_signalled,
                 )
+                if not session.exec_failed:
+                    self._exit_unfinished_step(state_before_session)
             if session.termination_kind == "timeout":
                 # A timeout ends chaining even if a done signal arrived late.
                 # Recurring's in-process caller asks for the kind so it can
@@ -1208,6 +1215,19 @@ class _LaunchInvocation:
                 _report(stop_reason)
                 break
         return LaunchResult('script' if self.return_timeout and ended_by_script else None)
+
+    def _exit_unfinished_step(self, before: tuple[str | None, str | None] | None) -> None:
+        """Run the workflow's `exit` when a session ended without a step change.
+
+        A step change already ran it. An agent CLI that quits on Ctrl-C exits
+        like any other, so every such ending counts. `run_exit_script` records
+        a failure on the ticket. Recurring runs publish from their worktree.
+        """
+        if (not isinstance(self.ref, TaskRef) or self.recurring_authorized
+                or before is None or not self.ref.ticket_path.exists()
+                or _diagnostic_ticket_state(self.ref) != before):
+            return
+        run_exit_script(self.cfg, self.ref, self.ticket.workflow, after_transition=False)
 
     def _read(self, target: TaskRef | BootstrapRef) -> Ticket:
         """Read the ticket from disk.
