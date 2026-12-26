@@ -37,11 +37,11 @@ agent: claude
 
 ## Description
 
-Prove that Coga can take a third agent by adding a real one and running it, instead of only checking that the config files agree. Use OpenCode with a free OpenRouter model. Where Coga does not work with it, fix Coga. Then document how to add an agent, and leave the working setup available to nicktoper.
+Prove that Coga can take a third agent by adding a real one and running it, instead of only checking that the config files agree. Use OpenCode with one of its own free models, which needs no OpenRouter key. Where Coga does not work with it, fix Coga. Then document how to add an agent, and leave the working setup available to nicktoper.
 
 Done when:
 
-- A real Coga ticket launched with the third agent on a free OpenRouter model receives its full prompt, does a small piece of work, and runs `coga bump` itself; the bump is credited to that agent and the session closes on its own.
+- A real Coga ticket launched with the third agent on a free OpenCode model receives its full prompt, does a small piece of work, and runs `coga bump` itself; the bump is credited to that agent and the session closes on its own.
 - `coga chat` and `coga ticket` also open correctly with that agent, including the interview's kickoff message.
 - Any Coga change needed for this is general (configuration, not a special case on the agent's name) and has tests that need neither network nor a credential.
 - A test fails, naming the fix, unless the packaged `[agents.*]` tables match `AGENT_CLIS`.
@@ -150,20 +150,19 @@ ordinary ticket.
 
 ### Findings from authoring (2026-12-26)
 
-- OpenCode 1.18.9 is installed on nicktoper's machine. OpenRouter is a model provider, not an agent CLI, so OpenCode is the agent and OpenRouter supplies the model.
+- OpenCode 1.18.9 is installed on nicktoper's machine. OpenCode is the agent CLI; the model comes from its built-in `opencode` provider.
 - **The default launch shape fails.** `launch._agent_command_parts` passes the prompt as a positional argument. OpenCode's positional is a project directory: `opencode "please say hello"` exits with "Failed to change directory to …/please say hello". Its help lists `--prompt` for the prompt and `-m provider/model` for the model.
 - **A config-only workaround looks partial (untested).** `launch_args` ending in `--prompt` would sit directly before the prompt on an ordinary launch. It cannot cover `coga ticket`, because `launch.spawn_agent_session` appends the kickoff as another positional, and `launch._plan_windows_agent_command` does the same on Windows. Design should choose a general config key for how a prompt is passed and cover both paths.
 - OpenCode's help shows no flag for appending a system prompt, which is what `discussion` relies on for the other two agents. Design must decide how chat and interview sessions carry the composed prompt.
 - Not yet checked: whether `--prompt` submits by itself, and whether the agent's shell commands inherit the `COGA_*` launch variables. Without those variables bumps are credited to a human and the session does not close; Codex needed `--no-daemon` for this reason.
 - **A third agent breaks reviewer handoffs unless `peer` is set.** With three types configured, `bump.resolve_other_agent` refuses an `other-agent` step whose main agent has no `peer`. The snippet must set `peer` for `claude` and `codex` as well. Shipping a third packaged table would cause the same failure in fresh repos where all three tables stay enabled.
 - `usage.parser_key_for_cli` knows only `claude` and `codex`, so any other CLI reports unknown usage.
-- OpenRouter's public model list showed free models with tool support, for example `z-ai/glm-5.3:free` and `nvidia/nemotron-3-ultra-550b-a55b:free`. The list changes, so recheck it. Free models may be rate limited, and their data terms need checking before sending repo content.
+- **Free models work without a key (tested 2026-12-26).** `opencode run -m opencode/nemotron-3.5-lightning-free` ran a shell command and returned its output, with no `OPENCODE_API_KEY` set and no OpenCode or OpenRouter credential stored. `opencode/mimo-v2.5-free` failed once with a server error. This tested headless `run`, not the interactive session Coga launches. List current models with `opencode models`; they change, may be rate limited, and their data terms need checking before sending repo content. OpenRouter is an optional fallback that would need a key.
 
 ### Decisions and prerequisites
 
 - Confirmed by nicktoper on 2026-12-26: Coga ships the general support and docs, while the agent itself stays in nicktoper's `coga.local.toml`. `AGENT_CLIS` and the packaged tables stay at two agents, which avoids the peer failure in other repos. The cost is that `coga init` will not detect OpenCode. Registry parity stays in this ticket; no split.
-- OpenCode has no OpenRouter credential yet (`opencode auth list` shows OpenAI and Anthropic). nicktoper must add one with `opencode auth login` before the live test. Never put the key in the repo, ticket or logs.
-- The review-design gate also needs nicktoper to have added that credential and accepted the free provider's data terms; implement cannot finish without them.
+- No credential is needed for the live test. At the review-design gate, nicktoper accepts the chosen free model's data terms. If a fallback needs a key, never put it in the repo, ticket or logs.
 - Run the live test in a disposable repo with its own config, not in this one. That keeps this repo's content away from a free provider and leaves this ticket's reviewer routing alone. An agent inside a launch cannot run `coga launch`, so design must give nicktoper the exact commands to run and say what evidence to record.
 - Agents do not edit this repo's `coga.local.toml`. Give nicktoper the snippet to apply only after the change is merged and their installed Coga has it: `config._ALLOWED_AGENT_KEYS` rejects unknown keys, so a new key breaks config load on an older Coga.
 
