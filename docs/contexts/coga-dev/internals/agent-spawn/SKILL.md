@@ -7,66 +7,46 @@ description: The `coga.launch` Python API and its internal phases, and the singl
 
 Every command that starts an agent goes through
 `src/coga/launch.py` `spawn_agent_session`: "spawn one agent once".
-Callers are `coga launch`'s step supervisor, megalaunch, recurring
-delegation, and `coga ticket` authoring. Do not hand-roll compose→spawn in a
-new command; add the difference as a parameter. A forked copy once lost the
-PTY watcher and REPLs stopped releasing on the sentinel.
+The two callers are the shared ticket loop and guided ticket authoring.
+Keep the PTY watcher and sentinel teardown on this path.
 
 ## Launch API and phases
 
-The CLI adapter (`src/coga/commands/launch.py`) owns Typer arguments,
-presentation and process exits. Python callers use `coga.launch`: ordinary
-parameter defaults, `LaunchResult(kind, exit_code)` for a completed launch,
-and `LaunchBail(code, reason)` for a refusal or propagated failure.
-`LaunchBail` is an ordinary exception, never `SystemExit`. Progress goes
-through the scoped `launch_reporting` callback (plain stdout/stderr by
-default); callers can render it independently of the result. Delegation
-retains the actual session exit code. Signals unwind library handlers before that
-public boundary translates them into `LaunchBail`; recoverable exception
-handlers must not swallow termination. Internal callers must not invoke the
-Typer command function.
+`launch.run_ticket(cfg, ref, options, tmp_scope)` owns the
+[step chain](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#the-step-chain).
+`LaunchOptions` carries data only. Callers resolve targets, check recurring
+ownership and admit format migrations before dispatch where applicable.
+Each opens one scratch scope for the entire chain. The recurring runner
+wraps a single bootstrap call in the frozen period’s enter, preparation,
+start log and signal-gated completion. The queue passes its own conduct
+and limits and leaves signal handling to its caller. Ordinary and recurring
+launch install their handlers when the first agent is ready to run, so a
+script-first interrupt can still stop a sweep.
 
-`_launch` coordinates one `_LaunchInvocation` through five fixed phases:
-`_prepare_target` (resolve and admit the target, including a delegated
-recurring period), `_classify_target`, `_run_initial_script`,
-`_prepare_agent`, and `_supervise_steps`. Each phase can return a completed
-result before the next begins. Mutable config, target, routing and blocker
-state belong to that invocation. After target admission `_launch` opens one
-`run_state.launch_tmp_scope` that covers the script phase and the whole
-supervised step chain; a prompt report executes nothing and opens none, and
-`--read-only` dispatch opens its own scope with `sweep=False`. The scratch directory layout and cleanup rules are documented in
-[coga/launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#run-state).
-This is internal organization, not a phase registry or extension surface;
-the ordering guarantees in [coga/launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md) apply across
-those boundaries. `prepare_agent_launch` is the shared readiness operation
-for ordinary launch and megalaunch. It resolves the agent and CLI, validates
-prompt layers, builds the scoped environment, and checks command
-representability. It returns `PreparedAgentLaunch` (agent, rendered prompt or
-resolved layers, environment, CLI path) or a typed `AgentPreparationError`;
-it writes no repo state, though secret resolution may call an external
-provider. Callers keep their own admission and lifecycle writes. Ordinary
-launch renders its prompt from the final prospective ticket using the
-resolved layers while their selection still matches. Megalaunch retains its
-readiness prompt and passes `build_supervised_step_env` as the
-`env_transform`, so the command check and the returned environment are the
-supervised step mapping it spawns with. The `--agent` continuation rule is
-the `consecutive_agent_override` flag in `_supervise_steps`.
+`LaunchResult.reason` records the stop independently of `exit_code` and
+the last `session_kind`. The result also carries a short diagnostic, the
+last executor, total agent seconds, whether any child ran, whether the
+stopping step entered and the underlying exception for a refusal.
+The loop records a successful script before reading the ticket for the
+decision. Only a handoff needs the script's resulting config. Ticket and
+blackboard read errors preserve any nonzero child exit code.
+Megalaunch uses the result to charge its budget and choose a row and
+checkout recovery policy. `LaunchLimits.caps` calculates the hard deadline and
+wrap-up delay from elapsed agent time and the original and remaining
+budgets. A fresh step receives a new session cap.
 
-Before composing an agent step, `_prepare_agent` checks the selected CLI,
-runs the workflow's enter script when declared, and reloads the config and
-ticket after entry. It then prepares the agent and writes any pending launch
-preparation (`_commit_launch_preparation`). The packaged branch workflows use their enter script to select
-the ticket branch and their exit script to publish ticket state.
-[Git step scripts](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#branch-step-scripts)
+`launch.launch` translates ordinary failures into `LaunchBail`. The CLI
+adapter handles Typer, presentation via `launch_reporting`, and process
+exits. `prompt_report` composes without scratch or execution.
+`read_only_launch` opens a scope with `sweep=False` and dispatches one
+stateless script through `run_script_phase`.
 
-The same public `launch(..., read_only=True)` selects the stateless script
-policy owned by [launch](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#read-only-command-dispatch),
-before ordinary invocation setup. It uses `run_script_phase` with an
-explicit effect policy, not a second subprocess implementation.
-
-Ordinary launch selects discussion delivery for `bootstrap/orient`. Guided
-ticket authoring uses `bootstrap/ticket/ticket.py` to start a discussion session
-with its own interview kickoff.
+`prepare_agent_launch` renders the prospective ticket, scopes secrets
+and checks the command against the supervised environment. It returns
+`PreparedAgentLaunch` or raises `AgentPreparationError` before
+`commit_launch_preparation` validates, writes and logs the ticket.
+Ordinary launch selects discussion delivery for `bootstrap/orient`.
+Guided ticket authoring uses its own discussion kickoff.
 
 ## Order inside one call
 
@@ -74,12 +54,11 @@ with its own interview kickoff.
    When the operator is human and explicitly passes `--agent`, launch sets
    `COGA_ASSIST_AGENT` for that step without recording an assist on the ticket
    ([human assist](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/human-assist/SKILL.md)).
-2. Compose the prompt, or use a caller's preflighted `composed_prompt`
-   bytes (megalaunch), then append `prompt_suffix` (launch arguments only).
-3. Write the prompt file; build argv with `build_agent_command`.
-4. Run the optional `validate_before_spawn` guard, append the launch audit
-   when `record_launch` is set, update the terminal title, and run the optional
-   `before_spawn` callback.
+2. Use the loop’s preflighted `composed_prompt` or compose the guided
+   interview, then append `prompt_suffix` for launch arguments.
+3. Write the prompt file and build argv with `build_agent_command`.
+4. Append the launch audit, update the terminal title and sample ticket
+   state in the loop’s `before_spawn` callback.
 5. Call `repl_supervisor.run_with_done_marker`.
 6. In teardown, call `usage_tracking.capture_session` if the child started
    and clean up the prompt file.
@@ -91,7 +70,7 @@ rotation, `COGA_SUPERVISED`, respawn) wraps this call and stays launch-only.
 reassigns that pair, so it keeps naming the outer session for `coga bump`'s
 stale-session guard and the other lifecycle commands that scope their
 authority to it: `task_env.apply_task_env` calls `clear_task_env`, never
-`clear_launch_env`. Megalaunch mints the same pair. Both also pin
+`clear_launch_env`. The loop also pins
 `COGA_EXPECTED_AGENT`, the agent nickname actually spawned (an `--agent`
 override included), so `bump` and `mark done` from that session credit
 `agent:<who ran>` rather than the step's routed operator. Known gap
@@ -100,7 +79,7 @@ override included), so `bump` and `mark done` from that session credit
 default agent, so under an override (seen with `coga dream --agent codex`,
 2026-09-24) it logs `[agent:claude]` and posts "claude on <slug>"; an
 agent-run `coga create` in the same runs logged `[human:<user>]`, because its
-actor comes from `created_by`. Before spawning the agent, `_supervise_steps` calls
+actor comes from `created_by`. Before spawning the agent, `_agent_session` calls
 `run_state.apply_tmp_env` with the launch scope. The same helper redirects
 temp variables for scripts, megalaunch children and guided ticket
 interviews. It also clears inherited
@@ -167,14 +146,11 @@ such a failure as a shim limit, not a transport bug;
 `tests/test_repl_supervisor_nt.py`'s npm-shaped directory omits only those two
 characters for this reason.
 
-`launch.agent_command_refusal` plans the pointer form at the callers'
-preflight: launch's `_prepare_agent` before lifecycle writes, `coga ticket`
-before a new ticket, and megalaunch before starting the ticket. Megalaunch's check
-plans against the supervised step environment it spawns with (via
-`prepare_agent_launch(env_transform=...)`). Ordinary launch's check plans
-against the plain launch environment, before the per-step supervised
-variables and tmp redirection are applied; the planner reads only
-PATH/PATHEXT, which neither addition changes. An unrepresentable
+`launch.agent_command_refusal` plans the pointer form during
+`prepare_agent_launch` and before guided authoring creates a new ticket.
+The shared loop plans against the supervised step environment before
+redirecting temporary directories. That redirection leaves PATH and
+PATHEXT unchanged. An unrepresentable
 command exits 2 in `coga launch` and `coga ticket`, or fails only that ticket
 in megalaunch. The spawn-time plan refuses the same
 way before audit or admission (`AgentCommandRefused`, a `ComposeError`).
@@ -244,8 +220,8 @@ reports false (no observation). The POSIX PTY child records a failed
 `exec` in its private session directory. The supervisor reads and removes
 the record after the child exits. It passes `exec_failed` through
 `ReplOutcome` and `AgentSessionResult` so megalaunch can report the failed start.
-Launch samples `(status, step)` in its final spawn callback. Megalaunch
-records the pair before calling `spawn_agent_session`. They compare it with post-session state through
+The shared launch loop samples `(status, step)` in the final spawn
+callback and compares it with post-session state through
 `repl_supervisor.unsignalled_advance_warning` to print the
 [advisory](#unsignalled-advance-advisory) below. After a Coga teardown the
 terminal's input modes are reset. A stateless bootstrap target has no
@@ -295,7 +271,7 @@ observation never establishes who did. Observation limits:
 
 - Launch rereads the local ticket (`launch._diagnostic_ticket_state`) after
   the session. It skips the check when the target was removed or the ticket
-  cannot be read or parsed. Megalaunch uses its existing post-session read.
+  cannot be read or parsed.
 - The warning appears only after the session ends. It never changes exit
   codes, chaining, or result handling. Bump-time detection (sniffing vendor
   environment markers) is deliberately out of scope: it would put vendor

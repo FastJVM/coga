@@ -694,7 +694,7 @@ def test_failure_outside_git_restores_the_first_workers_changes(bx):
     assert not (bx.coga_os / "log/retired/recurring/weekly.log").exists()
 
 
-@pytest.mark.parametrize("entry", ["nested", "period", "delegated", "report"])
+@pytest.mark.parametrize("entry", ["nested", "period", "report"])
 def test_other_launch_entry_points_skip_format_admission(bx, monkeypatch, entry):
     from coga import launch, session
 
@@ -702,14 +702,14 @@ def test_other_launch_entry_points_skip_format_admission(bx, monkeypatch, entry)
     monkeypatch.setattr(session, "_owns", entry != "nested")
     monkeypatch.setattr(format_bridge, "detect", lambda *args: pytest.fail("repeated format detection"))
     # Run real target resolution and admission and stop before script/agent dispatch.
-    monkeypatch.setattr(launch._LaunchInvocation, "_classify_target", lambda self: launch.LaunchResult())
+    monkeypatch.setattr(launch, "run_ticket", lambda *a: launch.LaunchResult())
     options = dict(agent_override=None, liveness_interval=None, session_limit=None, launch_context="recurring")
     if entry == "period":
         launch.launch_recurring_period("recent", **options)
-    elif entry == "delegated":
-        launch.launch_with_before_spawn("recent", **options, return_timeout=True, before_spawn=lambda: None)
+    elif entry == "report":
+        launch.prompt_report("recent")
     else:
-        launch.launch("recent", prompt_report=entry == "report")
+        launch.launch("recent")
 
 
 def test_stale_definition_refuses_but_an_existing_script_key_exempts_the_snapshot(bx):

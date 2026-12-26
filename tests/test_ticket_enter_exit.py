@@ -459,7 +459,7 @@ def test_refused_switch_keeps_gits_message_and_the_log_line_survives_sync(te, mo
     from packaged.megalaunch import run_megalaunch
 
     repo, ref, other = te
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     (repo.root / "results.txt").write_text("base\n", encoding="utf-8")
     repo.git("add", "results.txt")
     repo.git("commit", "-qm", "Results")
@@ -477,7 +477,7 @@ def test_refused_switch_keeps_gits_message_and_the_log_line_survives_sync(te, mo
         codes.append(_invoke("bump", task.id_slug, env=dict(kwargs["env"])).exit_code)
         return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     cfg = load_config(repo.coga_os)
     run = run_megalaunch(cfg, selection=[ref.id_slug, other.id_slug])
 
@@ -509,7 +509,7 @@ def test_sweep_skips_an_old_exit_failure_and_launches_the_next_ticket(te, monkey
     from packaged.megalaunch import _drain_post_text, render_run_summary, run_megalaunch
 
     repo, ref, other = te
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     update_blackboard(ref.ticket_path, lambda region: record_exit_failure(
         region, "old handoff failed", "Run sync.", "error: results.txt"))
     before = ref.ticket_path.read_bytes()
@@ -521,7 +521,7 @@ def test_sweep_skips_an_old_exit_failure_and_launches_the_next_ticket(te, monkey
                        env=dict(kwargs["env"])).exit_code == 0
         return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), max_tasks=1)
 
     # The skip spends no `--max-tasks` slot.
@@ -542,7 +542,7 @@ def test_megalaunch_stops_when_an_entered_step_leaves_the_branch_checked_out(te,
     from packaged.megalaunch import run_megalaunch
 
     repo, ref, other = te
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     started = []
 
     def fake_spawn(cfg, task, ticket, agent, **kwargs):
@@ -550,7 +550,7 @@ def test_megalaunch_stops_when_an_entered_step_leaves_the_branch_checked_out(te,
         (repo.root / "uncommitted-feature.txt").write_text("wip\n", encoding="utf-8")
         return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
 
     assert started == [ref.id_slug]
@@ -843,7 +843,7 @@ def test_megalaunch_returns_to_the_start_branch_between_tickets(te, monkeypatch)
     from packaged.megalaunch import run_megalaunch
 
     repo, ref, other = te
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     started: list[tuple[str, str]] = []
 
     def fake_spawn(cfg, task, ticket, agent, **kwargs):
@@ -853,7 +853,7 @@ def test_megalaunch_returns_to_the_start_branch_between_tickets(te, monkeypatch)
         repo.git("switch", "-q", "-c", f"coga/stray-{len(started)}")
         return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
 
     assert [result.stops_run for result in run.results] == [False, False]
@@ -868,7 +868,7 @@ def test_megalaunch_refuses_to_leave_a_ticket_branch_with_code_changes(te, monke
     from packaged.megalaunch import MegalaunchError, run_megalaunch
 
     repo, ref, _ = te
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     repo.git("switch", "-q", "-c", "coga/elsewhere")
     (repo.root / "wip.py").write_text("x = 1\n", encoding="utf-8")
     with pytest.raises(MegalaunchError, match=r"coga/elsewhere.*outside Coga state: wip\.py"):
@@ -927,7 +927,7 @@ def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
     from packaged.megalaunch import StartBranchError, run_megalaunch
 
     repo, ref, other = te
-    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     calls = []
     real = megalaunch_module.return_to_start_branch
 
@@ -942,7 +942,7 @@ def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
         return AgentSessionResult(0, "natural")
 
     monkeypatch.setattr(megalaunch_module, "return_to_start_branch", flaky)
-    monkeypatch.setattr(megalaunch_module, "spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug, other.id_slug])
 
     (result,) = run.results
@@ -974,12 +974,11 @@ def test_return_to_start_branch_refuses_unpushed_commits_on_it(te):
 
 
 def test_megalaunch_refuses_to_start_on_a_branch_with_unpushed_commits(te, monkeypatch):
-    import packaged.megalaunch as megalaunch_module
     from packaged.megalaunch import MegalaunchError, run_megalaunch
 
     repo, ref, _ = te
-    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr(megalaunch_module, "spawn_agent_session",
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.spawn_agent_session",
                         lambda *a, **k: pytest.fail("no launch may start"))
     (repo.root / "local.txt").write_text("local\n", encoding="utf-8")
     repo.git("add", "local.txt")
@@ -1016,12 +1015,11 @@ def test_return_to_start_branch_keeps_untracked_symlink_attachments(te, switch):
 
 
 def test_megalaunch_reloads_config_after_enter_switches_checkouts(te, monkeypatch):
-    import packaged.megalaunch as megalaunch_module
     from packaged.megalaunch import run_megalaunch
 
     repo, ref, _ = te
-    monkeypatch.setattr(megalaunch_module, "interactive_stdio_has_tty", lambda: True)
-    real_enter = megalaunch_module.run_enter_before_step
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    real_enter = launch_module.run_enter_before_step
     toml = repo.coga_os / "coga.toml"
 
     def enter_onto_branch_config(cfg, task, workflow, scope):
@@ -1039,8 +1037,8 @@ def test_megalaunch_reloads_config_after_enter_switches_checkouts(te, monkeypatc
         _bump_from(kwargs["env"], task.id_slug)
         return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr(megalaunch_module, "run_enter_before_step", enter_onto_branch_config)
-    monkeypatch.setattr(megalaunch_module, "spawn_agent_session", fake_spawn)
+    monkeypatch.setattr(launch_module, "run_enter_before_step", enter_onto_branch_config)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
 
     assert seen and seen[0] == ("claude-branch", "claude-branch")

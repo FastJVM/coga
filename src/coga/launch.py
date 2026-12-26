@@ -6,7 +6,7 @@ an empty `## Description`, an unresolvable operator or an empty required
 extension field is refused before any write, enter script or agent spawn, with
 the fix. A ticket whose `workflow:` is still a bare ref, or that has no
 `step:` or `agent:` yet, is prepared in place (workflow frozen, step 1 seeded,
-main agent chosen) and that preparation is written once, after the agent
+main agent chosen) and that preparation is written once, after the selected executor’s
 preflight passes. Terminal `done` / `canceled` tickets are refused and left
 untouched.
 
@@ -33,7 +33,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterator, Mapping, NamedTuple
+from typing import Callable, Iterator, Mapping, NamedTuple, NoReturn
 
 from uuid import UUID, uuid4
 
@@ -51,16 +51,13 @@ from coga.blackboard import (
     blackboard_size_warning,
     format_bytes,
     open_blockers,
-    parse_blockers_text,
 )
 from coga.compose import (
     ComposeError,
     LaunchContext,
     PromptComposition,
-    ResolvedPromptLayers,
     compose_prompt,
     compose_prompt_report,
-    resolve_prompt_layers,
     write_prompt_file,
 )
 from coga import oscompat
@@ -76,7 +73,6 @@ from coga.config import (
 from coga.dependencies import agent_cli_missing_message
 from coga.lifecycle import TERMINAL_STATUSES, VALID_STATUSES
 from coga.launch_script import (
-    run_script_chain,
     run_script_phase,
     script_entry_point,
 )
@@ -84,11 +80,11 @@ from coga.logfile import append_log
 from coga.paths import load_workflow
 from coga.readiness import (
     LAUNCH_PREP_ERRORS,
-    prepare_launch,
     prepared_copy,
     refusal_message,
 )
-from coga.notification import post, preflight_post
+from coga.session_limits import wrap_after
+from coga.text import last_line
 from coga.repl_supervisor import (
     ASSIST_AGENT_ENV,
     AgentCliNotFound,
@@ -100,7 +96,7 @@ from coga.repl_supervisor import (
 )
 from coga import run_state
 from coga.task_env import apply_task_env
-from coga.taskfile import TaskFileError, split_body, uncomposed_sections_warning
+from coga.taskfile import TaskFileError, uncomposed_sections_warning
 from coga.tasks import (
     BootstrapRef,
     TaskNotFoundError,
@@ -108,25 +104,303 @@ from coga.tasks import (
     TargetRef,
     list_tasks,
     read_ticket,
-    resolve_task,
     resolve_target,
 )
 from coga.ticket import (
     Ticket,
     TicketError,
-    TicketNotFoundError,
 )
 from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import REMOVED_GIT_FIELD_HINT, WorkflowError
 
 
-class LaunchResult(NamedTuple):
-    """A completed launch's termination kind and actual child exit code."""
+class LaunchLimits(NamedTuple):
+    liveness_interval: float | None = None
+    session_limit: float | None = None
+    budget: float | None = None
+    remaining: float | None = None
 
-    kind: str | None = None
+    def caps(self, elapsed: float = 0) -> tuple[float | None, float | None]:
+        """Keep the original wrap-up window across sessions and relaunches."""
+        hard = self.session_limit
+        wrap = wrap_after(hard) if hard and hard > 0 else None
+        if self.budget is not None:
+            left = (self.remaining if self.remaining is not None else self.budget) - elapsed
+            task_wrap = wrap_after(self.budget) - (self.budget - left)
+            hard = min(left, hard) if hard is not None else left
+            wrap = min(task_wrap, wrap) if wrap is not None else task_wrap
+        return hard, wrap if os.name != "nt" else None
+
+
+class LaunchOptions(NamedTuple):
+    args: tuple[str, ...] = ()
+    agent_override: str | None = None
+    allow_assist: bool = False
+    launch_context: LaunchContext = "attended"
+    actor: str = "system"
+    max_steps: int | None = None
+    limits: LaunchLimits = LaunchLimits()
+    agent_refusal: str | None = None
+    failure_important: bool = False
+    handle_signals: bool = False
+
+
+class LaunchResult(NamedTuple):
+    reason: str | None = None
     exit_code: int = 0
     detail: str = ""
+    session_kind: str | None = None
+    launched: bool = False
+    entered: bool = False
+    agent_seconds: float = 0
+    cause: BaseException | None = None
+    # Deletion has different queue semantics for a script and an agent,
+    # even when an earlier step of the same launch ran an agent.
+    executor: str | None = None
+
+
+def _on_signal(signum: int, frame: object) -> None:
+    raise SystemExit(128 + signum)
+
+
+def _agent_session(
+    cfg: Config, ref: TargetRef, ticket: Ticket, prepared: PreparedAgentLaunch,
+    operator: Operator, worker: str, options: LaunchOptions, scope: run_state.TmpScope,
+    hard: float | None, wrap: float | None,
+) -> AgentSessionResult:
+    assist = worker if operator.is_human else None
+    if assist or worker != operator.name:
+        action = "assisting on owner-held step" if assist else "overriding this session only"
+        _report(f"Launch: agent {worker} {action} (operator={operator.name}; ticket routing unchanged)")
+    _report(f"Launch: agent {worker} -> {prepared.agent.name} (cli={prepared.agent.cli})")
+    _report(f"Launch: found agent CLI at {prepared.cli_path}")
+    _echo_launch_iteration(cfg, ref, ticket)
+    before = None
+
+    def freeze_state() -> None:
+        nonlocal before
+        before = _diagnostic_ticket_state(ref)
+
+    try:
+        session = spawn_agent_session(
+            cfg, ref, ticket, prepared.agent,
+            env=run_state.apply_tmp_env(prepared.env, scope),
+            actor=options.actor,
+            log_message=_launch_log_message(operator.name, worker, prepared.agent.name),
+            name=ticket.title or "", discussion=_is_discussion_bootstrap(ref),
+            prompt_suffix=_agent_args_prompt_suffix(list(options.args)),
+            launch_context=options.launch_context, composed_prompt=prepared.prompt,
+            liveness_interval=options.limits.liveness_interval, session_limit=hard,
+            wrap_delay=wrap, warn_blackboard=True, assist_agent=assist,
+            before_spawn=freeze_state,
+        )
+    except AgentCliNotFound:
+        raise
+    except FileNotFoundError as exc:
+        raise LaunchBail(2, missing_launch_file_message(exc)) from exc
+    _report(f"Launch: agent exited with code {session.exit_code}")
+    if isinstance(ref, TaskRef):
+        _warn_unsignalled_advance(ref, before, done_signalled=session.done_signalled)
+    return session
+
+
+def run_ticket(
+    cfg: Config, ref: TargetRef, options: LaunchOptions, tmp_scope: run_state.TmpScope,
+) -> LaunchResult:
+    """Run a step, then follow only successful advances to another step."""
+    bootstrap = isinstance(ref, BootstrapRef)
+    slug = ref.id_slug
+    steps = 0
+    entered = after_script = False
+    scripts: set[str | None] = set()
+    override = options.agent_override
+    elapsed = 0.0
+    executor = session_kind = None
+    handlers = ExitStack()
+    code = 0
+
+    def finish(reason: str, status: int, detail: str = "", cause: BaseException | None = None) -> LaunchResult:
+        if after_script and reason in {"refused", "agent-refused"}:
+            detail = (f"Cannot continue {slug}: ticket.py left {ticket.step} open, but {detail} "
+                      "The deterministic work was kept; no agent was started.")
+        return LaunchResult(reason, status, " ".join(detail.splitlines()), session_kind,
+                            executor is not None, entered, elapsed, cause, executor)
+
+    try:
+        while True:
+            # Recheck from disk after enter and before a same-step agent handoff.
+            if failure := exit_failure(cfg, ref):
+                return finish("exit-failed", 1, f"Cannot launch {slug}: {failure}")
+            ticket = read_ticket(ref)
+            changed = False
+            if isinstance(ref, TaskRef):
+                if not isinstance(ticket.status, str) or ticket.status not in VALID_STATUSES:
+                    assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
+                workflow = ticket.workflow
+                # A removed workflow must be named even for an undescribed stub.
+                if isinstance(workflow, str) and ticket.status not in TERMINAL_STATUSES:
+                    load_workflow(cfg, workflow)
+                if isinstance(workflow, dict) and workflow.get("git", "main") != "main":
+                    _bail(f"Cannot launch {slug}: workflow.git {workflow['git']!r}: {REMOVED_GIT_FIELD_HINT}")
+                if "delegate" in ticket.frontmatter:
+                    _bail(f"Cannot run {slug} directly: it requires its frozen delegate.")
+                ticket, changed = prepared_copy(cfg, ref, ticket)
+            role = _explicit_step_role(ticket.current_step())
+            if steps and role != "agent":
+                override = None
+            command_script = bootstrap and script_entry_point(ref) is not None
+            operator = None if command_script else _target_operator(cfg, ref, ticket)
+            if operator and operator.is_human and not (options.allow_assist and override and not steps):
+                if steps:
+                    return finish("handoff", 0, f"{slug}: next step hands off to {operator.name}; returning to caller")
+                hint = " Pass `--agent <type>` to run one explicit assisting session on this human step." if options.allow_assist else ""
+                return finish("handoff", 2, f"Cannot launch {slug}: its current step hands off to the owner "
+                              f"({operator.name}), not to an agent.{hint}")
+            if operator is None and not command_script:
+                _bail(f"Cannot launch {slug}: it has no current step, so there is no operator to route to.")
+            script = command_script or (
+                not bootstrap and ticket.step not in scripts and script_entry_point(ref, ticket, cfg=cfg) is not None
+            )
+            if not steps and not entered and not after_script:
+                _report(f"Launch: task {slug} (status={ticket.status if not bootstrap else 'n/a'}, "
+                        f"operator={_operator_display(cfg, ref, ticket)})", err=command_script)
+            if script and not bootstrap:
+                if ticket.status == "blocked":
+                    return finish("blocked", 2, f"Cannot launch {slug}: its script is blocked. "
+                                  f"Answer with `coga unblock {slug} --answer ...`.")
+                if options.args and not steps:
+                    _bail(f"Cannot pass trailing arguments to {slug}: its ticket.py has lifecycle state, "
+                          "and a stateful script takes no launch arguments. Record the input in the ticket instead.")
+            if options.max_steps is not None and steps >= options.max_steps:
+                return finish("step-limit", 1, f"exceeded {options.max_steps} unattended steps")
+            hard, wrap = options.limits.caps(elapsed)
+            if options.limits.budget is not None and hard is not None and hard <= 0:
+                return finish("budget-spent", 1, f"session limit exhausted, resume with coga launch {slug}")
+            if not script:
+                if options.agent_refusal:
+                    return finish("agent-refused", 0, options.agent_refusal)
+                if not interactive_stdio_has_tty():
+                    if after_script:
+                        _bail("its agent phase requires a TTY (stdin and stdout must both be terminals).")
+                    if ticket.status == "blocked":
+                        _bail(f"Cannot launch {slug}: it is blocked, and only an interactive launch from a TTY "
+                              f"can resume it. Run `coga status --blocked`, then `coga unblock {slug} --answer \"...\"`.")
+                    _refuse_tty_launch(ref)
+                if ticket.status == "blocked" and not open_blockers(ref.ticket_path):
+                    _bail(f"Cannot launch {slug}: it is blocked but has no open blocker asks to resolve.")
+                assert operator is not None
+                worker = operator.name if override is None else override
+                agent = cfg.agent_type(worker)
+                if shutil.which(agent.cli) is None:
+                    _bail(agent_cli_missing_message(agent.name, agent.cli))
+
+            if isinstance(ref, TaskRef) and not entered and not after_script:
+                if run_enter_before_step(cfg, ref, ticket.workflow, tmp_scope):
+                    entered = True
+                    cfg = load_config(cfg.repo_root)
+                    continue
+
+            if script:
+                env = build_launch_env(cfg, ticket.secrets)
+            else:
+                prepared = prepare_agent_launch(
+                    cfg, ref, ticket, worker, launch_context=options.launch_context,
+                    discussion=_is_discussion_bootstrap(ref),
+                )
+            if isinstance(ref, TaskRef):
+                commit_launch_preparation(cfg, ref, ticket, changed, options.actor)
+
+            before_step = ticket.step
+            session = None
+            code = 0
+            if script:
+                scripts.add(ticket.step)
+                phase = run_script_phase(
+                    cfg, ref, ticket, stateless=bootstrap, args=options.args if bootstrap else (),
+                    failure_important=options.failure_important, tmp_scope=tmp_scope, env=env,
+                )
+                if phase.ran:
+                    executor = "script"
+                code = phase.exit_code
+            else:
+                if options.handle_signals and session_kind is None:
+                    for sig in (signal.SIGINT, signal.SIGTERM):
+                        handlers.callback(signal.signal, sig, signal.getsignal(sig))
+                        signal.signal(sig, _on_signal)
+                prior = open_blockers(ref.ticket_path) if not bootstrap else []
+                if ticket.status == "blocked":
+                    _report(f"Launch: {slug} is blocked — resuming interactively to resolve the open asks.")
+                session = _agent_session(cfg, ref, ticket, prepared, operator, worker, options, tmp_scope, hard, wrap)
+                executor = "agent"
+                after_script = False
+                elapsed += session.elapsed_seconds
+                session_kind, code = session.termination_kind, session.exit_code
+                if session.exec_failed:
+                    return finish("exec-failed", code, f"agent failed to start (exited with code {code})")
+
+            # One precedence order for both executors. A stronger reason
+            # never replaces a failing child's exit code with success.
+            if failure := exit_failure(cfg, ref):
+                return finish("exit-failed", code or 1, f"{failure} Stopping before the next step.")
+            if not bootstrap:
+                if not ref.ticket_path.exists():
+                    return finish("gone", code, f"task removed by {executor}")
+                # A failed script already read this exact path for its notification.
+                after = phase.ticket if script and code else read_ticket(ref)
+                if after is not None and after.status == "blocked":
+                    asks = open_blockers(ref.ticket_path)
+                    if not session or session_kind != "timeout" or any(ask not in prior for ask in asks):
+                        return finish("blocked", code, "; ".join(ask.reason for ask in asks) or "blocked")
+            if session and session_kind == "timeout":
+                return finish("timeout", code, session.termination_reason or "liveness limit reached without a done signal")
+            if code:
+                if script:
+                    return finish("script-failed", code, last_line(phase.stderr_tail or ""))
+                return finish("crashed", code, f"agent exited with code {code}")
+            if bootstrap:
+                if session and session_kind != "done":
+                    return finish("ended", 0, f"{slug} ended without its done signal ({session_kind})")
+                return finish("done", 0)
+            if not isinstance(after.status, str) or after.status not in VALID_STATUSES:
+                _bail(f"{slug}: invalid status {after.status!r}")
+            if after.status != "active":
+                return finish(after.status, 0, f"{slug}: task is {after.status}")
+            if after.step != before_step:
+                steps += 1
+                entered = after_script = False
+                if role != "agent":
+                    override = None
+            elif script:
+                after_script = True
+            else:
+                return finish("unchanged", 0, f"{slug}: still on {after.step}; stopping")
+            if script:
+                # Reload only for a handoff. A broken config cannot mask an exit failure.
+                cfg = load_config(cfg.repo_root)
+    except AgentCliNotFound as exc:
+        return finish("exec-failed", 2, f"Failed to spawn agent: {agent_cli_missing_message(agent.name, agent.cli)}", exc)
+    except StepScriptError as exc:
+        return finish("enter-failed", exc.code or 1, f"Cannot start {slug} step {ticket.step}: {exc}; the step did not run.", exc)
+    except LAUNCH_PREP_ERRORS as exc:
+        return finish("refused", code or 2, refusal_message(slug, exc), exc)
+    except LaunchBail as exc:
+        return finish("refused", code or exc.code, exc.reason, exc)
+    except (AgentPreparationError, ComposeError, ConfigError, SecretError, OperatorResolutionError,
+            TaskValidationError, TaskFileError, TicketError, TaskNotFoundError, ValueError, OSError) as exc:
+        return finish("refused", code or 2, str(exc), exc)
+    finally:
+        handlers.close()
+
+
+def commit_launch_preparation(
+    cfg: Config, ref: TaskRef, ticket: Ticket, changed: bool, actor: str,
+) -> None:
+    """Validate the prospective ticket and persist only a real preparation."""
+    assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
+    if changed:
+        ticket.write(ref.ticket_path)
+        append_log(cfg, ref.id_slug, actor, preparation_log_message(ticket))
 
 
 @contextmanager
@@ -170,6 +444,8 @@ DEFAULT_DISCUSSION_TEMPLATES = {
     "claude": "--append-system-prompt {prompt}",
     "codex": "-c developer_instructions={prompt}",
 }
+
+
 def _onboarding_missing_message() -> str:
     """Explain a `coga build` miss without claiming why the ticket is gone."""
     return (
@@ -181,45 +457,87 @@ def _onboarding_missing_message() -> str:
     )
 
 
+def _target(task: str) -> tuple[Config, TargetRef]:
+    try:
+        cfg = load_config()
+        return cfg, resolve_target(cfg, task)
+    except TaskNotFoundError as exc:
+        if task == ONBOARDING_TASK and not any(t.id_slug.startswith(task) for t in list_tasks(cfg)):
+            _bail(f"{exc}\n{_onboarding_missing_message()}")
+        _bail(str(exc))
+    except ConfigError as exc:
+        _bail(str(exc))
+
+
+@_launch_error_boundary()
+def read_only_launch(task: str, args: list[str] | None = None) -> LaunchResult:
+    """Dispatch a stateless reader without session setup or a scratch sweep."""
+    try:
+        cfg = load_config(require_user=False)
+        ref = resolve_target(cfg, task)
+        if not isinstance(ref, BootstrapRef) or script_entry_point(ref) is None:
+            _bail("--read-only requires a bootstrap target with an exact ticket.py entry.")
+        ticket = read_ticket(ref)
+        with run_state.launch_tmp_scope(cfg, sweep=False) as scope:
+            result = run_script_phase(
+                cfg, ref, ticket, stateless=True, read_only=True, args=args or (), tmp_scope=scope,
+            )
+    except (ConfigError, tomllib.TOMLDecodeError, TaskNotFoundError, TicketError, SecretError, OSError) as exc:
+        _bail(str(exc))
+    return LaunchResult("script-failed" if result.exit_code else "done", result.exit_code,
+                        launched=True, executor="script")
+
+
+def _reject_delegate_args(ref: TaskRef) -> None:
+    _bail(f"Cannot pass trailing arguments to delegated period {ref.id_slug}; "
+          "its frozen target owns a fixed command.")
+
+
+@_launch_error_boundary()
+def prompt_report(task: str, args: list[str] | None = None, agent_override: str | None = None) -> LaunchResult:
+    """Compose only. Even a delegated report runs no hook or ticket code."""
+    from coga.recurring import RecurringError, assert_frozen_delegation, frozen_task_delegate, resolve_agent_delegate
+
+    cfg, ref = _target(task)
+    try:
+        ticket = read_ticket(ref)
+        if isinstance(ref, TaskRef):
+            if "delegate" in ticket.frontmatter:
+                if args:
+                    _reject_delegate_args(ref)
+                delegate = frozen_task_delegate(ref, ticket)
+                assert delegate is not None
+                assert_frozen_delegation(ref, ticket, require_step=False)
+                ref = resolve_agent_delegate(cfg, delegate)
+                ticket = read_ticket(ref)
+            elif isinstance(ticket.workflow, str) and ticket.status not in TERMINAL_STATUSES:
+                load_workflow(cfg, ticket.workflow)
+        if script_entry_point(ref, ticket, cfg=cfg) is not None:
+            _bail(f"Cannot report an agent prompt for {ref.id_slug}: ticket.py runs before "
+                  "composition and may complete the step. --prompt-report does not execute ticket code.")
+        if agent_override is not None:
+            cfg.agent_type(agent_override)
+        composition = compose_prompt_report(cfg, ref, ticket, launch_context="attended")
+    except (RecurringError, ComposeError, TaskFileError, TicketError, ConfigError, WorkflowError, OSError, ValueError) as exc:
+        _bail(str(exc))
+    _report(_format_prompt_report(ref.id_slug, composition))
+    _report_warnings(ref)
+    return LaunchResult()
+
+
+def _report_warnings(ref: TargetRef) -> None:
+    for check in (blackboard_size_warning, uncomposed_sections_warning):
+        if warning := check(ref.ticket_path):
+            _report(f"Warning: {warning}", fg="yellow", err=True)
+
+
 @_launch_error_boundary()
 def launch(
-    task: str,
-    args: list[str] | None = None,
-    agent_override: str | None = None,
-    prompt_report: bool = False,
-    liveness_interval: float | None = None,
-    session_limit: float | None = None,
-    return_timeout: bool = False,
+    task: str, args: list[str] | None = None, agent_override: str | None = None,
+    liveness_interval: float | None = None, session_limit: float | None = None,
     script_failure_important: bool = False,
-    read_only: bool = False,
 ) -> LaunchResult:
-    """Launch with ordinary Python defaults, returning a result or LaunchBail.
-
-    Queue callers use the specialized recurring/delegation entry points below.
-    No command-line parser objects or process exits cross this boundary.
-    """
-    if read_only:
-        if (
-            agent_override is not None or prompt_report or liveness_interval is not None
-            or session_limit is not None or return_timeout or script_failure_important
-        ):
-            _bail("--read-only cannot be combined with agent, report or REPL options.")
-        try:
-            cfg = load_config(require_user=False)
-            ref = resolve_target(cfg, task)
-            if not isinstance(ref, BootstrapRef) or script_entry_point(ref) is None:
-                _bail("--read-only requires a bootstrap target with an exact ticket.py entry.")
-            ticket = read_ticket(ref)
-            # Read-only dispatch may create only its own tmp area: it never
-            # sweeps other launches' scratch.
-            with run_state.launch_tmp_scope(cfg, sweep=False) as scope:
-                result = run_script_phase(
-                    cfg, ref, ticket, stateless=True, read_only=True, args=args or (),
-                    tmp_scope=scope,
-                )
-        except (ConfigError, tomllib.TOMLDecodeError, TaskNotFoundError, TicketError, SecretError, OSError) as exc:
-            _bail(str(exc))
-        return LaunchResult(kind="script", exit_code=result.exit_code)
+    """Admit an attended launch and translate its stop into the CLI contract."""
     from coga.argv import help_requested
     from coga.launch_script import run_bootstrap_script_help
 
@@ -227,26 +545,54 @@ def launch(
         code = run_bootstrap_script_help(task, args or ())
         if code is not None:
             return LaunchResult(exit_code=code)
-    return _launch(
-        task,
-        args=args,
-        agent_override=agent_override,
-        prompt_report=prompt_report,
-        liveness_interval=liveness_interval,
-        session_limit=session_limit,
-        return_timeout=return_timeout,
-        script_failure_important=script_failure_important,
-        # The public CLI spelling is always attended: a human typed it and is
-        # in the REPL. Queue conduct is selected by the in-process seams
-        # below, never by a flag an ordinary launch could pass.
-        launch_context="attended",
-        before_final_spawn=None,
-        require_agent_target=False,
-        record_launch=True,
-        recurring_authorized=False,
-        format_bridge=not prompt_report,
+    cfg, ref = _target(task)
+    options = LaunchOptions(
+        args=tuple(args or ()), agent_override=agent_override, allow_assist=True,
+        actor=f"human:{cfg.current_user}", limits=LaunchLimits(liveness_interval, session_limit),
+        failure_important=script_failure_important, handle_signals=True,
     )
+    delegated = False
+    if isinstance(ref, TaskRef):
+        from coga.session import owns_session
 
+        if ref.directory == "recurring":
+            from coga.recurring_runner import recurring_owner_refusal
+
+            if refusal := recurring_owner_refusal(cfg):
+                _bail(refusal)
+        # Temporary format migration for outermost ordinary launches only.
+        if owns_session():
+            from coga.format_bridge import admit
+
+            code = admit(cfg, sweep=False)
+            if code is not None:
+                raise LaunchBail(code)
+        try:
+            delegated = "delegate" in read_ticket(ref).frontmatter
+        except (TicketError, OSError) as exc:
+            _bail(str(exc))
+        if delegated and args:
+            _reject_delegate_args(ref)
+
+    with run_state.launch_tmp_scope(cfg) as scope:
+        if delegated:
+            from coga.recurring_runner import run_delegated_task
+
+            result = run_delegated_task(cfg, ref, options, scope)
+        else:
+            result = run_ticket(cfg, ref, options, scope)
+    if result.exit_code:
+        if result.reason == "script-failed" or (result.reason == "gone" and result.executor == "script"):
+            _report(f"Script exited with {result.exit_code}.", fg="yellow", err=True)
+        if result.reason == "timeout":
+            _report(f"Agent timed out: {result.detail} — exit {result.exit_code}.", fg="yellow", err=True)
+            raise LaunchBail(result.exit_code)
+        raise LaunchBail(result.exit_code, result.detail, script_failed=result.reason == "script-failed")
+    if result.reason == "blocked":
+        _report(f"{ref.id_slug}: task status is 'blocked'")
+    elif result.detail:
+        _report(result.detail)
+    return result
 
 
 @_launch_error_boundary()
@@ -255,1049 +601,18 @@ def launch_recurring_period(
     session_limit: float | None, launch_context: LaunchContext,
     agent_spawn_refusal: str | None = None,
 ) -> LaunchResult:
-    """Launch one locally admitted recurring period."""
-    return _launch(
-        task, args=None, agent_override=agent_override, prompt_report=False,
-        liveness_interval=liveness_interval, session_limit=session_limit, return_timeout=True,
-        script_failure_important=True, launch_context=launch_context,
-        before_final_spawn=None, require_agent_target=False,
-        record_launch=True, recurring_authorized=True,
-        agent_spawn_refusal=agent_spawn_refusal,
+    """Run a period already admitted by recurring, without owner assists."""
+    cfg, ref = _target(task)
+    options = LaunchOptions(
+        agent_override=agent_override, launch_context=launch_context, actor=f"human:{cfg.current_user}",
+        limits=LaunchLimits(liveness_interval, session_limit), agent_refusal=agent_spawn_refusal,
+        failure_important=True, handle_signals=True,
     )
-
-
-@_launch_error_boundary()
-def launch_with_before_spawn(
-    task: str, *, agent_override: str | None, liveness_interval: float | None,
-    session_limit: float | None, return_timeout: bool, launch_context: LaunchContext,
-    before_spawn: Callable[[], None],
-) -> LaunchResult:
-    """Start delegated period bookkeeping just before spawning its agent."""
-    return _launch(
-        task, args=None, agent_override=agent_override, prompt_report=False,
-        liveness_interval=liveness_interval, session_limit=session_limit, return_timeout=return_timeout,
-        script_failure_important=False, launch_context=launch_context,
-        before_final_spawn=lambda _: before_spawn(), require_agent_target=True,
-        record_launch=True, recurring_authorized=False,
-    )
-
-
-def _launch(
-    task: str,
-    *,
-    args: list[str] | None,
-    agent_override: str | None,
-    prompt_report: bool,
-    liveness_interval: float | None,
-    session_limit: float | None,
-    return_timeout: bool,
-    script_failure_important: bool,
-    launch_context: LaunchContext,
-    before_final_spawn: Callable[[Ticket], None] | None,
-    require_agent_target: bool,
-    record_launch: bool,
-    recurring_authorized: bool,
-    agent_spawn_refusal: str | None = None,
-    format_bridge: bool = False,
-) -> LaunchResult:
-    """Run the fixed launch phases; each may finish without starting an agent."""
-    invocation = _LaunchInvocation(
-        task=task,
-        args=args,
-        agent_override=agent_override,
-        prompt_report=prompt_report,
-        liveness_interval=liveness_interval,
-        session_limit=session_limit,
-        return_timeout=return_timeout,
-        script_failure_important=script_failure_important,
-        launch_context=launch_context,
-        before_final_spawn=before_final_spawn,
-        require_agent_target=require_agent_target,
-        record_launch=record_launch,
-        recurring_authorized=recurring_authorized,
-        agent_spawn_refusal=agent_spawn_refusal,
-        format_bridge=format_bridge,
-    )
-    result = invocation._prepare_target()
-    if result is not None:
-        # Admission finished the launch (including a delegated period, which
-        # ran its own `_launch` with its own scope).
-        return result
-    with ExitStack() as stack:
-        # One tmp scope covers the whole supervised step chain. A prompt
-        # report executes nothing, so it creates no run state.
-        if not invocation.prompt_report:
-            invocation.tmp_scope = stack.enter_context(
-                run_state.launch_tmp_scope(invocation.cfg)
-            )
-        invocation._refuse_removed_git_mode()
-        for prepare in (
-            invocation._classify_target,
-            invocation._run_initial_script,
-            invocation._prepare_agent,
-        ):
-            result = prepare()
-            if result is not None:
-                break
-        else:
-            result = invocation._supervise_steps()
+    with run_state.launch_tmp_scope(cfg) as scope:
+        result = run_ticket(cfg, ref, options, scope)
+    if result.detail:
+        _report(result.detail, err=True)
     return result
-
-
-class _LaunchInvocation:
-    """Mutable state of one launch, shared by its fixed phases and cleanup.
-
-    Preparation establishes cfg/ref/boundary; classification establishes ticket,
-    routing and blocker state. Later phases refresh those same fields after
-    moving syncs. The instance is never shared between launches.
-    """
-
-    def __init__(
-        self,
-        task: str,
-        *,
-        args: list[str] | None,
-        agent_override: str | None,
-        prompt_report: bool,
-        liveness_interval: float | None,
-        session_limit: float | None,
-        return_timeout: bool,
-        script_failure_important: bool,
-        launch_context: LaunchContext,
-        before_final_spawn: Callable[[Ticket], None] | None,
-        require_agent_target: bool,
-        record_launch: bool,
-        recurring_authorized: bool,
-        agent_spawn_refusal: str | None = None,
-        format_bridge: bool = False,
-    ) -> None:
-        self.task = task
-        self.format_bridge = format_bridge
-        self.args = args
-        self.agent_override = agent_override
-        self.prompt_report = prompt_report
-        self.liveness_interval = liveness_interval
-        self.session_limit = session_limit
-        self.return_timeout = return_timeout
-        self.script_failure_important = script_failure_important
-        self.launch_context = launch_context
-        # File-backed prompt layers resolved by the entry preflight and handed
-        # to the first step's one composition (see `_launch`).
-        self.resolved_layers: ResolvedPromptLayers | None = None
-        self.before_final_spawn = before_final_spawn
-        self.require_agent_target = require_agent_target
-        self.record_launch = record_launch
-        self.recurring_authorized = recurring_authorized
-        self.agent_spawn_refusal = agent_spawn_refusal
-        self.tmp_scope: run_state.TmpScope | None = None
-
-    def _prepare_target(self) -> LaunchResult | None:
-        """Resolve and admit the current target, including delegated periods."""
-        self.launch_args = list(self.args or [])
-
-        try:
-            self.cfg = load_config()
-        except ConfigError as exc:
-            _bail(str(exc))
-
-        try:
-            self.ref = resolve_target(self.cfg, self.task)
-        except TaskNotFoundError as exc:
-            if self.task == ONBOARDING_TASK and not any(
-                t.id_slug.startswith(self.task) for t in list_tasks(self.cfg)
-            ):
-                _bail(f"{exc}\n{_onboarding_missing_message()}")
-            _bail(str(exc))
-
-        if (
-            isinstance(self.ref, TaskRef)
-            and self.ref.directory == "recurring"
-            and not self.prompt_report
-            and not self.recurring_authorized
-        ):
-            from coga.recurring_runner import recurring_owner_refusal
-
-            refusal = recurring_owner_refusal(self.cfg)
-            if refusal is not None:
-                _bail(refusal)
-
-        if self.format_bridge and isinstance(self.ref, TaskRef):
-            # Temporary (simplify/13): removed by simplify/9 after 2027-01-31.
-            # Only the outermost ordinary launch checks; ownership was fixed
-            # when the CLI began its session.
-            from coga.session import owns_session
-
-            if owns_session():
-                from coga.format_bridge import admit
-
-                code = admit(self.cfg, sweep=False)
-                if code is not None:
-                    raise LaunchBail(code)
-
-        if not self.prompt_report and (failure := exit_failure(self.cfg, self.ref)) is not None:
-            _bail(f"Cannot launch {self.ref.id_slug}: {failure}", exit_code=1)
-
-        if isinstance(self.ref, TaskRef):
-            try:
-                frozen_ticket = read_ticket(self.ref)
-            except TicketNotFoundError as exc:
-                # A successful recurring-state migration can retire this done run.
-                _bail(str(exc))
-            status = frozen_ticket.status
-            if not self.prompt_report and (
-                not isinstance(status, str) or status not in VALID_STATUSES
-            ):
-                assert_task_valid(
-                    self.cfg, self.ref, action="launch", ticket_override=frozen_ticket,
-                )
-            if "delegate" in frozen_ticket.frontmatter:
-                if self.agent_spawn_refusal is not None:
-                    _report(
-                        f"Cannot continue {self.ref.id_slug}: its delegated phase needs "
-                        f"an agent, but {self.agent_spawn_refusal} No agent was started.",
-                        fg='yellow',
-                        err=True,
-                    )
-                    return LaunchResult('agent-refused' if self.return_timeout else None)
-                if self.launch_args:
-                    _bail(
-                        f"Cannot pass trailing arguments to delegated period "
-                        f"{self.ref.id_slug}; its frozen target owns a fixed command."
-                    )
-                if self.prompt_report:
-                    from coga.recurring import (
-                        RecurringError,
-                        assert_frozen_delegation,
-                        frozen_task_delegate,
-                        resolve_agent_delegate,
-                    )
-
-                    try:
-                        delegate = frozen_task_delegate(self.ref, frozen_ticket)
-                        if delegate is None:
-                            raise RecurringError(
-                                f"delegating recurring task {self.ref.id_slug} is "
-                                "missing its frozen target"
-                            )
-                        resolve_agent_delegate(self.cfg, delegate)
-                        assert_frozen_delegation(
-                            self.ref, frozen_ticket, require_step=False
-                        )
-                    except RecurringError as exc:
-                        _bail(str(exc))
-                    return _launch(
-                        delegate,
-                        args=None,
-                        agent_override=self.agent_override,
-                        prompt_report=True,
-                        liveness_interval=self.liveness_interval,
-                        session_limit=self.session_limit,
-                        return_timeout=self.return_timeout,
-                        script_failure_important=self.script_failure_important,
-                        launch_context=self.launch_context,
-                        before_final_spawn=None,
-                        require_agent_target=False,
-                        record_launch=True,
-                        recurring_authorized=False,
-                    )
-
-                from coga.recurring_runner import _run_delegated_task
-
-                delegated = _run_delegated_task(
-                    self.cfg,
-                    self.ref,
-                    agent_override=self.agent_override,
-                    liveness_interval=self.liveness_interval,
-                    session_limit=self.session_limit,
-                    launch_context=self.launch_context,
-                )
-                if self.return_timeout:
-                    return LaunchResult(delegated.kind, delegated.exit_code, delegated.detail)
-                if delegated.exit_code:
-                    raise LaunchBail(delegated.exit_code)
-                return LaunchResult()
-
-        self.resolved_target_slug = self.ref.id_slug
-        self.is_bootstrap = isinstance(self.ref, BootstrapRef)
-        self.script_steps_run: set[str | None] = set()
-        return None
-
-    def _refuse_removed_git_mode(self) -> None:
-        """Refuse a frozen snapshot that still declares a removed `git:` mode.
-
-        Running it would skip the branch the ticket expects; the migration
-        rewrites it to `enter`/`exit` step scripts.
-        """
-        if self.prompt_report or not isinstance(self.ref, TaskRef):
-            return
-        try:
-            workflow = read_ticket(self.ref).workflow
-        except (OSError, UnicodeError, TicketError):
-            return  # classification reports the unreadable ticket
-        if isinstance(workflow, dict) and workflow.get("git", "main") != "main":
-            _bail(
-                f"Cannot launch {self.ref.id_slug}: workflow.git "
-                f"{workflow['git']!r}: {REMOVED_GIT_FIELD_HINT}"
-            )
-
-    def _classify_target(self) -> LaunchResult | None:
-        """Read and classify the ticket in this checkout."""
-        self.source_ticket_bytes = self.ref.ticket_path.read_bytes()
-        self.ticket = Ticket.parse(self.source_ticket_bytes.decode("utf-8"))
-        try:
-            workflow = self.ticket.workflow
-            # A live ticket's bare workflow ref is frozen at launch; load it
-            # here so an unknown name fails before routing or a report.
-            if (
-                isinstance(self.ref, TaskRef)
-                and isinstance(workflow, str)
-                and self.ticket.status not in TERMINAL_STATUSES
-            ):
-                load_workflow(self.cfg, workflow)
-            self.entry = script_entry_point(self.ref, self.ticket, cfg=self.cfg)
-        except (OSError, ValueError, ConfigError, WorkflowError) as exc:
-            _bail(str(exc))
-        if self.require_agent_target and self.entry is not None:
-            _bail(
-                f"Cannot launch {self.ref.id_slug} through the agent-only in-process "
-                "delegation seam: the target carries ticket.py."
-            )
-        if self.entry is not None and not self.is_bootstrap and self.launch_args:
-            # Only a stateless command ticket takes operands. Refuse before any
-            # secret, preparation, lifecycle, or log effect: arguments to a
-            # stateful script would be hidden mutable input (coga/extension-model).
-            _bail(
-                f"Cannot pass trailing arguments to {self.ref.id_slug}: its "
-                "ticket.py has lifecycle state, and a stateful script takes no "
-                "launch arguments. Record the input in the ticket instead."
-            )
-        if self.entry is not None and self.prompt_report:
-            _bail(
-                f"Cannot report an agent prompt for {self.ref.id_slug}: ticket.py runs "
-                "before composition and may complete the step. --prompt-report "
-                "does not execute ticket code."
-            )
-
-        if self.prompt_report:
-            if self.agent_override is not None:
-                try:
-                    self.cfg.agent_type(self.agent_override)
-                except ConfigError as exc:
-                    _bail(str(exc))
-            self.ticket = self._read(self.ref)
-            try:
-                composition = compose_prompt_report(
-                    self.cfg, self.ref, self.ticket, launch_context=self.launch_context
-                )
-            except ComposeError as exc:
-                _bail(str(exc))
-            _report(_format_prompt_report(self.ref.id_slug, composition))
-            warning = blackboard_size_warning(self.ref.ticket_path)
-            if warning:
-                _report(f"Warning: {warning}", fg='yellow', err=True)
-            warning = uncomposed_sections_warning(self.ref.ticket_path)
-            if warning:
-                _report(f"Warning: {warning}", fg='yellow', err=True)
-            return LaunchResult()
-
-        _report(
-            f"Launch: task {self.ref.id_slug} "
-            f"(status={self.ticket.status if not self.is_bootstrap else 'n/a'}, "
-            f"operator={_operator_display(self.cfg, self.ref, self.ticket)})",
-            err=self.is_bootstrap and self.entry is not None,
-        )
-
-        # A terminal ticket is closed: launching it must not restart its frozen
-        # workflow. Re-preparing would re-seed `step: 1` and quietly reopen
-        # finished work. Refuse loud.
-        if (
-            not self.is_bootstrap
-            and isinstance(self.ref, TaskRef)
-            and self.ticket.status in TERMINAL_STATUSES
-        ):
-            _bail(
-                f"Cannot launch {self.ref.id_slug}: it is {self.ticket.status}, a terminal "
-                "status; nothing to launch. Launch a different ticket."
-            )
-
-        self.blocked_resume = False
-        if not self.is_bootstrap and isinstance(self.ref, TaskRef) and self.ticket.status == "blocked":
-            if self.entry is not None:
-                _bail(
-                    f"Cannot launch {self.ref.id_slug}: its script is blocked. "
-                    f"Answer with `coga unblock {self.ref.id_slug} --answer ...`."
-                )
-            if interactive_stdio_has_tty():
-                if not open_blockers(self.ref.ticket_path):
-                    _bail(
-                        f"Cannot launch {self.ref.id_slug}: it is blocked but has no "
-                        "open blocker asks to resolve. Record a blocker with "
-                        f"`coga block --task {self.ref.id_slug} --reason \"...\"` or "
-                        "repair the task state before launching."
-                    )
-                self.blocked_resume = True
-                _report(
-                    f"Launch: {self.ref.id_slug} is blocked — resuming "
-                    "interactively to resolve the open asks."
-                )
-            else:
-                _bail(
-                    f"Cannot launch {self.ref.id_slug}: it is blocked, and only an "
-                    f"interactive launch from a TTY can resume it to resolve the "
-                    f"blocker in-session. Run `coga status --blocked` to read the "
-                    f"open ask, then `coga unblock {self.ref.id_slug} --answer \"...\"` "
-                    f"to resume."
-                )
-
-        if not self.is_bootstrap and isinstance(self.ref, TaskRef):
-            # Preparation can change every routing input, so classify the
-            # recorded assist from the prepared ticket. This also refuses an
-            # unlaunchable ticket before any enter script, secret or write.
-            self.operator, self.current_step = _prospective_launch_identity(self.cfg, self.ref, self.ticket)
-        else:
-            try:
-                self.operator = _target_operator(self.cfg, self.ref, self.ticket)
-            except OperatorResolutionError as exc:
-                # A script command ticket runs no agent, so it must not require
-                # one. If its ticket.py vanishes before running, the agent
-                # handoff re-derives the operator and refuses then.
-                if not (self.is_bootstrap and self.entry is not None):
-                    _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-                    return LaunchResult()
-                self.operator = None
-            self.current_step = self.ticket.current_step()
-        # A strict human assist: an explicit override running one visible session on
-        # a step the workflow hands to a human. Decided by the step's *role*, so an
-        # explicitly declared agent step is never mistaken for a handoff, and a
-        # human whose nickname matches an agent type is never mistaken for an agent.
-        self.human_assist = (
-            not self.is_bootstrap
-            and self.agent_override is not None
-            and self.operator is not None
-            and self.operator.is_human
-        )
-        return None
-
-    def _run_initial_script(self) -> LaunchResult | None:
-        """Run deterministic work before any agent-only preparation."""
-
-        if self.entry is not None:
-            try:
-                if isinstance(self.ref, TaskRef):
-                    # Gate the handoff on the prepared step: a stepless ticket
-                    # sits with its owner until preparation seeds step 1.
-                    prepared = _prepare_for_launch(self.cfg, self.ref, self.ticket)
-                    _refuse_human_handoff_launch(self.cfg, self.ref, self.ticket, self.agent_override)
-                    if prepared:
-                        build_launch_env(self.cfg, self.ticket.secrets)
-                        _commit_launch_preparation(self.cfg, self.ref, self.ticket)
-
-                self.script_outcome = run_script_chain(
-                    self.cfg,
-                    self.ref,
-                    self.ticket,
-                    self.script_steps_run,
-                    args=self.launch_args if self.is_bootstrap else (),
-                    failure_important=self.script_failure_important,
-                    tmp_scope=self.tmp_scope,
-                )
-                self.cfg = self.script_outcome.cfg or self.cfg
-                self.ref = self.script_outcome.ref or self.ref
-                self.is_bootstrap = isinstance(self.ref, BootstrapRef)
-                if self.script_outcome.ticket is not None:
-                    self.ticket = self.script_outcome.ticket
-                if self.script_outcome.exit_code != 0:
-                    _exit_failed_script(
-                        self.script_outcome.exit_code, self.script_outcome.stop_reason,
-                        script_failed=self.script_outcome.script_failed,
-                    )
-
-                if not self.script_outcome.needs_agent:
-                    if self.script_outcome.stop_reason:
-                        _report(self.script_outcome.stop_reason, err=self.is_bootstrap)
-                    return LaunchResult('script' if self.return_timeout else None)
-
-                if self.script_outcome.ticket is None:
-                    _bail(
-                        f"Cannot continue {self.ref.id_slug}: ticket.py left no "
-                        "ticket state for an agent handoff."
-                    )
-                if self.agent_spawn_refusal is not None:
-                    _report(
-                        f"Cannot continue {self.ref.id_slug}: ticket.py left "
-                        f"{_script_step_label(self.ticket)} open, but "
-                        f"{self.agent_spawn_refusal} The deterministic work was kept; "
-                        "no agent was started.",
-                        fg='yellow',
-                        err=True,
-                    )
-                    return LaunchResult('script' if self.return_timeout else None)
-                try:
-                    post_script_operator = _target_operator(self.cfg, self.ref, self.ticket)
-                except OperatorResolutionError as exc:
-                    post_script_operator = None
-                    script_operator_error: str | None = str(exc)
-                else:
-                    script_operator_error = None
-                # An explicit override authorizes the human-owned step it was
-                # requested for. Once ticket.py advances the workflow to an agent
-                # step, that step's derived operator owns the actual spawn and the
-                # assist override stops participating in routing.
-                handoff_override = (
-                    None
-                    if self.human_assist
-                    and post_script_operator is not None
-                    and post_script_operator.is_agent
-                    else self.agent_override
-                )
-                if script_operator_error is not None and handoff_override is None:
-                    _bail(
-                        f"Cannot continue {self.ref.id_slug}: ticket.py left work open, "
-                        f"but its operator cannot be derived "
-                        f"({script_operator_error})."
-                    )
-                _require_agent_after_script(
-                    self.cfg,
-                    self.ref,
-                    self.ticket,
-                    handoff_override,
-                )
-                self.agent_override = handoff_override
-                self.human_assist = bool(
-                    self.agent_override is not None
-                    and post_script_operator is not None
-                    and post_script_operator.is_human
-                )
-            except (SecretError, TaskValidationError, FileNotFoundError) as exc:
-                _bail(str(exc))
-
-        # Everything below is agent-only. A headless or temporary-worktree runner
-        # supplies a hard refusal even for a period whose frozen ticket.py vanished
-        # after scan admission; no reconciliation race may turn that period into an
-        # agent launch in the disposable checkout.
-        if self.agent_spawn_refusal is not None:
-            _report(
-                f"Cannot continue {self.ref.id_slug}: its open work needs an agent, "
-                f"but {self.agent_spawn_refusal} No agent was started.",
-                fg='yellow',
-                err=True,
-            )
-            return LaunchResult('agent-refused' if self.return_timeout else None)
-        return None
-
-    def _prepare_agent_ticket(self) -> bool:
-        """Prepare the ticket and route the agent using the current checkout.
-
-        Returns whether launch preparation changed the in-memory ticket, so
-        `_prepare_agent` writes it once the agent preflight has passed.
-        """
-        prepared = False
-        if isinstance(self.ref, TaskRef):
-            prepared = _prepare_for_launch(self.cfg, self.ref, self.ticket)
-
-        try:
-            self.operator = _target_operator(self.cfg, self.ref, self.ticket)
-        except OperatorResolutionError as exc:
-            _bail(f"Cannot launch {self.ref.id_slug}: {exc}")
-        if self.operator is None:
-            _bail(
-                f"Cannot launch {self.ref.id_slug}: it has no current step, so there is "
-                "no operator to route to."
-            )
-        _refuse_human_handoff_launch(self.cfg, self.ref, self.ticket, self.agent_override)
-        self.current_step = self.ticket.current_step()
-        self.human_assist = bool(
-            not self.is_bootstrap and self.agent_override is not None and self.operator.is_human
-        )
-        self.launch_agent = self.agent_override or self.operator.name
-        return prepared
-
-    def _enter_agent_step(self) -> bool:
-        """Enter a step unless its deterministic phase already did so."""
-        if not isinstance(self.ref, TaskRef) or self.ticket.step in self.script_steps_run:
-            return False
-        try:
-            entered = run_enter_before_step(
-                self.cfg, self.ref, self.ticket.workflow, self.tmp_scope,
-            )
-        except StepScriptError as exc:
-            _bail(
-                f"Cannot start {self.ref.id_slug} step {self.ticket.step}: "
-                f"{exc}; no agent was started.",
-                exit_code=exc.code or 1,
-            )
-        if entered:
-            try:
-                self.cfg = load_config(self.cfg.repo_root)
-            except (ConfigError, tomllib.TOMLDecodeError) as exc:
-                _bail(str(exc))
-            self.ticket = self._read(self.ref)
-        return entered
-
-    def _prepare_agent(self) -> LaunchResult | None:
-        """Preflight the selected agent before committing lifecycle changes."""
-        if self.agent_override is not None:
-            try:
-                self.cfg.agent_type(self.agent_override)
-            except ConfigError as exc:
-                _bail(str(exc))
-        ticket_changed = self._prepare_agent_ticket()
-        if not interactive_stdio_has_tty():
-            _refuse_tty_launch(self.ref)
-
-        # Check the selected CLI before giving the enter script control of the
-        # checkout. Prompt layers and secrets are read only after it returns.
-        try:
-            agent = self.cfg.agent_type(self.launch_agent)
-        except ConfigError as exc:
-            _bail(str(exc))
-        if shutil.which(agent.cli) is None:
-            _bail(agent_cli_missing_message(agent.name, agent.cli))
-        if self._enter_agent_step():
-            ticket_changed = self._prepare_agent_ticket()
-
-        if self.human_assist:
-            _report(
-                f"Launch: agent {self.agent_override} assisting on owner-held step "
-                f"(operator={self.operator.name}; ticket routing unchanged)"
-            )
-        elif self.agent_override is not None and self.agent_override != self.operator.name:
-            _report(
-                f"Launch: agent {self.agent_override} overriding this session only "
-                f"(operator={self.operator.name}; ticket routing unchanged)"
-            )
-
-        # Resolve the agent type from whoever is actually going to run.
-        try:
-            self.agent = self.cfg.agent_type(self.launch_agent)
-        except ConfigError as exc:
-            _bail(str(exc))
-        _report(
-            f"Launch: agent {self.launch_agent} -> {self.agent.name} "
-            f"(cli={self.agent.cli})"
-        )
-
-        try:
-            prepared = prepare_agent_launch(
-                self.cfg, self.ref, self.ticket, self.launch_agent,
-                launch_context=self.launch_context,
-                defer_prompt=True,
-                discussion=_is_discussion_bootstrap(self.ref),
-            )
-        except AgentPreparationError as exc:
-            _bail(str(exc))
-        self.agent, self.env = prepared.agent, prepared.env
-        self.resolved_layers = prepared.resolved_layers
-        _report(f"Launch: found agent CLI at {prepared.cli_path}")
-
-        if isinstance(self.ref, TaskRef):
-            if ticket_changed:
-                _commit_launch_preparation(self.cfg, self.ref, self.ticket)
-            elif self.ticket.status == "active":
-                assert_task_valid(self.cfg, self.ref, action="launch", ticket_override=self.ticket)
-
-        # Agent launches chain across consecutive agent-owned steps. After the
-        # agent exits (via autoquit on
-        # `coga bump` / `mark done` / `mark canceled` / `block`, or via
-        # `/exit`), we re-read the
-        # ticket and either relaunch the next step's agent as a fresh process —
-        # rotating the CLI when the step hands off to a different agent (e.g.
-        # claude -> codex for peer review) — or stop and return control to the
-        # caller. Every bump produces a brand-new agent process with a freshly
-        # composed prompt; context flows through the durable files (blackboard,
-        # ticket, artifacts), never a carried-over REPL session. The supervisor
-        # only stops at human handoffs and terminal states — `_harness_stop_reason`
-        # decides. Each step's launch environment is minted below with the
-        # supervised flag plus the exact task/step ownership witnesses.
-
-        def _on_signal(signum, frame):  # type: ignore[no-untyped-def]
-            # Signals must bypass libraries' recoverable Exception handlers.
-            # The public boundary translates this after internal cleanup.
-            raise SystemExit(128 + signum)
-
-        signal.signal(signal.SIGINT, _on_signal)
-        signal.signal(signal.SIGTERM, _on_signal)
-        return None
-
-    def _supervise_steps(self) -> LaunchResult:
-        """Supervise successive steps in the current checkout."""
-
-        ended_by_script = False
-        first_step = True
-        consecutive_agent_override = False
-        while True:
-            self.ticket = self._read(self.ref)
-            is_first_step = first_step
-            try:
-                self.entry = script_entry_point(self.ref, self.ticket, cfg=self.cfg)
-            except (OSError, ValueError, ConfigError, WorkflowError) as exc:
-                _bail(str(exc))
-
-            if self.entry is not None and self.ticket.step not in self.script_steps_run:
-                try:
-                    self.script_outcome = run_script_chain(
-                        self.cfg,
-                        self.ref,
-                        self.ticket,
-                        self.script_steps_run,
-                        failure_important=self.script_failure_important,
-                        tmp_scope=self.tmp_scope,
-                    )
-                except (SecretError, TaskValidationError, FileNotFoundError) as exc:
-                    _bail(str(exc))
-                self.cfg = self.script_outcome.cfg or self.cfg
-                self.ref = self.script_outcome.ref or self.ref
-                self.is_bootstrap = isinstance(self.ref, BootstrapRef)
-                if self.script_outcome.exit_code != 0:
-                    _exit_failed_script(
-                        self.script_outcome.exit_code, self.script_outcome.stop_reason,
-                        script_failed=self.script_outcome.script_failed,
-                    )
-                if not self.script_outcome.needs_agent:
-                    if self.script_outcome.stop_reason:
-                        _report(self.script_outcome.stop_reason)
-                    ended_by_script = True
-                    break
-                if self.script_outcome.ticket is None:
-                    _bail(
-                        f"Cannot continue {self.ref.id_slug}: ticket.py left no "
-                        "ticket state for an agent handoff."
-                    )
-                self.ticket = self.script_outcome.ticket
-                _require_agent_after_script(
-                    self.cfg,
-                    self.ref,
-                    self.ticket,
-                    self.agent_override if first_step else None,
-                )
-
-            # Initial agent preparation already entered the first step.
-            if not is_first_step:
-                self._enter_agent_step()
-
-            # A prior agent or deterministic phase may have changed both the
-            # ticket's secret declarations and coga.toml. Mint this step's env
-            # from the freshly re-read config/ticket instead of carrying the
-            # first step's secret scope across the handoff.
-            try:
-                self.env = build_launch_env(self.cfg, self.ticket.secrets)
-            except SecretError as exc:
-                _bail(str(exc))
-
-            # Resolve the agent for THIS step from the step's derived operator,
-            # so the supervisor can rotate main <-> peer across the workflow. A
-            # one-off `--agent` override follows directly consecutive steps that
-            # *explicitly declare* the `agent` role, so a same-agent workflow
-            # stays on the explicitly selected CLI. An omitted role, an owner
-            # step, or `other-agent` ends that continuation permanently for this
-            # launch; later steps follow the ticket's own routing. An inherited
-            # agent role can execute, but does not widen the override contract.
-            # An owner-held first step reaches here only through an explicit
-            # assist, whose override never propagates. Later human handoffs
-            # stop in `_harness_stop_reason` before a relaunch.
-            #
-            self.current_step = self.ticket.current_step()
-            current_role = _explicit_step_role(self.current_step)
-            try:
-                step_operator = _target_operator(self.cfg, self.ref, self.ticket)
-            except OperatorResolutionError as exc:
-                # A routing input became invalid mid-chain (an agent removed
-                # from config, an edited snapshot). Stop cleanly and hand back
-                # to the human rather than guessing a worker.
-                _report(f"{self.ref.id_slug}: {exc}; stopping")
-                break
-            if first_step:
-                step_agent = self.agent_override or (
-                    step_operator.name if step_operator is not None else None
-                )
-                consecutive_agent_override = bool(
-                    self.agent_override
-                    and not self.human_assist
-                    and current_role == "agent"
-                )
-            elif consecutive_agent_override and current_role == "agent":
-                step_agent = self.agent_override
-            else:
-                consecutive_agent_override = False
-                step_agent = (
-                    step_operator.name if step_operator is not None else None
-                )
-            first_step = False
-            try:
-                self.agent = self.cfg.agent_type(step_agent) if step_agent else None
-                if self.agent is None:
-                    raise ConfigError(
-                        f"Task {self.ref.id_slug} has no agent to route this step to"
-                    )
-            except ConfigError as exc:
-                # Defensive: an owner-held step should have stopped the chain at
-                # the previous bump. If we somehow reach here, stop rather than
-                # crash.
-                _report(f"{self.ref.id_slug}: {exc}; stopping")
-                break
-            # Re-check the CLI every step — catches the case where the chain
-            # rotates to an agent (e.g. codex) whose CLI won't resolve. Stop
-            # cleanly and hand back to the human rather than blocking.
-            if shutil.which(self.agent.cli) is None:
-                message = (
-                    f"{self.ref.id_slug}: next step needs agent {step_agent!r} "
-                    f"but {agent_cli_missing_message(self.agent.name, self.agent.cli)}"
-                )
-                if self.is_bootstrap and self.return_timeout:
-                    _bail(f"{message} No agent was started.")
-                _report(
-                    f"{message} Stopping; then run `coga launch "
-                    f"{self.ref.id_slug}` to continue.",
-                    fg='yellow',
-                    err=True,
-                )
-                break
-            _report(
-                f"Launch: step agent {step_agent} -> {self.agent.name} "
-                f"(cli={self.agent.cli})"
-            )
-
-            _echo_launch_iteration(self.cfg, self.ref, self.ticket)
-            spawn_ticket = self.ticket
-            # Only recurring delegation passes `before_final_spawn`
-            # (`launch_with_before_spawn`): it records the period start just
-            # before its single stateless bootstrap session spawns.
-            session_before_spawn: Callable[[], None] | None = None
-            if self.before_final_spawn is not None and (
-                is_first_step or self.recurring_authorized
-            ):
-
-                def invoke_final_spawn_guard(
-                    callback: Callable[[Ticket], None] = self.before_final_spawn,
-                    expected_ticket: Ticket = spawn_ticket,
-                ) -> None:
-                    callback(expected_ticket)
-
-                session_before_spawn = invoke_final_spawn_guard
-
-            # Freeze the pre-session `(status, step)` at the last boundary
-            # before the PTY spawn, after every start-state write (including a
-            # delegated period's start record in the caller's guard), so the
-            # session's own launch preparation can never read as an agent change.
-            state_before_session: tuple[str | None, str | None] | None = None
-
-            def freeze_state_before_session(
-                guard: Callable[[], None] | None = session_before_spawn,
-                spawn_ref: TargetRef = self.ref,
-            ) -> None:
-                nonlocal state_before_session
-                if guard is not None:
-                    guard()
-                state_before_session = _diagnostic_ticket_state(spawn_ref)
-
-            log_message = _launch_log_message(
-                _operator_display(self.cfg, self.ref, self.ticket),
-                step_agent or self.launch_agent,
-                self.agent.name,
-            )
-            actor = f"human:{self.cfg.current_user}"
-            resolved_layers = self.resolved_layers if is_first_step else None
-            step_env = build_supervised_step_env(
-                self.env,
-                task_path=self.ref.path,
-                step=spawn_ticket.step,
-                agent=step_agent or self.launch_agent,
-            )
-            if self.tmp_scope is not None:
-                step_env = run_state.apply_tmp_env(step_env, self.tmp_scope)
-
-            try:
-                session = spawn_agent_session(
-                    self.cfg,
-                    self.ref,
-                    spawn_ticket,
-                    self.agent,
-                    env=step_env,
-                    actor=actor,
-                    log_message=log_message,
-                    name=self.ticket.title or "",
-                    discussion=_is_discussion_bootstrap(self.ref),
-                    prompt_suffix=_agent_args_prompt_suffix(self.launch_args),
-                    launch_context=self.launch_context,
-                    liveness_interval=self.liveness_interval,
-                    session_limit=self.session_limit,
-                    label="Launch",
-                    warn_blackboard=True,
-                    assist_agent=step_agent if is_first_step and self.human_assist else None,
-                    before_spawn=freeze_state_before_session,
-                    record_launch=self.record_launch,
-                    resolved_layers=resolved_layers,
-                )
-            except ComposeError as exc:
-                _bail(str(exc))
-            except AgentCliNotFound:
-                _bail(
-                    "Failed to spawn agent: "
-                    f"{agent_cli_missing_message(self.agent.name, self.agent.cli)}"
-                )
-            except FileNotFoundError as exc:
-                _bail(missing_launch_file_message(exc))
-
-            _report(f"Launch: agent exited with code {session.exit_code}")
-            if isinstance(self.ref, TaskRef):
-                _warn_unsignalled_advance(
-                    self.ref, state_before_session, done_signalled=session.done_signalled,
-                )
-            if session.termination_kind == "timeout":
-                # A timeout ends chaining even if a done signal arrived late.
-                # Recurring's in-process caller asks for the kind so it can
-                # record the timeout and continue its sweep; public CLI callers
-                # get the supervisor's non-zero timeout exit.
-                timeout_reason = (
-                    session.termination_reason
-                    or "liveness limit reached without a done signal"
-                )
-                _report(
-                    f"Agent timed out: {timeout_reason} — exit "
-                    f"{session.exit_code}.",
-                    fg='yellow',
-                    err=True,
-                )
-                if self.return_timeout:
-                    return LaunchResult("timeout", session.exit_code, session.termination_reason or "")
-                raise LaunchBail(session.exit_code)
-            if session.exit_code != 0:
-                _report(
-                    f"Agent exited with code {session.exit_code}.",
-                    fg='yellow',
-                    err=True,
-                )
-                if self.return_timeout and self.is_bootstrap:
-                    return LaunchResult(session.termination_kind, session.exit_code)
-                raise LaunchBail(session.exit_code)
-
-            if self.return_timeout and self.is_bootstrap:
-                return LaunchResult(session.termination_kind, session.exit_code)
-
-            # An agent may delete its own task directory as a final action —
-            # e.g. a Dream run retiring itself once its findings are durable.
-            # A missing ticket.md is a clean terminal state, not a chain step.
-            if not self.ref.ticket_path.exists():
-                _report(
-                    "Launch: task directory removed by agent — nothing to chain"
-                )
-                break
-
-            # Bootstrap tickets are stateless single-shot launches — they have no
-            # workflow to chain across, so stop after the one run.
-            if self.is_bootstrap:
-                _report(
-                    f"Launch: {self.ref.id_slug} is a bootstrap ticket — not chaining"
-                )
-                break
-
-            _report("Launch: reading task state after agent exit")
-            updated_ticket = read_ticket(self.ref)
-            if (failure := exit_failure(self.cfg, self.ref)) is not None:
-                _bail(f"{failure} Stopping before the next step.", exit_code=1)
-            stop_reason = _harness_stop_reason(
-                self.ref,
-                self.ticket,
-                updated_ticket,
-                self.cfg,
-                chain_agent_override=(
-                    self.agent_override if consecutive_agent_override else None
-                ),
-            )
-            if stop_reason is not None:
-                _report(stop_reason)
-                break
-        return LaunchResult('script' if self.return_timeout and ended_by_script else None)
-
-    def _read(self, target: TaskRef | BootstrapRef) -> Ticket:
-        """Read the ticket from disk.
-
-        Deliberately unmodified: an `--agent` override is ephemeral and is
-        applied where the worker is chosen, never by editing a ticket — not even
-        the in-memory copy, which composition and the routing derivation both
-        read.
-        """
-        return read_ticket(target)
-
-
-
-# --- helpers ------------------------------------------------------------------
-
-
-def _script_step_label(ticket: Ticket) -> str:
-    current = ticket.current_step()
-    if current is None:
-        return "the workflow-less task"
-    return f"step {ticket.step_index()} ({current['name']})"
-
-
-def _require_agent_after_script(
-    cfg: Config,
-    ref: TargetRef,
-    ticket: Ticket,
-    agent_override: str | None,
-) -> None:
-    """Fail loud when ``ticket.py`` left work open but no agent can take it."""
-
-    step_label = _script_step_label(ticket)
-    if not interactive_stdio_has_tty():
-        _bail(
-            f"Cannot continue {ref.id_slug}: ticket.py left {step_label} open, "
-            "but its agent phase requires a TTY (stdin and stdout must both "
-            "be terminals). The deterministic work was kept; rerun from a "
-            "real shell to continue."
-        )
-
-    worker = agent_override
-    if worker is None:
-        try:
-            operator = _target_operator(cfg, ref, ticket)
-        except OperatorResolutionError as exc:
-            _bail(
-                f"Cannot continue {ref.id_slug}: ticket.py left {step_label} "
-                f"open, but its operator cannot be derived ({exc}). The "
-                "deterministic work was kept."
-            )
-            return
-        if operator is None or operator.is_human:
-            who = "nobody" if operator is None else f"the owner ({operator.name})"
-            _bail(
-                f"Cannot continue {ref.id_slug}: ticket.py left {step_label} "
-                f"open, but it hands off to {who} rather than an agent. The "
-                "deterministic work was kept."
-            )
-            return
-        worker = operator.name
-    try:
-        agent = cfg.agent_type(worker)
-    except ConfigError as exc:
-        _bail(
-            f"Cannot continue {ref.id_slug}: ticket.py left {step_label} open, "
-            f"but {worker!r} cannot run an agent ({exc}). The "
-            "deterministic work was kept."
-        )
-    if shutil.which(agent.cli) is None:
-        _bail(
-            f"Cannot continue {ref.id_slug}: ticket.py left {step_label} open "
-            f"for agent {worker!r}, but {agent_cli_missing_message(agent.name, agent.cli)} "
-            "The deterministic work was kept."
-        )
-
-
-def _exit_failed_script(
-    exit_code: int, reason: str | None = None, *, script_failed: bool = False,
-) -> None:
-    """Bail on a failed deterministic phase, keeping its reason for the caller.
-
-    Every `LaunchBail` catcher prints `reason`, and the recurring sweep also
-    records it, so the reason is not reported here as well.
-    """
-    _report(
-        f"Script exited with {exit_code}.",
-        fg='yellow',
-        err=True,
-    )
-    raise LaunchBail(exit_code, reason or "", script_failed=script_failed)
 
 
 def _target_operator(
@@ -1345,80 +660,6 @@ def _explicit_step_role(step: dict | None) -> str | None:
     agent steps.
     """
     return step.get("assignee") if isinstance(step, dict) else None
-
-
-def _prospective_launch_identity(
-    cfg: Config,
-    ref: TaskRef,
-    ticket: Ticket,
-) -> tuple[Operator | None, dict | None]:
-    """The operator and step an `active` ticket has once prepared for launch.
-
-    Preparation freezes a bare workflow ref, seeds step 1, and selects a main
-    agent — all three change how routing resolves, so classifying a recorded
-    human assist from the unprepared ticket gets both transitions wrong:
-    human→agent needlessly enters strict assist handling, and agent→human
-    misses it entirely. `coga/workflows` requires launch to choose the agent
-    and check human handoffs from the prepared ticket, so resolve it here.
-
-    This runs on a copy and writes nothing. A readiness refusal (no workflow,
-    empty description, empty required field, unresolvable operator) bails
-    here, before any enter script, secret resolution or log write. A blocked
-    ticket resuming interactively is not prepared.
-    """
-    if ticket.status != "active":
-        try:
-            return _target_operator(cfg, ref, ticket), ticket.current_step()
-        except OperatorResolutionError:
-            return None, ticket.current_step()
-    try:
-        prospective, _changed = prepared_copy(cfg, ref, ticket)
-    except LAUNCH_PREP_ERRORS as exc:
-        _bail(refusal_message(ref.id_slug, exc))
-    try:
-        return _target_operator(cfg, ref, prospective), prospective.current_step()
-    except OperatorResolutionError as exc:
-        _bail(f"Cannot launch {ref.id_slug}: {exc}")
-    raise AssertionError("unreachable")
-
-
-def _prepare_for_launch(cfg: Config, ref: TaskRef, ticket: Ticket) -> bool:
-    """Prepare an `active` ticket for launch in memory; report whether it changed.
-
-    Runs the full readiness check on every launch, even when nothing needs
-    preparing, so a required field left empty after `coga create --workflow`
-    is refused. Bails (leaving the ticket untouched on disk) on any of
-    `LAUNCH_PREP_ERRORS`. `_commit_launch_preparation` writes the change.
-    """
-    if ticket.status != "active":
-        return False
-    try:
-        return prepare_launch(cfg, ref, ticket)
-    except LAUNCH_PREP_ERRORS as exc:
-        _bail(refusal_message(ref.id_slug, exc))
-    raise AssertionError("unreachable")
-
-
-def _commit_launch_preparation(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
-    """Write the preparation `_prepare_for_launch` staged in memory, and log it.
-
-    Called once, after the agent preflight (or before the first `ticket.py`
-    phase), so a refused preflight never leaves a written preparation. This
-    assumes nothing rewrote `ref.ticket_path` while the preflights ran: Coga
-    is a single-writer, locally operated tool and tickets are not edited
-    concurrently with a launch of the same ticket.
-    """
-    try:
-        assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
-    except TaskValidationError as exc:
-        _bail(str(exc))
-    ticket.write(ref.ticket_path)
-    append_log(
-        cfg,
-        ref.id_slug,
-        f"human:{cfg.current_user}",
-        preparation_log_message(ticket),
-    )
 
 
 def preparation_log_message(ticket: Ticket) -> str:
@@ -1635,10 +876,9 @@ class PreparedAgentLaunch(NamedTuple):
     """One fresh readiness pass; never retained across a ticket write/reload."""
 
     agent: AgentType
-    prompt: str | None
+    prompt: str
     env: dict[str, str]
     cli_path: str
-    resolved_layers: ResolvedPromptLayers | None
 
 
 def prepare_agent_launch(
@@ -1649,48 +889,28 @@ def prepare_agent_launch(
     *,
     launch_context: LaunchContext = "attended",
     discussion: bool = False,
-    kickoff: str | None = None,
-    defer_prompt: bool = False,
-    env_transform: Callable[[dict[str, str]], dict[str, str]] | None = None,
 ) -> PreparedAgentLaunch:
-    """Validate CLI, prompt layers, secrets and command without repo writes.
-
-    Ordinary launch defers rendering until it reads the ticket for the agent
-    session. Queue callers retain the prompt rendered during readiness.
-
-    Callers own prospective lifecycle, admission and ticket writes. Secret
-    resolution may call an external provider; the result is not cached.
-    ``env_transform`` maps the launch env to the env the caller will spawn
-    with (megalaunch's supervised step identity); the command check and the
-    returned ``env`` both use its result.
-    """
+    """Preflight the exact prospective prompt and supervised environment."""
     try:
         agent = cfg.agent_type(launch_agent)
         cli_path = shutil.which(agent.cli)
         if cli_path is None:
             raise AgentPreparationError(agent_cli_missing_message(agent.name, agent.cli))
-        prompt = None
-        resolved_layers = None
-        if defer_prompt:
-            resolved_layers = resolve_prompt_layers(
-                cfg, ref, ticket, launch_context=launch_context
-            )
-        else:
-            prompt = compose_prompt(cfg, ref, ticket, launch_context=launch_context)
-        env = build_launch_env(cfg, ticket.secrets)
-        if env_transform is not None:
-            env = env_transform(env)
+        prompt = compose_prompt(cfg, ref, ticket, launch_context=launch_context)
+        env = build_supervised_step_env(
+            build_launch_env(cfg, ticket.secrets), task_path=ref.path, step=ticket.step, agent=launch_agent,
+        )
     except FileNotFoundError as exc:
         raise AgentPreparationError(missing_launch_file_message(exc)) from exc
     except (ConfigError, ComposeError, SecretError) as exc:
         raise AgentPreparationError(str(exc)) from exc
     refusal = agent_command_refusal(
         agent, env=env, ref=ref, name=ticket.title or "",
-        discussion=discussion, kickoff=kickoff,
+        discussion=discussion,
     )
     if refusal is not None:
         raise AgentPreparationError(refusal, command_refused=True)
-    return PreparedAgentLaunch(agent, prompt, env, cli_path, resolved_layers)
+    return PreparedAgentLaunch(agent, prompt, env, cli_path)
 
 
 def build_agent_command(
@@ -1844,16 +1064,12 @@ def spawn_agent_session(
     wrap_delay: float | None = None,
     label: str = "Launch",
     warn_blackboard: bool = False,
-    commit_log: bool = False,
     assist_agent: str | None = None,
-    validate_before_spawn: Callable[[], None] | None = None,
     before_spawn: Callable[[], None] | None = None,
-    record_launch: bool = True,
     secrets_are_scoped: bool = True,
     stateless_identity: tuple[str, str] | None = None,
     include_blocker_preamble: bool = True,
     composed_prompt: str | None = None,
-    resolved_layers: ResolvedPromptLayers | None = None,
 ) -> AgentSessionResult:
     """Spawn one agent process once.
 
@@ -1876,8 +1092,7 @@ def spawn_agent_session(
     `include_blocker_preamble` is disabled only for guided authoring: the
     resolve-or-re-block directive belongs to task execution, while an authoring
     session must leave a blocked ticket and its open asks intact.
-    `composed_prompt` and `resolved_layers` carry already prepared prompt
-    inputs. `assist_agent` gives lifecycle commands their audit attribution.
+    `composed_prompt` carries the preflighted prompt. `assist_agent` gives lifecycle commands their audit attribution.
     """
     # A nested launch inherits its parent's process environment. Re-derive the
     # task metadata at this last shared boundary so an agent identifies the
@@ -1892,12 +1107,7 @@ def spawn_agent_session(
         env[ASSIST_AGENT_ENV] = assist_agent
 
     if warn_blackboard:
-        warning = blackboard_size_warning(ref.ticket_path)
-        if warning:
-            _report(f"Warning: {warning}", fg='yellow', err=True)
-        warning = uncomposed_sections_warning(ref.ticket_path)
-        if warning:
-            _report(f"Warning: {warning}", fg='yellow', err=True)
+        _report_warnings(ref)
 
     if composed_prompt is None:
         _report(f"{label}: composing prompt")
@@ -1907,7 +1117,6 @@ def spawn_agent_session(
             ticket,
             include_blocker_preamble=include_blocker_preamble,
             launch_context=launch_context,
-            resolved=resolved_layers,
         )
     else:
         _report(f"{label}: using preflighted prompt")
@@ -2004,11 +1213,7 @@ def spawn_agent_session(
             f"{_format_agent_command_for_console(cmd, prompt)}"
         )
 
-        if validate_before_spawn is not None:
-            validate_before_spawn()
-
-        if record_launch:
-            append_log(cfg, ref.id_slug, actor, log_message)
+        append_log(cfg, ref.id_slug, actor, log_message)
 
         if name and sys.stdout.isatty():
             sys.stdout.write(f"\033]2;{name}\007")
@@ -2232,65 +1437,6 @@ def _format_agent_command_for_console(cmd: list[str], prompt: str) -> str:
     return shlex.join(display)
 
 
-def _harness_stop_reason(
-    ref: TaskRef,
-    before: Ticket,
-    after: Ticket,
-    cfg: Config,
-    *,
-    chain_agent_override: str | None = None,
-) -> str | None:
-    if after.status != "active":
-        if after.status in TERMINAL_STATUSES:
-            return f"{ref.id_slug}: task is {after.status}"
-        return f"{ref.id_slug}: task status is {after.status!r}"
-
-    # A workflow-less task has no step machinery — the whole ticket is the one
-    # unit of work, and the supervisor only ever chains *across workflow steps*.
-    # Reaching here means the agent exited (often after emitting the session-done
-    # marker) without `coga mark done`, so it is still active. There is
-    # nothing to advance to; stop and return to the caller. This is distinct from
-    # the no-progress case below — don't report it as "still on no workflow
-    # step", which reads as a failed step advance.
-    if not isinstance(after.workflow, dict):
-        return (
-            f"{ref.id_slug}: no workflow to chain — task is still active "
-            "(agent exited without `coga mark done`); stopping"
-        )
-
-    if after.step == before.step:
-        return f"{ref.id_slug}: still on {after.step}; stopping"
-
-    current = after.current_step()
-    if current is None:
-        return f"{ref.id_slug}: no current workflow step; stopping"
-
-    # The supervisor chains across agent steps — including main <-> peer
-    # rotations, relaunching the next step's agent as a fresh process. It only
-    # returns control to the caller when the next step hands off to the OWNER.
-    # The discriminator is the step's role, NOT "did the nickname change" — a
-    # context-less agent step is still the agent's turn and chains.
-    if (
-        chain_agent_override is not None
-        and _explicit_step_role(current) == "agent"
-        and chain_agent_override in cfg.agents
-    ):
-        return None
-    try:
-        operator = _target_operator(cfg, ref, after)
-    except OperatorResolutionError as exc:
-        return f"{ref.id_slug}: cannot derive the next operator ({exc}); stopping"
-    if operator is None:
-        return f"{ref.id_slug}: no current operator; returning to caller"
-    if operator.is_human:
-        return (
-            f"{ref.id_slug}: next step hands off to {operator.name}; "
-            "returning to caller"
-        )
-
-    return None
-
-
 def human_handoff(cfg: Config, ref: TaskRef, ticket: Ticket) -> str | None:
     """The human the ticket's current step hands off to, or None.
 
@@ -2349,36 +1495,6 @@ def _launch_log_message(
     )
 
 
-def _refuse_human_handoff_launch(
-    cfg: Config,
-    ref: TaskRef | BootstrapRef,
-    ticket: Ticket,
-    agent_override: str | None,
-) -> None:
-    """Refuse to run an agent on a step the workflow hands to a human.
-
-    Keyed on the step's *role*, not on whether the derived name happens to be
-    missing from `[agents.*]`: a human whose nickname matches an agent type must
-    still be a handoff. An explicit `--agent` override is the one authorized way
-    past this, and it assists that single human step without changing routing.
-    """
-    if isinstance(ref, BootstrapRef) or agent_override is not None:
-        return
-    try:
-        operator = _target_operator(cfg, ref, ticket)
-    except OperatorResolutionError as exc:
-        _bail(f"Cannot launch {ref.id_slug}: {exc}")
-        return
-    if operator is None or not operator.is_human:
-        return
-    _bail(
-        f"Cannot launch {ref.id_slug}: its current step hands off to the owner "
-        f"({operator.name}), not to an agent. Advance the workflow to an agent "
-        f"step, or pass `--agent <type>` to run one explicit assisting session "
-        "on this human step."
-    )
-
-
 def interactive_stdio_has_tty() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
@@ -2414,5 +1530,5 @@ class LaunchBail(RuntimeError):
         self.script_failed = script_failed
 
 
-def _bail(msg: str, *, exit_code: int = 2) -> None:
+def _bail(msg: str, *, exit_code: int = 2) -> NoReturn:
     raise LaunchBail(exit_code, msg)

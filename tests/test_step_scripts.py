@@ -255,7 +255,7 @@ def test_exit_failure_blocks_relaunch_until_manual_recovery(ss, monkeypatch, exe
     cfg = load_config(repo.coga_os)
     heading = f"## {EXIT_FAILURE_HEADING}"
     before = ref.ticket_path.read_bytes()
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
 
     result = runner.invoke(app, ["launch", ref.id_slug])
     assert result.exit_code == 1, result.output
@@ -486,7 +486,7 @@ def test_megalaunch_stops_when_scripted_bump_fails_exit_without_enter(ss, monkey
     del ticket.workflow["enter"]
     ticket.write(ref.ticket_path)
     monkeypatch.setenv("exit_EXIT_CODE", "7")
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
 
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
 
@@ -512,7 +512,7 @@ def test_megalaunch_preserves_launch_preparation_after_enter(ss, monkeypatch, fi
     stub.frontmatter.update(workflow="ss")
     stub.frontmatter.pop("step")
     stub.write(ref.ticket_path)
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
 
     def fake_spawn(cfg, agent_ref, ticket, agent, *, env, **kwargs):
         assert ticket.step is not None
@@ -521,7 +521,7 @@ def test_megalaunch_preserves_launch_preparation_after_enter(ss, monkeypatch, fi
         assert result.exit_code == 0, result.output
         return AgentSessionResult(0, "natural", done_signalled=True)
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     run = run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
     assert run.counts["completed"] == 1, run.results
     assert read_ticket(ref).step == "3 (review)"

@@ -294,7 +294,7 @@ def bump(
     # human what happens next so a long-running interactive session isn't
     # surprising.
     if os.environ.get("COGA_SUPERVISED"):
-        # Mirror `_harness_stop_reason` (launch.py): the supervisor chains
+        # Mirror `run_ticket` (launch.py): the supervisor chains
         # whenever the next step routes to an agent — including a main <-> peer
         # rotation — and only returns control to the caller when the next step
         # hands off to the owner. The discriminator is the derived operator's

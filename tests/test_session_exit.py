@@ -1041,12 +1041,11 @@ def test_megalaunch_notes_a_failed_publish_and_keeps_going(sx, monkeypatch):
     sx.git("push", "-q", "origin", "main")
     codes = iter([3, 0])
 
-    def launched(cfg, ref, ticket, **kwargs):
-        return megalaunch.MegalaunchResult(slug=ref.id_slug, outcome="done", detail="finished",
-                                            launched=True)
+    def launched(cfg, ref, options, scope):
+        return megalaunch.launch.LaunchResult("done", detail="finished", launched=True)
 
-    monkeypatch.setattr(megalaunch, "interactive_stdio_has_tty", lambda: True)
-    monkeypatch.setattr(megalaunch, "_launch_chain", launched)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.run_ticket", launched)
     monkeypatch.setattr(session, "run_session_exit", lambda cfg: next(codes))
     session.begin_session(cfg)
     run = megalaunch.run_megalaunch(cfg, selection=["first", "second"])
