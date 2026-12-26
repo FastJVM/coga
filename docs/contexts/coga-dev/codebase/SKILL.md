@@ -123,12 +123,15 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `readiness` stages (`_prepare_for_launch`, `_commit_launch_preparation`,
   `preparation_log_message`). `launch_script.py`
   resolves workflow scripts and ticket scripts and runs step scripts
-  (`run_hook_script`). `task_env.py` exports
-  (`COGA_TASK_*`), `repl_supervisor.py` with its native Windows backend
+  (`run_hook_script`). `task_env.py` owns the names of
+  every variable that identifies a Coga session, their two clearing helpers
+  (`clear_launch_env`, `clear_task_env`) and the `COGA_TASK_*` exports,
+  `repl_supervisor.py` with its native Windows backend
   and command planner `repl_supervisor_nt.py` (imported only on Windows by
   the shared entry),
   `service_order.py` (drain), `session_limits.py` (shared liveness parsing), `process_relay.py`
-  (foreground command/relay waits), `recurring_runner.py`,
+  (`run_foreground_child`, the one runner for scripts and foreground
+  commands), `recurring_runner.py`,
   `recurring_checkout.py` (shared base-branch checks, the temporary
   recurring worktree with its final push, and repository identity).
   `recurring.py` also owns the effective recurring
