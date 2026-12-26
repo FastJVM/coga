@@ -909,7 +909,7 @@ def run_delegated_task(
                             "the delegate did not start.", cause=exc)
     except LAUNCH_PREP_ERRORS as exc:
         return result._replace(reason="refused", exit_code=2, detail=refusal_message(ref.id_slug, exc), cause=exc)
-    except (ConfigError, RecurringError, TicketError, TaskValidationError, OSError, ValueError) as exc:
+    except (ConfigError, RecurringError, TaskFileError, TicketError, TaskValidationError, OSError, ValueError) as exc:
         return result._replace(reason="refused", exit_code=2, detail=str(exc), cause=exc)
 
 

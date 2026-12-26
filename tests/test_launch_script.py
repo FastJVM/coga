@@ -2410,7 +2410,31 @@ def test_run_ticket_script_decisions(
         assert "deterministic work was kept" in result.detail and "CLI" in result.detail
 
 
-@pytest.mark.parametrize("refusal", ["secret", "oversized", "enter", "reload"])
+def test_run_ticket_keeps_script_exit_when_blocker_read_fails(
+    script_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ref = _create_script_task(script_repo, """
+        import os
+        from pathlib import Path
+        from coga.ticket import Ticket
+
+        path = Path(os.environ["COGA_TASK_TICKET"])
+        ticket = Ticket.read(path)
+        ticket.frontmatter["status"] = "blocked"
+        ticket.body = "## Description\\n\\nWork left.\\n"
+        ticket.write(path)
+        raise SystemExit(17)
+    """)
+    monkeypatch.setattr("coga.launch_script.post", lambda *a, **kw: None)
+    cfg = load_config(script_repo)
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        result = launch_module.run_ticket(cfg, ref, launch_module.LaunchOptions(), scope)
+
+    assert result.launched and result.exit_code == 17
+    assert "blackboard fence" in result.detail
+
+
+@pytest.mark.parametrize("refusal", ["secret", "oversized", "enter", "reload", "fence"])
 def test_run_ticket_preflight_preserves_enter_work(
     script_repo: Path, monkeypatch: pytest.MonkeyPatch, refusal: str,
 ) -> None:
@@ -2439,6 +2463,8 @@ def test_run_ticket_preflight_preserves_enter_work(
         if refusal == "secret":
             return False
         replace_blackboard(ref.ticket_path, "\n## Dev\n\nbranch: entered\n")
+        if refusal == "fence":
+            ref.ticket_path.write_bytes(ref.ticket_path.read_bytes().replace(b"<!-- coga:blackboard -->", b""))
         before = ref.ticket_path.read_bytes()
         if refusal == "reload":
             config = script_repo / "coga.toml"
@@ -2452,9 +2478,9 @@ def test_run_ticket_preflight_preserves_enter_work(
         result = launch_module.run_ticket(cfg, ref, launch_module.LaunchOptions(), scope)
     assert not result.launched
     assert result.reason == ("enter-failed" if refusal == "enter" else "refused")
-    assert result.entered == (refusal in {"oversized", "reload"})
+    assert result.entered == (refusal in {"oversized", "reload", "fence"})
     assert {"secret": "ABSENT_TOKEN", "reload": "missing", "oversized": "oversized",
-            "enter": "enter failed"}[refusal] in result.detail
+            "enter": "enter failed", "fence": "blackboard fence"}[refusal] in result.detail
     assert ref.ticket_path.read_bytes() == before and log.read_bytes() == audit
 
 

@@ -365,7 +365,7 @@ def run_ticket(
                 return finish("done", 0)
             if after is None:
                 return finish("gone", 0, f"task removed by {executor}")
-            if after.status not in VALID_STATUSES:
+            if not isinstance(after.status, str) or after.status not in VALID_STATUSES:
                 _bail(f"{slug}: invalid status {after.status!r}")
             if after.status != "active":
                 return finish(after.status, 0, f"{slug}: task is {after.status}")
@@ -387,7 +387,7 @@ def run_ticket(
     except LaunchBail as exc:
         return finish("refused", code or exc.code, exc.reason, exc)
     except (AgentPreparationError, ComposeError, ConfigError, SecretError, OperatorResolutionError,
-            TaskValidationError, TicketError, TaskNotFoundError, ValueError, OSError) as exc:
+            TaskValidationError, TaskFileError, TicketError, TaskNotFoundError, ValueError, OSError) as exc:
         return finish("refused", code or 2, str(exc), exc)
     finally:
         handlers.close()
@@ -518,7 +518,7 @@ def prompt_report(task: str, args: list[str] | None = None, agent_override: str 
         if agent_override is not None:
             cfg.agent_type(agent_override)
         composition = compose_prompt_report(cfg, ref, ticket, launch_context="attended")
-    except (RecurringError, ComposeError, TicketError, ConfigError, WorkflowError, OSError, ValueError) as exc:
+    except (RecurringError, ComposeError, TaskFileError, TicketError, ConfigError, WorkflowError, OSError, ValueError) as exc:
         _bail(str(exc))
     _report(_format_prompt_report(ref.id_slug, composition))
     _report_warnings(ref)
