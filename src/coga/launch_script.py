@@ -57,13 +57,11 @@ from coga.text import (
 
 @dataclass(frozen=True)
 class ScriptPhaseResult:
-    """The child exit and task state observed after one deterministic phase."""
+    """One child exit, with the ticket read for a failure notification."""
 
     exit_code: int
-    ticket: Ticket | None
+    ticket: Ticket | None = None
     ran: bool = True
-    cfg: Config | None = None
-    ref: TargetRef | None = None
     # A failed child's stderr report (its last traceback, else its last
     # line) for the audit line; one-line summaries
     # use `text.last_line` of it. The full stream still reaches the terminal.
@@ -201,13 +199,7 @@ def run_script_phase(
         # deterministic phase, or another checkout may have removed the fixed
         # entry before this phase began. Reclassify as agent-only instead of
         # turning the stale stat into a launch failure.
-        return ScriptPhaseResult(
-            exit_code=0,
-            ticket=ticket,
-            ran=False,
-            cfg=cfg,
-            ref=ref,
-        )
+        return ScriptPhaseResult(exit_code=0, ran=False)
 
     if env is None:
         env = build_launch_env(cfg, ticket.secrets)
@@ -262,17 +254,9 @@ def run_script_phase(
 
     if read_only:
         # No teardown reload, lifecycle inspection, notification or agent fallback.
-        return ScriptPhaseResult(
-            exit_code=exit_code, ticket=ticket, cfg=cfg, ref=ref, stderr_tail=stderr_tail,
-        )
+        return ScriptPhaseResult(exit_code=exit_code)
 
     after: Ticket | None = None
-    ticket_read_error: Exception | None = None
-    if ref.ticket_path.exists():
-        try:
-            after = Ticket.read(ref.ticket_path)
-        except (OSError, UnicodeError, TicketError) as exc:
-            ticket_read_error = exc
     if not stateless:
         # The audit belongs to the launch, not to the continued existence or
         # parseability of ticket.md. Record it even when user code deleted or
@@ -287,6 +271,11 @@ def run_script_phase(
         )
 
     if exit_code != 0 and not stateless:
+        try:
+            after = read_ticket(ref)
+        except (OSError, UnicodeError, TicketError):
+            # A deleted or malformed ticket must not mask the script failure.
+            after = None
         observed = after or ticket
         current = observed.current_step()
         where = (
@@ -308,24 +297,11 @@ def run_script_phase(
         )
 
     if exit_code == 0:
-        if ticket_read_error is not None:
-            raise ticket_read_error
-        # A script may switch branches. Refresh config for the handoff, but
-        # keep the exact ticket read above. Resolving its slug again could
-        # match a different ticket by prefix after this one was deleted.
-        if after is not None:
-            cfg = load_config(cfg.repo_root)
         # A bootstrap script is a command implementation: preserve its stdout
         # for callers such as ``$(coga <verb>)`` by keeping framing on stderr.
         typer.echo(f"{ref.id_slug}: script ran successfully", err=stateless)
 
-    return ScriptPhaseResult(
-        exit_code=exit_code,
-        ticket=after,
-        cfg=cfg,
-        ref=ref,
-        stderr_tail=stderr_tail,
-    )
+    return ScriptPhaseResult(exit_code=exit_code, ticket=after, stderr_tail=stderr_tail)
 
 
 def _echo_script_iteration(

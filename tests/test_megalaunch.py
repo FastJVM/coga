@@ -2616,7 +2616,7 @@ def test_megalaunch_script_phase_receives_the_child_scope(
         scope = kwargs["tmp_scope"]
         scopes.append(scope)
         assert scope.path.is_dir()
-        return ScriptPhaseResult(exit_code=3, ticket=ticket, cfg=cfg, ref=ref)
+        return ScriptPhaseResult(exit_code=3, ticket=ticket)
 
     monkeypatch.setattr("coga.launch.run_script_phase", fake_phase)
 

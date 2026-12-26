@@ -27,10 +27,11 @@ script-first interrupt can still stop a sweep.
 the last `session_kind`. The result also carries a short diagnostic, the
 last executor, total agent seconds, whether any child ran, whether the
 stopping step entered and the underlying exception for a refusal.
-Ticket and blackboard read errors return a refusal with the cause and
-preserve any nonzero child exit code. Megalaunch uses the result to
-charge its budget and choose a row and checkout
-recovery policy. `LaunchLimits.caps` calculates the hard deadline and
+The loop records a successful script before reading the ticket for the
+decision. Only a handoff needs the script's resulting config. Ticket and
+blackboard read errors preserve any nonzero child exit code.
+Megalaunch uses the result to charge its budget and choose a row and
+checkout recovery policy. `LaunchLimits.caps` calculates the hard deadline and
 wrap-up delay from elapsed agent time and the original and remaining
 budgets. A fresh step receives a new session cap.
 

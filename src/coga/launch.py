@@ -322,8 +322,7 @@ def run_ticket(
                 )
                 if phase.ran:
                     executor = "script"
-                cfg, ref = phase.cfg or cfg, phase.ref or ref
-                code, after = phase.exit_code, phase.ticket
+                code = phase.exit_code
             else:
                 if options.handle_signals and session_kind is None:
                     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -347,8 +346,8 @@ def run_ticket(
             if not bootstrap:
                 if not ref.ticket_path.exists():
                     return finish("gone", code, f"task removed by {executor}")
-                if not script:
-                    after = read_ticket(ref)
+                # A failed script already read this exact path for its notification.
+                after = phase.ticket if script and code else read_ticket(ref)
                 if after is not None and after.status == "blocked":
                     asks = open_blockers(ref.ticket_path)
                     if not session or session_kind != "timeout" or any(ask not in prior for ask in asks):
@@ -363,8 +362,6 @@ def run_ticket(
                 if session and session_kind != "done":
                     return finish("ended", 0, f"{slug} ended without its done signal ({session_kind})")
                 return finish("done", 0)
-            if after is None:
-                return finish("gone", 0, f"task removed by {executor}")
             if not isinstance(after.status, str) or after.status not in VALID_STATUSES:
                 _bail(f"{slug}: invalid status {after.status!r}")
             if after.status != "active":
@@ -378,6 +375,9 @@ def run_ticket(
                 after_script = True
             else:
                 return finish("unchanged", 0, f"{slug}: still on {after.step}; stopping")
+            if script:
+                # Reload only for a handoff. A broken config cannot mask an exit failure.
+                cfg = load_config(cfg.repo_root)
     except AgentCliNotFound as exc:
         return finish("exec-failed", 2, f"Failed to spawn agent: {agent_cli_missing_message(agent.name, agent.cli)}", exc)
     except StepScriptError as exc:

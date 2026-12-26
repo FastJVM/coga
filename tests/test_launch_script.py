@@ -2413,6 +2413,35 @@ def test_run_ticket_script_decisions(
         assert "deterministic work was kept" in result.detail and "CLI" in result.detail
 
 
+@pytest.mark.parametrize("damage", ["ticket", "config", "exit-failure"])
+def test_run_ticket_counts_script_before_handoff_reads(script_repo: Path, damage: str) -> None:
+    ref = _create_script_task(script_repo, f"""
+        import os
+        from pathlib import Path
+        from coga.taskfile import replace_blackboard
+
+        ticket = Path(os.environ["COGA_TASK_TICKET"])
+        if {damage!r} == "ticket":
+            ticket.write_text("invalid ticket")
+        else:
+            if {damage!r} == "exit-failure":
+                replace_blackboard(ticket, "\\n## Step exit failure\\n\\nexit failed\\n")
+            (Path(os.environ["COGA_COGA_OS_ROOT"]) / "coga.toml").write_text("invalid config")
+    """)
+    cfg = load_config(script_repo)
+    with launch_module.run_state.launch_tmp_scope(cfg) as scope:
+        result = launch_module.run_ticket(cfg, ref, launch_module.LaunchOptions(), scope)
+
+    assert result.launched and result.executor == "script"
+    if damage == "exit-failure":
+        assert (result.reason, result.exit_code) == ("exit-failed", 1)
+    else:
+        assert (result.reason, result.exit_code) == ("refused", 2)
+        assert result.cause is not None
+        if damage == "config":
+            assert "deterministic work was kept" in result.detail
+
+
 def test_run_ticket_keeps_script_exit_when_blocker_read_fails(
     script_repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
