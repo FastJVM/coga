@@ -43,7 +43,7 @@ workflow:
   - name: review
     assignee: owner
     checkout: reuse-required
-step: 3 (review-design)
+step: 4 (implement)
 agent: claude
 ---
 
