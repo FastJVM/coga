@@ -50,12 +50,23 @@ steps were sent as tmux keystrokes.
 - **Expected:** the error names `coga.local.toml`, which declares the agent.
 - **Actual:** it names `coga.toml`. The refusal itself is correct.
 
-## OpenCode behaviour that is not a Coga bug
+### B5: OpenCode silently falls back on an unknown model
+
+- **Outcome:** non-blocking CLI behaviour, tracked in
+  `bugs/opencode-silently-falls-back-on-an-unknown-model`. Peer review reclassified the
+  round 1 observation because scenario 11 requires a clear error or warning.
+- **Reproduce:** in the disposable repo run `s11a`, which selects
+  `badmodel` with `-m opencode/no-such-model`. Check the model under the
+  input box and quit. Use only synthetic content.
+- **Expected:** a clear warning or refusal before sending the prompt to a
+  different model.
+- **Actual:** OpenCode silently used its default, Big Pickle. A fallback
+  can put the prompt under different data terms.
+
+## Other OpenCode limits
 
 Documented in `coga/configuration`, "Adding another agent":
 
-- An unknown model name gives no error. OpenCode silently used its default,
-  Big Pickle, whose terms allow use of the data to improve the model.
 - "Allow once" covers one read, and a large prompt takes several.
 - One Esc does not interrupt a running command, so the wrap-up request waits
   in OpenCode's queue until the command ends.
@@ -83,7 +94,7 @@ Documented in `coga/configuration`, "Adding another agent":
 | 9 | pass | `job-result.txt` and the serviced period pushed to the local remote |
 | 10a | pass | permission question, then the word at the end of the prompt was written |
 | 10b | bug B2 | with an 80 s budget the ticket was blocked and the second one completed |
-| 11 | pass, B4 | unknown model: see above; missing CLI: exit 2; early quit: ticket unchanged, no process left |
+| 11 | bugs B4, B5 | unknown model silently fell back, missing CLI exited 2 with wrong config path, early quit left the ticket unchanged and no process running |
 | 12a | pass | handoff on the blackboard, then `coga block` |
 | 12b | pass | stopped at 60 s, exit 124, `sleep` gone |
 | 12c | bug B1 | after the fix: check answered and the session went on; a refused check stopped it with exit 124 |
@@ -109,7 +120,7 @@ Documented in `coga/configuration`, "Adding another agent":
 | 9 | pass | `job-result.txt` and `serviced_period: 2026-12-26` on the local remote |
 | 10a | pass | "Allow always", then the final word was written |
 | 10b | known bug B2 | run with an 80 s ticket budget: first ticket blocked, second completed |
-| 11 | pass, B4 | same as round 1 |
+| 11 | known bugs B4, B5 | same as round 1 |
 | 12a | pass | handoff, then `coga block` |
 | 12b | pass | stopped at 60 s, exit 124 |
 | 12c | pass | two checks answered in a row; a refused check stopped the session, exit 124 |

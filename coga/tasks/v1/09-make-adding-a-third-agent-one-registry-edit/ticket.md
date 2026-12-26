@@ -31,7 +31,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 5 (peer-review)
+step: 6 (open-pr)
 agent: claude
 ---
 
@@ -67,7 +67,7 @@ Bug hunt, following "Scenarios" and "Rounds" in Context:
 - [x] `bugs.md`, beside this ticket, records every scenario in every round as pass, bug or not run, with a reason for each "not run", plus the OpenCode version, model, date and tested commit of each round.
 - [x] Every bug in `bugs.md` has reproduction steps, expected result, actual result, and an outcome: fixed here (with its test), or the slug of its ticket.
 - [x] The last round ran the full list and found no new bug and no open blocker. If round 3 does not reach that, nicktoper decided what happens next and the decision is recorded.
-- [ ] If argument building, spawning, supervisor or config code changes after the last round, including in `peer-review`, the affected scenarios (at least 1, 2 and 7) are run again and recorded in `bugs.md` with the new commit.
+- [x] If argument building, spawning, supervisor or config code changes after the last round, including in `peer-review`, the affected scenarios (at least 1, 2 and 7) are run again and recorded in `bugs.md` with the new commit.
 - [x] `live-setup.sh` builds everything the scenarios need with one `source`, and never uses a hosted Git remote.
 - [x] Every bug not fixed here has its own launchable ticket: description, workflow, and a link back to its reproduction copied into the body.
 
@@ -231,60 +231,60 @@ The `claude` and `codex` peers are required: with three types configured, `bump.
 branch: coga/v1-09-make-adding-a-third-agent-one-registry-edi
 base: main
 remote: origin
+reviewed: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
 
 ## Handoff
 
-- 2026-12-26: `implement` is finished. `bugs.md` holds both rounds. Round 2 ran
-  the full list with no new bug and no open blocker.
-- Beyond `prompt_flag`, the hunt found and fixed one blocker: a terminal's
-  reply to a query counted as a human draft and suppressed every liveness
-  check and wrap-up request (`src/coga/repl_checks.py`).
-- Filed: `bugs/a-spinner-behind-a-question-stops-the-liveness-che`,
-  `bugs/coga-prints-over-old-text-after-stopping-a-full-sc`,
-  `bugs/missing-agent-cli-error-names-the-wrong-config-fil`.
-- Grant, 2026-12-26: nicktoper made an exception to the no-`coga launch` rule,
-  so the implementing agent ran the scenario launches in the disposable repos.
-- For peer review: a change to argument building, spawning, the supervisor or
-  config needs scenarios 1, 2 and 7 again, recorded in `bugs.md`.
-- In the disposable repo Claude's `peer` is `opencode`, for scenario 4; the
-  snippet's own peers are covered by a test.
-- A rehearsal slip ran coga commands in this checkout, so 73b654e31 published a
-  draft `live-setup.sh` to main early. No repair needed.
-- After the merge, nicktoper applies the `coga.local.toml` snippet from Context,
-  only once the installed Coga includes `prompt_flag`.
+- Codex approved and pushed `44f744f5e` on 2026-12-26. The rebase preserved
+  both Claude patches. The only change under src, tests or docs since round 2
+  is the configuration guide. No runtime change triggered a live rerun.
+- `bugs.md` covers two full rounds. B1 was fixed in `e1eb44af7`. B2–B5 have
+  tickets with reproductions. B5 is the silent fallback seen in both rounds
+  of scenario 11, reclassified in review because a warning was expected.
+  No new issue in round 2 and no open blocker.
+- Review corrected the guide and scenario 10a instructions to use "Allow
+  once" per read. "Allow always" can cover the shared temp directory.
+- Grant, 2026-12-26: nicktoper allowed the implementing agent to run the
+  scenario launches in disposable repos. Only synthetic data was approved.
+- After merge, apply the snippet in Context only when the installed Coga
+  accepts `prompt_flag`. The disposable repo reversed Claude's peer for
+  scenario 4. The snippet's three peers have their own regression test.
+- Native Windows and macOS verification is deferred to release.
 
 ## PR
 
 ```yaml
-title: Support agents that take the prompt behind a flag, such as OpenCode
+title: Support prompt flags and keep terminal replies from suppressing liveness checks
 author: claude
-author_evidence: "The implement session ran Claude Code (claude-opus-5-6)."
-head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
-base: 73b654e31e9544a310fa53b459b0c3f5509241b6
+author_evidence: >-
+  Claude Code (claude-opus-5-6) implemented both runtime changes and ran the
+  live rounds. Codex corrected the configuration guide during peer review.
+head: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
+base: 37a01e18a8ba714966e18372185ed57800d7ae8d
 depth: deep
 rationale: >-
-  Changes how every agent command is built and what the supervisor counts as
-  human typing, which controls liveness checks and session limits. Tests and
-  two live rounds pass, but no independent review has run yet.
+  Review the shared command builder and terminal input filtering closely.
+  They affect every agent and determine whether Coga can send a liveness
+  check or wrap-up request while protecting a human draft.
 implementation: >-
-  Adds the optional prompt_flag agent key. One function now positions the
-  prompt and the interview kickoff on POSIX and Windows, and joins them into
-  one message for an agent with no discussion template. Claude and Codex
-  commands are unchanged. The supervisor no longer takes a terminal's reply to
-  a query, or mouse movement, for a half-typed draft; that had silently turned
-  off liveness checks and wrap-up requests under OpenCode. A parity test keeps
-  AGENT_CLIS and the packaged agent tables in step. With a temporary
-  AgentCLI("gizmo") record it fails with: AGENT_CLIS names ['gizmo'] but the
-  packaged coga.toml has no live [agents.<name>] table for it; add one to
-  src/coga/resources/templates/coga/coga.toml.
+  Adds optional prompt_flag and uses one argument builder for POSIX and
+  Windows. Interview kickoffs share the prompt message unless a discussion
+  template supplies separate context. The console hides embedded prompts.
+  Terminal replies and mouse reports no longer create a draft. A registry
+  test checks packaged tables, order, CLI names and guide files. OpenCode
+  stays a local example. The two live rounds are recorded in the ticket's
+  bugs.md, with no new bug or open blocker in round 2.
 deviations: >-
-  The supervisor fix in repl_checks.py goes beyond prompt_flag; it was the one
-  blocker the live rounds found. The implementing agent ran the live rounds in
-  tmux under an owner exception.
+  The hunt required a supervisor fix beyond prompt_flag. The owner allowed
+  the implementer to run the disposable launches in tmux. Review corrected
+  oversized prompt permission guidance and filed the previously observed
+  silent model fallback as a scenario 11 failure.
 limitations: >-
-  OpenCode was run live on Linux only; Windows has argument tests only, and
-  native Windows and macOS checks are deferred to release. Three non-blocking
-  bugs are filed under bugs/. The suite ran on Python 3.12, not the 3.11 floor.
+  OpenCode 1.18.9 ran live on Linux only. Windows has command planning tests.
+  Native Windows and macOS checks are deferred to release. Four non-blocking
+  issues remain filed under bugs/ covering spinner activity, exit banner
+  overlap, the missing CLI diagnostic and silent model fallback. Check model
+  and data terms before using real content.
 files:
   docs/contexts/coga-dev/codebase/SKILL.md: "Name the registry and its parity test."
   docs/contexts/coga-dev/internals/agent-config/SKILL.md: "Document the prompt_flag key."
@@ -304,30 +304,60 @@ files:
   tests/test_repl_checks.py: "Cover terminal replies, mouse reports and Alt+P."
   tests/test_ticket.py: "Cover guided authoring with a prompt_flag agent."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: "Peer review is the next workflow step."
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
+  base: 37a01e18a8ba714966e18372185ed57800d7ae8d
+  detail: >-
+    Codex reviewed the full 17-file diff against origin/main independently
+    of Claude's implementation session and self-checked the documentation
+    correction. Traced config overlays, peer routing, authoring and ordinary
+    launches, pointer fallback, redaction and supervisor input. Verified 48
+    POSIX/Windows argv comparisons and four fragmented reports with an
+    existing draft. Checked both scenario tables and follow-up reproductions.
+    No unresolved must-fix finding.
 checks:
-  - command: .venv/bin/python -m pytest -q -p no:cacheprovider <test files>
+  - command: >-
+      export PATH="$TMPDIR/review311/bin:$PATH" PYTHONPATH="$PWD/src" TERM=dumb PIP_CACHE_DIR="$TMPDIR/review-pip"; ls -S tests/test_*.py | xargs -n 12 -P 8 python -m pytest -q -p no:cacheprovider
     status: passed
-    head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
-    base: 73b654e31e9544a310fa53b459b0c3f5509241b6
+    head: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
+    base: 37a01e18a8ba714966e18372185ed57800d7ae8d
     detail: >-
-      3399 passed, 27 skipped, 0 failed in 69s. All 91 test files, split over
-      nine parallel processes. Pop!_OS 24.04, Python 3.12.12.
-  - command: .venv/bin/coga validate --json
+      Linux Pop!_OS 24.04 LTS, Python 3.11.15. All 91 test files across
+      eight processes. 3399 passed, 27 skipped, 0 failed in 127.158 seconds.
+  - command: >-
+      export PATH="$TMPDIR/review311/bin:$PATH" PYTHONPATH="$PWD/src" TERM=dumb PIP_CACHE_DIR="$TMPDIR/review-pip"; coga validate --json
     status: passed
-    head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
-    base: 73b654e31e9544a310fa53b459b0c3f5509241b6
-    detail: "No errors; three existing warnings on unrelated tickets."
-  - command: source live-setup.sh, then every scenario (bugs.md, round 2)
-    status: passed
-    head: 2bc202b56d4ee8f467a3f6a5753e4fdc67c85a0d
-    base: 73b654e31e9544a310fa53b459b0c3f5509241b6
+    head: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
+    base: 37a01e18a8ba714966e18372185ed57800d7ae8d
     detail: >-
-      Run on de13dd84b, whose src, tests and docs are identical to this head.
-      No new bug; 10b shows the known, filed bug B2.
+      Linux Pop!_OS 24.04 LTS, Python 3.11.15. 154 OK, 0 errors and three
+      existing warnings on other tickets in 0.533 seconds. Task validation
+      also passed with no issues.
+  - command: >-
+      PYTHONPATH="$PWD/src" "$TMPDIR/review311/bin/python" -c 'from coga import dependencies as d; import pytest; d.AGENT_CLIS += (d.AgentCLI("gizmo"),); assert pytest.main(["-q", "-p", "no:cacheprovider", "tests/test_dependencies.py::test_packaged_agent_tables_match_the_registry"]) == pytest.ExitCode.TESTS_FAILED'
+    status: passed
+    head: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
+    base: 37a01e18a8ba714966e18372185ed57800d7ae8d
+    detail: >-
+      Linux Pop!_OS 24.04 LTS, Python 3.11.15. One expected failure in 0.14s
+      with an in-memory record only. AssertionError: AGENT_CLIS names ['gizmo']
+      but the packaged coga.toml has no live [agents.<name>] table for it; add
+      one to /home/n/Code/coga/src/coga/resources/templates/coga/coga.toml
+  - command: git diff --stat de13dd84b HEAD -- src tests docs/contexts
+    status: passed
+    head: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
+    base: 37a01e18a8ba714966e18372185ed57800d7ae8d
+    detail: >-
+      Only coga/configuration changed since the implementer's round 2 at
+      de13dd84bb7d1790d01772499130031fcb0478a8. No launch, config parsing,
+      supervisor or test changes. Review relied on the recorded live results.
+  - command: git diff --check origin/main...HEAD && bash -n "$COGA_TASK_DIR/live-setup.sh"
+    status: passed
+    head: 44f744f5e69837f7799666811b9cf8bfc20a0d7f
+    base: 37a01e18a8ba714966e18372185ed57800d7ae8d
+    detail: "Clean diff and valid scenario setup script syntax."
 ```
 
 ## Superseded designs

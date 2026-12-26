@@ -192,7 +192,7 @@ At the keyboard:
   s4a s4b   accept Claude's folder-trust and permission questions if it asks
   s6     ask "What is this repo?", then quit OpenCode
   s7a s7b s7c   read the greeting, then quit OpenCode
-  s10a   choose "Allow always" at the permission question, then watch
+  s10a   verify the prompt file path and choose "Allow once" for each read
   s11a   note what the bad model does, then quit
   s11b   should refuse at once
   s11c   wait for "ready", then quit OpenCode
