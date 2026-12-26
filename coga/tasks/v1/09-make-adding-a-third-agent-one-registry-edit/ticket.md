@@ -31,7 +31,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 1 (design)
+step: 2 (evaluate-design)
 agent: claude
 ---
 
@@ -39,142 +39,142 @@ agent: claude
 
 Prove that Coga can take a third agent by adding a real one and running it, instead of only checking that the config files agree. Use OpenCode with one of its own free models, which needs no OpenRouter key. Where Coga does not work with it, fix Coga. Then document how to add an agent, and leave the working setup available to nicktoper.
 
-Done when:
+One Coga change is needed. Coga passes the composed prompt as a positional argument, and OpenCode reads its positional as a directory to open, so every launch fails. OpenCode takes the prompt through `--prompt`, once, and has no flag for a system prompt. Coga therefore needs a config key naming the prompt flag, and must send the prompt and an interview kickoff as one message when the agent has no separate channel for the prompt.
 
-- A real Coga ticket launched with the third agent on a free OpenCode model receives its full prompt, does a small piece of work, and runs `coga bump` itself; the bump is credited to that agent and the session closes on its own.
-- `coga chat` and `coga ticket` also open correctly with that agent, including the interview's kickoff message.
-- Any Coga change needed for this is general (configuration, not a special case on the agent's name) and has tests that need neither network nor a credential.
-- A test fails, naming the fix, unless the packaged `[agents.*]` tables match `AGENT_CLIS`.
-- The docs explain how to add an agent end to end, using this one as the worked example, including what does not work.
-- nicktoper has the exact `coga.local.toml` snippet for keeping the agent, and existing `claude`/`codex` reviewer handoffs still work with it enabled.
+### Acceptance criteria
 
-### Registry parity (settled by the earlier design)
+Code:
 
-- Keep the packaged tables hand-written, because their comments matter and `init._configure_agent_tables` edits the file in place. Do not generate them.
-- Add the parity test in `tests/test_dependencies.py`: live packaged table names, in file order, equal `[a.name for a in AGENT_CLIS]`; each table's `cli` equals its name; each table's `file` is in `init._AGENT_GUIDE_FILES`.
-- Handle a missing `agents`, `cli` or `file` explicitly, so the failure gives the repair message and not a bare `KeyError`.
-- Check by hand that adding `AgentCLI("gizmo")` fails this test: run it by node ID and report its missing-table message. Other tests in `tests/test_init.py` also break on an added record, which proves nothing about parity.
-- Correct the comment above `AGENT_CLIS`, which claims a new agent is one edit and never mentions the packaged table. Point the `AgentCLI` docstring's `cli`-equals-name paragraph at the parity test.
+- [ ] `[agents.<name>]` accepts an optional string `prompt_flag`, default empty. A non-string fails config load with the same style of message as `launch_args`. With it unset, `claude` and `codex` argv are unchanged.
+- [ ] With `prompt_flag` set, an ordinary launch builds `<cli> [launch_args] [name_flag title] [session_id_flag id] <prompt_flag> <prompt>`.
+- [ ] When a discussion session has no `discussion` template (configured or built in), the kickoff is joined to the end of the prompt, on its own last line, and sent as one message. This holds with or without `prompt_flag`.
+- [ ] When a `discussion` template applies, the prompt still goes through it and the kickoff stays a separate message, preceded by `prompt_flag` when that is set.
+- [ ] POSIX and Windows produce the same argv from the same function. A Windows `.cmd` agent with a merged kickoff is not refused for a raw line break.
+- [ ] The `command:` line printed at launch does not print the prompt text, including when the kickoff is merged into it.
+- [ ] No code branches on the name `opencode`. `AGENT_CLIS`, the packaged tables, `DEFAULT_DISCUSSION_TEMPLATES` and `usage.parser_key_for_cli` still know two agents.
+- [ ] The new tests need no network, credential or installed OpenCode.
+
+Registry parity:
+
+- [ ] A test in `tests/test_dependencies.py` fails, naming the fix, unless the packaged live `[agents.*]` names in file order equal `[a.name for a in AGENT_CLIS]`, each table's `cli` equals its name, and each table's `file` is in `init._AGENT_GUIDE_FILES`. A missing `agents`, `cli` or `file` gives that repair message, not a `KeyError`.
+- [ ] Temporarily adding `AgentCLI("gizmo")` makes that test, run by node ID, fail with its missing-table message. Report the output in the PR; do not commit the record.
+- [ ] The comment above `AGENT_CLIS` no longer says a new agent is one edit. It says the packaged table must follow the record and that the parity test enforces it. The `AgentCLI` docstring's `cli`-equals-name paragraph points at the test.
+
+Live proof, run by nicktoper with the commands in Context and recorded on the blackboard:
+
+- [ ] A ticket launched with OpenCode on a free model receives its full prompt, creates `hello.txt`, and runs `coga bump` itself. `events.log` credits the bump to `agent:opencode`, the session closes on its own, no "saw no done signal" warning appears, and the ticket stops at its owner step.
+- [ ] `coga chat --agent opencode` opens and answers a question.
+- [ ] `coga ticket --agent opencode` opens with the bare-kickoff greeting, and `coga ticket "<title>" --agent opencode` with the new-ticket greeting.
+
+Handoffs and docs:
+
+- [ ] A test loads three agents with the snippet's `peer` values and resolves `other-agent` as claude → codex, codex → claude, opencode → claude.
+- [ ] `coga/configuration` explains how to add an agent end to end, with OpenCode as the worked example and its limits listed. The other docs named in Context are updated.
+- [ ] nicktoper has the `coga.local.toml` snippet from Context, with a note to apply it only once their installed Coga includes `prompt_flag`.
+- [ ] `python -m pytest` and `coga validate --json` pass.
+
+### Proposed shape
+
+1. **Config** (`src/coga/config.py`). Add `prompt_flag: str = ""` to `AgentType` and to `_ALLOWED_AGENT_KEYS`. Validate and pass it through in `_parse_agents`, as `launch_args` is.
+2. **Argv** (`src/coga/launch.py`). Give `_agent_command_parts` and `build_agent_command` a `kickoff: str | None = None` parameter, and make `_agent_command_parts` the only place that positions it:
+   - With a discussion template: `[cli, launch_args, discussion tokens]`, then `[prompt_flag, kickoff]` if there is a kickoff.
+   - Without one: `[cli, launch_args, name, session id, prompt_flag, prompt + kickoff]`.
+
+   Split `prompt_flag` with `shlex`, as `name_flag` is, and omit it when empty.
+3. **Callers** (`src/coga/launch.py`). Remove the separate kickoff appends in `spawn_agent_session` (`cmd.append(kickoff)`) and in `_plan_windows_agent_command` (`parts_for`), and pass `kickoff` down instead.
+4. **Joining.** Concatenate with no added separator. `spawn_agent_session` always ends the prompt with the launch marker and a newline, and `_prompt_pointer` ends with its own separator (U+2028 for Windows batch files). The kickoff therefore starts its own line, and a batch pointer gains no raw newline.
+5. **Console line.** In `_format_agent_command_for_console`, replace the prompt wherever it occurs inside a token, not only when the token equals it. This also stops Codex discussion launches from printing the full prompt inside `developer_instructions=`.
+6. **Interview text.** `coga/tickets/authoring/interview` says "Your first user turn is a kickoff token". Add that, for an agent without a separate system prompt, the token is the last line of the first message.
+7. **Parity test and comments**, as listed above.
+8. **Docs**, then the live test, then the PR.
+
+Tests to add or extend: `tests/test_config.py` (key accepted, wrong type refused, local overlay); `tests/test_launch.py` (argv with the flag, merged kickoff with and without the flag, template plus flag, console line, `spawn_agent_session` end to end with a fake run); `tests/test_repl_supervisor_nt.py` or `tests/test_launch.py` (Windows plan with a merged kickoff on a `.cmd` agent); `tests/test_ticket.py` (authoring with a `prompt_flag` agent); and a peer-resolution test beside the existing `resolve_other_agent` tests. Existing expectations for `claude` and `codex` must not change.
 
 ### Out of scope
 
+- Shipping OpenCode in `AGENT_CLIS` or a packaged table, or having `coga init` detect it.
 - Generating `[agents.*]` tables from the registry.
-- Parsing the third agent's transcripts for usage. Unknown usage is acceptable; document it.
+- Parsing OpenCode's transcripts for usage. Unknown usage is acceptable; document it.
+- Making `coga chat` and `coga ticket` agent-agnostic (v1/08). This ticket uses `--agent`.
+- Delivering the prompt to OpenCode as a system prompt through its config or environment variables.
 - `init._INIT_IGNORE`'s literal `.claude`/`.codex` entries: a CLI name does not determine its state directory.
 
 ## Context
 
-<!-- Ticket guide — keep this comment when filling in or updating the ticket.
-It documents field shapes; these are examples, not values to copy into every
-ticket. Omit optional fields and sections until needed. Editing rules come
-from the base prompt; body regions from coga/tickets; blackboard conventions
-(superseded designs, draft cleanup, oversized notes) from coga/blackboard.
-Write requirements under ### subheadings of Description or Context; any other
-level-two heading above the fence does not reach the launch prompt.
+### OpenCode behaviour, tested in the design step (2026-12-26, version 1.18.9, Linux)
 
-FRONTMATTER
-The real values are in this ticket's YAML header. Required ordinary-ticket
-keys are title, status, owner, and workflow. A minimal draft has workflow: null.
+These ran in a scratch directory with synthetic prompts, on `opencode/nemotron-3.5-lightning-free` unless noted.
 
-    title: Fix retry diagnostics           # What the work is called; identity comes from the file path.
-    status: draft                          # CLI state: draft, active, in_progress, paused, blocked, done, canceled.
-    owner: human-name                      # Accountable human; receives notifications and owner gates.
-    agent: codex                           # Optional configured main agent; activation supplies the default if absent.
-    contexts:                              # Optional facts to include in every launch; attach only what is needed.
-      - service/retries
-    skills:                                # Optional ticket-wide procedures, in addition to workflow step skills.
-      - infra/testing-conventions
-    workflow: code/with-review             # Draft reference or null; live tickets have the frozen mapping below.
-    secrets:                               # Optional environment names mapped to references, never credentials.
-      - API_TOKEN: env:LOCAL_API_TOKEN
-      - SERVICE_KEY: op://automation-vault/service/api-key
+- `opencode -m <model> --prompt "<text>"` opens the interactive screen and submits the prompt by itself. Newlines survive.
+- The agent's shell commands inherit the environment it was launched with, so no equivalent of Codex's `--no-daemon` is needed. `opencode/deepseek-v4.1-flash-free` passed the same check.
+- Under Coga's own `repl_supervisor.run_with_done_marker`, an agent-run `emit_done_marker` closed the session: outcome `done`, exit 0, no process left behind.
+- A 112 KB prompt arrived whole.
+- A prompt ending in `Begin (new ticket)` produced the right greeting, so merging the kickoff works.
+- Reading a file outside the repo stops on a permission question. This affects prompts over `launch._MAX_PROMPT_ARG_BYTES`, which Coga delivers as a pointer to a temp file. An `opencode.json` rule fixed it: `{"permission": {"external_directory": {"/tmp/coga-*/**": "allow"}}}`. OpenCode's current permissions page describes a V2 that allows this by default; 1.18.9 does not.
 
-The agent choice is not the current operator or the ticket interviewer.
-Omit empty contexts, skills, and secrets lists. Each secrets entry has exactly
-one unique name (no COGA_ prefix); env: reads the operator's environment and
-op:// reads a 1Password item at launch, exposing the value under the left-hand
-name. An unavailable reference prevents launch. Never put a literal secret here.
+### Free models and their data terms
 
-A workflow must be selected before activation. Creation with --workflow, or
-activation of a draft reference, freezes its steps. CLI transitions manage step;
-do not rewrite a live snapshot or advance it by editing YAML. Frozen example:
+From <https://opencode.ai/docs/zen/> on 2026-12-26, read through a page summary, so nicktoper should confirm on the page:
 
-    workflow:
-      name: code/with-review                # Selected workflow name.
-      steps:
-        - name: implement                  # Ordered step name.
-          skills:                          # Optional procedures for this step; plural, never skill.
-            - code/implement
-          assignee: agent                  # Role: owner, agent, or other-agent (the configured peer).
-          requires: branch                 # Optional completion gate: branch or pr.
-    step: 1 (implement)                    # One-based position plus name; CLI removes this on completion.
+- `opencode/deepseek-v4.1-flash-free`: zero retention, no training. **Used in the snippet and the live test.**
+- `opencode/nemotron-3.5-lightning-free`: trial use only, logged, used to improve NVIDIA products; no personal or confidential data.
+- Several others (`big-pickle`, `iceman-free`, `flint-v1.1-free`) say data may be used to improve the model.
 
-An omitted step assignee inherits the previous role; the first defaults to
-owner. The current step determines who holds the ticket. There is no top-level
-assignment field. Removed keys slug, human, assignee, and watchers are invalid.
-There is no execution-mode field: a sibling ticket.py supplies a script phase.
+All are offered for a limited time and the list changes; `opencode models opencode` prints the current one.
 
-Repo extensions are string fields declared under [ticket.fields.<name>] in
-coga.toml: description explains the field, values restricts its choices,
-default seeds it, and required prevents activation while it is empty. Actual
-values live below the extensions marker comment in the YAML header. Preserve
-them; do not invent extension fields or change their definitions in config.
+### Live test
 
-Machine-owned fields: delegate freezes a recurring parent's bootstrap/<name>
-target; period_generation identifies its materialized run. Both belong only on
-period tasks directly under tasks/recurring/. launch_generation is megalaunch's
-session claim. Preserve these fields; do not add or clear them yourself.
+`live-setup.sh`, beside this ticket, builds a disposable repo with its own config. It was rehearsed up to launch, without the `prompt_flag` line, which the current code rejects. An agent cannot run `coga launch` from inside a launch, so once the code change is on this branch the implementer asks nicktoper to run, from their own terminal:
 
-BLACKBOARD (BELOW THE FENCE)
-Keep current decisions and their reasons, verification, next actions, and
-blockers here. Update current values in place instead of appending stale copies.
+```bash
+source /home/n/Code/coga/coga/tasks/v1/09-make-adding-a-third-agent-one-registry-edit/live-setup.sh /home/n/Code/coga
+coga launch write-hello
+cat hello.txt coga/tasks/write-hello/events.log
+coga chat --agent opencode                      # ask one question, then exit
+coga ticket --agent opencode                    # expect "new ticket or existing one?", then exit
+coga ticket "Second probe" --agent opencode     # expect the new-ticket greeting, then exit
+```
 
-Optional ## Dev: branch: <name> when created; pr: <full /pull/ URL> when opened;
-worktree: <path> only for a sandbox clone. One field per line, notes on separate
-lines, omit unknown values. For multiple owned branches, the first branch is
-the workflow branch.
+`source` keeps the branch's `coga` first on `PATH` and turns off OpenCode's import of `~/.claude` for that shell. Record on the blackboard: OpenCode version, model, date, the `events.log` lines, whether each session opened with the expected greeting, whether the first one closed on its own, and any warning. Delete the disposable repo afterwards.
 
-Optional ## PR: one fenced YAML mapping of PR-preparation receipts (title,
-author, head/base OIDs, review depth, files, review, checks). Record only actual
-implementation and evidence, never placeholders; coga/pr-publication/
-preparation owns the fields and the publishing workflow the review rules.
+The setup uses a two-step workflow because `direct/body` finishes with `coga mark done`, which would not prove a bump.
 
-Optional ## Blockers and ## Blocker reminders are CLI-maintained. Preserve
-blocker IDs, timestamps, actor names, resolved answers, and reminder fingerprints
-with last_reminded timestamps; use lifecycle commands to block or resolve them.
+### Snippet for nicktoper
 
-Recurring parents (coga/recurring/<name>/ticket.md) take schedule and related
-template settings owned by coga/recurring/templates; do not add them to an
-ordinary ticket.
--->
+Apply to `coga/coga.local.toml` only after this change is merged and the installed Coga includes it; an older Coga rejects the unknown key `prompt_flag` and every command fails. Agents do not edit that file.
 
-### Findings from authoring (2026-12-26)
+```toml
+[agents.claude]
+peer = "codex"
 
-- OpenCode 1.18.9 is installed on nicktoper's machine. OpenCode is the agent CLI; the model comes from its built-in `opencode` provider.
-- **The default launch shape fails.** `launch._agent_command_parts` passes the prompt as a positional argument. OpenCode's positional is a project directory: `opencode "please say hello"` exits with "Failed to change directory to …/please say hello". Its help lists `--prompt` for the prompt and `-m provider/model` for the model.
-- **A config-only workaround looks partial (untested).** `launch_args` ending in `--prompt` would sit directly before the prompt on an ordinary launch. It cannot cover `coga ticket`, because `launch.spawn_agent_session` appends the kickoff as another positional, and `launch._plan_windows_agent_command` does the same on Windows. Design should choose a general config key for how a prompt is passed and cover both paths.
-- OpenCode's help shows no flag for appending a system prompt, which is what `discussion` relies on for the other two agents. Design must decide how chat and interview sessions carry the composed prompt.
-- Not yet checked: whether `--prompt` submits by itself, and whether the agent's shell commands inherit the `COGA_*` launch variables. Without those variables bumps are credited to a human and the session does not close; Codex needed `--no-daemon` for this reason.
-- **A third agent breaks reviewer handoffs unless `peer` is set.** With three types configured, `bump.resolve_other_agent` refuses an `other-agent` step whose main agent has no `peer`. The snippet must set `peer` for `claude` and `codex` as well. Shipping a third packaged table would cause the same failure in fresh repos where all three tables stay enabled.
-- `usage.parser_key_for_cli` knows only `claude` and `codex`, so any other CLI reports unknown usage.
-- **Free models work without a key (tested 2026-12-26).** `opencode run -m opencode/nemotron-3.5-lightning-free` ran a shell command and returned its output, with no `OPENCODE_API_KEY` set and no OpenCode or OpenRouter credential stored. `opencode/mimo-v2.5-free` failed once with a server error. This tested headless `run`, not the interactive session Coga launches. List current models with `opencode models`; they change, may be rate limited, and their data terms need checking before sending repo content. OpenRouter is an optional fallback that would need a key.
+[agents.codex]
+peer = "claude"
 
-### Decisions and prerequisites
+[agents.opencode]
+cli = "opencode"
+file = "AGENTS.md"
+launch_args = "-m opencode/deepseek-v4.1-flash-free"
+prompt_flag = "--prompt"
+peer = "claude"
+```
 
-- Confirmed by nicktoper on 2026-12-26: Coga ships the general support and docs, while the agent itself stays in nicktoper's `coga.local.toml`. `AGENT_CLIS` and the packaged tables stay at two agents, which avoids the peer failure in other repos. The cost is that `coga init` will not detect OpenCode. Registry parity stays in this ticket; no split.
-- No credential is needed for the live test. At the review-design gate, nicktoper accepts the chosen free model's data terms. If a fallback needs a key, never put it in the repo, ticket or logs.
-- Run the live test in a disposable repo with its own config, not in this one. That keeps this repo's content away from a free provider and leaves this ticket's reviewer routing alone. An agent inside a launch cannot run `coga launch`, so design must give nicktoper the exact commands to run and say what evidence to record.
-- Agents do not edit this repo's `coga.local.toml`. Give nicktoper the snippet to apply only after the change is merged and their installed Coga has it: `config._ALLOWED_AGENT_KEYS` rejects unknown keys, so a new key breaks config load on an older Coga.
+The `claude` and `codex` peers are required: with three types configured, `bump.resolve_other_agent` refuses an `other-agent` step whose main agent has no `peer`. The design step confirmed that these values resolve correctly. If a table already exists in the file, add the key to it instead of repeating the header.
 
-### Questions for design
+### Decisions already made
 
-- Which commands prove chat and authoring? `bootstrap/orient` pins `agent: claude`, so `coga chat` currently needs `--agent`; v1/08 covers making the built-ins agent-agnostic.
-- With no system-prompt flag, may the composed prompt be the first user message, and how is the kickoff combined with it?
-- Is Windows covered by argv tests only, or also live?
+- Confirmed by nicktoper on 2026-12-26: Coga ships the general support and docs, while the agent stays in nicktoper's `coga.local.toml`. The cost is that `coga init` will not detect OpenCode. Registry parity stays in this ticket.
+- Keep the packaged tables hand-written, because their comments matter and `init._configure_agent_tables` edits the file in place.
+- No credential is needed. If a fallback model needs a key, never put it in the repo, ticket or logs.
 
 ### Documentation to update
 
-Read these when editing them; they are not attached. `docs/contexts/coga-dev/internals/agent-config/SKILL.md` owns how agent config is resolved, and `docs/contexts/coga-dev/internals/agent-spawn/SKILL.md` covers spawning. The user topic is `src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md`, whose key table must list any new key; the comments in the packaged `src/coga/resources/templates/coga/coga.toml` explain each key and need the same update. `docs/contexts/coga-dev/codebase/SKILL.md` gains one sentence on the registry and its parity test. `coga/coga.toml` cites a `coga/agents` topic that no longer exists, and a separate `_v2` ticket covers that pointer; prefer extending `coga/configuration` over recreating the topic.
+- `src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md`: add `prompt_flag` to the key table, and an "Adding another agent" section after "Choosing an agent". Cover the local table, how to tell which prompt flag a CLI needs, checking that its shell inherits `COGA_*`, setting `peer` on every type, and verifying with a small ticket. Limits to list: the prompt appears as the first chat message, so chat and interview sessions start with a model reply and are titled from the prompt; usage is unknown; `coga init` does not detect the agent; oversized prompts need the permission rule above; free models change, and prompts carry repo content to the provider.
+- `src/coga/resources/templates/coga/coga.toml`: explain `prompt_flag` in the key comments.
+- `src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/interview/SKILL.md`: the kickoff wording.
+- `docs/contexts/coga-dev/internals/agent-config/SKILL.md` and `docs/contexts/coga-dev/internals/agent-spawn/SKILL.md`: the key, the argv shape, and who positions the kickoff.
+- `docs/contexts/coga-dev/codebase/SKILL.md`: one sentence on the registry and its parity test.
+
+`coga/coga.toml` cites a `coga/agents` topic that no longer exists; a separate `_v2` ticket covers that pointer, so do not recreate the topic.
 
 <!-- coga:blackboard -->
 
@@ -183,6 +183,20 @@ Read these when editing them; they are not attached. `docs/contexts/coga-dev/int
 branch: coga/v1-09-make-adding-a-third-agent-one-registry-edi
 base: main
 remote: origin
+
+## Open Questions
+
+For nicktoper at `review-design`:
+
+1. **Data terms.** Is `opencode/deepseek-v4.1-flash-free` acceptable? The live test sends only a disposable repo's content, but keeping the snippet afterwards sends real repo content to that provider. Recommended: yes for the live test, after checking the Zen page; decide separately for real work.
+2. **Prompt as the first chat message.** OpenCode has no system-prompt flag, so `coga chat` and `coga ticket` open with the whole composed prompt visible and an immediate model reply. Recommended: accept and document it. The alternative, injecting it through OpenCode's config, needs a second mechanism in Coga for one agent.
+3. **Windows.** Recommended: argv tests only, with the docs saying OpenCode was run live on Linux only.
+
+## Design notes
+
+- 2026-12-26: Chose a `prompt_flag` key over ending `launch_args` with `--prompt`. The workaround puts title and session flags between the flag and its value, and cannot carry a kickoff.
+- Merging the kickoff applies to any agent without a discussion template, not only those with `prompt_flag`: two positionals is not a shape a CLI can be assumed to accept.
+- `live-setup.sh` is a ticket attachment for the implement step's live test. Not yet run with `prompt_flag`.
 
 ## Superseded designs
 
