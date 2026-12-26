@@ -27,7 +27,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -244,3 +244,92 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/v1-one-child-environment-and-one-script-runner
+base: main
+remote: origin
+
+## Handoff
+
+- Implemented as the ticket's Proposed shape describes; owner confirmed the plan in session.
+- `src/coga` is 157 insertions, 169 deletions. Both `rg` checks in the criteria are clean.
+- Reviewer: look first at the `except BaseException` branch in `process_relay.run_foreground_child`.
+- Interrupt tests pin Python's default SIGINT handler, because in-process launches in other tests leave `launch`'s handler installed.
+
+## PR
+
+```yaml
+title: Run scripts through one runner and clear launch env from one list
+author: claude
+author_evidence: The implement session ran in Claude Code (Opus 5.6).
+head: 7857c06e9aef960c112d8c1d1507af37bd3d1aea
+base: d063f347a62dbfa0bfea9cf47e27269ce00d8ac4
+depth: deep
+rationale: Touches signal handling and the environment of every script launch. No behavior
+  change is intended, but a wrong interrupt policy would let megalaunch continue after Ctrl-C.
+implementation: "task_env owns the names of all session variables plus clear_launch_env and\
+  \ clear_task_env, which replace five copied lists. process_relay.run_foreground_child is\
+  \ the only way launch_script starts a child. defer_interrupt selects whether the child handles\
+  \ Ctrl-C or the parent kills it and re-raises. `git diff --stat` for src/coga:\n\n    src/coga/launch_script.py\
+  \                          | 126 +++++----------------\n    src/coga/process_relay.py  \
+  \                        |  78 ++++++++++---\n    src/coga/recurring_checkout.py       \
+  \              |   5 +-\n    src/coga/repl_supervisor.py                        |  33 ++----\n\
+  \    .../coga/bootstrap/close-merged/ticket.py          |  12 +-\n    .../templates/coga/bootstrap/megalaunch/ticket.py\
+  \  |  13 +--\n    src/coga/session.py                                |   5 +-\n    src/coga/task_env.py\
+  \                               |  54 ++++++++-\n    8 files changed, 157 insertions(+),\
+  \ 169 deletions(-)"
+deviations: Beyond moved names and the return type, three tests that stubbed launch_script.subprocess.run
+  now stub run_foreground_child. The `terminated` tuple assertion is gone with the value;
+  the adjacent forwarded-SIGTERM assertion covers it.
+limitations: Native Windows and macOS verification is deferred to release. Python 3.11 was
+  not run. When Ctrl-C lands inside Popen.wait, Python's own 0.25 s grace can precede ours,
+  so a child that ignores it can live up to 0.5 s. The stateful path already did this; enter,
+  session exit and read-only scripts now do too.
+files:
+  docs/contexts/coga-dev/codebase/SKILL.md: Describe what task_env and process_relay now own.
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: Say why the spawn clears only the
+    task group.
+  docs/contexts/coga-dev/microkernel/SKILL.md: Name the one scrub and the one runner in the
+    source map.
+  docs/contexts/coga-dev/testing/SKILL.md: Name both groups a new launch-owned variable can
+    join.
+  src/coga/launch_script.py: Start every child through run_foreground_child; drop its env
+    lists and stderr relay.
+  src/coga/process_relay.py: Hold the one runner, with the stderr line callback and both interrupt
+    policies.
+  src/coga/recurring_checkout.py: Use clear_task_env.
+  src/coga/repl_supervisor.py: Import the supervisor variable names from task_env.
+  src/coga/resources/templates/coga/bootstrap/close-merged/ticket.py: Use clear_launch_env.
+  src/coga/resources/templates/coga/bootstrap/megalaunch/ticket.py: Use clear_launch_env and
+    the new return type.
+  src/coga/session.py: Clear both groups for the session exit script.
+  src/coga/task_env.py: Own every session variable name and the two clearing helpers.
+  tests/conftest.py: Derive the suite's scrub from SUPERVISOR_ENV_KEYS.
+  tests/test_authoring.py: New return type.
+  tests/test_env_isolation.py: Cover both clearing helpers, including that COGA_SESSION_*
+    survives.
+  tests/test_launch_script.py: Moved spawn seam, new return type, and real-process interrupt
+    tests.
+  tests/test_megalaunch.py: Ctrl-C on a stateful script ends the run before the next ticket.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: The implement step has no independent review; a later workflow step owns it.
+checks:
+- command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider
+    <files>
+  status: passed
+  head: 7857c06e9aef960c112d8c1d1507af37bd3d1aea
+  base: d063f347a62dbfa0bfea9cf47e27269ce00d8ac4
+  detail: 'All 91 test files, each run once, split over 8 parallel pytest processes: 3370
+    passed, 27 skipped, 0 failed in 65 s. Pop!_OS 24.04, Python 3.12.12. Run on the uncommitted
+    tree, which is identical to this commit.'
+- command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+  status: passed
+  head: 7857c06e9aef960c112d8c1d1507af37bd3d1aea
+  base: d063f347a62dbfa0bfea9cf47e27269ce00d8ac4
+  detail: 149 ok, no errors; two large-blackboard warnings on unrelated tickets.
+```
