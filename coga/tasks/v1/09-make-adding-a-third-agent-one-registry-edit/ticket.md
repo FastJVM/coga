@@ -31,7 +31,7 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -197,6 +197,39 @@ For nicktoper at `review-design`:
 - 2026-12-26: Chose a `prompt_flag` key over ending `launch_args` with `--prompt`. The workaround puts title and session flags between the flag and its value, and cannot carry a kickoff.
 - Merging the kickoff applies to any agent without a discussion template, not only those with `prompt_flag`: two positionals is not a shape a CLI can be assumed to accept.
 - `live-setup.sh` is a ticket attachment for the implement step's live test. Not yet run with `prompt_flag`.
+
+## Evaluator review
+
+The shared launcher change and registry check fit one PR. The body sections compose correctly and the frozen workflow includes owner review. Resolve these two issues before implementation.
+
+### Must fix
+
+1. **Correct the oversized-prompt permission guidance.** In `src/coga/launch.py`, `spawn_agent_session` calls `compose.write_prompt_file` without a destination. That creates e.g. `/tmp/coga-write-hello-<random>.md` directly under `oscompat.system_tmpdir()`, outside the launch scratch directory. See `tests/test_run_state.py::test_coga_temp_users_resolve_to_system_tmpdir`. OpenCode 1.18.9's [read tool](https://github.com/anomalyco/opencode/blob/v1.18.9/packages/opencode/src/tool/read.ts) calls [assertExternalDirectoryEffect](https://github.com/anomalyco/opencode/blob/v1.18.9/packages/opencode/src/tool/external-directory.ts) on a file, which requests its parent directory plus `/*`. The proposed `/tmp/coga-*/**` rule misses `/tmp/*`. Document the attended permission prompt and avoid granting access across shared temp. Require a real Coga pointer test above 120,000 bytes before promising an unattended workaround. The 112 KB probe exercised inline delivery.
+2. **Define what proves full receipt.** The description in `live-setup.sh` supplies both the file contents and the bump instruction. A launch missing everything after that description can still meet every observable check. Have the owner compare the received message through its final `coga-launch:` marker with the expected prompt and record the result, or explicitly scope live proof to task execution and verify exact delivery in the fake `spawn_agent_session` test.
+
+### Optional recommendations
+
+- Define platform parity as identical argument ordering for the same prompt representation. `src/coga/repl_supervisor_nt.py::plan_agent_command` resolves argv[0] and always substitutes a pointer for batch files. Test `launch._plan_windows_agent_command` directly since the `_parts_for` helper in `tests/test_repl_supervisor_nt.py` appends a separate kickoff itself.
+- Label the peer snippet as extending two complete tables. Interactive `commands/init.py::_configure_agent_tables` can comment one out, leaving a peer-only overlay without the `cli` and `file` required by `config._parse_agents`. The noninteractive probe retains both.
+
+### Evidence
+
+Checked the packaged tables against `AGENT_CLIS` and `_AGENT_GUIDE_FILES`, matched the script's agent tables to the snippet, and reproduced the Codex console disclosure with synthetic text. No live agent run in this step. [OpenCode's model list and privacy terms](https://opencode.ai/docs/console/models/#privacy) list the selected free model and do not list it among retention/training exceptions as of 2026-12-26. The three owner decisions above remain open.
+
+Baseline `1cec85d29c08ed81efa348e1bc0c5a6f4a379b4f`, Pop!_OS 24.04 LTS, Python 3.12.12. Script syntax and scoped validation passed. Pytest had 15 passed, 0 skipped, 0 failed in 0.83s.
+
+```bash
+bash -n "$COGA_TASK_DIR/live-setup.sh"
+PYTHONPATH="$PWD/src" .venv/bin/python -m pytest -q \
+  tests/test_run_state.py::test_coga_temp_users_resolve_to_system_tmpdir \
+  tests/test_launch.py::test_build_command_discussion_falls_back_when_template_unset \
+  tests/test_launch.py::test_argv_prompt_pointer_repeats_launch_marker \
+  tests/test_repl_supervisor_nt.py::test_plan_gives_a_batch_agent_the_unicode_separated_pointer \
+  tests/test_ticket.py::test_ticket_agent_override_codex_gets_kickoff \
+  tests/test_commands.py::test_other_agent_uses_declared_peer_with_three_agents \
+  tests/test_config.py::test_agent_launch_args_local_empty_string_clears_shared tests/test_dependencies.py
+.venv/bin/coga validate --task "$COGA_TASK_SLUG" --json
+```
 
 ## Superseded designs
 
