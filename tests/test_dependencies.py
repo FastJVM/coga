@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
+from coga.commands.init import _AGENT_GUIDE_FILES
 from coga.dependencies import (
     AGENT_CLIS,
     DEPENDENCIES,
@@ -20,6 +22,32 @@ def test_agent_clis_have_no_install_metadata() -> None:
     dependency_names = {dep.name for dep in DEPENDENCIES}
     assert dependency_names.isdisjoint({agent.name for agent in AGENT_CLIS})
     assert not any(hasattr(agent, "install") for agent in AGENT_CLIS)
+
+
+def test_packaged_agent_tables_match_the_registry() -> None:
+    """`AGENT_CLIS` and the packaged `[agents.*]` tables are both hand-written."""
+    path = SRC / "resources" / "templates" / "coga" / "coga.toml"
+    tables = tomllib.loads(path.read_text(encoding="utf-8")).get("agents", {})
+    names = [agent.name for agent in AGENT_CLIS]
+    missing = [name for name in names if name not in tables]
+    assert not missing, (
+        f"AGENT_CLIS names {missing} but the packaged coga.toml has no live "
+        f"[agents.<name>] table for it; add one to {path}"
+    )
+    assert list(tables) == names, (
+        f"packaged [agents.*] tables {list(tables)} must equal AGENT_CLIS "
+        f"{names}, in the same order; fix {path} or src/coga/dependencies.py"
+    )
+    for name, table in tables.items():
+        assert table.get("cli") == name, (
+            f"[agents.{name}] in {path} must set cli = \"{name}\" "
+            f"(got {table.get('cli')!r})"
+        )
+        assert table.get("file") in _AGENT_GUIDE_FILES, (
+            f"[agents.{name}] in {path} must set file to one of "
+            f"{_AGENT_GUIDE_FILES}, which `coga init` writes "
+            f"(got {table.get('file')!r})"
+        )
 
 
 def test_agent_label_reads_the_registry() -> None:

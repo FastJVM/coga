@@ -70,6 +70,68 @@ explained in [coga/workflows](../workflows/SKILL.md); the
 [first-task walk](../first-task/SKILL.md) covers the prerequisites for a PR
 with either one agent or a peer reviewer.
 
+## Adding another agent
+
+Coga ships tables for Claude Code and Codex, but any CLI that opens an
+interactive session with a first message can be a third type. OpenCode is the
+example here; it was run live on Linux only.
+
+1. **Find how the CLI takes its first message.** Coga passes the composed
+   prompt as the last positional argument. OpenCode reads a positional as a
+   directory to open and takes the message through `--prompt`, so it needs
+   `prompt_flag = "--prompt"`. Check the CLI's `--help`, then try it by hand
+   with a two-line message: it must open the interactive session, submit the
+   message by itself and keep the line break.
+2. **Check that its shell inherits the launch environment.** Run
+   `COGA_PROBE=1 <cli> ...` and ask the agent to print `$COGA_PROBE`. Without
+   the `COGA_*` variables, `coga bump` cannot credit the agent or close the
+   session. OpenCode passes this check. Codex needs `--no-daemon` in
+   `launch_args` for it.
+3. **Add the table**, in `coga/coga.local.toml` for one machine or
+   `coga/coga.toml` for the team:
+
+   ```toml
+   [agents.claude]
+   peer = "codex"
+
+   [agents.codex]
+   peer = "claude"
+
+   [agents.opencode]
+   cli = "opencode"
+   file = "AGENTS.md"
+   launch_args = "-m opencode/deepseek-v4.1-flash-free"
+   prompt_flag = "--prompt"
+   peer = "claude"
+   ```
+
+   With three types, set `peer` on every type: an `other-agent` step refuses
+   a main agent that has none. If a table already exists in the file, add the
+   key to it. A peer-only local table extends a complete shared one, so where
+   init commented the shared table out, also give `cli` and `file`. Every Coga
+   that reads the file must know `prompt_flag`; an older one rejects it as an
+   unknown key.
+4. **Verify with a small ticket** in a disposable repo. `coga launch` should
+   end by itself after the agent's `coga bump`, with the bump credited to
+   `agent:<name>` in `events.log` and no "saw no done signal" warning.
+
+`discussion` is only for a CLI that accepts a system prompt on its command
+line. Without it, `coga chat` and `coga ticket` send the prompt as the first
+message, with the interview's kickoff token as its last line.
+
+Limits with OpenCode, most of which apply to any agent added this way:
+
+- The composed prompt appears as the first chat message, so chat and interview
+  sessions start with a model reply and are titled from the prompt.
+- `coga usage` reports its sessions as unknown
+  ([coga/usage](../usage/SKILL.md)).
+- `coga init` does not detect it.
+- A prompt over 120,000 bytes is delivered as a pointer to a temporary file
+  outside the repo. OpenCode asks permission to read it, so such a launch
+  needs someone present.
+- OpenCode's free models change without notice, and every prompt carries repo
+  content to the model's provider. Read the provider's data terms first.
+
 ## Allowlists
 
 `coga.toml` top level: `version` (must be `1`),
@@ -90,7 +152,7 @@ explained beside the key in the shipped `coga.toml`.
 
 | Table | Keys | Where |
 |---|---|---|
-| `[agents.<name>]` | `cli`, `file` (both required), `mode`, `name_flag`, `session_id_flag`, `launch_args`, `discussion`, `peer` | both; local overlays shared key by key (explained in the shipped `coga.toml`) |
+| `[agents.<name>]` | `cli`, `file` (both required), `mode`, `name_flag`, `session_id_flag`, `launch_args`, `prompt_flag`, `discussion`, `peer` | both; local overlays shared key by key (explained in the shipped `coga.toml`) |
 | `[notification]` | `channels`, `slack` | both |
 | `[notification.slack]` | `webhook`, `important_webhook`, `enabled`, `gifs`, `users` | both; local wins ([coga/notifications](../notifications/SKILL.md)) |
 | `[recurring]` | `idle_days` (non-negative integer, default `14`; `0` disables inactivity gating) | shared only |

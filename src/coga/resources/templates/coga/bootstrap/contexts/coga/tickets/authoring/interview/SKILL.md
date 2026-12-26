@@ -60,7 +60,9 @@ for the human to type first. Your **first reply** must greet the human in the
 way that matches how this interview was launched.
 
 Your first user turn is a **kickoff token** that `coga ticket` set to tell you
-the launch shape — read it, not the ticket body, to pick the greeting:
+the launch shape — read it, not the ticket body, to pick the greeting. An
+agent without a separate system prompt receives this whole prompt as its first
+message, and the token is that message's last line:
 
 - `Begin (new ticket)` → **New-title launch**.
 - `Begin (editing existing ticket)` → **Existing-ticket edit**.
