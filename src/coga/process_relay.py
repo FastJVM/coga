@@ -5,8 +5,9 @@ import os
 import signal
 import subprocess
 import sys
-from pathlib import Path
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
+from pathlib import Path
 from typing import IO
 
 
@@ -52,16 +53,17 @@ def run_foreground_child(
         if terminated:
             forward_termination(signal.SIGTERM, None)
         if on_stderr:
-            _relay_lines(process.stderr, on_stderr)
-        code = process.wait()
-    except BaseException as exc:
-        if process is not None and not defer_interrupt:
-            # Let a child that got the same Ctrl-C restore its files first.
-            if isinstance(exc, KeyboardInterrupt):
-                try:
+            try:
+                _relay_lines(process.stderr, on_stderr)
+            except KeyboardInterrupt:
+                # Popen.wait gives a child 0.25 s on Ctrl-C. Only an interrupt
+                # during relay needs that grace here, inside the cleanup guard.
+                with suppress(subprocess.TimeoutExpired):
                     process.wait(timeout=0.25)
-                except subprocess.TimeoutExpired:
-                    pass
+                raise
+        code = process.wait()
+    except BaseException:
+        if process is not None and not defer_interrupt:
             process.kill()
             process.wait()
         raise

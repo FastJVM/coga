@@ -1655,6 +1655,29 @@ def test_foreground_script_wait_restores_handlers_and_forwards_once(monkeypatch:
     assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
 
 
+@pytest.mark.parametrize("relayed", [False, True])
+def test_foreground_interrupt_grants_one_grace_period_then_reaps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, relayed: bool,
+) -> None:
+    from io import BytesIO
+    from unittest.mock import Mock, call
+    from coga.process_relay import run_foreground_child
+
+    # Interrupt either Popen.wait (which gives its own grace) or the relay
+    # followed by a second interrupt during its explicit grace period.
+    child = Mock(stderr=BytesIO(b"line\n"))
+    child.wait.side_effect = [KeyboardInterrupt, -9]
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "Popen", lambda *a, **kw: child)
+        with pytest.raises(KeyboardInterrupt):
+            run_foreground_child(
+                ["child"], cwd=tmp_path, env={},
+                on_stderr=Mock(side_effect=KeyboardInterrupt) if relayed else None,
+            )
+    first_wait = call.wait(timeout=0.25) if relayed else call.wait()
+    assert child.method_calls == [first_wait, call.kill(), call.wait()]
+
+
 # The child ignores the interrupt it sends, so only the parent can end it.
 _INTERRUPTS_PARENT = """\
 import os, signal, sys, time
@@ -1671,7 +1694,7 @@ def _assert_child_gone(pid_file: Path) -> None:
         os.kill(int(pid_file.read_text()), 0)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals to the parent")
+@windows_skip("POSIX signals to the parent")
 @pytest.mark.parametrize("relayed", [False, True])
 @pytest.mark.parametrize("signum,error", [("SIGINT", KeyboardInterrupt), ("SIGTERM", SystemExit)])
 def test_foreground_child_never_survives_an_interrupted_parent(
@@ -1703,7 +1726,7 @@ def test_foreground_child_never_survives_an_interrupted_parent(
     _assert_child_gone(pid_file)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals to the parent")
+@windows_skip("POSIX signals to the parent")
 def test_ctrl_c_on_a_stateful_script_stops_the_launch(script_repo: Path, tmp_path: Path) -> None:
     ref = _create_script_task(script_repo, _INTERRUPTS_PARENT.format(signum="SIGINT"))
     pid_file = tmp_path / "pid"

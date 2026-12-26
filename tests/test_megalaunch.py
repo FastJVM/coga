@@ -2567,7 +2567,7 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     assert not (repo / ".coga" / "data").exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals to the parent")
+@windows_skip("POSIX signals to the parent")
 def test_ctrl_c_on_a_stateful_script_stops_the_megalaunch_run(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
