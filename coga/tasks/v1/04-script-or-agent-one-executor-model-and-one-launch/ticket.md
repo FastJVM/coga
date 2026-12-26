@@ -43,7 +43,7 @@ workflow:
   - name: review
     assignee: owner
     checkout: reuse-required
-step: 2 (evaluate-design)
+step: 3 (review-design)
 agent: claude
 ---
 
@@ -419,6 +419,9 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
+branch: coga/v1-04-script-or-agent-one-executor-model-and-one
+base: main
+remote: origin
 
 ## Decisions
 
@@ -431,6 +434,68 @@ ordinary ticket.
 - 2026-12-25: a cold review of the rewrite was folded into the body. One
   suggestion was not taken: checking a delegate before preparing its period
   (change 8 says why).
+
+## Evaluator review
+
+**Needs owner decisions before implementation.** The body sections compose,
+the frozen workflow fits, and one shared loop with queue policy in the
+packaged ticket is a coherent PR. The four files total 6,880 lines as stated.
+
+### Must fix, highest impact first
+
+1. **Decide how megalaunch handles a frozen delegate.** Change 8 can leave
+   an active period ready for a later sweep or pick. Packaged
+   `bootstrap/megalaunch/ticket.py` (`_tasks_in_service_order`,
+   `_candidate_result`, `_launch_chain`) includes `tasks/recurring/` and can
+   spawn on the period itself. Its ticket owner filter does not enforce
+   `recurring_runner.recurring_owner_refusal`. Ordinary launch routes the
+   frozen target in `src/coga/launch.py` (`_prepare_target`). With those checks
+   outside `run_ticket`, say which caller owns them here. Test a selected
+   period with a different configured recurring owner and an authorized
+   pick. Either explicitly skip with a remedy or route the authorized run
+   through delegation with queue limits. A period session must never stand
+   in for the bootstrap done signal.
+
+2. **Separate the headless launch result from the sweep exit.** The exit-0
+   criterion contradicts the existing command contract. In
+   `src/coga/launch.py`, `_run_initial_script` can return 0 with the caller's
+   refusal after a script leaves work open. In `src/coga/recurring_runner.py`,
+   `_launch_period` blocks that run and `run_recurring_scan` exits 2. An
+   agent-only refusal at scan admission also exits 2 without creating a run.
+   Specify `agent-refused`/0 for the inner result and retain both outer
+   assertions in `tests/test_recurring_enter_exit.py::test_autofix_with_problem_lines_and_no_tty_is_blocked_with_its_worklist`
+   and `tests/test_recurring.py::test_headless_sweep_writes_a_skipped_line_for_an_agent_refusal`,
+   or explicitly approve a sweep behavior change.
+
+3. **Specify queue outcomes when a failed child deletes its ticket.**
+   Decide gives both executors `gone` plus the nonzero code. Today
+   `_launch_chain` fails a script exiting 17 before checking deletion, but
+   reports a deleted task as completed before checking the agent's code.
+   `megalaunch()` exits 1 only for a failed row. Mapping by reason alone
+   would hide the script failure too. Recommend `failed` with the code for
+   both, `completed` for clean deletion, and preserving the stop after
+   `enter`. Test rows and queue exit alongside the loop results. Keep the
+   explicit wrap-up `blocked`/124 exception.
+
+### Recommendations
+
+- Bound the unchanged-bytes assertion to launch-owned writes. Packaged
+  `workflows/_scripts/git/ticket-enter/run.py:enter` can record `## Dev`
+  before secret or command checks. Test that an entered refusal preserves
+  that record without adding preparation or launch audit.
+- Record the recurring assist change. Today `launch_recurring_period`
+  forwards an override and `_refuse_human_handoff_launch` accepts it.
+  Test the proposed owner-first refusal for recurring with `--agent`,
+  including interactive conduct, alongside the megalaunch case.
+
+### Baseline verification
+
+Pop!_OS 24.04 LTS, Python 3.12.12, `7b4079f50a63a54e9dead17770459f192e68da48`.
+9 passed, 543 deselected, 0 skipped or failed in 4.19s.
+
+```bash
+TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q tests/test_{recurring,recurring_enter_exit,launch_script,step_scripts,repl_supervisor,megalaunch}.py -k 'headless_sweep_writes or autofix_with_problem_lines or nonzero_script_exit_survives or late_done_signal or delegated_preflight_refusal or budget_handoff_blocks or megalaunch_preserves_launch_preparation'
+```
 
 ## Superseded designs
 
