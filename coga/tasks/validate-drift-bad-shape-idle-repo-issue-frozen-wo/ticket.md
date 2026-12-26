@@ -1,7 +1,7 @@
 ---
 title: 'validate-drift: bad-shape — idle-repo-issue frozen workflow still uses skills
   keys'
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-14 09:41
 agent: claude
@@ -14,7 +14,6 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 2 (human-executes)
 ---
 
 ## Description
@@ -140,3 +139,11 @@ Don't use `coga bump --to` or relaunch idle-repo-issue as part of this fix.
 
 **Done check.** `coga validate --json` shows no `bad-shape` or
 `missing-step-instructions` issue for any task. The verify step re-runs this read-only.
+
+### Outcome (human-executes, 2026-12-25)
+
+Class is empty. `idle-repo-issue` is `done` and its frozen workflow has no
+`skills:` keys. `coga validate --json` exits 0 with no `bad-shape` or
+`missing-step-instructions` issue for any task. No accepted warnings to record.
+Owner approved closing as done from this step; the same read-only check
+planned for verify-read-only was run in this session.
