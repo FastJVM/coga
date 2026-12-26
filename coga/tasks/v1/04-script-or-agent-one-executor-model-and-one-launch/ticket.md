@@ -419,9 +419,6 @@ ordinary ticket.
 <!-- coga:blackboard -->
 ## Dev
 
-branch: coga/v1-04-script-or-agent-one-executor-model-and-one
-base: main
-remote: origin
 
 ## Decisions
 
