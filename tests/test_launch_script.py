@@ -2316,6 +2316,7 @@ def test_failed_script_redacts_declared_secrets_from_its_stderr_tail(
     ("exec", "exec-failed", 127), ("gone", "gone", 17),
     ("advance-crash", "crashed", 17), ("advance-exit-failure", "exit-failed", 1),
     ("block-timeout", "blocked", 124), ("timeout", "timeout", 124),
+    ("old-ask-timeout", "timeout", 124),
     ("budget", "budget-spent", 1),
 ])
 def test_run_ticket_agent_decisions(
@@ -2324,6 +2325,8 @@ def test_run_ticket_agent_decisions(
     ref = _create_two_step_script_task(
         script_repo, "pass", second_assignee="owner" if action == "handoff" else "agent",
     )
+    if action == "old-ask-timeout":
+        append_blocker(ref.ticket_path, "agent:claude", "Existing ask")
     cfg = load_config(script_repo)
     monkeypatch.setattr(launch_module, "interactive_stdio_has_tty", lambda: True)
     monkeypatch.setattr(launch_module.shutil, "which", lambda name: name)
@@ -2340,7 +2343,7 @@ def test_run_ticket_agent_decisions(
             current.frontmatter.pop("step")
         elif action in {"advance", "advance-crash", "advance-exit-failure", "handoff", "budget"}:
             current.frontmatter.update(step="2 (finish)")
-        elif action == "block-timeout":
+        elif action in {"block-timeout", "old-ask-timeout"}:
             current.frontmatter.update(status="blocked")
         current.write(ref.ticket_path)
         if action == "gone":

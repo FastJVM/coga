@@ -329,7 +329,7 @@ def run_ticket(
                     for sig in (signal.SIGINT, signal.SIGTERM):
                         handlers.callback(signal.signal, sig, signal.getsignal(sig))
                         signal.signal(sig, _on_signal)
-                prior = open_blockers(ref.ticket_path) if ticket.status == "blocked" else []
+                prior = open_blockers(ref.ticket_path) if not bootstrap else []
                 if ticket.status == "blocked":
                     _report(f"Launch: {slug} is blocked — resuming interactively to resolve the open asks.")
                 session = _agent_session(cfg, ref, ticket, prepared, operator, worker, options, tmp_scope, hard, wrap)

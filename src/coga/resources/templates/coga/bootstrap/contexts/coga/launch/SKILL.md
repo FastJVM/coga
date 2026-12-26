@@ -113,7 +113,8 @@ the launch ends even if its slug now matches another ticket by prefix.
 Stop at the first applicable outcome. A failed agent
 start comes first, followed by a recorded exit failure, a missing ticket,
 a block, a timeout, a nonzero exit and a terminal status. A timed-out
-session counts as blocked only if it recorded a new ask. The child exit
+session counts as blocked only if it recorded a new ask. An ask already
+open when the session started does not count, even on an active ticket. The child exit
 code survives even when another reason wins, including 124 for a timeout.
 A failed exit hook after a clean child returns 1.
 
