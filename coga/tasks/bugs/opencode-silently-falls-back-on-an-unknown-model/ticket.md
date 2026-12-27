@@ -134,3 +134,42 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-opencode-silently-falls-back-on-an-unknown-
+base: main
+remote: origin
+
+## Findings (2026-12-26, OpenCode 1.18.9, Linux)
+
+TUI opened in an empty scratch repo with no prompt, so nothing was sent;
+the model was read under the input box.
+
+| Setup | Model shown |
+| --- | --- |
+| `-m opencode/deepseek-v4.1-flash-free` | DeepSeek V4.1 Flash |
+| `-m opencode/no-such-model` | Big Pickle, no warning |
+| config `model` set to `opencode/no-such-model` | Big Pickle, no warning |
+| bad `-m`, provider and model whitelist naming DeepSeek | DeepSeek V4.1 Flash |
+| bad `-m`, whitelist naming only the bad model | "No provider selected" |
+
+- The fallback is OpenCode's. Coga passes `launch_args` through correctly.
+- `--prompt` submits by itself, so looking under the input box detects the
+  fallback only after sending. `opencode models` detects it before.
+- The whitelist is OpenCode config: `enabled_providers: ["opencode"]` plus
+  `provider.opencode.whitelist: ["deepseek-v4.1-flash-free"]`. It limits the
+  fallback to approved models. With it, `opencode models` lists only those.
+- Not tested: sending a prompt in the "No provider selected" state.
+- The guide to change ("Adding another agent" in `coga/configuration`) exists
+  only in open PR #1420, not on main. It already mentions the fallback, but
+  only as a check under the input box and `opencode models`.
+
+## Decisions (nicktoper, 2026-12-26)
+
+- Docs only: document the whitelist and an `opencode models` check before
+  launch. No Coga preflight key, because it adds config and launch code for
+  a rare case.
+- Wait for the owner to merge PR #1420, then rebase this branch with
+  `git/ticket-enter/run.py rebase` and edit the fallback bullet and the
+  setup steps in "Adding another agent" in `coga/configuration`.
