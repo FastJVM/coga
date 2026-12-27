@@ -255,8 +255,18 @@ the record after the child exits. It passes `exec_failed` through
 Launch samples `(status, step)` in its final spawn callback. Megalaunch
 records the pair before calling `spawn_agent_session`. They compare it with post-session state through
 `repl_supervisor.unsignalled_advance_warning` to print the
-[advisory](#unsignalled-advance-advisory) below. After a Coga teardown the
-terminal's input modes are reset. A stateless bootstrap target has no
+[advisory](#unsignalled-advance-advisory) below.
+
+Both supervisors send terminal reset sequences only after a Coga-initiated
+stop. When a POSIX child exits normally after the stop, Coga enters the
+alternate screen before leaving it. This saves the cursor below any exit
+banner. A second bare leave can move tmux's cursor back over the banner.
+If a signal kills the child, Coga only leaves the alternate screen.
+Entering it again in Vim's terminal can overwrite the saved shell cursor.
+Exit status only approximates whether the child restored the screen.
+Windows always uses the enter/leave pair.
+
+A stateless bootstrap target has no
 lifecycle: `coga mark done bootstrap/<name>` is its completion signal,
 attributed to its explicit agent or the configured default; an invalid
 explicit agent refuses before any audit line. Its roll-up `coga slack` FYI
@@ -278,9 +288,7 @@ the agent runs, saves and restores the stdin/stdout console modes, and polls
 the sentinel every 0.25 s with no `select`.
 
 Teardown sends `CTRL_BREAK_EVENT` to the wrapper's process group, then
-`TerminateJobObject` after 2 s. `_TTY_SANITIZE` follows a Coga-initiated stop
-on both platforms. It enters the alternate screen before leaving it, so the
-cursor stays below the exit banner of an agent that already left.
+`TerminateJobObject` after 2 s.
 Closing the Job on every exit leaves no descendant. `repl_supervisor_nt.classify_exit`
 works from the unsigned code. An untouched child is `natural` with its raw
 code. A stopped one reports 0 or 124. An NTSTATUS error (≥ 0xC0000000)
