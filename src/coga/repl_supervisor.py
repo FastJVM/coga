@@ -219,11 +219,15 @@ class ReplOutcome:
 #                 (covers both push/pop users and the set-flags form)
 #   >4;0m         xterm modifyOtherKeys off
 # Unsupported sequences are silently ignored by terminals that lack them.
+# Enter the alt-screen before leaving it: an agent that handled the signal has
+# already left, and a second bare ?1049l makes tmux restore the cursor saved at
+# agent start, so our next lines overwrite the agent's exit banner. Entering
+# saves the current cursor; it is a no-op when the agent died in the alt-screen.
 # A child that exits on its own runs its own cleanup, so we skip this for it.
 _TTY_SANITIZE = (
     b"\x1b[?2004l\x1b[?25h\x1b[?1l\x1b>"
     b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l"
-    b"\x1b[?1004l\x1b[?1049l"
+    b"\x1b[?1004l\x1b[?1049h\x1b[?1049l"
     b"\x1b[<u\x1b[=0;1u\x1b[>4;0m"
 )
 

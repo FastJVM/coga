@@ -595,6 +595,13 @@ def test_tty_sanitize_clears_keyboard_protocols() -> None:
     assert b"\x1b[>4;0m" in _TTY_SANITIZE  # xterm modifyOtherKeys off
 
 
+def test_tty_sanitize_enters_alt_screen_before_leaving() -> None:
+    """A bare leave after the agent's own leave moves tmux's cursor back over
+    the agent's exit banner."""
+    assert _TTY_SANITIZE.count(b"\x1b[?1049l") == 1
+    assert b"\x1b[?1049h\x1b[?1049l" in _TTY_SANITIZE
+
+
 @posix_pty_only
 def test_tty_sanitize_skipped_on_self_exit(
     monkeypatch: pytest.MonkeyPatch,

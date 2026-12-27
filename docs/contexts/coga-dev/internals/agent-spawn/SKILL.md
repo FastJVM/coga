@@ -278,7 +278,9 @@ the agent runs, saves and restores the stdin/stdout console modes, and polls
 the sentinel every 0.25 s with no `select`.
 
 Teardown sends `CTRL_BREAK_EVENT` to the wrapper's process group, then
-`TerminateJobObject` after 2 s. `_TTY_SANITIZE` follows a Coga-initiated stop.
+`TerminateJobObject` after 2 s. `_TTY_SANITIZE` follows a Coga-initiated stop
+on both platforms. It enters the alternate screen before leaving it, so the
+cursor stays below the exit banner of an agent that already left.
 Closing the Job on every exit leaves no descendant. `repl_supervisor_nt.classify_exit`
 works from the unsigned code. An untouched child is `natural` with its raw
 code. A stopped one reports 0 or 124. An NTSTATUS error (≥ 0xC0000000)
