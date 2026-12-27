@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -134,3 +134,78 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-missing-agent-cli-error-names-the-wrong-con
+base: main
+remote: origin
+
+## Implement handoff
+
+The owner approved the `cli_source` plan in session. `AgentType.cli_source`
+carries the file whose `cli` value won the merge, and every caller passes it to
+`agent_cli_missing_message`. It defaults to `coga.toml` so tests that build
+`AgentType` directly stay unchanged; `config._parse_agents`, the only
+production constructor, always sets it. Next: independent review.
+
+## PR
+
+```yaml
+title: Name the config file that set cli in the missing agent CLI error
+author: claude
+author_evidence: >-
+  Implement session ran in Claude Code; see the implement handoff.
+head: 7ca42343991a83b39566f6d9fd94ff8f8c6582bb
+base: e593ac26599a034902690267131098c3fa44ac2b
+depth: skim
+rationale: >-
+  Bounded diagnostics change with no change to when a launch refuses. The full
+  Linux suite passed. Independent review has not happened yet.
+implementation: >-
+  Config parsing records which file supplied each agent's cli value, and the
+  missing-CLI error names that file instead of always naming coga.toml.
+deviations: >-
+  None.
+limitations: >-
+  Linux and Python 3.12 only; Python 3.11 was not run because the available
+  interpreter has no pytest. Native Windows and macOS verification is deferred
+  to release. The error was exercised with a patched PATH lookup, not a real
+  OpenCode install.
+files:
+  src/coga/config.py: >-
+    Add AgentType.cli_source and set it from the existing key_sources record.
+  src/coga/dependencies.py: >-
+    Take the source file as an argument and name it in the error.
+  src/coga/launch.py: >-
+    Pass the source file at each missing-CLI check.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: >-
+    Remove the known-limitation bullet that described this bug.
+  src/coga/resources/templates/coga/bootstrap/ticket/ticket.py: >-
+    Pass the source file at the authoring missing-CLI check.
+  tests/test_config.py: >-
+    Cover shared, local-only, and overlay sources, with and without a local cli.
+  tests/test_dependencies.py: >-
+    Pass the new argument and check a local source is named.
+  tests/test_launch.py: >-
+    Reproduce the ticket: exit 2, local file named, ticket unchanged.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    Independent review belongs to a later workflow step.
+checks:
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: passed
+    head: 7ca42343991a83b39566f6d9fd94ff8f8c6582bb
+    base: e593ac26599a034902690267131098c3fa44ac2b
+    detail: >-
+      3412 passed, 27 skipped in 269.93s; Pop!_OS 24.04 LTS, Python 3.12.12.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --task bugs/missing-agent-cli-error-names-the-wrong-config-fil --json
+    status: passed
+    head: 7ca42343991a83b39566f6d9fd94ff8f8c6582bb
+    base: e593ac26599a034902690267131098c3fa44ac2b
+    detail: >-
+      1 ok, no issues.
+```
