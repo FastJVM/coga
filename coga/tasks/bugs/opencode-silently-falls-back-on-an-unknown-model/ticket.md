@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -161,15 +161,71 @@ the model was read under the input box.
   `provider.opencode.whitelist: ["deepseek-v4.1-flash-free"]`. It limits the
   fallback to approved models. With it, `opencode models` lists only those.
 - Not tested: sending a prompt in the "No provider selected" state.
-- The guide to change ("Adding another agent" in `coga/configuration`) exists
-  only in open PR #1420, not on main. It already mentions the fallback, but
-  only as a check under the input box and `opencode models`.
+- The whitelist fits in the agent table with no code change: `cli = "env"`
+  and `OPENCODE_CONFIG_CONTENT='...' opencode -m ...` in `launch_args`.
+  Coga's config parser and `build_agent_command` built the argv, which was run
+  directly with a harmless two-line prompt in an empty repo. Both the right
+  and the bad `-m` were answered by DeepSeek.
 
 ## Decisions (nicktoper, 2026-12-26)
 
-- Docs only: document the whitelist and an `opencode models` check before
-  launch. No Coga preflight key, because it adds config and launch code for
-  a rare case.
-- Wait for the owner to merge PR #1420, then rebase this branch with
-  `git/ticket-enter/run.py rebase` and edit the fallback bullet and the
-  setup steps in "Adding another agent" in `coga/configuration`.
+- Docs only, no Coga preflight key: it would add config and launch code for a
+  rare case. Put the whitelist in the `coga.toml` agent table.
+
+## Handoff
+
+- Implemented in `59c434ff7`, on top of merged PR #1420. One guide changed.
+- No full `coga launch` was run: the base prompt forbids it inside a session.
+- Operators must apply the new table themselves; existing tables keep the
+  silent fallback.
+- After the rebase, main gained only a ticket-state commit for this ticket
+  (`e20d534ca`), published when `coga validate` ran outside the session env.
+
+## PR
+
+```yaml
+title: Whitelist OpenCode models in the third-agent example
+author: claude
+author_evidence: >-
+  Claude Code (claude-opus-5-6) implemented this in the implement session.
+head: 59c434ff7c17fe1df87eabc7e84023b64267a4d5
+base: 72ab80df22728e8d1f557bcf0e97ee9e5e12019d
+depth: skim
+rationale: >-
+  One guide changes and no runtime code. Read the example table and its
+  tradeoffs: env needs POSIX and hides Coga's missing-CLI message.
+implementation: >-
+  The OpenCode example now runs through env and passes a provider and model
+  whitelist in OPENCODE_CONFIG_CONTENT, so an unknown model can only fall
+  back to a listed one. The guide explains why and says to check model names
+  with opencode models.
+deviations: >-
+  None. The owner chose documentation over a launch preflight.
+limitations: >-
+  Coga does not enforce the whitelist. OpenCode 1.18.9 was tested on Linux
+  only, by running the argv Coga builds and not through coga launch. Sending
+  a prompt when the whitelist matches no real model was not tested. The suite
+  ran on Python 3.12, not the 3.11 floor. Native Windows and macOS checks are
+  deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Add the whitelist to the example table and explain the fallback."
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Peer review is the next workflow step.
+checks:
+  - command: >-
+      ls -S tests/test_*.py | env <unset COGA_* and SLACK_*> TERM=dumb PYTHONPATH="$PWD/src" xargs -n 6 -P 8 .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 59c434ff7c17fe1df87eabc7e84023b64267a4d5
+    base: 72ab80df22728e8d1f557bcf0e97ee9e5e12019d
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.12.12. 3407 passed, 27 skipped, 0 failed in
+      89 seconds across eight processes. Each process wrote to its own log.
+  - command: PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate --json
+    status: passed
+    head: 59c434ff7c17fe1df87eabc7e84023b64267a4d5
+    base: 72ab80df22728e8d1f557bcf0e97ee9e5e12019d
+    detail: Exit 0. Warnings only, on other tickets.
+```
