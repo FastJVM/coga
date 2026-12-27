@@ -313,8 +313,8 @@ observation never establishes who did. Observation limits:
 
 Compose, prompt-file write, and audit happen before exec, so a
 `FileNotFoundError` from this call usually means a vanished context, workflow script,
-or prompt destination. Callers catch `repl_supervisor.AgentCliNotFound` and
-pass the selected agent's `name`, `cli` and `cli_source` to
+or prompt destination. When `coga launch` catches `repl_supervisor.AgentCliNotFound`,
+it passes the selected agent's `name`, `cli` and `cli_source` to
 `agent_cli_missing_message` for the [configuration guidance](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md#agent-clis).
 Other missing files go through `missing_launch_file_message`, which names
 the path. On the PTY path a missing binary appears as the child's exit 127.
