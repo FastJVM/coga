@@ -108,13 +108,16 @@ example here; it was run live on Linux only.
    peer = "claude"
    ```
 
-   The whitelist matters: OpenCode replaces an unknown model with its own
-   default without warning, possibly under other data terms, and `--prompt`
-   submits before you can check the screen. With the whitelist it can only
-   fall back to a model you listed. `env` sets the variable for OpenCode
-   alone. It needs a POSIX system, and if `opencode` is missing the error
-   comes from `env`, not Coga. When you change the model, change it in both
-   places and check the name against `opencode models`.
+   **Check the model before launch.** OpenCode can silently replace an
+   unknown model with a default subject to different data terms. `--prompt`
+   submits before you can check the screen. Run `opencode models --refresh`
+   because the cached list can be stale. Stop if the refresh fails or the
+   exact `provider/model` after `-m` is missing from the list.
+
+   The example limits fallback to one provider and one model. When changing
+   models, keep the model ID in `whitelist` in sync with the part after
+   `opencode/` in `-m`. On POSIX, `env` sets the variable for this invocation.
+   If `opencode` is missing, `env` reports the error.
 
    With three types, set `peer` on every type: an `other-agent` step refuses
    a main agent that has none. If a table already exists in the file, add the
@@ -153,9 +156,9 @@ Limits with OpenCode, most of which apply to any agent added this way:
 - If the CLI is missing from `PATH`, the error points to `coga.toml` even
   when the agent is declared only in `coga.local.toml`. Check the file
   that sets `cli`.
-- A misspelled or retired model name gives no error, only the fallback
-  described in step 3. Coga passes `launch_args` through and does not check
-  model names.
+- Coga passes `launch_args` through without checking model names. If the
+  whitelist in step 3 matches no available model, OpenCode 1.18.9 can show
+  "No provider selected".
 - One Esc does not interrupt a command OpenCode is running, so a session-limit
   wrap-up request waits for that command to finish.
 - OpenCode loads its global configuration in every launch. The tools of a large
