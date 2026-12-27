@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -140,6 +140,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/bugs-opencode-silently-falls-back-on-an-unknown-
 base: main
 remote: origin
+reviewed: 08534686f97452a2eee66859786ab774d319d2f5
 
 ## Findings (2026-12-26, OpenCode 1.18.9, Linux)
 
@@ -156,7 +157,10 @@ the model was read under the input box.
 
 - The fallback is OpenCode's. Coga passes `launch_args` through correctly.
 - `--prompt` submits by itself, so looking under the input box detects the
-  fallback only after sending. `opencode models` detects it before.
+  fallback only after sending. During review, a clean home initially listed
+  `opencode/deepseek-v4-flash-free` instead of the example's V4.1. A fresh
+  `opencode models --refresh` listed V4.1 and dropped V4. Check the exact ID
+  before launch because a cached list can accept a stale name.
 - The whitelist is OpenCode config: `enabled_providers: ["opencode"]` plus
   `provider.opencode.whitelist: ["deepseek-v4.1-flash-free"]`. It limits the
   fallback to approved models. With it, `opencode models` lists only those.
@@ -174,12 +178,15 @@ the model was read under the input box.
 
 ## Handoff
 
-- Implemented in `59c434ff7`, on top of merged PR #1420. One guide changed.
+- Claude implemented the guide in `59c434ff7`. Codex reviewed the rebased
+  patch (`5ebd75c81`) and pushed the refresh correction in `08534686f`.
 - No full `coga launch` was run: the base prompt forbids it inside a session.
 - Operators must apply the new table themselves; existing tables keep the
   silent fallback.
-- After the rebase, main gained only a ticket-state commit for this ticket
-  (`e20d534ca`), published when `coga validate` ran outside the session env.
+- Peer review rebased the guide onto `495427088` (ticket state only).
+  OpenCode's inline config narrowed the list to DeepSeek even when a
+  synthetic project selected only Big Pickle. An invalid whitelist yielded
+  an empty list. Neither check submitted a prompt.
 
 ## PR
 
@@ -187,45 +194,75 @@ the model was read under the input box.
 title: Whitelist OpenCode models in the third-agent example
 author: claude
 author_evidence: >-
-  Claude Code (claude-opus-5-6) implemented this in the implement session.
-head: 59c434ff7c17fe1df87eabc7e84023b64267a4d5
-base: 72ab80df22728e8d1f557bcf0e97ee9e5e12019d
+  Claude Code (claude-opus-5-6) implemented the example in the implement
+  session. Codex corrected the catalog check during peer review.
+head: 08534686f97452a2eee66859786ab774d319d2f5
+base: 49542708800000722190e61f69a39c579cb5ff80
 depth: skim
 rationale: >-
-  One guide changes and no runtime code. Read the example table and its
-  tradeoffs: env needs POSIX and hides Coga's missing-CLI message.
+  One guide changes. The Linux suite and live model listings cover the
+  example. Check the POSIX env dependency and the network refresh before
+  adopting it.
 implementation: >-
-  The OpenCode example now runs through env and passes a provider and model
-  whitelist in OPENCODE_CONFIG_CONTENT, so an unknown model can only fall
-  back to a listed one. The guide explains why and says to check model names
-  with opencode models.
+  The agent table uses env to pass a provider and model whitelist through
+  OPENCODE_CONFIG_CONTENT. The guide explains why checking the screen is
+  too late and how to compare -m with a refreshed list before launch.
 deviations: >-
-  None. The owner chose documentation over a launch preflight.
+  None. The owner chose documentation only. Coga still passes launch_args
+  through without interpreting model names.
 limitations: >-
-  Coga does not enforce the whitelist. OpenCode 1.18.9 was tested on Linux
-  only, by running the argv Coga builds and not through coga launch. Sending
-  a prompt when the whitelist matches no real model was not tested. The suite
-  ran on Python 3.12, not the 3.11 floor. Native Windows and macOS checks are
-  deferred to release.
+  Operators must adopt the table themselves. The env command reports a
+  missing opencode executable. Tested OpenCode 1.18.9 on Linux only.
+  No nested coga launch or prompt submission with an empty model list.
+  Native Windows and macOS verification is deferred to release.
 files:
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: "Add the whitelist to the example table and explain the fallback."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: >-
+    Show how to restrict fallback and check the model before sending content.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Peer review is the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 08534686f97452a2eee66859786ab774d319d2f5
+  base: 49542708800000722190e61f69a39c579cb5ff80
+  detail: >-
+    Codex reviewed the full rebased diff, config merging, argv construction,
+    CLI lookup and failure paths. No overlap with Claude's implement session.
+    A cold cache listed V4 instead of V4.1. Codex wrote and self-reviewed
+    the refresh correction in 08534686f and rechecked the final diff.
+    No outstanding findings.
 checks:
-  - command: >-
-      ls -S tests/test_*.py | env <unset COGA_* and SLACK_*> TERM=dumb PYTHONPATH="$PWD/src" xargs -n 6 -P 8 .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: |
+      unset ${!COGA_@} ${!SLACK_@}
+      export PATH="$TMPDIR/review-venv/bin:$PATH" TERM=dumb PYTHONPATH="$PWD/src" PIP_CACHE_DIR="$TMPDIR/pip-cache" UV_CACHE_DIR="$TMPDIR/uv"
+      time ls -S tests/test_*.py | xargs -n 6 -P 8 sh -c 'python -m pytest -q -p no:cacheprovider "$@" > "$TMPDIR/${1#tests/}.log" 2>&1' sh
     status: passed
-    head: 59c434ff7c17fe1df87eabc7e84023b64267a4d5
-    base: 72ab80df22728e8d1f557bcf0e97ee9e5e12019d
+    head: 08534686f97452a2eee66859786ab774d319d2f5
+    base: 49542708800000722190e61f69a39c579cb5ff80
     detail: >-
-      Pop!_OS 24.04 LTS, Python 3.12.12. 3407 passed, 27 skipped, 0 failed in
-      89 seconds across eight processes. Each process wrote to its own log.
-  - command: PYTHONPATH="$PWD/src" .venv/bin/python -m coga.cli validate --json
+      Pop!_OS 24.04 LTS, Python 3.11.15, uv sync --frozen --extra test.
+      3407 passed, 27 skipped, 0 failed in 99.337 seconds across 16 batches.
+  - command: >-
+      PYTHONPATH="$PWD/src" "$TMPDIR/review-venv/bin/python" -m coga.cli validate --json
     status: passed
-    head: 59c434ff7c17fe1df87eabc7e84023b64267a4d5
-    base: 72ab80df22728e8d1f557bcf0e97ee9e5e12019d
-    detail: Exit 0. Warnings only, on other tickets.
+    head: 08534686f97452a2eee66859786ab774d319d2f5
+    base: 49542708800000722190e61f69a39c579cb5ff80
+    detail: "Exit 0. Three warnings on unrelated tickets."
+  - command: |
+      PYTHONPATH="$PWD/src" "$TMPDIR/review-venv/bin/python" "$TMPDIR/review.py"
+      PYTHONPATH="$PWD/src" "$TMPDIR/review-venv/bin/python" "$TMPDIR/review-other.py"
+    status: passed
+    head: 08534686f97452a2eee66859786ab774d319d2f5
+    base: 49542708800000722190e61f69a39c579cb5ff80
+    detail: >-
+      Two disposable probes parsed the guide TOML over the packaged agents,
+      checked build_agent_command for normal and discussion sessions and
+      ran opencode models --refresh with and without the example's env
+      assignment in isolated directories. The example listed only DeepSeek
+      even with a project whitelist of Big Pickle. A nonexistent whitelist
+      entry listed nothing. No prompt was sent.
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 08534686f97452a2eee66859786ab774d319d2f5
+    base: 49542708800000722190e61f69a39c579cb5ff80
+    detail: "No whitespace errors."
 ```
