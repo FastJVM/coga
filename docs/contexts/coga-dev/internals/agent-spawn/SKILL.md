@@ -208,7 +208,9 @@ also supply `launch._terminal_status_probe` through the supervisor's
 Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 The POSIX select loop drives `repl_checks.Watch` one key at a time after
-ready IO and completion checks. `Reply` tracks a rolling stream and bounded
+ready IO and completion checks. `Text` decides which output is activity: a
+letter or digit outside terminal escapes, so symbol-only animation stays
+quiet without a screen model or an agent name. `Reply` tracks a rolling stream and bounded
 cursor rows separately from diagnostics. It buffers incomplete terminal
 escapes across reads so control strings cannot supply a reply.
 Moving back to overwrite a code
