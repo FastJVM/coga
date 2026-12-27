@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -136,3 +136,84 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-coga-prints-over-old-text-after-stopping-a-
+base: main
+remote: origin
+
+## Findings (implement)
+
+Cursor positions measured by DSR on Linux, agent left cleanly vs. died in the
+alternate screen:
+
+- Current `?1049l`: cursor wrong after a clean leave in tmux 3.4; right in
+  kitty 0.32.2 and alacritty 0.13.2, so the bug depends on the terminal.
+- `ESC 7` then `?1049l`: still wrong in tmux. Ruled out.
+- `?1049h?1049l` (enter, then leave): right in all three, in both cases.
+
+Decision: the human approved the enter/leave pair in `_TTY_SANITIZE`.
+Rejected: tracking 1049h/l in the POSIX output loop; it needs a split-sequence
+parser and cannot cover Windows, where Coga never sees the agent's output.
+
+Implemented in `adf1b7bb2`. Nothing remains for this step. Real OpenCode was
+not run; a stand-in agent under the real supervisor in tmux reproduced the bug
+with the old sequence and showed it fixed with the new one.
+
+## PR
+
+```yaml
+title: Keep the agent's exit banner readable after Coga stops it
+author: claude
+author_evidence: >-
+  Implement session ran in Claude Code (Claude Opus 5.6).
+head: adf1b7bb219967fc847606f4f27b9a1e49aa3080
+base: ad96108171f337d1809f24a116fa53261493eb62
+depth: skim
+rationale: >-
+  One escape sequence added to an existing reset, understood and measured in
+  three terminals. Read the limitations for the terminals not tested.
+implementation: >-
+  _TTY_SANITIZE now enters the alternate screen before leaving it. A bare
+  second leave made tmux restore the cursor saved at agent start, so Coga's
+  lines overwrote the banner. The POSIX and Windows supervisors share it.
+deviations: >-
+  None.
+limitations: >-
+  Tested in tmux 3.4, kitty 0.32.2 and alacritty 0.13.2 with stand-in agents,
+  not real OpenCode. xterm, iTerm2, Terminal.app and Windows Terminal are
+  untested. The screen may flash briefly on a stop. Python 3.11 was not run.
+  Native Windows and macOS verification is deferred to release.
+files:
+  src/coga/repl_supervisor.py: >-
+    Enter the alternate screen before leaving it, with the reason.
+  tests/test_repl_supervisor.py: >-
+    Guard the enter/leave order.
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: >-
+    Document the behavior for both platforms.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    Independent review belongs to a later step.
+checks:
+  - command: >-
+      env -u COGA_DONE_SENTINEL -u COGA_IMPORTANT_WEBHOOK_URL TERM=dumb
+      PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: passed
+    head: adf1b7bb219967fc847606f4f27b9a1e49aa3080
+    base: ad96108171f337d1809f24a116fa53261493eb62
+    detail: >-
+      3408 passed, 27 skipped in 276.23s; Pop!_OS 24.04 LTS, Python 3.12.12.
+  - command: >-
+      run_with_done_marker in tmux 3.4 with a disposable stand-in agent,
+      old and new sequences
+    status: passed
+    head: adf1b7bb219967fc847606f4f27b9a1e49aa3080
+    base: ad96108171f337d1809f24a116fa53261493eb62
+    detail: >-
+      Clean leave: the old sequence lost the second banner line, the new one
+      kept both. Death in the alternate screen: same correct output for both.
+```
