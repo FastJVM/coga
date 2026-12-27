@@ -192,12 +192,12 @@ limit of about 108 bytes.
 ## Quiet checks and handoff
 
 On POSIX a supervised REPL counts human input and PTY output that prints a
-letter or digit as activity. A spinner that draws only symbols is quiet, so
-an animation behind a permission question does not hold off the check. Words
-or an elapsed-time counter are activity. An agent that shows only such a
-spinner during a silent command is checked too. If it cannot answer until
-the command ends, Coga stops it, so set a liveness interval longer than the
-command.
+letter or digit as activity. A spinner that draws only symbols is quiet,
+whether the agent is waiting for permission or running a silent command.
+Repainting words or an elapsed-time counter resets the quiet clock.
+If a silent command prevents the agent from answering in time, Coga stops
+the session. Set the liveness interval longer than such commands.
+
 After a quiet interval Coga sends Esc, waits 3 seconds, types a challenge
 and waits another 1.5 seconds before Enter. It asks for eight distinct
 letters in reverse order and a short status ending in a period. The exact

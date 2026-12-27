@@ -134,8 +134,9 @@ Limits with OpenCode, most of which apply to any agent added this way:
   temporary file outside the repo. Stay present, check the requested path
   against the prompt file Coga printed and choose "Allow once" for each
   read. "Allow always" can grant access to the entire shared directory
-  (`/tmp/*`). In an unattended queue an unanswered question leads to a
-  [quiet check](../launch/SKILL.md#quiet-checks-and-handoff) and a stop.
+  (`/tmp/*`). In an unattended queue the spinner behind the question
+  does not delay the [quiet check](../launch/SKILL.md#quiet-checks-and-handoff).
+  Esc can dismiss the question, letting OpenCode answer the check and continue.
 - When Coga stops OpenCode, its final lines can overwrite the agent's exit
   banner. The terminal remains usable.
 - If the CLI is missing from `PATH`, the error points to `coga.toml` even
