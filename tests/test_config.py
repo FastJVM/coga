@@ -496,6 +496,31 @@ def test_agent_peer_cannot_name_itself(repo: Path) -> None:
         load_config(repo)
 
 
+@pytest.mark.parametrize(
+    ("local_table", "name", "source"),
+    [
+        ("", "claude", "coga.toml"),
+        ('[agents.claude]\nname_flag = "-n"\n', "claude", "coga.toml"),
+        ('[agents.claude]\ncli = "/opt/claude"\n', "claude", "coga.local.toml"),
+        (
+            '[agents.opencode]\ncli = "opencode"\nfile = "AGENTS.md"\n',
+            "opencode",
+            "coga.local.toml",
+        ),
+    ],
+)
+def test_agent_cli_source_is_the_file_that_set_cli(
+    repo: Path, local_table: str, name: str, source: str
+) -> None:
+    local = repo / "coga.local.toml"
+    local.write_text(
+        local.read_text(encoding="utf-8") + "\n" + local_table,
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert load_config(repo).agents[name].cli_source == source
+
+
 def test_agent_peer_can_be_supplied_by_local_override(repo: Path) -> None:
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")

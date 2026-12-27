@@ -72,6 +72,9 @@ class AgentType:
     # Optional explicit target for the `other-agent` workflow role. This is
     # one-directional: each agent type chooses its own peer.
     peer: str | None = None
+    # The config file whose `cli` value won the shared/local merge, so a
+    # missing-CLI error names the file to edit.
+    cli_source: str = "coga.toml"
 
 
 @dataclass(frozen=True)
@@ -789,6 +792,7 @@ def _parse_agents(raw: dict, local_raw: dict | None = None) -> dict[str, AgentTy
             prompt_flag=prompt_flag,
             discussion=discussion,
             peer=peer,
+            cli_source=key_sources[name]["cli"],
         )
     for name, agent in out.items():
         if agent.peer == name:
