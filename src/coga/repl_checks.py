@@ -209,16 +209,20 @@ def challenge(code: str, bootstrap: bool) -> str:
 # Terminal queries answered by the terminal itself: CSI reports (cursor, device,
 # mode, focus, keyboard protocol), OSC colours, DCS strings (version, capability,
 # setting) and APC graphics. Other input can be a real keystroke, so DCS and APC
-# need their reply introducer: a bare `ESC P` is Alt+P.
+# need their reply introducer and a printable body: a bare `ESC P` is Alt+P, and
+# `ESC _ G` can be Alt+_ and typing. A graphics reply always leads with an id.
 _PROTOCOL = re.compile(
     rb"\x1b(?:\[(?:[?\d;>]*[Rc]|\?[\d;]*[unS]|\??[\d;]*\$y|[IO]|[\d;]*t)"
     rb"|\][^\x07\x1b]*(?:\x07|\x1b\\)"
-    rb"|(?:P(?:[>!]\||[01][$+]r)|_G)[^\x1b]*\x1b\\)"
+    rb"|(?:P(?:[>!]\||[01][$+]r)|_G[iI]=)[^\x00-\x1f\x7f]*\x1b\\)"
 )
 _PARTIAL_REPORT = re.compile(
     rb"\x1b(?:\[[?\d;<>$]*|\][^\x07\x1b]*\x1b?"
-    rb"|(?:P(?:[>!]\||[01][$+]r)|_G)[^\x1b]*\x1b?|P(?:[>!]|[01][$+]?)?|_)\Z"
+    rb"|(?:P(?:[>!]\||[01][$+]r)|_G[iI]=)[^\x00-\x1f\x7f]*\x1b?"
+    rb"|P(?:[>!]|[01][$+]?)?|_(?:G[iI]?)?)\Z"
 )
+# Held in case a reply follows, but already a whole keypress: Alt+P and Alt+_.
+_ALT_KEYS = (b"\x1bP", b"\x1b_")
 # Arrow and editing keys, and SGR mouse reports.
 _NAVIGATION = re.compile(rb"\x1b\[(?:[0-9;]*[A-FH~]|<[\d;]*[Mm])")
 _PASTE_BOUNDARY = re.compile(rb"(\x1b\[20[01]~)")
@@ -280,7 +284,7 @@ class Watch:
         # cancellation. Keep only incomplete protocol prefixes.
         if partial := _PARTIAL_REPORT.search(keys, max(0, len(keys) - 512)):
             self.protocol, keys = partial[0], keys[:partial.start()]
-        if not keys:
+        if not keys and self.protocol not in _ALT_KEYS:
             return
         self.activity = now
         if self.paste or self.retry != _NEVER:

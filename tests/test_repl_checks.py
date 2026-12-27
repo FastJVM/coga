@@ -169,8 +169,10 @@ def test_terminal_replies_are_not_a_draft_however_they_are_split(reply: bytes) -
             if chunk:
                 w.human(9, chunk, pytest.fail)
         assert not w.draft
-        assert w.activity == 0
-        w.tick(10, False, keys.append)
+        # A read ending at the introducer is also Alt+P or Alt+_, so it is activity.
+        alt = reply[:cut] in (b"\x1bP", b"\x1b_")
+        assert w.activity == (9 if alt else 0)
+        w.tick(19 if alt else 10, False, keys.append)
         assert keys == [b"\x1b"]
 
 
@@ -178,6 +180,31 @@ def test_mouse_movement_is_activity_but_not_a_draft() -> None:
     w = watch()
     w.human(5, b"\x1b[<35;10;5M\x1b[<0;10;5m", pytest.fail)
     assert w.activity == 5 and not w.draft
+
+
+@pytest.mark.parametrize("text", [b"Go fix the bug", b"Gi=1 is wrong\r\nnext"])
+def test_alt_underscore_then_typing_is_not_a_graphics_reply(text: bytes) -> None:
+    w = watch()
+    w.human(5, b"\x1b_", pytest.fail)
+    for i, key in enumerate(text):
+        w.human(6 + i, bytes([key]), pytest.fail)
+    assert w.draft and w.activity == 5 + len(text)
+    w.human(50, b"\x03", pytest.fail)
+    assert not w.draft and w.activity == 50
+
+
+@pytest.mark.parametrize("key", [b"\x1bP", b"\x1b_"])
+@pytest.mark.parametrize("stage", [1, 2, 3])
+def test_lone_alt_key_interrupts_injection(key: bytes, stage: int) -> None:
+    w = watch()
+    keys, notices = [], []
+    for t in (10, 13, 14.5)[:stage]:
+        w.tick(t, False, keys.append)
+    w.human(15, key, notices.append)
+    assert w.activity == 15 and len(notices) == 1
+    for t in (16, 18, 23):
+        w.tick(t, False, keys.append)
+    assert len(keys) == stage
 
 
 def test_alt_p_then_typing_is_still_a_draft() -> None:
