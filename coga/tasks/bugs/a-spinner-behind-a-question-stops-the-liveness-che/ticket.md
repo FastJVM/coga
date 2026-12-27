@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -145,3 +145,113 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-a-spinner-behind-a-question-stops-the-liven
+base: main
+remote: origin
+
+## Findings and proposal (implement)
+
+Captured raw PTY output on 2026-12-26 (40x120, direct CLI runs, synthetic prompts):
+
+- OpenCode 1.18.9 at a permission question: only braille spinner glyphs at one
+  cell (`ESC[9;6H ... ⠦`), about 800 bytes/s. No letter or digit once drawn.
+- OpenCode during a silent `sleep 60`: the same spinner plus a `■⬝` bar. Also
+  no letter or digit for the whole wait.
+- Claude and Codex during a silent `sleep 35`: letters or digits at least
+  every 1-2 s (repainted verb, elapsed seconds).
+
+Proposed rule: only output that prints a letter or digit (`str.isalnum`, after
+removing escapes, including ones split across reads) resets the quiet clock.
+No screen model, no agent names. Claude and Codex behave as before.
+
+Owner approved this rule on 2026-12-26, with its tradeoff: a silent OpenCode
+command longer than the quiet interval (900 s unattended) now gets a check.
+One Esc does not interrupt the command, so the check may go unanswered and
+stop the session after 120 s. Documented in `coga/launch` and
+`coga/configuration`. Rejected: a separate longer limit for animation, and
+documentation only.
+
+Live check at the commit below: real OpenCode through `run_with_done_marker`,
+12 s interval, 85 s session cap. The permission question appeared at 13.5 s, the
+check was typed at 25.8 s and OpenCode answered at 32.4 s. The Esc dismissed the
+question. Not run live: the full `coga megalaunch` reproduction, and an
+unanswered check on OpenCode (a spinner-only child covers that in
+`tests/test_repl_supervisor.py`).
+
+Handoff: implementation done and rebased. Next is independent peer review.
+Native Windows and macOS checks are deferred to release.
+
+## PR
+
+```yaml
+title: Send the liveness check when only a spinner is moving
+author: claude
+author_evidence: >-
+  Implement session ran in Claude Code (Claude Opus 5.6).
+head: 996209354b5abb126f8b9d2d38053b0a392b45f8
+base: 4d83cb8d6a3941f9f7f0294e0848e16265ff0d3b
+depth: skim
+rationale: >-
+  Small change to what resets the quiet timer. Read the description for the
+  owner-approved tradeoff on long silent commands. Independent review is still pending.
+implementation: >-
+  Only PTY output that prints a letter or digit outside terminal escapes now
+  resets the quiet timer. Symbol-only animation, such as the OpenCode spinner
+  behind a permission question, is quiet. Escapes split across reads are buffered.
+deviations: >-
+  None.
+limitations: >-
+  A command that shows only a symbol spinner for longer than the liveness
+  interval is checked and can be stopped if the agent cannot answer. An
+  animation that repaints words behind a question still counts as activity.
+  The full megalaunch reproduction was not run live. Native Windows and macOS
+  verification is deferred to release, and Python 3.11 was not tested.
+files:
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: >-
+    Describe the activity rule in the supervisor internals.
+  src/coga/repl_checks.py: >-
+    Add the letter-or-digit test and use it for the quiet timer.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: >-
+    Replace the old OpenCode limitation with the new behavior and its tradeoff.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: >-
+    Define what counts as activity for quiet checks.
+  tests/test_repl_checks.py: >-
+    Cover captured spinner output, split reads, real text, titles and unreadable escapes.
+  tests/test_repl_supervisor.py: >-
+    Cover a spinner-only child stopped by an unanswered check through a real PTY.
+review:
+  reviewer: none
+  kind: none
+  status: pending
+  head: 996209354b5abb126f8b9d2d38053b0a392b45f8
+  base: 4d83cb8d6a3941f9f7f0294e0848e16265ff0d3b
+  detail: >-
+    Independent review is the next workflow step.
+checks:
+  - command: >-
+      TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider <shard files>
+    status: passed
+    head: 996209354b5abb126f8b9d2d38053b0a392b45f8
+    base: 4d83cb8d6a3941f9f7f0294e0848e16265ff0d3b
+    detail: >-
+      Full suite in 8 parallel shards covering every tests/**/test_*.py file, COGA_*
+      unset: 3415 passed, 27 skipped, 0 failed in 86s. Pop!_OS 24.04, Python 3.12.12.
+  - command: >-
+      coga validate --task bugs/a-spinner-behind-a-question-stops-the-liveness-che --json
+    status: passed
+    head: 996209354b5abb126f8b9d2d38053b0a392b45f8
+    base: 4d83cb8d6a3941f9f7f0294e0848e16265ff0d3b
+    detail: >-
+      1 ok, no issues.
+  - command: >-
+      run_with_done_marker(["opencode", ...], liveness_interval=12, session_limit=85)
+    status: passed
+    head: 996209354b5abb126f8b9d2d38053b0a392b45f8
+    base: 4d83cb8d6a3941f9f7f0294e0848e16265ff0d3b
+    detail: >-
+      OpenCode 1.18.9 on Linux, scratch script. The check was typed while the
+      permission question was open, and OpenCode answered it.
+```
