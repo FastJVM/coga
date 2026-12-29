@@ -3167,7 +3167,8 @@ def test_megalaunch_leaves_a_dependent_with_a_failed_exit_alone(
     assert launched == [ready["slug"]]
     assert path.read_bytes() == before
     (row,) = [row for row in run.results if row.slug == broken["slug"]]
-    assert row.outcome == "failed" and not row.launched and "push rejected" in row.detail
+    assert row.outcome == "skipped-exit-failure" and not row.launched
+    assert "push rejected" in row.detail
 
     update_blackboard(path, _clear_exit_failure)
     launched.clear()
@@ -3383,7 +3384,7 @@ def test_failed_handoff_is_reported_before_an_owner_gate(repo: Path, monkeypatch
     run = run_megalaunch(cfg, selection=[task["slug"]] if pick else None)
 
     (row,) = run.results
-    assert row.outcome == "failed" and not row.launched
+    assert row.outcome == "skipped-exit-failure" and not row.launched
     assert "push rejected" in row.detail
 
 

@@ -1830,7 +1830,8 @@ def test_megalaunch_recovers_after_an_exit_failure_and_keeps_the_record(mega, mo
     started.clear()
     again = run()  # seen before any work: reported, not recovered
     row = next(row for row in again.results if row.slug == ref.id_slug)
-    assert row.outcome == "failed" and not row.launched and "returned to" not in row.detail
+    assert row.outcome == "skipped-exit-failure" and not row.launched
+    assert "returned to" not in row.detail
 
 
 def test_megalaunch_interrupt_leaves_a_dirty_checkout_in_place(mega, capsys):
