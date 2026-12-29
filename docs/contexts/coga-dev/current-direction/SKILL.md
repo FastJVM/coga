@@ -204,6 +204,12 @@ is `coga status` and the ticket bodies; stage posture is
   Revisit on a concrete wrong-branch handoff under the current
   ordinary-ticket workflow; recurring worktrees are outside it.
   See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
+- **No base-prompt rule against committing Coga state (owner, 2026-10-01).**
+  After an agent's hand commits of ticket state made local `main` diverge, the
+  owner declined a prompt rule: agent-side prevention would let agents fix and
+  hide the real issue. Detection stays deterministic: the session publish
+  refuses and names the unpushed commits. Contract:
+  [`coga/git/session-publish`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md).
 - **The code review step stays a human gate (2026-09-13), with a manual
   merging command (2026-12-19).** Rather than auto-launching a fix-up agent
   or blocking merges on unresolved threads, the owner reads them at the
@@ -213,7 +219,9 @@ is `coga status` and the ticket bodies; stage posture is
   reviews and merges PRs whose ticket waits at that gate, and
   `coga close-merged` closes them. It is a command with an alias and must
   never be a recurring job: PR #1389 shipped one, and the owner had it removed
-  on 2026-12-21. The `address-pr-comments` step context, command and recurring sweep
+  on 2026-12-21. On 2026-12-22 the owner also declined folding rebases into it
+  and renaming it `coga merge`: a conflicting PR takes `coga resolve-conflicts`,
+  then `coga merge-prs`. The `address-pr-comments` step context, command and recurring sweep
   were deleted on 2026-12-20; the `review` step is an inline owner
   instruction.
   Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) ("Code review
@@ -254,6 +262,14 @@ is `coga status` and the ticket bodies; stage posture is
 - `coga update-workflow` to re-snapshot a workflow into in-flight tickets;
   edit frontmatter by hand.
 - A scheduler wrapper; operators run `coga recurring` themselves.
+- A scanner, a `coga validate` finding or a `--fix` for leftover `.coga/`
+  files (owner decision 2026-12-24). Nothing in `src/coga` reads or writes
+  `.coga/` any more, so leftovers cannot grow; code to detect or repair a rare
+  case conflicts with [Fail loud](../principles/SKILL.md); and `.coga/data`
+  can hold the only copy of some work, so a person must inspect it. Accepted
+  cost: Coga does not tell upgraders about a leftover vendored install. The
+  manual cleanup is in the
+  [release note](../../../release-notes/retired-coga-state.md).
 - A ticket-split contract (owner decision 2026-09-25): no split procedure,
   `## Split` roster, or `Split from` cross-link convention (#889 closed), and
   no oversized-ticket instruction in the `coga/steps/code/*` step contexts (#899, removed
