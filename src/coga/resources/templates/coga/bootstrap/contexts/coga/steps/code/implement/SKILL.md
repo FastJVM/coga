@@ -10,6 +10,9 @@ description: Implement and verify the change on the ticket branch.
    When adding codebase facts to `## Context`, cite the module and symbol
    and describe how it affects the ticket.
 2. Implement the requested behavior and update its canonical documentation.
+   Keep the change scoped to the ticket. If you find an unrelated bug, do
+   not fix it here: record its symptom, affected code and evidence on the
+   blackboard, or file it with `coga create` and link it from the handoff.
    Use repo-native tests and supporting fixtures. Run the repo's required
    checks and retain their actual commands and results.
 3. Commit the implementation, without `coga/tasks/**` or `coga/log/**`:

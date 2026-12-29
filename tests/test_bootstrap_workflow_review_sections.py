@@ -72,7 +72,8 @@ def test_peer_review_context_bounds_reviewer_fixes() -> None:
     assert "Ask the owner through session conduct before a fix that settles" in text
     # Correcting code never drops commits the remote already has.
     assert "do not amend or squash commits the remote already has" in text
-    assert "`git push --force-with-lease`" in text
+    # The exit script pushes with a stronger lease than a manual push.
+    assert "Do not push the rebased branch by hand" in text
     # Reconciling uses the rebase that keeps the live ticket.
     assert "`git/ticket-enter/run.py rebase` with the ticket environment" in text
 

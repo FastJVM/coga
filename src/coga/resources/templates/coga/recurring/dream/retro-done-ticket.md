@@ -154,8 +154,8 @@ fact and is deleted like any other processed done ticket. Without the mark
 ### Unresolved adjacent bugs
 
 An unresolved adjacent bug parked on a source ticket's blackboard is durable
-knowledge. `code/implement` records these findings while keeping its own fix
-scoped; Retro owns carrying them out before the source ticket is deleted.
+knowledge. `coga/steps/code/implement` records these findings while keeping its own
+fix scoped; Retro owns carrying them out before the source ticket is deleted.
 Read the whole blackboard, including free-form notes without a special heading,
 before deciding that a ticket contains no new durable knowledge. A source
 ticket's `status: done` says nothing about whether its adjacent bugs are fixed.
