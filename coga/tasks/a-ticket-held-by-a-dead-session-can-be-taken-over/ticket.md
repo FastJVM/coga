@@ -504,3 +504,10 @@ Verification against current behavior, 7 passed with
 branch: coga/a-ticket-held-by-a-dead-session-can-be-taken-ove
 base: main
 remote: origin
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: a killed launch leaves ticket state in its checkout
