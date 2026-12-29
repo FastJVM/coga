@@ -598,3 +598,10 @@ peer defaults and optional-feature scope are for owner review, not approval
 by this design author. The authenticated end-to-end task/publication smoke
 has **not** run and remains an explicit implementation acceptance gate; the
 offline transport success does not waive it.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: Gemini CLI settings for a third agent type
