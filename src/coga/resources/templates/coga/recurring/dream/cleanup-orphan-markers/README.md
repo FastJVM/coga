@@ -4,8 +4,9 @@ This worker is Dream's Phase 5, the recovery path for done tickets whose blackbo
 contains the processed Retro marker from a knowledge PR but whose task
 directory still exists. Normal Retro knowledge PRs delete the source task
 directory in the same PR, so this worker should usually report no work.
-No-durable-knowledge tickets are direct-deleted by the Phase 4 Retro pass and
-never carry a marker, so they never reach this gate; for safety the gate still
+Tickets with no durable knowledge never carry a marker, whether Retro deletes
+them directly, in its reference-pin PR, or leaves them for Phase 6, so they
+never reach this gate; for safety the gate still
 excludes any `result: no-new-durable-knowledge` marker.
 
 ## Worker Contract

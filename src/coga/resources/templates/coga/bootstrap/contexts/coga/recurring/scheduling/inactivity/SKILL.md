@@ -10,11 +10,18 @@ recurring templates are skipped. Zero disables the gate. Activity is read from
 ticket, retired and session logs, excluding recurring and autofix ticket
 entries. A repo with no such activity is inactive since "never": recurring
 jobs alone never make a repo active, while opening or launching any ordinary
-ticket writes an event that does. `coga init` records one, so a new repo
-starts active. Templates that declare `run_when_inactive: true` may still run.
+ticket writes an event that does. `coga init` in an
+empty repo records one with its onboarding ticket, so that repo starts
+active. In an existing project init records none, and the repo reads as
+inactive until its first ordinary ticket event. Templates that declare `run_when_inactive: true` may still run.
 A forced sweep bypasses this gate. If a discovered activity log cannot be
 read or decoded as UTF-8, the check reports the error and treats the repo
 as active, even if other logs show only old activity.
+
+Git commits do not count as activity. Coga's own ticket-state and
+session-state commits land in the same history, so the Git log cannot show
+whether someone is working on the repo. A repo worked on only outside Coga
+therefore reads as inactive until a ticket is opened or launched.
 
 The gate never reads the retired shared log `coga/log.md`, so history kept
 only there would look like no activity. Every sweep, including `--force`,
