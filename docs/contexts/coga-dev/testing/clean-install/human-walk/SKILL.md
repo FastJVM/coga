@@ -32,8 +32,9 @@ this topic owns the helper's record and fix loop.
    including the confirmed return to bare when reusing a VM. Record the
    baseline under the walk's section of the record.
 2. Follow the ticket's install source and completion criteria. For a normal
-   first-user walk, use PyPI (`uv tool install coga`); for a merged fix, see
-   the fix loop. A release-check ticket may instead require a candidate wheel
+   first-user walk, use the README's install command for the platform: PyPI on
+   macOS and Linux (`uv tool install --python 3.11 coga`), GitHub `main` on
+   native Windows while the README says so. For a merged fix, see the fix loop. A release-check ticket may instead require a candidate wheel
    and a completed first task. Record the installed version and, for a source
    or wheel install, the resolved commit and wheel hash when applicable.
 3. Note what is already known to fail on this platform, from the ticket, so
@@ -74,12 +75,12 @@ Finding, then PR, then merge, then re-walk the affected step on a fresh copy
 (a new clone of the sealed macOS spare, the restored Windows snapshot, or a
 new user account when the step does not depend on leaked tools).
 
-`uv tool install coga` installs from PyPI, so verify that the tested release
+`uv tool install --python 3.11 coga` installs from PyPI, so verify that the tested release
 contains the fix. For a merged fix not yet released, use `main` unless the
 ticket specifies another candidate:
 
 ```sh
-uv tool install git+https://github.com/FastJVM/coga@main
+uv tool install --python 3.11 "git+https://github.com/FastJVM/coga.git@main"
 ```
 
 The finding records the resolved commit and that it was checked against

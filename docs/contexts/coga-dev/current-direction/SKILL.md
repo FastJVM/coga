@@ -5,8 +5,6 @@ description: Short, dated product decisions currently in force for Coga, with li
 
 # Coga — current direction
 
-Last updated: 2026-11-25.
-
 Each entry is a decision with its date and the topic that owns the resulting
 contract. Enduring rules live in those topics, not here. Live execution state
 is `coga status` and the ticket bodies; stage posture is
@@ -51,6 +49,13 @@ is `coga status` and the ticket bodies; stage posture is
   v1/03's removal of the name only; the kernel still does no Git work. Design:
   [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
   contract: [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#manual-publish-coga-sync).
+  **Amended 2026-12-04 (owner):** when the outermost `coga` process ends, it
+  runs the `[session] exit` script, which publishes the pending ticket state
+  and logs to the base. The remote is the truth (2026-12-08). The kernel
+  itself still does no Git work. This reverses v1/03's ban on automatic
+  publication, and publishing and log appends now take locks; the accepted
+  lack of a one-session-per-checkout guard stands. Landed in #1343; contract:
+  [coga/git/session-publish](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The
   [filesystem policy](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md#keep-work-visible)
