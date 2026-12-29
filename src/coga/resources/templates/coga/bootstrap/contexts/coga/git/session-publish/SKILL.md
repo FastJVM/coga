@@ -178,6 +178,13 @@ or no remote, it prints one line saying the state is unpublished and exits
 publishes them): `coga init`, scripts run directly outside
 the CLI, and `[session] exit = ""`.
 
+A `coga` process killed outright (SIGKILL, a closed terminal, a reboot)
+publishes nothing and prints no warning. The signs are uncommitted changes to
+the ticket in that checkout, and an `events.log` whose last agent `launched`
+line has no later `[system]` usage line. Run `coga sync` in that checkout
+before continuing the ticket from another clone. If the ticket has already
+moved on elsewhere, the sync merges or refuses under the rules above.
+
 On a branch other than the base, Git still lists published ticket paths as
 modified against that branch's `HEAD`; "published" there means the remote
 has every byte. A clean `git status` under `coga/` is expected only on the

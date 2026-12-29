@@ -146,7 +146,13 @@ sweep outcomes and the recorded history of bootstrap commands. The `coga status`
 column reads the displayed tickets' logs. Hidden terminal
 tickets do not contribute log reads.
 
-Only one checkout holds a ticket at a time. A [session publish](session-publish/SKILL.md)
+Only one checkout holds a ticket at a time. This is a convention, not a lock:
+launch does not check whether another checkout has the ticket open, so a second
+clone can launch it without a warning. If a launch was killed, [publish its
+state](session-publish/SKILL.md) from its checkout before resuming the ticket
+elsewhere. A published launch claim with an explicit takeover was declined on
+2026-12-24: one observed incident did not justify it, and merging divergent
+event logs breaks the exclusion it relied on. A [session publish](session-publish/SKILL.md)
 can still reconcile late appends from a stale checkout. Ticket step exits
 account for each ticket log the base holds under the tree they touch. A log that
 stays must extend the base's bytes. A log that leaves the base (removed,
