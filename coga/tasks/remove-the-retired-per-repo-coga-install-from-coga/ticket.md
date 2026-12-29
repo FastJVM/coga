@@ -513,3 +513,10 @@ Possible docs follow-ups, no ticket created:
 `docs/release-notes/retired-coga-state.md` does not mention the vendored
 install and still says to keep `recurring-runs/` and `recurring-clone/`; the
 "accounts for everything it writes" principle could be its own docs ticket.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: changes the owner declined

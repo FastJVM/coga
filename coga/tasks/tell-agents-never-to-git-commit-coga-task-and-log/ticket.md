@@ -38,3 +38,10 @@ The blackboard is a notepad to be written to often as the human and agent works 
 ## Decision (2026-10-01, attended)
 
 Canceled by owner: no base-prompt rule. Agent-side prevention would let agents fix and hide the real issue. A deterministic before/after-launch guard moved to `recover-when-local-main-carries-hand-commits-of-co`; its description now carries this framing. No branch or code was created.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: changes the owner declined

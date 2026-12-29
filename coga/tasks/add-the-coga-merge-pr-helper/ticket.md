@@ -183,3 +183,10 @@ remote: origin
 - Owner decision (2026-12-22, in session): cancel as superseded by `merge-prs`.
   Conflicting PRs keep the two-command path: `coga resolve-conflicts`, then
   `coga merge-prs`. Folding rebases into `merge-prs` and renaming it were declined.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: changes the owner declined
