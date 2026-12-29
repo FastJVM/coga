@@ -308,3 +308,10 @@ Baseline at `5090dac21` passed 18 focused cases in `tests/test_megalaunch.py`, `
 branch: coga/overnight-3-batch-tickets-that-launch-an-ordered
 base: main
 remote: origin
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: megalaunch selection options the owner declined

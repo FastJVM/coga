@@ -237,3 +237,10 @@ Baseline verification passed 15 existing cases covering reserved keys, cross-own
 branch: coga/overnight-1-opt-tickets-into-megalaunch-with-a-m
 base: main
 remote: origin
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: megalaunch selection options the owner declined
