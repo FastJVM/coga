@@ -40,3 +40,14 @@ Rule these out before blaming the change under test.
   symlink on 3.11 (see the [`lstat()` rule](../SKILL.md#test-writing-rules)).
   Check whether the base already uses `lstat()` to enumerate context
   artifacts before attributing the failure to the change under test.
+- **`tests/test_windows_process_recovery.py` cannot pass on Windows.** Its
+  three tests call recurring-runner helpers that no longer exist
+  (`_CONTROL_WORKTREE_PREFIX`, `_write_control_worktree_owner`,
+  `_stale_owned_control_worktree`, `_cleanup_control_worktree`), and one passes
+  `control_worktree` arguments that `_run_repo_recurring` no longer accepts.
+  Linux runs stay green because the module is skipped there. This was found by
+  reading the code on 2026-12-29, without a native run: expect
+  `AttributeError` from all three in the release-only Windows suite. The fix is
+  to delete the module, or to rewrite what is still wanted against
+  `oscompat.ProcessTree` after checking what `tests/test_oscompat.py` covers.
+  Until then the module gives no evidence of Job Object recovery.
