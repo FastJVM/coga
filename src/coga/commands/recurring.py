@@ -154,7 +154,7 @@ def launch(
 @app.command("list", context_settings={"allow_extra_args": True, "ignore_unknown_options": True}, add_help_option=False)
 def list_recurring(ctx: typer.Context) -> None:
     """List recurring templates and instantiated tasks."""
-    from coga.launch import LaunchBail, launch as launch_target
+    from coga.launch import LaunchBail, read_only_launch
     from coga.oscompat import process_exit_status
 
     if (ctx.obj or {}).get("agent_override") is not None:
@@ -165,8 +165,8 @@ def list_recurring(ctx: typer.Context) -> None:
         raise typer.Exit(2)
     try:
         # The read-only launch API restores this command's sweep policy itself.
-        result = launch_target(
-            "bootstrap/recurring-list", args=list(ctx.args), read_only=True,
+        result = read_only_launch(
+            "bootstrap/recurring-list", args=list(ctx.args),
         )
     except LaunchBail as exc:
         if exc.reason:

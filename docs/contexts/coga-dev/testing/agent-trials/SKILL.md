@@ -27,7 +27,8 @@ The general test tiers are in [testing](../SKILL.md).
   prior candidate byte for byte), and hash both. At run time, abort if
   production's prompt drifted from the frozen baseline, then inject the arm via
   `spawn_agent_session(composed_prompt=...)`. Never run a nested `coga launch`.
-  Autofix's agent phase is an ordinary recurring launch, injected the same way.
+  The shared `run_ticket` loop supplies the preflighted prompt for all
+  executors that start agents, including Autofix’s recurring handoff.
   A `ticket.py` control runs real dispatch with spies that fail on composition.
 - **Isolate.** Fixture = `git archive <pin>` under `/tmp` with a local bare
   origin and the trial's own task files stripped. Force-add the pin's exact

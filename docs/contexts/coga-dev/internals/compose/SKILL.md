@@ -36,11 +36,10 @@ preamble, and ticket regions from the ticket it is given, around the
 resolved layers. It reuses them only when their
 `ResolvedPromptLayers.selection` (contexts, current step, workflow,
 conduct, blocker flag) matches that ticket; otherwise it resolves again.
-`coga launch` resolves at its entry preflight, before any lifecycle write, and
-hands the result to the first step's single `compose_prompt` call in
-`spawn_agent_session` (`_supervise_steps` passes `resolved_layers` only
-when `is_first_step`). Chained steps compose
-without it, so they read files as they stand at that step.
+For every agent step, `launch.run_ticket` calls `prepare_agent_launch`
+after entry and before writing launch preparation. This composes once
+from the prospective ticket and current checkout. `spawn_agent_session`
+uses that rendered prompt. Each new step gets a fresh composition.
 
 ## Launch marker
 

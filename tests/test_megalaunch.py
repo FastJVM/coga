@@ -23,7 +23,7 @@ app.command()(megalaunch)
 def _queue_group() -> None:
     pass
 
-from coga.launch import AgentSessionResult
+from coga.launch import AgentSessionResult, spawn_agent_session
 from coga.compose import compose_prompt
 from coga.config import load_config
 from coga.create import create_task
@@ -84,7 +84,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # The engine refuses to run without a TTY (it spawns interactive REPLs);
     # pytest has none, so stub the check for the launch-path tests.
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     return company
 
@@ -138,10 +138,10 @@ def _no_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*args, **kwargs):  # type: ignore[no-untyped-def]
         raise AssertionError("megalaunch launched work control had already moved on")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", refuse)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", refuse)
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
     monkeypatch.setattr("packaged.megalaunch.notification.post", lambda cfg, msg: None)
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
 
 
 _UNSIGNALLED = "but the supervisor saw no done signal"
@@ -162,7 +162,7 @@ def test_unknown_directory_in_a_dirty_checkout_reports_only_itself(
 ) -> None:
     from coga.tasks import UnknownDirectoryError
 
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     (git_repo.root / "notes.py").write_text("x = 1\n", encoding="utf-8")
 
     with pytest.raises(UnknownDirectoryError):
@@ -178,7 +178,7 @@ def test_megalaunch_requires_tty(
     from packaged.megalaunch import MegalaunchError
 
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: False
+        "coga.launch.interactive_stdio_has_tty", lambda: False
     )
     cfg = load_config(repo)
 
@@ -567,21 +567,15 @@ def _done_on_spawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
     launched: list[str] = []
 
-    class _Session:
-        elapsed_seconds = 0.0
-        exit_code = 0
-        termination_kind = "natural"
-        done_signalled = False
-
     def fake_spawn(cfg, ref_obj, ticket, agent, **kwargs):  # type: ignore[no-untyped-def]
         launched.append(ref_obj.id_slug)
         updated = Ticket.read(ref_obj.ticket_path)
         updated.frontmatter["status"] = "done"
         updated.frontmatter.pop("step", None)
         updated.write(ref_obj.ticket_path)
-        return _Session()
+        return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
     return launched
 
 
@@ -718,14 +712,14 @@ def test_megalaunch_selection_prepares_bare_ref_pick(
     import packaged.megalaunch as megalaunch_module
 
     launched = _done_on_spawn(monkeypatch)
-    real_spawn = megalaunch_module.spawn_agent_session
+    real_spawn = megalaunch_module.launch.spawn_agent_session
 
     def spy(cfg_, ref_obj, ticket, agent, **kwargs):  # type: ignore[no-untyped-def]
         on_disk = Ticket.read(ref_obj.ticket_path)
         seen.append((on_disk.status, on_disk.step, on_disk.workflow))
         return real_spawn(cfg_, ref_obj, ticket, agent, **kwargs)
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spy)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spy)
 
     run = run_megalaunch(cfg, selection=[pick["slug"]])
 
@@ -740,7 +734,7 @@ def test_megalaunch_selection_prepares_bare_ref_pick(
     ]
     assert sum(
         "prepared for launch (workflow code frozen, step 1 (implement), "
-        "agent claude) via coga megalaunch" in line
+        "agent claude)" in line and "[megalaunch]" in line and "via coga megalaunch" not in line
         for line in lines
     ) == 1
     assert not any("started (" in line for line in lines)
@@ -773,16 +767,10 @@ def test_megalaunch_selection_blocked_pick_keeps_status_and_ask(
             [b.reason for b in open_blockers(ref_obj.ticket_path)],
         ))
 
-        class _Session:
-            elapsed_seconds = 0.0
-            exit_code = 0
-            termination_kind = "natural"
-            done_signalled = False
-
-        return _Session()
+        return AgentSessionResult(0, "natural")
 
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
 
     run_megalaunch(cfg, selection=[pick["slug"]])
 
@@ -815,7 +803,7 @@ def test_megalaunch_sweep_leaves_an_owner_first_bare_ref_untouched(
     before = handoff_path.read_bytes()
     spawned = _done_on_spawn(monkeypatch)
 
-    run = run_megalaunch(cfg)
+    run = run_megalaunch(cfg, agent_override="codex")
 
     assert [(row.slug, row.outcome) for row in run.results] == [
         (handoff["slug"], "skipped-human-gate"), (ready["slug"], "completed"),
@@ -1665,7 +1653,7 @@ def test_megalaunch_cli_picker_launches_checked_tasks(
     )
 
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
@@ -1695,7 +1683,7 @@ def test_megalaunch_cli_pick_prompts_before_authoring_stubs(
     cfg = load_config(repo)
 
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
@@ -1744,7 +1732,7 @@ def test_megalaunch_cli_pick_ready_work_is_not_prompted(
         description="Do the work.",
     )
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
@@ -1789,7 +1777,7 @@ def test_megalaunch_cli_picker_moves_and_toggles(
         description="Do the work.",
     )
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
@@ -1829,7 +1817,7 @@ def test_megalaunch_cli_picker_resize_keeps_state(
         description="Do the work.",
     )
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
@@ -1862,7 +1850,7 @@ def test_megalaunch_cli_quit_launches_nothing(
         description="Do the work.",
     )
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     launched = _done_on_spawn(monkeypatch)
 
@@ -1905,7 +1893,7 @@ def test_megalaunch_cli_pick_scopes_to_directory(
         description="Do the work.",
     )
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
@@ -2129,7 +2117,7 @@ def test_megalaunch_cli_picker_offers_owner_filtered_list(
     cfg = load_config(repo)
     created = _owner_tickets(cfg)
     monkeypatch.setattr(
-        "packaged.megalaunch.interactive_stdio_has_tty", lambda: True
+        "coga.launch.interactive_stdio_has_tty", lambda: True
     )
     monkeypatch.setattr(
         "packaged.megalaunch.notification.post", lambda cfg, msg: None
@@ -2155,7 +2143,7 @@ def test_megalaunch_cli_picker_requires_tty(repo: Path, monkeypatch: pytest.Monk
     """--pick without a terminal fails loud instead of hanging on the prompt."""
     from typer.testing import CliRunner
 
-    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: False)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: False)
     result = CliRunner().invoke(app, ["megalaunch", "--pick"])
 
     assert result.exit_code == 2
@@ -2317,7 +2305,7 @@ def test_windows_ctrl_c_signal_quits_the_picker_without_launching(
         _windows_picker(monkeypatch, _FakeMsvcrt([" ", "\r"], on_read=lambda m: (
             fire() if m.chars == ["\r"] else None
         )))
-    monkeypatch.setattr(command, "interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
     launched = _done_on_spawn(monkeypatch)
 
     result = CliRunner().invoke(app, ["megalaunch", "--pick"])
@@ -2479,7 +2467,7 @@ def test_megalaunch_stops_the_ticket_after_a_workflow_script_error(repo, monkeyp
         contexts=[], owner="marc", agent="claude", status="active", description="Do the work.",
     )
     monkeypatch.setattr(
-        "packaged.megalaunch.spawn_agent_session",
+        "coga.launch.spawn_agent_session",
         lambda *args, **kwargs: pytest.fail("agent spawned after script failure"),
     )
 
@@ -2507,12 +2495,6 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}")
     seen: dict[str, object] = {}
 
-    class _Session:
-        elapsed_seconds = 0.0
-        exit_code = 0
-        termination_kind = "natural"
-        done_signalled = False
-
     def fake_spawn(cfg, ref_obj, ticket, agent, *, env, **kwargs):  # type: ignore[no-untyped-def]
         tmpdir = Path(env["TMPDIR"])
         seen["tmpdir"] = tmpdir
@@ -2524,9 +2506,9 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
         updated.frontmatter["status"] = "done"
         updated.frontmatter.pop("step", None)
         updated.write(ref_obj.ticket_path)
-        return _Session()
+        return AgentSessionResult(0, "natural")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", fake_spawn)
 
     run = run_megalaunch(cfg, selection=[created["slug"]])
 
@@ -2604,9 +2586,9 @@ def test_megalaunch_script_phase_receives_the_child_scope(
         scope = kwargs["tmp_scope"]
         scopes.append(scope)
         assert scope.path.is_dir()
-        return ScriptPhaseResult(exit_code=3, ticket=ticket, cfg=cfg, ref=ref)
+        return ScriptPhaseResult(exit_code=3, ticket=ticket)
 
-    monkeypatch.setattr("packaged.megalaunch.run_script_phase", fake_phase)
+    monkeypatch.setattr("coga.launch.run_script_phase", fake_phase)
 
     run = run_megalaunch(cfg, selection=[created["slug"]])
 
@@ -2730,7 +2712,7 @@ def test_budget_shared_across_agent_steps_and_relaunches(
             ticket.write(ref.ticket_path)
         return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=2400)
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn)
     result = run_megalaunch(cfg, directory=directory, selection=[first, second] if route == "pick" else None)
     assert result.counts["completed"] == 2, result.results
     initial = (None, None) if os.name == "nt" else (3600, 3000)
@@ -2758,15 +2740,15 @@ def test_queue_caps_and_disarms(repo: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "0")
     assert resolve_task_budget(cfg, default=3600) is None
     limits = QueueLimits(900, 900, 3600)
-    assert limits.caps("a")[0] == 900
+    assert limits.for_ticket("a").caps()[0] == 900
     limits.debit("a", 2400)
-    assert limits.caps("a") == (900, None if os.name == "nt" else 450)
+    assert limits.for_ticket("a").caps() == (900, None if os.name == "nt" else 450)
     limits.debit("a", 700)
-    assert limits.caps("a") == (500, None if os.name == "nt" else -100)
+    assert limits.for_ticket("a").caps() == (500, None if os.name == "nt" else -100)
     limits.debit("a", 500)
-    assert limits.caps("a")[0] == 0
-    assert limits.caps("b")[0] == 900
-    assert QueueLimits(None, 900, None).caps("a")[0] == 900
+    assert limits.for_ticket("a").caps()[0] == 0
+    assert limits.for_ticket("b").caps()[0] == 900
+    assert QueueLimits(None, 900, None).for_ticket("a").caps()[0] == 900
 
 
 def test_budget_handoff_blocks_once_and_requires_human(
@@ -2794,7 +2776,7 @@ def test_budget_handoff_blocks_once_and_requires_human(
         assert result.exit_code == 0, result.output
         return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1200)
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn)
     # Run the dependency drain, which an explicit pick would skip.
     run = run_megalaunch(cfg)
     assert not run.results[0].drained
@@ -2802,7 +2784,7 @@ def test_budget_handoff_blocks_once_and_requires_human(
     board = read_blackboard(task["path"] / "ticket.md")
     assert "Tests remain. PID unknown" in board
     assert [b.reason for b, _ in scan_blockers(board) if not b.resolved] == [reason]
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", lambda *a, **kw:
+    monkeypatch.setattr("coga.launch.spawn_agent_session", lambda *a, **kw:
                         AgentSessionResult(124, "timeout", "session limit reached (1200s, reported denials 0)"))
     run = run_megalaunch(cfg, selection=[slug])
     assert run.results[0].outcome == "failed"
@@ -2816,6 +2798,7 @@ def test_budget_handoff_blocks_once_and_requires_human(
         return ReplOutcome(0, "natural")
 
     monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn_agent_session)
     monkeypatch.setattr("coga.launch.run_with_done_marker", resume)
     result = CliRunner().invoke(cli_app, ["launch", slug])
     assert result.exit_code == 0, (result.output, result.exception)
@@ -2844,7 +2827,7 @@ def test_megalaunch_has_no_default_session_limit(
         ticket.write(ref.ticket_path)
         return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1)
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn)
     run_megalaunch(cfg, selection=[task["slug"]])
     assert seen == [None]
 
@@ -2891,6 +2874,82 @@ def test_budget_across_script_and_late_prompt(
                         calls.append(kw["session_limit"]) or ReplOutcome(124, "timeout"))
     run_megalaunch(cfg)
     assert calls == [3600]
+
+
+@pytest.mark.parametrize(("child", "code", "row", "status"), [
+    ("script", 17, "failed", 1), ("script", 0, "completed", 0),
+    ("agent", 17, "completed", 0), ("agent", 0, "completed", 0),
+])
+def test_queue_ticket_removed_by_child(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, child: str, code: int, row: str, status: int,
+) -> None:
+    from typer.testing import CliRunner
+    from coga import launch
+
+    task = _ticket(load_config(repo), "Self deleting")
+    if child == "script":
+        _write(task["path"] / "ticket.py", f"""
+            from pathlib import Path
+            Path(__file__).with_name("ticket.md").unlink()
+            raise SystemExit({code})
+        """)
+    observed = []
+    real_run = launch.run_ticket
+
+    def record(*args):
+        result = real_run(*args)
+        observed.append(result)
+        return result
+
+    def spawn(cfg, ref, *args, **kwargs):
+        assert child == "agent"
+        ref.ticket_path.unlink()
+        return AgentSessionResult(code, "natural")
+
+    monkeypatch.setattr(launch, "run_ticket", record)
+    monkeypatch.setattr(launch, "spawn_agent_session", spawn)
+    monkeypatch.setattr(launch, "run_enter_before_step", lambda *a: True)
+    monkeypatch.setattr(launch.shutil, "which", lambda name: name)
+    monkeypatch.setattr("packaged.megalaunch.notification.post", lambda *a, **kw: None)
+    monkeypatch.setattr("coga.launch_script.post", lambda *a, **kw: None)
+    result = CliRunner().invoke(app, ["megalaunch"])
+    assert result.exit_code == status, result.output
+    assert f"{task['slug']}: {row}" in result.output
+    assert [(r.reason, r.exit_code, r.entered) for r in observed] == [("gone", code, True)]
+
+
+def test_queue_consecutive_override_and_unchanged_after_unblock(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from coga.blackboard import append_blocker
+    from coga.taskfile import replace_blackboard
+
+    cfg = load_config(repo)
+    task = _ticket(cfg, "Resume", status="blocked")
+    path = task["path"] / "ticket.md"
+    ticket = Ticket.read(path)
+    ticket.workflow["steps"][1]["assignee"] = "agent"
+    ticket.write(path)
+    append_blocker(path, "agent:claude", "Need input")
+    agents = []
+
+    def spawn(cfg, ref, ticket, agent, **kwargs):
+        agents.append(agent.name)
+        if ticket.status == "blocked":
+            ticket.frontmatter["status"] = "active"
+            ticket.write(path)
+            replace_blackboard(path, "")
+        elif ticket.step == "1 (implement)":
+            ticket.frontmatter["step"] = "2 (review)"
+            ticket.write(path)
+        return AgentSessionResult(0, "natural")
+
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn)
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name: name)
+    first = run_megalaunch(cfg, selection=[task["slug"]], agent_override="codex")
+    assert first.results[0].outcome == "failed" and agents == ["codex"]
+    second = run_megalaunch(cfg, selection=[task["slug"]], agent_override="codex")
+    assert second.results[0].outcome == "failed" and agents == ["codex"] * 3
 
 
 # --- passes, failures and the morning summary -----------------------------------------
@@ -2940,7 +2999,7 @@ def _spawns(monkeypatch: pytest.MonkeyPatch, *actions) -> list[str]:
             return AgentSessionResult(127, "natural", exec_failed=True)
         return AgentSessionResult(code or 0, "natural")
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn)
     return launched
 
 
@@ -2996,7 +3055,7 @@ def test_megalaunch_picks_up_work_that_becomes_ready_during_the_run(
         assert _rows(run)[-1] == (late["slug"], "completed", 2)
         assert run.passes == 3
         assert "Passes: 3\nStopped: no launchable work left" in summary
-        assert f"- {late['slug']}: completed - task done (pass 2)" in summary
+        assert f"- {late['slug']}: completed - {late['slug']}: task is done (pass 2)" in summary
 
 
 def test_megalaunch_empty_sweep_is_one_pass(repo: Path, monkeypatch) -> None:
@@ -3256,7 +3315,7 @@ def test_megalaunch_relaunches_after_an_owner_handoff_with_the_same_budget(
             _finish(ref)
         return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1000)
 
-    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn)
     run = run_megalaunch(cfg)
 
     assert [row.detail for row in run.results if row.outcome == "failed"] == []
@@ -3330,16 +3389,17 @@ def test_megalaunch_isolates_an_unexpected_error_to_its_ticket(
         _edit(done, status="done", step=None)
         _block_on(bad, f"Depends on {done['slug']}")
         _block_on(good, f"Depends on {done['slug']}")
-    target = {"drain": "_release_for_launch", "check": "_prepare_for_launch"}.get(
-        where, "script_entry_point")
-    real = getattr(command, target)
+    owner, target = {
+        "drain": (command, "_release_for_launch"), "check": (command, "_prepare_for_launch"),
+    }.get(where, (command.launch, "prepare_agent_launch"))
+    real = getattr(owner, target)
 
     def explode(*args, **kwargs):  # type: ignore[no-untyped-def]
         if any(getattr(arg, "id_slug", None) == bad["slug"] for arg in args):
             raise RuntimeError("boom")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(command, target, explode)
+    monkeypatch.setattr(owner, target, explode)
     launched = _spawns(monkeypatch)
     selection = [bad["slug"], good["slug"]] if where in {"pick", "check"} else None
 
@@ -3527,7 +3587,7 @@ def test_megalaunch_reports_a_third_pass_after_an_owner_gate(
         _edit(gated, step="1 (implement)")
         return 127
 
-    monkeypatch.setattr("packaged.megalaunch.run_enter_before_step", enter)
+    monkeypatch.setattr("coga.launch.run_enter_before_step", enter)
     monkeypatch.setattr("packaged.megalaunch.notification.post", lambda *a, **kw: None)
     launched = _spawns(monkeypatch, handoff, activate, resume)
     result = CliRunner().invoke(app, ["megalaunch"])
@@ -3537,9 +3597,9 @@ def test_megalaunch_reports_a_third_pass_after_an_owner_gate(
     assert "ccc-last: failed - agent exited with code 7 (pass 1)" in result.output
     assert "bbb-middle: failed - agent could not start (exited with code 127) (pass 2)" in result.output
     if fail_enter:
-        assert "aaa-gated: failed - enter script: cannot reenter (pass 3)" in result.output
+        assert "cannot reenter; the step did not run. (pass 3)" in result.output
         assert "Passes: 3" in result.output and "- failed: 3" in result.output
     else:
-        assert "aaa-gated: completed - task done (pass 3)" in result.output
+        assert "aaa-gated: completed - aaa-gated: task is done (pass 3)" in result.output
         assert "Passes: 4" in result.output and "- failed: 2" in result.output
     assert len(launched) == (3 if fail_enter else 4)

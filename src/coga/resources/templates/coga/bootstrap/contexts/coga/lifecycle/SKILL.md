@@ -100,9 +100,12 @@ agent and an empty required extension field, checking these even when
 nothing needs preparing. Launch writes the prepared ticket once, after its
 remaining preflights pass, with one audit line:
 `prepared for launch (workflow <name> frozen, step <N (name)>, agent <agent>)`.
-A launch where nothing needed preparing writes nothing extra, and a refused
-launch leaves the ticket bytes untouched. Preparation never changes
-`status:`: a blocked ticket stays `blocked`.
+With nothing to prepare there is no extra write. A refusal before the
+executor preflight succeeds writes no launch preparation or launch audit.
+Changes made by `enter` itself, such as a Git branch record, remain.
+[Delegation](../recurring/delegation/SKILL.md) prepares the period before
+the delegate’s own preflight. A resumed blocked ticket gets the same
+preparation and stays `blocked`. See [the step chain](../launch/SKILL.md#the-step-chain).
 
 Whatever seeds `step:` also fills `agent:`: `coga create --workflow`, launch
 preparation, and `coga bump` freezing a bare ref. A stepless ticket needs no

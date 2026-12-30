@@ -7,7 +7,10 @@ description: The `coga launch <slug> --agent <type>` assist on an owner-held ste
 
 An owner may explicitly run `coga launch <slug> --agent <type>` on an
 owner-held step. The override applies to that assist and leaves the workflow
-role and ticket agent intact. Lifecycle audit lines name the assisting agent
+role and ticket agent intact. The exception applies only to the initial
+step of ordinary launch. A later owner handoff stops the chain. Neither
+megalaunch nor recurring permits an assist, even with `--agent` or
+interactive recurring conduct. Lifecycle audit lines name the assisting agent
 when an in-session command acts on that ticket.
 
 Launch a PR assist from the base. The workflow's `enter` script takes the

@@ -138,7 +138,7 @@ def _launch_retire_task(slug: str) -> int:
     from coga.launch import LaunchBail, launch
 
     try:
-        result = launch(slug, agent_override=None, prompt_report=False)
+        result = launch(slug)
     except LaunchBail as exc:
         if exc.reason:
             typer.secho(exc.reason, fg=typer.colors.RED, err=True)

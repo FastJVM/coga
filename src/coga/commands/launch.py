@@ -57,13 +57,6 @@ def launch(
         help="Hard limit in seconds per agent session. On POSIX request a "
         "handoff before stopping, even during output. Off by default.",
     ),
-    return_timeout: bool = typer.Option(
-        False,
-        "--return-timeout",
-        hidden=True,
-        help="Internal: return the script/timeout stop kind, or a spawned "
-        "bootstrap session's termination kind, to the caller.",
-    ),
     script_failure_important: bool = typer.Option(
         False,
         "--script-failure-important",
@@ -82,12 +75,18 @@ def launch(
         raise typer.Exit(2)
     try:
         with launch_service.launch_reporting(typer.secho):
-            result = launch_service.launch(
-                task, args=args, agent_override=agent_override, read_only=read_only,
-                prompt_report=prompt_report, liveness_interval=liveness_interval,
-                session_limit=session_limit, return_timeout=return_timeout,
-                script_failure_important=script_failure_important,
-            )
+            if read_only:
+                if (agent_override is not None or prompt_report or liveness_interval is not None
+                        or session_limit is not None or script_failure_important):
+                    raise launch_service.LaunchBail(2, "--read-only cannot be combined with agent, report or REPL options.")
+                result = launch_service.read_only_launch(task, args)
+            elif prompt_report:
+                result = launch_service.prompt_report(task, args, agent_override)
+            else:
+                result = launch_service.launch(
+                    task, args=args, agent_override=agent_override, liveness_interval=liveness_interval,
+                    session_limit=session_limit, script_failure_important=script_failure_important,
+                )
     except launch_service.LaunchBail as exc:
         if exc.reason:
             typer.secho(exc.reason, fg=typer.colors.RED, err=True)

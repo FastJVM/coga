@@ -78,18 +78,12 @@ Native Windows/macOS verification is performed at release.
 
 ## Chaining
 
-The script phase runs at most once per step per launch:
-
-- Step unchanged and still `active`: the agent continues the same open
-  step. That needs a TTY, a derivable agent operator (or the override), and
-  its CLI; otherwise launch refuses and keeps the deterministic work.
-- Step advanced to another agent step: that step's script phase runs first.
-- Next step owner-held or unroutable, or status terminal, blocked, or other:
-  return to the caller.
-
-After an agent step advances, the supervisor runs `ticket.py` again for the
-new step before spawning. `--prompt-report` refuses a script target, and the
-agent-only in-process delegation seam rejects one.
+[The step chain](../launch/SKILL.md#the-step-chain) governs every
+handoff. A successful script that leaves the same step active hands its
+work to one agent. A refusal keeps the work on disk. A new step selects
+its own script before any agent session. A failed script stops the launch.
+A prompt report refuses a script target, and recurring delegation requires
+an agent-only bootstrap target.
 
 On native Windows the deterministic phase still runs. Python child processes
 receive `PYTHONIOENCODING=utf-8` so their standard streams match the

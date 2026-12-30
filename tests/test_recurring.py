@@ -1869,6 +1869,19 @@ def test_period_script_runs_with_period_context_secrets_and_lifecycle(
         assert "period: why it failed" in failures[0][1]
 
 
+def _run_delegate(cfg, ref, *, agent_override=None, liveness_interval=None,
+                  session_limit=None, launch_context="recurring"):
+    from coga.launch import LaunchOptions, LaunchLimits
+    from coga.run_state import launch_tmp_scope
+
+    options = LaunchOptions(
+        agent_override=agent_override, launch_context=launch_context,
+        limits=LaunchLimits(liveness_interval, session_limit),
+    )
+    with launch_tmp_scope(cfg) as scope:
+        return recurring_cmd.run_delegated_task(cfg, ref, options, scope)
+
+
 def _write_delegating_template(company: Path, name: str) -> None:
     """Write a recurring template that delegates to a bootstrap ticket."""
     _write_recurring(
@@ -2104,7 +2117,7 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
 ) -> None:
     """The runner owns the delegating period task's lifecycle: it launches the
     bootstrap target in-process (never an agent session on the period task)
-    with no start write, then marks `done` only for its done sentinel.
+    after recording its start, then marks `done` only for its done sentinel.
     A timeout and natural/crashed exits fail and leave the run `active` for
     the caller (`_launch_period`) to block.
     """
@@ -2129,28 +2142,26 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
         current.frontmatter.pop("step", None)
         current.write(task_ref.ticket_path)
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
         launches.append(
             (
-                task,
-                kwargs.get("agent_override"),
-                kwargs.get("liveness_interval"),
-                kwargs.get("session_limit"),
-                kwargs.get("return_timeout"),
-                                kwargs.get("launch_context"),
+                target.id_slug,
+                options.agent_override,
+                options.limits.liveness_interval,
+                options.limits.session_limit,
+                options.launch_context,
             )
         )
-        kwargs["before_spawn"]()
-        return LaunchResult(launch_kind, 124 if launch_kind == "timeout" else 0)
+        return LaunchResult(launch_kind, 124 if launch_kind == "timeout" else 0, session_kind=launch_kind)
 
     monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
     monkeypatch.setattr(
         recurring_cmd, "run_exit_after_transition",
         lambda *a, **k: transitions.append("exit") or 0,
     )
-    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
 
-    delegated = recurring_cmd._run_delegated_task(
+    delegated = _run_delegate(
         cfg,
         ref,
         agent_override="claude",
@@ -2160,7 +2171,7 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
     )
 
     assert delegated.exit_code == expected_code
-    assert delegated.kind == launch_kind
+    assert delegated.reason == launch_kind
     assert transitions == expected_transitions
     assert Ticket.read(ref.ticket_path).status == expected_status
     # The delegated launch targets the bootstrap ticket — never the period
@@ -2171,7 +2182,6 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
             "claude",
             900.0,
             None,
-            True,
             "recurring",
         )
     ]
@@ -2196,26 +2206,25 @@ def test_delegated_completion_reloads_post_session_config(
         current.frontmatter.pop("step", None)
         current.write(task_ref.ticket_path)
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        kwargs["before_spawn"]()
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
         config_path = repo / "coga.toml"
         config_path.write_text(
             'owner = "post-session"\n' + config_path.read_text(encoding="utf-8"),
             encoding="utf-8", newline="\n",
         )
-        return LaunchResult("done")
+        return LaunchResult("done", session_kind="done")
 
     monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
-    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
 
-    delegated = recurring_cmd._run_delegated_task(
+    delegated = _run_delegate(
         cfg,
         outcome.ref,
         liveness_interval=900.0,
         session_limit=None,
     )
 
-    assert delegated == recurring_cmd.DelegatedRunResult(0, "done")
+    assert delegated.reason == "done" and delegated.exit_code == 0
     assert len(completion_configs) == 1
     assert completion_configs[0] is not cfg
     assert completion_configs[0].owner == "post-session"
@@ -2250,24 +2259,23 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
         current.frontmatter.pop("step", None)
         current.write(task_ref.ticket_path)
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
         events.append("delegate")
-        kwargs["before_spawn"]()
         assert outcome.ref.ticket_path.read_bytes() == before
-        return LaunchResult("done")
+        return LaunchResult("done", session_kind="done")
 
     monkeypatch.setattr(recurring_cmd, "run_enter_before_step", fake_enter)
     monkeypatch.setattr(recurring_cmd, "run_exit_after_transition", fake_exit)
     monkeypatch.setattr(recurring_cmd, "mark_done", fake_mark_done)
-    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
 
-    delegated = recurring_cmd._run_delegated_task(
+    delegated = _run_delegate(
         cfg, outcome.ref, liveness_interval=900.0, session_limit=None,
     )
 
     assert events == ["enter", "delegate", "done", "exit"]
-    expected = (0, "done") if exit_code == 0 else (exit_code, "refused")
-    assert (delegated.exit_code, delegated.kind) == expected
+    expected = (0, "done") if exit_code == 0 else (exit_code, "exit-failed")
+    assert (delegated.exit_code, delegated.reason) == expected
 
 
 def test_delegated_period_without_description_refuses_before_enter(
@@ -2291,15 +2299,15 @@ def test_delegated_period_without_description_refuses_before_enter(
         lambda *a, **kw: pytest.fail("enter ran for an undescribed period"),
     )
     monkeypatch.setattr(
-        "coga.launch.launch_with_before_spawn",
+        "coga.launch.run_ticket",
         lambda *a, **kw: pytest.fail("delegate started for an undescribed period"),
     )
 
-    delegated = recurring_cmd._run_delegated_task(
+    delegated = _run_delegate(
         cfg, outcome.ref, liveness_interval=900.0, session_limit=None,
     )
 
-    assert (delegated.exit_code, delegated.kind) == (2, "refused")
+    assert (delegated.exit_code, delegated.reason) == (2, "refused")
     assert "`## Description` is empty" in delegated.detail
     assert f"coga ticket {outcome.ref.id_slug}" in delegated.detail
     assert outcome.ref.ticket_path.read_bytes() == before
@@ -2323,7 +2331,7 @@ def test_delegated_enter_failure_names_the_refusal_in_the_run_record(
 
     monkeypatch.setattr(recurring_cmd, "run_enter_before_step", failing_enter)
     monkeypatch.setattr(
-        "coga.launch.launch_with_before_spawn",
+        "coga.launch.run_ticket",
         lambda task, **kwargs: launched.append(task),
     )
     monkeypatch.setattr(recurring_cmd, "run_exit_after_transition", lambda *a, **k: 0)
@@ -2364,15 +2372,15 @@ def test_delegated_period_with_a_failed_exit_record_does_not_start(
     )
     launched: list[str] = []
     monkeypatch.setattr(
-        "coga.launch.launch_with_before_spawn",
+        "coga.launch.run_ticket",
         lambda task, **kwargs: launched.append(task),
     )
 
-    delegated = recurring_cmd._run_delegated_task(
+    delegated = _run_delegate(
         cfg, outcome.ref, liveness_interval=900.0, session_limit=None,
     )
 
-    assert (delegated.exit_code, delegated.kind) == (2, "refused")
+    assert (delegated.exit_code, delegated.reason) == (1, "exit-failed")
     assert "recurring-exit failed" in delegated.detail
     assert launched == []
 
@@ -2389,13 +2397,12 @@ def test_delegated_done_refuses_a_malformed_replacement_ticket(
     )
     malformed = b"\xffnot a ticket\n"
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        kwargs["before_spawn"]()
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
         outcome.ref.ticket_path.write_bytes(malformed)
-        return LaunchResult("done")
+        return LaunchResult("done", session_kind="done")
 
     monkeypatch.setattr(
-        "coga.launch.launch_with_before_spawn", fake_launch
+        "coga.launch.run_ticket", fake_launch
     )
     monkeypatch.setattr(
         recurring_cmd,
@@ -2405,52 +2412,53 @@ def test_delegated_done_refuses_a_malformed_replacement_ticket(
         ),
     )
 
-    delegated = recurring_cmd._run_delegated_task(
+    delegated = _run_delegate(
         cfg,
         outcome.ref,
         liveness_interval=900.0,
         session_limit=None,
     )
 
-    assert (delegated.exit_code, delegated.kind) == (2, "refused")
+    assert (delegated.exit_code, delegated.reason) == (2, "refused")
     assert delegated.detail.startswith("Cannot finalize delegated run")
     assert outcome.ref.ticket_path.read_bytes() == malformed
 
 
-def test_delegated_preflight_refusal_does_not_start_period(
-    repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A refusal before agent spawn leaves the active period untouched."""
+def test_delegated_enter_reveals_exit_failure(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from coga.taskfile import replace_blackboard
+
     _write_delegating_template(repo, "delegate-check")
     cfg = load_config(repo)
-    outcome = create_named(
-        cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0)
-    )
-    ref = outcome.ref
-    before = ref.ticket_path.read_bytes()
-    log_before = shared_log_text(repo), ticket_log_text(ref.path)
+    ref = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0)).ref
 
-    def refuse_before_spawn(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        raise SystemExit(2)
+    def enter(*args) -> bool:
+        replace_blackboard(ref.ticket_path, "\n## Step exit failure\n\nfailed to publish\n")
+        return True
 
-    monkeypatch.setattr(
-        "coga.launch.launch_with_before_spawn", refuse_before_spawn
-    )
+    monkeypatch.setattr(recurring_cmd, "run_enter_before_step", enter)
+    result = _run_delegate(cfg, ref)
+    assert (result.reason, result.exit_code) == ("exit-failed", 1)
+    assert result.entered and not result.launched
+    assert "starting delegate" not in ticket_log_text(ref.path)
 
-    with pytest.raises(SystemExit) as excinfo:
-        recurring_cmd._run_delegated_task(
-            cfg,
-            ref,
-            agent_override="claude",
-            liveness_interval=900.0,
-            session_limit=None,
-            launch_context="recurring",
-        )
 
-    assert excinfo.value.code == 2
-    assert ref.ticket_path.read_bytes() == before
-    assert (shared_log_text(repo), ticket_log_text(ref.path)) == log_before
+def test_delegated_preflight_refusal_keeps_period_preparation(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_delegating_template(repo, "delegate-check")
+    cfg = load_config(repo)
+    ref = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0)).ref
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter.pop("step")
+    ticket.write(ref.ticket_path)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: False)
+
+    result = _run_delegate(cfg, ref)
+
+    assert result.reason == "refused" and result.exit_code == 2
+    assert "requires a TTY" in result.detail
+    assert Ticket.read(ref.ticket_path).status == "active"
+    assert Ticket.read(ref.ticket_path).step == "1 (execute)"
+    log = ticket_log_text(ref.path)
+    assert log.index("prepared for launch") < log.index("starting delegate bootstrap/resolve-conflicts")
 
 
 def test_materialized_delegate_is_frozen_when_template_changes(repo: Path) -> None:
@@ -2589,14 +2597,13 @@ def test_bare_recurring_launches_delegate_target_directly(
 
     launches: list[tuple[str, str | None, bool | None]] = []
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
         launches.append(
-            (task, kwargs.get("agent_override"), kwargs.get("launch_context"))
+            (target.id_slug, options.agent_override, options.launch_context)
         )
-        kwargs["before_spawn"]()
-        return LaunchResult("done")
+        return LaunchResult("done", session_kind="done")
 
-    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
 
     def capture_slack(url, json=None, timeout=None):  # type: ignore[no-untyped-def]
         class R:
@@ -2633,12 +2640,11 @@ def test_direct_launch_routes_frozen_recurring_delegate(
     (repo / "recurring" / "delegate-check" / "ticket.md").unlink()
     launches: list[str] = []
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        launches.append(task)
-        kwargs["before_spawn"]()
-        return LaunchResult("done")
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
+        launches.append(target.id_slug)
+        return LaunchResult("done", session_kind="done")
 
-    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
 
     result = CliRunner().invoke(app, ["launch", outcome.ref.id_slug])
 
@@ -2659,11 +2665,10 @@ def test_sweep_records_delegated_timeout_as_timed_out(
     _allow_interactive_recurring(monkeypatch)
     recorded = _capture_outcomes(monkeypatch)
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        kwargs["before_spawn"]()
-        return LaunchResult("timeout")
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
+        return LaunchResult("timeout", 124, session_kind="timeout")
 
-    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
 
     result = CliRunner().invoke(app, ["recurring"])
 
@@ -2678,6 +2683,32 @@ def test_sweep_records_delegated_timeout_as_timed_out(
     assert "failed (the runner blocked it: timed out after" in line
 
 
+def test_sweep_records_a_delegate_ended_by_a_signal(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The signal ends the launch, not the sweep: the run is blocked."""
+    shutil.rmtree(repo / "recurring" / "weekly-check")
+    _write_delegating_template(repo, "delegate-check")
+    monkeypatch.chdir(repo)
+    _allow_interactive_recurring(monkeypatch)
+    recorded = _capture_outcomes(monkeypatch)
+    actors: list[str] = []
+
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
+        actors.append(options.actor)
+        raise SystemExit(143)
+
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
+
+    result = CliRunner().invoke(app, ["recurring"])
+
+    assert result.exit_code == 2, result.output
+    assert actors == [f"human:{load_config(repo).current_user}"]
+    assert (recorded[0].result, recorded[0].exit_code) == ("unfinished", 143)
+    ticket = Ticket.read(repo / "tasks" / "recurring" / "delegate-check" / "ticket.md")
+    assert ticket.status == "blocked"
+
+
 def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2690,12 +2721,12 @@ def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     _allow_interactive_recurring(monkeypatch)
     outcomes = iter(("timeout", "done"))
 
-    def fake_launch(task: str, **kwargs) -> LaunchResult:  # type: ignore[no-untyped-def]
-        assert task == "bootstrap/resolve-conflicts"
-        kwargs["before_spawn"]()
-        return LaunchResult(next(outcomes))
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
+        assert target.id_slug == "bootstrap/resolve-conflicts"
+        kind = next(outcomes)
+        return LaunchResult(kind, 124 if kind == "timeout" else 0, session_kind=kind)
 
-    monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
 
     def capture_slack(url, json=None, timeout=None):  # type: ignore[no-untyped-def]
         class R:
@@ -4410,14 +4441,16 @@ def test_recurring_session_limit_reaches_launch(
     monkeypatch.chdir(repo)
     seen: list[tuple[str, float | None]] = []
 
-    def record(path: str):
-        def launch(*args, **kwargs) -> LaunchResult:
-            seen.append((path, kwargs["session_limit"]))
-            return LaunchResult(None)
-        return launch
+    def direct(*args, **kwargs) -> LaunchResult:
+        seen.append(("direct", kwargs["session_limit"]))
+        return LaunchResult(None)
 
-    monkeypatch.setattr("coga.launch.launch_recurring_period", record("direct"))
-    monkeypatch.setattr(recurring_runner, "_run_delegated_task", record("delegated"))
+    def delegated(cfg, ref, options, scope) -> LaunchResult:
+        seen.append(("delegated", options.limits.session_limit))
+        return LaunchResult(None)
+
+    monkeypatch.setattr("coga.launch.launch_recurring_period", direct)
+    monkeypatch.setattr(recurring_runner, "run_delegated_task", delegated)
     # Patch only the runner's view of the platform; pathlib reads os.name too.
     monkeypatch.setattr(recurring_runner, "os", _OsNamed(os_name))
 
@@ -5296,13 +5329,13 @@ def test_delegated_period_refuses_an_edited_snapshot_before_dispatch(
 
     launched: list[str] = []
     monkeypatch.setattr(
-        "coga.launch.launch_with_before_spawn",
+        "coga.launch.run_ticket",
         lambda *a, **k: LaunchResult(launched.append("spawned") or "done"),
     )
 
-    result = recurring_cmd._run_delegated_task(cfg, outcome.ref)
+    result = _run_delegate(cfg, outcome.ref)
 
-    assert (result.exit_code, result.kind) == (2, "refused")
+    assert (result.exit_code, result.reason) == (2, "refused")
     assert launched == [], "no target may be spawned by a refused period"
     # Untouched: no advance, no completion.
     after = Ticket.read(outcome.ref.ticket_path)
@@ -5617,3 +5650,43 @@ def test_timeout_reason_survives_period_launch(
     ticket = Ticket.read(ref.ticket_path)
     assert ticket.status == "blocked" and reason in ticket.body
     assert reason in _sweep_lines(cfg, "delegate-check" if delegate else "weekly-check")[-1]
+
+
+@pytest.mark.parametrize("end", ["unauthorized", "done", "natural", "timeout"])
+def test_megalaunch_picked_delegate_uses_period_budget_and_owner(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, end: str,
+) -> None:
+    from coga.launch import AgentSessionResult
+    from packaged.megalaunch import run_megalaunch
+
+    _write_delegating_template(repo, "delegate-check")
+    config = repo / "coga.toml"
+    owner = "other" if end == "unauthorized" else "marc"
+    config.write_text(f'owner = "{owner}"\n' + config.read_text())
+    cfg = load_config(repo)
+    ref = create_named(cfg, "delegate-check", now=datetime(2026, 4, 22, 10, 0, 0)).ref
+    before = ref.ticket_path.read_bytes()
+    monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "1800")
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name: name)
+    calls = []
+
+    def spawn(cfg, target, ticket, agent, **kwargs):
+        calls.append((target.id_slug, agent.name, kwargs["session_limit"], kwargs["launch_context"]))
+        return AgentSessionResult(124 if end == "timeout" else 0, end, done_signalled=end == "done")
+
+    monkeypatch.setattr("coga.launch.spawn_agent_session", spawn)
+    monkeypatch.setattr("requests.post", lambda *a, **kw: SimpleNamespace(status_code=200, text="ok"))
+    run = run_megalaunch(cfg, selection=[ref.id_slug], agent_override="claude")
+    row, = run.results
+    if end == "unauthorized":
+        # A drain must not surface other owners' tickets outside the sweep scope.
+        assert not run_megalaunch(cfg, owner="someone-else").results
+        assert row.outcome == "skipped-unlaunchable" and "belong to 'other'" in row.detail
+        assert not calls and ref.ticket_path.read_bytes() == before
+    else:
+        assert calls == [("bootstrap/resolve-conflicts", "claude", 1800, "megalaunch")], row
+        if end == "done":
+            assert row.outcome == "completed" and not ref.ticket_path.exists()
+        else:
+            assert row.outcome == "failed" and Ticket.read(ref.ticket_path).status == "active"

@@ -70,7 +70,7 @@ unchanged.
 
 1. a delegated recurring run: the recurring run's owner. The session's own
    ticket is the `bootstrap/<name>` delegate, so
-   `recurring_runner._run_delegated_task` passes the owner down as
+   `recurring_runner.run_delegated_task` passes the owner down as
    `delegated_run_owner`;
 2. a `coga ticket` authoring session (`stateless_identity`): the configured
    `user`, whatever ticket is being edited;
@@ -108,7 +108,10 @@ it never races the agent's own log appends) and before callers handle
 non-zero or timeout results. Because every agent launch goes through that
 shared spawn path (`coga-dev/internals/agent-spawn`), ordinary steps, chained
 steps, `coga chat`, `coga ticket` and other bootstrap sessions,
-and megalaunch children each emit exactly one record.
+and megalaunch children each emit exactly one record. The shared
+`run_ticket` loop then classifies the ticket independently. A new blocker
+at wrap-up can produce a blocked queue row and a timed-out session record
+for the same child.
 
 - **Agent sessions only.** Deterministic scripts and recipes (Dream workers,
   blackboard-size) have no transcript and write nothing; neither does

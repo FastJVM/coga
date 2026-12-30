@@ -474,7 +474,7 @@ class Template:
         run is an agent launch, so a headless sweep refuses it before the
         period task exists), but the sweep launches this target in-process —
         in the operator's own terminal — instead of launching an agent session
-        on the period task itself. See `_run_delegated_task`.
+        on the period task itself. See `recurring_runner.run_delegated_task`.
         """
         value = self.frontmatter.get("delegate")
         return value.strip() if isinstance(value, str) else None

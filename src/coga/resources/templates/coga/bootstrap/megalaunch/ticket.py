@@ -63,7 +63,6 @@ import os
 import signal
 import sys
 import time
-import tomllib
 import traceback
 
 if os.name == "posix":
@@ -85,14 +84,8 @@ from coga.blackboard import (
     resolve_blockers_text,
     update_blackboard,
 )
-from coga.launch import (
-    AgentPreparationError,
-    interactive_stdio_has_tty,
-    prepare_agent_launch,
-    spawn_agent_session,
-)
-from coga.launch_script import run_script_phase, script_entry_point
-from coga.session_limits import resolve_liveness_interval, resolve_session_limit, resolve_task_budget, wrap_after
+from coga import launch
+from coga.session_limits import resolve_liveness_interval, resolve_session_limit, resolve_task_budget
 from coga.config import Config, ConfigError, find_checkout_root, load_config
 from coga.paths import TICKET_LOG_NAME, logs_dir, resolve_script_library, tasks_dir
 from coga.recurring_checkout import RecurringCheckoutError, _expected_base, base_remote
@@ -108,19 +101,12 @@ from coga.readiness import (
     prepared_copy,
     unlaunchable_reason,
 )
-from coga.launch import preparation_log_message
 from coga.step_scripts import (
-    StepScriptError,
     exit_failure,
     exit_failure_from_blackboard,
     log_checkout_failure,
-    run_enter_before_step,
 )
 from coga.process_relay import run_foreground_child
-from coga.repl_supervisor import (
-    build_supervised_step_env,
-    unsignalled_advance_warning,
-)
 from coga.task_env import clear_launch_env
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import WorkflowError
@@ -139,7 +125,6 @@ from coga.tasks import (
     UnknownDirectoryError,
 )
 from coga.ticket import Ticket, TicketError, TicketNotFoundError
-from coga.text import last_line
 from coga.views import last_updated_map
 from rich.console import Console, Group
 from rich.live import Live
@@ -160,14 +145,9 @@ class QueueLimits:
     budget: float | None
     remaining: dict[str, float] = field(default_factory=dict)
 
-    def caps(self, slug: str) -> tuple[float | None, float | None]:
-        hard, wrap = self.session, wrap_after(self.session) if self.session else None
-        if self.budget is not None:
-            left = self.remaining.setdefault(slug, self.budget)
-            task_wrap = wrap_after(self.budget) - (self.budget - left)
-            hard = min(left, hard) if hard is not None else left
-            wrap = min(task_wrap, wrap) if wrap is not None else task_wrap
-        return hard, wrap if os.name != "nt" else None
+    def for_ticket(self, slug: str) -> launch.LaunchLimits:
+        left = self.remaining.setdefault(slug, self.budget) if self.budget is not None else None
+        return launch.LaunchLimits(self.interval, self.session, self.budget, left)
 
     def debit(self, slug: str, elapsed: float) -> None:
         if self.budget is not None:
@@ -308,16 +288,14 @@ class QueueRun:
         if result.stops_run:
             self.stop_reason = result.stop_reason
 
-    def launch(self, ref: TaskRef, ticket: Ticket, *, explicit: bool = False) -> MegalaunchResult:
+    def launch(self, ref: TaskRef, ticket: Ticket) -> MegalaunchResult:
         return _launch_until_stop(
             self.cfg,
             ref,
             ticket,
-            owner_filter=self.owner_filter,
             agent_override=self.agent_override,
             max_steps_per_task=self.max_steps_per_task,
             limits=self.limits,
-            explicit=explicit,
         )
 
 
@@ -362,7 +340,7 @@ def run_megalaunch(
     `agent_override` runs picked-stub authoring interviews and launches swept
     agent-held tickets with that configured agent type instead of the default
     authoring agent / each ticket's derived operator. It is ephemeral and applies
-    only to authoring plus the first launched step, so `other-agent` rotation on
+    to authoring, the first step and consecutive explicit `agent` roles, so rotation on
     later steps still lands on the ticket's configured peer. Unlike an explicit
     `coga launch --agent`, megalaunch keeps its independent human gate: steps the
     workflow hands to the owner still skip, override or not.
@@ -404,7 +382,7 @@ def run_megalaunch(
             "explicit selection already names its tasks."
         )
     owner_filter = resolve_owner_filter(cfg, owner=owner, all_owners=all_owners)
-    if not interactive_stdio_has_tty():
+    if not launch.interactive_stdio_has_tty():
         raise MegalaunchError(
             "megalaunch spawns interactive agent REPLs and requires a TTY "
             "(stdin and stdout must both be terminals). Run it from a real "
@@ -643,6 +621,8 @@ def _drain_candidate(
         return _result(ref, "failed", f"unreadable ticket: {exc}")
     if not _owner_in_scope(ticket, run.owner_filter) or ticket.status != "blocked":
         return None
+    if refused := _recurring_gate(cfg, ref):
+        return refused
     # The ticket's own last handoff failed: its asks and status stay as they
     # are until someone recovers it.
     if (failure := exit_failure(cfg, ref)) is not None:
@@ -841,7 +821,7 @@ def _run_selection(run: QueueRun, queue: list[TaskRef], *, author_stubs: bool) -
     for ref in launch_plan:
         found = _guard(ref, _picked_candidate, run, ref)
         run.record(
-            run.launch(ref, found, explicit=True) if isinstance(found, Ticket) else found
+            run.launch(ref, found) if isinstance(found, Ticket) else found
         )
         if run.stop_reason is not None:
             # Later picks stay untouched: none is reread or prepared.
@@ -1022,6 +1002,16 @@ def _tasks_in_service_order(cfg: Config) -> list[TaskRef]:
     return service_order(refs, created)
 
 
+def _recurring_gate(cfg: Config, ref: TaskRef) -> MegalaunchResult | None:
+    """A queue owner filter never grants recurring launch or release rights."""
+    if ref.directory == "recurring":
+        from coga.recurring_runner import recurring_owner_refusal
+
+        if refusal := recurring_owner_refusal(cfg):
+            return _result(ref, "skipped-unlaunchable", refusal)
+    return None
+
+
 def _candidate_result(
     cfg: Config,
     ref: TaskRef,
@@ -1030,6 +1020,11 @@ def _candidate_result(
     explicit: bool = False,
     blockers: list[Blocker] | None = None,
 ) -> MegalaunchResult | None:
+    if not isinstance(ticket.status, str) or ticket.status not in VALID_STATUSES:
+        return _result(ref, "failed", f"invalid status {ticket.status!r}")
+    if refused := _recurring_gate(cfg, ref):
+        return refused
+
     # A frozen snapshot still declaring the removed `git:` launch mode would
     # run without the branch it expects; the migration rewrites it.
     from coga.workflow import REMOVED_GIT_FIELD_HINT
@@ -1520,26 +1515,73 @@ def _restore_live_state(
 _START_BRANCH: ContextVar[str | None] = ContextVar("megalaunch_start_branch", default=None)
 
 
-@dataclass
-class ChainProgress:
-    """What a chain did so far, for the row of an unexpected error."""
+def _queue_result(
+    cfg: Config, ref: TaskRef, ticket: Ticket, result: launch.LaunchResult,
+) -> MegalaunchResult:
+    """Translate the shared stop reason to one queue row and recovery need."""
+    reason, detail = result.reason, result.detail
+    attempted = result.launched or result.entered
+    # Until a step hands off, `enter` may have left this checkout prepared for
+    # this ticket alone. A session that raised may have left work in it.
+    recover = result.entered or result.interrupted
+    outcome: MegalaunchOutcome = "failed"
+    if reason == "exit-failed":
+        outcome = "failed" if attempted else "skipped-exit-failure"
+        recover = attempted
+    elif reason == "enter-failed":
+        recover = True
+    elif reason == "refused" and isinstance(result.cause, LAUNCH_PREP_ERRORS):
+        row = _preparation_refusal(cfg, ref, ticket, result.cause)
+        return replace(row, launched=result.launched, needs_recovery=recover)
+    elif reason == "handoff":
+        outcome = "completed" if attempted else "skipped-human-gate"
+    elif reason == "blocked":
+        failed_child = result.launched and result.exit_code
+        # A script that blocks and then fails is a failure. An agent that
+        # records a new ask is blocked however its session ends, but a failed
+        # one may have left work behind.
+        outcome = "failed" if failed_child and result.executor == "script" else "blocked"
+        recover = bool(failed_child)
+        if failed_child:
+            detail += f"; {result.executor} exited with code {result.exit_code}"
+    elif reason in {"done", "canceled"}:
+        outcome = "completed" if reason == "done" else "canceled"
+        recover = False
+    elif reason == "gone" and (result.executor == "agent" or not result.exit_code):
+        outcome = "completed"
+    elif reason in {"script-failed", "gone"}:
+        detail = f"script exited with code {result.exit_code}" + (f": {detail}" if detail else "")
+    elif reason == "unchanged":
+        detail = "agent exited without changing task state"
+    return _result(ref, outcome, detail, _operator_name(cfg, ref, ticket),
+                   launched=result.launched, needs_recovery=recover)
 
-    launched: bool = False
 
-
-def _launch_until_stop(cfg: Config, ref: TaskRef, ticket: Ticket, **kwargs) -> MegalaunchResult:
-    """Run one child's step chain inside its own launch tmp scope, then
-    return the checkout to the run's start branch so the next ticket never
-    branches from this one's."""
-    progress = ChainProgress()
+def _launch_until_stop(
+    cfg: Config, ref: TaskRef, ticket: Ticket, *, agent_override: str | None,
+    max_steps_per_task: int, limits: QueueLimits,
+) -> MegalaunchResult:
+    """Run one admitted ticket in its own launch tmp scope, then return the
+    checkout to the run's start branch so the next ticket never branches from
+    this one's."""
+    options = launch.LaunchOptions(
+        agent_override=agent_override, launch_context="megalaunch", actor="megalaunch",
+        max_steps=max_steps_per_task, limits=limits.for_ticket(ref.id_slug), failure_important=True,
+    )
     with run_state.launch_tmp_scope(cfg) as scope:
         try:
-            result = _launch_chain(
-                cfg, ref, ticket, tmp_scope=scope, progress=progress, **kwargs)
+            if "delegate" in ticket.frontmatter:
+                from coga.recurring_runner import run_delegated_task
+
+                run = run_delegated_task(cfg, ref, options, scope)
+            else:
+                run = launch.run_ticket(cfg, ref, options, scope)
+            limits.debit(ref.id_slug, run.agent_seconds)
+            result = _queue_result(cfg, ref, ticket, run)
         except _QUEUE_ERRORS:
             raise
         except Exception as exc:  # noqa: BLE001 - one ticket must not end the night
-            result = _unexpected(ref, exc, launched=progress.launched, needs_recovery=True)
+            result = _unexpected(ref, exc, needs_recovery=True)
     return _settle(cfg, result)
 
 
@@ -1589,263 +1631,6 @@ def _publish_session(cfg: Config, result: MegalaunchResult) -> MegalaunchResult:
         return result
     note = f"session publish failed (exit {code}), run `coga sync`"
     return replace(result, detail=f"{result.detail}; {note}" if result.detail else note)
-
-
-def _launch_chain(
-    cfg: Config,
-    ref: TaskRef,
-    ticket: Ticket,
-    *,
-    agent_override: str | None,
-    max_steps_per_task: int,
-    limits: QueueLimits,
-    explicit: bool = False,
-    owner_filter: str | None,
-    tmp_scope: run_state.TmpScope,
-    progress: ChainProgress,
-) -> MegalaunchResult:
-    from coga.bump import OperatorResolutionError, resolve_operator
-
-    launched = False
-    for step_count in range(max_steps_per_task):
-        try:
-            ticket = read_ticket(ref)
-        except _READ_ERRORS as exc:
-            return _result(ref, "failed", f"unreadable ticket: {exc}", launched=launched)
-        if ticket.status not in VALID_STATUSES:
-            return _result(ref, "failed", f"invalid status {ticket.status!r}", launched=launched)
-        if not explicit and not _owner_in_scope(ticket, owner_filter):
-            return _result(
-                ref, "skipped-human-gate", "ticket is outside the owner filter",
-                launched=launched,
-            )
-        if ticket.status in TERMINAL_STATUSES or (
-            not explicit and ticket.status not in {"active", "blocked"}
-        ):
-            return _result(
-                ref, "skipped-unlaunchable", f"status is {ticket.status}",
-                launched=launched,
-            )
-        if launched and (failure := exit_failure(cfg, ref)) is not None:
-            return _result(ref, "failed", failure, launched=True, needs_recovery=True)
-        candidate = _candidate_result(cfg, ref, ticket, explicit=explicit)
-        if candidate is not None:
-            return replace(candidate, launched=launched)
-
-        # Route from the same prepared view used to admit the ticket. A
-        # blocked pick keeps its status and open asks through preparation.
-        prepared = _prepare_for_launch(cfg, ref, ticket)
-        if isinstance(prepared, MegalaunchResult):
-            return replace(prepared, launched=launched)
-        ticket, changed = prepared
-        try:
-            operator = resolve_operator(cfg, ref, ticket)
-            entry = script_entry_point(ref, ticket, cfg=cfg)
-        except (OperatorResolutionError, OSError, ConfigError, ValueError) as exc:
-            return _result(ref, "failed", str(exc), launched=launched)
-        if operator is None or operator.is_human:
-            who = "no operator" if operator is None else operator.name
-            return _result(
-                ref, "skipped-human-gate", f"current step hands off to {who}",
-                None if operator is None else operator.name, launched=launched,
-            )
-        launch_agent = (agent_override or operator.name) if step_count == 0 else operator.name
-
-        if entry is not None and ticket.status == "blocked":
-            return _result(
-                ref, "blocked", "answer with `coga unblock --answer` before running the script",
-                launch_agent, launched=launched,
-            )
-
-        hard, wrap = limits.caps(ref.id_slug)
-        if hard is not None and hard <= 0:
-            return _result(
-                ref, "failed", f"session limit exhausted, resume with coga launch {ref.id_slug}",
-                launch_agent, launched=launched,
-            )
-
-        # Until the step hands off successfully, enter may have left this
-        # checkout prepared for this ticket alone.
-        try:
-            entered = run_enter_before_step(cfg, ref, ticket.workflow, tmp_scope)
-            if entered:
-                # Enter may have switched to a ticket branch whose coga.toml
-                # differs from the base: compose with that checkout's config.
-                cfg = load_config(cfg.repo_root)
-                ticket = read_ticket(ref)
-                prepared = _prepare_for_launch(cfg, ref, ticket)
-                if isinstance(prepared, MegalaunchResult):
-                    return replace(prepared, launched=launched, needs_recovery=True)
-                ticket, changed = prepared
-        except (StepScriptError, TicketError, OSError, ConfigError,
-                tomllib.TOMLDecodeError) as exc:
-            return _result(ref, "failed", f"enter script: {exc}", launch_agent,
-                           launched=launched, needs_recovery=True)
-        if entered:
-            # Recompute routing from the entered checkout's config and ticket.
-            try:
-                operator = resolve_operator(cfg, ref, ticket)
-                entry = script_entry_point(ref, ticket, cfg=cfg)
-            except (OperatorResolutionError, OSError, ConfigError, ValueError) as exc:
-                return _result(ref, "failed", str(exc), launch_agent,
-                               launched=launched, needs_recovery=True)
-            if operator is None or operator.is_human:
-                who = "no operator" if operator is None else operator.name
-                return _result(ref, "completed", f"handed off to {who}",
-                               launched=launched, needs_recovery=True)
-            launch_agent = (agent_override or operator.name) if step_count == 0 else operator.name
-
-        if entry is not None:
-            before_step = ticket.step
-            log_size = _log_size(ref)
-            try:
-                if changed:
-                    _write_preparation(cfg, ref, ticket)
-                    changed = False
-                phase = run_script_phase(
-                    cfg, ref, ticket, stateless=False, failure_important=True,
-                    tmp_scope=tmp_scope,
-                )
-            except (OSError, ValueError, TicketError, TaskValidationError, ConfigError) as exc:
-                # The phase rereads the ticket and config after the script, so
-                # an error can mean a refusal before it or damage done by it.
-                ran = isinstance(exc, TicketError) or _script_exited(ref, log_size)
-                unreadable = ran and isinstance(exc, (TicketError, UnicodeDecodeError))
-                detail = f"unreadable ticket: {exc}" if unreadable else str(exc)
-                return _result(ref, "failed", detail, launch_agent,
-                               launched=launched or ran, needs_recovery=entered or ran)
-            launched = progress.launched = launched or phase.ran
-            if phase.exit_code:
-                # A script can propagate a failed bump even without an enter
-                # hook. Its new exit failure takes precedence over the wrapper.
-                if (failure := exit_failure(cfg, ref)) is not None:
-                    return _result(ref, "failed", failure, launch_agent,
-                                   launched=launched, needs_recovery=True)
-                detail = f"script exited with code {phase.exit_code}"
-                if phase.stderr_tail:
-                    detail += f": {last_line(phase.stderr_tail)}"
-                return _result(ref, "failed", detail,
-                               launch_agent, launched=launched, needs_recovery=entered)
-            if phase.ticket is None:
-                return _result(ref, "completed", "task removed by script", launch_agent,
-                               launched=launched, needs_recovery=entered)
-            cfg = phase.cfg or cfg
-            ticket = phase.ticket
-            stop = _chain_stop_result(cfg, ref, ticket, entered=entered)
-            if stop is not None:
-                return stop
-            if ticket.step != before_step:
-                continue
-
-        try:
-            prepared_agent = prepare_agent_launch(
-                cfg, ref, ticket, launch_agent, launch_context="megalaunch",
-                env_transform=lambda env: build_supervised_step_env(
-                    env, task_path=ref.path, step=ticket.step, agent=launch_agent,
-                ),
-            )
-            if changed:
-                _write_preparation(cfg, ref, ticket)
-            elif ticket.status == "active":
-                assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
-            before = (ticket.status, ticket.step)
-            prior_asks = open_blockers(ref.ticket_path) if ticket.status == "blocked" else []
-        except (AgentPreparationError, OSError, TaskValidationError) as exc:
-            return _result(ref, "failed", str(exc), launch_agent,
-                           launched=launched, needs_recovery=entered)
-
-        # Once control passes to the session even an OS error can follow
-        # work in the checkout. Let the chain guard require recovery.
-        session = spawn_agent_session(
-            cfg, ref, ticket, prepared_agent.agent,
-            env=run_state.apply_tmp_env(prepared_agent.env, tmp_scope),
-            actor="megalaunch",
-            log_message=f"launched by megalaunch (agent: {launch_agent})",
-            name=ticket.title, liveness_interval=limits.interval, session_limit=hard,
-            wrap_delay=wrap,
-            launch_context="megalaunch", composed_prompt=prepared_agent.prompt,
-        )
-        launched = progress.launched = True
-        limits.debit(ref.id_slug, session.elapsed_seconds)
-        if getattr(session, "exec_failed", False):
-            return _result(
-                ref, "failed",
-                f"agent could not start (exited with code {session.exit_code})",
-                launch_agent, launched=True,
-            )
-        if not ref.ticket_path.exists():
-            return _result(ref, "completed", "task removed by agent", launch_agent,
-                           launched=True, needs_recovery=entered)
-        try:
-            after = read_ticket(ref)
-        except _READ_ERRORS as exc:
-            return _result(ref, "failed", f"unreadable ticket: {exc}", launch_agent,
-                           launched=True)
-        warning = unsignalled_advance_warning(
-            ref.id_slug,
-            before,
-            (after.status, after.step),
-            done_signalled=session.done_signalled,
-        )
-        if warning:
-            typer.secho(warning, fg=typer.colors.YELLOW, err=True)
-        # A failed handoff explains the row better than how the agent ended.
-        if (failure := exit_failure(cfg, ref)) is not None:
-            return _result(ref, "failed", failure, _operator_name(cfg, ref, after),
-                           launched=True)
-        stop = _chain_stop_result(cfg, ref, after, entered=entered)
-        if stop is not None and stop.outcome == "blocked" and (
-            before[0] != "blocked"
-            or open_blockers(ref.ticket_path) != prior_asks
-        ):
-            return stop
-        if session.termination_kind == "timeout":
-            timeout_reason = getattr(session, "termination_reason", None)
-            detail = (
-                timeout_reason
-                if timeout_reason
-                else "agent hit a liveness limit without signalling done"
-            )
-            return _result(
-                ref,
-                "failed",
-                detail,
-                _operator_name(cfg, ref, after),
-                launched=True,
-            )
-        if session.exit_code != 0:
-            return _result(
-                ref,
-                "failed",
-                f"agent exited with code {session.exit_code}",
-                _operator_name(cfg, ref, after),
-                launched=True,
-            )
-        if stop is not None:
-            return stop
-        if (after.status, after.step) == before:
-            return _result(
-                ref,
-                "failed",
-                "agent exited without changing task state",
-                _operator_name(cfg, ref, after),
-                launched=True,
-            )
-    return _result(
-        ref, "failed", f"exceeded {max_steps_per_task} unattended steps",
-        _operator_name(cfg, ref, ticket), launched=launched,
-    )
-
-
-def _log_size(ref: TaskRef) -> int:
-    path = ref.path / TICKET_LOG_NAME
-    return path.stat().st_size if path.is_file() else 0
-
-
-def _script_exited(ref: TaskRef, since: int) -> bool:
-    """Whether the ticket's log gained a script exit line after byte `since`."""
-    path = ref.path / TICKET_LOG_NAME
-    return path.is_file() and b"script exited with code" in path.read_bytes()[since:]
 
 
 def _preparation_refusal(
@@ -1921,16 +1706,6 @@ def _prepare_for_launch(
         return _preparation_refusal(cfg, ref, ticket, exc)
 
 
-def _write_preparation(cfg: Config, ref: TaskRef, ticket: Ticket) -> None:
-    """Persist a launch preparation (frozen workflow, step, agent) and log it."""
-    assert_task_valid(cfg, ref, action="launch", ticket_override=ticket)
-    ticket.write(ref.ticket_path)
-    append_log(
-        cfg, ref.id_slug, "megalaunch",
-        f"{preparation_log_message(ticket)} via coga megalaunch",
-    )
-
-
 def _resolve_partial_dependency_blockers(
     cfg: Config, ref: TaskRef, ticket: Ticket, *, answers: dict[Blocker, str],
     region: str, captured: bytes,
@@ -1943,64 +1718,6 @@ def _resolve_partial_dependency_blockers(
         append_log(cfg, ref.id_slug, "megalaunch", "resolved finished dependency blockers (still blocked)")
     except (OSError, TaskFileError) as exc:
         return _result(ref, "failed", exit_failure(cfg, ref) or str(exc), _operator_name(cfg, ref, ticket))
-    return None
-
-
-def _chain_stop_result(
-    cfg: Config, ref: TaskRef, after: Ticket, *, entered: bool = False,
-) -> MegalaunchResult | None:
-    """Terminal chain state after an agent step, or None to keep chaining."""
-    failure = exit_failure(cfg, ref)
-    if failure is not None:
-        return _result(
-            ref, "failed", failure, _operator_name(cfg, ref, after), launched=True,
-        )
-    if after.status == "blocked":
-        blockers = open_blockers(ref.ticket_path)
-        detail = "; ".join(blocker.reason for blocker in blockers) or "blocked"
-        return _result(
-            ref, "blocked", detail, _operator_name(cfg, ref, after), launched=True,
-        )
-    if after.status == "canceled":
-        return _result(
-            ref,
-            "canceled",
-            "task canceled",
-            _operator_name(cfg, ref, after),
-            launched=True,
-        )
-    if after.status in TERMINAL_STATUSES:
-        return _result(
-            ref,
-            "completed",
-            f"task {after.status}",
-            _operator_name(cfg, ref, after),
-            launched=True,
-        )
-    if after.status != "active":
-        return _result(
-            ref,
-            "completed",
-            f"status is {after.status}",
-            _operator_name(cfg, ref, after),
-            launched=True,
-            needs_recovery=entered,
-        )
-    from coga.bump import OperatorResolutionError, resolve_operator
-
-    try:
-        operator = resolve_operator(cfg, ref, after)
-    except OperatorResolutionError as exc:
-        return _result(ref, "failed", str(exc), launched=True)
-    if operator is None or operator.is_human:
-        who = "no operator" if operator is None else operator.name
-        return _result(
-            ref,
-            "completed",
-            f"handed off to {who}",
-            None if operator is None else operator.name,
-            launched=True,
-        )
     return None
 
 
@@ -2197,9 +1914,7 @@ def megalaunch(
         "--agent",
         help=(
             "Use this configured agent type for picked-stub authoring and "
-            "the first launched step (ephemeral; human-assigned working "
-            "steps still skip, unlike an explicit `coga launch --agent` "
-            "assist)."
+            "the first step and consecutive explicit agent steps. Owner steps still skip."
         ),
     ),
 ) -> None:
@@ -2342,7 +2057,7 @@ def _resolve_selection(
         return None
 
     # --pick: the interactive arrow-key picker over an explicit list.
-    if not interactive_stdio_has_tty():
+    if not launch.interactive_stdio_has_tty():
         raise MegalaunchError(
             "The megalaunch picker is interactive and requires a TTY. "
             "Drop --pick for the non-interactive sweep."

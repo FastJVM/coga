@@ -41,7 +41,7 @@ queue, ends the command without a summary.
 
 ## Sessions
 
-Every step is a normal interactive agent REPL under the PTY watcher,
+Agent steps use a normal interactive REPL under the PTY watcher,
 released by the done sentinel, never a headless `-p` run. The whole run,
 and the picker, require stdin and stdout to be TTYs. The TTY is transport,
 not approval: the composed `megalaunch` conduct layer tells the agent to
@@ -64,14 +64,19 @@ the queue reports failure and a resume command. A cooperative limit block
 requires human attention and never triggers a dependency retry. See
 [settings](../configuration/SKILL.md#launch-limits).
 
-Each time it launches, a task chains through at most 8
-agent steps (`failed: exceeded 8 unattended steps`), and an exit that
-changes neither step nor status is `failed`.
+Each launch follows the [shared step chain](../launch/SKILL.md#the-step-chain)
+for up to eight steps. A script and agent on the same step count once.
+Reaching a human handoff or finishing on step eight succeeds. Starting
+a ninth step fails. An agent leaving the same step active fails the row,
+even when it cleared a blocker. A new ask at wrap-up counts as blocked
+even if the session later timed out or failed, unless the checkout then needs
+[recovery](#recovery). A script that blocks and then fails is a `failed` row.
 
-The queue reads local tickets. A workflow script runs before the agent
-phase. A script that bumps chains to the next step, and one that leaves
-its step open hands it to the agent. The queue stops a ticket when it
-reaches an owner-held step or a script or agent failure.
+A deleted ticket counts as completed after an agent, including a nonzero
+agent exit. A script deleting its ticket counts as completed only on exit
+zero. If a workflow's step script fails, or a step ends after `enter` without
+completing its handoff, the checkout goes through [recovery](#recovery)
+before another ticket starts.
 
 A ticket that already carries a `## Step exit failure` section when the queue
 reaches it reports
@@ -160,8 +165,11 @@ Blocked tickets and ones with open asks report `skipped-unresolved-blocker`;
 an owner-held step reports `skipped-human-gate`.
 Coordinate with a ticket’s owner before queuing work they already started. The queue
 scan is only a hint: each launch rereads exact bytes and reapplies the same
-owner filter plus the status, blocker, and current-step gates to them. A task that vanished since
-the scan is skipped without a row.
+owner filter and open-ask policy when admitting a ticket. Those checks do
+not repeat between steps. A task that vanished since the scan is skipped
+without a row. The configured recurring owner gate also applies to picked
+periods. An authorized [delegate](../recurring/delegation/SKILL.md) runs
+under the period’s budget and queue conduct.
 
 There is deliberately no per-ticket opt-in or approval field (declined
 2026-12-24): a bare sweep takes every launchable ticket in scope. To choose a
@@ -191,9 +199,9 @@ A picker run has three stages:
 2. **Check** — picks are validated against their prepared view without
    writing; a stub still unready reports `skipped-unlaunchable` now.
 3. **Launch** — each pick is reread and reclassified when reached, then
-   preflighted, and only then is its preparation written (logged
-   `prepared for launch … via coga megalaunch`). A pick not reached because
-   the run stopped stays untouched.
+   preflighted, and only then is its preparation written. The preparation
+   audit names `megalaunch` as its actor. A pick not reached because the run
+   stopped stays untouched.
 
 A picked blocked ticket with open asks resumes with the resolve-or-re-block
 preamble and returns to `blocked` if the ask stays open; an ask-less one is
@@ -238,7 +246,8 @@ each ticket at most once per run.
 
 There is no limit on the number of tickets, failures or hours in a run, only
 the [time limits](#sessions) on each session and ticket. `--agent` must be configured and applies to
-stub interviews plus each task's first launched step only. `DIR` scopes to
+stub interviews and the first launched step. It continues across consecutive
+explicit `agent` steps under the [launch rule](../launch/SKILL.md#the-step-chain). `DIR` scopes to
 `tasks/<DIR>/` like `coga status <dir>`; an unknown directory fails loud.
 
 The summary counts launched, drained, completed, canceled, blocked,
@@ -256,8 +265,8 @@ exit 2.
 
 The packaged `bootstrap/megalaunch/ticket.md` has a sibling `ticket.py` that
 holds the complete policy: the picker, filters,
-service-order selection, dependency policy, passes, recovery, stop
-classification and summary. It is a stateless script invocation, creating no tracking task or
+service-order selection, dependency policy, passes, recovery, ticket budgets
+and mapping from launch results to summary rows. It is a stateless script invocation, creating no tracking task or
 agent for itself. Its child steps may run a script or an agent.
 
 [Script tickets](../script-tickets/SKILL.md#stateless-command-help-and-interrupts)

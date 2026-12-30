@@ -282,11 +282,9 @@ def test_retire_launches_after_create(
 
     def fake_launch(
         task: str,
-        agent_override: str | None,
-        prompt_report: bool,
+        agent_override: str | None = None,
         liveness_interval: float | None = None,
         session_limit: float | None = None,
-        return_timeout: bool = False,
     ) -> LaunchResult:
         ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
         assert ticket.status == "active"
@@ -294,10 +292,8 @@ def test_retire_launches_after_create(
             {
                 "task": task,
                 "agent_override": agent_override,
-                "prompt_report": prompt_report,
                 "liveness_interval": liveness_interval,
                 "session_limit": session_limit,
-                "return_timeout": return_timeout,
             }
         )
         typer.echo("fake launch called")
@@ -323,10 +319,8 @@ def test_retire_launches_after_create(
         {
             "task": "retire-fix-retry-logic",
             "agent_override": None,
-            "prompt_report": False,
             "liveness_interval": None,
             "session_limit": None,
-            "return_timeout": False,
         }
     ]
 

@@ -101,8 +101,9 @@ first.
 
 Megalaunch is an editable bootstrap script whose `bootstrap/megalaunch/ticket.py`
 holds the complete queue policy, reached through direct launch aliases. Core never imports its policy.
-The queue uses the shared step-script resolver and agent executor. It owns
-selection, ordering, budgets and stop classification. `session_limits` shares
+`launch.run_ticket` owns step progression for ordinary launch, recurring
+and megalaunch. The queue owns selection, ordering, per-ticket budgets and
+the mapping from a launch result to a row and checkout recovery policy. `session_limits` shares
 environment and config parsing between recurring and megalaunch.
 
 Guided authoring lives at the edge in `bootstrap/ticket/ticket.py`.
@@ -195,7 +196,7 @@ engaging these reasons:
 
 Source map: `launch_script.script_entry_point` is the classifier;
 `run_script_phase` runs one phase (secrets via `build_launch_env`) and
-`run_script_chain` chains phases with agent steps. Attribution reads
+`launch.run_ticket` decides what runs next. Attribution reads
 `task_env.is_script_task`; `task_env.TASK_ENV_KEYS` is the namespace,
 cleared by `apply_task_env` and set by `build_task_env`.
 `task_env.clear_launch_env` also clears `SUPERVISOR_ENV_KEYS` and is the only
