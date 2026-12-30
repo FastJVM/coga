@@ -53,9 +53,10 @@ default. If the rewrite fails, init keeps the packaged agent tables and warns.
 
 Non-interactive init and an interactive scan that finds no agent CLIs both
 keep the packaged agent tables. The next steps tell you to install an agent
-CLI if init finds none. When launch or guided authoring cannot find the
-configured binary, the error names the `[agents.<name>]` table. Set its
-`cli` in `coga.toml` to the executable name on PATH or its full path.
+CLI if init finds none. If the initial check in launch or guided authoring
+cannot find the configured binary, the error names the `[agents.<name>]` table and the
+[configuration file](../configuration/SKILL.md) that supplied `cli`.
+In that file, set `cli` to the executable name on PATH or its full path.
 
 ## Supporting tools
 

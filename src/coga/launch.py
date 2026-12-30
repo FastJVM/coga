@@ -852,7 +852,7 @@ class _LaunchInvocation:
         except ConfigError as exc:
             _bail(str(exc))
         if shutil.which(agent.cli) is None:
-            _bail(agent_cli_missing_message(agent.name, agent.cli))
+            _bail(agent_cli_missing_message(agent.name, agent.cli, agent.cli_source))
         if self._enter_agent_step():
             ticket_changed = self._prepare_agent_ticket()
 
@@ -1041,7 +1041,10 @@ class _LaunchInvocation:
             if shutil.which(self.agent.cli) is None:
                 message = (
                     f"{self.ref.id_slug}: next step needs agent {step_agent!r} "
-                    f"but {agent_cli_missing_message(self.agent.name, self.agent.cli)}"
+                    "but "
+                    + agent_cli_missing_message(
+                        self.agent.name, self.agent.cli, self.agent.cli_source
+                    )
                 )
                 if self.is_bootstrap and self.return_timeout:
                     _bail(f"{message} No agent was started.")
@@ -1133,7 +1136,9 @@ class _LaunchInvocation:
             except AgentCliNotFound:
                 _bail(
                     "Failed to spawn agent: "
-                    f"{agent_cli_missing_message(self.agent.name, self.agent.cli)}"
+                    + agent_cli_missing_message(
+                        self.agent.name, self.agent.cli, self.agent.cli_source
+                    )
                 )
             except FileNotFoundError as exc:
                 _bail(missing_launch_file_message(exc))
@@ -1277,9 +1282,10 @@ def _require_agent_after_script(
             "deterministic work was kept."
         )
     if shutil.which(agent.cli) is None:
+        missing = agent_cli_missing_message(agent.name, agent.cli, agent.cli_source)
         _bail(
             f"Cannot continue {ref.id_slug}: ticket.py left {step_label} open "
-            f"for agent {worker!r}, but {agent_cli_missing_message(agent.name, agent.cli)} "
+            f"for agent {worker!r}, but {missing} "
             "The deterministic work was kept."
         )
 
@@ -1665,7 +1671,9 @@ def prepare_agent_launch(
         agent = cfg.agent_type(launch_agent)
         cli_path = shutil.which(agent.cli)
         if cli_path is None:
-            raise AgentPreparationError(agent_cli_missing_message(agent.name, agent.cli))
+            raise AgentPreparationError(
+                agent_cli_missing_message(agent.name, agent.cli, agent.cli_source)
+            )
         prompt = None
         resolved_layers = None
         if defer_prompt:

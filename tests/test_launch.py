@@ -2759,6 +2759,35 @@ def test_launch_preflights_resolved_step_one_agent_before_preparing(
     assert "prepared for launch" not in _read_log(active_task)
 
 
+def test_missing_cli_error_names_the_local_file_that_sets_it(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent declared only in `coga.local.toml` has no `coga.toml` table to
+    edit, so the refusal must name the local file."""
+    slug = str(_create_chain_task(active_task)["slug"])
+    ticket_path = active_task / "tasks" / slug / "ticket.md"
+    before = ticket_path.read_bytes()
+    local = active_task / "coga.local.toml"
+    local.write_text(
+        local.read_text(encoding="utf-8")
+        + '\n[agents.opencode]\ncli = "opencode"\nfile = "AGENTS.md"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    calls = _launch_single_spawn(monkeypatch)
+    monkeypatch.setattr(
+        "coga.launch.shutil.which",
+        lambda name: None if name == "opencode" else f"/usr/bin/{name}",
+    )
+
+    result = CliRunner().invoke(app, ["launch", slug, "--agent", "opencode"])
+
+    assert result.exit_code == 2, result.output
+    assert "Set `cli` in [agents.opencode] in coga.local.toml" in result.output
+    assert calls == []
+    assert ticket_path.read_bytes() == before
+
+
 def test_launch_refusal_leaves_the_ticket_unprepared(
     active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

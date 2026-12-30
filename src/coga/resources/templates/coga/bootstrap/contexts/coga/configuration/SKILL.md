@@ -160,9 +160,6 @@ Limits with OpenCode, most of which apply to any agent added this way:
   ([coga/megalaunch](../megalaunch/SKILL.md)).
 - When Coga stops OpenCode, its final lines can overwrite the agent's exit
   banner. The terminal remains usable.
-- If the CLI is missing from `PATH`, the error points to `coga.toml` even
-  when the agent is declared only in `coga.local.toml`. Check the file
-  that sets `cli`.
 - A misspelled or retired model name gives no error. OpenCode silently uses
   its own default model, possibly under other data terms. Check the model name
   under the input box, and run `opencode models` for the current list.

@@ -10,7 +10,7 @@ anything, and `offer_install` / `packages` to offer installing a missing tool
 through the machine's package manager. Agent CLIs are separate: `AGENT_CLIS`
 holds one `AgentCLI` record per supported agent in scan order, and Coga
 resolves the configured `cli` only at the point of need. Coga never installs
-an agent CLI or names an agent installer; a missing one is a `coga.toml` fix.
+an agent CLI or names an agent installer; a missing one is a config fix.
 The `coga/init` topic summarizes the same set for humans and points here.
 Keeping the list here means the init check and the docs can't drift.
 """
@@ -160,16 +160,18 @@ def agent_label(name: str) -> str:
     return name
 
 
-def agent_cli_missing_message(name: str, cli: str) -> str:
+def agent_cli_missing_message(name: str, cli: str, source: str) -> str:
     """Error text for a configured agent CLI Coga could not resolve.
 
-    `name` is the `[agents.<name>]` table that declared the agent and `cli` is
-    its `cli` value, so the message can point at the one line to change. Coga
-    never installs an agent CLI: the remedy is always a `coga.toml` edit. `cli`
-    may be a bare binary name or a full path, which `shutil.which` resolves
-    either way, so the message names the config rather than the lookup.
+    `name` is the `[agents.<name>]` table that declared the agent, `cli` is
+    its `cli` value and `source` is the config file that supplied it
+    (`AgentType.cli_source`), so the message can point at the one line to
+    change. Coga never installs an agent CLI: the remedy is always an edit to
+    that file. `cli` may be a bare binary name or a full path, which
+    `shutil.which` resolves either way, so the message names the config rather
+    than the lookup.
     """
     return (
         f"Agent CLI {cli!r} not found. Set `cli` in [agents.{name}] in "
-        "coga.toml to your agent CLI."
+        f"{source} to your agent CLI."
     )
