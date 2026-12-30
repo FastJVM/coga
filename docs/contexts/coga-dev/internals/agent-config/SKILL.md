@@ -20,7 +20,9 @@ both files. `_parse_agents` merges at the **key** level: a local table
 overrides individual keys of the shared one and inherits the rest, and a
 local-only table appends a type. Required-key (`cli`, `file`) and type checks
 run on the merged result. An explicit local `launch_args = ""` clears a
-shared value. `file` is parsed and required, but launch does not currently
+shared value. `prompt_flag` is an optional string that launch
+`shlex`-splits, like `name_flag`; its placement is owned by
+[agent spawn](../agent-spawn/SKILL.md#per-caller-parameters). `file` is parsed and required, but launch does not currently
 read it. Removed keys (`auto`, `skip_permissions`, `skip_permissions_argv`)
 raise a migration error naming the file that holds them
 ([coga/configuration](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md)).

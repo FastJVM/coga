@@ -178,6 +178,20 @@ def test_bump_backward_rewinds_one_step(repo: Path) -> None:
     assert "rewound to step 2 (pr)" in _log_text(repo, slug)
 
 
+def test_bump_refuses_numeric_step_without_resetting_it(repo: Path) -> None:
+    slug, task_path = _make_task(repo)
+    ticket = Ticket.read(task_path)
+    ticket.frontmatter["step"] = 2
+    ticket.write(task_path)
+    before = task_path.read_bytes()
+
+    result = CliRunner().invoke(app, ["bump", slug])
+
+    assert result.exit_code == 2, result.output
+    assert "invalid step 2" in result.output
+    assert task_path.read_bytes() == before
+
+
 def test_bump_rewind_rejects_invalid_current_step(repo: Path) -> None:
     slug, task_path = _make_task(repo)
     t = Ticket.read(task_path)
@@ -984,6 +998,37 @@ def test_unblock_records_answer_and_reactivates(repo: Path) -> None:
     assert blackboard.count("- [x]") == 2
     assert _log_text(repo, slug).count("[human:marc] unblocked") == 1
     assert "cap at 5 minutes" in blackboard
+
+
+@pytest.mark.parametrize(
+    ("session_env", "actor"),
+    [
+        ({"COGA_SUPERVISED": "1", "COGA_EXPECTED_AGENT": "codex"}, "agent:codex"),
+        # A person at their own terminal, on a step claude operates. A marker
+        # left over from an outer launch is not evidence that an agent ran it.
+        ({"COGA_INVOKING_AGENT": "codex"}, "human:marc"),
+    ],
+    ids=["agent-session", "terminal"],
+)
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "all"])
+def test_unblock_credits_who_ran_it(
+    repo: Path, session_env: dict[str, str], actor: str, batch: bool,
+) -> None:
+    slug, task_path = _make_task(repo)
+    result = CliRunner().invoke(app, ["block", "--task", slug, "--reason", "which ceiling?"])
+    assert result.exit_code == 0, result.output
+
+    if batch:
+        result = command_cli(["unblock", "--all"], input_text="five\n", env=session_env)
+    else:
+        result = command_cli(["unblock", slug, "--answer", "five"], env=session_env)
+
+    assert result.returncode == 0, result.stderr
+    assert f"[{actor}] unblocked (blocked → active): five" in _log_text(repo, slug)
+    resolved, = [
+        line for line in read_blackboard(task_path).splitlines() if "resolved:" in line
+    ]
+    assert f"[{actor}] five" in resolved
 
 
 def test_unblock_active_resolves_asks_only(repo: Path) -> None:
@@ -1905,6 +1950,36 @@ def test_other_agent_fails_loud_without_an_inferred_peer(repo: Path) -> None:
         resolve_other_agent(cfg, "claude")
 
 
+def test_other_agent_with_a_third_local_agent(repo: Path) -> None:
+    """The `peer` values `coga/configuration` gives for adding OpenCode."""
+    _add_codex_agent(repo)
+    with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(
+            dedent(
+                """
+                [agents.claude]
+                peer = "codex"
+
+                [agents.codex]
+                peer = "claude"
+
+                [agents.opencode]
+                cli = "opencode"
+                file = "AGENTS.md"
+                launch_args = "-m opencode/deepseek-v4.1-flash-free"
+                prompt_flag = "--prompt"
+                peer = "claude"
+                """
+            )
+        )
+    cfg = load_config(repo)
+    assert {name: resolve_other_agent(cfg, name) for name in cfg.agents} == {
+        "claude": "codex",
+        "codex": "claude",
+        "opencode": "claude",
+    }
+
+
 def test_other_agent_malformed_ticket_agent_fails_loud(repo: Path) -> None:
     _add_codex_agent(repo)
     cfg = load_config(repo)
@@ -2126,15 +2201,15 @@ def test_show_prints_ticket_blackboard_and_log(repo: Path) -> None:
 
     slug, task_path = _make_task(repo)
     # Blackboard now lives inside ticket.md; history lives in the global log.
-    upsert_blackboard(task_path, "# Plan\n\nfigure it out\n")
+    upsert_blackboard(task_path, "\n# Plan\n\nfigure it out\n")
     append_log(load_config(repo), slug, "system", "created task")
     runner = CliRunner()
     result = report_cli(["show", slug])
     assert result.exit_code == 0, result.output
     # The single-file ticket section, the blackboard content folded into it,
     # and the reconstructed log history all show.
-    assert "ticket.md" in result.output
-    assert "log" in result.output
+    assert "━━ Blackboard ━" in result.output
+    assert "━━ History ━" in result.output
     assert "figure it out" in result.output
     assert "created task" in result.output
 
@@ -2144,7 +2219,7 @@ def test_show_resolves_prefix(repo: Path) -> None:
     runner = CliRunner()
     result = report_cli(["show", slug[:6]])
     assert result.exit_code == 0, result.output
-    assert "ticket.md" in result.output
+    assert f"━━ {slug} ━" in result.output
 
 
 def test_show_handles_missing_blackboard_and_log(repo: Path) -> None:
@@ -2157,9 +2232,9 @@ def test_show_handles_missing_blackboard_and_log(repo: Path) -> None:
     runner = CliRunner()
     result = report_cli(["show", slug])
     assert result.exit_code == 0, result.output
-    # Ticket still renders; the log section reports no reconstructable history.
-    assert "ticket.md" in result.output
-    assert "no log entries" in result.output
+    # Ticket still renders; the empty sections say so.
+    assert "(empty blackboard)" in result.output
+    assert "(no events)" in result.output
 
 
 def test_show_unknown_task_exits_nonzero(repo: Path) -> None:

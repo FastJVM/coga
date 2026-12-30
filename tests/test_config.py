@@ -281,6 +281,34 @@ def test_agent_launch_args_must_be_string(repo: Path) -> None:
         load_config(repo)
 
 
+def test_agent_prompt_flag_defaults_to_empty(repo: Path) -> None:
+    assert load_config(repo).agent_type("claude").prompt_flag == ""
+
+
+def test_agent_prompt_flag_local_overlays_shared(repo: Path) -> None:
+    text = (repo / "coga.toml").read_text(encoding="utf-8")
+    (repo / "coga.toml").write_text(text + 'prompt_flag = "--prompt"\n', encoding="utf-8", newline="\n")
+    assert load_config(repo).agent_type("claude").prompt_flag == "--prompt"
+    local = (repo / "coga.local.toml").read_text(encoding="utf-8")
+    (repo / "coga.local.toml").write_text(
+        local + '\n[agents.claude]\nprompt_flag = "--message"\n',
+        encoding="utf-8", newline="\n",
+    )
+    agent = load_config(repo).agent_type("claude")
+    assert agent.prompt_flag == "--message"
+    assert agent.cli == "claude"
+
+
+def test_agent_prompt_flag_must_be_string(repo: Path) -> None:
+    text = (repo / "coga.toml").read_text(encoding="utf-8")
+    (repo / "coga.toml").write_text(text + 'prompt_flag = ["--prompt"]\n', encoding="utf-8", newline="\n")
+    with pytest.raises(
+        ConfigError,
+        match=r"agents.claude.prompt_flag must be a string \(got list\)",
+    ):
+        load_config(repo)
+
+
 def test_agent_skip_keys_rejected_in_shared_toml(repo: Path) -> None:
     text = (repo / "coga.toml").read_text(encoding="utf-8")
     (repo / "coga.toml").write_text(text + 'skip_permissions = "auto"\n', encoding="utf-8", newline="\n")
@@ -468,6 +496,31 @@ def test_agent_peer_cannot_name_itself(repo: Path) -> None:
         load_config(repo)
 
 
+@pytest.mark.parametrize(
+    ("local_table", "name", "source"),
+    [
+        ("", "claude", "coga.toml"),
+        ('[agents.claude]\nname_flag = "-n"\n', "claude", "coga.toml"),
+        ('[agents.claude]\ncli = "/opt/claude"\n', "claude", "coga.local.toml"),
+        (
+            '[agents.opencode]\ncli = "opencode"\nfile = "AGENTS.md"\n',
+            "opencode",
+            "coga.local.toml",
+        ),
+    ],
+)
+def test_agent_cli_source_is_the_file_that_set_cli(
+    repo: Path, local_table: str, name: str, source: str
+) -> None:
+    local = repo / "coga.local.toml"
+    local.write_text(
+        local.read_text(encoding="utf-8") + "\n" + local_table,
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert load_config(repo).agents[name].cli_source == source
+
+
 def test_agent_peer_can_be_supplied_by_local_override(repo: Path) -> None:
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")
@@ -503,11 +556,12 @@ def test_default_agent_is_first_declared(repo: Path) -> None:
 
 def test_launch_limits_default_to_none(repo: Path) -> None:
     """No `[launch]` table → both liveness limits are unset (config contributes
-    no default; the recurring sweep supplies its own idle default)."""
+    no default; the recurring sweep supplies its own)."""
     cfg = load_config(repo)
     assert cfg.launch_liveness_interval is None
     assert cfg.launch_liveness_interval_present is False
     assert cfg.launch_session_limit is None
+    assert cfg.launch_session_limit_present is False
 
 
 def test_launch_limits_parsed(repo: Path) -> None:
@@ -521,14 +575,15 @@ def test_launch_limits_parsed(repo: Path) -> None:
     assert cfg.launch_liveness_interval == 600.0
     assert cfg.launch_liveness_interval_present is True
     assert cfg.launch_session_limit == 3600.0
+    assert cfg.launch_session_limit_present is True
 
 
 def test_launch_limits_non_positive_disarm(repo: Path) -> None:
     """A `<= 0` value disarms that limit (None), matching the env override.
 
-    Liveness interval has a built-in recurring default, so the presence bit is
-    load-bearing: `liveness_interval = 0` must mean "explicitly disabled", not
-    "omitted, fall back to 900s".
+    Both limits have built-in recurring defaults, so the presence bits are
+    load-bearing: `0` must mean "explicitly disabled", not "omitted, fall back
+    to the default".
     """
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")
@@ -539,6 +594,7 @@ def test_launch_limits_non_positive_disarm(repo: Path) -> None:
     assert cfg.launch_liveness_interval is None
     assert cfg.launch_liveness_interval_present is True
     assert cfg.launch_session_limit is None
+    assert cfg.launch_session_limit_present is True
 
 
 def test_launch_limit_non_number_rejected(repo: Path) -> None:

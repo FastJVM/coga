@@ -151,6 +151,69 @@ def test_protocol_fragments_and_navigation_leave_no_draft() -> None:
     assert not w.draft
 
 
+@pytest.mark.parametrize("reply", [
+    b"\x1bP>|tmux 3.4\x1b\\",  # version, which OpenCode asks for at startup
+    b"\x1bP1+r544e=787465726d\x1b\\",  # terminfo capability
+    b"\x1bP1$r0m\x1b\\",  # setting
+    b"\x1bP!|00000000\x1b\\",  # device id
+    b"\x1b_Gi=1;OK\x1b\\",  # graphics support
+    b"\x1b[?2026;2$y",  # mode
+    b"\x1b[?997;1n",  # colour scheme
+])
+def test_terminal_replies_are_not_a_draft_however_they_are_split(reply: bytes) -> None:
+    # A read ending in a bare Esc stays a human cancellation, so start after it.
+    for cut in range(2, len(reply) + 1):
+        w = watch()
+        keys = []
+        for chunk in (reply[:cut], reply[cut:]):
+            if chunk:
+                w.human(9, chunk, pytest.fail)
+        assert not w.draft
+        # A read ending at the introducer is also Alt+P or Alt+_, so it is activity.
+        alt = reply[:cut] in (b"\x1bP", b"\x1b_")
+        assert w.activity == (9 if alt else 0)
+        w.tick(19 if alt else 10, False, keys.append)
+        assert keys == [b"\x1b"]
+
+
+def test_mouse_movement_is_activity_but_not_a_draft() -> None:
+    w = watch()
+    w.human(5, b"\x1b[<35;10;5M\x1b[<0;10;5m", pytest.fail)
+    assert w.activity == 5 and not w.draft
+
+
+@pytest.mark.parametrize("text", [b"Go fix the bug", b"Gi=1 is wrong\r\nnext"])
+def test_alt_underscore_then_typing_is_not_a_graphics_reply(text: bytes) -> None:
+    w = watch()
+    w.human(5, b"\x1b_", pytest.fail)
+    for i, key in enumerate(text):
+        w.human(6 + i, bytes([key]), pytest.fail)
+    assert w.draft and w.activity == 5 + len(text)
+    w.human(50, b"\x03", pytest.fail)
+    assert not w.draft and w.activity == 50
+
+
+@pytest.mark.parametrize("key", [b"\x1bP", b"\x1b_"])
+@pytest.mark.parametrize("stage", [1, 2, 3])
+def test_lone_alt_key_interrupts_injection(key: bytes, stage: int) -> None:
+    w = watch()
+    keys, notices = [], []
+    for t in (10, 13, 14.5)[:stage]:
+        w.tick(t, False, keys.append)
+    w.human(15, key, notices.append)
+    assert w.activity == 15 and len(notices) == 1
+    for t in (16, 18, 23):
+        w.tick(t, False, keys.append)
+    assert len(keys) == stage
+
+
+def test_alt_p_then_typing_is_still_a_draft() -> None:
+    w = watch()
+    w.human(5, b"\x1bP", pytest.fail)
+    w.human(6, b"lan", pytest.fail)
+    assert w.draft and w.activity == 6
+
+
 @pytest.mark.parametrize(("raw", "secret"), [
     ("checking ALPHA BRAVO.", "ALPHA\nBRAVO.CHARLIE"),
     ("checking ALPHA\r\nBRAVO.", "ALPHABRAVO.CHARLIE"),
@@ -228,3 +291,41 @@ def test_fragmented_control_string_payload_is_never_a_reply(introducer: bytes) -
     assert not reply.matched
     reply.feed(b"DTARWVJB visible.")
     assert reply.matched and reply.status == " visible."
+
+
+# Live OpenCode 1.18.9, 40 x 120 PTY: the spinner beside a permission question,
+# and the bar it adds while a command runs.
+SPINNER = (
+    "\x1b[?2026h\x1b[?25l\x1b[9;6H\x1b[38;2;245;167;66m\x1b[48;2;10;10;10m⠦"
+    "\x1b[0m\x1b[0m\x1b[39;4H\x1b[38;2;92;156;245m■⬝⬝\x1b[0m\x1b[?2026l"
+).encode()
+
+
+@pytest.mark.parametrize("size", [1, 7, 4096])
+def test_symbol_only_animation_is_quiet(size: int) -> None:
+    w = watch()
+    keys = []
+    stream = SPINNER * 9
+    for i in range(0, len(stream), size):
+        w.output(9 * i / len(stream), stream[i:i + size])
+    assert w.activity == 0
+    w.tick(10, False, keys.append)
+    assert keys == [b"\x1b"]
+
+
+@pytest.mark.parametrize("text", ["7", "Finagling…", "作業中"])
+def test_text_behind_a_spinner_is_activity(text: str) -> None:
+    w = watch()
+    for byte in SPINNER + text.encode() + SPINNER:
+        w.output(9, bytes([byte]))
+    assert w.activity == 9
+    assert w.tick(18, False, pytest.fail) is None
+
+
+def test_title_animation_is_quiet_and_unreadable_escape_is_activity() -> None:
+    w = watch()
+    w.output(5, b"\x1b]0;busy 12")
+    w.output(6, b"s\x07")
+    assert w.activity == 0
+    w.output(7, b"\x1b]0;" + b"x" * 4097)
+    assert w.activity == 7

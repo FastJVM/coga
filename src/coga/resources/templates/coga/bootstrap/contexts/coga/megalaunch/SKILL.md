@@ -111,6 +111,11 @@ scan is only a hint: each launch rereads exact bytes and reapplies the same
 owner filter plus the status, blocker, and current-step gates to them. A task that vanished since
 the scan is skipped without a row.
 
+There is deliberately no per-ticket opt-in or approval field (declined
+2026-12-24): a bare sweep takes every launchable ticket in scope. To choose a
+night's work, put its tickets in a sub-directory and run
+`coga megalaunch <dir>`. To hold one ticket back, use `coga block`.
+
 ## Explicit selection
 
 `--pick` offers every non-terminal task inside the owner filter (yours by
@@ -119,6 +124,11 @@ nothing checked. The confirmed set is not saved. For a repeatable batch, put
 its tasks in one `tasks/` sub-directory, numbered for [order](#order), and run
 `coga megalaunch <dir>`. This applies the [bare sweep](#bare-sweep) rules to
 that directory. Use `--pick <dir>` to include stubs and blocked tasks.
+A saved, ordered list of tickets from several directories (a batch ticket or
+a `--batch` mode) was declined on 2026-12-24, because `--pick` and numbered
+directories cover the need. A pick runs in service order, not the order you
+picked, so a chosen order needs a numbered directory.
+
 A picker run has three stages:
 
 1. **Prepare** — if the pick has stubs (no workflow or an empty

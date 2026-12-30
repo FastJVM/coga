@@ -59,6 +59,9 @@ from coga.workspace_discovery import discover_coga_repos
 
 
 _RECURRING_LIVENESS_INTERVAL_SECONDS = 900.0
+# Per agent session. A session that keeps answering liveness checks would
+# otherwise hold up the rest of the sweep indefinitely.
+_RECURRING_SESSION_LIMIT_SECONDS = 7200.0
 
 
 def recurring_owner_refusal(cfg: Config) -> str | None:
@@ -379,12 +382,17 @@ def _recurring_launch_context(interactive: bool) -> LaunchContext:
 
 
 def _firing_label(last_fire: datetime, now: datetime) -> str:
-    """Human label for a scheduled firing — 'ready' or 'overdue Nd'."""
+    """Label for the firing of a job that is due — 'ready' or 'overdue Nd'."""
     delta = now - last_fire
     stamp = last_fire.strftime("%a %H:%M")
     if delta.total_seconds() < 86400:
         return f"ready ({stamp})"
     return f"overdue {delta.days}d ({stamp})"
+
+
+def _last_due_label(last_fire: datetime) -> str:
+    """Label for the firing of a job not known to be due: no lateness claim."""
+    return f"last due {last_fire:%a %b %d %H:%M}"
 
 
 
@@ -402,14 +410,22 @@ def _row_action(task: DueTask) -> tuple[str, str | None]:
 def scan_rows(scan: DueScan, now: datetime) -> list[tuple[str, str, str, str | None]]:
     """`(template, when, action, color)` for every row of the scan table.
 
-    The console table's rows.
+    The console table's rows. Only a job the scan found due reads `ready` or
+    `overdue Nd`: one it launches, or one it refused for want of an agent. A
+    serviced period, an open run (which may cover this period) and an
+    inactivity skip (never checked) show the firing's date.
     """
     rows: list[tuple[str, str, str, str | None]] = []
     for task in scan.tasks:
         action, color = _row_action(task)
-        rows.append((task.template, _firing_label(task.last_fire, now), action, color))
+        when = (
+            _firing_label(task.last_fire, now)
+            if task.launchable
+            else _last_due_label(task.last_fire)
+        )
+        rows.append((task.template, when, action, color))
     for name, last_fire in scan.inactivity_skips:
-        when = "-" if last_fire is None else _firing_label(last_fire, now)
+        when = "-" if last_fire is None else _last_due_label(last_fire)
         rows.append((name, when, f"skip ({scan.inactivity_reason})", typer.colors.BRIGHT_BLACK))
     for name, last_fire, _reason in scan.agent_refusals:
         rows.append((
@@ -435,7 +451,7 @@ def _print_table(scan: DueScan) -> None:
 
 @dataclass
 class _Publication:
-    """What this sweep or named launch reports: the finished leftovers it
+    """What this sweep or named launch reports: the leftover runs it
     deleted and whether an outcome line failed to reach the session log.
     The worktree's final push publishes everything (`run_in_worktree`).
     """
@@ -488,7 +504,7 @@ def _report_open_run(
         reason += f": {task.detail}"
     detail = (
         f"{task.ref.id_slug} is {task.status}; the sweep creates no new run "
-        "until a human finishes or deletes it"
+        "until a human finishes, cancels or deletes it"
     )
     if task.detail:
         detail += f". {task.detail}"
@@ -514,7 +530,7 @@ def _report_scan(
     line here; created runs get theirs after they launch.
     """
     for ref in scan.removed_runs:
-        typer.echo(f"Deleted finished run {ref.id_slug}")
+        typer.echo(f"Deleted leftover run {ref.id_slug}")
     for task in scan.tasks:
         if task.created and task.ref is not None:
             typer.echo(f"Created {task.ref.id_slug}")
@@ -916,7 +932,7 @@ def _run_delegated_task(
         result = launch_with_before_spawn(
             delegate, agent_override=agent_override, liveness_interval=liveness_interval,
             session_limit=session_limit, return_timeout=True, launch_context=launch_context,
-            before_spawn=start_period,
+            before_spawn=start_period, delegated_run_owner=ticket.owner or "",
         )
         cfg = load_config(cfg.repo_root)
         if result.kind == "timeout":
@@ -989,7 +1005,10 @@ def _launch_period(
     except RecurringStateError:
         state_path, recurring_before = None, None
     liveness_interval = resolve_liveness_interval(cfg, default=None if interactive else _RECURRING_LIVENESS_INTERVAL_SECONDS)
-    session_limit = resolve_session_limit(cfg)
+    # Native Windows gets no default: a limit there is a hard kill with no wrap-up.
+    session_limit = resolve_session_limit(
+        cfg, default=None if interactive or os.name == "nt" else _RECURRING_SESSION_LIMIT_SECONDS,
+    )
     kind: str | None = None
     code = 0
     detail = ""
@@ -1125,11 +1144,11 @@ def _run_named(
         _log_outcome(cfg, pub, name, _current_period(cfg, name), "failed", str(exc))
         return 2
     for removed in pub.removed:
-        typer.echo(f"Deleted finished run {removed.id_slug}")
+        typer.echo(f"Deleted leftover run {removed.id_slug}")
     if not outcome.created:
         status, detail = run_status(cfg, outcome.ref)
         typer.echo(
-            f"{outcome.ref.id_slug} is an open run ({status}); finish or delete it "
+            f"{outcome.ref.id_slug} is an open run ({status}); finish, cancel or delete it "
             "before launching recurring/" + name,
             err=True,
         )

@@ -271,15 +271,20 @@ def launch_recurring_period(
 def launch_with_before_spawn(
     task: str, *, agent_override: str | None, liveness_interval: float | None,
     session_limit: float | None, return_timeout: bool, launch_context: LaunchContext,
-    before_spawn: Callable[[], None],
+    before_spawn: Callable[[], None], delegated_run_owner: str,
 ) -> LaunchResult:
-    """Start delegated period bookkeeping just before spawning its agent."""
+    """Start delegated period bookkeeping just before spawning its agent.
+
+    `delegated_run_owner` is the recurring run's owner (`""` when it has none),
+    which the delegate's own ticket does not carry; usage is attributed to it.
+    """
     return _launch(
         task, args=None, agent_override=agent_override, prompt_report=False,
         liveness_interval=liveness_interval, session_limit=session_limit, return_timeout=return_timeout,
         script_failure_important=False, launch_context=launch_context,
         before_final_spawn=lambda _: before_spawn(), require_agent_target=True,
         record_launch=True, recurring_authorized=False,
+        delegated_run_owner=delegated_run_owner,
     )
 
 
@@ -300,6 +305,7 @@ def _launch(
     recurring_authorized: bool,
     agent_spawn_refusal: str | None = None,
     format_bridge: bool = False,
+    delegated_run_owner: str | None = None,
 ) -> LaunchResult:
     """Run the fixed launch phases; each may finish without starting an agent."""
     invocation = _LaunchInvocation(
@@ -318,6 +324,7 @@ def _launch(
         recurring_authorized=recurring_authorized,
         agent_spawn_refusal=agent_spawn_refusal,
         format_bridge=format_bridge,
+        delegated_run_owner=delegated_run_owner,
     )
     result = invocation._prepare_target()
     if result is not None:
@@ -371,6 +378,7 @@ class _LaunchInvocation:
         recurring_authorized: bool,
         agent_spawn_refusal: str | None = None,
         format_bridge: bool = False,
+        delegated_run_owner: str | None = None,
     ) -> None:
         self.task = task
         self.format_bridge = format_bridge
@@ -390,6 +398,7 @@ class _LaunchInvocation:
         self.record_launch = record_launch
         self.recurring_authorized = recurring_authorized
         self.agent_spawn_refusal = agent_spawn_refusal
+        self.delegated_run_owner = delegated_run_owner
         self.tmp_scope: run_state.TmpScope | None = None
 
     def _prepare_target(self) -> LaunchResult | None:
@@ -853,7 +862,7 @@ class _LaunchInvocation:
         except ConfigError as exc:
             _bail(str(exc))
         if shutil.which(agent.cli) is None:
-            _bail(agent_cli_missing_message(agent.name, agent.cli))
+            _bail(agent_cli_missing_message(agent.name, agent.cli, agent.cli_source))
         if self._enter_agent_step():
             ticket_changed = self._prepare_agent_ticket()
 
@@ -1042,7 +1051,10 @@ class _LaunchInvocation:
             if shutil.which(self.agent.cli) is None:
                 message = (
                     f"{self.ref.id_slug}: next step needs agent {step_agent!r} "
-                    f"but {agent_cli_missing_message(self.agent.name, self.agent.cli)}"
+                    "but "
+                    + agent_cli_missing_message(
+                        self.agent.name, self.agent.cli, self.agent.cli_source
+                    )
                 )
                 if self.is_bootstrap and self.return_timeout:
                     _bail(f"{message} No agent was started.")
@@ -1128,13 +1140,16 @@ class _LaunchInvocation:
                     before_spawn=freeze_state_before_session,
                     record_launch=self.record_launch,
                     resolved_layers=resolved_layers,
+                    delegated_run_owner=self.delegated_run_owner,
                 )
             except ComposeError as exc:
                 _bail(str(exc))
             except AgentCliNotFound:
                 _bail(
                     "Failed to spawn agent: "
-                    f"{agent_cli_missing_message(self.agent.name, self.agent.cli)}"
+                    + agent_cli_missing_message(
+                        self.agent.name, self.agent.cli, self.agent.cli_source
+                    )
                 )
             except FileNotFoundError as exc:
                 _bail(missing_launch_file_message(exc))
@@ -1278,9 +1293,10 @@ def _require_agent_after_script(
             "deterministic work was kept."
         )
     if shutil.which(agent.cli) is None:
+        missing = agent_cli_missing_message(agent.name, agent.cli, agent.cli_source)
         _bail(
             f"Cannot continue {ref.id_slug}: ticket.py left {step_label} open "
-            f"for agent {worker!r}, but {agent_cli_missing_message(agent.name, agent.cli)} "
+            f"for agent {worker!r}, but {missing} "
             "The deterministic work was kept."
         )
 
@@ -1552,13 +1568,10 @@ def _plan_windows_agent_command(
     from coga import repl_supervisor_nt
 
     def parts_for(prompt_arg: str) -> list[tuple[str, str]]:
-        parts = _agent_command_parts(
+        return _agent_command_parts(
             agent, prompt_arg, name=name, discussion=discussion,
-            session_id=session_id,
+            session_id=session_id, kickoff=kickoff,
         )
-        if kickoff:
-            parts.append((kickoff, "kickoff"))
-        return parts
 
     try:
         return repl_supervisor_nt.plan_agent_command(
@@ -1669,7 +1682,9 @@ def prepare_agent_launch(
         agent = cfg.agent_type(launch_agent)
         cli_path = shutil.which(agent.cli)
         if cli_path is None:
-            raise AgentPreparationError(agent_cli_missing_message(agent.name, agent.cli))
+            raise AgentPreparationError(
+                agent_cli_missing_message(agent.name, agent.cli, agent.cli_source)
+            )
         prompt = None
         resolved_layers = None
         if defer_prompt:
@@ -1701,11 +1716,13 @@ def build_agent_command(
     name: str = "",
     discussion: bool = False,
     session_id: str | None = None,
+    kickoff: str | None = None,
 ) -> list[str]:
     """Build the argv for spawning the agent.
 
     Default shape: `<cli> <launch_args...> <prompt>` — agent opens its REPL
-    with the prompt as the first user message. The agent's `launch_args`
+    with the prompt as the first user message. A configured `prompt_flag`
+    precedes that message. The agent's `launch_args`
     tokens (shlex-split, empty by default) follow `<cli>` in both this and
     the discussion shape, so launch-mode flags such as Codex's `--no-daemon`
     apply to every interactive spawn.
@@ -1724,13 +1741,20 @@ def build_agent_command(
     system/developer context instead of as the first user message. The agent
     opens with no user message, letting the human's first ask set the session
     title. Uses configured `agent.discussion`, then built-in templates for
-    known `claude` / `codex` CLIs, then falls back to positional.
+    known `claude` / `codex` CLIs, then falls back to the default shape.
+
+    `kickoff` is the first user turn of a greet-first session. After a
+    discussion template it is its own message (behind `prompt_flag`, if set).
+    Otherwise the prompt already is the first message, and a CLI cannot be
+    assumed to accept two, so the kickoff joins the end of the prompt. The
+    prompt must end with a line separator for the kickoff to get its own line;
+    `spawn_agent_session` and `_prompt_pointer` guarantee that.
     """
     return [
         token
         for token, _ in _agent_command_parts(
             agent, prompt, name=name, discussion=discussion,
-            session_id=session_id,
+            session_id=session_id, kickoff=kickoff,
         )
     ]
 
@@ -1742,20 +1766,24 @@ def _agent_command_parts(
     name: str = "",
     discussion: bool = False,
     session_id: str | None = None,
+    kickoff: str | None = None,
 ) -> list[tuple[str, str]]:
     """``build_agent_command``'s argv with each token's role.
 
-    Roles name an argument in a refusal without printing its value.
+    The only place that positions the prompt and the kickoff, on every
+    platform. Roles name an argument in a refusal without printing its value.
     """
     cli = [(agent.cli, "agent CLI")]
     launch_args = [(tok, "launch option") for tok in shlex.split(agent.launch_args)]
+    prompt_flag = [(tok, "prompt flag") for tok in shlex.split(agent.prompt_flag)]
     discussion_template = _discussion_template(agent) if discussion else ""
     if discussion_template:
         tokens = [
             (tok.replace("{prompt}", prompt), "discussion token")
             for tok in shlex.split(discussion_template)
         ]
-        return [*cli, *launch_args, *tokens]
+        first_turn = [*prompt_flag, (kickoff, "kickoff")] if kickoff else []
+        return [*cli, *launch_args, *tokens, *first_turn]
     name_args: list[tuple[str, str]] = []
     if name and agent.name_flag:
         name_args = [(tok, "title") for tok in [*shlex.split(agent.name_flag), name]]
@@ -1770,7 +1798,8 @@ def _agent_command_parts(
         *launch_args,
         *name_args,
         *session_id_args,
-        (prompt, "prompt"),
+        *prompt_flag,
+        (prompt + (kickoff or ""), "prompt"),
     ]
 
 
@@ -1826,6 +1855,31 @@ def _wrap_request(slug: str, *, bootstrap: bool, scripted: bool, assist: str | N
     )
 
 
+def _usage_user(
+    cfg: Config,
+    ref: TaskRef | BootstrapRef,
+    ticket: Ticket,
+    *,
+    launch_context: LaunchContext,
+    authoring: bool,
+    delegated_run_owner: str | None,
+) -> str:
+    """The person a session's usage is attributed to; first match wins.
+
+    A recurring run belongs to its owner even when launched by hand, where
+    `launch_context` is `attended`. `delegated_run_owner` is None unless the
+    session is a delegated run. An empty owner falls back to the configured user.
+    """
+    if delegated_run_owner is not None:
+        return delegated_run_owner or cfg.current_user
+    if authoring:
+        return cfg.current_user
+    recurring = isinstance(ref, TaskRef) and ref.directory == "recurring"
+    if launch_context == "attended" and not recurring:
+        return cfg.current_user
+    return ticket.owner or cfg.current_user
+
+
 def spawn_agent_session(
     cfg: Config,
     ref: TaskRef | BootstrapRef,
@@ -1855,6 +1909,7 @@ def spawn_agent_session(
     include_blocker_preamble: bool = True,
     composed_prompt: str | None = None,
     resolved_layers: ResolvedPromptLayers | None = None,
+    delegated_run_owner: str | None = None,
 ) -> AgentSessionResult:
     """Spawn one agent process once.
 
@@ -1865,7 +1920,7 @@ def spawn_agent_session(
     Per-caller differences are arguments here, not forked command code:
     `env` carries the secrets policy (`coga launch` passes a launch env;
     authoring passes a scrubbed process env with no Coga secret injection),
-    `discussion` selects discussion-prompt argv, and `kickoff` appends an
+    `discussion` selects discussion-prompt argv, and `kickoff` adds an
     optional first user turn such as the `coga ticket` greet-first "Begin".
     `stateless_identity` lets an authoring surface compose against a real task
     while recording the agent interaction under its bootstrap identity and
@@ -1879,6 +1934,8 @@ def spawn_agent_session(
     session must leave a blocked ticket and its open asks intact.
     `composed_prompt` and `resolved_layers` carry already prepared prompt
     inputs. `assist_agent` gives lifecycle commands their audit attribution.
+    `delegated_run_owner` is set only for a delegated recurring run (see
+    `_usage_user`).
     """
     # A nested launch inherits its parent's process environment. Re-derive the
     # task metadata at this last shared boundary so an agent identifies the
@@ -1997,9 +2054,8 @@ def spawn_agent_session(
                 name=name,
                 discussion=discussion,
                 session_id=usage_session_id,
+                kickoff=kickoff,
             )
-            if kickoff:
-                cmd.append(kickoff)
         _report(
             f"{label}: command: "
             f"{_format_agent_command_for_console(cmd, prompt)}"
@@ -2100,6 +2156,12 @@ def spawn_agent_session(
                 failure_output_truncated=output_tail.truncated,
                 failure_exception=failure_exception,
                 launch_marker=launch_marker,
+                user=_usage_user(
+                    cfg, ref, ticket,
+                    launch_context=launch_context,
+                    authoring=stateless_identity is not None,
+                    delegated_run_owner=delegated_run_owner,
+                ),
             )
         try:
             prompt_file.unlink()
@@ -2226,11 +2288,10 @@ def _echo_launch_iteration(
 
 
 def _format_agent_command_for_console(cmd: list[str], prompt: str) -> str:
-    display = [
-        f"<prompt-text {len(prompt)} chars>" if value == prompt else value
-        for value in cmd
-    ]
-    return shlex.join(display)
+    # The prompt can sit inside a token: Codex's `developer_instructions=...`,
+    # or a message with the kickoff joined to its end.
+    placeholder = f"<prompt-text {len(prompt)} chars>"
+    return shlex.join(value.replace(prompt, placeholder) for value in cmd)
 
 
 def _harness_stop_reason(

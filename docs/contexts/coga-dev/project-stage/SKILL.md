@@ -26,7 +26,11 @@ expires.
 - No open-ended deprecation shims and no second supported surface for old
   behavior.
 - Superseded config spellings fail loud rather than lingering as upgrade aids;
-  do not keep a second path that warns only when someone validates.
+  do not keep a second path that warns only when someone validates. The
+  exceptions are the retired `[git]` and `[telemetry]` tables: `coga init`
+  wrote them into existing repos, so they load and do nothing, and an upgrade
+  does not stop every command
+  ([coga/configuration](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md)).
 - No `_legacy` fields, no migration scripts for ticket frontmatter (edit the few
   tickets by hand), no "rename but keep the old name working", no feature flags
   gating new behavior.

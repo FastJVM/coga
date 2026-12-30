@@ -1175,6 +1175,44 @@ def test_step_requires_non_string_is_error(repo: Path, requires: str) -> None:
     )
 
 
+def test_frozen_step_legacy_checkout_key_is_silent(repo: Path) -> None:
+    """Older snapshots carry an ignored `checkout:` key. It is not reported, so
+    nobody rewrites the snapshot, and it does not mask the step's real errors."""
+    cfg = load_config(repo)
+    task_dir = repo / "tasks" / "004-legacy"
+    task_dir.mkdir(parents=True)
+    (task_dir / "ticket.md").write_text(dedent("""
+        ---
+        title: Legacy
+        status: active
+        owner: marc
+        workflow:
+          name: x
+          steps:
+            - name: implement
+              assignee: agent
+              checkout: branch
+            - name: open-pr
+              assignee: agent
+              checkout: main
+              requires: not-a-real-gate
+        step: 1 (implement)
+        ---
+
+        ## Description
+    """).lstrip(), encoding="utf-8", newline="\n")
+
+    issues = [i for i in run(cfg).issues if i.task == "004-legacy"]
+
+    assert not [i for i in issues if "checkout" in i.message]
+    assert not [i for i in issues if i.kind == "obsolete-key"]
+    assert [
+        i.severity for i in issues
+        if i.kind == "bad-shape"
+        and "workflow step #2 requires 'not-a-real-gate'" in i.message
+    ] == ["error"]
+
+
 def test_unfrozen_workflow_string_does_not_crash(repo: Path) -> None:
     """A ticket carrying `workflow: <name>` (a string ref) is the normal shape
     of an unlaunched ticket: launch freezes it. It used to crash the validator

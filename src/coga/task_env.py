@@ -8,7 +8,7 @@ import io
 import os
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Callable, MutableMapping
 
 from coga.config import Config, ConfigError, find_repo_root
 from coga.tasks import BootstrapRef, TargetRef
@@ -21,6 +21,9 @@ SCRIPT_READ_ONLY_ENV = "COGA_SCRIPT_READ_ONLY"
 # The directory a stateless command was invoked from. Its script runs from the
 # host repo root, so a relative path operand resolves against this instead.
 INVOCATION_CWD_ENV = "COGA_INVOCATION_CWD"
+# The agent whose supervised session invoked a stateless command. Attribution
+# only: the script child loses the session's own supervision variables.
+INVOKING_AGENT_ENV = "COGA_INVOKING_AGENT"
 
 # Every task-scoped variable `apply_task_env` owns. The metadata members are
 # rebuilt by `build_task_env`; script attribution and narrower launch
@@ -38,8 +41,58 @@ TASK_ENV_KEYS = (
     "COGA_SCRIPT_HELP",
     SCRIPT_READ_ONLY_ENV,
     INVOCATION_CWD_ENV,
+    INVOKING_AGENT_ENV,
     "COGA_ASSIST_AGENT",
 )
+
+SUPERVISED_ENV = "COGA_SUPERVISED"
+# The sentinel-file path a supervisor polls for completion. Empty means that
+# nobody is waiting for the signal, which is not the same as unset
+# (`repl_supervisor.emit_done_marker`).
+SENTINEL_ENV = "COGA_DONE_SENTINEL"
+
+# Env vars scoped to a supervised launch step, naming the task/step that
+# composed the session. This is a launch-wide contract rather than a
+# bump-private one — do not narrow it. `coga bump` uses both as a
+# compare-and-swap guard: it may only bump the ticket/step that composed the
+# session it is finishing; other lifecycle commands and the recorded PR assist
+# read `EXPECTED_TASK_ENV` to scope their authority the same way. They cannot
+# use the `COGA_TASK_*` contract for that: those name whatever the
+# environment last described, and a nested launch rewrites them. This pair
+# survives because nothing downstream reassigns it — which is precisely why it
+# must keep naming the session's own task.
+EXPECTED_TASK_ENV = "COGA_EXPECTED_TASK"
+EXPECTED_STEP_ENV = "COGA_EXPECTED_STEP"
+# The agent nickname the supervisor actually spawned for that step. Routing
+# derives the step's *assigned* operator from the ticket; an ephemeral
+# `--agent` override (or a role resolved differently at spawn) can run someone
+# else, and completion attribution must name who ran, not who was assigned.
+EXPECTED_AGENT_ENV = "COGA_EXPECTED_AGENT"
+
+# Every variable that ties a process to the supervisor of an agent session.
+SUPERVISOR_ENV_KEYS = (
+    SUPERVISED_ENV,
+    SENTINEL_ENV,
+    EXPECTED_TASK_ENV,
+    EXPECTED_STEP_ENV,
+    EXPECTED_AGENT_ENV,
+)
+
+
+def clear_task_env(env: MutableMapping[str, str]) -> None:
+    """Remove the task namespace in place, keeping supervisor witnesses."""
+    for key in TASK_ENV_KEYS:
+        env.pop(key, None)
+
+
+def clear_launch_env(env: MutableMapping[str, str]) -> None:
+    """Remove every variable of the launch this process runs in, in place.
+
+    `COGA_SESSION_*` stays: it tells a nested `coga` command it is nested.
+    """
+    clear_task_env(env)
+    for key in SUPERVISOR_ENV_KEYS:
+        env.pop(key, None)
 
 
 def is_script_task(ref: TargetRef) -> bool:
@@ -105,8 +158,7 @@ def apply_task_env(
     exactly the packaged-resource path this refuses to hand out.
     """
     updated = dict(env)
-    for key in TASK_ENV_KEYS:
-        updated.pop(key, None)
+    clear_task_env(updated)
     updated.update(build_task_env(cfg, ref, ticket))
     return updated
 

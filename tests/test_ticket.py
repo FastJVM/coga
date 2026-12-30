@@ -418,6 +418,42 @@ def test_ticket_agent_override_codex_gets_kickoff(
     assert cmd[-1] == "Begin (new ticket)"
 
 
+def test_ticket_agent_with_prompt_flag_gets_one_message(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(
+            '\n[agents.third]\ncli = "third"\nfile = "AGENTS.md"\n'
+            'prompt_flag = "--prompt"\n'
+        )
+    ticket_path = repo / "tasks" / "investigate-retries" / "ticket.md"
+    captured: dict[str, list[str]] = {}
+
+    class _Result:
+        returncode = 0
+
+    def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
+        captured["cmd"] = cmd
+        t = Ticket.read(ticket_path)
+        t.frontmatter["workflow"] = "code/with-review"
+        t.write(ticket_path)
+        return _Result()
+
+    monkeypatch.setattr("packaged.authoring.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("packaged.authoring.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
+
+    result = CliRunner().invoke(app, ["Investigate retries", "--agent", "third"])
+    assert result.exit_code == 0, result.output
+
+    cli, flag, message = captured["cmd"]
+    assert (cli, flag) == ("third", "--prompt")
+    assert "Context — coga/tickets/authoring/interview" in message
+    assert message.splitlines()[-1] == "Begin (new ticket)"
+    assert message.splitlines()[-2].startswith("coga-launch: ")
+
+
 @pytest.mark.parametrize("existing", [False, True])
 def test_ticket_refuses_a_new_ticket_left_without_workflow(
     repo: Path,

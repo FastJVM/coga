@@ -40,6 +40,8 @@ workflow: null
 ---
 
 ## Description
+
+<!-- coga:blackboard -->
 """
 
 
@@ -75,15 +77,15 @@ def _recording_console() -> Console:
 # --- render_show -----------------------------------------------------------
 
 
-def test_render_show_prints_ticket_and_log_rules(repo: Path) -> None:
+def test_render_show_prints_section_headers(repo: Path) -> None:
     _task(repo, "fix-retry-logic")
     console = _recording_console()
 
     render_show(load_config(repo), "fix-retry-logic", console=console)
 
     out = console.file.getvalue()
-    assert "fix-retry-logic/ticket.md" in out
-    assert "event log" in out
+    assert "━━ fix-retry-logic ━" in out
+    assert "━━ History ━" in out
 
 
 @pytest.mark.parametrize("ref", ["bootstrap/orient", "recurring/report"])
@@ -248,7 +250,7 @@ def _template(
     instance: str | None = None,
     instance_status: str | None = None,
     error: str | None = None,
-    stale_done: bool = False,
+    leftover: bool = False,
     serviced: bool = False,
 ) -> TemplateStatus:
     """A synthetic `list_templates` row; `instance` is the period task's leaf
@@ -269,7 +271,7 @@ def _template(
         instance=ref,
         instance_status=instance_status,
         error=error,
-        stale_done=stale_done,
+        leftover=leftover,
         serviced=serviced,
     )
 
@@ -291,7 +293,7 @@ def test_recurring_footer_counts_period_states_via_template_due() -> None:
     None of them earns a named line."""
     rows = [
         _template("fresh"),
-        _template("stale", instance="stale", instance_status="done", stale_done=True),
+        _template("stale", instance="stale", instance_status="done", leftover=True),
         _template("reaped", serviced=True),
         _template("live", instance="live", instance_status="active"),
     ]

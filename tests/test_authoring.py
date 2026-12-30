@@ -209,7 +209,7 @@ def test_public_authoring_invocation_keeps_cli_argv_and_isolates_outer_session(r
         assert cwd == repo and defer_interrupt
         assert not any(key in env for key in TASK_ENV_KEYS)
         assert "COGA_SUPERVISED" not in env and "COGA_DONE_SENTINEL" not in env
-        return 75, False
+        return 75
     monkeypatch.setattr("packaged.megalaunch.run_foreground_child", run)
     assert invoke_ticket_authoring(cfg, ref, agent_name="claude") == 75
 

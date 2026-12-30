@@ -99,9 +99,13 @@ other attachment changes dispatch. Attachments are never composed.
 
 `coga delete <ref>` (or the `coga run delete-task <ref>` recipe) removes one
 task from the working tree regardless of status: the whole task directory
-and its attachments. The command makes no commit or audit
-entry. After an unstaged deletion, `git restore -- <path>` recovers tracked
-files. Dream's Phase 4 retires eligible `done` and `canceled` tickets on its
+and its attachments, after moving each `events.log` to
+`coga/log/retired/<ref>.log`. The command itself makes no commit and writes no
+audit entry. When the outermost `coga` process ends, the
+[session publish](../../git/session-publish/SKILL.md) pushes the removal and
+the retired log to the base. Until then, `git restore -- <path>` recovers
+tracked files; afterwards, recover them from the deleting commit's parent, as
+above. Dream's Phase 4 retires eligible `done` and `canceled` tickets on its
 weekly run ([coga/lifecycle](../../lifecycle/SKILL.md)); use
 [`coga retire`](../../../../retire/ticket.md) to retire one sooner.
 

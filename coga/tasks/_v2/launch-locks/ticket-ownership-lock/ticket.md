@@ -86,6 +86,15 @@ Open design questions:
 
 Previous ref: `launch-locks/ticket-ownership-lock` (renamed 2026-10-27); earlier audit lines retain that ref. Parked by the owner for v2; this work does not gate v1.
 
+### Observed incident and later findings (added 2026-12-24)
+
+Carried from `a-ticket-held-by-a-dead-session-can-be-taken-over`, canceled 2026-12-24 as too large a fix for one observed incident. Its stranded-state sibling, `surface-ticket-state-stranded-by-a-killed-launch`, was canceled in its favor, so this ticket is the remaining home for the problem.
+
+- **Incident (magicator2, 2026-12-11 to 12-15).** In clone A, a Codex launch worked at least six hours, created two GitHub deploy keys and a CloudFormation stack, then its supervising `coga` was killed. Session exit never ran, so its `launched` line and blackboard stayed uncommitted. Clone B launched the same step on 12-14 with no sign of the open session, credited the work to the owner, and finished the ticket. Clone A's facts surfaced only on 12-15, when `git pull` and `coga sync` refused.
+- **Diverged logs no longer exclude a second claimant.** Since #1385 (2026-12-21), session publish merges ticket logs that both extend `HEAD`'s copy (`session_publish._merge_log`), so two clones appending a claim line can both publish. A claim needs its own compare-and-set against the remote; log divergence cannot provide it. #1383 and #1385 also make later recovery easier, though overlapping blackboard edits still refuse.
+- **Reviewed pitfalls for any claim design.** A refused launch still runs the session-exit publish, which can push a dead clone's stranded notes. Megalaunch can change a ticket (blocker release, `enter`) before a check placed in its launch chain. Taking over a branch ticket fails in `ticket-enter` if the dead clone never pushed its branch.
+- **Smaller alternative.** Publish the `launched` line at launch start and only warn clones that have pulled it. This would have flagged the incident but does not prevent simultaneous launches.
+
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.

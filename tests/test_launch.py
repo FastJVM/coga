@@ -45,7 +45,7 @@ from coga.repl_supervisor import (
     ReplOutcome,
 )
 from coga.taskfile import read_blackboard, replace_blackboard, upsert_blackboard
-from coga.tasks import BootstrapRef, TaskRef, list_tasks
+from coga.tasks import BootstrapRef, TaskRef, list_tasks, resolve_target
 from coga.ticket import Ticket
 from coga.validate import TaskValidationError
 
@@ -89,6 +89,7 @@ def _agent(
     session_id_flag: str = "",
     discussion: str = "",
     launch_args: str = "",
+    prompt_flag: str = "",
 ) -> AgentType:
     return AgentType(
         name="x",
@@ -99,6 +100,7 @@ def _agent(
         session_id_flag=session_id_flag,
         discussion=discussion,
         launch_args=launch_args,
+        prompt_flag=prompt_flag,
     )
 
 
@@ -327,6 +329,84 @@ def test_build_command_discussion_falls_back_when_template_unset() -> None:
     assert cmd == ["my-cli", "orient body"]
 
 
+def test_build_command_prompt_flag_sits_right_before_the_prompt() -> None:
+    agent = _agent(
+        name_flag="-n", session_id_flag="--session-id",
+        launch_args="-m free", prompt_flag="--prompt",
+    )
+    assert build_agent_command(agent, prompt="p", name="T", session_id="s") == [
+        "my-cli", "-m", "free", "-n", "T", "--session-id", "s", "--prompt", "p",
+    ]
+
+
+@pytest.mark.parametrize(("flag", "tokens"), [("", []), ("--prompt", ["--prompt"])])
+def test_build_command_without_template_merges_the_kickoff(
+    flag: str, tokens: list[str]
+) -> None:
+    cmd = build_agent_command(
+        _agent(prompt_flag=flag), prompt="body\n", discussion=True, kickoff="Begin"
+    )
+    assert cmd == ["my-cli", *tokens, "body\nBegin"]
+
+
+@pytest.mark.parametrize(("flag", "tokens"), [("", []), ("--prompt", ["--prompt"])])
+def test_build_command_with_template_keeps_the_kickoff_separate(
+    flag: str, tokens: list[str]
+) -> None:
+    agent = _agent(discussion="--system {prompt}", prompt_flag=flag)
+    assert build_agent_command(
+        agent, prompt="body\n", discussion=True, kickoff="Begin"
+    ) == ["my-cli", "--system", "body\n", *tokens, "Begin"]
+    assert build_agent_command(agent, prompt="body\n", discussion=True) == [
+        "my-cli", "--system", "body\n",
+    ]
+
+
+@pytest.mark.parametrize("discussion", ["", "--system {prompt}"])
+def test_windows_plan_orders_arguments_like_posix(
+    tmp_path: Path, discussion: str
+) -> None:
+    exe = tmp_path / "my-cli.exe"
+    exe.touch()
+    agent = _agent(prompt_flag="--prompt", discussion=discussion)
+    plan = launch_module._plan_windows_agent_command(
+        agent, env={"PATH": str(tmp_path), "PATHEXT": ".exe"}, prompt="body\n",
+        prompt_file=tmp_path / "p.md", marker_line="coga-launch: m",
+        discussion=True, kickoff="Begin",
+    )
+    posix = build_agent_command(agent, "body\n", discussion=True, kickoff="Begin")
+    assert list(plan.argv)[1:] == posix[1:]
+
+
+def test_windows_batch_plan_accepts_a_merged_kickoff(tmp_path: Path) -> None:
+    """A .cmd agent refuses raw line breaks, so the kickoff must join its
+    U+2028 pointer without adding one."""
+    (tmp_path / "my-cli.cmd").touch()
+    plan = launch_module._plan_windows_agent_command(
+        _agent(prompt_flag="--prompt"),
+        env={"PATH": str(tmp_path), "PATHEXT": ".cmd"}, prompt="body\n",
+        prompt_file=tmp_path / "p.md", marker_line="coga-launch: m",
+        discussion=True, kickoff="Begin (new ticket)",
+    )
+    assert plan.batch
+    assert plan.argv[-2] == "--prompt"
+    assert plan.argv[-1].endswith("\u2028coga-launch: m\u2028Begin (new ticket)")
+    assert not {"\r", "\n"} & set("".join(plan.argv))
+
+
+@pytest.mark.parametrize("discussion", ["", "-c developer_instructions={prompt}"])
+def test_console_command_line_never_prints_the_prompt(discussion: str) -> None:
+    prompt = "secret body\n"
+    cmd = build_agent_command(
+        _agent(prompt_flag="--prompt", discussion=discussion), prompt,
+        discussion=True, kickoff="Begin",
+    )
+    line = launch_module._format_agent_command_for_console(cmd, prompt)
+    assert "secret body" not in line
+    assert f"<prompt-text {len(prompt)} chars>" in line
+    assert "Begin" in line
+
+
 def test_argv_prompt_passes_small_prompt_verbatim(tmp_path: Path) -> None:
     prompt_file = tmp_path / "prompt.md"
     assert _argv_prompt("full prompt text", prompt_file) == "full prompt text"
@@ -395,7 +475,7 @@ def test_spawn_agent_session_appends_kickoff_for_claude(
     _pin_launch_marker(monkeypatch)
 
     result = spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(
@@ -445,7 +525,7 @@ def test_spawn_agent_session_appends_kickoff_for_codex(
     _pin_launch_marker(monkeypatch)
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(
@@ -471,6 +551,44 @@ def test_spawn_agent_session_appends_kickoff_for_codex(
     ]
 
 
+def test_spawn_agent_session_merges_kickoff_behind_prompt_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    ref = TaskRef(slug="draft-ticket", path=tmp_path / "draft-ticket")
+    ref.path.mkdir()
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(
+        "coga.launch.compose_prompt",
+        lambda cfg, ref, ticket, **kwargs: "# Coga task\nbody",
+    )
+    monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
+    _pin_launch_marker(monkeypatch)
+
+    spawn_agent_session(
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
+        ref,
+        _ticket(),
+        _agent(prompt_flag="--prompt", launch_args="-m free"),
+        env={},
+        actor="human:marc",
+        log_message="launched",
+        discussion=True,
+        kickoff="Begin",
+    )
+
+    assert calls == [
+        ["my-cli", "-m", "free", "--prompt",
+         "# Coga task\nbody" + _MARKER_SUFFIX + "Begin"]
+    ]
+    out = capsys.readouterr()
+    assert "# Coga task" not in out.out + out.err
+
+
 def test_spawn_agent_session_uses_precomposed_prompt_without_rederiving_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -493,7 +611,7 @@ def test_spawn_agent_session_uses_precomposed_prompt_without_rederiving_it(
     _pin_launch_marker(monkeypatch)
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(
@@ -566,7 +684,7 @@ def test_spawn_agent_session_rederives_nested_recurring_task_env(
     )
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=company),
+        SimpleNamespace(repo_root=company, current_user="marc"),
         ref,
         _ticket(),
         AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -632,7 +750,7 @@ def test_spawn_agent_session_gives_bootstrap_target_no_blackboard(
     )
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=company),
+        SimpleNamespace(repo_root=company, current_user="marc"),
         ref,
         _ticket(),
         AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -672,7 +790,7 @@ def test_spawn_agent_session_oversized_prompt_rides_argv_as_pointer(
     monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
 
     result = spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -711,7 +829,7 @@ def test_spawn_agent_session_without_kickoff_stays_silent(
     _pin_launch_marker(monkeypatch)
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(
@@ -751,7 +869,7 @@ def test_spawn_captures_stateless_discussion_session(
     )
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(
@@ -802,7 +920,7 @@ def test_spawn_uses_bootstrap_identity_when_authoring_real_task(
     )
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -860,7 +978,7 @@ def test_spawn_captures_failed_and_timed_out_sessions(
     )
 
     result = spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -899,7 +1017,7 @@ def test_spawn_captures_interrupted_session(
 
     with pytest.raises(KeyboardInterrupt):
         spawn_agent_session(
-            SimpleNamespace(repo_root=tmp_path),
+            SimpleNamespace(repo_root=tmp_path, current_user="marc"),
             ref,
             _ticket(),
             AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -935,7 +1053,7 @@ def test_spawn_captures_supervisor_exception_as_failed_without_exit_fields(
 
     with pytest.raises(RuntimeError, match="supervisor broke"):
         spawn_agent_session(
-            SimpleNamespace(repo_root=tmp_path),
+            SimpleNamespace(repo_root=tmp_path, current_user="marc"),
             ref,
             _ticket(),
             AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -985,7 +1103,7 @@ def test_spawn_passes_supervisor_output_tail_and_exception_to_capture(
 
     with pytest.raises(type(error)):
         spawn_agent_session(
-            SimpleNamespace(repo_root=tmp_path),
+            SimpleNamespace(repo_root=tmp_path, current_user="marc"),
             ref,
             _ticket(),
             AgentType(name="codex", cli="codex", file="AGENTS.md", mode="local"),
@@ -1399,6 +1517,116 @@ def test_launch_captures_usage_with_session_id(
     assert captures[0]["step"] == "execute"
     assert captures[0]["agent"] == "claude"
     assert captures[0]["cli"] == "claude"
+    assert captures[0]["user"] == "marc"
+
+
+def _capture_usage_users(
+    monkeypatch: pytest.MonkeyPatch, *, kind: str = "natural"
+) -> list[tuple[str, str]]:
+    """Fake the agent process; collect `(slug, user)` per captured session."""
+    captured: list[tuple[str, str]] = []
+    _allow_interactive_tty(monkeypatch)
+    monkeypatch.setattr(
+        "coga.launch.run_with_done_marker", lambda *a, **k: ReplOutcome(0, kind)
+    )
+    monkeypatch.setattr(
+        "coga.launch.usage_tracking.capture_session",
+        lambda **kwargs: captured.append((kwargs["slug"], kwargs["user"])),
+    )
+    monkeypatch.setattr(
+        "coga.launch.shutil.which", lambda name, **kwargs: f"/usr/bin/{name}"
+    )
+    return captured
+
+
+@pytest.mark.parametrize(
+    ("slug", "owner", "launch_context", "authoring", "expected"),
+    [
+        ("work", "ann", "attended", False, "marc"),
+        ("work", "ann", "megalaunch", False, "ann"),
+        ("work", None, "megalaunch", False, "marc"),
+        ("recurring/job", "ann", "recurring", False, "ann"),
+        # A hand launch of a recurring run is attended, yet still the owner's.
+        ("recurring/job", "ann", "attended", False, "ann"),
+        ("recurring/job", None, "recurring", False, "marc"),
+        ("recurring/job", "ann", "attended", True, "marc"),
+    ],
+)
+def test_spawn_attributes_usage_to_a_user(
+    active_task: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    slug: str,
+    owner: str | None,
+    launch_context: str,
+    authoring: bool,
+    expected: str,
+) -> None:
+    cfg = load_config(active_task)
+    created = create_task(
+        cfg=cfg, title="Attributed", workflow_name="direct/body", contexts=[],
+        owner="ann", agent="claude", status="active", description="Do the work.",
+        slug_override=slug,
+    )
+    ref = resolve_target(cfg, created["slug"])
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["owner"] = owner
+    captured = _capture_usage_users(monkeypatch)
+    monkeypatch.chdir(active_task)
+
+    launch_module.spawn_agent_session(
+        cfg, ref, ticket, cfg.agents["claude"], env={}, actor="human:marc",
+        log_message="launched", launch_context=launch_context,
+        stateless_identity=("bootstrap/ticket", "Author") if authoring else None,
+    )
+
+    assert captured == [("bootstrap/ticket" if authoring else slug, expected)]
+
+
+def test_stateless_chat_usage_belongs_to_the_configured_user(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = _capture_usage_users(monkeypatch)
+    monkeypatch.chdir(active_task)
+
+    result = CliRunner().invoke(app, ["launch", "bootstrap/orient"])
+
+    assert result.exit_code == 0, result.output
+    assert captured == [("bootstrap/orient", "marc")]
+
+
+def test_delegated_recurring_usage_belongs_to_the_run_owner(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The delegate's own ticket has no owner; the run's reaches capture."""
+    created = create_task(
+        cfg=load_config(active_task), title="Delegated period",
+        workflow_name="direct/body", contexts=[], owner="ann", agent="claude",
+        status="active", description="Do the work.",
+        slug_override="recurring/delegate-check",
+        delegate="bootstrap/resolve-conflicts",
+    )
+    captured = _capture_usage_users(monkeypatch, kind="done")
+    monkeypatch.chdir(active_task)
+
+    result = CliRunner().invoke(app, ["launch", created["slug"]])
+
+    assert result.exit_code == 0, result.output
+    assert captured == [("bootstrap/resolve-conflicts", "ann")]
+
+
+def test_delegated_usage_without_a_run_owner_falls_back_to_the_configured_user(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = _capture_usage_users(monkeypatch, kind="done")
+    monkeypatch.chdir(active_task)
+
+    launch_module.launch_with_before_spawn(
+        "bootstrap/resolve-conflicts", agent_override=None, liveness_interval=None,
+        session_limit=None, return_timeout=True, launch_context="recurring",
+        before_spawn=lambda: None, delegated_run_owner="",
+    )
+
+    assert captured == [("bootstrap/resolve-conflicts", "marc")]
 
 
 def test_launch_fails_loud_on_unset_declared_secret(
@@ -2642,6 +2870,35 @@ def test_launch_preflights_resolved_step_one_agent_before_preparing(
     assert "prepared for launch" not in _read_log(active_task)
 
 
+def test_missing_cli_error_names_the_local_file_that_sets_it(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent declared only in `coga.local.toml` has no `coga.toml` table to
+    edit, so the refusal must name the local file."""
+    slug = str(_create_chain_task(active_task)["slug"])
+    ticket_path = active_task / "tasks" / slug / "ticket.md"
+    before = ticket_path.read_bytes()
+    local = active_task / "coga.local.toml"
+    local.write_text(
+        local.read_text(encoding="utf-8")
+        + '\n[agents.opencode]\ncli = "opencode"\nfile = "AGENTS.md"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    calls = _launch_single_spawn(monkeypatch)
+    monkeypatch.setattr(
+        "coga.launch.shutil.which",
+        lambda name: None if name == "opencode" else f"/usr/bin/{name}",
+    )
+
+    result = CliRunner().invoke(app, ["launch", slug, "--agent", "opencode"])
+
+    assert result.exit_code == 2, result.output
+    assert "Set `cli` in [agents.opencode] in coga.local.toml" in result.output
+    assert calls == []
+    assert ticket_path.read_bytes() == before
+
+
 def test_launch_refusal_leaves_the_ticket_unprepared(
     active_task: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3207,6 +3464,7 @@ def test_launch_before_spawn_callback_runs_at_bootstrap_spawn_boundary(
         return_timeout=True,
         launch_context="recurring",
         before_spawn=lambda: events.append("before-spawn"),
+        delegated_run_owner="marc",
     )
 
     assert kind.kind == "done"
@@ -3320,6 +3578,7 @@ def test_launch_before_spawn_callback_skipped_on_preflight_refusal(
             return_timeout=True,
             launch_context="recurring",
             before_spawn=lambda: events.append("before-spawn"),
+            delegated_run_owner="marc",
         )
 
     assert excinfo.value.code == 2
@@ -4530,6 +4789,7 @@ def test_delegated_orientation_keeps_callers_checkout(
         return_timeout=True,
         launch_context="recurring",
         before_spawn=lambda: None,
+        delegated_run_owner="marc",
     )
 
     assert [seen[:2] for seen in session.seen] == [("feature/delegated", None)]

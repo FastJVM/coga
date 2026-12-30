@@ -129,7 +129,8 @@ owns the interactive prompts, batch selection and instructions for customizing t
 
 ## Step: where in the workflow
 
-`step:` is `N (step-name)`, owned entirely by `coga bump`.
+`step:` is `N (step-name)`, owned entirely by `coga bump`. A bare number
+is invalid and bump refuses to advance it.
 
 - Bare `coga bump <ref>` requires `active`, checks the leaving step's
   `requires:` gate, and advances one step, or on the final step delegates to

@@ -61,6 +61,110 @@ explained in [coga/workflows](../workflows/SKILL.md); the
 [first-task walk](../first-task/SKILL.md) covers the prerequisites for a PR
 with either one agent or a peer reviewer.
 
+## Adding another agent
+
+Coga ships tables for Claude Code and Codex, but any CLI that opens an
+interactive session with a first message can be a third type. OpenCode is the
+example here; it was run live on Linux only.
+
+1. **Find how the CLI takes its first message.** Coga passes the composed
+   prompt as the last positional argument. OpenCode reads a positional as a
+   directory to open and takes the message through `--prompt`, so it needs
+   `prompt_flag = "--prompt"`. Check the CLI's `--help`, then try it by hand
+   with a two-line message: it must open the interactive session, submit the
+   message by itself and keep the line break.
+2. **Check that its shell inherits the launch environment.** Run
+   `COGA_PROBE=1 <cli> ...` and ask the agent to print `$COGA_PROBE`. Without
+   the `COGA_*` variables, `coga bump` cannot credit the agent or close the
+   session. OpenCode passes this check. Codex needs `--no-daemon` in
+   `launch_args` for it.
+3. **Add the table**, in `coga/coga.local.toml` for one machine or
+   `coga/coga.toml` for the team:
+
+   ```toml
+   [agents.claude]
+   peer = "codex"
+
+   [agents.codex]
+   peer = "claude"
+
+   [agents.opencode]
+   cli = "opencode"
+   file = "AGENTS.md"
+   launch_args = "-m opencode/deepseek-v4.1-flash-free"
+   prompt_flag = "--prompt"
+   peer = "claude"
+   ```
+
+   With three types, set `peer` on every type: an `other-agent` step refuses
+   a main agent that has none. If a table already exists in the file, add the
+   key to it. A peer-only local table extends a complete shared one, so where
+   init commented the shared table out, also give `cli` and `file`. Every Coga
+   that reads the file must know `prompt_flag`; an older one rejects it as an
+   unknown key.
+4. **Verify with a small ticket** in a disposable repo. Pick a workflow
+   with an agent step followed by an owner step. Run
+   `coga launch <slug> --agent opencode` and check that the session ends
+   at the owner step without a "saw no done signal" warning. The ticket's
+   `events.log` should credit the bump to `agent:opencode`.
+
+Gemini CLI settings, probed on version 0.66.0 (Linux, Node 24, 2026-10-28).
+No authenticated ticket was run end to end, so step 4 still applies:
+
+```toml
+[agents.gemini]
+cli = "gemini"
+file = "GEMINI.md"
+session_id_flag = "--session-id"
+peer = "claude"
+```
+
+- A positional prompt opens the interactive session, so it needs no
+  `prompt_flag`. Do not put `--prompt-interactive` in `launch_args`: it takes
+  a value, and Coga inserts the session ID arguments after it.
+- It has no session-name flag, so leave `name_flag` unset.
+- Its shell passes the `COGA_*` variables through.
+- Its shell clears Git's `credential.helper` and disables prompting, so an
+  HTTPS push that relies on a credential helper fails inside the session even
+  when it works in your own shell. Use another authentication route and test
+  a push from inside Gemini.
+
+With a configured or built-in `discussion` template, `coga chat` and
+`coga ticket` pass the prompt as system or developer context. The interview
+kickoff is a separate message, preceded by `prompt_flag` if set. Without a
+template, both commands send the prompt as the first message, with the
+interview's kickoff token as its last line.
+
+Limits with OpenCode, most of which apply to any agent added this way:
+
+- The composed prompt appears as the first chat message, so chat and interview
+  sessions start with a model reply and are titled from the prompt.
+- `coga usage` reports its sessions as unknown
+  ([coga/usage](../usage/SKILL.md)).
+- `coga init` does not detect it.
+- On Linux, a prompt over 120,000 bytes is delivered as a pointer to a
+  temporary file outside the repo. Stay present, check the requested path
+  against the prompt file Coga printed and choose "Allow once" for each
+  read. "Allow always" can grant access to the entire shared directory
+  (`/tmp/*`). In an unattended queue the spinner behind the question
+  does not delay the [quiet check](../launch/SKILL.md#quiet-checks-and-handoff).
+  Esc can dismiss the question, letting OpenCode answer the check and continue.
+- When Coga stops OpenCode, its final lines can overwrite the agent's exit
+  banner. The terminal remains usable.
+- A misspelled or retired model name gives no error. OpenCode silently uses
+  its own default model, possibly under other data terms. Check the model name
+  under the input box, and run `opencode models` for the current list.
+- One Esc does not interrupt a command OpenCode is running, so a session-limit
+  wrap-up request waits for that command to finish. It shows only a spinner
+  while a command prints nothing. If that lasts longer than
+  `liveness_interval`, the quiet check may go unanswered and stop the session,
+  so raise the interval for such jobs.
+- OpenCode loads its global configuration in every launch. The tools of a large
+  MCP server can fill a free model's context before any work starts, and they
+  are available to that model.
+- Free models change without notice, and every prompt carries repo content to
+  the model's provider. Read the provider's data terms first.
+
 ## Allowlists
 
 `coga.toml` top level: `version` (must be `1`),
@@ -81,7 +185,7 @@ explained beside the key in the shipped `coga.toml`.
 
 | Table | Keys | Where |
 |---|---|---|
-| `[agents.<name>]` | `cli`, `file` (both required), `mode`, `name_flag`, `session_id_flag`, `launch_args`, `discussion`, `peer` | both; local overlays shared key by key (explained in the shipped `coga.toml`) |
+| `[agents.<name>]` | `cli`, `file` (both required), `mode`, `name_flag`, `session_id_flag`, `launch_args`, `prompt_flag`, `discussion`, `peer` | both; local overlays shared key by key (explained in the shipped `coga.toml`) |
 | `[notification]` | `channels`, `slack` | both |
 | `[notification.slack]` | `webhook`, `important_webhook`, `enabled`, `gifs`, `users` | both; local wins ([coga/notifications](../notifications/SKILL.md)) |
 | `[recurring]` | `idle_days` (non-negative integer, default `14`; `0` disables inactivity gating) | shared only |
@@ -170,9 +274,19 @@ Megalaunch and recurring read shared `[launch]` settings in seconds.
 `COGA_REPL_LIVENESS_INTERVAL` overrides `liveness_interval` and
 `COGA_REPL_SESSION_LIMIT` overrides `session_limit`. Unset values use the
 caller's defaults. Nonpositive or nonfinite settings and unparseable
-environment overrides disable that setting only. Recurring defaults to
-a 900-second quiet interval when unattended, none when interactive,
-and no session cap. Plain launch takes explicit flags only.
+environment overrides disable that setting only. Plain launch takes
+explicit flags only.
+
+| Recurring run | Quiet interval default | Session limit default |
+|---|---|---|
+| Unattended, POSIX | 900 seconds | 7,200 seconds |
+| `--interactive` | none | none |
+| Native Windows | unsupported | none |
+
+The recurring session limit applies to each agent session, so a run with
+several agent steps gets a fresh limit for each. A run stopped at the limit is
+blocked. Resume longer work with `coga launch`, or raise `session_limit`.
+Megalaunch has no default session limit; its task budget bounds each ticket.
 
 Only megalaunch reads `megalaunch_task_budget`, overridden by
 `COGA_MEGALAUNCH_TASK_BUDGET`. This requires finite seconds. Zero or a

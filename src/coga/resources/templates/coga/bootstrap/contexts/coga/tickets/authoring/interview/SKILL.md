@@ -60,7 +60,9 @@ for the human to type first. Your **first reply** must greet the human in the
 way that matches how this interview was launched.
 
 Your first user turn is a **kickoff token** that `coga ticket` set to tell you
-the launch shape — read it, not the ticket body, to pick the greeting:
+the launch shape — read it, not the ticket body, to pick the greeting. An
+agent without a separate system prompt receives this whole prompt as its first
+message, and the token is that message's last line:
 
 - `Begin (new ticket)` → **New-title launch**.
 - `Begin (editing existing ticket)` → **Existing-ticket edit**.
@@ -212,7 +214,7 @@ tree that has moved on. Cite them in the form that survives that:
   `TaskRef`, so they cannot disagree" survives a refactor; "see line 87"
   does not. The relationship is what the implementer actually needs.
 
-This is the same rule `code/review-design` applies to evaluator findings.
+This is the same rule `coga/steps/code/review-design` applies to evaluator findings.
 
 The same holds for a ticket cited in `## Context`: copy the substance this
 task needs, and cite the slug only for provenance. Retro and `coga retire` may
@@ -233,9 +235,9 @@ answer.
    `coga launch` composes only `## Description`, `## Context`, and the
    blackboard into an agent's prompt, so anything written under another `##`
    heading never reaches the agent who has to satisfy it. When the workflow
-   has a `code/design` step, that step expands the done sentence into the
-   *Acceptance criteria* checklist under `## Description`; `code/design` is
-   the only author of that checklist, so leave it a sentence here. If the
+   has a `coga/steps/code/design` step, that step expands the done sentence into the
+   *Acceptance criteria* checklist under `## Description`. `coga/steps/code/design`
+   is the only author of that checklist, so leave it a sentence here. If the
    human's answer leaves done implicit, ask one targeted follow-up ("how will
    you know it worked?") rather than inventing a criterion.
 2. **Context** — what's the agent who picks this up later going to wish they

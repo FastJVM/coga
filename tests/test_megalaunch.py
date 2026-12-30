@@ -2567,6 +2567,51 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     assert not (repo / ".coga" / "data").exists()
 
 
+@windows_skip("POSIX signals to the parent")
+def test_ctrl_c_on_a_stateful_script_stops_the_megalaunch_run(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The queue must not absorb the interrupt and start the next ticket."""
+    import signal
+
+    from coga.tasks import resolve_task
+
+    cfg = load_config(repo)
+    scripts = {
+        # Ignores the interrupt it sends, so only the parent can end it.
+        "First": f"""\
+            import os, signal, time
+            from pathlib import Path
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            Path({str(tmp_path / "pid")!r}).write_text(str(os.getpid()))
+            os.kill(os.getppid(), signal.SIGINT)
+            time.sleep(60)
+            """,
+        "Second": f"open({str(tmp_path / 'second')!r}, 'w').close()\n",
+    }
+    slugs = []
+    for title, script in scripts.items():
+        created = create_task(
+            cfg=cfg, title=title, workflow_name="code", contexts=[],
+            owner="marc", agent="claude", status="active", description="Do the work.",
+        )
+        slugs.append(created["slug"])
+        _write(resolve_task(cfg, created["slug"]).task_dir / "ticket.py", script)
+    _no_spawn(monkeypatch)
+
+    # An earlier in-process launch can leave its own SIGINT handler behind.
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_megalaunch(cfg, selection=slugs)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+    assert not (tmp_path / "second").exists()
+
+
 def test_megalaunch_script_phase_receives_the_child_scope(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2806,6 +2851,32 @@ def test_budget_handoff_blocks_once_and_requires_human(
     assert result.exit_code == 0, (result.output, result.exception)
     assert len(prompts) == 1
     assert "Resolve the open blocker first" in prompts[0] and reason in prompts[0]
+
+
+def test_megalaunch_has_no_default_session_limit(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The recurring 2 h default stays out of megalaunch: with its task budget
+    disarmed, a session runs without any wall-clock cap."""
+    cfg = load_config(repo)
+    task = create_task(
+        cfg=cfg, title="Alpha", workflow_name="code", contexts=[],
+        owner="marc", agent="claude", status="active", description="Do the work.",
+    )
+    monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
+    monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "0")
+    seen = []
+
+    def spawn(cfg, ref, ticket, agent, **kwargs):
+        seen.append(kwargs["session_limit"])
+        ticket.frontmatter["status"] = "done"
+        ticket.frontmatter.pop("step", None)
+        ticket.write(ref.ticket_path)
+        return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1)
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    run_megalaunch(cfg, selection=[task["slug"]])
+    assert seen == [None]
 
 
 @pytest.mark.parametrize("spent", [2400, 3100, 3600])

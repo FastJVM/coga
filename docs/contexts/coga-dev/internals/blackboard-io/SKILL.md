@@ -51,8 +51,8 @@ fallback after the blackboard's `## PR`; it is never composed.
 ## Superseded-design projection
 
 `blackboard.blackboard_for_prompt` leaves stored history unchanged and
-includes only a pointer to it. Composition, blocker reading and blocker
-resolution share `_without_superseded_designs`: only the exact, unindented,
+includes only a pointer to it. Composition, blocker reading and `resolve_blockers_text` share
+`_without_superseded_designs`: only the exact, unindented,
 case-sensitive heading starts an archive (trailing spaces/tabs allowed). It
 ends at the next ATX `#` or `##` heading outside a code fence, or EOF. Deeper
 headings and Setext underlines do not end it; fenced examples, prose mentions

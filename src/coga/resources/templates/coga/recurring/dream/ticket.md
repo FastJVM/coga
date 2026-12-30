@@ -315,8 +315,8 @@ and:
   changed paths, including attachments, renames and deletions. If PR coverage
   cannot be verified, skip and report the ticket as `human-needed`; and
 - it is not a recurring run (`recurring/<name>`). A finished run is deleted at
-  completion; one still on disk is an open run or a pending exit handoff,
-  which the recurring sweep reports, not Retro input.
+  completion; one still on disk is an open run, a pending exit handoff or a
+  closed run the next sweep deletes, not Retro input.
 
 Eligibility gates are the same for both statuses; the status only changes
 which Retro review rules apply. A done or canceled ticket with a live

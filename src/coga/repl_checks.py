@@ -46,6 +46,28 @@ _ESCAPE = re.compile(
 )
 _POSITION = re.compile(r"\x1b\[(\d{0,5})(?:;(\d{0,5}))?[Hf]")
 _MAX_STATUS = 512
+_MAX_ESCAPE = 4096
+
+
+class Text:
+    """Find letters and digits in PTY output, across split escapes.
+
+    A spinner draws only symbols, so its output is not activity. A timer or
+    any words are.
+    """
+
+    def __init__(self) -> None:
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.pending = ""
+
+    def feed(self, data: bytes) -> bool:
+        text = _ESCAPE.sub("", self.pending + self.decoder.decode(data))
+        text, esc, rest = text.partition("\x1b")
+        self.pending = esc + rest
+        if len(self.pending) > _MAX_ESCAPE:
+            self.pending = ""
+            return True  # not an escape Coga can read: assume activity
+        return any(map(str.isalnum, text))
 
 
 class Reply:
@@ -75,7 +97,7 @@ class Reply:
             if ch == "\x1b":
                 token = _ESCAPE.match(text, i)
                 if not token:
-                    if len(text) - i <= 4096:
+                    if len(text) - i <= _MAX_ESCAPE:
                         self.pending = text[i:]
                     else:
                         self.finished = True
@@ -206,12 +228,25 @@ def challenge(code: str, bootstrap: bool) -> str:
     )
 
 
-# Terminal queries answered by the terminal itself (cursor, device, colour,
-# focus, keyboard protocol). Other input can be a real keystroke.
+# Terminal queries answered by the terminal itself: CSI reports (cursor, device,
+# mode, focus, keyboard protocol), OSC colours, DCS strings (version, capability,
+# setting) and APC graphics. Other input can be a real keystroke, so DCS and APC
+# need their reply introducer and a printable body: a bare `ESC P` is Alt+P, and
+# `ESC _ G` can be Alt+_ and typing. A graphics reply always leads with an id.
 _PROTOCOL = re.compile(
-    rb"\x1b(?:\[(?:[?\d;>]*[Rc]|\?[\d;]*u|[IO]|[\d;]*t)|\][^\x07\x1b]*(?:\x07|\x1b\\))"
+    rb"\x1b(?:\[(?:[?\d;>]*[Rc]|\?[\d;]*[unS]|\??[\d;]*\$y|[IO]|[\d;]*t)"
+    rb"|\][^\x07\x1b]*(?:\x07|\x1b\\)"
+    rb"|(?:P(?:[>!]\||[01][$+]r)|_G[iI]=)[^\x00-\x1f\x7f]*\x1b\\)"
 )
-_PARTIAL_REPORT = re.compile(rb"\x1b(?:\[[?\d;>]*|\][^\x07\x1b]*\x1b?)\Z")
+_PARTIAL_REPORT = re.compile(
+    rb"\x1b(?:\[[?\d;<>$]*|\][^\x07\x1b]*\x1b?"
+    rb"|(?:P(?:[>!]\||[01][$+]r)|_G[iI]=)[^\x00-\x1f\x7f]*\x1b?"
+    rb"|P(?:[>!]|[01][$+]?)?|_(?:G[iI]?)?)\Z"
+)
+# Held in case a reply follows, but already a whole keypress: Alt+P and Alt+_.
+_ALT_KEYS = (b"\x1bP", b"\x1b_")
+# Arrow and editing keys, and SGR mouse reports.
+_NAVIGATION = re.compile(rb"\x1b\[(?:[0-9;]*[A-FH~]|<[\d;]*[Mm])")
 _PASTE_BOUNDARY = re.compile(rb"(\x1b\[20[01]~)")
 
 
@@ -234,6 +269,7 @@ class Watch:
         self.secrets = secrets
         self.injected = injected
         self.activity = start
+        self.text = Text()
         self.draft = False
         self.in_paste = False
         self.protocol = b""
@@ -248,6 +284,7 @@ class Watch:
         self.status = ""
 
     def output(self, now: float, data: bytes) -> None:
+        active = self.text.feed(data)
         reply = self.reply
         if reply and not reply.finished and now < self.grace:
             matched = reply.matched
@@ -261,7 +298,7 @@ class Watch:
                 self.reported = True
             if reply.matched and reply.finished:
                 self.status = safe_status(reply.status, self.secrets)
-        if not self.paste and self.grace == _NEVER:
+        if active and not self.paste and self.grace == _NEVER:
             self.activity = now
 
     def human(self, now: float, data: bytes, notify: Callable[[str], None]) -> None:
@@ -271,7 +308,7 @@ class Watch:
         # cancellation. Keep only incomplete protocol prefixes.
         if partial := _PARTIAL_REPORT.search(keys, max(0, len(keys) - 512)):
             self.protocol, keys = partial[0], keys[:partial.start()]
-        if not keys:
+        if not keys and self.protocol not in _ALT_KEYS:
             return
         self.activity = now
         if self.paste or self.retry != _NEVER:
@@ -288,8 +325,9 @@ class Watch:
             elif part == b"\x1b[201~":
                 self.in_paste = False
             elif not self.in_paste:
-                # Navigation keys interrupt injection but do not type a draft.
-                for key in re.sub(rb"\x1b\[[0-9;]*[A-FH~]", b"", part):
+                # Navigation keys and the mouse interrupt injection but do not
+                # type a draft.
+                for key in _NAVIGATION.sub(b"", part):
                     if key in (3, 13, 10, 21, 27):
                         self.draft = False
                     elif key >= 32 and key != 127:

@@ -50,7 +50,10 @@ The post uses the default `fatal=True`, so the watermark is written only after
   channel is selected or Slack is disabled, burns the one attempt — the
   blocker can be watermarked with nobody told;
 - a delivery failure or unresolved webhook exits the run before the
-  watermark, so that blocker is retried on the next sweep.
+  watermark, and the runner blocks the run. Later sweeps skip this job until
+  the owner answers that run with `coga unblock` and relaunches it, or deletes
+  it with `coga delete recurring/blocker-reminders`; the next run then retries
+  the blocker.
 
 A sweep printing `no unresolved blockers to remind` may mean every open ask is
 already watermarked; read the eligible tasks, not the exit line. Re-reminding

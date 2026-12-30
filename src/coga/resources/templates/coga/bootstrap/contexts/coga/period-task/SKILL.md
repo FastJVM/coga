@@ -14,7 +14,7 @@ ref is `recurring/<parent-name>` and your directory
 `coga/tasks/recurring/<parent-name>/` is a disposable copy: when you finish,
 the `exit` step script publishes its removal and deletes it. If you cannot
 finish, `coga block` with the ask; a run left open is blocked by the runner,
-and the template is skipped until a human finishes or deletes it.
+and the template is skipped until a human finishes, cancels or deletes it.
 
 **Who reads this.** An agent on an agent-owned step reads it in its prompt. A
 `delegate:` target does not receive it. A copied `ticket.py` runs first,

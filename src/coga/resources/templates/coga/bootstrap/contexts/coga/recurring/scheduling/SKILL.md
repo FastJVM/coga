@@ -43,7 +43,7 @@ is one template error that leaves healthy jobs running.
 
 For each enabled template, in order:
 
-1. A `done` run ticket without a `## Step exit failure` record is a leftover:
+1. A `done` or `canceled` run ticket without a `## Step exit failure` record is a leftover:
    it is deleted (and its removal published with the sweep's state commit).
 2. The sweep skips every other open run, alerts its owner and logs
    `skipped (open run (<status>))`. For a blocked run, the alert and log
@@ -60,6 +60,10 @@ For each enabled template, in order:
 Launches are sequential, most-overdue first, except that `dream` and then
 [`autofix`](../autofix/SKILL.md) launch after every other due job
 (`recurring.LAUNCH_LAST`). The sweep prints a scan table before launching.
+Its time column reads `ready` (under 24 hours) or `overdue Nd` only for a job
+found due, including one skipped because no agent can run. A serviced period,
+an open run and an inactivity skip read `last due <date>`, which says nothing
+about lateness.
 
 ## Variants
 

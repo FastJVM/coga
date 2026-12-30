@@ -5,8 +5,16 @@ description: Plan, verify and resume one Coga format change across a maintainer'
 
 # Roll out a format migration
 
-A maintainer starts a rollout explicitly. Attach this local procedure to
-one Coga development ticket per migration.
+A maintainer starts a rollout explicitly. By owner decision (2026-12-18), Coga
+ships no packaged one-time job that recurring sweeps run once per repo after an
+upgrade, and keeps no ledger of such jobs. The conversions known then already
+had a bridge, so the runner would have had no job to run. It could also replay
+a change before an earlier run was published: a ledger entry records an attempt
+and does not prove that the conversion reached the base. The accepted cost is
+that someone must start each rollout and revisit deferred repos. Reopen this
+when a concrete migration can wait for a sweep and safely tolerate a replay.
+
+Attach this local procedure to one Coga development ticket per migration.
 
 ```yaml
 contexts:

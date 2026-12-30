@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
+from coga.commands.init import _AGENT_GUIDE_FILES
 from coga.dependencies import (
     AGENT_CLIS,
     DEPENDENCIES,
@@ -20,6 +22,32 @@ def test_agent_clis_have_no_install_metadata() -> None:
     dependency_names = {dep.name for dep in DEPENDENCIES}
     assert dependency_names.isdisjoint({agent.name for agent in AGENT_CLIS})
     assert not any(hasattr(agent, "install") for agent in AGENT_CLIS)
+
+
+def test_packaged_agent_tables_match_the_registry() -> None:
+    """`AGENT_CLIS` and the packaged `[agents.*]` tables are both hand-written."""
+    path = SRC / "resources" / "templates" / "coga" / "coga.toml"
+    tables = tomllib.loads(path.read_text(encoding="utf-8")).get("agents", {})
+    names = [agent.name for agent in AGENT_CLIS]
+    missing = [name for name in names if name not in tables]
+    assert not missing, (
+        f"AGENT_CLIS names {missing} but the packaged coga.toml has no live "
+        f"[agents.<name>] table for it; add one to {path}"
+    )
+    assert list(tables) == names, (
+        f"packaged [agents.*] tables {list(tables)} must equal AGENT_CLIS "
+        f"{names}, in the same order; fix {path} or src/coga/dependencies.py"
+    )
+    for name, table in tables.items():
+        assert table.get("cli") == name, (
+            f"[agents.{name}] in {path} must set cli = \"{name}\" "
+            f"(got {table.get('cli')!r})"
+        )
+        assert table.get("file") in _AGENT_GUIDE_FILES, (
+            f"[agents.{name}] in {path} must set file to one of "
+            f"{_AGENT_GUIDE_FILES}, which `coga init` writes "
+            f"(got {table.get('file')!r})"
+        )
 
 
 def test_agent_label_reads_the_registry() -> None:
@@ -41,9 +69,9 @@ def test_agent_cli_display_falls_back_to_the_binary() -> None:
 
 
 def test_agent_cli_missing_message_points_at_the_toml_not_path() -> None:
-    """The one remedy is a `coga.toml` edit. `shutil.which` resolves a bare
+    """The one remedy is a config edit. `shutil.which` resolves a bare
     name or a full path, so the config is the requirement, not the lookup."""
-    message = agent_cli_missing_message("claude", "claude")
+    message = agent_cli_missing_message("claude", "claude", "coga.toml")
     assert "Agent CLI 'claude' not found." in message
     assert "[agents.claude]" in message
     assert "coga.toml" in message
@@ -55,7 +83,7 @@ def test_agent_cli_missing_message_points_at_the_toml_not_path() -> None:
 def test_agent_cli_missing_message_names_the_table_not_the_binary() -> None:
     """A `cli` already set to a full path still points at the table that
     declared it, so the reader knows which line to change."""
-    message = agent_cli_missing_message("claude", "/opt/homebrew/bin/claude")
+    message = agent_cli_missing_message("claude", "/opt/homebrew/bin/claude", "coga.toml")
     assert "Agent CLI '/opt/homebrew/bin/claude' not found." in message
     assert "[agents.claude]" in message
     assert "PATH" not in message
@@ -63,9 +91,11 @@ def test_agent_cli_missing_message_names_the_table_not_the_binary() -> None:
 
 def test_custom_agent_cli_missing_message_still_fails_loud() -> None:
     """A repo-defined type names its own table, which need not match `cli`."""
-    message = agent_cli_missing_message("house-agent", "some-custom-agent")
+    message = agent_cli_missing_message(
+        "house-agent", "some-custom-agent", "coga.local.toml"
+    )
     assert "Agent CLI 'some-custom-agent' not found." in message
-    assert "[agents.house-agent]" in message
+    assert "[agents.house-agent] in coga.local.toml" in message
     assert "http" not in message
 
 

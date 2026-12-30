@@ -10,7 +10,7 @@ anything, and `offer_install` / `packages` to offer installing a missing tool
 through the machine's package manager. Agent CLIs are separate: `AGENT_CLIS`
 holds one `AgentCLI` record per supported agent in scan order, and Coga
 resolves the configured `cli` only at the point of need. Coga never installs
-an agent CLI or names an agent installer; a missing one is a `coga.toml` fix.
+an agent CLI or names an agent installer; a missing one is a config fix.
 The `coga/init` topic summarizes the same set for humans and points here.
 Keeping the list here means the init check and the docs can't drift.
 """
@@ -50,10 +50,11 @@ class AgentCLI:
     type the shipped `coga.toml` declares — one string, because the packaged
     template's `[agents.claude]` sets `cli = "claude"` and `[agents.codex]`
     sets `cli = "codex"`, so the two are equal for every agent Coga ships.
-    Split them when a supported agent's binary first differs from its table
-    name. `label` is the vendor's display name; `display` falls back to `name`,
-    which is what keeps a label-less entry total by construction — no caller
-    repeats a `.get`.
+    `test_packaged_agent_tables_match_the_registry` in
+    `tests/test_dependencies.py` enforces it. Split them when a supported
+    agent's binary first differs from its table name. `label` is the vendor's
+    display name; `display` falls back to `name`, which is what keeps a
+    label-less entry total by construction — no caller repeats a `.get`.
 
     The record carries no install URL and no `packages`: Coga installs no
     agent CLI, so there is nothing here that could install anything.
@@ -134,10 +135,11 @@ NEEDS_ROOT = frozenset({"apt-get", "dnf", "pacman"})
 
 # Agent CLIs Coga knows how to drive, in stable scan order; the first is the
 # shipped `coga.toml`'s default agent. One record per agent feeds both the
-# init scan and init's next-steps labels, so a fourth agent is one edit here
-# rather than one per reader. There is deliberately no derived
-# `tuple[str, ...]` alias: two public names for one list is the split these
-# records exist to close.
+# init scan and init's next-steps labels. A new record also needs an
+# `[agents.<name>]` table in the packaged `coga.toml`, in the same order;
+# `tests/test_dependencies.py` fails until the two match. There is deliberately
+# no derived `tuple[str, ...]` alias: two public names for one list is the
+# split these records exist to close.
 AGENT_CLIS: tuple[AgentCLI, ...] = (
     AgentCLI("claude", "Claude Code"),
     AgentCLI("codex", "Codex"),
@@ -158,16 +160,18 @@ def agent_label(name: str) -> str:
     return name
 
 
-def agent_cli_missing_message(name: str, cli: str) -> str:
+def agent_cli_missing_message(name: str, cli: str, source: str) -> str:
     """Error text for a configured agent CLI Coga could not resolve.
 
-    `name` is the `[agents.<name>]` table that declared the agent and `cli` is
-    its `cli` value, so the message can point at the one line to change. Coga
-    never installs an agent CLI: the remedy is always a `coga.toml` edit. `cli`
-    may be a bare binary name or a full path, which `shutil.which` resolves
-    either way, so the message names the config rather than the lookup.
+    `name` is the `[agents.<name>]` table that declared the agent, `cli` is
+    its `cli` value and `source` is the config file that supplied it
+    (`AgentType.cli_source`), so the message can point at the one line to
+    change. Coga never installs an agent CLI: the remedy is always an edit to
+    that file. `cli` may be a bare binary name or a full path, which
+    `shutil.which` resolves either way, so the message names the config rather
+    than the lookup.
     """
     return (
         f"Agent CLI {cli!r} not found. Set `cli` in [agents.{name}] in "
-        "coga.toml to your agent CLI."
+        f"{source} to your agent CLI."
     )

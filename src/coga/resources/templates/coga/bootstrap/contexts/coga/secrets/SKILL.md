@@ -40,8 +40,11 @@ A raw literal, unset variable, missing `op`, or failed `op read` exits 2
 without printing a value to stdout. Argument failures also exit 2 on stderr.
 Bare `coga secret` prints usage on stdout and exits 2; explicit `--help`
 prints help on stdout and exits 0. Success prints only the resolved value
-and the usual trailing newline. The query never publishes existing dirty
-state, composes a prompt, writes usage or audit, or sends notifications.
+and the usual trailing newline. The query itself composes no prompt, writes no usage
+or audit, and sends no notifications. Like other commands, an outermost run
+ends with the session exit, which publishes pending ticket state and logs
+([session publish](../git/session-publish/SKILL.md)); its report goes to
+stderr.
 Agents do not call it.
 
 ## Vault policy: one service account, one automation vault

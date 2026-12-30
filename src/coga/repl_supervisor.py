@@ -42,29 +42,14 @@ from typing import Callable, Iterator, Mapping
 from coga import oscompat
 from coga.repl_checks import Watch, terminal_text
 from coga.atomicio import atomic_write_text
+from coga.task_env import (
+    EXPECTED_AGENT_ENV,
+    EXPECTED_STEP_ENV,
+    EXPECTED_TASK_ENV,
+    SENTINEL_ENV,
+    SUPERVISED_ENV,
+)
 
-
-# Env var name the supervisor uses to advertise the sentinel-file path to
-# the child. `emit_done_marker` reads this. Stable name = stable contract.
-SENTINEL_ENV = "COGA_DONE_SENTINEL"
-
-# Env vars scoped to a supervised launch step, naming the task/step that
-# composed the session. This is a launch-wide contract rather than a
-# bump-private one — do not narrow it. `coga bump` uses both as a
-# compare-and-swap guard: it may only bump the ticket/step that composed the
-# session it is finishing; other lifecycle commands and the recorded PR assist
-# read `EXPECTED_TASK_ENV` to scope their authority the same way. They cannot
-# use the `COGA_TASK_*` contract for that: those name whatever the
-# environment last described, and a nested launch rewrites them. This pair
-# survives because nothing downstream reassigns it — which is precisely why it
-# must keep naming the session's own task.
-EXPECTED_TASK_ENV = "COGA_EXPECTED_TASK"
-EXPECTED_STEP_ENV = "COGA_EXPECTED_STEP"
-# The agent nickname the supervisor actually spawned for that step. Routing
-# derives the step's *assigned* operator from the ticket; an ephemeral
-# `--agent` override (or a role resolved differently at spawn) can run someone
-# else, and completion attribution must name who ran, not who was assigned.
-EXPECTED_AGENT_ENV = "COGA_EXPECTED_AGENT"
 
 def build_supervised_step_env(
     env: Mapping[str, str],
@@ -82,7 +67,7 @@ def build_supervised_step_env(
     nickname actually being spawned; without one, no inherited value survives.
     """
     step_env = dict(env)
-    step_env["COGA_SUPERVISED"] = "1"
+    step_env[SUPERVISED_ENV] = "1"
     step_env[EXPECTED_TASK_ENV] = str(task_path.resolve())
     step_env[EXPECTED_STEP_ENV] = step or ""
     if agent:
@@ -215,9 +200,8 @@ class ReplOutcome:
 
 
 # Terminal-sanitizing reset, emitted to the real terminal only when *we* tore
-# the child down with a signal. A SIGTERM/SIGKILL'd TUI (Claude Code, Codex)
-# never reaches its own atexit cleanup, so any output-side DEC private modes it
-# enabled stay on after it dies. The `termios` restore below fixes line
+# the child down with a signal. An interrupted TUI can leave output-side DEC
+# private modes enabled. The termios restore below fixes line
 # discipline (raw->cooked) but not these — left on, they make the keyboard look
 # dead: input echoes to the wrong screen, arrow keys garble, pastes get
 # wrapped, and the session reads as "hung" when the bump already succeeded. We
@@ -234,13 +218,18 @@ class ReplOutcome:
 #                 (covers both push/pop users and the set-flags form)
 #   >4;0m         xterm modifyOtherKeys off
 # Unsupported sequences are silently ignored by terminals that lack them.
-# A child that exits on its own runs its own cleanup, so we skip this for it.
+# If the agent handled the stop and printed a banner, a second bare ?1049l
+# makes tmux restore the cursor saved at agent start. Enter first to save
+# the cursor below the banner. Windows always uses this form.
 _TTY_SANITIZE = (
     b"\x1b[?2004l\x1b[?25h\x1b[?1l\x1b>"
     b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l"
-    b"\x1b[?1004l\x1b[?1049l"
+    b"\x1b[?1004l\x1b[?1049h\x1b[?1049l"
     b"\x1b[<u\x1b[=0;1u\x1b[>4;0m"
 )
+# A signal death can leave the alternate screen active. Entering it again
+# in Vim's terminal replaces the saved shell cursor with the TUI cursor.
+_TTY_SANITIZE_AFTER_SIGNAL = _TTY_SANITIZE.replace(b"\x1b[?1049h", b"")
 
 
 # Keep extra history because a TUI stream is mostly escape sequences.
@@ -454,6 +443,7 @@ def run_with_done_marker(
     prev_winch = signal.signal(signal.SIGWINCH, _on_winch)
 
     sent_term = False
+    tty_reset = _TTY_SANITIZE_AFTER_SIGNAL
     term_kind: str | None = None
     term_reason: str | None = None
     term_deadline: float | None = None
@@ -526,6 +516,8 @@ def run_with_done_marker(
                     exited, status = os.waitpid(pid, os.WNOHANG)
                     if exited:
                         elapsed = time.monotonic() - session_start
+                        if os.WIFEXITED(status):
+                            tty_reset = _TTY_SANITIZE
                         break
 
                 if not done_signalled and _sentinel_signals_done(sentinel_path, session_id):
@@ -559,12 +551,11 @@ def run_with_done_marker(
                     termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_attrs)
                 except termios.error:
                     pass
-            # A child we signalled never ran its own terminal cleanup, so undo the
-            # output-side DEC private modes it may have left enabled (see
-            # `_TTY_SANITIZE`) — otherwise the shell underneath looks hung.
+            # Leave natural exits alone. After a stop, undo any modes the
+            # child left enabled even if the wait loop raised before reaping.
             if sent_term:
                 try:
-                    os.write(out_fd, _TTY_SANITIZE)
+                    os.write(out_fd, tty_reset)
                 except OSError:
                     pass
             signal.signal(signal.SIGWINCH, prev_winch)
@@ -693,7 +684,7 @@ def emit_done_marker(session_id: str | None = None) -> None:
         return
     sentinel = os.environ.get(SENTINEL_ENV)
     if sentinel is None:
-        if os.environ.get(EXPECTED_TASK_ENV) or os.environ.get("COGA_SUPERVISED"):
+        if os.environ.get(EXPECTED_TASK_ENV) or os.environ.get(SUPERVISED_ENV):
             _warn_unsignalled(marker, f"{SENTINEL_ENV} is unset")
         return
     if not sentinel:
