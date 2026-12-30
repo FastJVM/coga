@@ -49,8 +49,8 @@ open `autofix/` tickets and the exact `draft.py` command to use.
 Work from the logs and the tickets they name. Do not investigate or change
 code: finding the fix is the draft's work. Never edit the tickets you read,
 other than appending evidence to an open `autofix/` ticket's blackboard;
-never open a PR or push. The session-end publish commits the drafts and the
-appended notes.
+never open a PR or push. The recurring worktree's final push publishes the
+drafts and the appended notes (`coga/recurring`, "Publication").
 
 <!-- coga:blackboard -->
 
