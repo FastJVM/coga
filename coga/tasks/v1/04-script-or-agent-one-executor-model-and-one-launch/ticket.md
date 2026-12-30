@@ -1,6 +1,6 @@
 ---
 title: 'Script or agent: one executor model and one launch loop'
-status: active
+status: done
 owner: nicktoper
 created: 2026-11-20 17:10
 contexts:
@@ -43,7 +43,6 @@ workflow:
   - name: review
     assignee: owner
     checkout: reuse-required
-step: 7 (review)
 agent: claude
 ---
 
