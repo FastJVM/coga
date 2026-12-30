@@ -12,3 +12,15 @@
 2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: New context: the supervisor backstop test also fails in isolation. PR: https://github.com/FastJVM/coga/pull/1400
 2026-12-21 12:28 v1 [recurring/dream] [agent:claude] slack: Dream 2026-W52: 5 knowledge PRs (#1396-#1400), 4 proposal PRs (#1392-#1395), 1 ticket (apply-dream-2026-w52-doc-corrections-that-overlap), 10 done tickets deleted. validate-drift: 59 issues, all already owned or retirement debt. Your call: do the bugs in #1398 and #1399 need fix tickets, should ownerless important alerts ping someone (#1393), is v1/13 PostHog proof still needed? 51 done and 44 canceled tickets await retirement.
 2026-12-21 12:28 v1 [recurring/dream] [agent:claude] task done — Dream 2026-W52: 9 PRs opened (#1392-#1400), 1 ticket filed, 10 done tickets deleted
+2026-12-29 17:00 v1 [recurring/dream] [system] created (status=active)
+2026-12-29 17:01 v1 [recurring/dream] [human:nicktoper] launched (operator=claude, agent=claude)
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: New context: changes the owner declined. PR: https://github.com/FastJVM/coga/pull/1425
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: New context: a killed launch leaves ticket state in its checkout. PR: https://github.com/FastJVM/coga/pull/1426
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: New context: megalaunch selection options the owner declined. PR: https://github.com/FastJVM/coga/pull/1427
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: New context: Gemini CLI settings for a third agent type. PR: https://github.com/FastJVM/coga/pull/1428
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: New context: the Windows recovery tests call removed recurring code. PR: https://github.com/FastJVM/coga/pull/1429
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: New release note: convert a repo from skills to contexts. PR: https://github.com/FastJVM/coga/pull/1430
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: New context: no detection of unpublished blackboard notes in other checkouts. PR: https://github.com/FastJVM/coga/pull/1431
+2026-12-29 17:15 v1 [recurring/dream] [agent:claude] slack: Pin links to deleted tickets. PR: https://github.com/FastJVM/coga/pull/1432
+2026-12-29 17:18 v1 [recurring/dream] [agent:claude] slack: Dream 2026-W53: 8 Retro PRs (#1425-#1432), 4 doc-fix PRs (#1433-#1436), 4 tickets filed, 85 finished tickets deleted. validate-drift: 3 warnings, all handled. 26 finished tickets still wait on live branches. Your call, in the PRs: keep [git]/[telemetry] inert (#1433), should coga secret get publish state (#1435), should a crash count as repo activity (#1436). This finishes the Dream run you paused this morning, so it does not need resuming.
+2026-12-29 17:18 v1 [recurring/dream] [agent:claude] task done — Dream 2026-W53: 12 PRs (#1425-#1436), 4 tickets filed, 85 finished tickets deleted

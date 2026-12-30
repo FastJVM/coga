@@ -198,6 +198,9 @@ Source map: `launch_script.script_entry_point` is the classifier;
 `run_script_chain` chains phases with agent steps. Attribution reads
 `task_env.is_script_task`; `task_env.TASK_ENV_KEYS` is the namespace,
 cleared by `apply_task_env` and set by `build_task_env`.
+`task_env.clear_launch_env` also clears `SUPERVISOR_ENV_KEYS` and is the only
+scrub a child environment needs. `process_relay.run_foreground_child` runs
+every script; its `defer_interrupt` flag decides who handles Ctrl-C.
 
 ## Migrating a built-in to the edge
 

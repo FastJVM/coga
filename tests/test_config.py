@@ -281,6 +281,34 @@ def test_agent_launch_args_must_be_string(repo: Path) -> None:
         load_config(repo)
 
 
+def test_agent_prompt_flag_defaults_to_empty(repo: Path) -> None:
+    assert load_config(repo).agent_type("claude").prompt_flag == ""
+
+
+def test_agent_prompt_flag_local_overlays_shared(repo: Path) -> None:
+    text = (repo / "coga.toml").read_text(encoding="utf-8")
+    (repo / "coga.toml").write_text(text + 'prompt_flag = "--prompt"\n', encoding="utf-8", newline="\n")
+    assert load_config(repo).agent_type("claude").prompt_flag == "--prompt"
+    local = (repo / "coga.local.toml").read_text(encoding="utf-8")
+    (repo / "coga.local.toml").write_text(
+        local + '\n[agents.claude]\nprompt_flag = "--message"\n',
+        encoding="utf-8", newline="\n",
+    )
+    agent = load_config(repo).agent_type("claude")
+    assert agent.prompt_flag == "--message"
+    assert agent.cli == "claude"
+
+
+def test_agent_prompt_flag_must_be_string(repo: Path) -> None:
+    text = (repo / "coga.toml").read_text(encoding="utf-8")
+    (repo / "coga.toml").write_text(text + 'prompt_flag = ["--prompt"]\n', encoding="utf-8", newline="\n")
+    with pytest.raises(
+        ConfigError,
+        match=r"agents.claude.prompt_flag must be a string \(got list\)",
+    ):
+        load_config(repo)
+
+
 def test_agent_skip_keys_rejected_in_shared_toml(repo: Path) -> None:
     text = (repo / "coga.toml").read_text(encoding="utf-8")
     (repo / "coga.toml").write_text(text + 'skip_permissions = "auto"\n', encoding="utf-8", newline="\n")

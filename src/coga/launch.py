@@ -1571,13 +1571,10 @@ def _plan_windows_agent_command(
     from coga import repl_supervisor_nt
 
     def parts_for(prompt_arg: str) -> list[tuple[str, str]]:
-        parts = _agent_command_parts(
+        return _agent_command_parts(
             agent, prompt_arg, name=name, discussion=discussion,
-            session_id=session_id,
+            session_id=session_id, kickoff=kickoff,
         )
-        if kickoff:
-            parts.append((kickoff, "kickoff"))
-        return parts
 
     try:
         return repl_supervisor_nt.plan_agent_command(
@@ -1720,11 +1717,13 @@ def build_agent_command(
     name: str = "",
     discussion: bool = False,
     session_id: str | None = None,
+    kickoff: str | None = None,
 ) -> list[str]:
     """Build the argv for spawning the agent.
 
     Default shape: `<cli> <launch_args...> <prompt>` — agent opens its REPL
-    with the prompt as the first user message. The agent's `launch_args`
+    with the prompt as the first user message. A configured `prompt_flag`
+    precedes that message. The agent's `launch_args`
     tokens (shlex-split, empty by default) follow `<cli>` in both this and
     the discussion shape, so launch-mode flags such as Codex's `--no-daemon`
     apply to every interactive spawn.
@@ -1743,13 +1742,20 @@ def build_agent_command(
     system/developer context instead of as the first user message. The agent
     opens with no user message, letting the human's first ask set the session
     title. Uses configured `agent.discussion`, then built-in templates for
-    known `claude` / `codex` CLIs, then falls back to positional.
+    known `claude` / `codex` CLIs, then falls back to the default shape.
+
+    `kickoff` is the first user turn of a greet-first session. After a
+    discussion template it is its own message (behind `prompt_flag`, if set).
+    Otherwise the prompt already is the first message, and a CLI cannot be
+    assumed to accept two, so the kickoff joins the end of the prompt. The
+    prompt must end with a line separator for the kickoff to get its own line;
+    `spawn_agent_session` and `_prompt_pointer` guarantee that.
     """
     return [
         token
         for token, _ in _agent_command_parts(
             agent, prompt, name=name, discussion=discussion,
-            session_id=session_id,
+            session_id=session_id, kickoff=kickoff,
         )
     ]
 
@@ -1761,20 +1767,24 @@ def _agent_command_parts(
     name: str = "",
     discussion: bool = False,
     session_id: str | None = None,
+    kickoff: str | None = None,
 ) -> list[tuple[str, str]]:
     """``build_agent_command``'s argv with each token's role.
 
-    Roles name an argument in a refusal without printing its value.
+    The only place that positions the prompt and the kickoff, on every
+    platform. Roles name an argument in a refusal without printing its value.
     """
     cli = [(agent.cli, "agent CLI")]
     launch_args = [(tok, "launch option") for tok in shlex.split(agent.launch_args)]
+    prompt_flag = [(tok, "prompt flag") for tok in shlex.split(agent.prompt_flag)]
     discussion_template = _discussion_template(agent) if discussion else ""
     if discussion_template:
         tokens = [
             (tok.replace("{prompt}", prompt), "discussion token")
             for tok in shlex.split(discussion_template)
         ]
-        return [*cli, *launch_args, *tokens]
+        first_turn = [*prompt_flag, (kickoff, "kickoff")] if kickoff else []
+        return [*cli, *launch_args, *tokens, *first_turn]
     name_args: list[tuple[str, str]] = []
     if name and agent.name_flag:
         name_args = [(tok, "title") for tok in [*shlex.split(agent.name_flag), name]]
@@ -1789,7 +1799,8 @@ def _agent_command_parts(
         *launch_args,
         *name_args,
         *session_id_args,
-        (prompt, "prompt"),
+        *prompt_flag,
+        (prompt + (kickoff or ""), "prompt"),
     ]
 
 
@@ -1884,7 +1895,7 @@ def spawn_agent_session(
     Per-caller differences are arguments here, not forked command code:
     `env` carries the secrets policy (`coga launch` passes a launch env;
     authoring passes a scrubbed process env with no Coga secret injection),
-    `discussion` selects discussion-prompt argv, and `kickoff` appends an
+    `discussion` selects discussion-prompt argv, and `kickoff` adds an
     optional first user turn such as the `coga ticket` greet-first "Begin".
     `stateless_identity` lets an authoring surface compose against a real task
     while recording the agent interaction under its bootstrap identity and
@@ -2016,9 +2027,8 @@ def spawn_agent_session(
                 name=name,
                 discussion=discussion,
                 session_id=usage_session_id,
+                kickoff=kickoff,
             )
-            if kickoff:
-                cmd.append(kickoff)
         _report(
             f"{label}: command: "
             f"{_format_agent_command_for_console(cmd, prompt)}"
@@ -2245,11 +2255,10 @@ def _echo_launch_iteration(
 
 
 def _format_agent_command_for_console(cmd: list[str], prompt: str) -> str:
-    display = [
-        f"<prompt-text {len(prompt)} chars>" if value == prompt else value
-        for value in cmd
-    ]
-    return shlex.join(display)
+    # The prompt can sit inside a token: Codex's `developer_instructions=...`,
+    # or a message with the kickoff joined to its end.
+    placeholder = f"<prompt-text {len(prompt)} chars>"
+    return shlex.join(value.replace(prompt, placeholder) for value in cmd)
 
 
 def _harness_stop_reason(

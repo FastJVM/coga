@@ -90,7 +90,8 @@ rotation, `COGA_SUPERVISED`, respawn) wraps this call and stays launch-only.
 (absolute task path), and `COGA_EXPECTED_STEP` per step; the spawn never
 reassigns that pair, so it keeps naming the outer session for `coga bump`'s
 stale-session guard and the other lifecycle commands that scope their
-authority to it. Megalaunch mints the same pair. Both also pin
+authority to it: `task_env.apply_task_env` calls `clear_task_env`, never
+`clear_launch_env`. Megalaunch mints the same pair. Both also pin
 `COGA_EXPECTED_AGENT`, the agent nickname actually spawned (an `--agent`
 override included), so `bump` and `mark done` from that session credit
 `agent:<who ran>` rather than the step's routed operator. Known gap
@@ -115,15 +116,23 @@ Secrets are minted per step from the freshly read config and ticket.
 - `discussion`: for orientation and guided ticket interviews, the prompt
   goes through the agent's `discussion = "...{prompt}..."` template, else the
   built-in `claude` (`--append-system-prompt`) or `codex`
-  (`-c developer_instructions=`) template, else positional. It lands as
-  context, so the human's first ask names the session; `name_flag` is skipped.
-- `kickoff`: an extra first user turn (`coga ticket`'s greet-first token).
+  (`-c developer_instructions=`) template. It lands as context, so the
+  human's first ask names the session; `name_flag` is skipped. An agent with
+  no template gets the ordinary argv below, with the prompt as first message.
+- `kickoff`: the first user turn (`coga ticket`'s greet-first token).
+  `_agent_command_parts` alone positions it, for POSIX and Windows. After a
+  discussion template it is a separate `[prompt_flag] <kickoff>`. Without one
+  it joins the end of the prompt, because a CLI cannot be assumed to accept
+  two messages. No separator is added: the prompt ends with the launch marker
+  and a newline, and a pointer with its own separator (U+2028 for a batch
+  agent), so the kickoff gets its own line and a batch pointer gains no raw
+  line break.
 - `include_blocker_preamble=False` and `stateless_identity` for authoring.
 - `launch_context` selects the one session-conduct layer
   (`coga/prompt-composition`).
 
 Otherwise argv is
-`<cli> [launch_args...] [name_flag title] [session_id_flag uuid] <prompt>`.
+`<cli> [launch_args...] [name_flag title] [session_id_flag uuid] [prompt_flag] <prompt>`.
 The agent's `launch_args` tokens (`shlex`-split, empty by default) also follow
 `<cli>` in the discussion shape, so every interactive spawn carries them
 ([agent config](../agent-config/SKILL.md)).
@@ -142,7 +151,7 @@ prompt-file lifetime are owned by [compose](../compose/SKILL.md#delivery).
 Native Windows budgets the complete serialized command, not one argument.
 `launch._plan_windows_agent_command` builds the final role-tagged argv
 (`launch._agent_command_parts`: launch options, discussion tokens, title,
-session ID, kickoff) and hands it to `repl_supervisor_nt.plan_agent_command`.
+session ID, prompt flag, kickoff) and hands it to `repl_supervisor_nt.plan_agent_command`.
 That resolves the CLI against the child environment's PATH/PATHEXT and keeps
 the full prompt only if both the agent line (`subprocess.list2cmdline`) and
 the interactive wrapper line fit 32,767 UTF-16 units including NUL. Fixed-width
