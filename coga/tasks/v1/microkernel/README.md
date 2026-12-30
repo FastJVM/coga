@@ -93,6 +93,7 @@ contracts live in the topics that PR updated, chiefly `coga-dev/microkernel`.
 | [08 Residual commands](https://github.com/FastJVM/coga/blob/e88b1f3216c4af3fff531349a121456b39222958/coga/tasks/v1/microkernel/08-residual-command-surfaces.md) | [#1248](https://github.com/FastJVM/coga/commit/5bc202b4111548e8e626271e010ddc153e3b5f19): recurring promotion moved to a command ticket; authoring and skill tooling split into 13 and 14 |
 | [09 Work orchestration](https://github.com/FastJVM/coga/blob/5feb101976e5d914378fee822ba29abd38acf2b9/coga/tasks/v1/microkernel/09-work-orchestration-commands-to-tickets.md) | [#1244](https://github.com/FastJVM/coga/commit/d5cd14a39cadc2dd61345da67295bfc9a6c536b0): megalaunch queue policy moved to an editable command ticket |
 | [Slack FYIs](https://github.com/FastJVM/coga/blob/8ac1f9152a92758ac0bd93e40811b361d07b10e4/coga/tasks/v1/microkernel/move-slack-fyis-to-a-command-ticket.md) | [#1247](https://github.com/FastJVM/coga/commit/ac3f5a538761dd21e122afc88e369050017d8030): Slack FYIs moved to an editable command ticket; stateless commands end with `mark done` |
+| [Finding and changing Coga behavior](https://github.com/FastJVM/coga/blob/9489095eba8e3b5489a85806ad639a09907b82b2/coga/tasks/v1/microkernel/add-coga-fork-to-find-and-copy-packaged-behavior/ticket.md) | [#1319](https://github.com/FastJVM/coga/commit/67ebb07616be666ddfee9bfc555fb0d1a9c98f90): the `coga/changing-coga` topic, in place of a fork command |
 
 ## Awaiting retirement
 
@@ -101,7 +102,6 @@ These tickets are closed but still on disk.
 | Ticket | Outcome |
 | --- | --- |
 | [Editable packaged behavior](12-make-packaged-behavior-discoverable-and-editable/ticket.md) | Canceled; its PR #1239 was closed without merging |
-| [Finding and changing Coga behavior](add-coga-fork-to-find-and-copy-packaged-behavior/ticket.md) | Done in [#1319](https://github.com/FastJVM/coga/pull/1319): the `coga/changing-coga` topic, in place of a fork command |
 | [Repo resource override path](remove-the-repo-resource-override-path/ticket.md) | Done in [#1320](https://github.com/FastJVM/coga/pull/1320): override path removed |
 | [Ticket authoring](13-move-ticket-authoring-to-a-command-ticket/ticket.md) | Done in [#1317](https://github.com/FastJVM/coga/pull/1317) |
 | [Skill management](14-move-skill-management-to-command-tickets/ticket.md) | Done in [#1318](https://github.com/FastJVM/coga/pull/1318) |
