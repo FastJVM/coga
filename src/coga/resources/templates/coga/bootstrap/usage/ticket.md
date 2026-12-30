@@ -8,7 +8,7 @@ title: Report agent usage
 Launch executes the sibling `ticket.py` with trailing arguments, including
 `--help`. This command has no agent phase, workflow, task or blackboard.
 
-Group recorded sessions by task, model, agent or step. Date bounds filter session timestamps and the task filter matches an exact slug. Text and JSON use the shared usage reader and rollup, preserving deduplication and unknown sessions. Invalid grouping or dates exit 2.
+Group recorded sessions by task, model, agent, step or user. Date bounds filter session timestamps, and the task and user filters match exactly; records without a user are `(unattributed)`. Text and JSON use the shared usage reader and rollup, preserving deduplication and unknown sessions. Invalid grouping or dates exit 2.
 
 Successful reports exit 0; argument and configuration errors exit 2. The
 read-only invocation needs existing valid configuration, but no configured

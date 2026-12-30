@@ -70,7 +70,7 @@ class Detection:
     in_progress: list[TaskRef] = field(default_factory=list)
     removed: list[TaskRef] = field(default_factory=list)
     unmigrated: list[str] = field(default_factory=list)
-    done_runs: list[TaskRef] = field(default_factory=list)
+    closed_runs: list[TaskRef] = field(default_factory=list)
 
     @property
     def convertible(self) -> bool:
@@ -126,8 +126,8 @@ def detect(cfg: Config, legacy: LegacyLedger) -> Detection:
             found.in_progress.append(ref)
         elif isinstance(status, str) and status in REMOVED_STATUS_MIGRATIONS:
             found.removed.append(ref)
-        elif status == "done" and ref.directory == "recurring":
-            found.done_runs.append(ref)
+        elif status in ("done", "canceled") and ref.directory == "recurring":
+            found.closed_runs.append(ref)
     if not found.stale:
         found.unmigrated = [name for name, _ in unmigrated_templates(cfg, legacy)]
     return found
@@ -141,8 +141,8 @@ def _check_targets(cfg: Config, found: Detection) -> None:
     if found.unmigrated:
         for name in found.unmigrated:
             checked_path(root, recurring_dir(cfg) / name / "ticket.md")
-        for ref in found.done_runs:
-            if not exit_failure(cfg, ref):
+        for ref in found.closed_runs:
+            if exit_failure(cfg, ref) is None:
                 deletion_paths(cfg, ref.path)
 
 

@@ -458,6 +458,22 @@ def test_a_linked_target_refuses_before_any_write(bx, tmp_path):
     assert _remote_head(bx) == head
 
 
+@pytest.mark.skipif(os.name != "posix", reason="symlinks")
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_migration_preflights_closed_run_attachments_before_prompting(
+    bx, monkeypatch, capsys, status: str,
+) -> None:
+    run = _ticket(bx, "recurring/weekly", status)
+    (run / "linked").symlink_to("events.log")
+    _legacy(bx, done_run=False, in_progress=False)
+    monkeypatch.setattr(format_bridge.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(format_bridge.typer, "confirm", lambda *a, **kw: pytest.fail("prompted"))
+
+    assert format_bridge.admit(load_config(bx.coga_os), sweep=False) == 2
+    assert "migration target traverses a symlink" in capsys.readouterr().err
+    assert _status(bx) == ""
+
+
 def test_a_local_only_repo_refuses_the_sweep_before_migrating(bx):
     _legacy(bx, ledger=False)
     head = bx.git("rev-parse", "HEAD").strip()
@@ -707,7 +723,7 @@ def test_other_launch_entry_points_skip_format_admission(bx, monkeypatch, entry)
     if entry == "period":
         launch.launch_recurring_period("recent", **options)
     elif entry == "delegated":
-        launch.launch_with_before_spawn("recent", **options, return_timeout=True, before_spawn=lambda: None)
+        launch.launch_with_before_spawn("recent", **options, return_timeout=True, before_spawn=lambda: None, delegated_run_owner="marc")
     else:
         launch.launch("recent", prompt_report=entry == "report")
 

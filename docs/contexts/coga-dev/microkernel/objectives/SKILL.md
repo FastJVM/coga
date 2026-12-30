@@ -27,8 +27,9 @@ The effective source and the path to customization should be discoverable.
 Owner decision, 2026-12-03: discovery is documentation-only, through
 [coga/changing-coga](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md),
 and a change goes upstream as a PR to Coga; the proposed `bootstrap/fork`
-command was dropped (done ticket
+command was dropped (the since-deleted done ticket
 `v1/microkernel/add-coga-fork-to-find-and-copy-packaged-behavior`,
+[last revision](https://github.com/FastJVM/coga/blob/9489095eba8e3b5489a85806ad639a09907b82b2/coga/tasks/v1/microkernel/add-coga-fork-to-find-and-copy-packaged-behavior/ticket.md),
 "Superseded designs"). Follow the whole path from the command or alias to its ticket,
 workflow, contexts, and implementation as needed. The user should be able to
 tell which file Coga actually uses and where their change belongs.

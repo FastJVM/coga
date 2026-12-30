@@ -12,8 +12,8 @@ It does the parts an agent should not be trusted to repeat by hand:
 - headings in the description are shifted so the shallowest is `###`, because
   a `#`/`##` line would end the ticket's `## Description` section.
 
-The draft is created `active`, owned by the current user; the session-end
-publish commits it. Prints the new ticket's ref.
+The draft is created `active`, owned by the current user; the recurring
+worktree's final push publishes it. Prints the new ticket's ref.
 """
 
 from __future__ import annotations

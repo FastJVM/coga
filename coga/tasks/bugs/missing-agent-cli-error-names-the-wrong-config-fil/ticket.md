@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 4 (review)
 ---
 
 ## Description
@@ -134,3 +134,155 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+pr: https://github.com/FastJVM/coga/pull/1424
+branch: coga/bugs-missing-agent-cli-error-names-the-wrong-con
+base: main
+remote: origin
+reviewed: a5ab918a9276f491658cdee15bd893593ffed903
+
+## Implement handoff
+
+The owner approved the `cli_source` plan in session. `AgentType.cli_source`
+carries the file whose `cli` value won the merge, and every caller passes it to
+`agent_cli_missing_message`. It defaults to `coga.toml` so tests that build
+`AgentType` directly stay unchanged; `config._parse_agents`, the only
+production constructor, always sets it.
+
+## Peer review
+
+Codex corrected two stale references to the shared file in the init and
+agent-spawn topics. Guided authoring uses the shared diagnostic at preflight.
+Its separate late spawn failure names only the executable and is unchanged.
+With PATH=/nonexistent, prepare_agent_launch identified a local-only cli,
+a shared cli with an unrelated local key, and an explicit local override
+equal to the shared value.
+
+Earlier Linux runs overlapped documentation edits. Each had 3412 passed,
+27 skipped and 0 failed on Pop!_OS 24.04 LTS. Only the final checks below
+are evidence for the reviewed head.
+
+- Starting at `9e428aa9b3fedd70653a6d13f5a6d8146ad3f480`, Python 3.12.12,
+  `TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q` ran in 324.26s.
+- Starting at `6186ebc1110c2a0bc4c580ec2e9c269aedc84e04`, Python 3.12.12,
+  `TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q` ran in 336.24s.
+  Python 3.11.15 ran `TERM=dumb PYTHONPATH=$PWD/src "$TMPDIR/py311/bin/python" -m pytest -q` in 335.78s.
+
+## PR
+
+```yaml
+title: Name the config file that supplied the missing agent CLI
+author: claude
+author_evidence: >-
+  The implement session log identifies Claude Code. Codex corrected the init
+  and agent-spawn documentation during peer review.
+head: a5ab918a9276f491658cdee15bd893593ffed903
+base: f3bdb497be865d3b0c683332d4ade38a70dc26c1
+depth: skim
+rationale: >-
+  Only the diagnostic and guidance change. The Linux suite covers launch refusal
+  and the merge cases. Check the compatibility note if you maintain a local
+  copy of the ticket authoring script.
+implementation: >-
+  Each agent carries the source of its cli key through configuration merging.
+  All six callers of the shared error formatter now identify that file, even
+  when a local table overrides only another key.
+deviations: >-
+  None. CLI discovery, routing and the ticket format are unchanged.
+limitations: >-
+  A fork calling agent_cli_missing_message with two arguments must now pass
+  agent.cli_source as the third. Source names follow the existing config
+  labels, so a custom COGA_LOCAL_CONFIG path is reported as coga.local.toml.
+  Native Windows and macOS verification is deferred to release.
+files:
+  docs/contexts/coga-dev/internals/agent-spawn/SKILL.md: >-
+    Explain how launch reports a missing executable at spawn.
+  src/coga/config.py: >-
+    Populate AgentType.cli_source from the existing per-key source record.
+  src/coga/dependencies.py: >-
+    Name the supplied configuration file in the diagnostic.
+  src/coga/launch.py: >-
+    Use the selected agent's source at all five missing-CLI checks.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: >-
+    Remove the obsolete OpenCode limitation.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md: >-
+    Point users to the file named by the initial CLI check.
+  src/coga/resources/templates/coga/bootstrap/ticket/ticket.py: >-
+    Pass the source at the guided authoring preflight.
+  tests/test_config.py: >-
+    Cover shared and local declarations and partial overlays.
+  tests/test_dependencies.py: >-
+    Check the table and filename independently of the executable name.
+  tests/test_launch.py: >-
+    Verify exit 2, the local filename, no spawn and an unchanged ticket.
+review:
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: a5ab918a9276f491658cdee15bd893593ffed903
+  base: f3bdb497be865d3b0c683332d4ade38a70dc26c1
+  detail: >-
+    Codex had no role in Claude's implementation session. I reviewed the full
+    rebased diff, traced the merge and every formatter caller, and checked
+    readiness with an empty search path. I corrected and rechecked the two
+    documentation topics myself. No unresolved findings.
+checks:
+  - command: |-
+      mkdir -p "$TMPDIR/final" && TMPDIR="$TMPDIR/final" TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: passed
+    head: a5ab918a9276f491658cdee15bd893593ffed903
+    base: f3bdb497be865d3b0c683332d4ade38a70dc26c1
+    detail: >-
+      3412 passed, 27 skipped, 0 failed in 332.31s on Pop!_OS 24.04 LTS, Python 3.12.12.
+  - command: |-
+      UV_PROJECT_ENVIRONMENT="$TMPDIR/py311" uv sync --no-cache --frozen --extra test --python "$(command -v python3.11)" --no-editable
+      TERM=dumb PYTHONPATH=$PWD/src "$TMPDIR/py311/bin/python" -m pytest -q tests/test_config.py::test_agent_cli_source_is_the_file_that_set_cli tests/test_dependencies.py tests/test_launch.py::test_missing_cli_error_names_the_local_file_that_sets_it tests/test_launch.py::test_launch_still_reports_a_genuinely_missing_agent_cli
+    status: passed
+    head: a5ab918a9276f491658cdee15bd893593ffed903
+    base: f3bdb497be865d3b0c683332d4ade38a70dc26c1
+    detail: >-
+      15 passed, 0 skipped, 0 failed in 0.35s on Pop!_OS 24.04 LTS, Python 3.11.15.
+  - command: |-
+      PATH=/nonexistent PYTHONPATH=$PWD/src .venv/bin/python - <<'PY'
+      from pathlib import Path
+      from coga.config import Config, _parse_agents
+      from coga.launch import AgentPreparationError, prepare_agent_launch
+      from coga.tasks import TaskRef
+      from coga.ticket import Ticket
+      table = {"opencode": {"cli": "opencode", "file": "AGENTS.md"}}
+      for shared, local, source in [
+          ({}, table, "coga.local.toml"),
+          (table, {"opencode": {"name_flag": "-n"}}, "coga.toml"),
+          (table, {"opencode": {"cli": "opencode"}}, "coga.local.toml"),
+      ]:
+          cfg = Config(Path.cwd(), "test", _parse_agents(shared, local), None, False)
+          try:
+              prepare_agent_launch(cfg, TaskRef("test", Path("test")), Ticket({}, ""), "opencode")
+          except AgentPreparationError as error:
+              print(error)
+              assert f"[agents.opencode] in {source} " in str(error)
+          else:
+              raise AssertionError("expected missing CLI")
+      PY
+    status: passed
+    head: a5ab918a9276f491658cdee15bd893593ffed903
+    base: f3bdb497be865d3b0c683332d4ade38a70dc26c1
+    detail: >-
+      All three readiness refusals named the expected file with a real PATH lookup on Linux, Python 3.12.12.
+  - command: |-
+      git diff --check origin/main...HEAD
+    status: passed
+    head: a5ab918a9276f491658cdee15bd893593ffed903
+    base: f3bdb497be865d3b0c683332d4ade38a70dc26c1
+    detail: >-
+      No whitespace errors.
+  - command: |-
+      PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --task bugs/missing-agent-cli-error-names-the-wrong-config-fil --json
+    status: passed
+    head: a5ab918a9276f491658cdee15bd893593ffed903
+    base: f3bdb497be865d3b0c683332d4ade38a70dc26c1
+    detail: >-
+      One ticket validated with no issues.
+```

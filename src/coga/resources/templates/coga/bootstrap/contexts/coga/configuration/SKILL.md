@@ -131,6 +131,27 @@ example here; it was run live on Linux only.
    at the owner step without a "saw no done signal" warning. The ticket's
    `events.log` should credit the bump to `agent:opencode`.
 
+Gemini CLI settings, probed on version 0.66.0 (Linux, Node 24, 2026-10-28).
+No authenticated ticket was run end to end, so step 4 still applies:
+
+```toml
+[agents.gemini]
+cli = "gemini"
+file = "GEMINI.md"
+session_id_flag = "--session-id"
+peer = "claude"
+```
+
+- A positional prompt opens the interactive session, so it needs no
+  `prompt_flag`. Do not put `--prompt-interactive` in `launch_args`: it takes
+  a value, and Coga inserts the session ID arguments after it.
+- It has no session-name flag, so leave `name_flag` unset.
+- Its shell passes the `COGA_*` variables through.
+- Its shell clears Git's `credential.helper` and disables prompting, so an
+  HTTPS push that relies on a credential helper fails inside the session even
+  when it works in your own shell. Use another authentication route and test
+  a push from inside Gemini.
+
 With a configured or built-in `discussion` template, `coga chat` and
 `coga ticket` pass the prompt as system or developer context. The interview
 kickoff is a separate message, preceded by `prompt_flag` if set. Without a
@@ -148,19 +169,19 @@ Limits with OpenCode, most of which apply to any agent added this way:
   temporary file outside the repo. Stay present, check the requested path
   against the prompt file Coga printed and choose "Allow once" for each
   read. "Allow always" can grant access to the entire shared directory
-  (`/tmp/*`). An animation behind the question keeps the quiet check from
-  firing, so an unattended queue waits for its ticket budget
-  ([coga/megalaunch](../megalaunch/SKILL.md)).
+  (`/tmp/*`). In an unattended queue the spinner behind the question
+  does not delay the [quiet check](../launch/SKILL.md#quiet-checks-and-handoff).
+  Esc can dismiss the question, letting OpenCode answer the check and continue.
 - When Coga stops OpenCode, its final lines can overwrite the agent's exit
   banner. The terminal remains usable.
-- If the CLI is missing from `PATH`, the error points to `coga.toml` even
-  when the agent is declared only in `coga.local.toml`. Check the file
-  that sets `cli`.
 - Coga passes `launch_args` through without checking model names. If the
   whitelist in step 3 matches no available model, OpenCode 1.18.9 can show
   "No provider selected".
 - One Esc does not interrupt a command OpenCode is running, so a session-limit
-  wrap-up request waits for that command to finish.
+  wrap-up request waits for that command to finish. It shows only a spinner
+  while a command prints nothing. If that lasts longer than
+  `liveness_interval`, the quiet check may go unanswered and stop the session,
+  so raise the interval for such jobs.
 - OpenCode loads its global configuration in every launch. The tools of a large
   MCP server can fill a free model's context before any work starts, and they
   are available to that model.
@@ -276,9 +297,19 @@ Megalaunch and recurring read shared `[launch]` settings in seconds.
 `COGA_REPL_LIVENESS_INTERVAL` overrides `liveness_interval` and
 `COGA_REPL_SESSION_LIMIT` overrides `session_limit`. Unset values use the
 caller's defaults. Nonpositive or nonfinite settings and unparseable
-environment overrides disable that setting only. Recurring defaults to
-a 900-second quiet interval when unattended, none when interactive,
-and no session cap. Plain launch takes explicit flags only.
+environment overrides disable that setting only. Plain launch takes
+explicit flags only.
+
+| Recurring run | Quiet interval default | Session limit default |
+|---|---|---|
+| Unattended, POSIX | 900 seconds | 7,200 seconds |
+| `--interactive` | none | none |
+| Native Windows | unsupported | none |
+
+The recurring session limit applies to each agent session, so a run with
+several agent steps gets a fresh limit for each. A run stopped at the limit is
+blocked. Resume longer work with `coga launch`, or raise `session_limit`.
+Megalaunch has no default session limit; its task budget bounds each ticket.
 
 Only megalaunch reads `megalaunch_task_budget`, overridden by
 `COGA_MEGALAUNCH_TASK_BUDGET`. This requires finite seconds. Zero or a

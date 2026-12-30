@@ -130,6 +130,9 @@ Secrets are minted per step from the freshly read config and ticket.
 - `include_blocker_preamble=False` and `stateless_identity` for authoring.
 - `launch_context` selects the one session-conduct layer
   (`coga/prompt-composition`).
+- `delegated_run_owner`: recurring delegation only, through
+  `launch_with_before_spawn`; the run's owner (`""` when it has none), for
+  [usage attribution](../activity-capture/SKILL.md#user-attribution).
 
 Otherwise argv is
 `<cli> [launch_args...] [name_flag title] [session_id_flag uuid] [prompt_flag] <prompt>`.
@@ -208,7 +211,9 @@ also supply `launch._terminal_status_probe` through the supervisor's
 Both completion paths send SIGTERM then SIGKILL after 2 s.
 
 The POSIX select loop drives `repl_checks.Watch` one key at a time after
-ready IO and completion checks. `Reply` tracks a rolling stream and bounded
+ready IO and completion checks. `Text` decides which output is activity: a
+letter or digit outside terminal escapes, so symbol-only animation stays
+quiet without a screen model or an agent name. `Reply` tracks a rolling stream and bounded
 cursor rows separately from diagnostics. It buffers incomplete terminal
 escapes across reads so control strings cannot supply a reply.
 Moving back to overwrite a code
@@ -255,8 +260,18 @@ the record after the child exits. It passes `exec_failed` through
 Launch samples `(status, step)` in its final spawn callback. Megalaunch
 records the pair before calling `spawn_agent_session`. They compare it with post-session state through
 `repl_supervisor.unsignalled_advance_warning` to print the
-[advisory](#unsignalled-advance-advisory) below. After a Coga teardown the
-terminal's input modes are reset. A stateless bootstrap target has no
+[advisory](#unsignalled-advance-advisory) below.
+
+Both supervisors send terminal reset sequences only after a Coga-initiated
+stop. When a POSIX child exits normally after the stop, Coga enters the
+alternate screen before leaving it. This saves the cursor below any exit
+banner. A second bare leave can move tmux's cursor back over the banner.
+If a signal kills the child, Coga only leaves the alternate screen.
+Entering it again in Vim's terminal can overwrite the saved shell cursor.
+Exit status only approximates whether the child restored the screen.
+Windows always uses the enter/leave pair.
+
+A stateless bootstrap target has no
 lifecycle: `coga mark done bootstrap/<name>` is its completion signal,
 attributed to its explicit agent or the configured default; an invalid
 explicit agent refuses before any audit line. Its roll-up `coga slack` FYI
@@ -278,7 +293,7 @@ the agent runs, saves and restores the stdin/stdout console modes, and polls
 the sentinel every 0.25 s with no `select`.
 
 Teardown sends `CTRL_BREAK_EVENT` to the wrapper's process group, then
-`TerminateJobObject` after 2 s. `_TTY_SANITIZE` follows a Coga-initiated stop.
+`TerminateJobObject` after 2 s.
 Closing the Job on every exit leaves no descendant. `repl_supervisor_nt.classify_exit`
 works from the unsigned code. An untouched child is `natural` with its raw
 code. A stopped one reports 0 or 124. An NTSTATUS error (≥ 0xC0000000)
@@ -313,12 +328,13 @@ observation never establishes who did. Observation limits:
 
 Compose, prompt-file write, and audit happen before exec, so a
 `FileNotFoundError` from this call usually means a vanished context, workflow script,
-or prompt destination. Callers catch `repl_supervisor.AgentCliNotFound` and
-report it through `agent_cli_missing_message`, which names the `[agents.*]`
-table that declared the agent and sends the reader to `coga.toml`; every
-other one goes through `missing_launch_file_message`, naming the path. On the PTY path a
-missing binary appears as the child's exit 127, not as that exception. On
-Windows the child-environment resolution raises it before any spawn.
+or prompt destination. When `coga launch` catches `repl_supervisor.AgentCliNotFound`,
+it passes the selected agent's `name`, `cli` and `cli_source` to
+`agent_cli_missing_message` for the [configuration guidance](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md#agent-clis).
+Other missing files go through `missing_launch_file_message`, which names
+the path. On the PTY path a missing binary appears as the child's exit 127.
+On Windows the child-environment resolution raises `AgentCliNotFound`
+before any spawn.
 
 ## No launch preflight for the Codex sandbox grant
 

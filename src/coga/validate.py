@@ -760,7 +760,7 @@ def _check_frontmatter_schema(
         - extension_keys
         - obsolete_keys
     )
-    for key in sorted(extra):
+    for key in sorted(extra, key=str):
         out.append(Issue(
             kind="orphan-extension",
             task=task_label,
@@ -1090,7 +1090,9 @@ def _check_step_shape(
     ticket_agent = ticket.agent
     agent_absent = "agent" not in ticket.frontmatter
     assignee = step.get("assignee")
-    if assignee is not None and assignee not in VALID_ASSIGNEE_ROLES:
+    if assignee is not None and (
+        not isinstance(assignee, str) or assignee not in VALID_ASSIGNEE_ROLES
+    ):
         out.append(Issue(
             kind="bad-shape",
             task=task_label,
