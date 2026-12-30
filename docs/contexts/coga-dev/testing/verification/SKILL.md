@@ -80,9 +80,10 @@ identical.
 **Local-run environment.** The POSIX migration-runbook test requires ripgrep
 (`rg`) on PATH. Set `TERM=dumb` when output formatting matters (for example
 under a forced-terminal environment), so Typer does not insert ANSI codes
-into plain-text assertions. The suite does not run `coga validate`,
-interactive launch (checked on EC2), or anything needing a real agent CLI,
-network or AWS; such tests must skip cleanly rather than be excluded.
+into plain-text assertions. The suite runs `coga validate` only against
+fixture and temporary repos, so run it separately on this checkout. It does
+not run interactive launch (checked on EC2) or anything needing a real agent
+CLI, network or AWS; such tests must skip cleanly rather than be excluded.
 Windows skips about 90 more tests than Linux. The native Windows run exists
 for behavior that differs there (paths, processes, locks, encoding), not for
 extra Windows-only tests.
