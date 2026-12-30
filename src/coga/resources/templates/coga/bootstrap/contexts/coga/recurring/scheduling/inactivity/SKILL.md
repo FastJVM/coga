@@ -13,7 +13,10 @@ jobs alone never make a repo active, while opening or launching any ordinary
 ticket writes an event that does. `coga init` in an
 empty repo records one with its onboarding ticket, so that repo starts
 active. In an existing project init records none, and the repo reads as
-inactive until its first ordinary ticket event. Templates that declare `run_when_inactive: true` may still run.
+inactive until its first ordinary ticket event. One exception: when a `coga`
+command crashes, Coga logs the crash under the ref `coga`, which counts as
+activity even if a recurring sweep ran the command.
+Templates that declare `run_when_inactive: true` may still run.
 A forced sweep bypasses this gate. If a discovered activity log cannot be
 read or decoded as UTF-8, the check reports the error and treats the repo
 as active, even if other logs show only old activity.
