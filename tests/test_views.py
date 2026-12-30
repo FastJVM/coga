@@ -40,6 +40,8 @@ workflow: null
 ---
 
 ## Description
+
+<!-- coga:blackboard -->
 """
 
 
@@ -75,15 +77,15 @@ def _recording_console() -> Console:
 # --- render_show -----------------------------------------------------------
 
 
-def test_render_show_prints_ticket_and_log_rules(repo: Path) -> None:
+def test_render_show_prints_section_headers(repo: Path) -> None:
     _task(repo, "fix-retry-logic")
     console = _recording_console()
 
     render_show(load_config(repo), "fix-retry-logic", console=console)
 
     out = console.file.getvalue()
-    assert "fix-retry-logic/ticket.md" in out
-    assert "event log" in out
+    assert "━━ fix-retry-logic ━" in out
+    assert "━━ History ━" in out
 
 
 @pytest.mark.parametrize("ref", ["bootstrap/orient", "recurring/report"])

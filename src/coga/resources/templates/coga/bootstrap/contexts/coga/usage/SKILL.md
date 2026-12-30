@@ -61,7 +61,8 @@ message text (decoded for v1-marked lines): `load_records` keeps the first
 occurrence of each message and skips later byte-identical copies, whatever
 their timestamp prefix. An interrupted retirement can leave a record in two
 files. The logs stay append-only; copies are collapsed only at read time,
-and `coga show` still prints every line. Messages that differ in any byte stay
+and `coga show` still lists every event, with each record as a one-line
+summary plus any failure details, and totals the sessions it lists. Messages that differ in any byte stay
 separate records, including a schema 1 and a schema 2 line for the same
 fields. Each record carries its own launch window to the microsecond, so
 distinct launches do not produce identical text in practice. That is
