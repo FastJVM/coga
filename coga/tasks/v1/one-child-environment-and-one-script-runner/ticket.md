@@ -1,6 +1,6 @@
 ---
 title: One child environment and one script runner
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-25 15:14
 agent: claude
@@ -27,7 +27,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
