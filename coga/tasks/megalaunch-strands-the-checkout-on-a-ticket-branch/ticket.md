@@ -1,7 +1,7 @@
 ---
 title: Megalaunch strands the checkout on a ticket branch when a step leaves non-ticket
   files dirty
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-04 21:05
 workflow:
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
