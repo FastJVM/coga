@@ -117,6 +117,27 @@ example here; it was run live on Linux only.
    at the owner step without a "saw no done signal" warning. The ticket's
    `events.log` should credit the bump to `agent:opencode`.
 
+Gemini CLI settings, probed on version 0.66.0 (Linux, Node 24, 2026-10-28).
+No authenticated ticket was run end to end, so step 4 still applies:
+
+```toml
+[agents.gemini]
+cli = "gemini"
+file = "GEMINI.md"
+session_id_flag = "--session-id"
+peer = "claude"
+```
+
+- A positional prompt opens the interactive session, so it needs no
+  `prompt_flag`. Do not put `--prompt-interactive` in `launch_args`: it takes
+  a value, and Coga inserts the session ID arguments after it.
+- It has no session-name flag, so leave `name_flag` unset.
+- Its shell passes the `COGA_*` variables through.
+- Its shell clears Git's `credential.helper` and disables prompting, so an
+  HTTPS push that relies on a credential helper fails inside the session even
+  when it works in your own shell. Use another authentication route and test
+  a push from inside Gemini.
+
 With a configured or built-in `discussion` template, `coga chat` and
 `coga ticket` pass the prompt as system or developer context. The interview
 kickoff is a separate message, preceded by `prompt_flag` if set. Without a
