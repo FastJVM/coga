@@ -1,6 +1,6 @@
 ---
 title: Missing agent CLI error names the wrong config file
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-26 14:37
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
