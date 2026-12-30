@@ -1,12 +1,16 @@
 ---
 name: git/session-exit
-description: Session-end script — publish every unpublished Coga state path (ticket files, ticket logs, session and retired logs) as one commit on the base, never code.
+description: Session-end script — publish every unpublished Coga state path (ticket files, ticket logs, session and retired logs) as one commit on the base; `coga sync` from a shell then commits every other change.
 ---
 
 `[session] exit` in `coga.toml` names this script by default. The outermost
 `coga` process for a repository runs its `run.py` once when it finishes, and
 `coga sync` with no argument runs it on demand. Do not list it as a workflow
 step. `coga/git/session-publish` owns the contract.
+
+Only a shell sync passes `--leave`. It first checks the branch and index.
+For example, staged Coga state or a detached `HEAD` stops the run before
+any state reaches the remote.
 
 1. It lists the Coga state paths that differ from `HEAD`: changed, deleted
    and untracked files under `<coga root>/tasks/` (every `events.log`
@@ -34,11 +38,13 @@ step. `coga/git/session-publish` owns the contract.
    base. On another branch the published paths still differ from
    `HEAD` and block `git switch <base>`; a note gives the command that
    discards them.
-5. With `--leave` (passed only by `coga sync` run from a shell), it then
-   switches a feature branch to the local base instead of printing that
-   note. It drops only files the local base holds byte for byte, and
-   refuses with exit 1, naming the paths, over staged changes, a change the
-   base lacks, or a failed catch-up.
+5. With `--leave` (passed only by `coga sync` run from a shell), a clean
+   publish is followed by `sync_checkout.py`: it commits every other
+   uncommitted change on the current branch. On a feature branch it keeps
+   the commit local and switches to the local base. On the base it
+   fast-forwards first, then pushes the commit. It lists the committed paths
+   and exits 1 on a failure. A failed check after committing keeps the commit
+   local for inspection.
 
 Outside a Git work tree it does nothing. With no commit or no remote it says
 the state is unpublished and exits 0. A failure exits non-zero with

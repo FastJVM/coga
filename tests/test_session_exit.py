@@ -198,34 +198,401 @@ def test_sync_leaves_a_stranded_ticket_branch_for_the_base(sx, tmp_path):
     assert "git switch main" not in result.stderr, result.stderr
     assert sx.git("branch", "--show-current").strip() == "main"
     assert (sx.root / "context.md").read_text(encoding="utf-8") == "v2\n"
-    # An untracked file the base lacks travels with the switch.
-    assert (sx.root / "scratch.txt").read_text(encoding="utf-8") == "mine\n"
+    # The other changes stay on the branch, even one the base also holds.
+    assert not (sx.root / "scratch.txt").exists()
+    assert sx.git("show", "feature:scratch.txt") == "mine\n"
+    assert sx.git("show", "feature:context.md") == "v2\n"
     assert _status(sx) == ""
 
 
-def test_sync_refuses_to_leave_over_a_change_the_base_lacks(sx):
-    (sx.root / "code.py").write_text("x = 1\n", encoding="utf-8")
-    sx.git("add", "code.py")
-    sx.git("commit", "-qm", "code")
+# --- sync from a shell: every other change -----------------------------------------
+
+
+def _seed(sx) -> str:
+    """Track one file of each kind on the base; return the contexts directory."""
+    contexts = sx.root / "docs" / "contexts"
+    contexts.mkdir(parents=True, exist_ok=True)
+    (contexts / "a.md").write_text("v1\n", encoding="utf-8")
+    for name in ("code.py", "gone.py", "staged.py"):
+        (sx.root / name).write_text("v1\n", encoding="utf-8")
+    return _rel(sx, contexts)
+
+
+def _push_all(sx) -> None:
+    sx.git("add", "-A")
+    sx.git("commit", "-qm", "seed")
     sx.git("push", "-q", "origin", "main")
-    sx.git("checkout", "-qb", "feature")
-    assert _stub(sx).returncode == 0
-    (sx.root / "code.py").write_text("x = 2\n", encoding="utf-8")
-    result = _coga(sx, "sync")
-    assert result.returncode == 1, result.stderr
-    assert "state is published; not switching" in result.stderr, result.stderr
-    assert "code.py" in result.stderr and "/a-stub/" not in result.stderr, result.stderr
-    assert sx.git("branch", "--show-current").strip() == "feature"
-    assert (sx.root / "code.py").read_text(encoding="utf-8") == "x = 2\n"
-    assert any(p.endswith("/a-stub/ticket.md") for p in _remote_files(sx))
 
 
-def test_sync_on_the_base_does_not_switch(sx):
-    assert _stub(sx).returncode == 0
+def _edit_everything(sx, contexts: str) -> list[str]:
+    (sx.root / contexts / "a.md").write_text("v2\n", encoding="utf-8")
+    (sx.root / "code.py").write_text("v2\n", encoding="utf-8")
+    (sx.root / "gone.py").unlink()
+    (sx.root / "staged.py").write_text("v2\n", encoding="utf-8")
+    sx.git("add", "staged.py")
+    (sx.root / "new [1].txt").write_text("new\n", encoding="utf-8")
+    (sx.root / "ignored.tmp").write_text("no\n", encoding="utf-8")
+    return sorted([f"{contexts}/a.md", "code.py", "gone.py", "staged.py", "new [1].txt"])
+
+
+def _pending_ticket(sx) -> Path:
+    note = sx.coga_os / "tasks" / "note.md"
+    note.write_text("n\n", encoding="utf-8")
+    return note
+
+
+def _committed(repo, rev: str) -> list[str]:
+    return sorted(p for p in repo.git(
+        "diff-tree", "--no-commit-id", "-r", "--name-only", "-z", rev).split("\0") if p)
+
+
+def _branch(repo) -> str:
+    return repo.git("branch", "--show-current").strip()
+
+
+@pytest.mark.parametrize("state", [True, False])
+@pytest.mark.parametrize("relocated", [True, False])
+@pytest.mark.parametrize("branch", ["feature", "main"])
+def test_sync_commits_every_other_change(sx, branch, relocated, state):
+    contexts = _seed(sx)
+    if relocated:
+        toml = sx.coga_os / "coga.toml"
+        toml.write_text(toml.read_text(encoding="utf-8")
+                        + '\n[layout]\ncontexts = "docs/contexts"\n', encoding="utf-8")
+    else:
+        contexts = "coga/contexts"
+        (sx.root / contexts).mkdir(exist_ok=True)
+        (sx.root / contexts / "a.md").write_text("v1\n", encoding="utf-8")
+    with (sx.root / ".gitignore").open("a", encoding="utf-8") as stream:
+        stream.write("*.tmp\n")
+    _push_all(sx)
+    if branch != "main":
+        sx.git("checkout", "-qb", branch)
+    expected = _edit_everything(sx, contexts)
+    if state:
+        _pending_ticket(sx)
     result = _coga(sx, "sync")
     assert result.returncode == 0, result.stderr
-    assert "switched" not in result.stderr, result.stderr
-    assert sx.git("branch", "--show-current").strip() == "main"
+    assert _branch(sx) == "main"
+    assert _committed(sx, branch) == expected
+    assert sx.git("log", "-1", "--format=%s", branch).strip() == "coga sync: uncommitted changes"
+    assert (sx.root / "ignored.tmp").exists()
+    assert sx.git("status", "--porcelain") == ""
+    assert ("coga/tasks/note.md" in _remote_files(sx)) is state
+    oid = sx.git("rev-parse", branch).strip()
+    if branch == "main":
+        assert _remote_head(sx) == oid
+        assert "(pushed to `origin/main`)" in result.stderr
+        assert "switched" not in result.stderr
+    else:
+        assert _remote_show(sx, "code.py") == "v1\n"
+        assert _remote(sx, "branch", "--list", branch) == ""
+        assert "(not pushed)" in result.stderr
+        assert "switched from `feature` to `main`" in result.stderr
+    # The report names every path, the commits and the final branch.
+    assert f"committed 5 file(s) on `{branch}` as {oid[:12]}" in result.stderr
+    for rel in expected:
+        assert f"\n  {rel}\n" in result.stderr, result.stderr
+    assert ("published 1 Coga state path(s) as" in result.stderr) is state
+    assert ("\n  coga/tasks/note.md\n" in f"\n{result.stderr}") is state
+    assert result.stderr.endswith("session-exit: the checkout is on `main`\n")
+
+
+@pytest.mark.parametrize("branch", ["feature", "main"])
+def test_sync_of_a_clean_checkout_makes_no_commit(sx, branch):
+    if branch != "main":
+        sx.git("checkout", "-qb", branch)
+    before = sx.git("rev-parse", "main").strip()
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert sx.git("rev-parse", "main", branch).split() == [before, before]
+    assert _remote_head(sx) == before and _branch(sx) == "main"
+    assert ("nothing to do" in result.stderr) is (branch == "main"), result.stderr
+
+
+def test_sync_commits_changes_that_match_the_base(sx, tmp_path):
+    """A deletion, a revert and a mode change are still the branch's changes."""
+    _seed(sx)
+    _push_all(sx)
+    sx.git("checkout", "-qb", "feature")
+    (sx.root / "code.py").write_text("branch\n", encoding="utf-8")
+    (sx.root / "extra.py").write_text("branch\n", encoding="utf-8")
+    sx.git("add", "-A")
+    sx.git("commit", "-qm", "branch work")
+    (sx.root / "code.py").write_text("v1\n", encoding="utf-8")  # the base's version
+    (sx.root / "extra.py").unlink()  # the base lacks it
+    expected = ["code.py", "extra.py"]
+    if os.name == "posix":
+        (sx.root / "gone.py").chmod(0o755)
+        expected.append("gone.py")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert _committed(sx, "feature") == expected
+    assert _branch(sx) == "main" and sx.git("status", "--porcelain") == ""
+
+
+def test_sync_keeps_leading_whitespace_in_paths(sx):
+    name = " leading space.txt"
+    (sx.root / name).write_text("mine\n", encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert _remote_show(sx, name) == "mine\n"
+    assert f"\n  {name}\n" in result.stderr
+
+
+def test_sync_drops_an_untracked_file_the_base_holds(sx):
+    sx.git("checkout", "-qb", "feature")
+    sx.git("checkout", "-q", "main")
+    (sx.root / "same.txt").write_text("same\n", encoding="utf-8")
+    _push_all(sx)
+    sx.git("checkout", "-q", "feature")
+    (sx.root / "same.txt").write_text("same\n", encoding="utf-8")
+    head = sx.git("rev-parse", "feature")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert sx.git("rev-parse", "feature") == head
+    assert _branch(sx) == "main" and (sx.root / "same.txt").read_text() == "same\n"
+
+
+@pytest.mark.parametrize("case", ["partial", "untracked-again", "state", "nested", "no-base",
+                                  "worktree"])
+def test_sync_refuses_before_committing(sx, tmp_path, case):
+    _seed(sx)
+    _push_all(sx)
+    sx.git("checkout", "-qb", "feature")
+    _pending_ticket(sx)
+    remote = _remote_head(sx)
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    named = ""
+    if case == "partial":
+        (sx.root / "staged.py").write_text("one\n", encoding="utf-8")
+        sx.git("add", "staged.py")
+        (sx.root / "staged.py").write_text("two\n", encoding="utf-8")
+        named = "the staged version differs from the working file: staged.py"
+    elif case == "untracked-again":
+        sx.git("rm", "-q", "--cached", "staged.py")
+        named = "the staged version differs from the working file: staged.py"
+    elif case == "state":
+        sx.git("add", "coga/tasks/note.md")
+        named = "Coga state is staged: coga/tasks/note.md"
+    elif case == "nested":
+        _clone(sx, sx.root, "inner")
+        named = "nested Git repositories: inner/"
+    elif case == "no-base":
+        sx.git("branch", "-D", "main")
+        named = "`main` has no local branch"
+    else:
+        sx.git("worktree", "add", "-q", str(tmp_path / "wt"), "main")
+        named = "`main` is checked out in another worktree"
+    head, index = sx.git("rev-parse", "HEAD"), sx.git("ls-files", "-s")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert named in result.stderr, result.stderr
+    assert _remote_head(sx) == remote
+    assert "left uncommitted" in result.stderr and "\n  code.py\n" in result.stderr
+    assert result.stderr.endswith("the checkout is on `feature`\n")
+    assert (sx.git("rev-parse", "HEAD"), sx.git("ls-files", "-s")) == (head, index)
+    assert (sx.root / "code.py").read_text() == "edit\n"
+
+
+@pytest.mark.parametrize("case", ["hook", "merge"])
+def test_a_failed_sync_commit_loses_nothing(sx, case):
+    if case == "hook" and os.name != "posix":
+        pytest.skip("shell hook")
+    _seed(sx)
+    _push_all(sx)
+    sx.git("checkout", "-qb", "feature")
+    if case == "merge":
+        sx.git("checkout", "-qb", "side")
+        (sx.root / "side.py").write_text("s\n", encoding="utf-8")
+        sx.git("add", "-A")
+        sx.git("commit", "-qm", "side")
+        sx.git("checkout", "-q", "feature")
+        sx.git("merge", "-q", "--no-ff", "--no-commit", "side")
+    else:
+        hook = sx.root / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho lint failed >&2\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    (sx.root / "new.py").write_text("new\n", encoding="utf-8")
+    _pending_ticket(sx)
+    before = sx.git("rev-parse", "HEAD"), sx.git("ls-files", "-s")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert "published 1 Coga state path(s)" in result.stderr
+    assert "`git commit` failed" in result.stderr
+    assert ("lint failed" if case == "hook" else "merge") in result.stderr
+    assert "\n  code.py\n" in result.stderr and "\n  new.py\n" in result.stderr
+    assert (sx.git("rev-parse", "HEAD"), sx.git("ls-files", "-s")) == before
+    assert (sx.root / "code.py").read_text() == "edit\n"
+    assert (sx.root / "new.py").read_text() == "new\n"
+    assert _branch(sx) == "feature"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="shell hook")
+def test_sync_stops_if_a_hook_adds_ticket_state_to_the_commit(sx):
+    before = _remote_head(sx)
+    hook = sx.root / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho changed > coga/tasks/note.md\n"
+                    "git add coga/tasks/note.md\n", encoding="utf-8")
+    hook.chmod(0o755)
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert "differs from the selected paths: coga/tasks/note.md" in result.stderr
+    assert "(not pushed)" in result.stderr
+    assert _remote_head(sx) == before
+    assert sx.git("show", "HEAD:code.py") == "edit\n"
+
+
+def test_a_failed_publish_stops_sync_before_the_commit(sx, tmp_path):
+    ticket = _ticket(sx, "both") / "ticket.md"
+    _commit_in(_clone(sx, tmp_path), _rel(sx, ticket), "remote\n")
+    ticket.write_text("local\n", encoding="utf-8")
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    head = sx.git("rev-parse", "HEAD")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert "nothing was pushed" in result.stderr
+    assert "left uncommitted:\n  code.py\n" in result.stderr, result.stderr
+    assert sx.git("rev-parse", "HEAD") == head
+
+
+@pytest.mark.skipif(os.name != "posix", reason="shell hook")
+def test_a_rejected_base_push_keeps_the_commit(sx):
+    before = _remote_head(sx)
+    _reject_pushes(sx)
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert "denied" in result.stderr
+    assert "run `git pull --rebase`, then `git push`" in result.stderr
+    assert "committed 1 file(s) on `main`" in result.stderr and "(not pushed)" in result.stderr
+    assert _remote_head(sx) == before
+    assert sx.git("show", "HEAD:code.py") == "edit\n"
+
+
+@pytest.mark.parametrize("state", [True, False])
+def test_sync_never_pushes_commits_it_did_not_make(sx, state):
+    (sx.root / "mine.py").write_text("mine\n", encoding="utf-8")
+    sx.git("add", "mine.py")
+    sx.git("commit", "-qm", "my own commit")
+    head = sx.git("rev-parse", "HEAD")
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    if state:
+        _pending_ticket(sx)
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert "my own commit" in result.stderr, result.stderr
+    assert "left uncommitted:\n  code.py\n" in result.stderr
+    assert ("published 1 Coga state path(s)" in result.stderr) is state
+    assert sx.git("rev-parse", "HEAD") == head
+    assert "mine.py" not in _remote_files(sx, "mine.py")
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_sync_on_a_base_behind_its_remote(sx, tmp_path, blocked):
+    _seed(sx)
+    _push_all(sx)
+    _commit_in(_clone(sx, tmp_path), "code.py" if blocked else "upstream.py", "theirs\n")
+    theirs, head = _remote_head(sx), sx.git("rev-parse", "HEAD").strip()
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    result = _coga(sx, "sync")
+    assert (sx.root / "code.py").read_text() == "edit\n"
+    if blocked:
+        assert result.returncode == 1, result.stderr
+        assert "could not fast-forward `main`" in result.stderr and "code.py" in result.stderr
+        assert (sx.git("rev-parse", "HEAD").strip(), _remote_head(sx)) == (head, theirs)
+    else:
+        assert result.returncode == 0, result.stderr
+        assert sx.git("rev-parse", "HEAD~").strip() == theirs
+        assert _remote_head(sx) == sx.git("rev-parse", "HEAD").strip()
+
+
+def test_sync_fast_forward_already_contains_the_staged_edit(sx, tmp_path):
+    _seed(sx)
+    _push_all(sx)
+    _commit_in(_clone(sx, tmp_path), "code.py", "same\n")
+    theirs = _remote_head(sx)
+    (sx.root / "code.py").write_text("same\n", encoding="utf-8")
+    sx.git("add", "code.py")
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    assert f"fast-forwarded `main` to {theirs[:12]}" in result.stderr
+    assert sx.git("rev-parse", "HEAD").strip() == _remote_head(sx) == theirs
+    assert sx.git("status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("branch", ["main", "feature"])
+@pytest.mark.parametrize("case", ["state", "partial"])
+def test_sync_refuses_an_unsafe_index_before_publishing_state(sx, branch, case):
+    _seed(sx)
+    _push_all(sx)
+    if branch != "main":
+        sx.git("checkout", "-qb", branch)
+    note = _pending_ticket(sx)
+    code = sx.root / "code.py"
+    code.write_text("edit\n", encoding="utf-8")
+    if case == "state":
+        sx.git("add", "coga/tasks/note.md")
+        reason = "Coga state is staged: coga/tasks/note.md"
+    else:
+        sx.git("add", "code.py")
+        code.write_text("another edit\n", encoding="utf-8")
+        reason = "the staged version differs from the working file: code.py"
+    remote, index = _remote_head(sx), sx.git("ls-files", "-s")
+    working = code.read_bytes(), note.read_bytes()
+    result = _coga(sx, "sync")
+    assert result.returncode == 1, result.stderr
+    assert reason in result.stderr and "state left unpublished" in result.stderr
+    assert _remote_head(sx) == sx.git("rev-parse", "HEAD").strip() == remote
+    assert _branch(sx) == branch and sx.git("ls-files", "-s") == index
+    assert (code.read_bytes(), note.read_bytes()) == working
+
+
+@pytest.mark.parametrize("case", ["detached", "no-remote", "unborn"])
+def test_sync_commits_nothing_where_it_cannot_publish(sx, case):
+    if case == "detached":
+        sx.git("checkout", "-q", "--detach")
+    elif case == "no-remote":
+        sx.git("remote", "remove", "origin")
+    else:
+        sx.git("checkout", "-q", "--orphan", "fresh")
+    note = _pending_ticket(sx)
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    remote = _remote_head(sx)
+    result = _coga(sx, "sync")
+    assert result.returncode == 0, result.stderr
+    reason = {"detached": "detached", "no-remote": "no remote", "unborn": "no commit yet"}
+    assert reason[case] in result.stderr and "unpublished" in result.stderr
+    assert _remote_head(sx) == remote
+    if case == "unborn":
+        assert sx.git("branch", "--list", "fresh") == ""
+    else:
+        assert sx.git("rev-parse", "HEAD").strip() == remote
+    assert note.exists() and (sx.root / "code.py").exists()
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_session_end_and_nested_sync_commit_only_coga_state(sx, nested):
+    sx.git("checkout", "-qb", "feature")
+    pending = sx.coga_os / "tasks" / "README.md"
+    pending.write_text("n\n", encoding="utf-8")
+    sx.git("add", "coga/tasks/README.md")
+    (sx.root / "code.py").write_text("edit\n", encoding="utf-8")
+    head = sx.git("rev-parse", "HEAD")
+    if nested:
+        result = _coga(sx, "sync", COGA_SESSION_ROOT=str(sx.coga_os.resolve()))
+    else:
+        result = _stub(sx)
+    assert result.returncode == 0, result.stderr
+    assert "published" in result.stderr
+    assert _remote_show(sx, "coga/tasks/README.md") == "n\n"
+    assert sx.git("rev-parse", "HEAD") == head and _branch(sx) == "feature"
+    assert "?? code.py" in sx.git("status", "--porcelain")
+    assert "code.py" not in _remote_files(sx, "code.py")
 
 
 def _merged_branch(sx, tmp_path) -> tuple[Path, Path, Path]:
@@ -1276,7 +1643,7 @@ def test_local_ref_lock_after_push_warns_and_allows_catch_up_on_retry(sx):
         # From a shell, sync will not switch onto a base that missed the publish.
         refused = _coga(sx, "sync")
         assert refused.returncode == 1, refused.stderr
-        assert "not switching: the local base did not catch up" in refused.stderr
+        assert "the local checkout did not catch up" in refused.stderr
         assert sx.git("branch", "--show-current").strip() == "feature"
     finally:
         lock.unlink()

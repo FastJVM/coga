@@ -17,22 +17,28 @@ def sync(
     task: Optional[str] = typer.Argument(
         None,
         help="Task ID or id-slug (any unique prefix). Omit to publish all "
-        "unpublished Coga state now (the session exit).",
+        "unpublished Coga state now and, from a shell, commit every other change.",
     ),
 ) -> None:
-    """Publish now: all unpublished Coga state, or one ticket's `exit` script.
+    """Publish Coga state or run one ticket's `exit` script.
 
-    With no argument, run the `[session] exit` script (default
-    `git/session-exit`) now and exit with its code, even inside another
-    `coga` process: it is the retry after a failed session publish. Run from
-    a shell on a ticket branch, it then switches to the base, dropping only
-    files the base already holds.
+    With no argument, run the session exit script (default `git/session-exit`)
+    and return its exit code. Use this to retry a failed session publish.
+    Inside a launch, the default script publishes only Coga state.
 
-    With a ticket, run its workflow `exit` script as a step change would: the
-    manual publish path, for example after a rejected push or offline work.
-    It writes no lifecycle state: the script gets the same ticket environment
-    the kernel gives it after `bump`, `mark done|canceled` or `block`.
-    Success clears a recorded `exit` failure; failure records one.
+    From a shell, the default script checks the branch and index first.
+    Staged Coga state or a detached HEAD stops it before publication.
+    After publishing state it commits all other changes, including
+    untracked files Git does not ignore. On a feature branch it keeps the
+    commit local and switches to the base. On the base it pushes directly
+    without a PR. Check for secrets before running. The report lists every
+    file committed.
+
+    With a ticket, run its workflow `exit` script as a step change would,
+    for example after a rejected push or offline work. This leaves lifecycle
+    state unchanged and gives the script the same ticket environment as
+    `bump`, `mark done|canceled` or `block`. Success clears a recorded
+    `exit` failure. A failure records one.
     """
     if task is None:
         try:
@@ -44,8 +50,8 @@ def sync(
         if not cfg.session_exit:
             typer.echo("[session] exit is empty; session publication is disabled.")
             return
-        # Only a sync run from a shell leaves the branch; one nested in a
-        # launch must not pull a working agent off its ticket branch.
+        # Only a sync run from a shell commits other files and leaves the
+        # branch; one nested in a launch must not disturb a working agent.
         code = run_session_exit(cfg, ("--leave",) if owns_session() else ())
         if code:
             raise typer.Exit(code)
