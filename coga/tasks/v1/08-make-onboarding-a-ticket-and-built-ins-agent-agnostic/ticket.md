@@ -1,6 +1,6 @@
 ---
 title: Make onboarding a launched ticket and built-in commands agent-agnostic
-status: active
+status: done
 owner: nicktoper
 created: 2026-11-30 21:59
 workflow:
@@ -32,7 +32,6 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
