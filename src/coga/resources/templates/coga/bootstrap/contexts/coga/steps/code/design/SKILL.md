@@ -7,7 +7,7 @@ description: Agent step that turns a thin ticket into an implementable spec — 
 
 You are turning a thin ticket into something an implementer can pick up
 without guessing. Write the spec on the ticket itself. The workflow's step
-scripts handle its Git handoff. The later `code/implement` step builds it
+scripts handle its Git handoff. The later `coga/steps/code/implement` step builds it
 from the recorded intent.
 
 ## Order of operations

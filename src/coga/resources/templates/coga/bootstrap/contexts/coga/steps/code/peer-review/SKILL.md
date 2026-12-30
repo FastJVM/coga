@@ -7,7 +7,9 @@ Read the ticket and its `## Dev` record. Switch to the recorded branch
 if needed and stop if Git refuses. Read `coga/git` and
 `coga/pr-publication/preparation`.
 
-Review the full diff against the recorded base. Check normal entry points,
+Review the full diff against the recorded base, in this session: do not start
+another agent CLI from its shell
+([coga/sandboxes](../../../sandboxes/SKILL.md#restricted-sandboxes)). Check normal entry points,
 behavioral changes, data compatibility and failure paths. Run the required
 verification. Discuss blockers through session conduct.
 
@@ -24,8 +26,10 @@ Permission to correct code does not extend to dropping commits. Add
 corrections as new commits, and do not amend or squash commits the remote
 already has. To reconcile with the base, run the local or packaged
 `git/ticket-enter/run.py rebase` with the ticket environment, which keeps
-the live ticket. Then push with `git push --force-with-lease`, so a remote
-commit you have not fetched stops the push instead of being lost. If a
+the live ticket. Do not push the rebased branch by hand: the step's exit
+script pushes it with a lease and a reflog check, so a remote commit your
+branch does not include stops the push instead of being lost
+([step scripts](../../../git/step-scripts/SKILL.md#branch-step-scripts)). If a
 rebase or push would discard a commit on the remote branch or the base,
 stop and ask the owner. Review and verify the rebased head before
 recording `reviewed:` and `## PR`.
