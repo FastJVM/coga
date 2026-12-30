@@ -41,7 +41,7 @@ do not rewrite a live snapshot or advance it by editing YAML. Frozen example:
     workflow:
       name: code/with-review                # Selected workflow name.
       enter: git/ticket-enter              # Optional step scripts: run.py before each step,
-      exit: git/ticket-exit                #   and after each step change.
+      exit: git/ticket-exit                #   and after each step change or unfinished session.
       steps:
         - name: implement                  # Ordered step name.
           contexts:                        # Optional procedure contexts for this step; else its inline section.

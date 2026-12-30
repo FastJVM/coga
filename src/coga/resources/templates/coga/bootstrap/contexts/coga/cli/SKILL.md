@@ -34,7 +34,7 @@ output. State files use UTF-8 and LF.
 | `owner` | [coga/tickets](../tickets/SKILL.md#owner-and-relationships) |
 | `mark`, `bump`, `block` | [coga/lifecycle](../lifecycle/SKILL.md), [coga/workflows](../workflows/SKILL.md) |
 | `unblock` → `launch bootstrap/unblock --` | [command ticket](../../../unblock/ticket.md) |
-| `sync` (no argument: publish unpublished Coga state now and, from a shell, leave a feature branch for the base; `sync <ticket>`: rerun the ticket workflow's `exit` script) | [coga/git/step-scripts](../git/step-scripts/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
+| `sync` (publish Coga state and, from a shell, commit other changes and push on the base or return to it from a feature branch) and `sync <ticket>` (rerun the ticket workflow's `exit` script) | [coga/git/step-scripts](../git/step-scripts/SKILL.md#manual-publish-coga-sync), [coga/workflows](../workflows/SKILL.md#step-scripts) |
 | `delete` | [coga/tickets/discovery](../tickets/discovery/SKILL.md#deleting-a-task) |
 | `retire` → `launch bootstrap/retire --` (manual, one ticket: deletes a done ticket, launches a review for a canceled one; Dream's Phase 4 retires eligible done and canceled tickets on its weekly run) | packaged `bootstrap/retire/ticket.md`, [coga/lifecycle](../lifecycle/SKILL.md) |
 | `close-merged` → `launch bootstrap/close-merged --` (closes the owner's final-gate tickets whose PR merged; `--dry-run` previews) | [command ticket](../../../close-merged/ticket.md) |
@@ -90,7 +90,8 @@ except help, `--version`, read-only launches (`status`, `show`, `usage`),
 `recurring` and its subcommands, `run recurring-scan`, `init`, `uninstall` and
 `sync` with no argument, which
 publishes itself. The command keeps its own exit status if automatic publication fails.
-`coga sync` retries publication and returns the publisher’s exit status.
+`coga sync` retries publication and returns the publisher’s exit status. From a
+shell it also commits every other change ([manual publish](../git/step-scripts/SKILL.md#manual-publish-coga-sync)).
 
 `sync` is reserved for the built-in. Rename or remove an existing `[aliases]`
 entry named `sync` before running commands in that checkout.
