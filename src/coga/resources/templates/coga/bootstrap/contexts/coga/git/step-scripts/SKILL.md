@@ -61,7 +61,12 @@ checkouts refuse. [Recurring publication](../../recurring/SKILL.md#publication)
    Fetching someone else's push alone cannot authorize replacing it.
    Missing reflog history can prevent a rewrite.
    Other tickets' staged changes stay staged. Unstage any
-   changes to the carried ticket files before switching. On the
+   changes to the carried ticket files before switching.
+   An unstaged change to another ticket or log that the local base already
+   holds, such as a ticket created and published from the branch, does not
+   block the switch: the script drops the copy and the base supplies the same
+   bytes. Git still refuses if the base's version differs, and every file
+   stays as it was. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
    Because it commits everything outside Coga state, a process that outlives
