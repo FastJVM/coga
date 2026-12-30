@@ -1,6 +1,6 @@
 ---
 title: Make megalaunch loop until no approved work is left
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-10 15:42
 contexts:
@@ -36,7 +36,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
