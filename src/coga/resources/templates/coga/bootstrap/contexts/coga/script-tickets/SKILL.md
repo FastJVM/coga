@@ -112,7 +112,10 @@ A script child receives `COGA_DONE_SENTINEL` as an empty string, which
 indicates that no supervisor is polling for its completion. The launcher
 clears inherited `COGA_SUPERVISED`, `COGA_EXPECTED_TASK`, `COGA_EXPECTED_STEP`,
 `COGA_EXPECTED_AGENT`, and `COGA_ASSIST_AGENT`. These environment rules keep
-script completion from ending an outer agent session. A stateless
+script completion from ending an outer agent session. A stateless command
+run from a supervised agent session instead receives that agent's nickname in
+`COGA_INVOKING_AGENT`. It is attribution only: it says who ran the command,
+not who made the decision, and grants no authority. `coga unblock` uses it. A stateless
 agent-backed command ends its own session from
 the agent with `coga mark done bootstrap/<name>`
 ([coga/cli](../cli/SKILL.md#stateless-command-completion)); the `bootstrap/slack`
@@ -124,7 +127,7 @@ The namespace is exactly `COGA_TASK_SLUG`,
 `COGA_TASK_DIR`, `COGA_TASK_TICKET`, `COGA_TASK_BLACKBOARD`,
 `COGA_TASK_STEP`, `COGA_COGA_OS_ROOT`, `COGA_REPO_ROOT`,
 `COGA_SCRIPT_TASK`, `COGA_ASSIST_AGENT`, the stateless command's
-`COGA_INVOCATION_CWD`, and the
+`COGA_INVOCATION_CWD` and `COGA_INVOKING_AGENT`, and the
 parser-only `COGA_SCRIPT_HELP` and read-only dispatch's
 `COGA_SCRIPT_READ_ONLY`. There is no
 `COGA_TASK_LOG`. Each launch clears every key, then sets the slug, task directory, ticket path, Coga root, and host repo root,
