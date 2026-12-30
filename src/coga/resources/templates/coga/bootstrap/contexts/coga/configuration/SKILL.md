@@ -155,16 +155,19 @@ Limits with OpenCode, most of which apply to any agent added this way:
   temporary file outside the repo. Stay present, check the requested path
   against the prompt file Coga printed and choose "Allow once" for each
   read. "Allow always" can grant access to the entire shared directory
-  (`/tmp/*`). An animation behind the question keeps the quiet check from
-  firing, so an unattended queue waits for its ticket budget
-  ([coga/megalaunch](../megalaunch/SKILL.md)).
+  (`/tmp/*`). In an unattended queue the spinner behind the question
+  does not delay the [quiet check](../launch/SKILL.md#quiet-checks-and-handoff).
+  Esc can dismiss the question, letting OpenCode answer the check and continue.
 - When Coga stops OpenCode, its final lines can overwrite the agent's exit
   banner. The terminal remains usable.
 - A misspelled or retired model name gives no error. OpenCode silently uses
   its own default model, possibly under other data terms. Check the model name
   under the input box, and run `opencode models` for the current list.
 - One Esc does not interrupt a command OpenCode is running, so a session-limit
-  wrap-up request waits for that command to finish.
+  wrap-up request waits for that command to finish. It shows only a spinner
+  while a command prints nothing. If that lasts longer than
+  `liveness_interval`, the quiet check may go unanswered and stop the session,
+  so raise the interval for such jobs.
 - OpenCode loads its global configuration in every launch. The tools of a large
   MCP server can fill a free model's context before any work starts, and they
   are available to that model.

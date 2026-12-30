@@ -274,6 +274,19 @@ def test_liveness_interval_terminates_silent_child(
 
 
 @posix_pty_only
+def test_liveness_interval_terminates_spinner_only_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A spinner behind an unanswered question does not hold off the check."""
+    spin = r"stty -echo; while true; do printf '\033[9;6H\033[38;2;245;167;66m⠦\033[0m'; sleep 0.05; done"
+    outcome = _run_through_pty_limits(
+        monkeypatch, ["bash", "-c", spin], liveness_interval=0.5, session_limit=8
+    )
+    assert (outcome.exit_code, outcome.kind) == (_TIMEOUT_EXIT_CODE, "timeout")
+    assert outcome.reason.startswith("no answer to liveness check (quiet 0.5s")
+
+
+@posix_pty_only
 def test_liveness_interval_does_not_fire_on_self_exit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

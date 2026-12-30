@@ -291,3 +291,41 @@ def test_fragmented_control_string_payload_is_never_a_reply(introducer: bytes) -
     assert not reply.matched
     reply.feed(b"DTARWVJB visible.")
     assert reply.matched and reply.status == " visible."
+
+
+# Live OpenCode 1.18.9, 40 x 120 PTY: the spinner beside a permission question,
+# and the bar it adds while a command runs.
+SPINNER = (
+    "\x1b[?2026h\x1b[?25l\x1b[9;6H\x1b[38;2;245;167;66m\x1b[48;2;10;10;10m⠦"
+    "\x1b[0m\x1b[0m\x1b[39;4H\x1b[38;2;92;156;245m■⬝⬝\x1b[0m\x1b[?2026l"
+).encode()
+
+
+@pytest.mark.parametrize("size", [1, 7, 4096])
+def test_symbol_only_animation_is_quiet(size: int) -> None:
+    w = watch()
+    keys = []
+    stream = SPINNER * 9
+    for i in range(0, len(stream), size):
+        w.output(9 * i / len(stream), stream[i:i + size])
+    assert w.activity == 0
+    w.tick(10, False, keys.append)
+    assert keys == [b"\x1b"]
+
+
+@pytest.mark.parametrize("text", ["7", "Finagling…", "作業中"])
+def test_text_behind_a_spinner_is_activity(text: str) -> None:
+    w = watch()
+    for byte in SPINNER + text.encode() + SPINNER:
+        w.output(9, bytes([byte]))
+    assert w.activity == 9
+    assert w.tick(18, False, pytest.fail) is None
+
+
+def test_title_animation_is_quiet_and_unreadable_escape_is_activity() -> None:
+    w = watch()
+    w.output(5, b"\x1b]0;busy 12")
+    w.output(6, b"s\x07")
+    assert w.activity == 0
+    w.output(7, b"\x1b]0;" + b"x" * 4097)
+    assert w.activity == 7
