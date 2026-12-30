@@ -390,7 +390,8 @@ def run_ticket(
                     return finish("refused", code or 2, f"unreadable ticket: {exc}", exc)
                 if after is not None and after.status == "blocked":
                     asks = open_blockers(ref.ticket_path)
-                    if not session or session_kind != "timeout" or any(ask not in prior for ask in asks):
+                    failed_session = session and (code or session_kind == "timeout")
+                    if not failed_session or any(ask not in prior for ask in asks):
                         return finish("blocked", code, "; ".join(ask.reason for ask in asks) or "blocked")
             if session and session_kind == "timeout":
                 return finish("timeout", code, session.termination_reason or "liveness limit reached without a done signal")

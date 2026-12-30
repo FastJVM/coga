@@ -2032,3 +2032,46 @@ def test_return_to_start_branch_leaves_a_replaced_attachment_in_place(te):
 
     assert live.read_text(encoding="utf-8") == "unique draft\n"
     assert _branch(repo) == "coga/side"
+
+
+def test_megalaunch_refused_blocked_script_does_not_stop_the_queue(mega):
+    """Nothing ran, so code already in the checkout is not this ticket's."""
+    from coga.blackboard import append_blocker
+
+    repo, ref, other, actions, started, run = mega
+    _plain(repo, ref, other)
+    append_blocker(ref.ticket_path, actor="human", reason="Which region?")
+    _set_status(ref, "blocked")
+    (ref.path / "ticket.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+    (repo.root / "wip.py").write_text("mine\n", encoding="utf-8")
+
+    result = run(selection=[ref.id_slug, other.id_slug])
+
+    row = next(row for row in result.results if row.slug == ref.id_slug)
+    assert row.outcome == "blocked" and not row.launched
+    assert "exited with code" not in row.detail
+    assert started and started[0][0] == other.id_slug
+
+
+@pytest.mark.parametrize("child", ["agent", "script"])
+def test_megalaunch_reports_a_failed_child_on_a_blocked_ticket_as_failed(mega, child):
+    from coga.blackboard import append_blocker
+
+    repo, ref, other, actions, started, run = mega
+    _plain(repo, ref, other)
+    if child == "agent":
+        append_blocker(ref.ticket_path, actor="human", reason="Which region?")
+        _set_status(ref, "blocked")
+        actions[ref.id_slug] = lambda: 7
+    else:
+        (ref.path / "ticket.py").write_text(
+            "import os, subprocess, sys\n"
+            "subprocess.run([sys.executable, '-m', 'coga.cli', 'block', '--task',\n"
+            "    os.environ['COGA_TASK_SLUG'], '--reason', 'Which region?'], check=True)\n"
+            "raise SystemExit(7)\n", encoding="utf-8")
+
+    result = run(selection=[ref.id_slug, other.id_slug])
+
+    row = next(row for row in result.results if row.slug == ref.id_slug)
+    assert row.outcome == "failed" and row.launched and "code 7" in row.detail
+    assert started[-1][0] == other.id_slug

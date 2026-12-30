@@ -70,7 +70,7 @@ unchanged.
 
 1. a delegated recurring run: the recurring run's owner. The session's own
    ticket is the `bootstrap/<name>` delegate, so
-   `recurring_runner._run_delegated_task` passes the owner down as
+   `recurring_runner.run_delegated_task` passes the owner down as
    `delegated_run_owner`;
 2. a `coga ticket` authoring session (`stateless_identity`): the configured
    `user`, whatever ticket is being edited;

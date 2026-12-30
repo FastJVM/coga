@@ -1536,10 +1536,13 @@ def _queue_result(
     elif reason == "handoff":
         outcome = "completed" if attempted else "skipped-human-gate"
     elif reason == "blocked":
-        outcome = "blocked"
-        # A failed session on a blocked ticket may have left work behind.
-        recover = bool(result.exit_code)
-        if recover:
+        failed_child = result.launched and result.exit_code
+        # A script that blocks and then fails is a failure. An agent that
+        # records a new ask is blocked however its session ends, but a failed
+        # one may have left work behind.
+        outcome = "failed" if failed_child and result.executor == "script" else "blocked"
+        recover = bool(failed_child)
+        if failed_child:
             detail += f"; {result.executor} exited with code {result.exit_code}"
     elif reason in {"done", "canceled"}:
         outcome = "completed" if reason == "done" else "canceled"

@@ -69,7 +69,8 @@ for up to eight steps. A script and agent on the same step count once.
 Reaching a human handoff or finishing on step eight succeeds. Starting
 a ninth step fails. An agent leaving the same step active fails the row,
 even when it cleared a blocker. A new ask at wrap-up counts as blocked
-even if the session later timed out.
+even if the session later timed out or failed, unless the checkout then needs
+[recovery](#recovery). A script that blocks and then fails is a `failed` row.
 
 A deleted ticket counts as completed after an agent, including a nonzero
 agent exit. A script deleting its ticket counts as completed only on exit
