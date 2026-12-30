@@ -59,6 +59,10 @@ class AgentType:
     # Coga's launch env — e.g. `--no-daemon` for Codex, whose shared
     # app-server daemon otherwise runs shell commands with its own env.
     launch_args: str = ""
+    # Flag that introduces the prompt (e.g. `--prompt`) for a CLI that does not
+    # read its first positional argument as the first user message. Split with
+    # shlex and placed right before that message. Empty means positional.
+    prompt_flag: str = ""
     # Optional argv override for discussion prompts (`coga chat`, `coga ticket`):
     # the composed prompt rides as system/developer context instead of becoming
     # the agent's first user message. Parsed via `shlex.split`; the literal
@@ -605,6 +609,7 @@ _ALLOWED_AGENT_KEYS: frozenset[str] = frozenset({
     "name_flag",
     "session_id_flag",
     "launch_args",
+    "prompt_flag",
     "discussion",
     "peer",
 })
@@ -761,6 +766,12 @@ def _parse_agents(raw: dict, local_raw: dict | None = None) -> dict[str, AgentTy
                 f"agents.{name}.launch_args must be a string "
                 f"(got {type(launch_args).__name__})"
             )
+        prompt_flag = data.get("prompt_flag", "")
+        if not isinstance(prompt_flag, str):
+            raise ConfigError(
+                f"agents.{name}.prompt_flag must be a string "
+                f"(got {type(prompt_flag).__name__})"
+            )
         peer = data.get("peer")
         if peer is not None and not isinstance(peer, str):
             raise ConfigError(
@@ -775,6 +786,7 @@ def _parse_agents(raw: dict, local_raw: dict | None = None) -> dict[str, AgentTy
             name_flag=data.get("name_flag", ""),
             session_id_flag=session_id_flag,
             launch_args=launch_args,
+            prompt_flag=prompt_flag,
             discussion=discussion,
             peer=peer,
         )

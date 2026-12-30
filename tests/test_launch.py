@@ -89,6 +89,7 @@ def _agent(
     session_id_flag: str = "",
     discussion: str = "",
     launch_args: str = "",
+    prompt_flag: str = "",
 ) -> AgentType:
     return AgentType(
         name="x",
@@ -99,6 +100,7 @@ def _agent(
         session_id_flag=session_id_flag,
         discussion=discussion,
         launch_args=launch_args,
+        prompt_flag=prompt_flag,
     )
 
 
@@ -327,6 +329,84 @@ def test_build_command_discussion_falls_back_when_template_unset() -> None:
     assert cmd == ["my-cli", "orient body"]
 
 
+def test_build_command_prompt_flag_sits_right_before_the_prompt() -> None:
+    agent = _agent(
+        name_flag="-n", session_id_flag="--session-id",
+        launch_args="-m free", prompt_flag="--prompt",
+    )
+    assert build_agent_command(agent, prompt="p", name="T", session_id="s") == [
+        "my-cli", "-m", "free", "-n", "T", "--session-id", "s", "--prompt", "p",
+    ]
+
+
+@pytest.mark.parametrize(("flag", "tokens"), [("", []), ("--prompt", ["--prompt"])])
+def test_build_command_without_template_merges_the_kickoff(
+    flag: str, tokens: list[str]
+) -> None:
+    cmd = build_agent_command(
+        _agent(prompt_flag=flag), prompt="body\n", discussion=True, kickoff="Begin"
+    )
+    assert cmd == ["my-cli", *tokens, "body\nBegin"]
+
+
+@pytest.mark.parametrize(("flag", "tokens"), [("", []), ("--prompt", ["--prompt"])])
+def test_build_command_with_template_keeps_the_kickoff_separate(
+    flag: str, tokens: list[str]
+) -> None:
+    agent = _agent(discussion="--system {prompt}", prompt_flag=flag)
+    assert build_agent_command(
+        agent, prompt="body\n", discussion=True, kickoff="Begin"
+    ) == ["my-cli", "--system", "body\n", *tokens, "Begin"]
+    assert build_agent_command(agent, prompt="body\n", discussion=True) == [
+        "my-cli", "--system", "body\n",
+    ]
+
+
+@pytest.mark.parametrize("discussion", ["", "--system {prompt}"])
+def test_windows_plan_orders_arguments_like_posix(
+    tmp_path: Path, discussion: str
+) -> None:
+    exe = tmp_path / "my-cli.exe"
+    exe.touch()
+    agent = _agent(prompt_flag="--prompt", discussion=discussion)
+    plan = launch_module._plan_windows_agent_command(
+        agent, env={"PATH": str(tmp_path), "PATHEXT": ".exe"}, prompt="body\n",
+        prompt_file=tmp_path / "p.md", marker_line="coga-launch: m",
+        discussion=True, kickoff="Begin",
+    )
+    posix = build_agent_command(agent, "body\n", discussion=True, kickoff="Begin")
+    assert list(plan.argv)[1:] == posix[1:]
+
+
+def test_windows_batch_plan_accepts_a_merged_kickoff(tmp_path: Path) -> None:
+    """A .cmd agent refuses raw line breaks, so the kickoff must join its
+    U+2028 pointer without adding one."""
+    (tmp_path / "my-cli.cmd").touch()
+    plan = launch_module._plan_windows_agent_command(
+        _agent(prompt_flag="--prompt"),
+        env={"PATH": str(tmp_path), "PATHEXT": ".cmd"}, prompt="body\n",
+        prompt_file=tmp_path / "p.md", marker_line="coga-launch: m",
+        discussion=True, kickoff="Begin (new ticket)",
+    )
+    assert plan.batch
+    assert plan.argv[-2] == "--prompt"
+    assert plan.argv[-1].endswith("\u2028coga-launch: m\u2028Begin (new ticket)")
+    assert not {"\r", "\n"} & set("".join(plan.argv))
+
+
+@pytest.mark.parametrize("discussion", ["", "-c developer_instructions={prompt}"])
+def test_console_command_line_never_prints_the_prompt(discussion: str) -> None:
+    prompt = "secret body\n"
+    cmd = build_agent_command(
+        _agent(prompt_flag="--prompt", discussion=discussion), prompt,
+        discussion=True, kickoff="Begin",
+    )
+    line = launch_module._format_agent_command_for_console(cmd, prompt)
+    assert "secret body" not in line
+    assert f"<prompt-text {len(prompt)} chars>" in line
+    assert "Begin" in line
+
+
 def test_argv_prompt_passes_small_prompt_verbatim(tmp_path: Path) -> None:
     prompt_file = tmp_path / "prompt.md"
     assert _argv_prompt("full prompt text", prompt_file) == "full prompt text"
@@ -469,6 +549,44 @@ def test_spawn_agent_session_appends_kickoff_for_codex(
             "Begin",
         ]
     ]
+
+
+def test_spawn_agent_session_merges_kickoff_behind_prompt_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    ref = TaskRef(slug="draft-ticket", path=tmp_path / "draft-ticket")
+    ref.path.mkdir()
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(
+        "coga.launch.compose_prompt",
+        lambda cfg, ref, ticket, **kwargs: "# Coga task\nbody",
+    )
+    monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
+    _pin_launch_marker(monkeypatch)
+
+    spawn_agent_session(
+        SimpleNamespace(repo_root=tmp_path),
+        ref,
+        _ticket(),
+        _agent(prompt_flag="--prompt", launch_args="-m free"),
+        env={},
+        actor="human:marc",
+        log_message="launched",
+        discussion=True,
+        kickoff="Begin",
+    )
+
+    assert calls == [
+        ["my-cli", "-m", "free", "--prompt",
+         "# Coga task\nbody" + _MARKER_SUFFIX + "Begin"]
+    ]
+    out = capsys.readouterr()
+    assert "# Coga task" not in out.out + out.err
 
 
 def test_spawn_agent_session_uses_precomposed_prompt_without_rederiving_it(

@@ -229,6 +229,7 @@ an approval dialog. Agent approval policy stays in force. The deadline
 never moves, so a very short limit may expire before Enter. A keystroke
 interrupts injection. Submit or explicitly cancel a draft to allow checks
 and wrap-up. Newlines inside a bracketed paste leave the draft open.
+A terminal's own replies and mouse movement are not a draft.
 A pending Coga command defers supervisor input and the
 terminal-ticket backstop. Without a hard limit this can defer the first
 Enter indefinitely. An already submitted check's grace still runs until

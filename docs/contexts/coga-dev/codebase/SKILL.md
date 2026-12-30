@@ -145,7 +145,9 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `workflows/_scripts/<ref>/`) is in `paths.py`;
   `launch_script.resolve_step_script` uses `resolve_script_library`.
 - `dependencies.py` (supporting-tool install manifest, supported agent CLI
-  scan order, and the shared missing-agent requirement).
+  scan order, and the shared missing-agent requirement). Each `AGENT_CLIS`
+  record needs a matching packaged `[agents.*]` table;
+  `tests/test_dependencies.py` enforces the parity.
 - `notification/`,
   `text.py` (shared ANSI stripper), `reminders.py` (sweep harness for
   downstream scripts).
