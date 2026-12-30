@@ -15,3 +15,10 @@ Residual 1 of detect-stranded-ticket-writes-across-checkouts, spun back to a dra
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: no detection of unpublished blackboard notes in other checkouts
