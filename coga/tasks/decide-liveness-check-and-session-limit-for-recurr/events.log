@@ -10,3 +10,4 @@
 2026-12-22 21:20 v1 [decide-liveness-check-and-session-limit-for-recurr] [system] launched as a script (run.py)
 2026-12-22 21:20 v1 [decide-liveness-check-and-session-limit-for-recurr] [system] advanced to step 4 (review) → nicktoper
 2026-12-22 21:20 v1 [decide-liveness-check-and-session-limit-for-recurr] [system] script exited with code 0
+2026-12-30 09:12 v1 [decide-liveness-check-and-session-limit-for-recurr] [human:nicktoper] task done — PR merged: https://github.com/FastJVM/coga/pull/1409
