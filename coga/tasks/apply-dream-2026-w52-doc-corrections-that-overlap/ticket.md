@@ -1,6 +1,6 @@
 ---
 title: Apply Dream 2026-W52 doc corrections that overlap open PRs
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-21 12:25
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
