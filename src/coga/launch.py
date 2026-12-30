@@ -403,6 +403,12 @@ def commit_launch_preparation(
         append_log(cfg, ref.id_slug, actor, preparation_log_message(ticket))
 
 
+def launch_exit_status(exc: SystemExit | NotificationExit) -> int:
+    """The process status an exit-shaped exception stands for."""
+    code = exc.code if isinstance(exc, SystemExit) else exc.exit_code
+    return code if isinstance(code, int) else (0 if code is None else 1)
+
+
 @contextmanager
 def _launch_error_boundary() -> Iterator[None]:
     """Translate signals and exit-shaped failures after internal cleanup."""
@@ -411,9 +417,8 @@ def _launch_error_boundary() -> Iterator[None]:
     except (TaskValidationError, run_state.RunStateError) as exc:
         raise LaunchBail(2, str(exc)) from exc
     except (SystemExit, NotificationExit) as exc:
-        code = exc.code if isinstance(exc, SystemExit) else exc.exit_code
-        status = code if isinstance(code, int) else (0 if code is None else 1)
-        raise LaunchBail(status, code if isinstance(code, str) else "") from exc
+        code = getattr(exc, "code", None)
+        raise LaunchBail(launch_exit_status(exc), code if isinstance(code, str) else "") from exc
 
 
 def _plain_report(message: str, *, fg: str | None = None, err: bool = False,

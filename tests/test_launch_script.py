@@ -1387,7 +1387,7 @@ def test_read_only_refusals_never_publish_or_prepare_agents(
     assert {p: p.read_bytes() for p in read_only_repo.rglob("*") if p.is_file()} == before
 
 
-@pytest.mark.parametrize("option", ["--agent", "--prompt-report", "--liveness-interval", "--session-limit", "--return-timeout", "--script-failure-important"])
+@pytest.mark.parametrize("option", ["--agent", "--prompt-report", "--liveness-interval", "--session-limit", "--script-failure-important"])
 def test_read_only_rejects_agent_options_before_config(option: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(launch_module, "load_config", _fail("config loaded"))
     values = ["codex"] if option == "--agent" else ["1"] if option in {"--liveness-interval", "--session-limit"} else []

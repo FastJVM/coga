@@ -2596,6 +2596,32 @@ def test_sweep_records_delegated_timeout_as_timed_out(
     assert "failed (the runner blocked it: timed out after" in line
 
 
+def test_sweep_records_a_delegate_ended_by_a_signal(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The signal ends the launch, not the sweep: the run is blocked."""
+    shutil.rmtree(repo / "recurring" / "weekly-check")
+    _write_delegating_template(repo, "delegate-check")
+    monkeypatch.chdir(repo)
+    _allow_interactive_recurring(monkeypatch)
+    recorded = _capture_outcomes(monkeypatch)
+    actors: list[str] = []
+
+    def fake_launch(cfg, target, options, scope) -> LaunchResult:  # type: ignore[no-untyped-def]
+        actors.append(options.actor)
+        raise SystemExit(143)
+
+    monkeypatch.setattr("coga.launch.run_ticket", fake_launch)
+
+    result = CliRunner().invoke(app, ["recurring"])
+
+    assert result.exit_code == 2, result.output
+    assert actors == [f"human:{load_config(repo).current_user}"]
+    assert (recorded[0].result, recorded[0].exit_code) == ("unfinished", 143)
+    ticket = Ticket.read(repo / "tasks" / "recurring" / "delegate-check" / "ticket.md")
+    assert ticket.status == "blocked"
+
+
 def test_named_recurring_delegate_timeout_fails_and_remains_retryable(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

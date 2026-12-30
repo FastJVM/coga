@@ -20,7 +20,7 @@ from coga.compose import LaunchContext
 from coga.config import Config, ConfigError, ConfigParseError, in_recurring_worktree, load_config
 from coga.launch import (
     LaunchBail, LaunchLimits, LaunchOptions, LaunchResult, commit_launch_preparation,
-    interactive_stdio_has_tty,
+    interactive_stdio_has_tty, launch_exit_status,
 )
 from coga.launch_script import SCRIPT_ENTRY_POINT
 from coga.logfile import append_log, append_session_log
@@ -962,9 +962,14 @@ def _launch_period(
             options = LaunchOptions(
                 agent_override=agent_override, launch_context=_recurring_launch_context(interactive),
                 limits=LaunchLimits(liveness_interval, session_limit), handle_signals=True,
+                actor=f"human:{cfg.current_user}",
             )
-            with launch_tmp_scope(cfg) as scope:
-                result = run_delegated_task(cfg, ref, options, scope)
+            try:
+                with launch_tmp_scope(cfg) as scope:
+                    result = run_delegated_task(cfg, ref, options, scope)
+            except (SystemExit, typer.Exit) as exc:
+                # A signal ends this launch, not the sweep: record its outcome.
+                raise LaunchBail(launch_exit_status(exc)) from exc
             if result.detail:
                 typer.echo(result.detail, err=True)
         else:
