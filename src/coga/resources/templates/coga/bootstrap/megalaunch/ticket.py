@@ -283,14 +283,20 @@ class QueueRun:
         return [ref for ref in refs if is_under(ref.directory, target)]
 
     def record(self, result: MegalaunchResult) -> None:
-        """Keep every launch and failure; keep only a slug's latest skip."""
+        """Keep every launch and failure; keep only a slug's latest skip.
+
+        A launched or failed slug drops later skips, except an exit failure:
+        its ticket needs recovery, which the earlier row does not say.
+        """
         result = replace(result, pass_number=self.pass_number)
         earlier = [row for row in self.results if row.slug == result.slug]
         if result.provisional:
-            if any(not row.provisional for row in earlier):
+            skips = [row for row in earlier if row.provisional]
+            if len(skips) < len(earlier) and result.outcome != "skipped-exit-failure":
+                self.results = [row for row in self.results if row not in skips]
                 return
-            if earlier:
-                self.results[self.results.index(earlier[0])] = result
+            if skips:
+                self.results[self.results.index(skips[0])] = result
                 return
         else:
             self.results = [row for row in self.results
@@ -414,6 +420,8 @@ def run_megalaunch(
     except StartBranchError as exc:
         log_checkout_failure(cfg, "system", "megalaunch", "refused to start", str(exc))
         raise MegalaunchError(str(exc)) from exc
+    # Fail on a mistyped directory before the recovery below covers the run.
+    filter_tasks_under([], directory, cfg)
     token = _START_BRANCH.set(start_branch)
     try:
         return _run_megalaunch_from(
@@ -466,8 +474,8 @@ def _run_megalaunch_from(
         cfg, limits, agent_override, max_steps_per_task,
         owner_filter=owner_filter, directory=directory,
     )
-    # Validates the directory up front (fail loud on a typo) and narrows the
-    # queue before any ticket is read, so out-of-scope work is never counted.
+    # Narrow the queue before any ticket is read, so out-of-scope work is
+    # never counted.
     queue = filter_tasks_under(run.list_tasks(), directory, cfg)
     if selection is not None:
         wanted = set(selection)

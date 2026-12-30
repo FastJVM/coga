@@ -157,6 +157,20 @@ def test_megalaunch_unknown_directory_fails_loud(repo: Path) -> None:
         run_megalaunch(cfg, directory="nope")
 
 
+def test_unknown_directory_in_a_dirty_checkout_reports_only_itself(
+    git_repo, monkeypatch: pytest.MonkeyPatch, capsys,
+) -> None:
+    from coga.tasks import UnknownDirectoryError
+
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    (git_repo.root / "notes.py").write_text("x = 1\n", encoding="utf-8")
+
+    with pytest.raises(UnknownDirectoryError):
+        run_megalaunch(load_config(git_repo.coga_os), directory="nope")
+
+    assert "could not return" not in capsys.readouterr().err
+
+
 def test_megalaunch_requires_tty(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3261,6 +3275,20 @@ def test_queue_run_keeps_launches_and_failures_and_only_the_latest_skip(repo: Pa
     assert [(r.slug, r.detail) for r in run.results] == [
         ("b", "done"), ("a", "ran"), ("b", "enter script: no")]
     assert run.failed == {"b"}
+
+
+def test_queue_run_shows_an_exit_failure_found_after_a_launch(repo: Path) -> None:
+    from packaged.megalaunch import MegalaunchResult, QueueLimits, QueueRun
+
+    run = QueueRun(load_config(repo), QueueLimits(None, None, None), None, 8)
+    row = MegalaunchResult
+    run.record(row("a", "completed", "handed off", launched=True))
+    run.record(row("a", "skipped-exit-failure", "old"))
+    run.record(row("a", "skipped-exit-failure", "new"))
+    assert [(r.outcome, r.detail) for r in run.results] == [
+        ("completed", "handed off"), ("skipped-exit-failure", "new")]
+    run.record(row("a", "skipped-human-gate", "recovered"))
+    assert [(r.outcome, r.detail) for r in run.results] == [("completed", "handed off")]
 
 
 @pytest.mark.parametrize("where", ["sweep", "drain", "pick", "check"])

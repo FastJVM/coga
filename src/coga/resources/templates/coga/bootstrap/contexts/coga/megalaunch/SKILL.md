@@ -74,7 +74,7 @@ its step open hands it to the agent. The queue stops a ticket when it
 reaches an owner-held step or a script or agent failure.
 
 A ticket that already carries a `## Step exit failure` section when the queue
-reaches it, with nothing launched for it in this run, reports
+reaches it reports
 `skipped-exit-failure` with the recorded failure and its recovery, and the
 queue continues. This holds for the sweep, `--pick` and the dependency drain,
 which leaves the ticket blocked with its asks unanswered. The run
@@ -237,7 +237,8 @@ skipped-exit-failure, and failed. `Passes:` and `Stopped:` say how far the run g
 `no launchable work left`, `selection finished`, or one of the
 [recovery](#recovery) reasons. Every launch and every failure has its own row,
 marked with its pass when there were several; a ticket that was only skipped
-has one row, the latest. One notification line follows, unless there are no
+has one row, the latest. A launched ticket found later with a recorded exit
+failure also gets a `skipped-exit-failure` row. One notification line follows, unless there are no
 rows. Any `failed` row exits 1, even when later tickets succeed; usage errors
 exit 2.
 
