@@ -324,19 +324,9 @@ def test_resume_switches_to_recorded_branch_with_the_live_ticket(te, monkeypatch
     _agent(monkeypatch, action)
     assert launch(ref.id_slug).exit_code == 0
     branch = read_dev_fields(read_blackboard(ref.ticket_path))["branch"]
-    # The polish session ended without a step change: no exit ran.
-    assert _branch(repo) == branch
+    # The polish session ended without a step change: exit still ran.
+    assert _branch(repo) == "main"
     assert seen == [(branch, "1 (implement)"), (branch, "2 (polish)")]
-
-    # Back on main by hand (as `coga sync` would), then resume: enter switches
-    # to the recorded branch carrying the live ticket.
-    live = ref.ticket_path.read_bytes()
-    events = ref.path / "events.log"
-    live_events = events.read_bytes()
-    repo.git("checkout", "HEAD", "--", _rel(repo, ref.ticket_path), _rel(repo, events))
-    repo.git("switch", "main")
-    ref.ticket_path.write_bytes(live)
-    events.write_bytes(live_events)
     seen.clear()
 
     def polish(env):  # type: ignore[no-untyped-def]
@@ -348,6 +338,89 @@ def test_resume_switches_to_recorded_branch_with_the_live_ticket(te, monkeypatch
     assert seen == [(branch, "2 (polish)")]
     assert _branch(repo) == "main"
     assert _remote_ticket(repo, ref).step == "3 (review)"
+
+
+def test_enter_names_coga_sync_when_local_edits_block_the_switch(te, monkeypatch, capfd):
+    repo, ref, _ = te
+    topic = repo.root / "topic.md"
+    topic.write_text("base\n", encoding="utf-8")
+    repo.git("add", "topic.md")
+    repo.git("commit", "-qm", "topic")
+    repo.git("push", "-q", "origin", "main")
+
+    def edit(env):  # type: ignore[no-untyped-def]
+        topic.write_text("branch\n", encoding="utf-8")
+        return ReplOutcome(0, "natural")
+
+    _agent(monkeypatch, edit)
+    assert launch(ref.id_slug).exit_code == 0
+    assert _branch(repo) == "main"
+    topic.write_text("local edit\n", encoding="utf-8")
+    ref.ticket_path.write_text(ref.ticket_path.read_text(encoding="utf-8") + "\nlive note\n",
+                               encoding="utf-8")
+    live = ref.ticket_path.read_bytes()
+    capfd.readouterr()
+    _agent(monkeypatch, lambda env: pytest.fail("no agent may start"))
+    with pytest.raises(launch_module.LaunchBail):
+        launch(ref.id_slug)
+    err = capfd.readouterr().err
+    assert "would be overwritten by checkout" in err and "topic.md" in err
+    assert "If local changes block the switch, run `coga sync`, then launch again." in err
+    assert _branch(repo) == "main"
+    assert topic.read_text(encoding="utf-8") == "local edit\n"
+    assert ref.ticket_path.read_bytes() == live
+
+
+def test_agent_exec_failure_does_not_publish_existing_work(te, monkeypatch):
+    repo, ref, _ = te
+    local = repo.root / "local.txt"
+    local.write_text("before launch\n", encoding="utf-8")
+    _agent(monkeypatch, lambda env: ReplOutcome(127, "natural", exec_failed=True))
+    with pytest.raises(launch_module.LaunchBail) as stopped:
+        launch(ref.id_slug)
+    assert stopped.value.code == 127
+    assert repo.git("ls-remote", "--heads", "origin", "coga/*") == ""
+    assert local.read_text(encoding="utf-8") == "before launch\n"
+    assert "?? local.txt" in repo.git("status", "--porcelain")
+
+
+@pytest.mark.parametrize("ending", ["quit", "crash", "signal", "timeout"])
+def test_a_session_ending_mid_step_pushes_the_branch_and_returns(te, monkeypatch, ending):
+    """Ctrl-C looks like any other quit, so every ending without a bump counts."""
+    repo, ref, _ = te
+    seen: dict = {}
+
+    def action(env):  # type: ignore[no-untyped-def]
+        seen["branch"] = _branch(repo)
+        (repo.root / "wip.txt").write_text("wip\n", encoding="utf-8")
+        ref.ticket_path.write_text(ref.ticket_path.read_text(encoding="utf-8")
+                                   + "\nhalf done\n", encoding="utf-8")
+        if ending == "signal":
+            raise SystemExit(130)
+        if ending == "timeout":
+            return ReplOutcome(124, "timeout")
+        return ReplOutcome(0, "natural") if ending == "quit" else ReplOutcome(130, "crash")
+
+    _agent(monkeypatch, action)
+    if ending == "quit":
+        assert launch(ref.id_slug).exit_code == 0
+    else:
+        with pytest.raises(launch_module.LaunchBail) as stopped:
+            launch(ref.id_slug)
+        assert stopped.value.code == (124 if ending == "timeout" else 130)
+    assert _branch(repo) == "main" and not (repo.root / "wip.txt").exists()
+    repo.git("fetch", "-q", "origin")
+    assert repo.git("show", f"origin/{seen['branch']}:wip.txt") == "wip\n"
+    remote = _remote_ticket(repo, ref)
+    assert remote.step == "1 (implement)" and "half done" in remote.body
+
+    # The next launch goes back to the work.
+    def resume(env):  # type: ignore[no-untyped-def]
+        assert _branch(repo) == seen["branch"] and (repo.root / "wip.txt").exists()
+        _bump_from(env, ref.id_slug)
+
+    _agent(monkeypatch, resume)
+    assert launch(ref.id_slug).exit_code == 0
 
 
 def test_owner_bump_outside_launch_publishes(te, monkeypatch):
