@@ -88,6 +88,9 @@ step, with the ticket environment and no secrets.
   and launch skips this exit. Recurring runs and
   megalaunch keep their own handling of unfinished sessions.
 
+  Ctrl+C while `exit` runs goes to the script. Coga waits for it to stop, so
+  it can put live files back, then records the interruption as a failure.
+
   To recover, fix the cause and rerun the script with `coga sync <ticket>`,
   which runs `exit` on demand without writing lifecycle state. Or finish the
   failed handoff and delete the section by hand. When rerunning a publishing

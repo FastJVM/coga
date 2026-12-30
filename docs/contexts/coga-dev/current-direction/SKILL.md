@@ -34,7 +34,7 @@ is `coga status` and the ticket bodies; stage posture is
   **Amended 2026-11-25 (owner):** a workflow may declare `enter:` / `exit:`
   step scripts. The kernel stays Git-agnostic: it runs the named workflow
   script's `run.py` before each step starts and once after each step change (`coga
-  bump`, `coga mark done|canceled`, `coga block`), as it runs a step's
+  bump`, `coga mark done|canceled`, `coga block`) or unfinished session, as it runs a step's
   `run:`. The packaged branch workflows declare `git/ticket-enter` /
   `git/ticket-exit`: code goes to the ticket branch, and only the current
   ticket and its log lines are published to the base at each step change, so

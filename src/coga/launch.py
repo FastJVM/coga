@@ -1227,7 +1227,10 @@ class _LaunchInvocation:
                 or before is None or not self.ref.ticket_path.exists()
                 or _diagnostic_ticket_state(self.ref) != before):
             return
-        run_exit_script(self.cfg, self.ref, self.ticket.workflow, after_transition=False)
+        try:
+            run_exit_script(self.cfg, self.ref, self.ticket.workflow, after_transition=False)
+        except KeyboardInterrupt as exc:
+            raise SystemExit(128 + signal.SIGINT) from exc
 
     def _read(self, target: TaskRef | BootstrapRef) -> Ticket:
         """Read the ticket from disk.

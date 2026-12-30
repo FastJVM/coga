@@ -52,8 +52,8 @@ REMOVED_GIT_FIELD_HINT = (
 # Step scripts a workflow may declare at top level: `enter: <script-ref>` runs
 # that script's `run.py` when a step starts (the first step of a launch and each
 # step the supervisor chains); `exit: <script-ref>` runs it on every step change
-# (`coga bump`, `coga mark done|canceled`, `coga block`). The kernel stays
-# Git-free: it only runs the named scripts. Either may be omitted.
+# (`coga bump`, `coga mark done|canceled`, `coga block`) and when a launched
+# session ends without one. The kernel stays Git-free: it only runs the named scripts. Either may be omitted.
 STEP_SCRIPT_KEYS: tuple[str, ...] = ("enter", "exit")
 
 @dataclass(frozen=True)

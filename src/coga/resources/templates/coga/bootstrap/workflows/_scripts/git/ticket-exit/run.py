@@ -22,6 +22,7 @@ message and local state intact. Nothing retries.
 from __future__ import annotations
 
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -159,4 +160,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    # Unwind on SIGTERM too, so a switch in progress puts the live ticket back.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     raise SystemExit(main(sys.argv[1:]))
