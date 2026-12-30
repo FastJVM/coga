@@ -1,7 +1,7 @@
 ---
 title: Megalaunch asks a quiet agent before stopping it, and caps a task at 1 h with
   a handoff
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-18 23:12
 workflow:
@@ -34,7 +34,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 7 (review)
 agent: claude
 contexts:
 - coga-dev/principles
