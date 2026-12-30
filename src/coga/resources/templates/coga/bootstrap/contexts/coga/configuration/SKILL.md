@@ -98,12 +98,26 @@ example here; it was run live on Linux only.
    peer = "claude"
 
    [agents.opencode]
-   cli = "opencode"
+   cli = "env"
    file = "AGENTS.md"
-   launch_args = "-m opencode/deepseek-v4.1-flash-free"
+   launch_args = '''
+   OPENCODE_CONFIG_CONTENT='{"enabled_providers": ["opencode"], "provider": {"opencode": {"whitelist": ["deepseek-v4.1-flash-free"]}}}'
+   opencode -m opencode/deepseek-v4.1-flash-free
+   '''
    prompt_flag = "--prompt"
    peer = "claude"
    ```
+
+   **Check the model before launch.** OpenCode can silently replace an
+   unknown model with a default subject to different data terms. `--prompt`
+   submits before you can check the screen. Run `opencode models --refresh`
+   because the cached list can be stale. Stop if the refresh fails or the
+   exact `provider/model` after `-m` is missing from the list.
+
+   The example limits fallback to one provider and one model. When changing
+   models, keep the model ID in `whitelist` in sync with the part after
+   `opencode/` in `-m`. On POSIX, `env` sets the variable for this invocation.
+   If `opencode` is missing, `env` reports the error.
 
    With three types, set `peer` on every type: an `other-agent` step refuses
    a main agent that has none. If a table already exists in the file, add the
@@ -160,9 +174,9 @@ Limits with OpenCode, most of which apply to any agent added this way:
   Esc can dismiss the question, letting OpenCode answer the check and continue.
 - When Coga stops OpenCode, its final lines can overwrite the agent's exit
   banner. The terminal remains usable.
-- A misspelled or retired model name gives no error. OpenCode silently uses
-  its own default model, possibly under other data terms. Check the model name
-  under the input box, and run `opencode models` for the current list.
+- Coga passes `launch_args` through without checking model names. If the
+  whitelist in step 3 matches no available model, OpenCode 1.18.9 can show
+  "No provider selected".
 - One Esc does not interrupt a command OpenCode is running, so a session-limit
   wrap-up request waits for that command to finish. It shows only a spinner
   while a command prints nothing. If that lasts longer than
