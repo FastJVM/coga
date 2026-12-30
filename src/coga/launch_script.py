@@ -32,6 +32,7 @@ from coga.paths import load_workflow, resolve_script_library
 from coga.notification import post
 from coga.run_state import TmpScope, apply_tmp_env
 from coga.task_env import (
+    EXPECTED_AGENT_ENV,
     INVOCATION_CWD_ENV,
     INVOKING_AGENT_ENV,
     SCRIPT_READ_ONLY_ENV,
