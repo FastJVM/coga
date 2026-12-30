@@ -578,11 +578,42 @@ def test_tty_sanitize_emitted_after_signal_teardown(
     reads as hung even though the bump already succeeded."""
     outcome, out = _run_through_pty_capture(
         monkeypatch,
-        ["bash", "-c", f'printf "/repo/tasks/mine" > "${SENTINEL_ENV}"; sleep 30'],
+        ["bash", "-c", f'printf "/repo/tasks/mine" > "${SENTINEL_ENV}"; exec sleep 30'],
         session_id="/repo/tasks/mine",
     )
     assert outcome.exit_code == 0
-    assert _TTY_SANITIZE in out
+    # Re-entering while still in the alternate screen saves the wrong
+    # cursor in Vim's terminal. The killed child wrote no escapes itself.
+    assert b"\x1b[?1049h" not in out
+    assert out.count(b"\x1b[?1049l") == 1
+    assert b"\x1b[?2004l" in out
+    assert b"\x1b[>4;0m" in out
+
+
+@posix_pty_only
+def test_tty_sanitize_preserves_banner_after_handled_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second bare leave after the banner moves tmux's cursor back over it."""
+    agent = r"""
+import os, signal
+from pathlib import Path
+
+def stop(signum, frame):
+    os.write(1, b"\x1b[?1049lExit banner\n")
+    os._exit(0)
+
+signal.signal(signal.SIGTERM, stop)
+os.write(1, b"\x1b[?1049h")
+Path(os.environ["COGA_DONE_SENTINEL"]).write_text("mine")
+signal.pause()
+"""
+    outcome, out = _run_through_pty_capture(
+        monkeypatch, [sys.executable, "-c", agent], session_id="mine"
+    )
+    assert outcome.kind == "done"
+    assert b"\x1b[?1049lExit banner" in out
+    assert _TTY_SANITIZE in out.split(b"Exit banner", 1)[1]
 
 
 def test_tty_sanitize_clears_keyboard_protocols() -> None:
@@ -595,6 +626,13 @@ def test_tty_sanitize_clears_keyboard_protocols() -> None:
     assert b"\x1b[>4;0m" in _TTY_SANITIZE  # xterm modifyOtherKeys off
 
 
+def test_tty_sanitize_enters_alt_screen_before_leaving() -> None:
+    """A bare leave after the agent's own leave moves tmux's cursor back over
+    the agent's exit banner."""
+    assert _TTY_SANITIZE.count(b"\x1b[?1049l") == 1
+    assert b"\x1b[?1049h\x1b[?1049l" in _TTY_SANITIZE
+
+
 @posix_pty_only
 def test_tty_sanitize_skipped_on_self_exit(
     monkeypatch: pytest.MonkeyPatch,
@@ -604,7 +642,7 @@ def test_tty_sanitize_skipped_on_self_exit(
     still-running parent UI legitimately set."""
     outcome, out = _run_through_pty_capture(monkeypatch, ["bash", "-c", "exit 0"])
     assert outcome.exit_code == 0
-    assert _TTY_SANITIZE not in out
+    assert b"\x1b[?1049l" not in out
 
 
 def test_emit_done_marker_writes_session_id_content(
