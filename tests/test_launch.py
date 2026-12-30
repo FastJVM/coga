@@ -89,6 +89,7 @@ def _agent(
     session_id_flag: str = "",
     discussion: str = "",
     launch_args: str = "",
+    prompt_flag: str = "",
 ) -> AgentType:
     return AgentType(
         name="x",
@@ -99,6 +100,7 @@ def _agent(
         session_id_flag=session_id_flag,
         discussion=discussion,
         launch_args=launch_args,
+        prompt_flag=prompt_flag,
     )
 
 
@@ -327,6 +329,84 @@ def test_build_command_discussion_falls_back_when_template_unset() -> None:
     assert cmd == ["my-cli", "orient body"]
 
 
+def test_build_command_prompt_flag_sits_right_before_the_prompt() -> None:
+    agent = _agent(
+        name_flag="-n", session_id_flag="--session-id",
+        launch_args="-m free", prompt_flag="--prompt",
+    )
+    assert build_agent_command(agent, prompt="p", name="T", session_id="s") == [
+        "my-cli", "-m", "free", "-n", "T", "--session-id", "s", "--prompt", "p",
+    ]
+
+
+@pytest.mark.parametrize(("flag", "tokens"), [("", []), ("--prompt", ["--prompt"])])
+def test_build_command_without_template_merges_the_kickoff(
+    flag: str, tokens: list[str]
+) -> None:
+    cmd = build_agent_command(
+        _agent(prompt_flag=flag), prompt="body\n", discussion=True, kickoff="Begin"
+    )
+    assert cmd == ["my-cli", *tokens, "body\nBegin"]
+
+
+@pytest.mark.parametrize(("flag", "tokens"), [("", []), ("--prompt", ["--prompt"])])
+def test_build_command_with_template_keeps_the_kickoff_separate(
+    flag: str, tokens: list[str]
+) -> None:
+    agent = _agent(discussion="--system {prompt}", prompt_flag=flag)
+    assert build_agent_command(
+        agent, prompt="body\n", discussion=True, kickoff="Begin"
+    ) == ["my-cli", "--system", "body\n", *tokens, "Begin"]
+    assert build_agent_command(agent, prompt="body\n", discussion=True) == [
+        "my-cli", "--system", "body\n",
+    ]
+
+
+@pytest.mark.parametrize("discussion", ["", "--system {prompt}"])
+def test_windows_plan_orders_arguments_like_posix(
+    tmp_path: Path, discussion: str
+) -> None:
+    exe = tmp_path / "my-cli.exe"
+    exe.touch()
+    agent = _agent(prompt_flag="--prompt", discussion=discussion)
+    plan = launch_module._plan_windows_agent_command(
+        agent, env={"PATH": str(tmp_path), "PATHEXT": ".exe"}, prompt="body\n",
+        prompt_file=tmp_path / "p.md", marker_line="coga-launch: m",
+        discussion=True, kickoff="Begin",
+    )
+    posix = build_agent_command(agent, "body\n", discussion=True, kickoff="Begin")
+    assert list(plan.argv)[1:] == posix[1:]
+
+
+def test_windows_batch_plan_accepts_a_merged_kickoff(tmp_path: Path) -> None:
+    """A .cmd agent refuses raw line breaks, so the kickoff must join its
+    U+2028 pointer without adding one."""
+    (tmp_path / "my-cli.cmd").touch()
+    plan = launch_module._plan_windows_agent_command(
+        _agent(prompt_flag="--prompt"),
+        env={"PATH": str(tmp_path), "PATHEXT": ".cmd"}, prompt="body\n",
+        prompt_file=tmp_path / "p.md", marker_line="coga-launch: m",
+        discussion=True, kickoff="Begin (new ticket)",
+    )
+    assert plan.batch
+    assert plan.argv[-2] == "--prompt"
+    assert plan.argv[-1].endswith("\u2028coga-launch: m\u2028Begin (new ticket)")
+    assert not {"\r", "\n"} & set("".join(plan.argv))
+
+
+@pytest.mark.parametrize("discussion", ["", "-c developer_instructions={prompt}"])
+def test_console_command_line_never_prints_the_prompt(discussion: str) -> None:
+    prompt = "secret body\n"
+    cmd = build_agent_command(
+        _agent(prompt_flag="--prompt", discussion=discussion), prompt,
+        discussion=True, kickoff="Begin",
+    )
+    line = launch_module._format_agent_command_for_console(cmd, prompt)
+    assert "secret body" not in line
+    assert f"<prompt-text {len(prompt)} chars>" in line
+    assert "Begin" in line
+
+
 def test_argv_prompt_passes_small_prompt_verbatim(tmp_path: Path) -> None:
     prompt_file = tmp_path / "prompt.md"
     assert _argv_prompt("full prompt text", prompt_file) == "full prompt text"
@@ -469,6 +549,44 @@ def test_spawn_agent_session_appends_kickoff_for_codex(
             "Begin",
         ]
     ]
+
+
+def test_spawn_agent_session_merges_kickoff_behind_prompt_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    ref = TaskRef(slug="draft-ticket", path=tmp_path / "draft-ticket")
+    ref.path.mkdir()
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, env=None, check=False, cwd=None):  # type: ignore[no-untyped-def]
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(
+        "coga.launch.compose_prompt",
+        lambda cfg, ref, ticket, **kwargs: "# Coga task\nbody",
+    )
+    monkeypatch.setattr("coga.launch.subprocess.run", fake_run)
+    _pin_launch_marker(monkeypatch)
+
+    spawn_agent_session(
+        SimpleNamespace(repo_root=tmp_path),
+        ref,
+        _ticket(),
+        _agent(prompt_flag="--prompt", launch_args="-m free"),
+        env={},
+        actor="human:marc",
+        log_message="launched",
+        discussion=True,
+        kickoff="Begin",
+    )
+
+    assert calls == [
+        ["my-cli", "-m", "free", "--prompt",
+         "# Coga task\nbody" + _MARKER_SUFFIX + "Begin"]
+    ]
+    out = capsys.readouterr()
+    assert "# Coga task" not in out.out + out.err
 
 
 def test_spawn_agent_session_uses_precomposed_prompt_without_rederiving_it(
@@ -1618,24 +1736,28 @@ def test_launch_resolves_op_secret_but_scrubs_1password_auth_from_agent(
     assert not [key for key in captured if key in op_auth]
 
 
+@pytest.mark.parametrize("option", ["--liveness-interval", "--session-limit"])
 def test_direct_launch_timeout_exits_non_zero(
-    active_task: Path, monkeypatch: pytest.MonkeyPatch
+    active_task: Path, monkeypatch: pytest.MonkeyPatch, option: str
 ) -> None:
-    """A public `coga launch --idle-timeout` timeout must fail loud.
+    """A public `coga launch --liveness-interval` timeout must fail loud.
 
     Recurring gets an internal return-value path so it can record the watchdog
     timeout and continue its sweep, but the visible CLI should still propagate
     the supervisor's non-zero timeout code to scripts and shells.
     """
     _allow_interactive_tty(monkeypatch)
-    # Native Windows refuses the explicit `--idle-timeout` flag (covered in
-    # test_cli); the same propagation contract holds for `--max-session`.
-    if os.name == "nt":
-        option, reason = "--max-session", "max-session (wall-clock exceeded 1s)"
-    else:
-        option, reason = "--idle-timeout", "idle-timeout (no REPL activity for 1s)"
+    if option == "--liveness-interval" and os.name == "nt":
+        pytest.skip("native Windows refuses quiet checks")
+    reason = (
+        "session limit reached (1s, reported denials 0)" if option == "--session-limit"
+        else "no answer to liveness check (quiet 1s, grace 120s, reported denials 0)"
+    )
 
     def fake_supervisor(*args, **kwargs):  # type: ignore[no-untyped-def]
+        if option == "--session-limit":
+            assert kwargs["session_limit"] == 1
+            assert "coga launch fix-retry-logic" in kwargs["wrap_request"]
         return ReplOutcome(_TIMEOUT_EXIT_CODE, "timeout", reason)
 
     monkeypatch.setattr(
@@ -1650,6 +1772,7 @@ def test_direct_launch_timeout_exits_non_zero(
     assert result.exit_code == _TIMEOUT_EXIT_CODE, result.output
     assert "Agent timed out" in result.output
     assert reason in result.output
+    assert _read_log(active_task).count(reason) == 1
 
 
 def test_launch_uses_local_agent_override(
@@ -3161,8 +3284,8 @@ def test_launch_returns_spawned_bootstrap_termination_kind(
         args=[],
         agent_override=None,
         prompt_report=False,
-        idle_timeout=900.0,
-        max_session=None,
+        liveness_interval=900.0,
+        session_limit=None,
         return_timeout=True,
     )
 
@@ -3196,8 +3319,8 @@ def test_launch_before_spawn_callback_runs_at_bootstrap_spawn_boundary(
     kind = launch_module.launch_with_before_spawn(
         "bootstrap/orient",
         agent_override=None,
-        idle_timeout=900.0,
-        max_session=None,
+        liveness_interval=900.0,
+        session_limit=None,
         return_timeout=True,
         launch_context="recurring",
         before_spawn=lambda: events.append("before-spawn"),
@@ -3216,8 +3339,8 @@ def test_python_launch_uses_ordinary_defaults(
     calls = []
     def supervisor(*args, **kwargs):
         calls.append(kwargs)
-        assert kwargs["idle_timeout"] is None
-        assert kwargs["max_session"] is None
+        assert kwargs["liveness_interval"] is None
+        assert kwargs["session_limit"] is None
         return ReplOutcome(0, "natural")
     monkeypatch.setattr(launch_module, "run_with_done_marker", supervisor)
     result = launch_module.launch("bootstrap/orient")
@@ -3309,8 +3432,8 @@ def test_launch_before_spawn_callback_skipped_on_preflight_refusal(
         launch_module.launch_with_before_spawn(
             "bootstrap/orient",
             agent_override=None,
-            idle_timeout=900.0,
-            max_session=None,
+            liveness_interval=900.0,
+            session_limit=None,
             return_timeout=True,
             launch_context="recurring",
             before_spawn=lambda: events.append("before-spawn"),
@@ -3764,8 +3887,8 @@ def test_human_assist_without_tty_refuses_before_alignment(
             str(created["slug"]),
             agent_override="claude",
             prompt_report=False,
-            idle_timeout=None,
-            max_session=None,
+            liveness_interval=None,
+            session_limit=None,
             return_timeout=False,
         )
 
@@ -3790,8 +3913,8 @@ def test_human_assist_without_tty_does_not_protect_rewritten_log(
             str(created["slug"]),
             agent_override="claude",
             prompt_report=False,
-            idle_timeout=None,
-            max_session=None,
+            liveness_interval=None,
+            session_limit=None,
             return_timeout=False,
         )
 
@@ -4135,8 +4258,8 @@ def test_conduct_is_a_composed_layer_not_a_prompt_suffix(
         args=[],
         agent_override=None,
         prompt_report=False,
-        idle_timeout=None,
-        max_session=None,
+        liveness_interval=None,
+        session_limit=None,
         return_timeout=False,
     )
 
@@ -4519,8 +4642,8 @@ def test_delegated_orientation_keeps_callers_checkout(
     launch_module.launch_with_before_spawn(
         "bootstrap/orient",
         agent_override=None,
-        idle_timeout=None,
-        max_session=None,
+        liveness_interval=None,
+        session_limit=None,
         return_timeout=True,
         launch_context="recurring",
         before_spawn=lambda: None,
@@ -4677,3 +4800,70 @@ def test_owner_step_assist_credits_the_agent_without_a_git_record(active_task, m
     assert result.exit_code == 0, result.output
     assert Ticket.read(ticket_path).status == "done"
     assert "[agent:codex] task done" in _read_log(active_task)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires a PTY")
+def test_check_reply_not_in_failure_diagnostics(
+    active_task: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from coga.repl_supervisor import run_with_done_marker
+
+    cfg = load_config(active_task)
+    ref = list_tasks(cfg)[0]
+    ticket = Ticket.read(ref.ticket_path)
+    ticket.frontmatter["secrets"] = [{"TOKEN": "env:TOKEN"}]
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("coga.repl_checks.ESC_DELAY", 0.02)
+    monkeypatch.setattr("coga.repl_checks.PASTE_DELAY", 0.02)
+    monkeypatch.setattr("coga.repl_checks.GRACE", 0.2)
+    monkeypatch.setattr("coga.repl_supervisor._SENTINEL_POLL_INTERVAL", 0.01)
+    child = r"""
+import os, re, tty, time
+tty.setraw(0)
+print("ready", flush=True)
+data = b""
+while not data.endswith(b"\r"):
+    data += os.read(0, 1)
+code = re.search(rb"with ([A-Z]{8}) in reverse", data)[1]
+os.write(1, b"\x1b[22;1H" + code[::-1] + b" testing ALPHA\x1b[40;1Hesc to interrupt\x1b[22;23HBRAVO.")
+time.sleep(5)
+"""
+
+    def supervise(cmd, env, **kwargs):
+        assert kwargs["secret_values"] == ("ALPHABRAVO",)
+        with open(os.devnull, "r+b") as console:
+            result = run_with_done_marker(
+                [sys.executable, "-c", child], env,
+                input_fd=console.fileno(), output_fd=console.fileno(), **kwargs,
+            )
+        assert len(kwargs["injected"]) == 2
+        return result
+
+    monkeypatch.setattr("coga.launch.run_with_done_marker", supervise)
+    result = spawn_agent_session(
+        cfg, ref, ticket, cfg.agents["claude"], env={"TOKEN": "ALPHABRAVO"},
+        actor="agent:claude", log_message="launched", liveness_interval=0.12,
+        session_limit=4, composed_prompt="test",
+    )
+    assert result.termination_kind == "timeout"
+    assert "last answer" in result.termination_reason
+    log = _read_log(active_task)
+    assert log.count(result.termination_reason) == 1
+    assert "failure_output" in log
+    for sink in (capsys.readouterr().err, log):
+        assert "ALPHA" not in sink and "BRAVO" not in sink
+
+
+def test_session_limit_resume_paths() -> None:
+    from coga.launch import _wrap_request
+
+    for scripted, assist, command in [
+        (False, None, "coga launch dir/t"),
+        (True, None, "coga unblock dir/t --answer 'resume' && coga launch dir/t"),
+        (False, "codex", "coga launch dir/t --agent codex"),
+    ]:
+        request = _wrap_request("dir/t", bootstrap=False, scripted=scripted, assist=assist)
+        assert f'coga block --task dir/t --reason "session limit: resume with {command}"' in request
+        assert "PID" in request
+    request = _wrap_request("bootstrap/t", bootstrap=True, scripted=False, assist=None)
+    assert "withhold done" in request and "coga block" not in request

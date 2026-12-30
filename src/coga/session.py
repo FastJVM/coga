@@ -173,11 +173,10 @@ def run_session_exit(cfg: Config, args: Sequence[str] = ()) -> int:
 def session_exit_env(cfg: Config) -> dict[str, str]:
     """The session script's env: no task context and no launch credentials."""
     from coga.config import step_script_env
-    from coga.task_env import TASK_ENV_KEYS
+    from coga.task_env import clear_launch_env
 
     env = step_script_env(None)
-    for key in TASK_ENV_KEYS:
-        env.pop(key, None)
+    clear_launch_env(env)
     env["COGA_COGA_OS_ROOT"] = _root(cfg)
     return env
 

@@ -33,7 +33,7 @@ from coga.repl_supervisor import (
     ReplOutcome,
     run_with_done_marker,
 )
-from coga.task_env import TASK_ENV_KEYS
+from coga.task_env import SUPERVISOR_ENV_KEYS, TASK_ENV_KEYS
 
 
 # Every variable a `coga launch` supervisor owns and exports into the agent's
@@ -42,11 +42,7 @@ from coga.task_env import TASK_ENV_KEYS
 # regression proof lives in `test_env_isolation.py`.
 LAUNCH_OWNED_ENV = (
     LAUNCH_SECRET_NAMES_ENV,
-    SENTINEL_ENV,
-    "COGA_SUPERVISED",
-    EXPECTED_TASK_ENV,
-    EXPECTED_STEP_ENV,
-    EXPECTED_AGENT_ENV,
+    *SUPERVISOR_ENV_KEYS,
     *TASK_ENV_KEYS,
 )
 
@@ -298,9 +294,9 @@ def _windows_agent_spawn_follows_test_fakes(monkeypatch, request):
             and kwargs.get("after_spawn") is None
             and not repl_supervisor_nt._console_attached()
         ):
-            if kwargs.get("idle_timeout") is not None:
+            if kwargs.get("liveness_interval") is not None:
                 sys.stderr.write(
-                    f"\n[coga watcher] {repl_supervisor_nt.IDLE_TIMEOUT_WARNING}\n"
+                    f"\n[coga watcher] {repl_supervisor_nt.LIVENESS_INTERVAL_WARNING}\n"
                 )
             code = subprocess.run(
                 list(cmd), env={**env, SENTINEL_ENV: ""}, check=False

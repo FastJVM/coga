@@ -1936,6 +1936,36 @@ def test_other_agent_fails_loud_without_an_inferred_peer(repo: Path) -> None:
         resolve_other_agent(cfg, "claude")
 
 
+def test_other_agent_with_a_third_local_agent(repo: Path) -> None:
+    """The `peer` values `coga/configuration` gives for adding OpenCode."""
+    _add_codex_agent(repo)
+    with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
+        local.write(
+            dedent(
+                """
+                [agents.claude]
+                peer = "codex"
+
+                [agents.codex]
+                peer = "claude"
+
+                [agents.opencode]
+                cli = "opencode"
+                file = "AGENTS.md"
+                launch_args = "-m opencode/deepseek-v4.1-flash-free"
+                prompt_flag = "--prompt"
+                peer = "claude"
+                """
+            )
+        )
+    cfg = load_config(repo)
+    assert {name: resolve_other_agent(cfg, name) for name in cfg.agents} == {
+        "claude": "codex",
+        "codex": "claude",
+        "opencode": "claude",
+    }
+
+
 def test_other_agent_malformed_ticket_agent_fails_loud(repo: Path) -> None:
     _add_codex_agent(repo)
     cfg = load_config(repo)

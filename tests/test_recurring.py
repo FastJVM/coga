@@ -2047,8 +2047,8 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
             (
                 task,
                 kwargs.get("agent_override"),
-                kwargs.get("idle_timeout"),
-                kwargs.get("max_session"),
+                kwargs.get("liveness_interval"),
+                kwargs.get("session_limit"),
                 kwargs.get("return_timeout"),
                                 kwargs.get("launch_context"),
             )
@@ -2067,8 +2067,8 @@ def test_delegated_task_launches_target_and_owns_lifecycle(
         cfg,
         ref,
         agent_override="claude",
-        idle_timeout=900.0,
-        max_session=None,
+        liveness_interval=900.0,
+        session_limit=None,
         launch_context="recurring",
     )
 
@@ -2124,8 +2124,8 @@ def test_delegated_completion_reloads_post_session_config(
     delegated = recurring_cmd._run_delegated_task(
         cfg,
         outcome.ref,
-        idle_timeout=900.0,
-        max_session=None,
+        liveness_interval=900.0,
+        session_limit=None,
     )
 
     assert delegated == recurring_cmd.DelegatedRunResult(0, "done")
@@ -2175,7 +2175,7 @@ def test_delegated_period_runs_its_step_scripts_around_the_delegate(
     monkeypatch.setattr("coga.launch.launch_with_before_spawn", fake_launch)
 
     delegated = recurring_cmd._run_delegated_task(
-        cfg, outcome.ref, idle_timeout=900.0, max_session=None,
+        cfg, outcome.ref, liveness_interval=900.0, session_limit=None,
     )
 
     assert events == ["enter", "delegate", "done", "exit"]
@@ -2209,7 +2209,7 @@ def test_delegated_period_without_description_refuses_before_enter(
     )
 
     delegated = recurring_cmd._run_delegated_task(
-        cfg, outcome.ref, idle_timeout=900.0, max_session=None,
+        cfg, outcome.ref, liveness_interval=900.0, session_limit=None,
     )
 
     assert (delegated.exit_code, delegated.kind) == (2, "refused")
@@ -2282,7 +2282,7 @@ def test_delegated_period_with_a_failed_exit_record_does_not_start(
     )
 
     delegated = recurring_cmd._run_delegated_task(
-        cfg, outcome.ref, idle_timeout=900.0, max_session=None,
+        cfg, outcome.ref, liveness_interval=900.0, session_limit=None,
     )
 
     assert (delegated.exit_code, delegated.kind) == (2, "refused")
@@ -2321,8 +2321,8 @@ def test_delegated_done_refuses_a_malformed_replacement_ticket(
     delegated = recurring_cmd._run_delegated_task(
         cfg,
         outcome.ref,
-        idle_timeout=900.0,
-        max_session=None,
+        liveness_interval=900.0,
+        session_limit=None,
     )
 
     assert (delegated.exit_code, delegated.kind) == (2, "refused")
@@ -2356,8 +2356,8 @@ def test_delegated_preflight_refusal_does_not_start_period(
             cfg,
             ref,
             agent_override="claude",
-            idle_timeout=900.0,
-            max_session=None,
+            liveness_interval=900.0,
+            session_limit=None,
             launch_context="recurring",
         )
 
@@ -3376,8 +3376,8 @@ def test_recurring_launch_invokes_launch(
     calls: list[str] = []
 
     def fake_launch(task: str, **kwargs) -> LaunchResult:
-        assert kwargs["idle_timeout"] == 900.0
-        assert kwargs["max_session"] is None
+        assert kwargs["liveness_interval"] == 900.0
+        assert kwargs["session_limit"] is None
         assert kwargs["launch_context"] == "recurring"
         ticket = Ticket.read(dream_repo / "tasks" / task / "ticket.md")
         assert ticket.status == "active"
@@ -3442,14 +3442,14 @@ def test_recurring_launch_threads_configured_timeout_limits(
     """On-demand recurring launches pass concrete launch-limit values."""
     coga_toml = dream_repo / "coga.toml"
     coga_toml.write_text(
-        coga_toml.read_text(encoding="utf-8") + "\n[launch]\nidle_timeout = 120\nmax_session = 3600\n",
+        coga_toml.read_text(encoding="utf-8") + "\n[launch]\nliveness_interval = 120\nsession_limit = 3600\n",
         encoding="utf-8", newline="\n",
     )
     seen: list[tuple[float | None, float | None, bool]] = []
 
     fake_launch = _finishing_launch(
         dream_repo, seen,
-        lambda _s, kw: (kw.get("idle_timeout"), kw.get("max_session")),
+        lambda _s, kw: (kw.get("liveness_interval"), kw.get("session_limit")),
     )
     monkeypatch.setattr("coga.launch.launch_recurring_period", fake_launch)
 
@@ -3525,7 +3525,7 @@ def test_recurring_launch_interactive_leaves_limits_unarmed(
         "coga.launch.launch_recurring_period",
         _finishing_launch(
             dream_repo, seen,
-            lambda _s, k: (k.get("idle_timeout"), k.get("max_session")),
+            lambda _s, k: (k.get("liveness_interval"), k.get("session_limit")),
         ),
     )
 
@@ -4113,7 +4113,7 @@ def test_bare_recurring_interactive_leaves_limits_unarmed(
     _allow_interactive_recurring(monkeypatch)
 
     def fake_launch(task: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        seen.append((kwargs.get("idle_timeout"), kwargs.get("max_session")))
+        seen.append((kwargs.get("liveness_interval"), kwargs.get("session_limit")))
         ticket = Ticket.read(dream_repo / "tasks" / task / "ticket.md")
         ticket.frontmatter["status"] = "done"
         ticket.write(dream_repo / "tasks" / task / "ticket.md")
@@ -4147,16 +4147,16 @@ def test_bare_recurring_uses_ticket_mode(
     assert seen == [False]
 
 
-def _capture_idle_timeout(
+def _capture_liveness_interval(
     repo: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]
 ) -> list[float | None]:
     """Run a recurring sweep with a stubbed launch and return the
-    `idle_timeout` each launch was called with."""
+    `liveness_interval` each launch was called with."""
     seen: list[float | None] = []
     _allow_interactive_recurring(monkeypatch)
 
     def fake_launch(task: str, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        seen.append(kwargs.get("idle_timeout"))
+        seen.append(kwargs.get("liveness_interval"))
         ticket = Ticket.read(repo / "tasks" / task / "ticket.md")
         ticket.frontmatter["status"] = "done"
         ticket.write(repo / "tasks" / task / "ticket.md")
@@ -4166,116 +4166,116 @@ def _capture_idle_timeout(
     return seen
 
 
-def test_bare_recurring_arms_idle_timeout(
+def test_bare_recurring_arms_liveness_interval(
     dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The automatic sweep arms the default idle backstop on each launch."""
-    assert _capture_idle_timeout(dream_repo, monkeypatch, ["recurring"]) == [900.0]
+    assert _capture_liveness_interval(dream_repo, monkeypatch, ["recurring"]) == [900.0]
 
 
-def test_bare_recurring_config_can_disarm_idle_timeout(
+def test_bare_recurring_config_can_disarm_liveness_interval(
     dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`[launch].idle_timeout = 0` explicitly disables the built-in default."""
+    """`[launch].liveness_interval = 0` explicitly disables the built-in default."""
     coga_toml = dream_repo / "coga.toml"
-    coga_toml.write_text(coga_toml.read_text(encoding="utf-8") + "\n[launch]\nidle_timeout = 0\n", encoding="utf-8", newline="\n")
+    coga_toml.write_text(coga_toml.read_text(encoding="utf-8") + "\n[launch]\nliveness_interval = 0\n", encoding="utf-8", newline="\n")
 
-    assert _capture_idle_timeout(dream_repo, monkeypatch, ["recurring"]) == [None]
+    assert _capture_liveness_interval(dream_repo, monkeypatch, ["recurring"]) == [None]
 
 
-def test_bare_recurring_interactive_leaves_idle_timeout_off(
+def test_bare_recurring_interactive_leaves_liveness_interval_off(
     dream_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`--interactive` (a human driving by hand) leaves the REPL unbounded."""
-    assert _capture_idle_timeout(
+    assert _capture_liveness_interval(
         dream_repo, monkeypatch, ["recurring", "--interactive"]
     ) == [None]
 
 
 def _timeout_cfg(
     *,
-    idle: float | None = None,
-    idle_present: bool = False,
-    max_session: float | None = None,
+    interval: float | None = None,
+    interval_present: bool = False,
+    session_limit: float | None = None,
 ) -> SimpleNamespace:
     """Minimal stand-in for `Config` carrying only the launch-limit fields the
     timeout resolvers read — keeps these unit tests free of a full repo."""
     return SimpleNamespace(
-        launch_idle_timeout=idle,
-        launch_idle_timeout_present=idle_present,
-        launch_max_session=max_session,
+        launch_liveness_interval=interval,
+        launch_liveness_interval_present=interval_present,
+        launch_session_limit=session_limit,
     )
 
 
-def test_recurring_idle_timeout_env_override(
+def test_recurring_liveness_interval_env_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`COGA_REPL_IDLE_TIMEOUT` overrides the default window; a `<= 0`,
+    """`COGA_REPL_LIVENESS_INTERVAL` overrides the default window; a `<= 0`,
     non-finite, or unparseable value disarms the backstop."""
     from functools import partial
-    from coga.recurring_runner import _RECURRING_IDLE_TIMEOUT_SECONDS
-    from coga.session_limits import resolve_idle_timeout
-    _recurring_idle_timeout = partial(resolve_idle_timeout, default=_RECURRING_IDLE_TIMEOUT_SECONDS)
+    from coga.recurring_runner import _RECURRING_LIVENESS_INTERVAL_SECONDS
+    from coga.session_limits import resolve_liveness_interval
+    _recurring_liveness_interval = partial(resolve_liveness_interval, default=_RECURRING_LIVENESS_INTERVAL_SECONDS)
 
     cfg = _timeout_cfg()
-    monkeypatch.delenv("COGA_REPL_IDLE_TIMEOUT", raising=False)
-    assert _recurring_idle_timeout(cfg) == _RECURRING_IDLE_TIMEOUT_SECONDS
+    monkeypatch.delenv("COGA_REPL_LIVENESS_INTERVAL", raising=False)
+    assert _recurring_liveness_interval(cfg) == _RECURRING_LIVENESS_INTERVAL_SECONDS
 
-    monkeypatch.setenv("COGA_REPL_IDLE_TIMEOUT", "30")
-    assert _recurring_idle_timeout(cfg) == 30.0
+    monkeypatch.setenv("COGA_REPL_LIVENESS_INTERVAL", "30")
+    assert _recurring_liveness_interval(cfg) == 30.0
 
     for disarm in ("0", "-5", "inf", "nan", "later"):
-        monkeypatch.setenv("COGA_REPL_IDLE_TIMEOUT", disarm)
-        assert _recurring_idle_timeout(cfg) is None, disarm
+        monkeypatch.setenv("COGA_REPL_LIVENESS_INTERVAL", disarm)
+        assert _recurring_liveness_interval(cfg) is None, disarm
 
 
-def test_recurring_idle_timeout_config_precedence(
+def test_recurring_liveness_interval_config_precedence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Precedence is env > `[launch].idle_timeout` > the built-in default; an
+    """Precedence is env > `[launch].liveness_interval` > the built-in default; an
     env override wins even to disarm a committed config value."""
     from functools import partial
-    from coga.recurring_runner import _RECURRING_IDLE_TIMEOUT_SECONDS
-    from coga.session_limits import resolve_idle_timeout
-    _recurring_idle_timeout = partial(resolve_idle_timeout, default=_RECURRING_IDLE_TIMEOUT_SECONDS)
+    from coga.recurring_runner import _RECURRING_LIVENESS_INTERVAL_SECONDS
+    from coga.session_limits import resolve_liveness_interval
+    _recurring_liveness_interval = partial(resolve_liveness_interval, default=_RECURRING_LIVENESS_INTERVAL_SECONDS)
 
-    monkeypatch.delenv("COGA_REPL_IDLE_TIMEOUT", raising=False)
+    monkeypatch.delenv("COGA_REPL_LIVENESS_INTERVAL", raising=False)
     # Config value used when no env override is set.
     assert (
-        _recurring_idle_timeout(_timeout_cfg(idle=120.0, idle_present=True))
+        _recurring_liveness_interval(_timeout_cfg(interval=120.0, interval_present=True))
         == 120.0
     )
-    assert _recurring_idle_timeout(_timeout_cfg(idle=None, idle_present=True)) is None
+    assert _recurring_liveness_interval(_timeout_cfg(interval=None, interval_present=True)) is None
     # No config and no env → built-in default.
-    assert _recurring_idle_timeout(_timeout_cfg()) == _RECURRING_IDLE_TIMEOUT_SECONDS
+    assert _recurring_liveness_interval(_timeout_cfg()) == _RECURRING_LIVENESS_INTERVAL_SECONDS
     # Env beats config, including the disarm case.
-    monkeypatch.setenv("COGA_REPL_IDLE_TIMEOUT", "45")
+    monkeypatch.setenv("COGA_REPL_LIVENESS_INTERVAL", "45")
     assert (
-        _recurring_idle_timeout(_timeout_cfg(idle=120.0, idle_present=True))
+        _recurring_liveness_interval(_timeout_cfg(interval=120.0, interval_present=True))
         == 45.0
     )
-    monkeypatch.setenv("COGA_REPL_IDLE_TIMEOUT", "0")
+    monkeypatch.setenv("COGA_REPL_LIVENESS_INTERVAL", "0")
     assert (
-        _recurring_idle_timeout(_timeout_cfg(idle=120.0, idle_present=True)) is None
+        _recurring_liveness_interval(_timeout_cfg(interval=120.0, interval_present=True)) is None
     )
 
 
-def test_recurring_max_session_resolution(
+def test_recurring_session_limit_resolution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Max-session has no built-in default — None unless config or env sets it.
-    Precedence mirrors idle-timeout: env > `[launch].max_session` > None."""
-    from coga.session_limits import resolve_max_session as _recurring_max_session
+    """Session limit has no built-in default — None unless config or env sets it.
+    Precedence mirrors liveness-interval: env > `[launch].session_limit` > None."""
+    from coga.session_limits import resolve_session_limit as _recurring_session_limit
 
-    monkeypatch.delenv("COGA_REPL_MAX_SESSION", raising=False)
-    assert _recurring_max_session(_timeout_cfg()) is None
-    assert _recurring_max_session(_timeout_cfg(max_session=600.0)) == 600.0
+    monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
+    assert _recurring_session_limit(_timeout_cfg()) is None
+    assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) == 600.0
 
-    monkeypatch.setenv("COGA_REPL_MAX_SESSION", "90")
-    assert _recurring_max_session(_timeout_cfg(max_session=600.0)) == 90.0
+    monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", "90")
+    assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) == 90.0
     for disarm in ("0", "-5", "inf", "nan", "later"):
-        monkeypatch.setenv("COGA_REPL_MAX_SESSION", disarm)
-        assert _recurring_max_session(_timeout_cfg(max_session=600.0)) is None, disarm
+        monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", disarm)
+        assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) is None, disarm
 
 
 def test_bare_recurring_nothing_due(
@@ -5417,3 +5417,44 @@ def test_creation_failure_preserves_existing_directory(repo: Path) -> None:
     assert scan.errors and "already exists" in scan.errors[0][1]
     assert attachment.read_text() == "independent work"
     assert read_serviced_period(repo / "recurring/weekly-check/ticket.md") is None
+
+
+@pytest.mark.parametrize("delegate", [False, True])
+@pytest.mark.parametrize("reason", [
+    "session limit reached (1200s, reported denials 0)",
+    "no answer to liveness check (quiet 900s, grace 120s, reported denials 1)",
+])
+def test_timeout_reason_survives_period_launch(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, delegate: bool, reason: str,
+) -> None:
+    from coga.repl_supervisor import ReplOutcome
+
+    if delegate:
+        shutil.rmtree(repo / "recurring" / "weekly-check")
+        _write_delegating_template(repo, "delegate-check")
+    monkeypatch.chdir(repo)
+    _allow_interactive_recurring(monkeypatch)
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", "1200")
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kw: f"/usr/bin/{name}")
+    outcomes = _capture_outcomes(monkeypatch)
+
+    def supervisor(cmd, env, **kwargs):
+        assert kwargs["session_limit"] == 1200
+        assert kwargs["bootstrap"] == delegate
+        if delegate:
+            assert "withhold done" in kwargs["wrap_request"]
+            assert "unfinished delegate must withhold done" in " ".join(" ".join(cmd).split())
+            print("Progress report. Work incomplete.")
+        return ReplOutcome(124, "timeout", reason)
+
+    monkeypatch.setattr("coga.launch.run_with_done_marker", supervisor)
+    result = CliRunner().invoke(app, ["recurring"])
+    assert result.exit_code == 2, (result.output, result.exception)
+    assert reason in result.output
+    assert outcomes[0].result == "timed-out"
+    cfg = load_config(repo)
+    ref = list_tasks(cfg)[0]
+    ticket = Ticket.read(ref.ticket_path)
+    assert ticket.status == "blocked" and reason in ticket.body
+    assert reason in _sweep_lines(cfg, "delegate-check" if delegate else "weekly-check")[-1]

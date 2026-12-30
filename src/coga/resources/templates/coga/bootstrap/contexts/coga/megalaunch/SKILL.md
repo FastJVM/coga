@@ -18,9 +18,25 @@ released by the done sentinel, never a headless `-p` run. The whole run,
 and the picker, require stdin and stdout to be TTYs. The TTY is transport,
 not approval: the composed `megalaunch` conduct layer tells the agent to
 announce its plan and continue, and to end in `coga block` when it truly
-needs the owner; a normal final reply does not release the queue. Idle and
-max-session backstops are armed with the same resolution recurring uses; a
-timeout names its trigger and duration. A task chains through at most 8
+needs the owner; a normal final reply does not release the queue. See [quiet checks and handoff](../launch/SKILL.md#quiet-checks-and-handoff).
+The queue defaults to checking after 900 quiet seconds and on POSIX gives
+each ticket 3,600 seconds of agent time per invocation. The full ticket
+slug shares that budget across steps, dependency relaunches, directory
+runs and picks. Each spawn through exit counts, including waits and
+in-session commands. Preparation, separate scripts, publication outside
+the session, usage capture and picker interviews are free. A new run
+starts fresh. Native Windows only enforces explicitly enabled hard caps.
+
+The earlier of the session and remaining task deadlines wins, as does the
+earlier wrap-up time based on each original cap. By default wrap-up starts
+after 3,000 cumulative seconds. A step already in the handoff window gets
+only a wrap-up assignment in its initial prompt. No agent starts after
+exhaustion. An existing completion, human gate or block stands. Otherwise
+the queue reports failure and a resume command. A cooperative limit block
+requires human attention and never triggers a dependency retry. See
+[settings](../configuration/SKILL.md#launch-limits).
+
+A task chains through at most 8
 agent steps per run (`failed: exceeded 8 unattended steps`), and an exit that
 changes neither step nor status is `failed`.
 
@@ -31,6 +47,18 @@ reaches an owner-held step or a script or agent failure.
 If a workflow's step script fails or a step ends after `enter` without
 completing its handoff, Megalaunch stops the queue so the operator can
 recover the checkout before another ticket starts.
+
+A ticket that already carries a `## Step exit failure` section when the queue
+reaches it, with nothing launched for it in this run, reports
+`skipped-exit-failure` with the recorded failure and its recovery, and the
+queue continues. This holds for the sweep, `--pick` and the dependency drain,
+which leaves the ticket blocked with its asks unanswered. A failure during the
+run still stops the queue.
+
+A failed return to the start branch is logged in the ticket's `events.log`,
+and a refused start in the session log under `coga/log/`. Both lines start
+with `checkout-failure:`, like a failed [exit
+script](../workflows/SKILL.md#step-scripts).
 
 In a Git checkout, Megalaunch starts from the branch that is checked out and
 refuses a detached `HEAD`. On a `coga/*` ticket branch it switches to the
@@ -148,8 +176,8 @@ stub interviews plus each task's first launched step only. `DIR` scopes to
 `tasks/<DIR>/` like `coga status <dir>`; an unknown directory fails loud.
 
 The summary counts launched, drained, completed, canceled, blocked,
-skipped-human-gate, skipped-unresolved-blocker, skipped-unlaunchable, and
-failed, one row per task; one notification line follows. A failed start has a row naming the task. Any `failed` row exits 1; usage errors
+skipped-human-gate, skipped-unresolved-blocker, skipped-unlaunchable,
+skipped-exit-failure, and failed, one row per task; one notification line follows. A failed start has a row naming the task. Any `failed` row exits 1; usage errors
 exit 2.
 
 ## Editable implementation

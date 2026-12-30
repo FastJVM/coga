@@ -194,7 +194,7 @@ version strings (`coga --version` reads package metadata).
 > - Docs: platform support recorded; release gate and macOS harness guidance.
 >
 > **Install:** `uv tool install coga` (or `python -m pip install coga`), Python ≥ 3.11.
-> Then `coga init` and `coga build`. See the README.
+> Then `coga init` and `coga launch plan-your-project`. See the README.
 
 Assumptions/weak spots: notes cover `src/`+packaging commits only from
 `v0.4.0..origin/main`; items from still-open PRs are placeholders; install line

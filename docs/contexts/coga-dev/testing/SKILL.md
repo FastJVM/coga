@@ -69,8 +69,9 @@ is their hand-run counterpart: a first-time user installs on a fresh
   bundled ticket scripts are exercised from `tests/` against `tests/fixtures/seeded-repo/`.
 - **Launch metadata is scrubbed for you.** `tests/conftest.py`
   `_clear_supervised_session_env` clears `LAUNCH_OWNED_ENV`, derived from
-  `coga.task_env.TASK_ENV_KEYS`, so a worker cannot write into the outer
-  launched ticket. Add new launch-owned variables to `TASK_ENV_KEYS`; do not
+  `coga.task_env.TASK_ENV_KEYS` and `SUPERVISOR_ENV_KEYS`, so a worker cannot
+  write into the outer launched ticket. Add a new launch-owned variable to one
+  of those two groups; do not
   add per-test `delenv` opt-outs. `tests/test_env_isolation.py` proves it.
 - **Do not pin to live dogfooded state.** Files under `coga/` mutate as the
   repo is used. Strip runtime fields or freeze the period; assert structure.

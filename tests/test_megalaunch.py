@@ -263,6 +263,42 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
         assert run.results[0].outcome == "skipped-unresolved-blocker"
 
 
+@pytest.mark.parametrize("partial", [False, True])
+def test_megalaunch_drain_skips_an_old_exit_failure_before_answering_asks(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, partial: bool,
+) -> None:
+    from coga.blackboard import append_blocker, open_blockers, update_blackboard
+    from coga.step_scripts import record_exit_failure
+
+    cfg = load_config(repo)
+    dependency, blocked = (
+        create_task(
+            cfg=cfg, title=title, workflow_name="code", contexts=[], owner="marc",
+            agent="claude", status="active", description="Do the work.",
+        )
+        for title in ("A dependency", "B dependent")
+    )
+    path = Path(blocked["path"]) / "ticket.md"
+    append_blocker(path, actor="claude", reason=f"Depends on {dependency['slug']}")
+    if partial:
+        append_blocker(path, actor="claude", reason="Which region should we use?")
+    ticket = Ticket.read(path)
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(path)
+    update_blackboard(path, lambda region: record_exit_failure(region, "old failure", "Sync."))
+    before = path.read_bytes()
+    launched = _done_on_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [dependency["slug"]]
+    row = next(r for r in run.results if r.slug == blocked["slug"])
+    assert row.outcome == "skipped-exit-failure" and "old failure" in row.detail
+    assert run.counts["failed"] == 0
+    assert path.read_bytes() == before
+    assert len(open_blockers(path)) == (2 if partial else 1)
+
+
 def test_megalaunch_drain_keeps_ask_open_when_preparation_refuses(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -562,6 +598,7 @@ def _done_on_spawn(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     launched: list[str] = []
 
     class _Session:
+        elapsed_seconds = 0.0
         exit_code = 0
         termination_kind = "natural"
         done_signalled = False
@@ -767,6 +804,7 @@ def test_megalaunch_selection_blocked_pick_keeps_status_and_ask(
         ))
 
         class _Session:
+            elapsed_seconds = 0.0
             exit_code = 0
             termination_kind = "natural"
             done_signalled = False
@@ -2500,6 +2538,7 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     seen: dict[str, object] = {}
 
     class _Session:
+        elapsed_seconds = 0.0
         exit_code = 0
         termination_kind = "natural"
         done_signalled = False
@@ -2526,6 +2565,51 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     assert seen["tmpdir"].parent == tmp_root and seen["tmp_exists"]
     assert {p.name for p in tmp_root.iterdir()} == {"checkout"}
     assert not (repo / ".coga" / "data").exists()
+
+
+@windows_skip("POSIX signals to the parent")
+def test_ctrl_c_on_a_stateful_script_stops_the_megalaunch_run(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The queue must not absorb the interrupt and start the next ticket."""
+    import signal
+
+    from coga.tasks import resolve_task
+
+    cfg = load_config(repo)
+    scripts = {
+        # Ignores the interrupt it sends, so only the parent can end it.
+        "First": f"""\
+            import os, signal, time
+            from pathlib import Path
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            Path({str(tmp_path / "pid")!r}).write_text(str(os.getpid()))
+            os.kill(os.getppid(), signal.SIGINT)
+            time.sleep(60)
+            """,
+        "Second": f"open({str(tmp_path / 'second')!r}, 'w').close()\n",
+    }
+    slugs = []
+    for title, script in scripts.items():
+        created = create_task(
+            cfg=cfg, title=title, workflow_name="code", contexts=[],
+            owner="marc", agent="claude", status="active", description="Do the work.",
+        )
+        slugs.append(created["slug"])
+        _write(resolve_task(cfg, created["slug"]).task_dir / "ticket.py", script)
+    _no_spawn(monkeypatch)
+
+    # An earlier in-process launch can leave its own SIGINT handler behind.
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_megalaunch(cfg, selection=slugs)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+    assert not (tmp_path / "second").exists()
 
 
 def test_megalaunch_script_phase_receives_the_child_scope(
@@ -2636,3 +2720,178 @@ def test_megalaunch_refuses_a_ticket_branch_with_unpublished_state(git_repo) -> 
         capture_start_branch(load_config(git_repo.coga_os))
     assert git_repo.git("branch", "--show-current").strip() == "coga/t"
     assert log.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("route", ["sweep", "directory", "pick", "dependency"])
+def test_budget_shared_across_agent_steps_and_relaunches(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, route: str,
+) -> None:
+    from coga.blackboard import append_blocker
+
+    cfg = load_config(repo)
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kw: f"/usr/bin/{name}")
+    monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
+    monkeypatch.delenv("COGA_MEGALAUNCH_TASK_BUDGET", raising=False)
+    directory = "batch" if route == "directory" else None
+    tasks = [create_task(
+        cfg=cfg, title=title, directory=directory, workflow_name="code",
+        contexts=[], owner="marc", agent="claude", status="active", description="Do the work.",
+    ) for title in ("Alpha", "Beta")]
+    for task in tasks:
+        path = task["path"] / "ticket.md"
+        ticket = Ticket.read(path)
+        ticket.workflow["steps"][1]["assignee"] = "agent"
+        ticket.write(path)
+    first, second = [t["slug"] for t in tasks]
+    seen = []
+
+    def spawn(cfg, ref, ticket, agent, **kwargs):
+        seen.append((ref.id_slug, kwargs["session_limit"], kwargs["wrap_delay"]))
+        if route == "dependency" and len(seen) == 1:
+            ticket.frontmatter["status"] = "blocked"
+            ticket.write(ref.ticket_path)
+            append_blocker(ref.ticket_path, actor="claude", reason=f"Depends on {second}")
+        else:
+            if ticket.step == "1 (implement)" and route != "dependency":
+                ticket.frontmatter["step"] = "2 (review)"
+            else:
+                ticket.frontmatter["status"] = "done"
+                ticket.frontmatter.pop("step", None)
+            ticket.write(ref.ticket_path)
+        return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=2400)
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    result = run_megalaunch(cfg, directory=directory, selection=[first, second] if route == "pick" else None)
+    assert result.counts["completed"] == 2, result.results
+    initial = (None, None) if os.name == "nt" else (3600, 3000)
+    later = (None, None) if os.name == "nt" else (1200, 600)
+    if route == "dependency":
+        assert seen == [(first, *initial), (second, *initial), (first, *later)]
+    else:
+        assert seen == [(slug, *caps) for slug in (first, second) for caps in (initial, later)]
+
+
+def test_queue_caps_and_disarms(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from packaged.megalaunch import QueueLimits
+    from coga.session_limits import resolve_task_budget
+    from coga.config import ConfigError
+
+    with (repo / "coga.toml").open("a") as stream:
+        stream.write("\n[launch]\nmegalaunch_task_budget = 3600\n")
+    cfg = load_config(repo)
+    monkeypatch.delenv("COGA_MEGALAUNCH_TASK_BUDGET", raising=False)
+    assert resolve_task_budget(cfg, default=None) == 3600
+    for value in ("inf", "NaN", "later", ""):
+        monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", value)
+        with pytest.raises(ConfigError, match="COGA_MEGALAUNCH_TASK_BUDGET"):
+            resolve_task_budget(cfg, default=3600)
+    monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "0")
+    assert resolve_task_budget(cfg, default=3600) is None
+    limits = QueueLimits(900, 900, 3600)
+    assert limits.caps("a")[0] == 900
+    limits.debit("a", 2400)
+    assert limits.caps("a") == (900, None if os.name == "nt" else 450)
+    limits.debit("a", 700)
+    assert limits.caps("a") == (500, None if os.name == "nt" else -100)
+    limits.debit("a", 500)
+    assert limits.caps("a")[0] == 0
+    assert limits.caps("b")[0] == 900
+    assert QueueLimits(None, 900, None).caps("a")[0] == 900
+
+
+def test_budget_handoff_blocks_once_and_requires_human(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from coga.blackboard import scan_blockers, update_blackboard
+    from coga.repl_supervisor import ReplOutcome
+    from coga.taskfile import read_blackboard
+    from typer.testing import CliRunner
+
+    cfg = load_config(repo)
+    task = create_task(
+        cfg=cfg, title="Long build", workflow_name="code", contexts=[],
+        owner="marc", agent="claude", status="active", description="Do the work.",
+    )
+    slug = task["slug"]
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kw: f"/usr/bin/{name}")
+    monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "1200")
+    reason = f"session limit: resume with coga launch {slug}"
+
+    def spawn(cfg, ref, ticket, agent, **kwargs):
+        assert kwargs["session_limit"] == 1200
+        update_blackboard(ref.ticket_path, lambda text: text + f"\nRan build. Tests remain. PID unknown. coga launch {slug}\n")
+        result = CliRunner().invoke(cli_app, ["block", "--task", slug, "--reason", reason])
+        assert result.exit_code == 0, result.output
+        return AgentSessionResult(0, "done", done_signalled=True, elapsed_seconds=1200)
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", spawn)
+    # Run the dependency drain, which an explicit pick would skip.
+    run = run_megalaunch(cfg)
+    assert not run.results[0].drained
+    assert run.results[0].outcome == "blocked" and run.results[0].detail == reason
+    board = read_blackboard(task["path"] / "ticket.md")
+    assert "Tests remain. PID unknown" in board
+    assert [b.reason for b, _ in scan_blockers(board) if not b.resolved] == [reason]
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", lambda *a, **kw:
+                        AgentSessionResult(124, "timeout", "session limit reached (1200s, reported denials 0)"))
+    run = run_megalaunch(cfg, selection=[slug])
+    assert run.results[0].outcome == "failed"
+    assert "session limit reached" in render_run_summary(run)
+
+    prompts = []
+
+    def resume(cmd, env, **kwargs):
+        assert kwargs["session_limit"] is None
+        prompts.append(" ".join(cmd))
+        return ReplOutcome(0, "natural")
+
+    monkeypatch.setattr("coga.launch.interactive_stdio_has_tty", lambda: True)
+    monkeypatch.setattr("coga.launch.run_with_done_marker", resume)
+    result = CliRunner().invoke(cli_app, ["launch", slug])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert len(prompts) == 1
+    assert "Resolve the open blocker first" in prompts[0] and reason in prompts[0]
+
+
+@pytest.mark.parametrize("spent", [2400, 3100, 3600])
+def test_budget_across_script_and_late_prompt(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, spent: int,
+) -> None:
+    from coga.repl_supervisor import ReplOutcome
+
+    cfg = load_config(repo)
+    task = create_task(
+        cfg=cfg, title="Late step", workflow_name="code", contexts=[],
+        owner="marc", agent="claude", status="active", description="Do work.",
+    )
+    path = task["path"] / "ticket.md"
+    ticket = Ticket.read(path)
+    ticket.workflow["steps"][1].update(assignee="agent", run="fixture/compute")
+    ticket.write(path)
+    _write(repo / "workflows/_scripts/fixture/compute/run.py", "print('script phase')\n")
+    monkeypatch.setenv("COGA_MEGALAUNCH_TASK_BUDGET", "3600")
+    monkeypatch.setattr("coga.launch.shutil.which", lambda name, **kw: f"/usr/bin/{name}")
+    calls = []
+
+    def supervisor(cmd, env, **kwargs):
+        calls.append(kwargs["session_limit"])
+        if len(calls) == 1:
+            current = Ticket.read(path)
+            current.frontmatter["step"] = "2 (review)"
+            current.write(path)
+            return ReplOutcome(0, "done", done_signalled=True, elapsed_seconds=spent)
+        assert "coga unblock late-step --answer" in kwargs["wrap_request"]
+        assert ("Coga session limit approaching" in " ".join(cmd)) == (spent >= 3000 and os.name != "nt")
+        return ReplOutcome(124, "timeout", "session limit reached")
+
+    monkeypatch.setattr("coga.launch.run_with_done_marker", supervisor)
+    run = run_megalaunch(cfg)
+    assert calls == ([3600] if spent == 3600 else [3600, 3600-spent]), run.results
+    assert run.results[0].outcome == "failed"
+    assert ("session limit exhausted" if spent == 3600 else "session limit reached") in run.results[0].detail
+    calls.clear()
+    # Another invocation starts a new clock, even for a previously failed task.
+    monkeypatch.setattr("coga.launch.run_with_done_marker", lambda *a, **kw:
+                        calls.append(kw["session_limit"]) or ReplOutcome(124, "timeout"))
+    run_megalaunch(cfg)
+    assert calls == [3600]

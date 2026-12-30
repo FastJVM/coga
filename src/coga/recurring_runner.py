@@ -43,7 +43,7 @@ from coga.recurring_state import (
 )
 from coga.repl_supervisor import _TIMEOUT_EXIT_CODE
 from coga.run_state import RunStateError, preflight_work_dir
-from coga.session_limits import resolve_idle_timeout, resolve_max_session
+from coga.session_limits import resolve_liveness_interval, resolve_session_limit
 from coga.step_scripts import (
     StepScriptError,
     exit_failure,
@@ -58,7 +58,7 @@ from coga.validate import LEGACY_SHARED_LOG_MESSAGE, TaskValidationError, assert
 from coga.workspace_discovery import discover_coga_repos
 
 
-_RECURRING_IDLE_TIMEOUT_SECONDS = 900.0
+_RECURRING_LIVENESS_INTERVAL_SECONDS = 900.0
 
 
 def recurring_owner_refusal(cfg: Config) -> str | None:
@@ -845,7 +845,7 @@ def _unfinished_reason(
 ) -> str:
     """Why a launch returned with its run still open, for the blocker ask."""
     if kind == "timeout":
-        return f"timed out after {int(elapsed)}s"
+        return detail or f"timed out after {int(elapsed)}s"
     if code and kind == "script-failed":
         reason = f"{SCRIPT_ENTRY_POINT} exited {code}"
         # The script chain already supplied one redacted line from the audit report.
@@ -863,7 +863,7 @@ def _unfinished_reason(
 
 def _run_delegated_task(
     cfg: Config, ref: TaskRef, *, agent_override: str | None = None,
-    idle_timeout: float | None = None, max_session: float | None = None,
+    liveness_interval: float | None = None, session_limit: float | None = None,
     launch_context: LaunchContext = "recurring",
 ) -> DelegatedRunResult:
     from coga.launch import launch_with_before_spawn
@@ -914,13 +914,13 @@ def _run_delegated_task(
             append_log(cfg, ref.id_slug, "system", f"started delegate {delegate}")
 
         result = launch_with_before_spawn(
-            delegate, agent_override=agent_override, idle_timeout=idle_timeout,
-            max_session=max_session, return_timeout=True, launch_context=launch_context,
+            delegate, agent_override=agent_override, liveness_interval=liveness_interval,
+            session_limit=session_limit, return_timeout=True, launch_context=launch_context,
             before_spawn=start_period,
         )
         cfg = load_config(cfg.repo_root)
         if result.kind == "timeout":
-            return DelegatedRunResult(result.exit_code or _TIMEOUT_EXIT_CODE, "timeout")
+            return DelegatedRunResult(result.exit_code or _TIMEOUT_EXIT_CODE, "timeout", result.detail)
         if result.kind != "done" or result.exit_code:
             message = (
                 f"{delegate} ended without its done signal ({result.kind or 'unknown'})"
@@ -988,8 +988,8 @@ def _launch_period(
         state_path, recurring_before = snapshot_recurring_section(cfg, template)
     except RecurringStateError:
         state_path, recurring_before = None, None
-    idle_timeout = resolve_idle_timeout(cfg, default=None if interactive else _RECURRING_IDLE_TIMEOUT_SECONDS)
-    max_session = resolve_max_session(cfg)
+    liveness_interval = resolve_liveness_interval(cfg, default=None if interactive else _RECURRING_LIVENESS_INTERVAL_SECONDS)
+    session_limit = resolve_session_limit(cfg)
     kind: str | None = None
     code = 0
     detail = ""
@@ -999,19 +999,18 @@ def _launch_period(
             if agent_spawn_refusal:
                 raise LaunchBail(2, agent_spawn_refusal)
             result = _run_delegated_task(
-                cfg, ref, agent_override=agent_override, idle_timeout=idle_timeout,
-                max_session=max_session, launch_context=_recurring_launch_context(interactive),
+                cfg, ref, agent_override=agent_override, liveness_interval=liveness_interval,
+                session_limit=session_limit, launch_context=_recurring_launch_context(interactive),
             )
-            detail = result.detail
         else:
             from coga.launch import launch_recurring_period
 
             result = launch_recurring_period(
-                ref.id_slug, agent_override=agent_override, idle_timeout=idle_timeout,
-                max_session=max_session, launch_context=_recurring_launch_context(interactive),
+                ref.id_slug, agent_override=agent_override, liveness_interval=liveness_interval,
+                session_limit=session_limit, launch_context=_recurring_launch_context(interactive),
                 agent_spawn_refusal=agent_spawn_refusal,
             )
-        kind, code = result.kind, result.exit_code
+        kind, code, detail = result.kind, result.exit_code, result.detail
     except LaunchBail as exc:
         code, detail = exc.code, exc.reason or ""
         if exc.script_failed:

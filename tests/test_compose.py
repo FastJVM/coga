@@ -232,8 +232,7 @@ _ATTENDED_CLAUSES = (
     "Session conduct — attended",
     "A human launched this session and is present in the REPL.",
     "ask the human directly and wait for their answer",
-    "`coga block` is for one case only: the human explicitly asks you to park"
-    " or block the ticket",
+    "The explicit limit authorizes that block without further confirmation.",
     "State a one- or two-sentence plan and its tradeoff, then let the human"
     " confirm or redirect before you write code.",
 )

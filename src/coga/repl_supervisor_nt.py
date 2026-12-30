@@ -5,8 +5,8 @@ renders over a local console or an SSH ConPTY and reads keys directly. A
 kill-on-close Job Object (``oscompat.ProcessTree``) owns the whole tree; a
 named event holds the wrapper until spawn admission commits; CTRL_BREAK is
 the graceful stop and ``TerminateJobObject`` the forced one. Because the
-supervisor never sees the agent's output, idle-timeout cannot be measured
-here: callers that arm it get one warning and run with ``max_session`` only.
+supervisor never sees the agent's output, liveness-interval cannot be measured
+here: callers that arm it get one warning and run with ``session_limit`` only.
 
 The command planner below is also pure, importable on POSIX for tests and
 used by ``coga.launch`` at preflight. It budgets the final serialized
@@ -62,8 +62,8 @@ _BATCH_VAR_PREFIX = "COGA_BATCH_"
 _BATCH_VAR_PLACEHOLDER = _BATCH_VAR_PREFIX + "0" * 32
 _DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD"
 
-IDLE_TIMEOUT_WARNING = (
-    "idle-timeout is unavailable on Windows; running with max-session only"
+LIVENESS_INTERVAL_WARNING = (
+    "liveness-interval is unavailable on Windows; running with session-limit only"
 )
 
 
@@ -470,8 +470,8 @@ def run(
     *,
     session_id: str | None = None,
     terminal_status: Callable[[], str | None] | None = None,
-    idle_timeout: float | None = None,
-    max_session: float | None = None,
+    liveness_interval: float | None = None,
+    session_limit: float | None = None,
     output_fd: int | None = None,
     input_fd: int | None = None,
 ) -> ReplOutcome:
@@ -493,8 +493,8 @@ def run(
         except (OSError, ValueError):
             pass
 
-    if idle_timeout is not None:
-        notify(IDLE_TIMEOUT_WARNING)
+    if liveness_interval is not None:
+        notify(LIVENESS_INTERVAL_WARNING)
 
     console = _console_attached()
     child_env = dict(env)
@@ -524,6 +524,7 @@ def run(
             variable=spawn.variable or _BATCH_VAR_PLACEHOLDER,
             comspec=spawn.shell[0] if spawn.shell else None,
         )
+        session_start = time.monotonic()
         tree = ProcessTree(
             spawn.argv,
             interactive=True,
@@ -537,7 +538,6 @@ def run(
         previous_handlers = _ignore_interrupts()
         sent_kill = False
         term_deadline = 0.0
-        session_start = time.monotonic()
 
         def trigger_term(reason: str, *, kind: str) -> None:
             nonlocal sent_term, term_kind, term_reason, term_deadline
@@ -595,15 +595,16 @@ def run(
                     )
 
             if (
-                max_session is not None
+                session_limit is not None
                 and not sent_term
-                and time.monotonic() - session_start >= max_session
+                and time.monotonic() - session_start >= session_limit
             ):
                 trigger_term(
-                    f"max-session (wall-clock exceeded {max_session:g}s)",
+                    f"session limit reached ({session_limit:g}s, reported denials 0)",
                     kind="timeout",
                 )
 
+        elapsed = time.monotonic() - session_start
         # One last look once the child is gone. Observation only.
         if not done_signalled and _sentinel_signals_done(sentinel_path, session_id):
             done_signalled = True
@@ -631,7 +632,7 @@ def run(
     for note in notes:
         notify(note)
     reason = term_reason if kind == term_kind else None
-    return ReplOutcome(exit_code, kind, reason, done_signalled)
+    return ReplOutcome(exit_code, kind, reason, done_signalled, elapsed_seconds=elapsed)
 
 
 # Indirection so Linux tests can substitute a fake tree.
@@ -640,7 +641,7 @@ ProcessTree = oscompat.ProcessTree
 __all__ = [
     "COMMAND_LINE_LIMIT",
     "ENV_VALUE_LIMIT",
-    "IDLE_TIMEOUT_WARNING",
+    "LIVENESS_INTERVAL_WARNING",
     "SHELL_LINE_LIMIT",
     "STATUS_CONTROL_C_EXIT",
     "CommandPlan",

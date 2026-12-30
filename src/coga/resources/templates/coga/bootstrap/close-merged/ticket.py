@@ -22,13 +22,7 @@ from coga.blackboard import read_dev_fields
 from coga.bump import effective_step_role
 from coga.config import Config, ConfigError, load_config
 from coga.recurring_checkout import recurring_target
-from coga.repl_supervisor import (
-    EXPECTED_AGENT_ENV,
-    EXPECTED_STEP_ENV,
-    EXPECTED_TASK_ENV,
-    SENTINEL_ENV,
-)
-from coga.task_env import SCRIPT_READ_ONLY_ENV, TASK_ENV_KEYS
+from coga.task_env import SCRIPT_READ_ONLY_ENV, clear_launch_env
 from coga.taskfile import TaskFileError, split_body
 from coga.tasks import TaskLayoutError, TaskRef, list_tasks, read_ticket
 from coga.ticket import Ticket, TicketError
@@ -147,9 +141,7 @@ def pr_state(top: str, slug: str, url: str) -> str:
 def mark_done(root: Path, slug: str, url: str) -> int:
     """Run `coga mark done` as its own process; it writes, logs and runs `exit`."""
     env = os.environ.copy()
-    for key in (*TASK_ENV_KEYS, "COGA_SUPERVISED", SENTINEL_ENV,
-                EXPECTED_TASK_ENV, EXPECTED_STEP_ENV, EXPECTED_AGENT_ENV):
-        env.pop(key, None)
+    clear_launch_env(env)
     return subprocess.run(
         [sys.executable, "-m", "coga.cli", "mark", "done", slug, "--message", f"PR merged: {url}"],
         cwd=root, env=env,

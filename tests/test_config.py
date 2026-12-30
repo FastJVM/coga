@@ -281,6 +281,34 @@ def test_agent_launch_args_must_be_string(repo: Path) -> None:
         load_config(repo)
 
 
+def test_agent_prompt_flag_defaults_to_empty(repo: Path) -> None:
+    assert load_config(repo).agent_type("claude").prompt_flag == ""
+
+
+def test_agent_prompt_flag_local_overlays_shared(repo: Path) -> None:
+    text = (repo / "coga.toml").read_text(encoding="utf-8")
+    (repo / "coga.toml").write_text(text + 'prompt_flag = "--prompt"\n', encoding="utf-8", newline="\n")
+    assert load_config(repo).agent_type("claude").prompt_flag == "--prompt"
+    local = (repo / "coga.local.toml").read_text(encoding="utf-8")
+    (repo / "coga.local.toml").write_text(
+        local + '\n[agents.claude]\nprompt_flag = "--message"\n',
+        encoding="utf-8", newline="\n",
+    )
+    agent = load_config(repo).agent_type("claude")
+    assert agent.prompt_flag == "--message"
+    assert agent.cli == "claude"
+
+
+def test_agent_prompt_flag_must_be_string(repo: Path) -> None:
+    text = (repo / "coga.toml").read_text(encoding="utf-8")
+    (repo / "coga.toml").write_text(text + 'prompt_flag = ["--prompt"]\n', encoding="utf-8", newline="\n")
+    with pytest.raises(
+        ConfigError,
+        match=r"agents.claude.prompt_flag must be a string \(got list\)",
+    ):
+        load_config(repo)
+
+
 def test_agent_skip_keys_rejected_in_shared_toml(repo: Path) -> None:
     text = (repo / "coga.toml").read_text(encoding="utf-8")
     (repo / "coga.toml").write_text(text + 'skip_permissions = "auto"\n', encoding="utf-8", newline="\n")
@@ -505,49 +533,49 @@ def test_launch_limits_default_to_none(repo: Path) -> None:
     """No `[launch]` table → both liveness limits are unset (config contributes
     no default; the recurring sweep supplies its own idle default)."""
     cfg = load_config(repo)
-    assert cfg.launch_idle_timeout is None
-    assert cfg.launch_idle_timeout_present is False
-    assert cfg.launch_max_session is None
+    assert cfg.launch_liveness_interval is None
+    assert cfg.launch_liveness_interval_present is False
+    assert cfg.launch_session_limit is None
 
 
 def test_launch_limits_parsed(repo: Path) -> None:
-    """`[launch]` idle_timeout / max_session parse to floats (int accepted)."""
+    """`[launch]` liveness_interval / session_limit parse to floats (int accepted)."""
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")
-        + "\n[launch]\nidle_timeout = 600\nmax_session = 3600.0\n",
+        + "\n[launch]\nliveness_interval = 600\nsession_limit = 3600.0\n",
         encoding="utf-8", newline="\n",
     )
     cfg = load_config(repo)
-    assert cfg.launch_idle_timeout == 600.0
-    assert cfg.launch_idle_timeout_present is True
-    assert cfg.launch_max_session == 3600.0
+    assert cfg.launch_liveness_interval == 600.0
+    assert cfg.launch_liveness_interval_present is True
+    assert cfg.launch_session_limit == 3600.0
 
 
 def test_launch_limits_non_positive_disarm(repo: Path) -> None:
     """A `<= 0` value disarms that limit (None), matching the env override.
 
-    Idle timeout has a built-in recurring default, so the presence bit is
-    load-bearing: `idle_timeout = 0` must mean "explicitly disabled", not
+    Liveness interval has a built-in recurring default, so the presence bit is
+    load-bearing: `liveness_interval = 0` must mean "explicitly disabled", not
     "omitted, fall back to 900s".
     """
     (repo / "coga.toml").write_text(
         (repo / "coga.toml").read_text(encoding="utf-8")
-        + "\n[launch]\nidle_timeout = 0\nmax_session = -1\n",
+        + "\n[launch]\nliveness_interval = 0\nsession_limit = -1\n",
         encoding="utf-8", newline="\n",
     )
     cfg = load_config(repo)
-    assert cfg.launch_idle_timeout is None
-    assert cfg.launch_idle_timeout_present is True
-    assert cfg.launch_max_session is None
+    assert cfg.launch_liveness_interval is None
+    assert cfg.launch_liveness_interval_present is True
+    assert cfg.launch_session_limit is None
 
 
 def test_launch_limit_non_number_rejected(repo: Path) -> None:
     """A non-numeric limit fails config load loudly (booleans included)."""
     (repo / "coga.toml").write_text(
-        (repo / "coga.toml").read_text(encoding="utf-8") + '\n[launch]\nidle_timeout = "soon"\n',
+        (repo / "coga.toml").read_text(encoding="utf-8") + '\n[launch]\nliveness_interval = "soon"\n',
         encoding="utf-8", newline="\n",
     )
-    with pytest.raises(ConfigError, match=r"\[launch\].idle_timeout must be a number"):
+    with pytest.raises(ConfigError, match=r"\[launch\].liveness_interval must be a number"):
         load_config(repo)
 
 
@@ -563,13 +591,13 @@ def test_launch_worktree_key_rejected(repo: Path) -> None:
 
 def test_launch_work_dir_is_shape_checked_and_local_wins(repo: Path, tmp_path: Path) -> None:
     with (repo / "coga.toml").open("a", encoding="utf-8") as shared:
-        shared.write(f"\n[launch]\nwork_dir = '{tmp_path / 'absent'}'\nidle_timeout = 12\n")
+        shared.write(f"\n[launch]\nwork_dir = '{tmp_path / 'absent'}'\nliveness_interval = 12\n")
     assert load_config(repo).launch_work_dir == tmp_path / "absent"
     with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write('\n[launch]\nwork_dir = "~/scratch"\n')
     cfg = load_config(repo)
     assert cfg.launch_work_dir == Path.home() / "scratch"
-    assert cfg.launch_idle_timeout == 12
+    assert cfg.launch_liveness_interval == 12
 
 
 @pytest.mark.parametrize("filename", ["coga.toml", "coga.local.toml"])
@@ -581,7 +609,7 @@ def test_launch_work_dir_rejects_invalid_values(repo: Path, filename: str, value
         load_config(repo)
 
 
-@pytest.mark.parametrize("key", ["idle_timeout", "max_session"])
+@pytest.mark.parametrize("key", ["liveness_interval", "session_limit"])
 def test_launch_limits_are_shared_policy(repo: Path, key: str) -> None:
     with (repo / "coga.local.toml").open("a", encoding="utf-8") as local:
         local.write(f"\n[launch]\n{key} = 5\n")
@@ -947,8 +975,8 @@ def test_unknown_keys_accepts_every_known_key(monkeypatch: pytest.MonkeyPatch, t
         control_branch = "main"
 
         [launch]
-        idle_timeout = 600
-        max_session = 3600
+        liveness_interval = 600
+        session_limit = 3600
 
         [ticket.fields.docket]
         description = "USPTO docket number"
@@ -2145,4 +2173,23 @@ def test_recurring_rejects_local_policy_and_unknown_keys(repo: Path, filename: s
     with (repo / filename).open("a") as stream:
         stream.write(f"\n{table}\n")
     with pytest.raises(ConfigError, match="recurring"):
+        load_config(repo)
+
+
+@pytest.mark.parametrize("file", ["coga.toml", "coga.local.toml"])
+@pytest.mark.parametrize(("old", "new"), [
+    ("idle_timeout", "liveness_interval"), ("max_session", "session_limit"),
+])
+def test_removed_launch_keys(repo: Path, file: str, old: str, new: str) -> None:
+    with (repo / file).open("a") as stream:
+        stream.write(f"\n[launch]\nunknown = true\n{new} = 1\n{old} = 2\n")
+    with pytest.raises(ConfigError, match=new):
+        load_config(repo)
+
+
+@pytest.mark.parametrize("value", ["inf", "nan", "'later'", "false"])
+def test_malformed_queue_budget(repo: Path, value: str) -> None:
+    with (repo / "coga.toml").open("a") as stream:
+        stream.write(f"\n[launch]\nmegalaunch_task_budget = {value}\n")
+    with pytest.raises(ConfigError, match="megalaunch_task_budget"):
         load_config(repo)

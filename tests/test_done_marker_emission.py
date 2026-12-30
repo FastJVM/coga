@@ -300,7 +300,7 @@ def test_bump_signals_even_when_the_slack_post_fails(
     The step advance is already on disk when the post is attempted, so
     crashing there only removes `emit_done_marker` from the rest of the
     command: the supervisor then waits on a sentinel nobody will ever write and
-    kills a *finished* session on its idle timeout (observed: a completed
+    kills a *finished* session on its liveness interval (observed: a completed
     open-pr step reported as `timed_out` 15 minutes after its own PR landed).
     """
     slug, _ = _make_task(repo)

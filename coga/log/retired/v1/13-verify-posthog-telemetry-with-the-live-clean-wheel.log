@@ -1,0 +1,2 @@
+2026-12-23 22:15 v1 [v1/13-verify-posthog-telemetry-with-the-live-clean-wheel] [human:nicktoper] ticket authoring launched (interviewer=claude, agent=claude)
+2026-12-23 22:30 v1 [v1/13-verify-posthog-telemetry-with-the-live-clean-wheel] [human:nicktoper] canceled (blocked → canceled): Telemetry was retired on 2026-12-07 (phone-home deleted), so there is nothing left to verify

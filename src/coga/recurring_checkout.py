@@ -30,7 +30,7 @@ from coga.config import (
 )
 from coga.notification import notify
 from coga.run_state import RunStateError, launch_tmp_scope
-from coga.task_env import TASK_ENV_KEYS
+from coga.task_env import clear_task_env
 
 #: Prefix of the branches `git/ticket-enter` opens for ticket work.
 TICKET_BRANCH_PREFIX = "coga/"
@@ -204,8 +204,7 @@ def fetch_and_compare(base: str, remote: str, cwd: Path | None = None) -> tuple[
 
 def detach_from_invoker() -> None:
     """Drop the invoking ticket so a failed sweep cannot report onto it."""
-    for key in TASK_ENV_KEYS:
-        os.environ.pop(key, None)
+    clear_task_env(os.environ)
 
 
 def run_in_worktree(cfg: Config, argv: list[str]) -> int | None:

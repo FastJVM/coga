@@ -23,11 +23,12 @@ listed; done and canceled tickets keep their old numbers until deleted.
 | | **Security** |
 | 02 | [webhook for slack is public](02-webhook-for-slack-is-public/ticket.md) |
 | | **Architecture: plain Git and one executor model** |
+| — | [One child environment and one script runner](one-child-environment-and-one-script-runner/ticket.md) (before 04) |
 | 04 | [Script or agent: one executor model and one launch loop](04-script-or-agent-one-executor-model-and-one-launch/ticket.md) |
 | — | [Make push-and-open-pr fit large diffs under GitHub's PR body limit](make-push-and-open-pr-fit-large-diffs-under-github/ticket.md) |
 | | **Agents and Windows** |
 | 07 | [Wire agent skills on Windows without symlink privilege](07-wire-agent-skills-on-windows-without-symlink-pr/ticket.md) |
-| 08 | [Make coga's built-in commands agent-agnostic](08-make-coga-s-built-in-commands-agent-agnostic/ticket.md) |
+| 08 | [Make onboarding a launched ticket and built-in commands agent-agnostic](08-make-onboarding-a-ticket-and-built-ins-agent-agnostic/ticket.md) |
 | 09 | [Make adding a third agent one registry edit](09-make-adding-a-third-agent-one-registry-edit/ticket.md) |
 | | **Install and release evidence** |
 | 10 | [Test install on Windows](10-test-install-on-windows/ticket.md) |
@@ -46,7 +47,8 @@ listed; done and canceled tickets keep their old numbers until deleted.
 - 10, 11 and 12 supply the macOS/native Windows first-task and clean-install
   evidence. The owner dropped the live PostHog proof (13) when Coga retired
   telemetry.
-- 14 is the final product-delivery step: completed v1 fixes, 04, the
+- 14 is the final product-delivery step: completed v1 fixes, 04 and
+  its first half (one child environment and one script runner), the
   microkernel group, install evidence and README/docs acceptance precede
   publication. Verify the public 1.0 artifact afterwards. The
   public launch is not a v1 step (parked in `_v2/marketing/build-the-launch-plan`).
