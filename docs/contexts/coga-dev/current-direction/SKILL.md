@@ -42,14 +42,14 @@ is `coga status` and the ticket bodies; stage posture is
   `git: ticket-branch` launch mode and reverses v1/03's "the final bump on
   the branch reaches main with the PR merge" and C3's ticket commit in the PR
   script. Design:
-  [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the/ticket.md);
+  [`run-a-workflow-step-script-that-publishes-only-the`](https://github.com/FastJVM/coga/blob/9489095eba8e3b5489a85806ad639a09907b82b2/coga/tasks/run-a-workflow-step-script-that-publishes-only-the/ticket.md);
   contract: [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#branch-step-scripts).
   **Amended 2026-11-25 (owner):** `coga sync <ticket>` returns as the
   manual publish path, a thin caller of the ticket workflow's `exit` script
   (for example after a rejected push or offline work). It writes no
   lifecycle state and refuses a workflow with no `exit`. This reverses
   v1/03's removal of the name only; the kernel still does no Git work. Design:
-  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
+  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](https://github.com/FastJVM/coga/blob/9489095eba8e3b5489a85806ad639a09907b82b2/coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
   contract: [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#manual-publish-coga-sync).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The
