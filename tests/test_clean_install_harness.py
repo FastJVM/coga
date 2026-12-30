@@ -128,31 +128,26 @@ def install_env(tmp_path: Path, monkeypatch) -> dict[str, str]:
             echo 'synthetic installed-artifact failure' >&2
             exit 17
         fi
-        if [ "$1" = ticket ] || [ "$1" = build ]; then
+        if [ "$1" = ticket ] || [ "$1" = launch ]; then
             [ -t 0 ] && [ -t 1 ] || exit 19
         fi
-        # init seeds the onboarding ticket; build bumps its first step. An
-        # older release wrote the file-form `coga/tasks/coga-build.md`.
-        onboarding=${COGA_TEST_ONBOARDING:-coga/tasks/coga-build/ticket.md}
-        # A current release logs the ticket's events beside it; an older one
-        # wrote them to the shared coga/log.md.
-        case $onboarding in
-            */ticket.md) log=${onboarding%/*}/events.log ;;
-            *) log=coga/log.md ;;
-        esac
+        # init seeds the onboarding ticket without a step; its launch seeds
+        # step 1 and the agent bumps it.
+        onboarding=coga/tasks/plan-your-project/ticket.md
+        log=${onboarding%/*}/events.log
         if [ "$1" = init ]; then
             mkdir -p "${onboarding%/*}"
-            printf -- '---\nstatus: active\nstep: 1 (gather-and-spec)\n---\nstep: body\n' \
+            printf -- '---\nstatus: active\n---\nstep: body\n' \
                 > "$onboarding"
-            echo '2026-10-13 10:00 v1 [coga-build] [human:first-user] created' > "$log"
+            echo '2026-10-13 10:00 v1 [plan-your-project] [human:first-user] created' > "$log"
         fi
-        if [ "$1" = build ]; then
+        if [ "$1 $2" = 'launch plan-your-project' ]; then
             printf -- '---\nstatus: active\nstep: 2 (generate-batch)\n---\n' \
                 > "$onboarding"
-            echo '2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped' >> "$log"
-            echo '2026-10-13 10:05 v1 [other] [agent:claude] waiting on [coga-build] idea' >> "$log"
-            echo '2026-10-13 10:05 v1 [coga-build] [system] {"request":"secret idea"}' >> "$log"
-            echo '2026-10-13 10:06 v1 [coga-build] [system] started via coga launch' >> "$log"
+            echo '2026-10-13 10:05 v1 [plan-your-project] [agent:claude] bumped' >> "$log"
+            echo '2026-10-13 10:05 v1 [other] [agent:claude] waiting on [plan-your-project] idea' >> "$log"
+            echo '2026-10-13 10:05 v1 [plan-your-project] [system] {"request":"secret idea"}' >> "$log"
+            echo '2026-10-13 10:06 v1 [plan-your-project] [system] started via coga launch' >> "$log"
         fi
         printf 'coga stub: %s\\n' "$*"
     """)
@@ -212,9 +207,9 @@ def test_clean_install_reaches_init_from_selected_artifact(
     if mode == "wheel":
         assert "coga-1.0-py3-none-any.whl" in steps
         assert "checksum" in steps
-    assert "attended coga ticket and coga build have not run" in (evidence / "init-passed.txt").read_text(encoding="utf-8")
+    assert "attended coga ticket and onboarding have not run" in (evidence / "init-passed.txt").read_text(encoding="utf-8")
     assert not (evidence / "ticket.txt").exists()
-    assert not (evidence / "build.txt").exists()
+    assert not (evidence / "onboarding.txt").exists()
 
 
 @pytest.mark.parametrize("failed_command", ["install", "--version", "init", "validate"])
@@ -285,50 +280,40 @@ def test_clean_install_ticket_keeps_terminal_stdio(install_env: dict[str, str]) 
     assert "ticket_exit_code=0" in (evidence / "ticket.txt").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    ("onboarding", "log"),
-    [("coga/tasks/coga-build/ticket.md", "coga/tasks/coga-build/events.log"),
-     ("coga/tasks/coga-build.md", "coga/log.md")],
-    ids=["directory-form", "older-release-file-form"],
-)
-def test_clean_install_build_records_onboarding_outcome(
-    install_env: dict[str, str], onboarding: str, log: str,
-) -> None:
-    install_env["COGA_TEST_ONBOARDING"] = onboarding
+def test_clean_install_onboarding_records_outcome(install_env: dict[str, str]) -> None:
     assert _run(install_env, "pypi", "first-user").returncode == 0
-    assert _run_attended(install_env, "build", "--agent", "claude") == 0
+    assert _run_attended(install_env, "onboarding", "--agent", "claude") == 0
     evidence = Path(install_env["HOME"]) / "clean-install/evidence"
-    assert (evidence / "build.txt").read_text(encoding="utf-8").splitlines() == [
-        "+ coga build --agent claude",
+    assert (evidence / "onboarding.txt").read_text(encoding="utf-8").splitlines() == [
+        "+ coga launch plan-your-project --agent claude",
         "before_status=active",
-        "before_step=1 (gather-and-spec)",
         "after_status=active",
         "after_step=2 (generate-batch)",
-        f"log ({log}):",
-        "2026-10-13 10:05 v1 [coga-build] [agent:claude] bumped",
-        "2026-10-13 10:06 v1 [coga-build] [system] started via coga launch",
-        "build_exit_code=0",
+        "log (coga/tasks/plan-your-project/events.log):",
+        "2026-10-13 10:05 v1 [plan-your-project] [agent:claude] bumped",
+        "2026-10-13 10:06 v1 [plan-your-project] [system] started via coga launch",
+        "onboarding_exit_code=0",
     ]
-    assert "idea" not in (evidence / "build.txt").read_text(encoding="utf-8")
+    assert "idea" not in (evidence / "onboarding.txt").read_text(encoding="utf-8")
 
 
-def test_clean_install_build_records_failure_and_removed_ticket(
+def test_clean_install_onboarding_records_failure_and_removed_ticket(
     install_env: dict[str, str],
 ) -> None:
     assert _run(install_env, "pypi", "first-user").returncode == 0
-    (Path(install_env["HOME"]) / "clean-install/repo/coga/tasks/coga-build/ticket.md").unlink()
-    install_env["COGA_TEST_FAIL"] = "build"
-    assert _run_attended(install_env, "build") == 17
-    record = (Path(install_env["HOME"]) / "clean-install/evidence/build.txt").read_text(encoding="utf-8")
-    assert record.startswith("+ coga build\nbefore_ticket=absent\n")
+    (Path(install_env["HOME"]) / "clean-install/repo/coga/tasks/plan-your-project/ticket.md").unlink()
+    install_env["COGA_TEST_FAIL"] = "launch"
+    assert _run_attended(install_env, "onboarding") == 17
+    record = (Path(install_env["HOME"]) / "clean-install/evidence/onboarding.txt").read_text(encoding="utf-8")
+    assert record.startswith("+ coga launch plan-your-project\nbefore_ticket=absent\n")
     assert "before_ticket=absent\nafter_ticket=absent\n" in record
-    assert record.endswith("build_exit_code=17\n")
+    assert record.endswith("onboarding_exit_code=17\n")
 
 
-def test_clean_install_build_needs_init(install_env: dict[str, str]) -> None:
-    result = _run(install_env, "build", "--agent", "claude")
+def test_clean_install_onboarding_needs_init(install_env: dict[str, str]) -> None:
+    result = _run(install_env, "onboarding", "--agent", "claude")
     assert result.returncode == 2
-    assert "before the attended build step" in result.stderr
+    assert "before the attended onboarding step" in result.stderr
 
 
 def test_clean_install_main_builds_fetched_commit_not_working_tree(
@@ -704,7 +689,7 @@ def test_release_check_requires_completed_logged_clean_task(release_env) -> None
     assert "status: done" in (evidence / "release-task.md").read_text(encoding="utf-8")
     audit = (evidence / "release-log.md").read_text(encoding="utf-8")
     assert "[verify-first-launch]" in audit
-    assert "[coga-build]" not in audit
+    assert "[plan-your-project]" not in audit
     assert "secret idea" not in audit
     assert "installed=" in (evidence / "release-environment.txt").read_text(encoding="utf-8")
     assert "Complete first task" in (evidence / "release-git-log.txt").read_text(encoding="utf-8")

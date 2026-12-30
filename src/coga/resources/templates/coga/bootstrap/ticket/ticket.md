@@ -1,6 +1,5 @@
 ---
 title: Create a new ticket
-agent: claude
 ---
 
 ## Description
@@ -17,9 +16,10 @@ Use `coga create "<title>"` to write a raw ticket directly.
 The interview instructions live in the `coga/tickets/authoring/interview`
 context, which resolves local-first; the authoring session attaches it. This command is stateless and can run concurrently.
 
-This file's `agent:` supplies the repository default interviewer. To change
-it, copy this directory with `ticket.py` to the local Coga root and edit the
-local `ticket.md`. Use `coga ticket --agent <name>` for a single invocation,
+This file names no agent, so the interview runs on the repo's default agent
+unless something more specific selects one. To give the whole repo a different
+interviewer, copy this directory with `ticket.py` to the local Coga root and
+add `agent:` to the local `ticket.md`. Use `coga ticket --agent <name>` for a single invocation,
 or `coga launch bootstrap/ticket -- --agent <name>` on direct launch.
 See [ticket authoring](../contexts/coga/tickets/authoring/SKILL.md) for the
 full precedence and [edge code](../contexts/coga/edge-code/SKILL.md#forking-ticket-authoring)

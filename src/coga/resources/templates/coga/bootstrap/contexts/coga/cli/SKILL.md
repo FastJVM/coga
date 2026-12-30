@@ -18,7 +18,6 @@ output. State files use UTF-8 and LF.
 | --- | --- |
 | `init` | [coga/init](../init/SKILL.md) (install first: [Get started](https://github.com/FastJVM/coga/blob/main/README.md#get-started)) |
 | `uninstall` (built-in recovery) | [coga/uninstall](../uninstall/SKILL.md) |
-| `build` → `launch coga-build` | [coga/init](../init/SKILL.md) |
 | `secret get` (built-in parent query) | [coga/secrets](../secrets/SKILL.md) |
 | `validate` | [coga/first-task](../first-task/SKILL.md) |
 | `--version` | The installed package version (`unknown` without package metadata); one CLI serves every repo, so there is no per-repo version |

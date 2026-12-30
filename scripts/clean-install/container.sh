@@ -96,61 +96,51 @@ PYTHON
 fi
 
 # Attended continuations keep both descriptors on the terminal: coga ticket
-# and coga build require a real TTY. Login and agent conversation are
+# and the onboarding launch require a real TTY. Login and agent conversation are
 # deliberately outside the evidence; only the command and outcome are kept.
 attended() {
     local name=$1 record=$evidence/$1.txt status=0
+    local -a command=(coga ticket)
+    [[ $name != onboarding ]] || command=(coga launch plan-your-project)
     shift
     if [[ ! -f $evidence/init-passed.txt ]]; then
         echo "Run the install/init phase successfully before the attended $name step" >&2
         exit 2
     fi
     cd "$repo"
-    printf '+ coga %s' "$name" | tee -a "$record"
+    printf '+ %s' "${command[*]}" | tee -a "$record"
     (($# == 0)) || printf ' %q' "$@" | tee -a "$record"
     printf '\n' | tee -a "$record"
-    [[ $name != build ]] || build_state before
-    coga "$name" "$@" || status=$?
-    [[ $name != build ]] || build_state after
+    [[ $name != onboarding ]] || onboarding_state before
+    "${command[@]}" "$@" || status=$?
+    [[ $name != onboarding ]] || onboarding_state after
     printf '%s_exit_code=%s\n' "$name" "$status" | tee -a "$record"
     exit "$status"
 }
 
 # Where the seeded onboarding ticket stands, and the audit-log lines this
-# launch appended; an exit code alone does not show whether coga build bumped
-# a step.
-build_state() {
-    # Directory form since every ticket became a directory; an older PyPI
-    # release still writes the file-form `coga-build.md`.
-    local ticket=coga/tasks/coga-build/ticket.md
-    [[ -f $ticket ]] || ticket=coga/tasks/coga-build.md
+# launch appended; an exit code alone does not show whether it bumped a step.
+onboarding_state() {
+    local dir=coga/tasks/plan-your-project
+    local ticket=$dir/ticket.md log=$dir/events.log
     if [[ -f $ticket ]]; then
         # Frontmatter only; portable to the macOS walk's BSD sed.
         sed -n -e "2,/^---\$/s/^status: /$1_status=/p" \
             -e "2,/^---\$/s/^step: /$1_step=/p" "$ticket"
     else
         printf '%s_ticket=absent\n' "$1"
-    fi | tee -a "$evidence/build.txt"
-    # The ticket's events go to its own events.log; an older release wrote
-    # them to coga/log.md. Record both (plain variables: bash 3.2 on macOS).
-    build_log 0 coga/tasks/coga-build/events.log "$1"
-    build_log 1 coga/log.md "$1"
-}
-
-build_log() {
-    local seen_var=log_seen_$1 log=$2
-    if [[ $3 == before ]]; then
-        local seen=0
-        [[ ! -f $log ]] || seen=$(wc -l < "$log")
-        printf -v "$seen_var" '%s' "$seen"
+    fi | tee -a "$evidence/onboarding.txt"
+    if [[ $1 == before ]]; then
+        log_seen=0
+        [[ ! -f $log ]] || log_seen=$(wc -l < "$log")
     elif [[ -f $log ]]; then
-        printf 'log (%s):\n' "$log" | tee -a "$evidence/build.txt"
+        printf 'log (%s):\n' "$log" | tee -a "$evidence/onboarding.txt"
         # Match the ref field, not a mention. System usage records (a JSON
         # message) embed request/outcome excerpts of the conversation.
-        tail -n "+$((${!seen_var:-0} + 1))" "$log" \
-            | grep -E '^[0-9-]+ [0-9:]+ (v1 )?\[coga-build\] ' \
-            | grep -vE '^[^[]*\[coga-build\] \[system\] \{' \
-            | tee -a "$evidence/build.txt" || true
+        tail -n "+$((log_seen + 1))" "$log" \
+            | grep -E '^[0-9-]+ [0-9:]+ (v1 )?\[plan-your-project\] ' \
+            | grep -vE '^[^[]*\[plan-your-project\] \[system\] \{' \
+            | tee -a "$evidence/onboarding.txt" || true
     fi
 }
 
@@ -158,13 +148,13 @@ if [[ ${1:-} == ticket && $# -ge 2 ]]; then
     shift
     attended ticket "$@"
 fi
-if [[ ${1:-} == build ]]; then
+if [[ ${1:-} == onboarding ]]; then
     shift
-    attended build "$@"
+    attended onboarding "$@"
 fi
 
 if [[ $# -lt 2 || $# -gt 3 || ! $1 =~ ^(pypi|wheel)$ ]]; then
-    echo "usage: coga-clean-install pypi USER | wheel USER WHEEL | ticket TITLE [--agent NAME] | build [--agent NAME] | release AGENT" >&2
+    echo "usage: coga-clean-install pypi USER | wheel USER WHEEL | ticket TITLE [--agent NAME] | onboarding [--agent NAME] | release AGENT" >&2
     exit 2
 fi
 mode=$1
@@ -243,7 +233,7 @@ run git config --local user.name "Coga install harness"
 run git config --local user.email "install-harness@example.invalid"
 run coga init --user "$operator"
 run coga validate --json
-printf 'coga init passed; attended coga ticket and coga build have not run\n' | tee "$evidence/init-passed.txt"
+printf 'coga init passed; attended coga ticket and onboarding have not run\n' | tee "$evidence/init-passed.txt"
 echo 'Install and authenticate an agent in this container, then run either:'
-echo '  coga-clean-install build --agent claude'
+echo '  coga-clean-install onboarding --agent claude'
 echo '  coga-clean-install ticket "Write a hello-world script" --agent claude'

@@ -120,7 +120,7 @@ state and a clean repository. Keep the resulting receipts with the release
 verification. Install/init success alone does not satisfy this gate.
 
 The gate is an owner step. The harness continuation and an attended
-`coga build` both start an interactive, authenticated agent, which an agent
+`coga launch plan-your-project` both start an interactive, authenticated agent, which an agent
 session must not nest, so a launched agent can prepare the commands and run
 the non-interactive checks (wheel contents, fresh-venv install, init,
 validate) but cannot pass the gate itself. For 0.4.1 the owner skipped it:

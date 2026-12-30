@@ -53,7 +53,7 @@ The walk skips symlinks and prunes `.git`, `__pycache__`, `node_modules`, and
 For artifact-level reproduction, use the
 [Linux clean-install harness](clean-install/SKILL.md). It covers current PyPI
 and a wheel from `main` in a fresh Python 3.11 container, with an attended
-continuation for agent login, the first-run `coga build`, and the first
+continuation for agent login, the first-run onboarding launch, and the first
 ticket. The
 [macOS harness on AWS](clean-install/macos-aws/SKILL.md) runs the same walk on
 an EC2 Mac dedicated host, and the
