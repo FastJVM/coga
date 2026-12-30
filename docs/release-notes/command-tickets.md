@@ -30,7 +30,8 @@ override.
 
 Coga has removed `coga skill`, `coga skill-status`, and the weekly
 `coga skill-update` job. Install and maintain external skills yourself.
-Existing skill directories can still be attached by ref.
+Coga no longer reads skill directories; see
+[Skills folded into contexts](skills-to-contexts.md).
 
 On upgrade, remove `skill-update` from `[jobs]` in
 `coga/recurring/jobs.toml` and remove aliases in `coga.toml` that invoke
