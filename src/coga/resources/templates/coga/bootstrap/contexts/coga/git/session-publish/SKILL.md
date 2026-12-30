@@ -18,7 +18,8 @@ the session ends.
 interrupt, before a supervised parent sees "done". Nested processes (an
 agent's `coga bump`, launched scripts, step scripts) share the session and
 never publish; the outermost `coga launch` publishes after its usage line.
-An outermost `coga megalaunch` also publishes after each queue item. Not run for: help,
+An outermost `coga megalaunch` also publishes after each queue item that
+leaves the queue running. Not run for: help,
 `--version`, read-only launches (`status`, `show`, `usage`),
 `recurring` and all its subcommands, `run recurring-scan`, `init`, `uninstall`,
 and `coga sync` with no argument (which runs it itself). [Recurring work](../../recurring/SKILL.md#publication)
