@@ -1,6 +1,6 @@
 ---
 title: Canceling a recurring run leaves its job on hold
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-22 11:43
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
