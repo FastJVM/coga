@@ -42,29 +42,14 @@ from typing import Callable, Iterator, Mapping
 from coga import oscompat
 from coga.repl_checks import Watch, terminal_text
 from coga.atomicio import atomic_write_text
+from coga.task_env import (
+    EXPECTED_AGENT_ENV,
+    EXPECTED_STEP_ENV,
+    EXPECTED_TASK_ENV,
+    SENTINEL_ENV,
+    SUPERVISED_ENV,
+)
 
-
-# Env var name the supervisor uses to advertise the sentinel-file path to
-# the child. `emit_done_marker` reads this. Stable name = stable contract.
-SENTINEL_ENV = "COGA_DONE_SENTINEL"
-
-# Env vars scoped to a supervised launch step, naming the task/step that
-# composed the session. This is a launch-wide contract rather than a
-# bump-private one — do not narrow it. `coga bump` uses both as a
-# compare-and-swap guard: it may only bump the ticket/step that composed the
-# session it is finishing; other lifecycle commands and the recorded PR assist
-# read `EXPECTED_TASK_ENV` to scope their authority the same way. They cannot
-# use the `COGA_TASK_*` contract for that: those name whatever the
-# environment last described, and a nested launch rewrites them. This pair
-# survives because nothing downstream reassigns it — which is precisely why it
-# must keep naming the session's own task.
-EXPECTED_TASK_ENV = "COGA_EXPECTED_TASK"
-EXPECTED_STEP_ENV = "COGA_EXPECTED_STEP"
-# The agent nickname the supervisor actually spawned for that step. Routing
-# derives the step's *assigned* operator from the ticket; an ephemeral
-# `--agent` override (or a role resolved differently at spawn) can run someone
-# else, and completion attribution must name who ran, not who was assigned.
-EXPECTED_AGENT_ENV = "COGA_EXPECTED_AGENT"
 
 def build_supervised_step_env(
     env: Mapping[str, str],
@@ -82,7 +67,7 @@ def build_supervised_step_env(
     nickname actually being spawned; without one, no inherited value survives.
     """
     step_env = dict(env)
-    step_env["COGA_SUPERVISED"] = "1"
+    step_env[SUPERVISED_ENV] = "1"
     step_env[EXPECTED_TASK_ENV] = str(task_path.resolve())
     step_env[EXPECTED_STEP_ENV] = step or ""
     if agent:
@@ -693,7 +678,7 @@ def emit_done_marker(session_id: str | None = None) -> None:
         return
     sentinel = os.environ.get(SENTINEL_ENV)
     if sentinel is None:
-        if os.environ.get(EXPECTED_TASK_ENV) or os.environ.get("COGA_SUPERVISED"):
+        if os.environ.get(EXPECTED_TASK_ENV) or os.environ.get(SUPERVISED_ENV):
             _warn_unsignalled(marker, f"{SENTINEL_ENV} is unset")
         return
     if not sentinel:

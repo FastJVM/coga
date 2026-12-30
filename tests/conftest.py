@@ -33,7 +33,7 @@ from coga.repl_supervisor import (
     ReplOutcome,
     run_with_done_marker,
 )
-from coga.task_env import TASK_ENV_KEYS
+from coga.task_env import SUPERVISOR_ENV_KEYS, TASK_ENV_KEYS
 
 
 # Every variable a `coga launch` supervisor owns and exports into the agent's
@@ -42,11 +42,7 @@ from coga.task_env import TASK_ENV_KEYS
 # regression proof lives in `test_env_isolation.py`.
 LAUNCH_OWNED_ENV = (
     LAUNCH_SECRET_NAMES_ENV,
-    SENTINEL_ENV,
-    "COGA_SUPERVISED",
-    EXPECTED_TASK_ENV,
-    EXPECTED_STEP_ENV,
-    EXPECTED_AGENT_ENV,
+    *SUPERVISOR_ENV_KEYS,
     *TASK_ENV_KEYS,
 )
 

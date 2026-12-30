@@ -444,6 +444,100 @@ def test_sync_republishes_after_a_rejected_publish_without_a_step_change(te, mon
     assert _branch(repo) == "main"
 
 
+def _failure_events(path: Path) -> list[str]:
+    from coga.logfile import parse_events
+
+    return [e.message for e in parse_events(path.read_bytes())
+            if (e.message or "").startswith("checkout-failure: ")]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a POSIX hook")
+def test_refused_switch_keeps_gits_message_and_the_log_line_survives_sync(te, monkeypatch):
+    """A `pre-push` hook rewriting a committed file stands in for a
+    background writer: Git then refuses the switch back to the base."""
+    from coga.step_scripts import exit_failure
+    from packaged.megalaunch import run_megalaunch
+
+    repo, ref, other = te
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    (repo.root / "results.txt").write_text("base\n", encoding="utf-8")
+    repo.git("add", "results.txt")
+    repo.git("commit", "-qm", "Results")
+    repo.git("push", "-q", "origin", "main")
+    hook = repo.root / ".git" / "hooks" / "pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho more >> results.txt\n", encoding="utf-8")
+    hook.chmod(0o755)
+    started, codes = [], []
+
+    def fake_spawn(cfg, task, ticket, agent, **kwargs):
+        started.append(task.id_slug)
+        with (repo.root / "results.txt").open("a", encoding="utf-8") as stream:
+            stream.write("partial\n")
+        codes.append(_invoke("bump", task.id_slug, env=dict(kwargs["env"])).exit_code)
+        return AgentSessionResult(0, "natural")
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    cfg = load_config(repo.coga_os)
+    run = run_megalaunch(cfg, selection=[ref.id_slug, other.id_slug])
+
+    # A failure during the run stops the queue where it is.
+    assert started == [ref.id_slug] and codes == [1]
+    assert [r.outcome for r in run.results] == ["failed"] and run.results[0].stops_run
+    assert _branch(repo) != "main"
+    events = ref.path / "events.log"
+    (logged,) = _failure_events(events)
+    for text in (exit_failure(cfg, ref), read_blackboard(ref.ticket_path), logged):
+        assert "would be overwritten by checkout" in text
+        assert "results.txt" in text
+        assert "Aborting" in text
+
+    # The operator settles the file and retries: the section goes, the log stays.
+    hook.unlink()
+    result = _invoke("sync", ref.id_slug)
+    assert result.exit_code == 0, result.output
+    assert _branch(repo) == "main"
+    assert exit_failure(cfg, ref) is None
+    assert _failure_events(events) == [logged]
+    repo.git("fetch", "-q", "origin")
+    assert "checkout-failure: " in _show(repo, "origin/main", events)
+
+
+def test_sweep_skips_an_old_exit_failure_and_launches_the_next_ticket(te, monkeypatch):
+    from coga.step_scripts import record_exit_failure
+    from coga.blackboard import update_blackboard
+    from packaged.megalaunch import _drain_post_text, render_run_summary, run_megalaunch
+
+    repo, ref, other = te
+    monkeypatch.setattr("packaged.megalaunch.interactive_stdio_has_tty", lambda: True)
+    update_blackboard(ref.ticket_path, lambda region: record_exit_failure(
+        region, "old handoff failed", "Run sync.", "error: results.txt"))
+    before = ref.ticket_path.read_bytes()
+    started = []
+
+    def fake_spawn(cfg, task, ticket, agent, **kwargs):
+        started.append(task.id_slug)
+        assert _invoke("block", "--task", task.id_slug, "--reason", "Pause",
+                       env=dict(kwargs["env"])).exit_code == 0
+        return AgentSessionResult(0, "natural")
+
+    monkeypatch.setattr("packaged.megalaunch.spawn_agent_session", fake_spawn)
+    run = run_megalaunch(load_config(repo.coga_os), max_tasks=1)
+
+    # The skip spends no `--max-tasks` slot.
+    assert started == [other.id_slug]
+    assert [(r.slug, r.outcome) for r in run.results] == [
+        (ref.id_slug, "skipped-exit-failure"), (other.id_slug, "blocked"),
+    ]
+    detail = run.results[0].detail
+    assert "old handoff failed" in detail and "results.txt" in detail
+    assert f"coga sync {ref.id_slug}" in detail
+    assert run.counts["failed"] == 0
+    assert "- skipped-exit-failure: 1" in render_run_summary(run)
+    assert "1 not launchable" in _drain_post_text(run)
+    assert ref.ticket_path.read_bytes() == before
+
+
 def test_megalaunch_stops_when_an_entered_step_leaves_the_branch_checked_out(te, monkeypatch):
     from packaged.megalaunch import run_megalaunch
 
@@ -856,6 +950,8 @@ def test_megalaunch_reports_a_failed_return_as_a_failure(te, monkeypatch):
     assert "switch refused" in result.detail
     assert run.counts["failed"] == 1
     assert read_ticket(other).status == "active"
+    (logged,) = _failure_events(ref.path / "events.log")
+    assert "could not return to `main`" in logged and "switch refused" in logged
 
 
 def test_return_to_start_branch_refuses_unpushed_commits_on_it(te):
@@ -892,6 +988,9 @@ def test_megalaunch_refuses_to_start_on_a_branch_with_unpushed_commits(te, monke
     with pytest.raises(MegalaunchError, match=r"not on `refs/remotes/origin/main`"):
         run_megalaunch(load_config(repo.coga_os), selection=[ref.id_slug])
     assert read_ticket(ref).status == "active"
+    logged = [m for path in (repo.coga_os / "log").glob("*.log") for m in _failure_events(path)]
+    assert len(logged) == 1
+    assert "refused to start" in logged[0] and "Local only" in logged[0]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")

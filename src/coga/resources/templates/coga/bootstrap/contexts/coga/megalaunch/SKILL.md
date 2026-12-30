@@ -48,6 +48,18 @@ If a workflow's step script fails or a step ends after `enter` without
 completing its handoff, Megalaunch stops the queue so the operator can
 recover the checkout before another ticket starts.
 
+A ticket that already carries a `## Step exit failure` section when the queue
+reaches it, with nothing launched for it in this run, reports
+`skipped-exit-failure` with the recorded failure and its recovery, and the
+queue continues. This holds for the sweep, `--pick` and the dependency drain,
+which leaves the ticket blocked with its asks unanswered. A failure during the
+run still stops the queue.
+
+A failed return to the start branch is logged in the ticket's `events.log`,
+and a refused start in the session log under `coga/log/`. Both lines start
+with `checkout-failure:`, like a failed [exit
+script](../workflows/SKILL.md#step-scripts).
+
 In a Git checkout, Megalaunch starts from the branch that is checked out and
 refuses a detached `HEAD`. On a `coga/*` ticket branch it switches to the
 base first. A session there publishes its Coga state to the base, so the
@@ -164,8 +176,8 @@ stub interviews plus each task's first launched step only. `DIR` scopes to
 `tasks/<DIR>/` like `coga status <dir>`; an unknown directory fails loud.
 
 The summary counts launched, drained, completed, canceled, blocked,
-skipped-human-gate, skipped-unresolved-blocker, skipped-unlaunchable, and
-failed, one row per task; one notification line follows. A failed start has a row naming the task. Any `failed` row exits 1; usage errors
+skipped-human-gate, skipped-unresolved-blocker, skipped-unlaunchable,
+skipped-exit-failure, and failed, one row per task; one notification line follows. A failed start has a row naming the task. Any `failed` row exits 1; usage errors
 exit 2.
 
 ## Editable implementation

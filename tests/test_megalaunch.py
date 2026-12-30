@@ -263,6 +263,42 @@ def test_megalaunch_drain_resolves_only_satisfied_blockers(
         assert run.results[0].outcome == "skipped-unresolved-blocker"
 
 
+@pytest.mark.parametrize("partial", [False, True])
+def test_megalaunch_drain_skips_an_old_exit_failure_before_answering_asks(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, partial: bool,
+) -> None:
+    from coga.blackboard import append_blocker, open_blockers, update_blackboard
+    from coga.step_scripts import record_exit_failure
+
+    cfg = load_config(repo)
+    dependency, blocked = (
+        create_task(
+            cfg=cfg, title=title, workflow_name="code", contexts=[], owner="marc",
+            agent="claude", status="active", description="Do the work.",
+        )
+        for title in ("A dependency", "B dependent")
+    )
+    path = Path(blocked["path"]) / "ticket.md"
+    append_blocker(path, actor="claude", reason=f"Depends on {dependency['slug']}")
+    if partial:
+        append_blocker(path, actor="claude", reason="Which region should we use?")
+    ticket = Ticket.read(path)
+    ticket.frontmatter["status"] = "blocked"
+    ticket.write(path)
+    update_blackboard(path, lambda region: record_exit_failure(region, "old failure", "Sync."))
+    before = path.read_bytes()
+    launched = _done_on_spawn(monkeypatch)
+
+    run = run_megalaunch(cfg)
+
+    assert launched == [dependency["slug"]]
+    row = next(r for r in run.results if r.slug == blocked["slug"])
+    assert row.outcome == "skipped-exit-failure" and "old failure" in row.detail
+    assert run.counts["failed"] == 0
+    assert path.read_bytes() == before
+    assert len(open_blockers(path)) == (2 if partial else 1)
+
+
 def test_megalaunch_drain_keeps_ask_open_when_preparation_refuses(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2529,6 +2565,51 @@ def test_megalaunch_child_agent_gets_a_purged_tmp_scope(
     assert seen["tmpdir"].parent == tmp_root and seen["tmp_exists"]
     assert {p.name for p in tmp_root.iterdir()} == {"checkout"}
     assert not (repo / ".coga" / "data").exists()
+
+
+@windows_skip("POSIX signals to the parent")
+def test_ctrl_c_on_a_stateful_script_stops_the_megalaunch_run(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The queue must not absorb the interrupt and start the next ticket."""
+    import signal
+
+    from coga.tasks import resolve_task
+
+    cfg = load_config(repo)
+    scripts = {
+        # Ignores the interrupt it sends, so only the parent can end it.
+        "First": f"""\
+            import os, signal, time
+            from pathlib import Path
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            Path({str(tmp_path / "pid")!r}).write_text(str(os.getpid()))
+            os.kill(os.getppid(), signal.SIGINT)
+            time.sleep(60)
+            """,
+        "Second": f"open({str(tmp_path / 'second')!r}, 'w').close()\n",
+    }
+    slugs = []
+    for title, script in scripts.items():
+        created = create_task(
+            cfg=cfg, title=title, workflow_name="code", contexts=[],
+            owner="marc", agent="claude", status="active", description="Do the work.",
+        )
+        slugs.append(created["slug"])
+        _write(resolve_task(cfg, created["slug"]).task_dir / "ticket.py", script)
+    _no_spawn(monkeypatch)
+
+    # An earlier in-process launch can leave its own SIGINT handler behind.
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_megalaunch(cfg, selection=slugs)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+    assert not (tmp_path / "second").exists()
 
 
 def test_megalaunch_script_phase_receives_the_child_scope(

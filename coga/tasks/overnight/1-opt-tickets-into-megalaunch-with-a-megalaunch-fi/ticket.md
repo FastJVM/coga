@@ -1,6 +1,6 @@
 ---
 title: Opt tickets into megalaunch with a megalaunch field
-status: active
+status: canceled
 owner: nicktoper
 created: 2026-12-10 15:42
 contexts:
@@ -36,7 +36,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (review-design)
 agent: claude
 ---
 

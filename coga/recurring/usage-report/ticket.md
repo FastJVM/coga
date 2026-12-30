@@ -59,4 +59,4 @@ in this blackboard's `## Recurring` section once the first run has fired.
 
 ## Recurring
 
-serviced_period: 2026-W52
+serviced_period: 2026-W53
