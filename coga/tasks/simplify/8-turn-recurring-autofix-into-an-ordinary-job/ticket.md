@@ -390,3 +390,10 @@ checks:
     base: a9c622bed87ccbc7e61deaba5dcc44f1ab1b81e5
     detail: "Exit 0. The review covers all 49 paths in the base-to-head diff."
 ```
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New context: the Windows recovery tests call removed recurring code
