@@ -1,6 +1,6 @@
 ---
 title: recurring for token usage per users
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-08 16:47
 workflow:
@@ -23,7 +23,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 agent: claude
 ---
 
