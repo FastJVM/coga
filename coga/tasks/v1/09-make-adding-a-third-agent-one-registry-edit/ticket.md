@@ -1,6 +1,6 @@
 ---
 title: Find and sort every bug in running a third agent (OpenCode)
-status: active
+status: done
 owner: nicktoper
 workflow:
   name: code/design-then-implement
@@ -31,7 +31,6 @@ workflow:
     requires: pr
   - name: review
     assignee: owner
-step: 7 (review)
 agent: claude
 ---
 
