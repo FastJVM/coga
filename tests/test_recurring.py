@@ -403,6 +403,44 @@ def _scan_actions(scan) -> list[str]:  # type: ignore[no-untyped-def]
     return [action for _, _, action, _ in recurring_cmd.scan_rows(scan, datetime.now())]
 
 
+@pytest.mark.parametrize(
+    ("last_fire", "due_label", "neutral_label"),
+    [
+        # Weekly job, two days after its Monday firing.
+        (datetime(2026, 12, 21, 9), "overdue 2d (Mon 09:00)", "last due Mon Dec 21 09:00"),
+        # Monthly job, 22 days after its firing on the 1st.
+        (datetime(2026, 12, 1, 9), "overdue 22d (Tue 09:00)", "last due Tue Dec 01 09:00"),
+        # Under 24 hours old.
+        (datetime(2026, 12, 23, 9), "ready (Wed 09:00)", "last due Wed Dec 23 09:00"),
+    ],
+)
+def test_scan_rows_claims_lateness_only_for_due_jobs(
+    tmp_path: Path, last_fire: datetime, due_label: str, neutral_label: str
+) -> None:
+    ref = TaskRef(slug="job", path=tmp_path)
+    scan = DueScan(
+        tasks=[
+            DueTask("due", ref, last_fire, created=True, status="active"),
+            DueTask("serviced", None, last_fire, created=False, status="done"),
+            DueTask("open", ref, last_fire, created=False, status="blocked", open_run=True),
+        ],
+        errors=[],
+        inactivity_skips=[("inactive", last_fire), ("no-firing", None)],
+        agent_refusals=[("refused", last_fire, "no TTY")],
+    )
+
+    rows = recurring_cmd.scan_rows(scan, datetime(2026, 12, 23, 12))
+
+    assert {name: when for name, when, _, _ in rows} == {
+        "due": due_label,
+        "refused": due_label,
+        "serviced": neutral_label,
+        "open": neutral_label,
+        "inactive": neutral_label,
+        "no-firing": "-",
+    }
+
+
 def _finishing_launch(coga_os: Path, calls: list | None = None, record=None):
     """A fake child launch that closes the run's step (`done`), as a session
     that finished its work does; `record(slug, kwargs)` is appended to

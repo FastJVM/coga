@@ -60,6 +60,10 @@ For each enabled template, in order:
 Launches are sequential, most-overdue first, except that `dream` and then
 [`autofix`](../autofix/SKILL.md) launch after every other due job
 (`recurring.LAUNCH_LAST`). The sweep prints a scan table before launching.
+Its time column reads `ready` (under 24 hours) or `overdue Nd` only for a job
+found due, including one skipped because no agent can run. A serviced period,
+an open run and an inactivity skip read `last due <date>`, which says nothing
+about lateness.
 
 ## Variants
 
