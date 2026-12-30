@@ -36,7 +36,9 @@ launches and the periods a sweep launches skip it.
   a clean index and work tree: nothing untracked, and no ignored files under
   `tasks/` or `log/`. With a remote, the local base must equal the
   fetched `<remote>/<base>`. A target reached through a symlink refuses
-  before any write. Outside Git the workers apply in place. A recurring
+  before any write. This check includes the contents and retired logs of
+  [runs the ledger migration would delete](../../recurring/SKILL.md#upgrading-from-the-log-ledger).
+  Outside Git the workers apply in place. A recurring
   sweep or named launch runs the bridge inside its
   [temporary worktree](../../recurring/SKILL.md#checkout-policy), which is
   already at the fetched base: there it skips these checks and the

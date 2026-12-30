@@ -47,4 +47,4 @@ and human rewinds all derive the same answer from this frozen snapshot.
 
 The optional top-level `enter:` and `exit:` fields name workflow scripts:
 `workflows/_scripts/<ref>/run.py`, local first, then packaged. The example pair opens the ticket branch and publishes its state
-after each step change. See `coga/workflows` and `coga/git`.
+after each step change, or when a session ends without one. See `coga/workflows` and `coga/git`.

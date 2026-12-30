@@ -20,7 +20,7 @@ Run it from the repo, after upgrading:
 For each `recurring/<name>` with ledger records it writes the greatest valid
 period into the template's `## Recurring` section (the local definition, or a
 package-backed job's carrier, created when missing). It never lowers a value
-already there. Malformed ledger lines are reported. A `done` run ticket under
+already there. Malformed ledger lines are reported. A `done` or `canceled` run ticket under
 `coga/tasks/recurring/` is deleted with `--apply` unless it carries a pending
 exit handoff; finish that with `coga sync <slug>` first.
 

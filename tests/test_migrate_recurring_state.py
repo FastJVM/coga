@@ -95,7 +95,7 @@ def test_report_only_changes_nothing(repo: Path, capsys: pytest.CaptureFixture[s
     assert migrate._run_one(repo, apply=False) == 1  # bad-only has no valid period
     out = capsys.readouterr().out
     assert "recurring/local-job: would write serviced_period: 2026-W04" in out
-    assert "recurring/local-job: would delete finished run" in out
+    assert "recurring/local-job: would delete done run" in out
     assert "report only" in out
     assert {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()} == before
 
@@ -141,6 +141,14 @@ def test_apply_moves_the_greatest_period_and_settles_runs(
     assert "recurring/local-job: already at 2026-W04" in out
     assert "wrote" not in out and "deleted" not in out
     assert {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()} == before
+
+
+def test_apply_deletes_a_canceled_run(repo: Path, capsys) -> None:
+    run = repo / "tasks" / "recurring" / "other-job"
+    _write(run / "ticket.md", _run("other-job", "canceled"))
+    migrate._run_one(repo, apply=True)
+    assert "recurring/other-job: deleted canceled run" in capsys.readouterr().out
+    assert not run.exists()
 
 
 def test_apply_never_lowers_an_existing_value(repo: Path, capsys) -> None:

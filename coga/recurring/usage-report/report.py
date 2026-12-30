@@ -36,6 +36,22 @@ TOKEN_FIELDS = (
 
 
 @dataclass(frozen=True)
+class UserUsage:
+    totals: RollupRow
+    # One row per `<agent> / <model>` pair, largest first.
+    agent_models: tuple[RollupRow, ...]
+
+    def to_dict(self) -> dict:
+        data = self.totals.to_dict()
+        data["user"] = data.pop("key")
+        data["agent_models"] = [
+            {"agent_model": pair.pop("key"), **pair}
+            for pair in (row.to_dict() for row in self.agent_models)
+        ]
+        return data
+
+
+@dataclass(frozen=True)
 class Report:
     since: date
     until: date
@@ -52,8 +68,10 @@ class Report:
     # `(unknown)` row, never a drop.
     agents: tuple[tuple[str, int], ...] = ()
     # The configured `user` the header names; `""` (a fresh clone's ad hoc
-    # run) leaves the name out. Records carry no per-person field.
+    # run) leaves the name out. It is who ran the report, not whose usage it is.
     user: str = ""
+    # Per-person totals, largest first, including the `(unattributed)` row.
+    users: tuple[UserUsage, ...] = ()
 
     @property
     def total_tokens(self) -> int:
@@ -77,6 +95,7 @@ class Report:
         data["non_cache_read_tokens"] = self.non_cache_read_tokens
         data["models"] = [{"model": key, "total_tokens": n} for key, n in self.models]
         data["agents"] = [{"agent": key, "total_tokens": n} for key, n in self.agents]
+        data["users"] = [usage.to_dict() for usage in self.users]
         return data
 
 
@@ -107,6 +126,19 @@ def build_report(
     overall = result.overall
     models = _largest_first(result.groups)
     agents = _largest_first(rollup(records, by="agent", since=start, until=end).groups)
+    users = tuple(
+        UserUsage(
+            totals=row,
+            agent_models=_sorted_rows(
+                rollup(
+                    records, by="agent/model", since=start, until=end, user=row.key
+                ).groups
+            ),
+        )
+        for row in _sorted_rows(
+            rollup(records, by="user", since=start, until=end).groups
+        )
+    )
     return Report(
         since=since,
         until=until,
@@ -119,16 +151,16 @@ def build_report(
         models=models,
         agents=agents,
         user=user,
+        users=users,
     )
+
+
+def _sorted_rows(groups: list[RollupRow]) -> tuple[RollupRow, ...]:
+    return tuple(sorted(groups, key=lambda row: (-row.total_tokens, row.key)))
 
 
 def _largest_first(groups: list[RollupRow]) -> tuple[tuple[str, int], ...]:
-    return tuple(
-        sorted(
-            ((row.key, row.total_tokens) for row in groups),
-            key=lambda item: (-item[1], item[0]),
-        )
-    )
+    return tuple((row.key, row.total_tokens) for row in _sorted_rows(groups))
 
 
 def render(report: Report) -> str:
@@ -151,18 +183,27 @@ def render(report: Report) -> str:
             "counts, so this is a floor)"
         )
     lines.append(summary)
-    lines.append(
-        "  "
-        + " · ".join(
-            f"{label} {format_tokens(getattr(report, field))}"
-            for label, field in TOKEN_FIELDS
-        )
-    )
+    lines.append(f"  {_categories(report)}")
     lines.append("By agent:")
     lines.extend(_rows(report.agents))
     lines.append("By model:")
     lines.extend(_rows(report.models))
+    lines.append("By user:")
+    for usage in report.users:
+        lines.append(f"  {_usage_line(usage.totals)}")
+        lines.extend(f"    {_usage_line(row)}" for row in usage.agent_models)
     return "\n".join(lines)
+
+
+def _categories(source: Report | RollupRow) -> str:
+    return " · ".join(
+        f"{label} {format_tokens(getattr(source, field))}"
+        for label, field in TOKEN_FIELDS
+    )
+
+
+def _usage_line(row: RollupRow) -> str:
+    return f"{row.key}: {_categories(row)} · total {format_tokens(row.total_tokens)}"
 
 
 def _rows(buckets: tuple[tuple[str, int], ...]) -> list[str]:

@@ -46,6 +46,28 @@ _ESCAPE = re.compile(
 )
 _POSITION = re.compile(r"\x1b\[(\d{0,5})(?:;(\d{0,5}))?[Hf]")
 _MAX_STATUS = 512
+_MAX_ESCAPE = 4096
+
+
+class Text:
+    """Find letters and digits in PTY output, across split escapes.
+
+    A spinner draws only symbols, so its output is not activity. A timer or
+    any words are.
+    """
+
+    def __init__(self) -> None:
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.pending = ""
+
+    def feed(self, data: bytes) -> bool:
+        text = _ESCAPE.sub("", self.pending + self.decoder.decode(data))
+        text, esc, rest = text.partition("\x1b")
+        self.pending = esc + rest
+        if len(self.pending) > _MAX_ESCAPE:
+            self.pending = ""
+            return True  # not an escape Coga can read: assume activity
+        return any(map(str.isalnum, text))
 
 
 class Reply:
@@ -75,7 +97,7 @@ class Reply:
             if ch == "\x1b":
                 token = _ESCAPE.match(text, i)
                 if not token:
-                    if len(text) - i <= 4096:
+                    if len(text) - i <= _MAX_ESCAPE:
                         self.pending = text[i:]
                     else:
                         self.finished = True
@@ -247,6 +269,7 @@ class Watch:
         self.secrets = secrets
         self.injected = injected
         self.activity = start
+        self.text = Text()
         self.draft = False
         self.in_paste = False
         self.protocol = b""
@@ -261,6 +284,7 @@ class Watch:
         self.status = ""
 
     def output(self, now: float, data: bytes) -> None:
+        active = self.text.feed(data)
         reply = self.reply
         if reply and not reply.finished and now < self.grace:
             matched = reply.matched
@@ -274,7 +298,7 @@ class Watch:
                 self.reported = True
             if reply.matched and reply.finished:
                 self.status = safe_status(reply.status, self.secrets)
-        if not self.paste and self.grace == _NEVER:
+        if active and not self.paste and self.grace == _NEVER:
             self.activity = now
 
     def human(self, now: float, data: bytes, notify: Callable[[str], None]) -> None:

@@ -89,6 +89,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   Their relative `--path` operands resolve through
   `task_env.invocation_path`.
   The session-end publisher lives beside its caller in `git/session-exit/session_publish.py`.
+  `sync_checkout.py` there holds what `coga sync` from a shell adds.
   The packaged `bootstrap/migrate` command ticket (`ticket.py`, an ordered
   list of plan/apply steps) converts file-form tickets to directories.
 - `runner.py`: the fixed `coga run` registry; recipes live in focused modules

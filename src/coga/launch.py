@@ -110,7 +110,9 @@ from coga.ticket import (
     Ticket,
     TicketError,
 )
-from coga.step_scripts import StepScriptError, exit_failure, run_enter_before_step
+from coga.step_scripts import (
+    StepScriptError, exit_failure, run_enter_before_step, run_exit_script,
+)
 from coga.validate import TaskValidationError, assert_task_valid
 from coga.workflow import REMOVED_GIT_FIELD_HINT, WorkflowError
 
@@ -144,6 +146,12 @@ class LaunchOptions(NamedTuple):
     agent_refusal: str | None = None
     failure_important: bool = False
     handle_signals: bool = False
+    # Run the workflow's `exit` when a session ends without a step change.
+    # Recurring sweeps and megalaunch handle unfinished sessions themselves.
+    exit_unfinished: bool = False
+    # The recurring run's owner (`""` when it has none), which a delegate's own
+    # ticket does not carry; None unless this launch is a delegated run.
+    delegated_run_owner: str | None = None
 
 
 class LaunchResult(NamedTuple):
@@ -158,6 +166,8 @@ class LaunchResult(NamedTuple):
     # Deletion has different queue semantics for a script and an agent,
     # even when an earlier step of the same launch ran an agent.
     executor: str | None = None
+    # A session raised instead of returning: it may have changed the checkout.
+    interrupted: bool = False
 
 
 def _on_signal(signum: int, frame: object) -> None:
@@ -193,8 +203,12 @@ def _agent_session(
             launch_context=options.launch_context, composed_prompt=prepared.prompt,
             liveness_interval=options.limits.liveness_interval, session_limit=hard,
             wrap_delay=wrap, warn_blackboard=True, assist_agent=assist,
-            before_spawn=freeze_state,
+            before_spawn=freeze_state, delegated_run_owner=options.delegated_run_owner,
         )
+    except (KeyboardInterrupt, SystemExit):
+        if options.exit_unfinished:
+            _exit_unfinished_step(cfg, ref, ticket, before)
+        raise
     except AgentCliNotFound:
         raise
     except FileNotFoundError as exc:
@@ -202,7 +216,27 @@ def _agent_session(
     _report(f"Launch: agent exited with code {session.exit_code}")
     if isinstance(ref, TaskRef):
         _warn_unsignalled_advance(ref, before, done_signalled=session.done_signalled)
+    if options.exit_unfinished and not session.exec_failed:
+        _exit_unfinished_step(cfg, ref, ticket, before)
     return session
+
+
+def _exit_unfinished_step(
+    cfg: Config, ref: TargetRef, ticket: Ticket, before: tuple[str | None, str | None] | None,
+) -> None:
+    """Run the workflow's `exit` when a session ended without a step change.
+
+    A step change already ran it. An agent CLI that quits on Ctrl-C exits
+    like any other, so every such ending counts. `run_exit_script` records
+    a failure on the ticket.
+    """
+    if (not isinstance(ref, TaskRef) or before is None or not ref.ticket_path.exists()
+            or _diagnostic_ticket_state(ref) != before):
+        return
+    try:
+        run_exit_script(cfg, ref, ticket.workflow, after_transition=False)
+    except KeyboardInterrupt as exc:
+        raise SystemExit(128 + signal.SIGINT) from exc
 
 
 def run_ticket(
@@ -217,6 +251,7 @@ def run_ticket(
     override = options.agent_override
     elapsed = 0.0
     executor = session_kind = None
+    in_session = False
     handlers = ExitStack()
     code = 0
 
@@ -225,7 +260,7 @@ def run_ticket(
             detail = (f"Cannot continue {slug}: ticket.py left {ticket.step} open, but {detail} "
                       "The deterministic work was kept; no agent was started.")
         return LaunchResult(reason, status, " ".join(detail.splitlines()), session_kind,
-                            executor is not None, entered, elapsed, cause, executor)
+                            executor is not None, entered, elapsed, cause, executor, in_session)
 
     try:
         while True:
@@ -293,7 +328,7 @@ def run_ticket(
                 worker = operator.name if override is None else override
                 agent = cfg.agent_type(worker)
                 if shutil.which(agent.cli) is None:
-                    _bail(agent_cli_missing_message(agent.name, agent.cli))
+                    _bail(agent_cli_missing_message(agent.name, agent.cli, agent.cli_source))
 
             if isinstance(ref, TaskRef) and not entered and not after_script:
                 if run_enter_before_step(cfg, ref, ticket.workflow, tmp_scope):
@@ -331,13 +366,15 @@ def run_ticket(
                 prior = open_blockers(ref.ticket_path) if not bootstrap else []
                 if ticket.status == "blocked":
                     _report(f"Launch: {slug} is blocked — resuming interactively to resolve the open asks.")
+                in_session = True
                 session = _agent_session(cfg, ref, ticket, prepared, operator, worker, options, tmp_scope, hard, wrap)
+                in_session = False
                 executor = "agent"
                 after_script = False
                 elapsed += session.elapsed_seconds
                 session_kind, code = session.termination_kind, session.exit_code
                 if session.exec_failed:
-                    return finish("exec-failed", code, f"agent failed to start (exited with code {code})")
+                    return finish("exec-failed", code, f"agent could not start (exited with code {code})")
 
             # One precedence order for both executors. A stronger reason
             # never replaces a failing child's exit code with success.
@@ -347,7 +384,10 @@ def run_ticket(
                 if not ref.ticket_path.exists():
                     return finish("gone", code, f"task removed by {executor}")
                 # A failed script already read this exact path for its notification.
-                after = phase.ticket if script and code else read_ticket(ref)
+                try:
+                    after = phase.ticket if script and code else read_ticket(ref)
+                except (TicketError, OSError, UnicodeError) as exc:
+                    return finish("refused", code or 2, f"unreadable ticket: {exc}", exc)
                 if after is not None and after.status == "blocked":
                     asks = open_blockers(ref.ticket_path)
                     if not session or session_kind != "timeout" or any(ask not in prior for ask in asks):
@@ -379,7 +419,9 @@ def run_ticket(
                 # Reload only for a handoff. A broken config cannot mask an exit failure.
                 cfg = load_config(cfg.repo_root)
     except AgentCliNotFound as exc:
-        return finish("exec-failed", 2, f"Failed to spawn agent: {agent_cli_missing_message(agent.name, agent.cli)}", exc)
+        in_session = False
+        missing = agent_cli_missing_message(agent.name, agent.cli, agent.cli_source)
+        return finish("exec-failed", 2, f"Failed to spawn agent: {missing}", exc)
     except StepScriptError as exc:
         return finish("enter-failed", exc.code or 1, f"Cannot start {slug} step {ticket.step}: {exc}; the step did not run.", exc)
     except LAUNCH_PREP_ERRORS as exc:
@@ -555,6 +597,7 @@ def launch(
         args=tuple(args or ()), agent_override=agent_override, allow_assist=True,
         actor=f"human:{cfg.current_user}", limits=LaunchLimits(liveness_interval, session_limit),
         failure_important=script_failure_important, handle_signals=True,
+        exit_unfinished=True,
     )
     delegated = False
     if isinstance(ref, TaskRef):
@@ -897,7 +940,9 @@ def prepare_agent_launch(
         agent = cfg.agent_type(launch_agent)
         cli_path = shutil.which(agent.cli)
         if cli_path is None:
-            raise AgentPreparationError(agent_cli_missing_message(agent.name, agent.cli))
+            raise AgentPreparationError(
+                agent_cli_missing_message(agent.name, agent.cli, agent.cli_source)
+            )
         prompt = compose_prompt(cfg, ref, ticket, launch_context=launch_context)
         env = build_supervised_step_env(
             build_launch_env(cfg, ticket.secrets), task_path=ref.path, step=ticket.step, agent=launch_agent,
@@ -1061,6 +1106,31 @@ def _wrap_request(slug: str, *, bootstrap: bool, scripted: bool, assist: str | N
     )
 
 
+def _usage_user(
+    cfg: Config,
+    ref: TaskRef | BootstrapRef,
+    ticket: Ticket,
+    *,
+    launch_context: LaunchContext,
+    authoring: bool,
+    delegated_run_owner: str | None,
+) -> str:
+    """The person a session's usage is attributed to; first match wins.
+
+    A recurring run belongs to its owner even when launched by hand, where
+    `launch_context` is `attended`. `delegated_run_owner` is None unless the
+    session is a delegated run. An empty owner falls back to the configured user.
+    """
+    if delegated_run_owner is not None:
+        return delegated_run_owner or cfg.current_user
+    if authoring:
+        return cfg.current_user
+    recurring = isinstance(ref, TaskRef) and ref.directory == "recurring"
+    if launch_context == "attended" and not recurring:
+        return cfg.current_user
+    return ticket.owner or cfg.current_user
+
+
 def spawn_agent_session(
     cfg: Config,
     ref: TaskRef | BootstrapRef,
@@ -1086,6 +1156,7 @@ def spawn_agent_session(
     stateless_identity: tuple[str, str] | None = None,
     include_blocker_preamble: bool = True,
     composed_prompt: str | None = None,
+    delegated_run_owner: str | None = None,
 ) -> AgentSessionResult:
     """Spawn one agent process once.
 
@@ -1109,6 +1180,8 @@ def spawn_agent_session(
     resolve-or-re-block directive belongs to task execution, while an authoring
     session must leave a blocked ticket and its open asks intact.
     `composed_prompt` carries the preflighted prompt. `assist_agent` gives lifecycle commands their audit attribution.
+    `delegated_run_owner` is set only for a delegated recurring run (see
+    `_usage_user`).
     """
     # A nested launch inherits its parent's process environment. Re-derive the
     # task metadata at this last shared boundary so an agent identifies the
@@ -1319,6 +1392,12 @@ def spawn_agent_session(
                 failure_output_truncated=output_tail.truncated,
                 failure_exception=failure_exception,
                 launch_marker=launch_marker,
+                user=_usage_user(
+                    cfg, ref, ticket,
+                    launch_context=launch_context,
+                    authoring=stateless_identity is not None,
+                    delegated_run_owner=delegated_run_owner,
+                ),
             )
         try:
             prompt_file.unlink()

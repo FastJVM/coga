@@ -97,6 +97,11 @@ procedures for repositories carrying older copies or shims.
 directory as above, then edit selection, ordering, budgets or summary locally
 and invoke the same aliases.
 
+In a Git checkout, megalaunch also imports `session_publish.py` from
+`git/session-exit`, local-first, to decide which Coga state crosses a branch
+switch. A fork of `git/session-exit` must keep that module and its functions,
+or megalaunch fails when it starts.
+
 ## Forking the slack command
 
 Copy `bootstrap/slack/` as above, then edit operands, message format or route

@@ -163,7 +163,7 @@ def test_interview_interview_asks_what_done_means() -> None:
     assert "1. **Description and done**" in text
     assert "the smallest observable result that means the ticket is finished" in normalized
     assert "do **not** add an `## Acceptance Criteria` section" in normalized
-    assert "`code/design` is the only author of that checklist" in normalized
+    assert "`coga/steps/code/design` is the only author of that checklist" in normalized
     assert 'ask one targeted follow-up ("how will you know it worked?")' in normalized
     assert "Keep the interview short — 4–6 questions, not a survey." in normalized
     # The cold evaluator checks for it too.

@@ -34,7 +34,7 @@ is `coga status` and the ticket bodies; stage posture is
   **Amended 2026-11-25 (owner):** a workflow may declare `enter:` / `exit:`
   step scripts. The kernel stays Git-agnostic: it runs the named workflow
   script's `run.py` before each step starts and once after each step change (`coga
-  bump`, `coga mark done|canceled`, `coga block`), as it runs a step's
+  bump`, `coga mark done|canceled`, `coga block`) or unfinished session, as it runs a step's
   `run:`. The packaged branch workflows declare `git/ticket-enter` /
   `git/ticket-exit`: code goes to the ticket branch, and only the current
   ticket and its log lines are published to the base at each step change, so
@@ -42,14 +42,14 @@ is `coga status` and the ticket bodies; stage posture is
   `git: ticket-branch` launch mode and reverses v1/03's "the final bump on
   the branch reaches main with the PR merge" and C3's ticket commit in the PR
   script. Design:
-  [`run-a-workflow-step-script-that-publishes-only-the`](../../../../coga/tasks/run-a-workflow-step-script-that-publishes-only-the/ticket.md);
+  [`run-a-workflow-step-script-that-publishes-only-the`](https://github.com/FastJVM/coga/blob/9489095eba8e3b5489a85806ad639a09907b82b2/coga/tasks/run-a-workflow-step-script-that-publishes-only-the/ticket.md);
   contract: [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#branch-step-scripts).
   **Amended 2026-11-25 (owner):** `coga sync <ticket>` returns as the
   manual publish path, a thin caller of the ticket workflow's `exit` script
   (for example after a rejected push or offline work). It writes no
   lifecycle state and refuses a workflow with no `exit`. This reverses
   v1/03's removal of the name only; the kernel still does no Git work. Design:
-  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](../../../../coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
+  [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](https://github.com/FastJVM/coga/blob/9489095eba8e3b5489a85806ad639a09907b82b2/coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
   contract: [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#manual-publish-coga-sync).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The
@@ -177,6 +177,12 @@ is `coga status` and the ticket bodies; stage posture is
   recovery when a step went wrong but the premise holds. When the premise is
   wrong, cancel the ticket with its reason, fix the owning context and start
   a new one. Contract: [`coga/lifecycle`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md).
+- **No detection of unpublished blackboard notes in other checkouts (owner,
+  2026-10-06).** Notes written in one checkout and never committed or
+  published are invisible to any comparison of Git refs. The owner declined a
+  general detector: the loss is rare and low-stakes, which does not justify
+  finding every checkout and telling real divergence from normal lag. Revisit
+  on concrete incidents of lost notes, and then only report, never repair.
 - **Init offers selected missing supporting CLIs (owner reversal,
   2026-09-30).** Users read a missing `gh` as a broken, unprofessional
   install and churn. Interactive `coga init` offers `git` and `gh`; it notes
@@ -204,6 +210,12 @@ is `coga status` and the ticket bodies; stage posture is
   Revisit on a concrete wrong-branch handoff under the current
   ordinary-ticket workflow; recurring worktrees are outside it.
   See [the ticket Git record](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md#ticket-git-record).
+- **No base-prompt rule against committing Coga state (owner, 2026-10-01).**
+  After an agent's hand commits of ticket state made local `main` diverge, the
+  owner declined a prompt rule: agent-side prevention would let agents fix and
+  hide the real issue. Detection stays deterministic: the session publish
+  refuses and names the unpushed commits. Contract:
+  [`coga/git/session-publish`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md).
 - **The code review step stays a human gate (2026-09-13), with a manual
   merging command (2026-12-19).** Rather than auto-launching a fix-up agent
   or blocking merges on unresolved threads, the owner reads them at the
@@ -213,7 +225,9 @@ is `coga status` and the ticket bodies; stage posture is
   reviews and merges PRs whose ticket waits at that gate, and
   `coga close-merged` closes them. It is a command with an alias and must
   never be a recurring job: PR #1389 shipped one, and the owner had it removed
-  on 2026-12-21. The `address-pr-comments` step context, command and recurring sweep
+  on 2026-12-21. On 2026-12-22 the owner also declined folding rebases into it
+  and renaming it `coga merge`: a conflicting PR takes `coga resolve-conflicts`,
+  then `coga merge-prs`. The `address-pr-comments` step context, command and recurring sweep
   were deleted on 2026-12-20; the `review` step is an inline owner
   instruction.
   Contract: [`coga/workflows`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md) ("Code review
@@ -254,6 +268,14 @@ is `coga status` and the ticket bodies; stage posture is
 - `coga update-workflow` to re-snapshot a workflow into in-flight tickets;
   edit frontmatter by hand.
 - A scheduler wrapper; operators run `coga recurring` themselves.
+- A scanner, a `coga validate` finding or a `--fix` for leftover `.coga/`
+  files (owner decision 2026-12-24). Nothing in `src/coga` reads or writes
+  `.coga/` any more, so leftovers cannot grow; code to detect or repair a rare
+  case conflicts with [Fail loud](../principles/SKILL.md); and `.coga/data`
+  can hold the only copy of some work, so a person must inspect it. Accepted
+  cost: Coga does not tell upgraders about a leftover vendored install. The
+  manual cleanup is in the
+  [release note](../../../release-notes/retired-coga-state.md).
 - A ticket-split contract (owner decision 2026-09-25): no split procedure,
   `## Split` roster, or `Split from` cross-link convention (#889 closed), and
   no oversized-ticket instruction in the `coga/steps/code/*` step contexts (#899, removed

@@ -9,7 +9,7 @@ description: How a recurring sweep selects due periods from local state (`recurr
 template's `## Recurring` / `serviced_period:` (`recurring.serviced_period`,
 `recurring_state.read_serviced_period`; `LegacyLedger` only detects
 unmigrated `coga/log.md` ledger lines). Per template it deletes a `done`
-leftover (`existing_run`), reports any other run as `open_run`, and creates
+or `canceled` leftover (`existing_run`), reports any other run as `open_run`, and creates
 new runs through `create_template`, which writes `serviced_period:` last and
 discards a partial run on failure (`_discard_partial_run`).
 `recurring_runner.run_recurring_scan` launches the created runs in sequence

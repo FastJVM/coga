@@ -89,14 +89,14 @@ holds local Coga-dev knowledge. There are no forwarding files or symlink mirrors
   differences from their seeds.
 - `STATE_CARRIER_COUNTERPARTS` explains saved recurring parent blackboards.
   `inspect_parent_dir` requires the exact carrier shape and rejects leftover
-  definition siblings. `LAZY_STATE_CARRIER_COUNTERPARTS` names the adopted
-  blackboard-size parent, which may be absent until its first admitted run creates
-  state; any present copy still requires the exact carrier shape. Arbitrary
+  definition siblings. `LAZY_STATE_CARRIER_COUNTERPARTS` names newly
+  adopted jobs' parents, which may be absent until their first admitted run
+  creates state; any present copy still requires the exact carrier shape. Arbitrary
   blackboard notes remain state even without declared `state_keys`.
 - `LOCAL_DEFINITION_OVERRIDES` requires a reason for every retained definition
   counterpart. It is currently empty. An ambiguous customization is retained
   for owner review, never silently deleted. All exception entries must name
-  real current files except the explicitly lazy state carrier above; stale
+  real current files except the explicitly lazy state carriers above; stale
   reasons fail. Repo-only jobs and attachments have no packaged counterpart
   and stay local.
 - Authoring starters may exist only as ignored, untracked materializations.

@@ -132,7 +132,8 @@ owns the interactive prompts, batch selection and instructions for customizing t
 
 ## Step: where in the workflow
 
-`step:` is `N (step-name)`, owned entirely by `coga bump`.
+`step:` is `N (step-name)`, owned entirely by `coga bump`. A bare number
+is invalid and bump refuses to advance it.
 
 - Bare `coga bump <ref>` requires `active`, checks the leaving step's
   `requires:` gate, and advances one step, or on the final step delegates to
@@ -179,6 +180,11 @@ earlier in that run and has since been retired. With multiple dependencies,
 satisfied asks resolve individually; unfinished dependencies and unrelated
 human asks stay open, and B stays `blocked` while any ask remains. If an ask
 names multiple known task refs, all must be finished before that ask resolves.
+Megalaunch does not count A as finished while its handoff is incomplete: A
+failed during that run, or still has a `## Step exit failure` record, even if
+it says `done` (the transition is written before the `exit` script runs, so
+its work may still be only on a local branch). Deleting A later in the same
+run does not satisfy the ask either. Recover A, and a later run releases B.
 An explicit human `coga unblock` answer still resolves all open asks in one
 transition. This is not a general dependency graph or a `dependencies:` field,
 and cancellation does not count as completion.

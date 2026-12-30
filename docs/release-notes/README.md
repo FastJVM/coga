@@ -16,3 +16,4 @@ Upgrade notes for adopting repos, one file per change.
 - [Retired `.coga/` state](retired-coga-state.md)
 - [Retired shared audit log](retired-shared-log.md): run
   `coga launch bootstrap/migrate -- --apply` in every checkout.
+- [Skills folded into contexts](skills-to-contexts.md)

@@ -137,6 +137,7 @@ src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/recurring-exi
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/session_publish.py
+src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/sync_checkout.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/run.py
 src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md

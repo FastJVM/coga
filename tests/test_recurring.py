@@ -56,6 +56,7 @@ from coga.workspace_discovery import discover_coga_repos
 from conftest import (
     derived_operator,
     init_git_repo,
+    retired_log_text,
     seed_recent_activity,
     shared_log_text,
     ticket_log_text,
@@ -401,6 +402,44 @@ def _capture_outcomes(monkeypatch: pytest.MonkeyPatch) -> list:
 def _scan_actions(scan) -> list[str]:  # type: ignore[no-untyped-def]
     """The scan table's action column, one string per row."""
     return [action for _, _, action, _ in recurring_cmd.scan_rows(scan, datetime.now())]
+
+
+@pytest.mark.parametrize(
+    ("last_fire", "due_label", "neutral_label"),
+    [
+        # Weekly job, two days after its Monday firing.
+        (datetime(2026, 12, 21, 9), "overdue 2d (Mon 09:00)", "last due Mon Dec 21 09:00"),
+        # Monthly job, 22 days after its firing on the 1st.
+        (datetime(2026, 12, 1, 9), "overdue 22d (Tue 09:00)", "last due Tue Dec 01 09:00"),
+        # Under 24 hours old.
+        (datetime(2026, 12, 23, 9), "ready (Wed 09:00)", "last due Wed Dec 23 09:00"),
+    ],
+)
+def test_scan_rows_claims_lateness_only_for_due_jobs(
+    tmp_path: Path, last_fire: datetime, due_label: str, neutral_label: str
+) -> None:
+    ref = TaskRef(slug="job", path=tmp_path)
+    scan = DueScan(
+        tasks=[
+            DueTask("due", ref, last_fire, created=True, status="active"),
+            DueTask("serviced", None, last_fire, created=False, status="done"),
+            DueTask("open", ref, last_fire, created=False, status="blocked", open_run=True),
+        ],
+        errors=[],
+        inactivity_skips=[("inactive", last_fire), ("no-firing", None)],
+        agent_refusals=[("refused", last_fire, "no TTY")],
+    )
+
+    rows = recurring_cmd.scan_rows(scan, datetime(2026, 12, 23, 12))
+
+    assert {name: when for name, when, _, _ in rows} == {
+        "due": due_label,
+        "refused": due_label,
+        "serviced": neutral_label,
+        "open": neutral_label,
+        "inactive": neutral_label,
+        "no-firing": "-",
+    }
 
 
 def _finishing_launch(coga_os: Path, calls: list | None = None, record=None):
@@ -965,7 +1004,7 @@ def test_recurring_list_reports_prior_period_done_task_as_due(repo: Path) -> Non
     current = list_templates(cfg, now=week_17)[0]
     assert current.instance == first.tasks[0].ref
     assert current.instance_status == "done"
-    assert current.stale_done is True
+    assert current.leftover is True
     assert current.open_run is False
     assert current.serviced is True
     assert current.due is False
@@ -975,7 +1014,7 @@ def test_recurring_list_reports_prior_period_done_task_as_due(repo: Path) -> Non
     )[0]
     assert next_period.instance == first.tasks[0].ref
     assert next_period.instance_status == "done"
-    assert next_period.stale_done is True
+    assert next_period.leftover is True
     assert next_period.due is True
     # The read-only view does not delete the leftover itself.
     assert Ticket.read(first.tasks[0].ref.ticket_path).status == "done"
@@ -1326,7 +1365,7 @@ def test_scan_due_deletes_a_done_leftover_and_skips_the_serviced_period(
     assert scan.tasks[0].open_run is False
     assert scan.due == []
     log = shared_log_text(cfg.repo_root)  # sweep lines: the session log
-    assert "deleted finished run left by an earlier completion" in log
+    assert "deleted leftover done run" in log
 
     # The next period creates a fresh run.
     later = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
@@ -1334,16 +1373,65 @@ def test_scan_due_deletes_a_done_leftover_and_skips_the_serviced_period(
     assert later.removed_runs == []
 
 
-def test_scan_due_keeps_a_done_run_with_a_pending_exit_handoff_open(
-    repo: Path,
+def test_canceling_a_run_frees_its_job_for_the_next_period(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A `done` run carrying `## Step exit failure` is a pending handoff: an
+    """The next sweep deletes a canceled run and keeps its events. The period
+    it serviced stays serviced; the following one gets a new run."""
+    cfg = load_config(repo)
+    now = datetime(2026, 4, 22, 10, 0, 0)
+    ref = scan_due(cfg, now=now).tasks[0].ref
+    monkeypatch.chdir(repo)
+    canceled = CliRunner().invoke(
+        app, ["mark", "canceled", ref.id_slug, "--message", "script fixed"]
+    )
+    assert canceled.exit_code == 0, canceled.output
+    listed = list_templates(cfg, now=datetime(2026, 4, 29, 10, 0, 0))[0]
+    assert (listed.leftover, listed.open_run, listed.due) == (True, False, True)
+
+    same_period = scan_due(cfg, now=now)
+
+    assert [r.id_slug for r in same_period.removed_runs] == [ref.id_slug]
+    assert not ref.path.exists()
+    assert same_period.open_runs == []
+    assert same_period.due == []
+    assert "script fixed" in retired_log_text(repo, ref.id_slug)
+    assert "deleted leftover canceled run" in shared_log_text(repo)
+
+    later = scan_due(cfg, now=datetime(2026, 4, 29, 10, 0, 0))
+    assert [t.ref.id_slug for t in later.due] == [ref.id_slug]
+
+
+def test_scan_due_replaces_a_canceled_run_when_the_job_is_due(repo: Path) -> None:
+    """One sweep both deletes the canceled run and creates the due one."""
+    cfg = load_config(repo)
+    ref = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0)).tasks[0].ref
+    for now, force in (
+        (datetime(2026, 4, 29, 10, 0, 0), False),
+        (datetime(2026, 4, 29, 10, 0, 0), True),
+    ):
+        ticket = Ticket.read(ref.ticket_path)
+        ticket.frontmatter["status"] = "canceled"
+        ticket.write(ref.ticket_path)
+
+        scan = scan_due(cfg, now=now, force=force)
+
+        assert [r.id_slug for r in scan.removed_runs] == [ref.id_slug]
+        assert [t.created for t in scan.due] == [True]
+        assert Ticket.read(ref.ticket_path).status == "active"
+
+
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_scan_due_keeps_a_closed_run_with_a_pending_exit_handoff_open(
+    repo: Path, status: str,
+) -> None:
+    """A closed run carrying `## Step exit failure` is a pending handoff: an
     open run, never deleted, even under `--force`."""
     cfg = load_config(repo)
     first = scan_due(cfg, now=datetime(2026, 4, 22, 10, 0, 0))
     ref = first.tasks[0].ref
     ticket = Ticket.read(ref.ticket_path)
-    ticket.frontmatter["status"] = "done"
+    ticket.frontmatter["status"] = status
     ticket.frontmatter.pop("step", None)
     ticket.write(ref.ticket_path)
     append_blackboard_report(
@@ -1357,7 +1445,7 @@ def test_scan_due_keeps_a_done_run_with_a_pending_exit_handoff_open(
         assert ref.ticket_path.is_file()
         task = scan.tasks[0]
         assert task.open_run is True
-        assert task.status == "done"
+        assert task.status == status
         assert "rejected push" in task.detail
         assert scan.due == []
 
@@ -1630,9 +1718,8 @@ def test_headless_scan_reports_an_existing_run_as_open_not_as_a_script(
     assert Ticket.read(outcome.ref.ticket_path).status == status
 
 
-@pytest.mark.parametrize("status", ["canceled", "blocked"])
 def test_headless_scan_does_not_refuse_unlaunchable_current_period(
-    repo: Path, status: str
+    repo: Path,
 ) -> None:
     """An existing run nothing would launch is an open run, not an agent
     refusal, even in a sweep that cannot spawn agents."""
@@ -1641,7 +1728,7 @@ def test_headless_scan_does_not_refuse_unlaunchable_current_period(
         cfg, "weekly-check", now=datetime(2026, 4, 22, 10, 0, 0)
     )
     ticket = Ticket.read(outcome.ref.ticket_path)
-    ticket.frontmatter["status"] = status
+    ticket.frontmatter["status"] = "blocked"
     ticket.write(outcome.ref.ticket_path)
 
     scan = scan_due(
@@ -1654,7 +1741,7 @@ def test_headless_scan_does_not_refuse_unlaunchable_current_period(
     assert "weekly-check" not in _agent_refusals(scan)
     assert scan.errors == []
     [task] = [task for task in scan.tasks if task.template == "weekly-check"]
-    assert task.status == status
+    assert task.status == "blocked"
     assert task.open_run is True
     assert task not in scan.due
 
@@ -3003,11 +3090,11 @@ def test_scan_due_skips_an_active_run_left_by_a_dead_sweep(repo: Path) -> None:
     assert second.open_runs == [existing]
 
 
-@pytest.mark.parametrize("status", ["blocked", "canceled"])
+@pytest.mark.parametrize("status", ["active", "blocked"])
 def test_scan_due_skips_an_open_run_in_any_status_even_under_force(
     repo: Path, status: str
 ) -> None:
-    """Any non-`done` run is an open run: `--force` does not relaunch,
+    """A run that is not closed is an open run: `--force` does not relaunch,
     reactivate or replace it, and a headless forced sweep does not report it
     as an agent refusal."""
     cfg = load_config(repo)
@@ -3408,7 +3495,7 @@ def test_recurring_launch_invokes_launch(
 
     def fake_launch(task: str, **kwargs) -> LaunchResult:
         assert kwargs["liveness_interval"] == 900.0
-        assert kwargs["session_limit"] is None
+        assert kwargs["session_limit"] == (None if os.name == "nt" else 7200.0)
         assert kwargs["launch_context"] == "recurring"
         ticket = Ticket.read(dream_repo / "tasks" / task / "ticket.md")
         assert ticket.status == "active"
@@ -3519,10 +3606,11 @@ def test_recurring_launch_skips_an_active_orphan(
     assert "skipped" not in ticket_log_text(orphan.ref.path)
 
 
-def test_recurring_launch_deletes_a_done_leftover_and_runs_again(
-    dream_repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_recurring_launch_deletes_a_leftover_and_runs_again(
+    dream_repo: Path, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
-    """A named launch is an explicit request: a `done` leftover is deleted
+    """A named launch is an explicit request: a closed leftover is deleted
     and the current period runs again, whatever `serviced_period` says."""
     calls: list[str] = []
     monkeypatch.setattr(
@@ -3533,17 +3621,20 @@ def test_recurring_launch_deletes_a_done_leftover_and_runs_again(
     assert first.exit_code == 0, first.output
     cfg = load_config(dream_repo)
     [ref] = list_tasks(cfg)
-    assert Ticket.read(ref.ticket_path).status == "done"  # leftover
+    ticket = Ticket.read(ref.ticket_path)
+    assert ticket.status == "done"  # leftover
+    ticket.frontmatter["status"] = status
+    ticket.write(ref.ticket_path)
 
     result = CliRunner().invoke(app, ["recurring", "launch", "dream"])
 
     assert result.exit_code == 0, result.output
-    assert "Deleted finished run recurring/dream" in result.output
+    assert "Deleted leftover run recurring/dream" in result.output
     assert "Created recurring/dream" in result.output
     assert calls == ["recurring/dream", "recurring/dream"]
     period = read_serviced_period(dream_repo / "recurring" / "dream" / "ticket.md")
     lines = _sweep_lines(cfg, "dream")
-    assert any("deleted finished run left by an earlier completion" in l for l in lines)
+    assert any(f"deleted leftover {status} run" in l for l in lines)
     assert [l for l in lines if f"run {period} ok" in l].__len__() == 2
 
 
@@ -3678,7 +3769,7 @@ def test_forced_dream_rerun_creates_a_fresh_run_with_the_new_default_agent(
 
     rerun = CliRunner().invoke(app, ["recurring", "--force"])
     assert rerun.exit_code == 0, rerun.output
-    assert "Deleted finished run recurring/dream" in rerun.output
+    assert "Deleted leftover run recurring/dream" in rerun.output
     assert seen == ["claude", "codex"]
 
 
@@ -4067,7 +4158,7 @@ def test_open_run_skip_alert_names_the_blocked_runs_failure_line(
     [alert] = [a for a in alerts if "recurring/script-check* skipped" in a]
     assert alert.endswith(
         "recurring/script-check is blocked; the sweep creates no new run until "
-        f"a human finishes or deletes it. Open ask: ticket.py exited 1: {failure}"
+        f"a human finishes, cancels or deletes it. Open ask: ticket.py exited 1: {failure}"
     )
     line = _sweep_lines(load_config(repo), "script-check")[-1]
     assert line.endswith(
@@ -4228,6 +4319,7 @@ def _timeout_cfg(
     interval: float | None = None,
     interval_present: bool = False,
     session_limit: float | None = None,
+    session_limit_present: bool = False,
 ) -> SimpleNamespace:
     """Minimal stand-in for `Config` carrying only the launch-limit fields the
     timeout resolvers read — keeps these unit tests free of a full repo."""
@@ -4235,6 +4327,7 @@ def _timeout_cfg(
         launch_liveness_interval=interval,
         launch_liveness_interval_present=interval_present,
         launch_session_limit=session_limit,
+        launch_session_limit_present=session_limit_present,
     )
 
 
@@ -4294,19 +4387,87 @@ def test_recurring_liveness_interval_config_precedence(
 def test_recurring_session_limit_resolution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Session limit has no built-in default — None unless config or env sets it.
-    Precedence mirrors liveness-interval: env > `[launch].session_limit` > None."""
-    from coga.session_limits import resolve_session_limit as _recurring_session_limit
+    """Precedence is env > `[launch].session_limit` > the caller's default,
+    which is None for a caller that passes none (megalaunch)."""
+    from coga.session_limits import resolve_session_limit
 
+    configured = _timeout_cfg(session_limit=600.0, session_limit_present=True)
     monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
-    assert _recurring_session_limit(_timeout_cfg()) is None
-    assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) == 600.0
+    assert resolve_session_limit(_timeout_cfg()) is None
+    assert resolve_session_limit(_timeout_cfg(), default=7200.0) == 7200.0
+    assert resolve_session_limit(configured, default=7200.0) == 600.0
+    assert resolve_session_limit(_timeout_cfg(session_limit_present=True), default=7200.0) is None
 
     monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", "90")
-    assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) == 90.0
+    assert resolve_session_limit(configured, default=7200.0) == 90.0
     for disarm in ("0", "-5", "inf", "nan", "later"):
         monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", disarm)
-        assert _recurring_session_limit(_timeout_cfg(session_limit=600.0)) is None, disarm
+        assert resolve_session_limit(configured, default=7200.0) is None, disarm
+        assert resolve_session_limit(_timeout_cfg(), default=7200.0) is None, disarm
+
+
+@pytest.mark.parametrize("delegate", [False, True])
+@pytest.mark.parametrize(("config", "env", "os_name", "interactive", "expected"), [
+    (None, None, "posix", False, 7200.0),
+    ("0", None, "posix", False, None),
+    (None, "0", "posix", False, None),
+    ("3600", None, "posix", False, 3600.0),
+    ("3600", "90", "posix", False, 90.0),
+    (None, None, "posix", True, None),
+    (None, None, "nt", False, None),
+    ("3600", None, "nt", False, 3600.0),
+])
+def test_recurring_session_limit_reaches_launch(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, delegate: bool, config: str | None,
+    env: str | None, os_name: str, interactive: bool, expected: float | None,
+) -> None:
+    """Direct and delegated runs get the 2 h default only when unattended on
+    POSIX; config and env win, including an explicit `0`."""
+    from coga import recurring_runner
+
+    name = "weekly-check"
+    if delegate:
+        name = "delegate-check"
+        _write_delegating_template(repo, name)
+    if config is not None:
+        coga_toml = repo / "coga.toml"
+        coga_toml.write_text(
+            coga_toml.read_text(encoding="utf-8") + f"\n[launch]\nsession_limit = {config}\n",
+            encoding="utf-8", newline="\n",
+        )
+    monkeypatch.delenv("COGA_REPL_SESSION_LIMIT", raising=False)
+    if env is not None:
+        monkeypatch.setenv("COGA_REPL_SESSION_LIMIT", env)
+    monkeypatch.chdir(repo)
+    seen: list[tuple[str, float | None]] = []
+
+    def direct(*args, **kwargs) -> LaunchResult:
+        seen.append(("direct", kwargs["session_limit"]))
+        return LaunchResult(None)
+
+    def delegated(cfg, ref, options, scope) -> LaunchResult:
+        seen.append(("delegated", options.limits.session_limit))
+        return LaunchResult(None)
+
+    monkeypatch.setattr("coga.launch.launch_recurring_period", direct)
+    monkeypatch.setattr(recurring_runner, "run_delegated_task", delegated)
+    # Patch only the runner's view of the platform; pathlib reads os.name too.
+    monkeypatch.setattr(recurring_runner, "os", _OsNamed(os_name))
+
+    args = ["recurring", "launch", name]
+    CliRunner().invoke(app, [*args, "--interactive"] if interactive else args)
+
+    assert seen == [("delegated" if delegate else "direct", expected)]
+
+
+class _OsNamed:
+    """The real `os` module with a different `name`."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __getattr__(self, attr: str) -> object:
+        return getattr(os, attr)
 
 
 def test_bare_recurring_nothing_due(

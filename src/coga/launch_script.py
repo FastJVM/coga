@@ -31,7 +31,9 @@ from coga.paths import load_workflow, resolve_script_library
 from coga.notification import post
 from coga.run_state import TmpScope, apply_tmp_env
 from coga.task_env import (
+    EXPECTED_AGENT_ENV,
     INVOCATION_CWD_ENV,
+    INVOKING_AGENT_ENV,
     SCRIPT_READ_ONLY_ENV,
     SCRIPT_TASK_ENV,
     SENTINEL_ENV,
@@ -230,6 +232,9 @@ def run_script_phase(
     env = apply_task_env(env, cfg, ref, ticket)
     if stateless:
         env[INVOCATION_CWD_ENV] = str(Path.cwd())
+        invoking_agent = os.environ.get(EXPECTED_AGENT_ENV, "").strip()
+        if os.environ.get("COGA_SUPERVISED") and invoking_agent:
+            env[INVOKING_AGENT_ENV] = invoking_agent
     if read_only:
         env[SCRIPT_READ_ONLY_ENV] = "1"
     env[SENTINEL_ENV] = ""
@@ -358,23 +363,27 @@ def prepare_launch_hook(cfg: Config, hook_ref: str, tmp_scope: TmpScope) -> Path
 
 def run_launch_hook(
     cfg: Config, ref: TaskRef, script: Path, tmp_scope: TmpScope,
-    on_stderr: Callable[[str], None] | None = None,
+    on_stderr: Callable[[str], None] | None = None, *, defer_interrupt: bool = False,
 ) -> int:
     """Run one workflow step script (`enter` / `exit`) as a subprocess.
 
     Git-free: the kernel only supplies the ticket and tmp environment and
-    returns the child's exit status. The script gets no secrets.
+    returns the child's exit status. The script gets no secrets. With
+    `defer_interrupt` it handles Ctrl-C itself and this process waits for it.
     """
     ticket = read_ticket(ref)
     env = step_script_env(ticket.secrets)
     clear_launch_env(env)
     env = apply_task_env(env, cfg, ref, ticket)
-    return run_hook_script(cfg, script, env, tmp_scope, on_stderr=on_stderr)
+    return run_hook_script(
+        cfg, script, env, tmp_scope, on_stderr=on_stderr, defer_interrupt=defer_interrupt,
+    )
 
 
 def run_hook_script(
     cfg: Config, script: Path, env: dict[str, str], tmp_scope: TmpScope,
     args: Sequence[str] = (), *, on_stderr: Callable[[str], None] | None = None,
+    defer_interrupt: bool = False,
 ) -> int:
     """Run a copied step script from the host repo root; return its exit code.
 
@@ -385,6 +394,7 @@ def run_hook_script(
     return run_foreground_child(
         [sys.executable, str(script), *args], cwd=host_repo_root(cfg),
         env=apply_tmp_env(env, tmp_scope), on_stderr=on_stderr,
+        defer_interrupt=defer_interrupt,
     )
 
 

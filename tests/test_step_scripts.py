@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import signal
 from pathlib import Path
 
 import pytest
+from conftest import windows_skip
 from typer.testing import CliRunner
 
 import coga.launch as launch_module
@@ -627,6 +629,51 @@ def test_sync_records_a_failure_and_clears_it_on_success(ss, monkeypatch):
     result = runner.invoke(app, ["sync", ref.id_slug])
     assert result.exit_code == 0, result.output
     assert heading not in read_blackboard(ref.ticket_path)
+
+
+_INTERRUPTED_EXIT = """\
+import os, signal, time
+from pathlib import Path
+ticket = Path(os.environ["COGA_TASK_TICKET"])
+saved = ticket.read_bytes()
+ticket.unlink()
+try:
+    # A terminal delivers Ctrl-C to both processes.
+    os.kill(os.getppid(), signal.SIGINT)
+    os.kill(os.getpid(), signal.SIGINT)
+    time.sleep(60)
+finally:
+    time.sleep(0.6)
+    ticket.write_bytes(saved)
+"""
+
+
+@windows_skip("POSIX signals to the parent")
+def test_ctrl_c_during_exit_lets_the_script_put_the_ticket_back(ss, monkeypatch):
+    repo, ref, _ = ss
+    _set_in_progress(ref, "2 (implement)")
+    (repo.coga_os / "workflows" / "_scripts" / "test" / "exit" / "run.py").write_text(
+        _INTERRUPTED_EXIT, encoding="utf-8")
+
+    def agent(cmd, env, **kwargs):  # type: ignore[no-untyped-def]
+        with ref.ticket_path.open("a", encoding="utf-8") as stream:
+            stream.write("\nUNPUBLISHED NOTE\n")
+        return ReplOutcome(0, "natural")
+
+    monkeypatch.setattr(launch_module, "run_with_done_marker", agent)
+    previous = {n: signal.getsignal(n) for n in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        with pytest.raises(launch_module.LaunchBail) as bail:
+            launch_module.launch(ref.id_slug)
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+    assert bail.value.code == 130
+    board = read_blackboard(ref.ticket_path)
+    assert "UNPUBLISHED NOTE" in board
+    assert f"## {EXIT_FAILURE_HEADING}" in board and "exit script interrupted" in board
+    assert read_ticket(ref).step == "2 (implement)"
 
 
 def test_sync_refuses_a_workflow_without_exit(ss):

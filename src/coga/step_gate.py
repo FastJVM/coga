@@ -5,8 +5,8 @@ advances *off* that step, it runs the token's predicate against the task
 blackboard; a falsy result blocks the bump with a fail-loud message. This makes
 step completion a **data check** — the required artifact must be recorded on the
 blackboard — rather than trusting an agent (or an exit code) to have produced
-it. It is what lets `code/open-pr` be an ordinary agent step again: a rogue
-agent that skips `coga open-pr` and bumps is rejected because there is no `pr:`.
+it. It is why a `push-and-open-pr` step cannot be bumped
+without a recorded PR: with no `pr:` on the blackboard, the bump is rejected.
 
 The registry is deliberately tiny and generic — `bump` never hardcodes a
 `code/*` step name — so any future step can gate on a recorded artifact by

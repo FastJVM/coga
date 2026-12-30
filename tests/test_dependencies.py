@@ -69,9 +69,9 @@ def test_agent_cli_display_falls_back_to_the_binary() -> None:
 
 
 def test_agent_cli_missing_message_points_at_the_toml_not_path() -> None:
-    """The one remedy is a `coga.toml` edit. `shutil.which` resolves a bare
+    """The one remedy is a config edit. `shutil.which` resolves a bare
     name or a full path, so the config is the requirement, not the lookup."""
-    message = agent_cli_missing_message("claude", "claude")
+    message = agent_cli_missing_message("claude", "claude", "coga.toml")
     assert "Agent CLI 'claude' not found." in message
     assert "[agents.claude]" in message
     assert "coga.toml" in message
@@ -83,7 +83,7 @@ def test_agent_cli_missing_message_points_at_the_toml_not_path() -> None:
 def test_agent_cli_missing_message_names_the_table_not_the_binary() -> None:
     """A `cli` already set to a full path still points at the table that
     declared it, so the reader knows which line to change."""
-    message = agent_cli_missing_message("claude", "/opt/homebrew/bin/claude")
+    message = agent_cli_missing_message("claude", "/opt/homebrew/bin/claude", "coga.toml")
     assert "Agent CLI '/opt/homebrew/bin/claude' not found." in message
     assert "[agents.claude]" in message
     assert "PATH" not in message
@@ -91,9 +91,11 @@ def test_agent_cli_missing_message_names_the_table_not_the_binary() -> None:
 
 def test_custom_agent_cli_missing_message_still_fails_loud() -> None:
     """A repo-defined type names its own table, which need not match `cli`."""
-    message = agent_cli_missing_message("house-agent", "some-custom-agent")
+    message = agent_cli_missing_message(
+        "house-agent", "some-custom-agent", "coga.local.toml"
+    )
     assert "Agent CLI 'some-custom-agent' not found." in message
-    assert "[agents.house-agent]" in message
+    assert "[agents.house-agent] in coga.local.toml" in message
     assert "http" not in message
 
 

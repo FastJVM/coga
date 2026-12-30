@@ -36,8 +36,8 @@ The removed names so far are:
 - `autoclose`, `branch-sweep`, `open-pr`, `publish-state` and
   `prepare-checkout`, deleted by the plain-Git migration with no replacement
   worker. Retire a local `autoclose-merged` or `branch-sweep` definition and
-  its outstanding periods; a step that ran `open-pr` follows `code/open-pr`
-  (the `git/push-and-open-pr` script); `publish-state` and `prepare-checkout`
+  its outstanding periods; a step that ran `open-pr` uses the
+  `git/push-and-open-pr` step script; `publish-state` and `prepare-checkout`
   callers are dropped, and changes are committed with ordinary Git
   ([coga/git](../git/SKILL.md)).
 - `autofix-analyze`, first moved to the command ticket
@@ -450,13 +450,12 @@ unattended wheel-only upgrade.
 
 5. Review `git diff --check` and the precise file diff; merge through normal
    repo practice. In a scratch copy, verify with CI/pytest suppression and fake
-   transport, never production phone-home merely to inspect code. The automated
-   receipts are `tests/test_edge_distribution.py`: commands above are executed
-   against stock/edited/parked legacy copies, the shipped Dream passages and
-   the blocker-reminders shim; the reconciled commands and
-   the replaced or forked periods then run against the installed wheel (and,
-   for Dream, a full local fork), with state and unrelated text checked
-   byte-for-byte.
+   transport, never production phone-home merely to inspect code. Of the commands above,
+   `tests/test_edge_distribution.py` runs the caller inventory, the interpreter
+   lookup, the replacement and the passage reconciliation. The commands that
+   import `coga_edge` were verified only for the releases that shipped that
+   package. [Dissolving `coga_edge`](#dissolving-coga_edge) states its own
+   receipts.
 
 Ensure every executing checkout and interpreter has the corresponding reviewed
 repo/wheel pair before resuming sweeps. For rollback, stop affected sessions

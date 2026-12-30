@@ -26,8 +26,10 @@ which:
    when empty), total tokens followed by its non-cache-read (input + cache
    write + output) and cache-read amounts, session count, the four token
    categories, a `By agent:` split and a `By model:` split in which
-   `(unknown)` and `<synthetic>` are rows of their own, and the count of
-   `usage_status: unknown` sessions stated as a floor,
+   `(unknown)` and `<synthetic>` are rows of their own, a `By user:` split
+   (four categories and a total per person, then per agent/model pair under
+   that person), and the count of `usage_status: unknown` sessions stated as
+   a floor,
 3. reads the generated period ticket's owner (falling back to
    `cfg.current_user` when absent) and passes it to `coga.notification.post`
    with `important=True, fatal=False`. The shared
@@ -44,8 +46,9 @@ rendering it ad hoc and reposting by hand:
     coga slack --task <slug> --message "$(python coga/recurring/usage-report/report.py --since … --until …)"
 
 It reports token counts only: no dollar figures and no plan comparison. The
-header names the configured user who runs the job, but records carry no
-per-person field, so usage is not attributed per person.
+header names the configured user who runs the job; the `By user:` split names
+the person each usage record is attributed to, with `(unattributed)` for
+records written before they carried a user.
 
 <!-- coga:blackboard -->
 

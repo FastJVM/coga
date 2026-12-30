@@ -119,6 +119,8 @@ def bump(
         _bail(f"Task {ref.id_slug} is {ticket.status!r}. Cannot advance.")
 
     _assert_supervised_step_is_current(ref, ticket.step)
+    if ticket.step is not None and not isinstance(ticket.step, str):
+        _bail(f"Task {ref.id_slug} has invalid step {ticket.step!r}. Expected N (step-name).")
 
     # Hand-authored / pre-freeze tickets carry `workflow:` as a bare string
     # ref instead of the frozen dict create produces. Resolve and freeze

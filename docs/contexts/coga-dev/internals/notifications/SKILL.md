@@ -44,8 +44,8 @@ reported and `post` returns; remaining channels are still attempted.
 
 Posts announcing a committed transition pass `fatal=False`: `mark_blocked`,
 `advance_step` (bump FYIs),
-`mark_done`/`mark_canceled` outcomes, the watchdog and scan-error outcomes,
-and the recurring script-failure post. Crashing between `coga bump`'s
+`mark_done`/`mark_canceled` outcomes, the recurring scan-error, open-run and
+worktree/publication outcomes, and the script-failure post. Crashing between `coga bump`'s
 write and `emit_done_marker` would leave a supervised REPL waiting for its
 idle backstop. Two further guards:
 
@@ -53,8 +53,8 @@ idle backstop. Two further guards:
   inside an `except Exception` guard that reports `[period-state] FYI
   broadcast failed` on stderr.
 - `launch_script.py` posts a non-zero `ticket.py` exit with `fatal=False`
-  (important only when the launch passed `script_failure_important`, as
-  recurring runs do).
+  (important only when the caller passes `failure_important=True`: megalaunch
+  directly, recurring runs through launch's `script_failure_important`).
 
 ## `preflight_post`: refuse before the write
 
@@ -70,7 +70,7 @@ producer. Callers:
 `launch.py` still imports it but has no call site.
 
 Ordinary `block` and launch paths, and the important script-failure,
-scan-error and watchdog alerts, deliberately stay best-effort. No caller passes
+scan-error, open-run and worktree/publication alerts, deliberately stay best-effort. No caller passes
 `important=True` yet; use it when the gated post routes to important.
 
 ## What reaches the log
@@ -100,6 +100,8 @@ down, so grep for the real call before editing a producer row:
 
 - Live: `mark.py` `mark_blocked` and the stale-period warning;
   `recurring/blocker-reminders/ticket.py` `remind_blocked_tasks`;
+  `recurring/blocker-checks/resolve.py` (`fatal=False`; the answer is already
+  written);
   `bootstrap/slack/ticket.py`; `bump.py` `advance_step` (`notify_slack=True`);
   `launch_script.py`; Dream's `validate-drift/run.py`;
   `bootstrap/megalaunch/ticket.py`;

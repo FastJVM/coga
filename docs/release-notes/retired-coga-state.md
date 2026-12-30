@@ -24,6 +24,12 @@ Upgrading leaves existing `.coga/` files in place. The managed `.gitignore`
 still covers this directory. Inspect retired files before removing them by
 hand, especially `rebase-saved/` backups that may contain unique work.
 
-Keep `.coga/recurring-runs/` and `.coga/recurring-clone/` in place while
-your installed version uses them. They hold run records and the clone's
-serviced-period ledger. The recurring redesign handles their retirement.
+Once every Coga that runs in the checkout is upgraded, nothing reads
+`.coga/recurring-runs/` or `.coga/recurring-clone/`. They hold only old run
+records and [per-clone ledgers](recurring-clone-scope.md), and can be deleted
+by hand.
+
+Older versions also installed Coga itself under `.coga/` (`src/`, `.venv/`,
+`bin/` and `COGA_PIN`, about 171 MB in the cases found). Delete these by hand
+when the `coga` on your `PATH` is a separate install. Coga does not detect or
+remove any of these leftovers.

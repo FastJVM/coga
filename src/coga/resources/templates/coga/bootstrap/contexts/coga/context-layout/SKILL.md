@@ -80,12 +80,10 @@ owns them, and the packaged originals are never read again.
 Before testing existence or falling back, Coga checks the local path at
 either root. Symlinked artifacts or ancestors (internal
 links, chains, dangling links, cycles), entries inside Git metadata or a
-nested checkout, and non-regular files are rejected. On Windows this includes
-links recorded in the Git index, even when `core.symlinks=false` materializes
-them as ordinary files. Replace the link
-with a regular file or directory and stage that replacement before retrying.
-In a Git checkout the file must also be tracked or untracked-but-unignored,
-so a fresh clone composes the same bytes. An uncommitted, unignored file is fine. Invalid
+nested checkout, and non-regular files are rejected. Replace the link
+with a regular file or directory before retrying. Coga does not check whether
+Git tracks the file: an ignored or uncommitted context composes here but is
+missing from a fresh clone, so commit it. Invalid
 artifacts raise actionable errors, surface as `broken-context` in
 `coga validate`, and stop composition before their bytes reach a prompt.
 This policy covers context refs only, not ordinary attachments.
@@ -122,11 +120,10 @@ checkout (`..` escapes); the Coga root or one of its ancestors; Git's
 `.git` directory or a nested checkout; and a target that does not exist or
 is not a directory.
 
-**Trackability**: the root must not be
-gitignored, must contain at least one tracked or unignored file (use a
-`.gitkeep` for an intentionally empty root), and every real `SKILL.md` under
-it passes the artifact check above. The ignored `_template/` scaffold is
-exempt. `[layout]` is rejected in `coga.local.toml`: where a repo keeps its
+**Trackability** is not checked: an ignored or empty root loads. Keep the
+root committed, with a `.gitkeep` if it is intentionally empty. Every
+`SKILL.md` under a configured root passes the artifact check above at config
+load. `[layout]` is rejected in `coga.local.toml`: where a repo keeps its
 prose is a repo fact.
 
 ## Moving the contexts root

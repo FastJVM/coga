@@ -21,7 +21,7 @@ judgment, verify before an explicit lease-safe force-push, print one line per
 PR, and post the final Slack roll-up.
 
 The run ticket freezes the `delegate:` target it uses for sweeps, named
-retries, and direct `coga launch recurring/resolve-conflicts`. See
+launches, and direct `coga launch recurring/resolve-conflicts`. See
 [coga/recurring/delegation](../../bootstrap/contexts/coga/recurring/delegation/SKILL.md)
 for preflight, lifecycle transitions, and failure handling.
 

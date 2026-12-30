@@ -1,16 +1,17 @@
-"""Workflow-declared step scripts: `enter` at step start, `exit` on step change.
+"""Workflow-declared step scripts: `enter` at step start, `exit` at step end.
 
 A workflow may name two script refs at top level (`enter:` / `exit:`). The
 kernel runs the `enter` script's `run.py` before a launched step executes and
 the `exit` script's `run.py` after every lifecycle write that changes the step
-(`coga bump`, `coga mark done|canceled`, `coga block`). The kernel stays
-Git-free: it resolves the ref local-first, copies the script directory into a tmp scope
+(`coga bump`, `coga mark done|canceled`, `coga block`), and when a launched
+session ends without one. `coga sync` reruns `exit`. The kernel stays Git-free: it resolves the ref local-first, copies the script directory into a tmp scope
 (so a branch switch cannot change the code mid-run), and runs it with the
 ticket and tmp environment and no secrets. All Git work lives in the scripts.
 """
 
 from __future__ import annotations
 
+import signal
 import sys
 from datetime import datetime
 from typing import Any
@@ -94,9 +95,16 @@ def _run(cfg: Config, ref: TaskRef, script_ref: str, key: str, scope: TmpScope) 
 
     try:
         # Only `exit` failures are recorded, so `enter` keeps the terminal.
-        code = run_launch_hook(cfg, ref, script, scope, keep if key == "exit" else None)
+        # `exit` may hold the live ticket in a temporary copy. Killing it on
+        # Ctrl-C would lose that ticket, so it stops by itself.
+        code = run_launch_hook(
+            cfg, ref, script, scope, keep if key == "exit" else None,
+            defer_interrupt=key == "exit",
+        )
     except (OSError, TicketError, UnicodeError) as exc:
         raise StepScriptError(f"cannot run {key} script {script_ref!r}: {exc}") from exc
+    if key == "exit" and code == 128 + signal.SIGINT:
+        raise KeyboardInterrupt
     if code != 0:
         raise StepScriptError(f"{key} script {script_ref!r} failed (exit {code})", code=code, output=output)
 
