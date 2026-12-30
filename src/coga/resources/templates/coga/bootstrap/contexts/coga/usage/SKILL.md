@@ -69,13 +69,19 @@ conservative, not a uniqueness guarantee: nothing enforces globally unique
 timestamps. `session_id` is not the identity: it can be null, and distinct
 launches or resumed segments can share one provider session.
 
-- `--by task|model|agent|step` groups rows (default `task`); a record with no
-  value for the key groups under `(unknown)`. Any other value exits 2.
+- `--by task|model|agent|step|user` groups rows (default `task`); a record
+  with no value for the key groups under `(unknown)`, or `(unattributed)` for
+  `user`. Any other value exits 2.
 - `--since` / `--until` take an ISO timestamp or a bare `YYYY-MM-DD` (which
   covers the whole day at either end); they filter on `ts`, the session-end
   time. An unparseable value exits 2.
 - `--task <slug>` is an exact slug match, not the prefix matching
   `launch`/`show`/`bump` accept.
+- `--user <name>` is an exact match on the person the session is attributed
+  to: the configured `user` for attended and `coga ticket` sessions, and the
+  ticket's owner for recurring runs and unattended sessions. An empty owner
+  falls back to the configured `user`. `--user "(unattributed)"` selects
+  records written before the field existed.
 - `--json` emits the same rollup as one object.
 
 The table prints an `Overall:` line and one row per group with sessions,
