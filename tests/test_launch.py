@@ -570,7 +570,7 @@ def test_spawn_agent_session_merges_kickoff_behind_prompt_flag(
     _pin_launch_marker(monkeypatch)
 
     spawn_agent_session(
-        SimpleNamespace(repo_root=tmp_path),
+        SimpleNamespace(repo_root=tmp_path, current_user="marc"),
         ref,
         _ticket(),
         _agent(prompt_flag="--prompt", launch_args="-m free"),
