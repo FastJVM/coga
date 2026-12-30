@@ -8,3 +8,4 @@
 2026-12-23 14:38 v1 [bugs/recurring-scan-calls-jobs-overdue-after-they-ran] [system] launched as a script (run.py)
 2026-12-23 14:38 v1 [bugs/recurring-scan-calls-jobs-overdue-after-they-ran] [system] advanced to step 4 (review) → nicktoper
 2026-12-23 14:38 v1 [bugs/recurring-scan-calls-jobs-overdue-after-they-ran] [system] script exited with code 0
+2026-12-30 09:12 v1 [bugs/recurring-scan-calls-jobs-overdue-after-they-ran] [human:nicktoper] task done — PR merged: https://github.com/FastJVM/coga/pull/1412

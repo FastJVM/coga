@@ -1,6 +1,6 @@
 ---
 title: Recurring scan calls jobs overdue after they ran
-status: active
+status: done
 owner: nicktoper
 created: 2026-12-23 12:12
 agent: claude
@@ -24,7 +24,6 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 4 (review)
 ---
 
 ## Description
