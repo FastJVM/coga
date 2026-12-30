@@ -457,3 +457,10 @@ The packaged migration runner and the owner gate fit this change. The design nee
 ### Optional recommendation
 
 Enumerate the refusal sites in the test table. The proposal names five sites while acceptance asks for four messages. Use a fixture without a legacy directory for ticket, recurring and step diagnostics so the earlier config refusal cannot satisfy their assertions.
+
+## Retro
+
+status: processed
+skill: retro/done-ticket
+result: knowledge-pr
+title: New release note: convert a repo from skills to contexts
