@@ -177,6 +177,12 @@ is `coga status` and the ticket bodies; stage posture is
   recovery when a step went wrong but the premise holds. When the premise is
   wrong, cancel the ticket with its reason, fix the owning context and start
   a new one. Contract: [`coga/lifecycle`](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md).
+- **No detection of unpublished blackboard notes in other checkouts (owner,
+  2026-10-06).** Notes written in one checkout and never committed or
+  published are invisible to any comparison of Git refs. The owner declined a
+  general detector: the loss is rare and low-stakes, which does not justify
+  finding every checkout and telling real divergence from normal lag. Revisit
+  on concrete incidents of lost notes, and then only report, never repair.
 - **Init offers selected missing supporting CLIs (owner reversal,
   2026-09-30).** Users read a missing `gh` as a broken, unprofessional
   install and churn. Interactive `coga init` offers `git` and `gh`; it notes
