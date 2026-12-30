@@ -245,7 +245,7 @@ switch ($Mode) {
         Step 'git config --local user.email' { git config --local user.email 'install-harness@example.invalid' }
         Step "coga init --user $operator" { coga init --user $operator }
         Step 'coga validate --json' { coga validate --json }
-        $passed = 'coga init passed; attended coga ticket and coga build have not run'
+        $passed = 'coga init passed; attended coga ticket and onboarding have not run'
         Set-Content -Path (Join-Path $evidence 'init-passed.txt') -Value $passed -Encoding UTF8
         Write-Host $passed
         exit 0

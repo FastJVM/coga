@@ -22,7 +22,7 @@ Follow the expansion:
   `delegate:` target if its ticket has one (as
   [resolve-conflicts](../../../../recurring/resolve-conflicts/ticket.md)
   does).
-- `launch <slug>` → a task (`build` → `coga-build`).
+- `launch <slug>` → a task under `coga/tasks/`.
 - Any other built-in → core code in `src/coga/`. One built-in still runs a
   packaged ticket: `coga recurring list` runs
   [bootstrap/recurring-list](../../../recurring-list/ticket.md).

@@ -62,13 +62,12 @@ removes orphan launch tmp areas ([coga/launch](../launch/SKILL.md#run-state)).
 
 These checks do not test agent authentication or complete a first task.
 
-On an empty repo, `init` seeded an onboarding ticket. `coga build` is a
-default alias for `launch coga-build`: one question, an agent-led chat, a
+On an empty repo, `init` seeded an onboarding ticket. Run
+`coga launch plan-your-project`: one question, an agent-led chat, a
 short vision, then a batch of starter tickets, offered for launch only once
 you approve the vision and the batch
-([build/onboarding](../../../workflows/build/onboarding.md)). Use `coga build --agent
-codex` for Codex. It dispatches through `coga launch`, so it needs an
-initialized repo. Follow the [agent CLI setup in coga/init](../init/SKILL.md#agent-clis)
+([build/onboarding](../../../workflows/build/onboarding.md)). It runs on your
+default agent; add `--agent codex` to choose Codex. Follow the [agent CLI setup in coga/init](../init/SKILL.md#agent-clis)
 if the launch reports a missing executable. There is no separate `coga setup`.
 
 ## 1. Create a ticket

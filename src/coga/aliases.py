@@ -31,9 +31,9 @@ BUILTIN_COMMANDS: frozenset[str] = frozenset(
 
 
 # Slug of the first-run onboarding ticket ``coga init`` seeds on an empty repo
-# and prunes on a filled one. Shared by the ``build`` alias below, init's
-# seed/prune step, and launch's missing-ticket explanation.
-ONBOARDING_TASK = "coga-build"
+# and prunes on a filled one. Shared by init's seed/prune step and next steps, and
+# launch's missing-ticket explanation.
+ONBOARDING_TASK = "plan-your-project"
 
 
 # Aliases registered for every user, regardless of whether their ``coga.toml``
@@ -43,7 +43,7 @@ ONBOARDING_TASK = "coga-build"
 #
 # ``dream`` is a default alias rather than a built-in command: a Dream run is an
 # ordinary recurring task, and ``coga dream`` takes the same path as ``coga
-# recurring launch dream``. ``build`` launches the first-run onboarding ticket.
+# recurring launch dream``.
 # ``pick`` is the short spelling for the interactive megalaunch picker.
 # ``resolve-conflicts`` and ``merge-prs`` launch their agent-backed command
 # tickets and accept a short launch-argument prompt block through the same
@@ -61,7 +61,6 @@ DEFAULT_ALIASES: dict[str, str] = {
     "show": "launch --read-only bootstrap/show --",
     "chat": "launch bootstrap/orient",
     "dream": "recurring launch dream",
-    "build": f"launch {ONBOARDING_TASK}",
     "megalaunch": "launch bootstrap/megalaunch --",
     "pick": "launch bootstrap/megalaunch -- --pick",
     "resolve-conflicts": "launch bootstrap/resolve-conflicts",

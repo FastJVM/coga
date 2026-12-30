@@ -1,16 +1,8 @@
 ---
-title: coga-build
+title: Plan your project
 status: active
 owner: new-user
-agent: claude
-workflow:
-  name: build/onboarding
-  steps:
-  - name: gather-and-spec
-    assignee: agent
-  - name: generate-batch
-    assignee: agent
-step: 1 (gather-and-spec)
+workflow: build/onboarding
 ---
 
 ## Description
