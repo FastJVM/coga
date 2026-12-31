@@ -857,14 +857,14 @@ def _parse_codex_rollout(
     )
 
 
-# Claude Code names a project's transcript dir after its cwd with path
-# separators, the Windows drive colon and dots turned into dashes
-# (`C:\Users\a\tt` -> `C--Users-a-tt`, `/home/a/.x` -> `-home-a--x`).
-_CLAUDE_PROJECT_NAME = str.maketrans({"/": "-", "\\": "-", ":": "-", ".": "-"})
+# Claude Code names a project's transcript dir after its cwd with every
+# character that is not an ASCII letter or digit turned into a dash
+# (`C:\Users\a\tt` -> `C--Users-a-tt`, `/home/a/.x/my_app` -> `-home-a--x-my-app`).
+_CLAUDE_PROJECT_NAME_RE = re.compile(r"[^a-zA-Z0-9]")
 
 
 def _claude_project_name(cwd: str) -> str:
-    return cwd.translate(_CLAUDE_PROJECT_NAME)
+    return _CLAUDE_PROJECT_NAME_RE.sub("-", cwd)
 
 
 def _claude_project_dir(cwd: Path) -> Path:

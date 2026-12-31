@@ -45,6 +45,9 @@ def _clear_codex_home(monkeypatch) -> None:
         ("/home/a/.x/repo", "-home-a--x-repo"),
         ("C:\\Users\\Administrator\\tt", "C--Users-Administrator-tt"),
         ("D:\\work\\my.repo", "D--work-my-repo"),
+        ("/home/a/my_repo", "-home-a-my-repo"),
+        ("/Users/a/My Projects/app (v2)", "-Users-a-My-Projects-app--v2-"),
+        ("/home/zoë/repo", "-home-zo--repo"),
     ],
 )
 def test_claude_project_name_matches_claude_codes_dir_naming(cwd: str, name: str) -> None:
