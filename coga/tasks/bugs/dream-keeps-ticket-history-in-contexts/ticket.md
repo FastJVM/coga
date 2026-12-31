@@ -39,6 +39,8 @@ Seen on 2026-12-31 in [magicator2 PR #1172](https://github.com/manycore-com/magi
 - one ticket's outcome added to a general rule ("none of the 11 older classes was subsumed, so all were kept");
 - a dated status that expires with the next good weekly run ("No scheduled week has yet run the classes that sort after ...").
 
+Also seen the same day in [magicator2 PR #1174](https://github.com/manycore-com/magicator2/pull/1174): Dream found a mistake in the plan of an open ticket, `inject-and-rewire`, and named that ticket in the PR body. It wrote the fact in a context and left the ticket's plan wrong. The owner asked why it was not simply fixed or written in a ticket. The ticket was corrected and the PR closed.
+
 ### Cause
 
 Both points are in `src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md`:
@@ -46,16 +48,20 @@ Both points are in `src/coga/resources/templates/coga/recurring/dream/retro-done
 - "Inbound references" allows one repair only: "Repoint every real reference to a commit permalink", and "Leave everything else in the sentence as it is". Removing a reference that is only provenance is not an option.
 - The extraction rules do not apply the `coga/knowledge` rule that topics describe only the current model, with what changed and why left to the archive or commit history.
 
+For the second case, Retro has no route from a finding to an existing open ticket: it writes contexts, or follow-ups for new tickets.
+
 ### Suggested fix
 
 - In "Inbound references", first ask whether the reader needs the ticket. If the reference only says where a fact or file came from, remove it, and the sentence too when it is only history. Pin a permalink only when the topic relies on something that exists only in the ticket.
 - In the extraction rules, keep the rule and drop the ticket's own outcome, counts and dates. Send temporary status or a known breakage to a follow-up ticket. Take care not to weaken "Unresolved adjacent bugs", which requires evidence to be kept for unfixed bugs.
+- When a finding corrects the plan of an existing open ticket, send it to that ticket. Write a context only if the fact is also useful outside that ticket. Decide how the edit is made: Retro runs in an isolated checkout, so it may have to hand the finding to its caller, as it does for follow-ups.
 - Update the matching text in `recurring/dream/ticket.md` and the paragraph on Retro in `coga/knowledge`, which both say references are repointed to permalinks.
 
 ### Done when
 
 - Retro's instructions say when to remove a ticket reference and when to pin it, and the PR body template can report removed references as well as repointed ones.
 - The instructions exclude ticket outcomes and temporary status from contexts.
+- The instructions say what to do with a finding that corrects an open ticket.
 - `recurring/dream/ticket.md` and `coga/knowledge` agree with them.
 
 ## Context
