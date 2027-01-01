@@ -128,11 +128,17 @@ def test_retro_keeps_ticket_history_out_of_contexts() -> None:
 
 
 def test_corrections_to_open_tickets_reach_the_ticket() -> None:
+    scan = " ".join((DREAM / "scan" / "knowledge-scan.md").read_text(encoding="utf-8").split())
     retro = " ".join(RETRO.read_text(encoding="utf-8").split())
     dream = " ".join((DREAM / "ticket.md").read_text(encoding="utf-8").split())
+    phase2 = dream[dream.index("### Phase 2 — knowledge scan") : dream.index("### Phase 3")]
     phase6 = dream[dream.index("### Phase 6 — disposition") :]
 
+    assert "uses `gap`, even for a single occurrence with no wider lesson" in scan
+    assert "`corrects: <open-slug>`" in scan
+    assert "each `gap` finding's `owner:` and `corrects:` lines" in phase2
     assert "### Corrections to open tickets" in retro
+    assert "Check the named plan in the isolated base checkout" in retro
     assert "`corrects: <open-slug>` line" in retro
     assert "Do not edit the open ticket in the isolated checkout" in retro
     assert "with `target:` and any `corrects:` line from the file" in dream
@@ -223,6 +229,8 @@ def test_dream_preserves_follow_ups_before_publishing_deletion() -> None:
     assert "Copy that receipt alongside its findings" in phase4
     assert "every other Phase 4 follow-up by class" in phase6
     pending = phase6[phase6.index("May change — pending deletions") :]
+    assert "Each `corrects:` follow-up needs a disposition" in pending
+    assert "The open ticket with the wrong plan alone never suffices" in pending
     assert pending.index("existing or newly created open ticket") < pending.index("coga delete")
     assert "Recheck Phase 4's eligibility gates" in pending
     assert "If any check fails, leave the source in place" in pending

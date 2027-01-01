@@ -259,8 +259,9 @@ Phase 4 so done- and canceled-ticket evidence is still available.
 
 Merge the shards' findings into this task's blackboard under `## Findings`;
 Phase 4 reads that section when batching knowledge PRs. Keep each `extract`
-finding's `source:` line, each `gap` finding's `owner:` line, and every
-`owner: coga` line on any class, through the merge — Phase 6 routes on them.
+finding's `source:` line, each `gap` finding's `owner:` and `corrects:` lines
+when present, and every `owner: coga` line on any class through the merge.
+Phase 6 routes on them.
 
 ### Phase 3 — contract audit
 
@@ -670,18 +671,19 @@ appended as `upstream-captured` in the run summary with their count. In the
 Coga source repo no `owner: coga` finding arises — every Coga-owned file is in
 this repo's own corpus — and this route does nothing.
 
-**Corrections to open tickets.** When a follow-up carries
-`corrects: <open-slug>`, or a Phase 2 or Phase 3 finding shows that an open
-ticket's plan is wrong, fix that ticket instead of routing the finding by
-class. Naming the ticket in a PR or a summary is not a disposition. Also open
-a context PR only when the fact is useful outside that ticket. Re-read the
-ticket and verify the evidence, then:
+**Corrections to open tickets.** When a finding carries
+`corrects: <open-slug>` or otherwise shows that an open ticket's plan is
+wrong, handle the correction before routing by class. Naming the ticket in
+a PR or a summary is not a disposition. Route any fact useful outside that
+ticket separately under its usual class, checking for coverage by Phase 4.
+Re-read the ticket and verify the evidence, then:
 
 - If the ticket is closed or already right, change nothing and report that.
 - If it has no live checkout by Phase 4's test and the correction keeps what
   the owner asked for, edit the wrong statement in its body in Dream's
   recurring worktree. Leave its frontmatter and scope alone, and add one
-  blackboard line with the Dream period, what changed and the evidence.
+  blackboard line outside reserved sections with the Dream period, what
+  changed and the evidence.
   Recurring publication commits the edit.
 - Otherwise file or reuse a `brief-for-human` ticket under the filing rules
   above. It names the open ticket, quotes the wrong statement and gives the
@@ -690,6 +692,8 @@ ticket and verify the evidence, then:
   the owner's decision.
 
 List each corrected ticket, or the ticket filed for it, in the run summary.
+If verification or filing fails, leave any pending source intact and
+escalate under Session conduct.
 
 Route each remaining Phase 2 and Phase 3 finding and every other Phase 4 follow-up by class:
 
@@ -758,10 +762,11 @@ Route each remaining Phase 2 and Phase 3 finding and every other Phase 4 follow-
   Session conduct before completing the run.
 
 **May change — pending deletions.** Only after a complete, verified Phase 4,
-for each `pending-delete <slug>` require at least one follow-up. Verify that
-every follow-up for that exact source has an existing or newly created open
-ticket, or for a `corrects:` follow-up, a disposition under **Corrections to
-open tickets**. Fetch the base again.
+for each `pending-delete <slug>` require at least one follow-up. Check every
+follow-up for that exact source. Each `corrects:` follow-up needs a disposition
+under **Corrections to open tickets**. The open ticket with the wrong plan
+alone never suffices. Every other follow-up needs an existing or newly created
+open ticket. Fetch the base again.
 Recheck Phase 4's eligibility gates and verify the source still
 matches the fetched base. Repeat Retro's inbound-reference search and
 require no live references. If any check fails, leave the source in

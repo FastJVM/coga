@@ -176,7 +176,9 @@ governs it, and its evidence, counts and dates included, stays in the context.
 When a finding shows that the plan of an existing open ticket (any status but
 `done` or `canceled`) is wrong, the correction belongs in that ticket. Naming
 the ticket in a PR body or writing the fact in a context leaves the plan
-wrong. Write a follow-up (see **Progress on disk**) with a
+wrong. Check the named plan in the isolated base checkout, since the source
+snapshot includes only the selected terminal tickets. Write a follow-up
+(see **Progress on disk**) with a
 `corrects: <open-slug>` line. Its description quotes the wrong statement and
 gives the right fact and its evidence. Do not edit the open ticket in the
 isolated checkout: the caller does that in Phase 6. Also write a context only
@@ -654,7 +656,8 @@ task directory. Stop if open PR coverage cannot be verified.
 
    For an unreferenced source with no new durable knowledge but with
    follow-ups, record `pending-delete <slug>` and leave the source intact. Dream
-   deletes it in Phase 6 once all its follow-ups have owners.
+   deletes it in Phase 6 once every correction has a disposition and all
+   other follow-ups have owners.
 
    Only an unreferenced source with neither new knowledge nor follow-ups is deleted
    **directly** from a clean, unique temporary branch based on the freshly
