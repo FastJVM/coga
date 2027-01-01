@@ -120,7 +120,8 @@ def test_process_tree_probe_by_identity_does_not_stop_the_tree() -> None:
 )
 def test_windows_supervisor_death_stops_a_grandchild() -> None:
     script = """
-import json, subprocess, sys, time
+import json, os, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
 from coga import oscompat
 child = '''
 import subprocess, sys, time
@@ -132,15 +133,21 @@ with oscompat.ProcessTree(
     [sys.executable, '-c', child], stdout=subprocess.PIPE, text=True,
 ) as tree:
     grandchild = int(tree.process.stdout.readline())
-    print(json.dumps({'grandchild': grandchild, 'tree': tree.identity}), flush=True)
+    print(json.dumps({
+        'supervisor': os.getpid(), 'grandchild': grandchild, 'tree': tree.identity,
+    }), flush=True)
     time.sleep(60)
 """
+    # Killing a venv launcher can stop its entire job even if Coga's job
+    # leaks. Target the interpreter that owns the handle directly.
+    src = Path(oscompat.__file__).resolve().parents[1]
     with subprocess.Popen(
-        [sys.executable, "-c", script],
+        [oscompat._wrapper_python(), "-I", "-c", script, str(src)],
         stdout=subprocess.PIPE, text=True, encoding="utf-8",
     ) as supervisor:
         try:
             evidence = json.loads(supervisor.stdout.readline())
+            assert evidence["supervisor"] == supervisor.pid
             # Probing from outside must harm neither the owner nor its tree.
             assert oscompat.process_tree_is_running(evidence["tree"])
             assert oscompat.process_is_running(evidence["grandchild"])
