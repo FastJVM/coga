@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -123,3 +123,83 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/fix-or-delete-the-windows-recovery-tests-that-ca
+base: main
+remote: origin
+
+## Implement handoff
+
+- Deleted the module rather than porting it: the checkout-cleanup behavior it
+  asserted is gone. Two `ProcessTree` contracts had no real-process coverage in
+  `tests/test_oscompat.py`, so they moved there: probing by persisted identity
+  leaves the tree alive (all platforms), and supervisor death stops a
+  grandchild (Windows only; a POSIX process group outlives its supervisor).
+- The interrupt test was dropped: it covered removed runner code, and
+  `test_process_tree_stops_a_grandchild` already covers stopping the tree.
+- Removed the known-failures entry, since the module no longer exists.
+- Remaining: the Windows-only test has never run natively. Native checks are
+  release-only. Its supervisor script was started on Linux and printed valid
+  evidence; the kill-on-close assertions were not exercised.
+
+## PR
+
+```yaml
+title: Replace dead Windows recovery tests with ProcessTree coverage
+author: claude
+author_evidence: >-
+  Implement session ran Claude (Opus 5.6); see Implement handoff.
+head: 23b25f7c0058534360ac649a6503301e81814dfa
+base: 0cd0bb63efb372cfbc41d9bc6471bcd50bc9e8a7
+depth: skim
+rationale: >-
+  Test and documentation change only. Read the limitation: the new
+  Windows-only test has not run natively.
+implementation: >-
+  Deletes the module whose three tests called removed recurring-runner
+  helpers. Adds two tests to tests/test_oscompat.py: probing a process tree by
+  persisted identity leaves it running, and killing the supervisor stops a
+  grandchild on Windows. Removes the known-failures entry and points the
+  testing topic at the tests that exist.
+deviations: >-
+  None.
+limitations: >-
+  Native Windows and macOS verification is deferred to release.
+  test_windows_supervisor_death_stops_a_grandchild is skipped on Linux because
+  only a Windows Job Object dies with its supervisor.
+files:
+  docs/contexts/coga-dev/testing/SKILL.md: >-
+    Names the file and test that own native lock and Job Object coverage.
+  docs/contexts/coga-dev/testing/known-failures/SKILL.md: >-
+    Drops the entry for the deleted module.
+  tests/test_oscompat.py: >-
+    Adds the identity-probe and supervisor-death tests.
+  tests/test_windows_process_recovery.py: >-
+    Deleted; it tested removed recurring-runner code.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    Independent review is the next workflow step.
+checks:
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
+    status: passed
+    head: 23b25f7c0058534360ac649a6503301e81814dfa
+    base: 0cd0bb63efb372cfbc41d9bc6471bcd50bc9e8a7
+    detail: >-
+      3672 passed, 25 skipped in 376.53s. Pop!_OS 24.04, Python 3.12.12.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    status: passed
+    head: 23b25f7c0058534360ac649a6503301e81814dfa
+    base: 0cd0bb63efb372cfbc41d9bc6471bcd50bc9e8a7
+    detail: >-
+      No errors; one existing warning on add-a-default-agent-in-toml
+      (empty description).
+  - command: python -m pytest (native Windows and macOS)
+    status: not-run
+    detail: >-
+      Native checks are release-only under coga-dev/testing/verification.
+```
