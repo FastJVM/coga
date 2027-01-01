@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -155,6 +155,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+reviewed: 629113e08ceb872acf418f0a34c2f9e484585c9a
 branch: coga/bugs-dream-keeps-ticket-history-in-contexts
 base: main
 remote: origin
@@ -175,52 +176,139 @@ Decisions:
   the one exception to "Dream does not edit another ticket's body".
 - Done sources can now have follow-ups, so they can also take `pending-delete`.
 
-Not exercised: no live Dream run; these are prompt instructions checked by
-text assertions. Remaining work: none.
+## Peer review
+
+Codex reviewed Claude's implementation and fixed two gaps in 629113e08.
+A one-off plan correction can now get through the knowledge scan even
+when it teaches no reusable fact. A pending deletion requires a correction
+outcome, since an existing ticket can still carry the wrong plan.
 
 ## PR
 
 ```yaml
 title: Keep ticket history out of contexts in Dream's Retro
 author: claude
-author_evidence: Implement session ran Claude Code (Claude Opus 5.6).
-head: 11e3fffe45d5f6cb0739838e8da8353788d2068c
-base: 0c3f3c138f8d1454c5e82bfd200083b113ea00c6
+author_evidence: >-
+  Claude Code (Claude Opus 5.6) implemented the change. Codex added the
+  correction in 629113e08 during peer review.
+head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
 depth: deep
 rationale: >-
-  Changes what Dream may delete from contexts and lets it edit open tickets;
-  no independent review has run yet.
+  Inspect when Dream edits an open plan and what must survive before a
+  source is deleted. The recurring run publishes those ticket edits directly.
+  The failed check below records a test harness issue. The full rerun passed.
 implementation: >-
-  Retro removes references that only give provenance and pins those the reader
-  needs, keeps ticket outcomes and temporary status out of contexts, and hands
-  corrections to open tickets to Dream through a follow-up with a corrects line.
-  Dream Phase 6 applies the correction to the ticket or files one for the owner.
-  The knowledge and discovery topics and the live-link warning text agree.
+  Retro removes provenance links, pins only indispensable ticket evidence
+  and keeps outcomes and transient status out of contexts. Unfixed bugs
+  retain their evidence. Dream routes actionable status to follow-ups.
+  It corrects an open plan in the recurring worktree when the change
+  preserves intent and the ticket has no live checkout. Otherwise it
+  files or reuses a brief for the owner.
 deviations: >-
-  Also updates the live-link warning text and coga/tickets/discovery, which
-  repeated the permalink-only advice.
+  Aligned the live-link warning and discovery topic. Updated the knowledge
+  scan and its protocol so even a single plan error reaches Phase 6.
 limitations: >-
-  Prompt instructions verified by text assertions, not by a live Dream run.
-  Python 3.11 was not used. Native Windows and macOS checks are deferred to release.
+  Tests check prompt text and CLI behavior. No live Dream run exercised
+  agent judgment or concurrent edits. Native Windows and macOS verification
+  is deferred to release.
 files:
-  src/coga/inbound_refs.py: Warning text says to remove provenance links and repoint the rest.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: Retro paragraph matches the remove-or-pin rule.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: Live-link remedy matches the remove-or-pin rule.
-  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: Owns the reference, extraction and correction rules and the PR body template.
-  src/coga/resources/templates/coga/recurring/dream/ticket.md: Phase 4 and Phase 6 carry and apply follow-ups and corrections.
-  tests/test_dream_retro_template.py: Covers the new rules and updates reworded assertions.
+  src/coga/inbound_refs.py: "Tell users when to remove a link and when to pin it."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: "Summarize Retro's reference policy."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: "Align the guidance for direct deletion warnings."
+  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: "Define extraction, link repair, PR reporting and follow-up receipts."
+  src/coga/resources/templates/coga/recurring/dream/scan/knowledge-scan.md: "Allow a single incorrect plan to produce a correction."
+  src/coga/resources/templates/coga/recurring/dream/scan/scan-protocol.md: "Distinguish a correction target from an existing owner."
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: "Carry corrections through Dream and gate pending deletions on their outcomes."
+  tests/test_dream_retro_template.py: "Check the rules and handoff across the packaged prompts."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review belongs to the next workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+  base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
+  detail: >-
+    Codex reviewed the full rebased diff independently of the Claude
+    implementation session, then self-reviewed its own follow-up commit.
+    Traced link handling, evidence preservation, scan and Retro handoffs,
+    fallback filing and deletion gates. No unresolved findings.
 checks:
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp=<dir> <shard files>
+  - command: |
+      TERM=dumb PYTHONPATH=$PWD/src PIP_CACHE_DIR="$TMPDIR/review-pip" "$TMPDIR/review-311/bin/python" - <<'PY'
+      from pathlib import Path
+      import os, signal, subprocess, sys, time
+      assert signal.getsignal(signal.SIGINT) == signal.default_int_handler
+      start = time.monotonic()
+      bins = [[] for _ in range(12)]
+      for path in sorted(Path("tests").rglob("test_*.py"), key=lambda p: -p.stat().st_size):
+          min(bins, key=lambda b: sum(p.stat().st_size for p in b)).append(path)
+      jobs = []
+      for i, files in enumerate(bins):
+          tmp = Path(os.environ['TMPDIR']) / f'qa-{i}'
+          tmp.mkdir()
+          log = tmp / "out"
+          with log.open("w") as out:
+              job = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files],
+                  env=dict(os.environ, TMPDIR=str(tmp)), stdout=out, stderr=subprocess.STDOUT)
+          jobs.append((job,log))
+      codes = [job.wait() for job, log in jobs]
+      for job, log in jobs:
+          print(log, log.read_text().splitlines()[-1])
+      print(f"{time.monotonic()-start:.2f}s")
+      sys.exit(max(codes))
+      PY
     status: passed
-    head: 11e3fffe45d5f6cb0739838e8da8353788d2068c
-    base: 0c3f3c138f8d1454c5e82bfd200083b113ea00c6
+    head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+    base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
     detail: >-
-      Full suite, every tests/test_*.py file split over 8 parallel processes with
-      TERM=dumb. 3674 passed, 27 skipped, 0 failed in 85s. Pop!_OS 24.04 LTS,
-      Python 3.12.12.
+      Linux, Pop!_OS 24.04 LTS, Python 3.11.15. Full rerun of 92 modules with
+      normal SIGINT handling in 12 shards. 3674 passed, 27 skipped, 0 failed in 332.95s.
+  - command: |
+      export TERM=dumb PYTHONPATH="$PWD/src" PIP_CACHE_DIR="$TMPDIR/review-pip"
+      files=(tests/test_*.py)
+      pids=()
+      for i in {0..7}; do
+        shard=()
+        for ((j=i; j<${#files[@]}; j+=8)); do shard+=("${files[j]}"); done
+        mkdir -p "$TMPDIR/review-$i"
+        TMPDIR="$TMPDIR/review-$i" "$TMPDIR/review-311/bin/python" -m pytest -q -p no:cacheprovider "${shard[@]}" > "$TMPDIR/review-$i.log" 2>&1 &
+        pids+=($!)
+      done
+      rc=0
+      for i in {0..7}; do
+        wait "${pids[i]}" || rc=1
+        tail -n 4 "$TMPDIR/review-$i.log"
+      done
+      echo "Elapsed ${SECONDS}s for ${#files[@]} files"
+      exit "$rc"
+    status: failed
+    head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+    base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
+    detail: >-
+      Linux, Pop!_OS 24.04 LTS, Python 3.11.15. All 92 test modules in
+      eight shards. 3673 passed, 27 skipped, 1 failed in 421s. Bash background
+      jobs inherited ignored SIGINT and the Ctrl-C test timed out. Superseded
+      by the complete rerun with normal signal handling.
+  - command: 'TERM=dumb PYTHONPATH=$PWD/src "$TMPDIR/review-311/bin/python" -m pytest -q -p no:cacheprovider tests/test_launch_script.py::test_ctrl_c_on_a_stateful_script_stops_the_launch'
+    status: passed
+    head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+    base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
+    detail: "Foreground retry on Pop!_OS 24.04 LTS, Python 3.11.15. 1 passed, 0 skipped, 0 failed in 2.07s."
+  - command: 'TERM=dumb PYTHONPATH=$PWD/src "$TMPDIR/review-311/bin/python" -m coga.cli validate --json'
+    status: passed
+    head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+    base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
+    detail: >-
+      Linux, Pop!_OS 24.04 LTS, Python 3.11.15. 61 OK, no errors.
+      One unrelated empty-description warning on add-a-default-agent-in-toml.
+  - command: 'TERM=dumb PYTHONPATH=$PWD/src "$TMPDIR/review-311/bin/python" -m coga.cli validate --task "$COGA_TASK_SLUG" --json'
+    status: passed
+    head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+    base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
+    detail: "Linux, Pop!_OS 24.04 LTS, Python 3.11.15. 1 OK, no issues."
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 629113e08ceb872acf418f0a34c2f9e484585c9a
+    base: dcfb24d5a3d53cd230644d5b13e64a4b4fa3d2f3
+    detail: "No whitespace errors."
 ```
