@@ -208,7 +208,8 @@ limit of about 108 bytes.
   title, launch option, discussion token or kickoff. The message names the
   limit or argument role, never its value. A prompt too large for the command
   line always falls back to its file pointer instead.
-- Refusals exit 2. A nonzero agent or script exit propagates.
+- Refusals exit 2, except that a recorded step `exit` failure refuses the
+  launch with exit 1. A nonzero agent or script exit propagates.
 
 ## Quiet checks and handoff
 

@@ -24,9 +24,11 @@ finds a maintenance fee due raises it that way, as does anything else with a
 real-world consequence behind it. Alerts land automatically: a safety net that
 only catches what someone remembered to throw at it is not a safety net.
 
-Unattended machine failures meet the same bar when the only ticket is a
-generated recurring run that no human treats as their queue. Coga
-therefore routes these to important: a recurring run's `ticket.py` exiting
+Unattended machine failures meet the same bar when no human is watching the
+run and nothing else queues the failure for them. Coga
+therefore routes these to important: a `ticket.py` or workflow step script
+exiting non-zero under `coga megalaunch`, on an ordinary ticket too (an
+attended `coga launch` of the same script posts to flow); a recurring run's `ticket.py` exiting
 non-zero, a completed run that did not advance its declared state, recurring
 templates a scan skipped (parse errors, and agent templates refused because no
 agent can run, such as a headless sweep without a TTY), a template held back
@@ -70,7 +72,8 @@ inside it.
 That is why a blocker is not an important post even though it needs a human.
 `coga block` notifies the owner on flow, and the ticket itself is already the
 queue — the blocker is attached to it and cannot be lost. An alert has no
-ticket, which is the whole reason it needs a channel.
+ticket, or only one that does not show the failure as waiting on a human,
+which is the whole reason it needs a channel.
 
 ## Not covered here
 

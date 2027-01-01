@@ -45,10 +45,11 @@ reviewed: <full commit OID>
 pr: <full /pull/ URL>
 ```
 
-`git/ticket-enter` records branch, base and remote. `code/peer-review` records
-the final reviewed head. `git/push-and-open-pr` records the PR URL. Workflow
-gates read branch and PR from this record. If a needed field is missing or
-disagrees with Git or GitHub, stop and resolve the discrepancy.
+`git/ticket-enter` records branch, base and remote. The
+`coga/steps/code/peer-review` step records the final reviewed head.
+`git/push-and-open-pr` records the PR URL. Workflow gates read branch and PR
+from this record. If a needed field is missing or disagrees with Git or
+GitHub, stop and resolve the discrepancy.
 
 ## Branch to merge
 

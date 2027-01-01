@@ -33,8 +33,9 @@ launching `coga` process ends:
 YYYY-MM-DD HH:MM v1 [<task-ref>] [system] {"schema": 2, ...}
 ```
 
-- A ticket log and a session log each have one writer and are never
-  merged.
+- Each ticket and each session has its own log. When two checkouts appended to
+  the same log, the [session publish](../git/session-publish/SKILL.md) keeps
+  the remote copy and appends the local additions, counting each event once.
 - The log is never a prompt-composition layer, so usage records never bloat a
   ticket's later prompts.
 - The log outlives the task: `coga delete` and `coga retire` move each

@@ -1,6 +1,6 @@
 ---
 name: coga-dev/microkernel
-description: "Coga core placement: the microkernel rule, open command placement decisions, and moving built-ins to the edge."
+description: "Coga core placement: the microkernel rule, settled command placements, and moving built-ins to the edge."
 ---
 
 # Coga microkernel boundary
@@ -12,8 +12,7 @@ boundary; the objectives guide review of its future shape.
 
 ## The microkernel rule
 
-Code earns a permanent home in `src/coga/` in two ways. Existing command
-heads awaiting that decision are recorded under “Open command placements” below.
+Code earns a permanent home in `src/coga/` in two ways.
 
 1. **Shared infra with at least two real consumers**: compose, config,
    task/ticket IO, the launch machinery, shared parsers and gates (for example
@@ -48,10 +47,9 @@ never executable launch plugins.
 
 ## Open command placements
 
-All command placements reviewed for v1 have been settled.
-
-| Command surface | Open decision | Cleanup ticket |
-| --- | --- | --- |
+None. All command placements reviewed for v1 have been settled; the sections
+below record each boundary and its reason. Record a new unresolved placement
+here.
 
 ## Lifecycle command placements
 
@@ -117,8 +115,8 @@ Slack is settled by separating completion from notification (owner decision,
 notification delivery, audit append and bootstrap-session completion, and
 script isolation clears the supervisor identity a completion needs. Stateless
 command completion is therefore a lifecycle case of `mark done` on a
-`bootstrap/<name>` ref, run in the agent's own supervised process and gated on
-its audit line reaching control. `coga slack` is a pure FYI: the
+`bootstrap/<name>` ref, run in the agent's own supervised process and
+signalled only after its audit line is appended to the local session log. `coga slack` is a pure FYI: the
 `bootstrap/slack` script ticket, its `ticket.py` the whole implementation, forkable like
 megalaunch and never terminal. No parent callback, new transport or completion
 credential was added; the cost is that the roll-up FYI and completion are two
@@ -268,4 +266,4 @@ its log scan is the job's `ticket.py` and its draft filing is the sibling
 traceback logging at the launch and command boundaries (`launch_script`,
 `cli._log_crash`).
 
-Size exception: placement rules, open decisions and retained proofs stay together so reviewers can assess each command against the same kernel boundary.
+Size exception: placement rules, settled decisions and retained proofs stay together so reviewers can assess each command against the same kernel boundary.

@@ -543,17 +543,6 @@ def classify_issue(issue: ValidationIssue) -> ClassifiedIssue:
             ),
         )
 
-    if kind.startswith("github-"):
-        return ClassifiedIssue(
-            issue=issue,
-            action=ACTION_HUMAN_NEEDED,
-            remediation=(
-                "Git/GitHub preflight depends on the operator's tools, auth, "
-                "network, remote, or branch state. Follow the validator's hint; "
-                "Dream must not alter credentials or rewrite branch history."
-            ),
-        )
-
     if kind == "missing-step":
         return ClassifiedIssue(
             issue=issue,

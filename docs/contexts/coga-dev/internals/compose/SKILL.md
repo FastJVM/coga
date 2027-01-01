@@ -43,9 +43,11 @@ uses that rendered prompt. Each new step gets a fresh composition.
 
 ## Launch marker
 
-The very last line of every spawned prompt is `coga-launch: <uuid>`, a fresh
+The last line of every composed prompt is `coga-launch: <uuid>`, a fresh
 `uuid4` minted by `launch.py` `spawn_agent_session` for that spawn (after any
-`## Launch arguments` block and after a preflighted prompt). It is not a
+`## Launch arguments` block and after a preflighted prompt). A guided interview
+with an agent that has no discussion template puts its kickoff token on the
+line after the marker, in the same message. The marker is not a
 layer: `--prompt-report` and `compose_prompt` never show it. It sits at the
 end so everything before it stays a byte-stable prompt-cache prefix across
 launches; a unique line near the top would break that. Usage capture uses it
@@ -106,8 +108,8 @@ from `_prompt_text(text, drop_title=..., frontmatter=...)`, so `text`,
 `taskfile.markdown_lines` so fenced lines are untouched: strip a leading
 `_FRONTMATTER_RE` block (whole-file layers only; ticket regions and inline
 workflow sections pass `frontmatter=False`, because a leading `---` there is a
-rule, not frontmatter); `_without_html_comments` (a non-fenced line starting
-with `<!--` through the first `-->`, which must end its line, plus one
+rule, not frontmatter); `taskfile.without_html_comments` (a non-fenced line
+starting with `<!--` through the first `-->`, which must end its line, plus one
 following blank line; an unterminated opener stays); with `drop_title`, drop
 the first non-blank line when it is the body's single shallowest ATX heading;
 demote every remaining ATX heading so the shallowest is level 3, never

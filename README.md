@@ -82,7 +82,7 @@ Coga makes the work around those agent sessions explicit and editable:
 - **Shape the plan.** Review agent-proposed approaches and success criteria; split, defer, or cancel tasks when evidence changes the direction.
 - **Carry decisions across sessions.** Use a ticket's blackboard for working findings, and contexts for shared constraints and reusable procedures. Humans and agents can inspect and correct those Git-backed files.
 - **Choose what the agent sees.** Attach relevant contexts to the task rather than loading every note into every prompt.
-- **Plan for long jobs.** On POSIX, [megalaunch](src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md#sessions) checks quiet agents and allows an hour of agent time per ticket by default. It requests a handoff before stopping. For longer work use attended `coga launch <ticket>`, which has no default time limit.
+- **Plan for long jobs.** On POSIX, [megalaunch](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/megalaunch/SKILL.md#sessions) checks quiet agents and allows an hour of agent time per ticket by default. It requests a handoff before stopping. For longer work use attended `coga launch <ticket>`, which has no default time limit.
 - **Decide when to delegate.** Work interactively, route steps to another agent for peer review, add human gates, or queue stable work unattended. Blockers and explicit human gates interrupt unattended work.
 
 The [research behind these choices](https://github.com/FastJVM/coga/blob/main/docs/contexts/coga-dev/principles/reading-list.md#context-skills-and-plan-review) covers context rot, selective guidance, and reviewing plans before implementation.
@@ -168,13 +168,14 @@ From your project's directory run:
 coga init --user YOUR_NAME
 ```
 
-Init writes Coga files and local agent links. Commit the shared files when
-ready if you use Git. In a clone that already uses Coga, init sets up your
-local identity and agent links.
+Init writes Coga files and, when missing, `CLAUDE.md` and `AGENTS.md` guides at
+the project root. Commit the shared files when ready if you use Git. In a clone
+that already uses Coga, init only records your local identity.
 [Init details](https://github.com/FastJVM/coga/blob/main/src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md)
 
-Coga installs no agent CLI. In an interactive terminal, if exactly one
-supported CLI is present, init offers to make it your default agent.
+Coga installs no agent CLI. In an interactive terminal, init looks for the
+supported CLIs. If it finds any, it comments out the config tables of the
+others, so a single installed CLI becomes your default agent.
 It seeds an onboarding ticket only for an otherwise empty repo; a short starter
 README, LICENSE, or `.gitattributes` still counts as empty.
 

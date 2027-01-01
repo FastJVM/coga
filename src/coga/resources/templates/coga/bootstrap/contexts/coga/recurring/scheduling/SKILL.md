@@ -108,9 +108,9 @@ a job that left the worktree on a branch, also exits 2 with one alert.
 
 One template's failure never cancels the rest: the sweep records it and runs
 every later due template. A template that cannot be scanned or created
-(`## Template errors`: unloadable, malformed or unmigrated state, failed
-create) logs `failed (<reason>)` and is named on stderr, in the alert and in
-`problems:`. A run left blocked logs `failed (the runner blocked it:
+(unloadable, malformed or unmigrated state, failed create) logs
+`failed (<reason>)` and is named on stderr, in the scan table and in the
+alert. A run left blocked logs `failed (the runner blocked it:
 <reason>)`. The sweep and a named launch exit 2 when any template was
 skipped, refused or failed, or when the worktree's push did not publish;
 otherwise 0. These outcome lines are what the

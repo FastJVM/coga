@@ -23,8 +23,8 @@ leaves the queue running. Not run for: help,
 `--version`, read-only launches (`status`, `show`, `usage`),
 `recurring` and all its subcommands, `run recurring-scan`, `init`, `uninstall`,
 and `coga sync` with no argument (which runs it itself). [Recurring work](../../recurring/SKILL.md#publication)
-publishes from its worktree. Even a command rejected during argument
-parsing skips session publication. The kernel only runs the script; it does no Git
+publishes from its worktree. Even a `coga recurring` command rejected
+during argument parsing skips session publication. The kernel only runs the script; it does no Git
 work.
 
 **What it publishes.** Coga state paths that differ from `HEAD` in

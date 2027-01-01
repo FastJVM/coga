@@ -549,7 +549,7 @@ Route the remaining Phase 1 `human-needed` issues by validator `kind`, one ticke
 per **systematic class**, never one per issue:
 
 - Machine-local kinds — `missing-user`, `unset-secret-env`, `slack-*`,
-  `github-*` — describe the operator's environment, not the committed corpus.
+  `orphan-tmp`, `launch-work-dir` — describe the operator's environment, not the committed corpus.
   They get no ticket: list them in the run summary and the Slack line.
   A config-only `unresolvable-step-assignee` issue belongs here too when its
   message and the effective agent configuration show that the remedy is a

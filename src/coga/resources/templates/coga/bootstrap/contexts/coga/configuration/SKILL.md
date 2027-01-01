@@ -17,7 +17,7 @@ Coga reads two files from the Coga root:
 
 Both are validated against fixed schemas on every command that loads config.
 Two invocations read neither file, so neither validates config nor sweeps
-state: `coga --version`, and `--help`/`-h` under a built-in command (for
+state: `coga --version`, and `--help` under a built-in command (for
 example `coga launch --help`). Top-level `coga --help`
 still loads config to list the repo's `[aliases]`. Never commit real
 credentials. Use indirection ([coga/secrets](../secrets/SKILL.md)).
@@ -250,6 +250,10 @@ generic check, so the actionable message survives:
 - `[authoring]` in `coga.toml` (machine-local; to set the interviewer for the whole
   repo, use `agent:` in a [local bootstrap override](../tickets/authoring/SKILL.md));
 - `[slack]` in either file (moved under `[notification.slack]`);
+- `default_status` in either file (removed; every new ticket is `active`, so
+  delete the line);
+- `liveness_interval`, `session_limit` and `megalaunch_task_budget` under
+  `[launch]` in `coga.local.toml` (team policy; set them in `coga.toml`);
 - `auto`, `skip_permissions`, `skip_permissions_argv` in any
   `[agents.<name>]`, reported against the file that contains them.
 

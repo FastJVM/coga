@@ -99,7 +99,9 @@ is their hand-run counterpart: a first-time user installs on a fresh
   Python shebang on POSIX and a `.cmd` launcher on Windows. Use
   `remove_test_checkout` when a fixture deliberately removes a Git clone;
   Git for Windows marks object files read-only.
-- **All Windows exclusions use `conftest.windows_skip(reason)`.** A POSIX
+- **Mark new Windows exclusions with `conftest.windows_skip(reason)`.** Some
+  existing tests use `pytest.mark.skipif` on `os.name` or `sys.platform`
+  directly, so search for both when listing exclusions. A POSIX
   PTY-mechanics test (`pty.fork`, `TIOCSWINSZ`, SIGWINCH, fork gates) may skip
   only when its reason names the Windows-run equivalent of the same contract,
   usually in `tests/test_repl_supervisor_nt.py`. Keep

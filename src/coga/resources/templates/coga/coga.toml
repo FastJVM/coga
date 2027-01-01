@@ -97,9 +97,10 @@ launch_args = "--no-daemon"
 # --- Unattended runs ---
 # Optional, shared only (coga.local.toml rejects these tables).
 #
-# Recurring sweeps skip scheduled jobs once no human has committed for
-# `idle_days` days (default 14); `0` disables the gate. `--force` and named
-# launches bypass it.
+# Recurring sweeps skip scheduled jobs once the event logs show no ticket
+# activity (recurring and autofix tickets excluded) for `idle_days` days
+# (default 14), except jobs with `run_when_inactive: true`. `0` disables the
+# gate. `--force` and named launches bypass it.
 #   [recurring]
 #   idle_days = 14
 #

@@ -330,12 +330,6 @@ def test_classifies_file_backed_validator_drift_as_pr_proposal(kind: str) -> Non
     "kind",
     [
         "empty-description",
-        "github-gh-auth",
-        "github-gh-installed",
-        "github-git-auth",
-        "github-git-branch-current",
-        "github-git-branch-state-only-drift",
-        "github-git-remote",
         "missing-user",
         "unresolvable-step-assignee",
         "unset-secret-env",

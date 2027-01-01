@@ -5,8 +5,6 @@ description: Short, dated product decisions currently in force for Coga, with li
 
 # Coga — current direction
 
-Last updated: 2026-11-25.
-
 Each entry is a decision with its date and the topic that owns the resulting
 contract. Enduring rules live in those topics, not here. Live execution state
 is `coga status` and the ticket bodies; stage posture is
@@ -51,6 +49,13 @@ is `coga status` and the ticket bodies; stage posture is
   v1/03's removal of the name only; the kernel still does no Git work. Design:
   [`add-coga-sync-to-run-a-ticket-s-exit-script-manual`](https://github.com/FastJVM/coga/blob/9489095eba8e3b5489a85806ad639a09907b82b2/coga/tasks/add-coga-sync-to-run-a-ticket-s-exit-script-manual/ticket.md);
   contract: [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#manual-publish-coga-sync).
+  **Amended 2026-12-04 (owner):** when the outermost `coga` process ends, it
+  runs the `[session] exit` script, which publishes the pending ticket state
+  and logs to the base. The remote is the truth (2026-12-08). The kernel
+  itself still does no Git work. This reverses v1/03's ban on automatic
+  publication, and publishing and log appends now take locks; the accepted
+  lack of a one-session-per-checkout guard stands. Landed in #1343; contract:
+  [coga/git/session-publish](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md).
 
 - **Keep Coga work visible and in the repository (2026-11-23).** The
   [filesystem policy](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/architecture/SKILL.md#keep-work-visible)
@@ -69,8 +74,8 @@ is `coga status` and the ticket bodies; stage posture is
   (`coga/tasks/v1/microkernel/`), reversing their 2026-10-27 deferral:
   hackability is a base promise of the open-source release, and a contributor
   could not customize the peer-review step without finding a package-only
-  workflow and a hidden core checkout table. The open-command-placements table
-  must be empty before v1 again. Its hackability demo, further context
+  workflow and a hidden core checkout table. Every open command placement
+  must be settled before v1 again. Its hackability demo, further context
   restructuring, and Dream fixes stay parked under `coga/tasks/_v2/`. The
   implemented kernel boundary remains owned by
   [`coga-dev/microkernel`](../microkernel/SKILL.md). The owner clarified the
