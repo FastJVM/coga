@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -152,3 +152,75 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-dream-keeps-ticket-history-in-contexts
+base: main
+remote: origin
+
+## Handoff (implement)
+
+Decisions:
+- Retro asks first whether the reader needs the ticket: provenance-only
+  references are removed, needed ones are pinned. The reference-pin PR and its
+  `pin-references` receipt keep their names, even when all repairs are removals.
+- Unfixed defects still go to contexts with full evidence. Only temporary
+  status moves to a follow-up (or is dropped when it clears by itself).
+- Corrections to open tickets reuse the `follow-up` receipt with a
+  `corrects: <open-slug>` line. Dream Phase 6 edits the ticket body in its
+  recurring worktree, which recurring publication already publishes. With a
+  live checkout or a change of intent it files a `brief-for-human` ticket
+  instead, since a rebase conflict would fail the whole recurring run. This is
+  the one exception to "Dream does not edit another ticket's body".
+- Done sources can now have follow-ups, so they can also take `pending-delete`.
+
+Not exercised: no live Dream run; these are prompt instructions checked by
+text assertions. Remaining work: none.
+
+## PR
+
+```yaml
+title: Keep ticket history out of contexts in Dream's Retro
+author: claude
+author_evidence: Implement session ran Claude Code (Claude Opus 5.6).
+head: 11e3fffe45d5f6cb0739838e8da8353788d2068c
+base: 0c3f3c138f8d1454c5e82bfd200083b113ea00c6
+depth: deep
+rationale: >-
+  Changes what Dream may delete from contexts and lets it edit open tickets;
+  no independent review has run yet.
+implementation: >-
+  Retro removes references that only give provenance and pins those the reader
+  needs, keeps ticket outcomes and temporary status out of contexts, and hands
+  corrections to open tickets to Dream through a follow-up with a corrects line.
+  Dream Phase 6 applies the correction to the ticket or files one for the owner.
+  The knowledge and discovery topics and the live-link warning text agree.
+deviations: >-
+  Also updates the live-link warning text and coga/tickets/discovery, which
+  repeated the permalink-only advice.
+limitations: >-
+  Prompt instructions verified by text assertions, not by a live Dream run.
+  Python 3.11 was not used. Native Windows and macOS checks are deferred to release.
+files:
+  src/coga/inbound_refs.py: Warning text says to remove provenance links and repoint the rest.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/knowledge/SKILL.md: Retro paragraph matches the remove-or-pin rule.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/discovery/SKILL.md: Live-link remedy matches the remove-or-pin rule.
+  src/coga/resources/templates/coga/recurring/dream/retro-done-ticket.md: Owns the reference, extraction and correction rules and the PR body template.
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: Phase 4 and Phase 6 carry and apply follow-ups and corrections.
+  tests/test_dream_retro_template.py: Covers the new rules and updates reworded assertions.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review belongs to the next workflow step.
+checks:
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp=<dir> <shard files>
+    status: passed
+    head: 11e3fffe45d5f6cb0739838e8da8353788d2068c
+    base: 0c3f3c138f8d1454c5e82bfd200083b113ea00c6
+    detail: >-
+      Full suite, every tests/test_*.py file split over 8 parallel processes with
+      TERM=dumb. 3674 passed, 27 skipped, 0 failed in 85s. Pop!_OS 24.04 LTS,
+      Python 3.12.12.
+```
