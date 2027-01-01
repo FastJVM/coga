@@ -34,8 +34,8 @@ checkout.
 ## Retro Contract
 
 - Purpose: extract durable knowledge from one terminal ticket or every
-  eligible done and canceled ticket in a single run, hand a canceled
-  ticket's remaining work to Dream, and determine how to delete every processed source task
+  eligible done and canceled ticket in a single run, hand each ticket's
+  follow-ups to Dream, and determine how to delete every processed source task
   under step 9.
 - Runs: one subagent that reads this file and processes
   `<task-slug> [<task-slug> ...]`, with a dedicated isolated checkout as its
@@ -57,7 +57,7 @@ checkout.
   via `coga delete` — plus the lines of any tracked file that hold a live-tree reference to a deleted source
   task (see **Inbound references**).
 - Action: `pr-required` for knowledge edits and the source-task deletions
-  bundled with them and for reference repoints; `direct-delete` for
+  bundled with them and for reference repairs; `direct-delete` for
   unreferenced no-durable-knowledge source tasks without follow-ups.
   Return `pending-delete` for those with follow-ups.
   Every Retro knowledge edit lands in a reviewable PR; the caller's knowledge
@@ -111,7 +111,7 @@ Do:
   PR;
 - for a source without new knowledge, check **Inbound references** and
   follow step 9 to choose reference-pin PR, pending or direct deletion;
-- before deleting any source task on the base, repoint every live-tree reference to it in
+- before deleting any source task on the base, remove or pin every live-tree reference to it in
   the same change;
 - open one PR per coherent knowledge theme with the knowledge edits and
   deletion of contributing sources on the base;
@@ -130,7 +130,8 @@ Do not:
   marker with the source task directory left in place;
 - mutate ticket frontmatter, `events.log` or `task.lock` before deleting the
   source task directory;
-- preserve one-off execution noise as context.
+- preserve one-off execution noise, ticket outcomes or temporary status as
+  context.
 
 Knowledge type decides the target: domain facts, repo conventions, constraints,
 and known failure modes belong in contexts; repeatable instructions for how an
@@ -150,6 +151,38 @@ sweep. Everything else the same ticket teaches is extracted as usual, so a
 ticket holding one local fact and one Coga-owned fact contributes the local
 fact and is deleted like any other processed done ticket. Without the mark
 (every run in the Coga source repo), nothing changes.
+
+### Current facts, not ticket history
+
+A context describes only the current model (`coga/knowledge`). Keep the rule a
+ticket teaches and drop the ticket's own story: its outcome, its counts, its
+dates, and its name. "Keep an older test class unless a newer one covers every
+case it covers" is a rule; "none of the 11 older classes was subsumed, so all
+were kept" is that ticket's result. A number or decision stays when the rule
+depends on it, such as a measured limit or an owner decision not to act with
+its reason and what would reopen it.
+
+Temporary status is a statement that the next run or a pending action makes
+false, such as "no scheduled week has yet run these classes". It never goes
+in a context. Drop it when it clears by itself. When someone must act or
+check, such as a broken environment or a run to repeat, write a follow-up
+(see **Progress on disk**), for a done source as well as a canceled one.
+
+An unfixed defect is not temporary status. **Unresolved adjacent bugs** below
+governs it, and its evidence, counts and dates included, stays in the context.
+
+### Corrections to open tickets
+
+When a finding shows that the plan of an existing open ticket (any status but
+`done` or `canceled`) is wrong, the correction belongs in that ticket. Naming
+the ticket in a PR body or writing the fact in a context leaves the plan
+wrong. Check the named plan in the isolated base checkout, since the source
+snapshot includes only the selected terminal tickets. Write a follow-up
+(see **Progress on disk**) with a
+`corrects: <open-slug>` line. Its description quotes the wrong statement and
+gives the right fact and its evidence. Do not edit the open ticket in the
+isolated checkout: the caller does that in Phase 6. Also write a context only
+when the fact is useful outside that ticket.
 
 ### Unresolved adjacent bugs
 
@@ -269,24 +302,34 @@ preserve the source and need no rewrite.
 [live-link warning](../../bootstrap/contexts/coga/tickets/discovery/SKILL.md#live-link-warning)
 that may still list hits judged here as non-references; that is expected.
 Links from other live tickets are out of scope, because tickets are transient.
-Repoint every real reference to a commit permalink of the fresh base
-tip that the isolated branch is based on (`git rev-parse
-<remote>/<base>`, full OID). That commit still contains the task,
-because it is a source on the isolated base. A relative link
-becomes the absolute permalink. Reword a bare path in prose so it reads as
-history and add the permalink. Leave everything else in the sentence as it
-is. Never add a new live-tree link to a source task you are deleting; cite a
-permalink if a citation is needed.
+For every real reference, first ask whether the reader needs the ticket:
 
-Where the repoint lands depends on the source:
+- **Remove** a reference that only says where a fact or file came from, such
+  as which ticket wrote a test suite. Keep the rest of the sentence true and
+  readable, and delete the whole sentence when it is only history.
+- **Pin** a reference only when the text relies on something that exists only
+  in the ticket, such as evidence the reader must open. Repoint it to a
+  commit permalink of the fresh base tip that the isolated branch is based on
+  (`git rev-parse <remote>/<base>`, full OID). That commit still contains the
+  task, because it is a source on the isolated base. A relative link becomes
+  the absolute permalink. Reword a bare path in prose so it reads as history
+  and add the permalink. Leave everything else in the sentence as it is.
 
-- **Knowledge-bearing source:** in the knowledge PR that deletes it. Repointed
-  files do not count toward the per-PR knowledge-file limit. List each one under
+Never add a new live-tree link to a source task you are deleting. The same
+test applies to text you write: cite a permalink only when the reader needs
+the ticket, never for provenance.
+
+Where the repair lands depends on the source:
+
+- **Knowledge-bearing source:** in the knowledge PR that deletes it. Files
+  changed only to repair a reference do not count toward the per-PR
+  knowledge-file limit. List each one under `Removed references` or
   `Repointed references` in the PR body.
 - **No-durable-knowledge source with references:** it does not take the direct
   delete, because `coga delete` only removes the task directory, and a
-  repointed doc needs review like any other edit. Collect every such source in
-  the run into one reference-pin PR. That PR repoints their references and
+  repaired doc needs review like any other edit. Collect every such source in
+  the run into one reference-pin PR, even when every repair is a removal. That
+  PR removes or pins their references and
   deletes those source tasks, and changes nothing else. It carries no `## Retro`
   marker. For a source without references use step 9.
 
@@ -420,11 +463,13 @@ complete — <N> PRs, <M> direct deletes, <K> tickets
 
 `read` is written when a ticket's classification is settled (step 6).
 `follow-up` is written once per piece of a canceled ticket's remaining work,
-after `read` and before any deletion of that source: first write
+per temporary status someone must act on, and per correction to an open
+ticket, after `read` and before any deletion of that source: first write
 `<run-dir>/follow-ups/<slug>-<n>.md`, holding a slash-free `title:` line, a `target:`
-line naming the path or area the work touches, and a plain-prose
+line naming the path or area the work touches, a `corrects: <open-slug>` line
+when it corrects an open ticket, and a plain-prose
 description with no `## ` heading that states the work, why it still
-matters and the source's cancellation reason. Then append the receipt.
+matters and, for a canceled source, its cancellation reason. Then append the receipt.
 For a source left to Phase 6, append `pending-delete` after all its follow-up
 receipts. Count it in the ticket total only, never as a direct delete.
 Append `pr` when its branch is pushed and the PR exists (step 11), naming every source
@@ -516,7 +561,8 @@ task directory. Stop if open PR coverage cannot be verified.
    Extract candidate durable knowledge: domain facts, repo conventions, sharp
    gotchas, durable decisions, corrected assumptions, known failure modes, and
    boundaries future agents should inherit. Apply **Unresolved adjacent bugs**
-   above to parked follow-up findings, **Done is a status, not a receipt**
+   above to parked follow-up findings, **Current facts, not ticket history**
+   and **Corrections to open tickets** to every candidate, **Done is a status, not a receipt**
    to each claimed fix of a done ticket, and **Canceled tickets** to each
    canceled ticket, before classifying any ticket as carrying no new
    durable knowledge. Read the ticket files themselves —
@@ -561,7 +607,9 @@ task directory. Stop if open PR coverage cannot be verified.
    | Repeatable process knowledge | Update an existing procedure context, or create a focused one if none fits. |
    | Unresolved adjacent bug | Preserve the actionable finding as a known failure mode in a fitting context. |
    | Unshipped scope | Preserve the missing scope as a known failure mode in a fitting context. Omit the claimed fix. |
-   | One-off execution detail | Drop. |
+   | Correction to an open ticket's plan | Write a follow-up with `corrects:`. Edit a context only if the fact is useful outside that ticket. |
+   | Temporary status | Write a follow-up when someone must act; otherwise drop. |
+   | One-off execution detail or ticket outcome | Drop. |
 
    "New and useful" means a future launched agent would make a better decision
    because this knowledge is present. Do not preserve facts that are already
@@ -595,19 +643,21 @@ task directory. Stop if open PR coverage cannot be verified.
 9. **Delete processed sources on the base.**
    Before any deletion, verify that every unresolved adjacent bug and every
    unshipped scope is preserved as required above, and that every piece of a
-   canceled source's remaining work has its `follow-up` receipt. A source with an uncovered
+   canceled source's remaining work, every temporary status someone must act
+   on and every correction to an open ticket has its `follow-up` receipt. A source with an uncovered
    bug or unshipped scope cannot take the direct-delete path, even when it
    contains no other durable knowledge.
    A source task that contributed new durable knowledge is deleted inside the PR
    that records its `## Retro` marker, after recording that marker — in its
-   theme's knowledge PR, together with the repoint of its inbound references.
+   theme's knowledge PR, together with the repair of its inbound references.
    A no-durable-knowledge source task with inbound references is deleted in the
-   reference-pin PR, together with those repoints. Include every follow-up
+   reference-pin PR, together with those repairs. Include every follow-up
    for a PR source in that PR's body (see **PR Body**).
 
-   For an unreferenced source with no new durable knowledge but remaining
-   work, record `pending-delete <slug>` and leave the source intact. Dream
-   deletes it in Phase 6 once all its follow-ups have owners.
+   For an unreferenced source with no new durable knowledge but with
+   follow-ups, record `pending-delete <slug>` and leave the source intact. Dream
+   deletes it in Phase 6 once every correction has a disposition and all
+   other follow-ups have owners.
 
    Only an unreferenced source with neither new knowledge nor follow-ups is deleted
    **directly** from a clean, unique temporary branch based on the freshly
@@ -624,7 +674,7 @@ task directory. Stop if open PR coverage cannot be verified.
 10. **Self-review the diff.**
    Confirm each knowledge PR changes only context files,
    the exact source task directories that contributed knowledge, and inbound
-   reference repoints, unless the human explicitly asked for something else.
+   reference repairs, unless the human explicitly asked for something else.
    Confirm every knowledge-bearing source on the base is deleted in exactly
    one PR, every no-durable-knowledge source on the base is routed to direct
    deletion, pending deletion or the reference-pin PR. Re-run
@@ -646,7 +696,7 @@ task directory. Stop if open PR coverage cannot be verified.
    `New context: <finding>` or `New procedure: <finding>`. When the run has
    referenced no-durable-knowledge tickets, open the reference-pin PR the same
    way, from a unique `codex/retro-pin-references-<run-id>` branch, titled
-   `Pin links to deleted tickets`. Never reuse another run's branch. After
+   `Clean up links to deleted tickets`. Never reuse another run's branch. After
    pushing the knowledge branches, perform only step 9's direct deletions
    from the isolated checkout's clean temporary branch. Never branch-switch or refresh the
    caller's checkout.
@@ -680,6 +730,7 @@ Knowledge PR — use this shape:
 - Moved into procedure context: <bullets or "none">
 - Unresolved adjacent bugs: <finding and target context, or "none">
 - Unshipped scope: <ticket, missing scope, and target context, or "none">
+- Removed references: <file → what was removed, or "none">
 - Repointed references: <file → permalink OID, or "none">
 - Already covered: <bullets or "none">
 - Dropped as one-off: <bullets or "none">
@@ -690,12 +741,13 @@ Knowledge PR — use this shape:
 ```
 
 For both PR types, include a `Follow-ups` section whenever any source has
-remaining work. Copy each follow-up's full title, target and description
-under its source slug into the PR body at creation. Never link to scratch.
+follow-ups. Copy each follow-up's `corrects:` line when present and its
+full title, target and description under its source slug into the PR body at creation. Never link to scratch.
 
 Include the applicable Source bullets. The reference-pin PR uses the same shape. Its Summary names the
 no-durable-knowledge tickets, its Source omits the Markers bullet (there are no
-markers), and its Classification lists only the `Repointed references`. Its
+markers), and its Classification lists only the `Removed references` and
+`Repointed references`. Its
 Test Plan records the repeated inbound-reference search and verification that
 each permalink resolves the original source task.
 

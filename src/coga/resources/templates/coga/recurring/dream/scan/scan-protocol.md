@@ -205,6 +205,10 @@ finding to name an open ticket that already covers it. One finding carries one
 `owner:` line: a Coga-owned finding is routed upstream and never searched for a
 local ticket owner, so the two uses never meet on the same block.
 
+On a local `gap` that corrects an open plan, include `corrects: <open-slug>`
+as described in [the knowledge scan](knowledge-scan.md#findings). This names
+the ticket that needs the correction. An `owner:` names an existing solution.
+
 ## Heartbeat
 
 After each file you finish reading, append one line to `progress.md`:

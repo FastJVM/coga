@@ -150,8 +150,8 @@ def format_warning(prefix: str, scan: InboundScan) -> str | None:
     ]
     lines += [f"  {hit.path}:{hit.line_no}: {hit.text}" for hit in scan.hits]
     lines.append(
-        "Repoint each to a commit permalink of a commit that still contains "
-        "the task; see coga/tickets/discovery (Live-link warning)."
+        "Remove each that only gives provenance; repoint the rest to a commit "
+        "permalink of a commit that still contains the task; see coga/tickets/discovery (Live-link warning)."
     )
     return "\n".join(lines)
 

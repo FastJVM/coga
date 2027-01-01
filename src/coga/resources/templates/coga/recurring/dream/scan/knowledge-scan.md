@@ -151,6 +151,11 @@ inside the subagent. Classify each finding as exactly one of:
   struggle, or an ad-hoc workflow sequence) with no context or workflow to
   carry it. Add `owner: <slug>` when the owner search above found
   an existing ticket for it.
+  A correction to an open ticket's plan also uses `gap`, even for a single
+  occurrence with no wider lesson. Add `corrects: <open-slug>`, quote the
+  wrong statement and give the correction and its evidence. An incorrect
+  plan does not count as coverage. Report any independently useful knowledge
+  separately under its own class.
 
 Any class may additionally carry `owner: coga` when its source of truth is
 Coga's implementation rather than this repo (the protocol's Rule B). Such a

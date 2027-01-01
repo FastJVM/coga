@@ -49,8 +49,9 @@ command ticket or recurring template, never only the temporary task that
 recorded it. The lifecycle retires work tickets and period tasks; a decision
 left in one gets re-raised. State what was declined, why, and what would reopen it.
 
-[Retro](../../../../recurring/dream/retro-done-ticket.md#inbound-references) repoints
-durable live-tree references to commit permalinks before deleting a ticket.
+Before deleting a ticket, [Retro](../../../../recurring/dream/retro-done-ticket.md#inbound-references)
+removes durable live-tree references that only give provenance and pins to a
+commit permalink those the reader needs.
 Direct deletion with `coga delete`, including the path `coga retire` takes for
 a done ticket, skips that repair: it only
 [warns](../tickets/discovery/SKILL.md#live-link-warning) about live links. A permalink preserves the old ticket as a
