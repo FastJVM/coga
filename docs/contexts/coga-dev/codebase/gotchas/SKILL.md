@@ -141,14 +141,13 @@ pitfalls live in [coga-dev/testing/environment](../../testing/environment/SKILL.
   alternating writes ([coga/period-task](../../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/period-task/SKILL.md)).
 - **A recorded "rebases clean" expires.** Re-measure drift at implement time;
   never let an inherited note stand in for running the rebase.
-- **Native Windows imports and writes.** `cli.py` imports each
-  built-in's module on first use. An unguarded top-level `fcntl`, `pty`,
-  `termios`, `tty` or `select` import breaks, on Windows, every command whose
-  module chain reaches it, plus top-level `coga --help` and an unknown
-  command, which load every built-in. In a module that `cli.py` itself imports
-  at top level it breaks the whole CLI. One working command therefore does not
-  prove the others import; smoke-check with `coga --help`. Guard those imports
-  with `if os.name == "posix":`, as `repl_supervisor` and `oscompat` do, or import them inside the
+- **Native Windows imports and writes.** `cli.py` imports each built-in's
+  module on first use. On Windows, an unguarded top-level import of `fcntl`,
+  `pty`, `termios` or `tty` breaks every command that reaches it. An import
+  that fails during `cli.py` startup breaks the whole CLI. Use `coga --help`
+  to smoke-check all built-ins at once. An unknown command also loads them
+  all for suggestions. Guard POSIX imports with `if os.name == "posix":`,
+  as `repl_supervisor` and `oscompat` do, or import them inside the
   function that runs the PTY. Use `oscompat` for locks and process-tree
   ownership, not `fcntl` or process groups directly. Keep that module to
   locks, liveness and process trees; it is not a home for one-off platform
