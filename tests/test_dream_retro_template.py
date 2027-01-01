@@ -77,7 +77,10 @@ def test_retro_repoints_inbound_references_before_deleting() -> None:
 
     # Knowledge-bearing sources repoint in their knowledge PR; referenced
     # no-knowledge sources leave in one reference-pin PR, not by direct delete.
-    assert "Repointed files do not count toward the per-PR knowledge-file limit" in norm
+    assert (
+        "Files changed only to repair a reference do not count toward the per-PR "
+        "knowledge-file limit"
+    ) in norm
     assert "it does not take the direct delete" in norm
     assert "one reference-pin PR" in norm
     assert "`codex/retro-pin-references-<run-id>`" in text
@@ -93,6 +96,50 @@ def test_retro_reference_pin_route_has_no_markers_or_shared_run_branch() -> None
     assert "its Source omits the Markers bullet (there are no markers)" in norm
     assert "direct-deleted tickets, any reference-pin PR and every follow-up file" in norm
     assert "through the reference-pin PR when referenced" in norm
+
+
+def test_retro_removes_provenance_references_and_pins_needed_ones() -> None:
+    text = RETRO.read_text(encoding="utf-8")
+    norm = " ".join(text.split())
+    knowledge = " ".join(
+        (TEMPLATES / "bootstrap" / "contexts" / "coga" / "knowledge" / "SKILL.md")
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    dream = " ".join((DREAM / "ticket.md").read_text(encoding="utf-8").split())
+
+    assert "first ask whether the reader needs the ticket" in norm
+    assert "**Remove** a reference that only says where a fact or file came from" in norm
+    assert "**Pin** a reference only when the text relies on something that exists only" in norm
+    assert "- Removed references:" in text
+    assert "a PR removes each one that only gives provenance and pins" in dream
+    assert "removes durable live-tree references that only give provenance and pins" in knowledge
+
+
+def test_retro_keeps_ticket_history_out_of_contexts() -> None:
+    norm = " ".join(RETRO.read_text(encoding="utf-8").split())
+
+    assert "### Current facts, not ticket history" in norm
+    assert "its outcome, its counts, its dates, and its name" in norm
+    assert "Temporary status" in norm and "It never goes in a context" in norm
+    # Evidence for unfixed bugs must still survive the source's deletion.
+    assert "An unfixed defect is not temporary status" in norm
+    assert "Retro preserves the evidence" in norm
+
+
+def test_corrections_to_open_tickets_reach_the_ticket() -> None:
+    retro = " ".join(RETRO.read_text(encoding="utf-8").split())
+    dream = " ".join((DREAM / "ticket.md").read_text(encoding="utf-8").split())
+    phase6 = dream[dream.index("### Phase 6 — disposition") :]
+
+    assert "### Corrections to open tickets" in retro
+    assert "`corrects: <open-slug>` line" in retro
+    assert "Do not edit the open ticket in the isolated checkout" in retro
+    assert "with `target:` and any `corrects:` line from the file" in dream
+    assert "edit the wrong statement in its body" in phase6
+    assert "no live checkout by Phase 4's test" in phase6
+    assert "Otherwise file or reuse a `brief-for-human` ticket" in phase6
+    assert phase6.index("**Corrections to open tickets.**") < phase6.index("- `extract` —")
 
 
 def test_retro_has_no_untracked_period_route() -> None:
@@ -144,13 +191,15 @@ def test_canceled_tickets_retire_through_dream_retro_and_retire_md() -> None:
     assert "When the reason is `Superseded by <new>`, the successor owns it" in retro
     assert "Skip Done is a status, not a receipt for a canceled ticket" in retro
     assert "follow-up <slug> — follow-ups/<slug>-<n>.md" in retro
-    assert "every piece of a canceled source's remaining work has its `follow-up` receipt" in retro
+    assert "every piece of a canceled source's remaining work" in retro
+    assert "has its `follow-up` receipt" in retro
 
     # Dream: copies follow-ups into findings before cleanup; Phase 6 files them.
     assert "copy each one into this task's `## Findings` as a `gap` finding" in dream
     assert "every `follow-up` receipt is copied into `## Findings`" in dream
     assert (
-        "A `gap` with `follow-up-of: <source-slug>` is a canceled ticket's remaining work"
+        "A `gap` with `follow-up-of: <source-slug>` and no `corrects:` is a canceled "
+        "ticket's remaining work"
         in dream
     )
     assert "Phase 4 also leaves canceled tickets for retirement" not in dream
@@ -172,7 +221,7 @@ def test_dream_preserves_follow_ups_before_publishing_deletion() -> None:
     assert "Never direct-delete a source with follow-ups" in retro
     assert "record `pending-delete <slug>` and leave the source intact" in retro
     assert "Copy that receipt alongside its findings" in phase4
-    assert "every Phase 4 follow-up by class" in phase6
+    assert "every other Phase 4 follow-up by class" in phase6
     pending = phase6[phase6.index("May change — pending deletions") :]
     assert pending.index("existing or newly created open ticket") < pending.index("coga delete")
     assert "Recheck Phase 4's eligibility gates" in pending

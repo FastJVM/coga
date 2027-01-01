@@ -140,6 +140,7 @@ never scanned. A filesystem error prints one `reference check skipped
 (<reason>)` line and the removal proceeds. The `delete-task` recipe and
 recurring replacement do not scan.
 
-To fix a row, repoint it to a commit permalink of a commit that still holds
-the task: the deleting commit's parent (`<commit>^`, found as above), or the
+To fix a row, remove the reference when it only says where something came
+from. When the reader needs the ticket, repoint it to a commit permalink of a
+commit that still holds the task: the deleting commit's parent (`<commit>^`, found as above), or the
 committed tip before the deletion is committed.
