@@ -105,8 +105,11 @@ is their hand-run counterpart: a first-time user installs on a fresh
   usually in `tests/test_repl_supervisor_nt.py`. Keep
   mocked orchestration tests running; skip only actual PTY/agent behavior,
   POSIX modes or Unix host/runbook scripts, and list every non-interactive
-  exclusion with its reason in the PR. Native locks and Job Object recovery
-  tests must run on Windows, without externally enabling Python UTF-8 mode.
+  exclusion with its reason in the PR. The native lock and
+  Job Object tests in `tests/test_oscompat.py` must run on Windows, without
+  externally enabling Python UTF-8 mode. They include
+  `test_windows_supervisor_death_stops_a_grandchild`, which runs only there
+  because a POSIX process group outlives its supervisor.
   This repository keeps `.gitignore` LF because Git for Windows can interpret
   CR-only blank ignore lines as matches; this does not change init's policy
   for adopting repositories.
