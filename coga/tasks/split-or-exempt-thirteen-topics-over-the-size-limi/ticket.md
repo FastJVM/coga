@@ -1,6 +1,6 @@
 ---
 title: Split or exempt thirteen topics over the size limit
-status: active
+status: blocked
 owner: nicktoper
 created: 2026-12-29 17:17
 agent: claude
@@ -128,3 +128,47 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/split-or-exempt-thirteen-topics-over-the-size-li
+base: main
+remote: origin
+
+### Start condition check (2027-01-01)
+
+No topic edited and nothing committed on the branch. The ticket says to start
+after the open PRs on these files merge. Open PRs that edit them:
+
+- #1438 (task `apply-dream-2026-w53-doc-corrections-that-overlap`, at owner
+  review, mergeable): codebase, codebase/gotchas, current-direction,
+  internals/compose, configuration, git/session-publish, launch, and also
+  workflows. Splitting these first would conflict with it.
+- #1437 (no task found by branch, not a draft): a few lines in
+  internals/activity-capture.
+- #1405 (no task found by branch, draft, conflicting, untouched since
+  2026-12-23): a few lines in git/step-scripts.
+
+Owner question: must this also wait for #1437 and #1405? Recommendation: no,
+wait only for #1438, since the other two overlaps are small.
+
+### Remeasured at branch HEAD 04a4cd556 (lines/bytes, no exception sentence)
+
+- Shipped: configuration 308/16,139; git/session-publish 221/13,244;
+  git/step-scripts 200/11,773; launch 261/15,132; lifecycle 209/12,684;
+  megalaunch 276/16,358; recurring 235/14,043;
+  recurring/templates 198/10,526; workflows 185/10,268 (new, a 14th topic).
+- Local: codebase 200/13,212; codebase/gotchas 188/12,986;
+  current-direction 284/21,011; internals/activity-capture 255/15,540;
+  internals/compose 196/11,436.
+
+Remaining: remeasure after the merge, decide split or exception per topic,
+decide on the `coga validate` warning, then edit and run the suite.
+Resume with `coga launch split-or-exempt-thirteen-topics-over-the-size-limi`
+after the blocker is resolved.
+
+---
+
+## Blockers
+
+- [ ] [2027-01-01 09:15] [agent:claude] id=20270101T091535 Ticket says start after open PRs on these topics merge. Waiting on task apply-dream-2026-w53-doc-corrections-that-overlap: please review and merge PR #1438, which edits 7 of the 13 topics. Also confirm whether to wait for #1437 (activity-capture) and draft #1405 (git/step-scripts); I recommend not waiting, their overlap is a few lines.
