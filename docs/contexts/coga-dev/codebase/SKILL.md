@@ -82,7 +82,8 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   not a step script ref. The temporary `bootstrap/migrate-step-scripts` command
   ticket rewrites the older Git workflow snapshots documented in
   [coga/git/step-scripts](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md#recurring-step-scripts);
-  `bootstrap/migrate-in-progress` applies the status migration from
+  `bootstrap/migrate-in-progress` and `bootstrap/migrate-removed-statuses`
+  (`draft`, `paused`) apply the status migrations from
   [coga/lifecycle](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/lifecycle/SKILL.md),
   and `bootstrap/migrate-recurring-state` the recurring state migration from
   [coga/recurring](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/SKILL.md).
@@ -104,7 +105,7 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
   `system_tmpdir()` is where Coga's own temp files go inside a launch.
 - `run_state.py` owns the per-checkout work area, the per-launch scratch
   scope, the orphan sweep, and reporting for retired state. Launch,
-  megalaunch, recurring clone, and validate consume it
+  megalaunch, the recurring worktree, and validate consume it
   ([coga/launch](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md#run-state)).
 - `session.py` owns the session id (`COGA_SESSION_ID`, `COGA_SESSION_ROOT`;
   one session log per outermost `coga` process) and runs the `[session]
@@ -115,10 +116,12 @@ Packaged edge code (paths under `src/coga/resources/templates/coga/`):
 - `format_bridge.py` is temporary (simplify/13; simplify/9 deletes it after
   2027-01-31). It holds the one admission check that ordinary launch, named
   recurring launch and the sweep share. It detects stale workflows,
-  `in_progress` tickets and unmigrated ledgers, runs the two packaged
-  migration workers, and hands Git to the packaged `git/migration-publish`
+  live tickets with a removed status (`in_progress`, `draft`, `paused`) and
+  unmigrated ledgers, runs the three packaged migration workers
+  (`migrate-in-progress`, `migrate-removed-statuses`,
+  `migrate-recurring-state`), and hands Git to the packaged `git/migration-publish`
   script ([coga/git/format-migration](../../../../src/coga/resources/templates/coga/bootstrap/contexts/coga/git/format-migration/SKILL.md)).
-- `migration_files.py` records the two format workers’ file changes in
+- `migration_files.py` records the three format workers’ file changes in
   invocation scratch for verified publication and byte-preserving rollback.
 - `launch.py` owns the shared step loop (`run_ticket`), one agent session
   (`spawn_agent_session`) and the single preparation writer

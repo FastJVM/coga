@@ -161,9 +161,8 @@ def _finish_stateless_command(task: str, *, message: str | None) -> None:
 
     A bootstrap target has no ticket, workflow or status to change, so this is
     only the completion boundary `bump`/`block` give ordinary tickets. The
-    marker is requested only once the audit line is confirmed on control (or
-    appended locally with Git disabled); a publication miss keeps the line,
-    exits 75, and leaves the session open.
+    marker is requested once the audit line is appended to the local session
+    log; publication is the session exit's job.
     """
     from coga.bump import OperatorResolutionError, resolve_main_agent
     from coga.logfile import append_log

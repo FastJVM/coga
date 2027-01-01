@@ -98,7 +98,9 @@ A command is an alias plus a command ticket.
    `<name> = "launch --read-only bootstrap/<name> --"` for a script that
    writes nothing (`--read-only` needs a `ticket.py`). The name must not be a
    built-in and the expansion must start with one. A bad alias stops the CLI
-   at startup; `coga validate` does not check aliases.
+   at startup. `coga validate` also reports a `recurring launch <name>` alias
+   whose job has no definition (`broken-recurring-alias`). Neither checks that
+   a `launch bootstrap/<name>` target exists.
 3. Check: `coga --help` lists the alias. For a script, run
    `coga <name> --help`. For an agent prompt, run `coga show bootstrap/<name>`;
    `coga <name> --help` would start a session.

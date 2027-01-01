@@ -31,7 +31,6 @@ Checks (whole-repo):
 - Workflow step scripts that declare a `#!` shebang carry the executable bit.
 - Orphan launch scratch (removed by repo-wide `--fix`) and retired state areas.
 - (Opt-in) Slack webhook reachability via an empty-text probe.
-- (Opt-in) Git/GitHub auth readiness via `git`/`gh` preflight probes.
 """
 
 from __future__ import annotations

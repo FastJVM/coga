@@ -166,7 +166,7 @@ def test_dream_routes_every_finding_class_to_a_durable_home() -> None:
     assert "one ticket per systematic class, never one per issue" in norm
     assert "`validate-drift: <kind>`" in text
     assert "--workflow brief-for-human" in text
-    assert "`missing-user`, `unset-secret-env`, `slack-*`, `github-*`" in norm
+    assert "`missing-user`, `unset-secret-env`, `slack-*`, `orphan-tmp`, `launch-work-dir`" in norm
     assert "They get no ticket" in norm
     assert "`coga validate --json` is the live member list" in norm
     assert "Membership is not copied from run to run" in norm

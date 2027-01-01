@@ -6,8 +6,8 @@ description: How `coga init` sets up a fresh repo or clone, records the operator
 # Initialize Coga
 
 Run `coga init --user NAME` in the project directory. It creates the
-`coga/` workspace, a local identity, and the agent discovery links. It
-can initialize a directory with or without a Git repository. Review and
+`coga/` workspace, a local identity, and the `CLAUDE.md` and `AGENTS.md` agent
+guides at the project root when they are missing. It can initialize a directory with or without a Git repository. Review and
 commit the shared files when ready if you use Git.
 
 In an existing Coga workspace without a configured machine-local user,

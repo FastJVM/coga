@@ -111,7 +111,7 @@ The blackboard section is deleted with the Dream run when it completes, so
 `human-needed` is a classification, not a destination. Dream's Phase 6 routes
 those issues by validator `kind`, one ticket per systematic class rather
 than one per issue. Machine-local kinds (`missing-user`, `unset-secret-env`,
-`slack-*`, `github-*`) and config-only `unresolvable-step-assignee` failures
+`slack-*`, `orphan-tmp`, `launch-work-dir`) and config-only `unresolvable-step-assignee` failures
 whose remedy is a local peer setting are reported in the run summary and
 Slack line. A bad frozen role or shared workflow still needs a repo-state
 decision. Repo-state issues get a `brief-for-human` ticket carrying the tag

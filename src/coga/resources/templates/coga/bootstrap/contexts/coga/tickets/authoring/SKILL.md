@@ -74,8 +74,12 @@ changed local tickets and resolves the named target again to validate it
 even when unchanged. A ticket the interview created that is left without a
 workflow fails validation; an existing stub may stay workflow-less. Validation
 failures exit 2 and retain edits. A failed interview returns its process
-status and skips validation. New tickets, edits and the interview audit stay
-local for the operator's Git workflow.
+status and skips validation. The command itself commits nothing. When the
+outermost `coga` process ends, the
+[session publish](../../git/session-publish/SKILL.md) pushes new and edited
+tickets and the interview audit to the base, including edits retained after a
+validation failure. Contexts and workflows the interview created stay local
+for the operator's Git workflow.
 
 Megalaunch runs the same command with inherited streams and a preselected
 interviewer. The child clears outer task and supervisor identity and passes

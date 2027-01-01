@@ -68,11 +68,14 @@ Its inherited environment loses task and supervision identity and gains
 and exit 2 before effects: a value-taking option can consume `--help` as its
 value rather than displaying help. Normal execution clears the help marker.
 
-While a stateless child runs, the parent installs no-op Python SIGINT and
+While an ordinary stateless child or its `--help` run is active, the parent installs no-op Python SIGINT and
 (on Windows) SIGBREAK handlers, which reset to default in the child. It never
 uses inherited ignore dispositions. Console interrupts reach the foreground
 child directly; the parent waits without killing it. Parent SIGTERM forwards
 once, including when received during spawn. Handlers are restored after wait.
+Read-only dispatch, stateful `ticket.py` and workflow `run:` scripts, and
+`enter` scripts get no such handlers: Ctrl-C kills the child and stops the
+launch. A workflow `exit` script defers the interrupt like a command.
 Negative signal return codes map to `128 - code`. Other statuses pass through.
 Native Windows/macOS verification is performed at release.
 
@@ -98,8 +101,9 @@ The marker grants no owner-gate, assist, launch, or rewind authority and
 bypasses no completion gate or validation. A script inside a recorded assist
 still credits `system` ([human assist](../human-assist/SKILL.md)).
 An assist agent keeps its verified identity; a supervised agent completion
-uses the derived agent only when `COGA_EXPECTED_TASK` matches. Otherwise the
-local human is credited. Ticket metadata and configured agents never prove an
+credits the agent the supervisor spawned (`COGA_EXPECTED_AGENT`, else the
+derived agent), and only when `COGA_EXPECTED_TASK` matches and the step is
+agent-held. Otherwise the local human is credited. Ticket metadata and configured agents never prove an
 agent ran. A later agent spawn clears the marker.
 
 A script child receives `COGA_DONE_SENTINEL` as an empty string, which
