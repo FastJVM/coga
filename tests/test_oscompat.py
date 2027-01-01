@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -98,6 +99,71 @@ print(child.pid, flush=True)
             while oscompat.process_is_running(grandchild) and time.monotonic() < deadline:
                 time.sleep(0.01)
             assert not oscompat.process_is_running(grandchild)
+
+
+def test_process_tree_probe_by_identity_does_not_stop_the_tree() -> None:
+    with oscompat.ProcessTree(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+    ) as tree:
+        try:
+            assert oscompat.process_tree_is_running(tree.identity)
+            assert tree.process.poll() is None
+        finally:
+            tree.kill()
+            tree.process.wait(timeout=10)
+        assert tree.wait_empty(timeout=10)
+        assert not oscompat.process_tree_is_running(tree.identity)
+
+
+@pytest.mark.skipif(
+    os.name != "nt", reason="only a Windows Job Object dies with its supervisor",
+)
+def test_windows_supervisor_death_stops_a_grandchild() -> None:
+    script = """
+import json, os, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+from coga import oscompat
+child = '''
+import subprocess, sys, time
+p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+print(p.pid, flush=True)
+time.sleep(60)
+'''
+with oscompat.ProcessTree(
+    [sys.executable, '-c', child], stdout=subprocess.PIPE, text=True,
+) as tree:
+    grandchild = int(tree.process.stdout.readline())
+    print(json.dumps({
+        'supervisor': os.getpid(), 'grandchild': grandchild, 'tree': tree.identity,
+    }), flush=True)
+    time.sleep(60)
+"""
+    # Killing a venv launcher can stop its entire job even if Coga's job
+    # leaks. Target the interpreter that owns the handle directly.
+    src = Path(oscompat.__file__).resolve().parents[1]
+    with subprocess.Popen(
+        [oscompat._wrapper_python(), "-I", "-c", script, str(src)],
+        stdout=subprocess.PIPE, text=True, encoding="utf-8",
+    ) as supervisor:
+        try:
+            evidence = json.loads(supervisor.stdout.readline())
+            assert evidence["supervisor"] == supervisor.pid
+            # Probing from outside must harm neither the owner nor its tree.
+            assert oscompat.process_tree_is_running(evidence["tree"])
+            assert oscompat.process_is_running(evidence["grandchild"])
+            assert supervisor.poll() is None
+        finally:
+            supervisor.kill()
+            supervisor.wait(timeout=10)
+    # Closing the supervisor's last Job handle stops the tree asynchronously.
+    deadline = time.monotonic() + 10
+    while (
+        oscompat.process_is_running(evidence["grandchild"])
+        or oscompat.process_tree_is_running(evidence["tree"])
+    ) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not oscompat.process_is_running(evidence["grandchild"])
+    assert not oscompat.process_tree_is_running(evidence["tree"])
 
 
 @pytest.fixture
