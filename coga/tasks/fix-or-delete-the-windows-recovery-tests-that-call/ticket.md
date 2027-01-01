@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -129,6 +129,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/fix-or-delete-the-windows-recovery-tests-that-ca
 base: main
 remote: origin
+reviewed: 1d534e21841f25a227e559f39a4e29ef487b5fe7
 
 ## Implement handoff
 
@@ -140,9 +141,19 @@ remote: origin
 - The interrupt test was dropped: it covered removed runner code, and
   `test_process_tree_stops_a_grandchild` already covers stopping the tree.
 - Removed the known-failures entry, since the module no longer exists.
-- Remaining: the Windows-only test has never run natively. Native checks are
-  release-only. Its supervisor script was started on Linux and printed valid
-  evidence; the kill-on-close assertions were not exercised.
+
+## Peer review
+
+- Codex found a possible false positive in the supervisor-death test. Killing a Windows
+  venv launcher can terminate the descendants independently of Coga's job
+  (see `oscompat._wrapper_python` and a591c6df2). Correction 1d534e218 uses
+  the base interpreter with this checkout's source path and checks its PID.
+- The packaged rebase preserved both patches (`git range-diff`). Pushed with
+  an explicit lease on 23b25f7c0. The diff contains only tests and testing docs.
+- On Pop!_OS 24.04, Python 3.11.15, a negative control using the embedded
+  supervisor script confirmed the PID and both live probes. The POSIX group
+  survived supervisor death as expected and was killed and reaped separately.
+  This does not exercise Windows kill-on-close.
 
 ## PR
 
@@ -150,13 +161,14 @@ remote: origin
 title: Replace dead Windows recovery tests with ProcessTree coverage
 author: claude
 author_evidence: >-
-  Implement session ran Claude (Opus 5.6); see Implement handoff.
-head: 23b25f7c0058534360ac649a6503301e81814dfa
-base: 0cd0bb63efb372cfbc41d9bc6471bcd50bc9e8a7
+  The implement session log identifies Claude Opus 5.6. Codex made the
+  supervisor launch correction in 1d534e218 during peer review.
+head: 1d534e21841f25a227e559f39a4e29ef487b5fe7
+base: aab87cfedbbd7aebfb563b61bf29ae52a8d8f5cc
 depth: skim
 rationale: >-
-  Test and documentation change only. Read the limitation: the new
-  Windows-only test has not run natively.
+  Only tests and testing guidance changed. The full Linux suite covers the
+  identity probe. Windows kill-on-close still needs a native release run.
 implementation: >-
   Deletes the module whose three tests called removed recurring-runner
   helpers. Adds two tests to tests/test_oscompat.py: probing a process tree by
@@ -179,25 +191,47 @@ files:
   tests/test_windows_process_recovery.py: >-
     Deleted; it tested removed recurring-runner code.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 1d534e21841f25a227e559f39a4e29ef487b5fe7
+  base: aab87cfedbbd7aebfb563b61bf29ae52a8d8f5cc
   detail: >-
-    Independent review is the next workflow step.
+    Codex reviewed the full rebased diff against ProcessTree, the Windows
+    job wrapper and the current recurring runner. No overlap with Claude's
+    implementation session. Codex wrote and self-reviewed the correction
+    that bypasses the venv launcher and verifies the supervisor PID so an
+    outer job cannot mask a leak. No unresolved findings.
 checks:
   - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q
     status: passed
-    head: 23b25f7c0058534360ac649a6503301e81814dfa
-    base: 0cd0bb63efb372cfbc41d9bc6471bcd50bc9e8a7
+    head: 1d534e21841f25a227e559f39a4e29ef487b5fe7
+    base: aab87cfedbbd7aebfb563b61bf29ae52a8d8f5cc
     detail: >-
-      3672 passed, 25 skipped in 376.53s. Pop!_OS 24.04, Python 3.12.12.
+      Pop!_OS 24.04 LTS, Python 3.12.12. 3672 passed, 25 skipped,
+      0 failed in 341.08s.
   - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
     status: passed
-    head: 23b25f7c0058534360ac649a6503301e81814dfa
-    base: 0cd0bb63efb372cfbc41d9bc6471bcd50bc9e8a7
+    head: 1d534e21841f25a227e559f39a4e29ef487b5fe7
+    base: aab87cfedbbd7aebfb563b61bf29ae52a8d8f5cc
     detail: >-
-      No errors; one existing warning on add-a-default-agent-in-toml
-      (empty description).
+      Pop!_OS 24.04 LTS, Python 3.12.12. 61 OK, no errors, one existing
+      empty-description warning on add-a-default-agent-in-toml.
+  - command: PYTHONPATH=$PWD/src python3.11 -
+    status: passed
+    head: 1d534e21841f25a227e559f39a4e29ef487b5fe7
+    base: aab87cfedbbd7aebfb563b61bf29ae52a8d8f5cc
+    detail: >-
+      Pop!_OS 24.04 LTS, Python 3.11.15. One manual negative control passed
+      in 0.049s. The inline harness extracted the supervisor script from the
+      test, verified the PID and live probes, killed the supervisor and
+      confirmed the POSIX group survived before killing and reaping it.
+  - command: git diff --check origin/main...HEAD
+    status: passed
+    head: 1d534e21841f25a227e559f39a4e29ef487b5fe7
+    base: aab87cfedbbd7aebfb563b61bf29ae52a8d8f5cc
+    detail: >-
+      No whitespace errors in the four changed files.
   - command: python -m pytest (native Windows and macOS)
     status: not-run
     detail: >-
