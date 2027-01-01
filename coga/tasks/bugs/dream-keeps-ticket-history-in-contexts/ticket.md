@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 ---
 
 ## Description
@@ -155,6 +155,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1440
 reviewed: 629113e08ceb872acf418f0a34c2f9e484585c9a
 branch: coga/bugs-dream-keeps-ticket-history-in-contexts
 base: main
