@@ -13,7 +13,7 @@ workflow:
     assignee: owner
   - name: verify-read-only
     assignee: agent
-step: 1 (brief-and-hand-off)
+step: 2 (human-executes)
 ---
 
 ## Description
@@ -114,3 +114,42 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Brief for the owner (checked 2027-01-01)
+
+**Goal.** Settle the one live `empty-description` warning:
+`add-a-default-agent-in-toml` (title "add a default agent in toml", owner
+nicktoper, created 2026-12-26, `workflow: null`). `coga validate --json`
+reports no other issue. The ticket has only its title, and its log only the
+creation entry. Only its author can say what it meant.
+
+**Fact that may jog memory, not an inference of intent.** A top-level
+`default_agent` key already exists: commit `b6db4b68e` (2026-10-14), before the
+ticket was created. It works in `coga.toml` and `coga.local.toml` (local wins),
+and the shipped `coga.toml` has it commented out. The ticket may mean something
+else, so this alone does not justify canceling.
+
+**Steps (human).**
+1. Decide whether you remember what the ticket was for.
+2. Do one of:
+   - **Remembered, still wanted:** write it in your own words under
+     `## Description` in `coga/tasks/add-a-default-agent-in-toml/ticket.md`.
+     It also needs a workflow before it can launch; that is separate from this
+     warning.
+   - **Intent lost, or no longer wanted:**
+     `coga mark canceled add-a-default-agent-in-toml --message "<actual reason>"`.
+     "Clears the warning" is not a valid reason.
+   - **Keep it title-only for now:** record the tag line
+     `validate-drift: empty-description`, the decision, rationale and scope in
+     the appropriate context before closing this ticket. The warning remains.
+3. Run `coga validate --json`, note the choice here, then
+   `coga bump validate-drift-empty-description-title-only-live-t`.
+
+**Irreversible action.** Canceling: `canceled` is a terminal status. Writing a
+description is an ordinary, revertible edit.
+
+**Done check.** `coga validate --json` has no `empty-description` issue, or the
+accepted-warning decision is recorded in a context with the tag line. The
+`verify-read-only` step re-runs this and compares it with the choice noted here.
+
+No live action was taken in this step; the member ticket is untouched.
