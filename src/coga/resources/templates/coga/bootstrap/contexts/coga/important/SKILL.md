@@ -24,12 +24,15 @@ finds a maintenance fee due raises it that way, as does anything else with a
 real-world consequence behind it. Alerts land automatically: a safety net that
 only catches what someone remembered to throw at it is not a safety net.
 
-Unattended machine failures meet the same bar when no human is watching the
-run and nothing else queues the failure for them. Coga
-therefore routes these to important: a `ticket.py` or workflow step script
-exiting non-zero under `coga megalaunch`, on an ordinary ticket too (an
-attended `coga launch` of the same script posts to flow); a recurring run's `ticket.py` exiting
-non-zero, a completed run that did not advance its declared state, recurring
+Unattended machine failures meet the same bar when nothing else queues the
+failure for a human. If a ticket's `ticket.py` or a workflow step's `run:`
+script exits non-zero under `coga megalaunch`, the failure goes to important
+even on an ordinary ticket. An attended `coga launch` of the same ticket
+sends that failure to flow.
+
+Coga also routes recurring failures to important. These include a recurring
+run's `ticket.py` exiting non-zero, a completed run that did not advance its
+declared state, recurring
 templates a scan skipped (parse errors, and agent templates refused because no
 agent can run, such as a headless sweep without a TTY), a template held back
 by an open run (repeated on every sweep until a human finishes, cancels or deletes the
