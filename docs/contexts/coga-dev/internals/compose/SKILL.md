@@ -43,13 +43,13 @@ uses that rendered prompt. Each new step gets a fresh composition.
 
 ## Launch marker
 
-The last line of every composed prompt is `coga-launch: <uuid>`, a fresh
-`uuid4` minted by `launch.py` `spawn_agent_session` for that spawn (after any
-`## Launch arguments` block and after a preflighted prompt). A guided interview
-with an agent that has no discussion template puts its kickoff token on the
-line after the marker, in the same message. The marker is not a
-layer: `--prompt-report` and `compose_prompt` never show it. It sits at the
-end so everything before it stays a byte-stable prompt-cache prefix across
+After composition and any `## Launch arguments` block,
+`launch.spawn_agent_session` appends `coga-launch: <uuid>` as the final line
+of the prompt file. Each spawn gets a fresh `uuid4`. For a guided interview
+with no discussion template, `_agent_command_parts` adds the kickoff token
+on the next line of the same message. Neither `compose_prompt` nor
+`--prompt-report` includes the marker. Its position keeps everything
+before it a byte-stable prompt-cache prefix across
 launches; a unique line near the top would break that. Usage capture uses it
 to tell a launch's transcript from a concurrent one in the same cwd
 ([activity capture](../activity-capture/SKILL.md)). The oversized-prompt

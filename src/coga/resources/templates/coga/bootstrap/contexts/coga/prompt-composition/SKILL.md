@@ -36,10 +36,10 @@ on the next launch. There is no follow-up loading.
    `## Context`, then the live blackboard.
 After the task layers, launch appends a `## Launch arguments` JSON block only
 when positional launch arguments were given ([coga/launch](../launch/SKILL.md)).
-The last line of every composed prompt is a unique `coga-launch: <uuid>`
-marker; it is not a layer and the report never shows it. For a guided
-interview with an agent that has no discussion template, the kickoff token
-follows it on its own line.
+Launch then appends a unique `coga-launch: <uuid>` marker as the last line
+of the prompt file. The layer report omits it. In a guided interview with
+an agent that has no discussion template, the message also includes the
+kickoff token on the line after the marker.
 
 ## Session conduct
 
