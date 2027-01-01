@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -155,4 +155,127 @@ ordinary ticket.
 
 <!-- coga:blackboard -->
 
-The blackboard is a notepad to be written to often as the human and agent works through a task.
+## Dev
+
+branch: coga/apply-dream-2026-w53-doc-corrections-that-overla
+base: main
+remote: origin
+
+## Implementation
+
+All overlapping PRs merged 2026-12-30 except #1405 (open draft, checked
+2027-01-01). Each item was rechecked against the merged code on `b79334b1f`.
+
+- Applied: items 3 through 30, in commit `8dd66c686`. None had become obsolete.
+- Not applied: items 1 and 2, because the ticket says to wait for #1405. They
+  moved, with their evidence, to
+  `apply-dream-2026-w53-step-scripts-corrections-afte`. That ticket is active,
+  so a megalaunch run before #1405 settles will only block on it.
+- Branch is 1 ahead, 0 behind `origin/main`; no rebase was needed.
+
+Reviewer: the least mechanical wording is item 19 (`coga/important`, the bar
+for megalaunch script failures) and item 23 (`coga/script-tickets`, interrupts;
+checked in `process_relay.py`, `launch_script.py` and `step_scripts.py`).
+
+## PR
+
+```yaml
+title: Apply 28 Dream W53 doc corrections after their blocking PRs merged
+author: claude
+author_evidence: Claude Code (Opus 5.6) implemented the changes in the megalaunch implement
+  session.
+head: 8dd66c6862d4bd9d1f96773368791de5d3816136
+base: b79334b1f710898c9af1fd57bc1aa9ce1b07afdb
+depth: skim
+rationale: Mostly wording checked against the current code. The one executable change removes
+  an unreachable branch from the Dream validate-drift worker. Check the coga-important and
+  interrupt-handling wording.
+implementation: Applies items 3 through 30 of the ticket across README, AGENTS.md, developer
+  topics, shipped topics, docstrings and Dream instructions. Removes the github-* classification
+  branch, since the validator emits no such kind, and its test samples.
+deviations: Items 1 and 2 are not in this PR. They wait on PR 1405, still an open draft, and
+  moved to ticket apply-dream-2026-w53-step-scripts-corrections-afte with their evidence.
+  Item 13 documents the existing skipif uses instead of converting those tests. Item 23 also
+  names enter and exit scripts, which differ from each other.
+limitations: Native Windows and macOS verification is deferred to release. Python 3.11 was
+  not run. Linux checks used Pop!_OS, Python 3.12.12.
+files:
+  AGENTS.md: 'Item 12: v1 command placements are settled.'
+  README.md: 'Items 3 and 20: absolute megalaunch link; init writes agent guides, not links,
+    and offers no default agent.'
+  docs/contexts/coga-dev/codebase/SKILL.md: 'Item 4: three migration workers, and the recurring
+    worktree instead of a clone.'
+  docs/contexts/coga-dev/codebase/gotchas/SKILL.md: 'Items 5 and 6: lazy command imports;
+    no assist freeze.'
+  docs/contexts/coga-dev/current-direction/SKILL.md: 'Items 7, 8 and 12: drop the hand-kept
+    date, add the session-publish amendment, and stop citing the removed placements table.'
+  docs/contexts/coga-dev/internals/compose/SKILL.md: 'Items 9 and 10: marker position with
+    a merged kickoff; real helper name.'
+  docs/contexts/coga-dev/microkernel/SKILL.md: 'Items 11 and 12: stateless completion follows
+    a local append; no open placements.'
+  docs/contexts/coga-dev/testing/SKILL.md: 'Item 13: some Windows exclusions use skipif directly.'
+  src/coga/commands/mark.py: 'Item 11: docstring described a publication gate the code does
+    not have.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/changing-coga/SKILL.md: 'Item
+    14: validate reports broken recurring aliases.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/configuration/SKILL.md: 'Items
+    15 and 16: two missing tailored errors; only --help skips config.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/SKILL.md: 'Item 17: current
+    peer-review step ref.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/session-publish/SKILL.md: 'Item
+    18: only recurring parse failures skip publication.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/important/SKILL.md: 'Item 19:
+    megalaunch script failures post to important.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/init/SKILL.md: 'Item 20: init
+    writes agent guides, not links.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/launch/SKILL.md: 'Item 21: a recorded
+    exit failure refuses with exit 1.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/prompt-composition/SKILL.md: 'Item
+    9: shipped copy of the marker claim.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/recurring/scheduling/SKILL.md: 'Item
+    22: where a template error is actually reported.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/script-tickets/SKILL.md: 'Items
+    23 and 24: which children defer interrupts; credit goes to the spawned agent.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/tickets/authoring/SKILL.md: 'Item
+    25: authoring edits publish at session end.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/usage/SKILL.md: 'Item 26: session
+    publish merges logs.'
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/workflows/SKILL.md: 'Item 17:
+    current step procedure refs.'
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-enter/README.md: 'Item
+    27: cite coga/git/session-publish.'
+  src/coga/resources/templates/coga/coga.toml: 'Item 28: the idle gate reads ticket activity,
+    not commits (comment only).'
+  src/coga/resources/templates/coga/recurring/dream/ticket.md: 'Items 29 and 30: current machine-local
+    validator kinds.'
+  src/coga/resources/templates/coga/recurring/dream/validate-drift/README.md: 'Items 29 and
+    30: same list.'
+  src/coga/resources/templates/coga/recurring/dream/validate-drift/run.py: 'Item 29: remove
+    the unreachable github-* branch.'
+  src/coga/validate.py: 'Item 29: docstring listed a removed Git/GitHub probe.'
+  tests/test_dream_validate_drift.py: 'Item 29: drop samples of kinds nothing emits.'
+  tests/test_dream_worker_templates.py: 'Items 29 and 30: assert the new kind list.'
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review is the next workflow step.
+checks:
+- command: python -m pytest -q -p no:cacheprovider @<ids>
+  status: passed
+  head: 8dd66c6862d4bd9d1f96773368791de5d3816136
+  base: b79334b1f710898c9af1fd57bc1aa9ce1b07afdb
+  detail: 'Full suite split by test ID into 8 concurrent processes, each with its own TMPDIR:
+    3665 passed, 27 skipped, 0 failed (3692 collected) in 65s.'
+- command: coga validate --json
+  status: passed
+  head: 8dd66c6862d4bd9d1f96773368791de5d3816136
+  base: b79334b1f710898c9af1fd57bc1aa9ce1b07afdb
+  detail: Exit 0, 60 OK, 0 errors, 1 warning (empty-description on add-a-default-agent-in-toml,
+    a ticket this change does not touch).
+- command: git diff --check
+  status: passed
+  head: 8dd66c6862d4bd9d1f96773368791de5d3816136
+  base: b79334b1f710898c9af1fd57bc1aa9ce1b07afdb
+  detail: No whitespace errors; run on the working tree just before the commit.
+```
