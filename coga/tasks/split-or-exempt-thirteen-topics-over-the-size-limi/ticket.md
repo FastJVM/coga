@@ -172,3 +172,9 @@ after the blocker is resolved.
 ## Blockers
 
 - [ ] [2027-01-01 09:15] [agent:claude] id=20270101T091535 Ticket says start after open PRs on these topics merge. Waiting on task apply-dream-2026-w53-doc-corrections-that-overlap: please review and merge PR #1438, which edits 7 of the 13 topics. Also confirm whether to wait for #1437 (activity-capture) and draft #1405 (git/step-scripts); I recommend not waiting, their overlap is a few lines.
+
+---
+
+## Blocker reminders
+
+- 9c848861967f last_reminded: 2027-01-02 07:59
