@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -220,20 +221,29 @@ def require_unstaged_carried_paths(paths: TicketPaths) -> None:
 # --- carrying live state across a switch -----------------------------------------
 
 
-def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
-    """Switch branches with the live ticket, attachments and pending logs."""
+def switch_carrying(
+    paths: TicketPaths, target: str, *switch_args: str, published: Iterable[str] = (),
+) -> None:
+    """Switch branches with the live ticket, attachments and pending logs.
+
+    `published` are other changed files `target` holds as they are. They are
+    dropped for the switch, and put back only when it fails.
+    """
     require_unstaged_carried_paths(paths)
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
         carried = save_carried_files(paths, backup)
+        dropped = tuple(rel for rel in published if rel not in carried)
+        _save_files(paths.top, dropped, backup)
         bases = carried_bases(paths, carried)
         switched = False
         try:
-            clear_carried_changes(paths, carried)
+            clear_carried_changes(paths, (*carried, *dropped))
             run_op(f"git switch {target}", "switch", "--no-overwrite-ignore", *switch_args)
             switched = True
         finally:
-            restore_carried_files(paths, backup, carried, switched=switched)
+            restore_carried_files(paths, backup, carried if switched else (*carried, *dropped),
+                                  switched=switched)
     keep_publish_bases(paths, bases)
 
 

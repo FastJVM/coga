@@ -161,6 +161,31 @@ def _commit(top: Path, changes: Changes, report: SyncReport) -> None:
                           f"{', '.join(unexpected)}; inspect the local commit and Git hooks")
 
 
+def _compare(paths: StatePaths, rels: list[str], head: dict[str, tuple[str, str]],
+             held: dict[str, tuple[str, str]]) -> tuple[list[str], list[str]]:
+    """The `rels` whose working content and mode `held` has, and those neither
+    `held` nor `head` has. A path absent on both sides matches.
+    """
+    entries: dict[str, Entry] = snapshot(paths, rels, head, held)
+    return ([rel for rel, entry in entries.items() if entry == held.get(rel)],
+            [rel for rel, entry in entries.items()
+             if entry != held.get(rel) and entry != head.get(rel)])
+
+
+def published_state(paths: StatePaths, base: str) -> list[str]:
+    """Unstaged Coga state changes the local base already holds exactly.
+
+    `git/ticket-exit` drops them to return to the base. Only a path the base
+    holds differently from `HEAD` can block that switch.
+    """
+    head, held = _tree(paths.top, "HEAD"), _tree(paths.top, f"refs/heads/{base}")
+    staged = _z(_out(paths.top, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"))
+    same, _ = _compare(paths, [rel for rel in state_candidates(paths)
+                               if rel not in staged and held.get(rel) != head.get(rel)],
+                       head, held)
+    return same
+
+
 def _droppable(paths: StatePaths, base: str, changes: Changes) -> list[str]:
     """Coga state and untracked files the local base holds exactly.
 
@@ -169,15 +194,14 @@ def _droppable(paths: StatePaths, base: str, changes: Changes) -> list[str]:
     """
     head, held = _tree(paths.top, "HEAD"), _tree(paths.top, f"refs/heads/{base}")
     state = state_candidates(paths)
-    entries: dict[str, Entry] = snapshot(
+    same, changed = _compare(
         paths, state + [rel for rel in changes.untracked if rel in held], head, held)
-    # Listed but equal to `HEAD`: not a change, so it cannot block the switch.
-    differ = [rel for rel in state
-              if entries[rel] != held.get(rel) and entries[rel] != head.get(rel)]
+    # State listed but equal to `HEAD` is not a change, so it cannot block the switch.
+    differ = [rel for rel in changed if _is_state(paths, rel)]
     if differ:
         raise SyncStopped(f"`{base}` lacks this Coga state: {', '.join(differ)}; "
                           "run `coga sync` again")
-    return [rel for rel, entry in entries.items() if entry == held.get(rel)]
+    return same
 
 
 def _check_base(top: Path, base: str) -> None:

@@ -10,7 +10,7 @@ workflow declares `exit: git/ticket-exit`:
    using a lease and a reflog check so a rebased branch can replace its
    published tip.
 2. Switch back to the base, carrying the live ticket and pending `coga/log/`
-   files.
+   files, and dropping other changed Coga state the local base already holds.
 3. Publish only this ticket and its `events.log`: one commit on
    `<remote>/<base>`, built in a temporary index, pushed as
    `<oid>:<base>`; fast-forward the local base when possible.
@@ -48,6 +48,9 @@ from ticket_git import (
     switch_carrying,
     ticket_paths,
 )
+sys.path.append(str(script_library("git/session-exit")))
+from session_publish import SessionPublishError, StatePaths
+from sync_checkout import published_state
 
 PREFIX = "ticket-exit"
 
@@ -79,6 +82,16 @@ def commit_code(paths: TicketPaths, slug: str) -> None:
                handoff_message(slug, paths), *code_paths)
     elif staged.returncode:
         raise TicketGitError(f"git diff --cached --quiet failed: {staged.stderr.strip()}")
+
+
+def published_elsewhere(paths: TicketPaths, base: str) -> list[str]:
+    """Changed Coga state a publish during the session already put on the base."""
+    if ref_tip(f"refs/heads/{base}") is None:  # the switch creates it
+        return []
+    try:
+        return published_state(StatePaths(paths.top, paths.tasks_rel, paths.logs_rel), base)
+    except SessionPublishError as exc:
+        raise TicketGitError(str(exc)) from exc
 
 
 def exit_() -> int:
@@ -121,7 +134,8 @@ def exit_() -> int:
                 run_op(f"git push {remote} {branch}", "push", "-u",
                        f"--force-with-lease={head}", "--force-if-includes",
                        "--", remote, head)
-            switch_carrying(paths, base, "--", base)
+            switch_carrying(paths, base, "--", base,
+                            published=published_elsewhere(paths, base))
             print(f"{PREFIX}: pushed `{branch}` and returned to `{base}`", file=sys.stderr)
         elif start != base:
             raise TicketGitError(
