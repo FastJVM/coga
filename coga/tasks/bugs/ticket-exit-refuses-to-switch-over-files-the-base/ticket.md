@@ -135,3 +135,9 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/bugs-ticket-exit-refuses-to-switch-over-files-th
+base: main
+remote: origin
