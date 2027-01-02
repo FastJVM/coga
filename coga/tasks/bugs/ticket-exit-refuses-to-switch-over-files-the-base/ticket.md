@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -141,3 +141,51 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/bugs-ticket-exit-refuses-to-switch-over-files-th
 base: main
 remote: origin
+
+## Handoff (implement)
+
+- Owner approved on 2027-01-01: `ticket-exit` imports the rule from `git/session-exit` (`published_state` in `sync_checkout.py`, sharing `_compare` with `_droppable`). Megalaunch's `_leave_ticket_branch` stays unchanged: it ignores file mode and refuses on any difference, so converging it would change behavior outside this ticket.
+- Consequence: a repo with its own older copy of `git/session-exit` fails the exit with an import error until that copy is updated.
+- Rebased onto `b3e3a4c71`; the full suite passed again. The rebase was first refused over an untracked ticket identical to the base's copy; the owner approved deleting that copy and the rebase brought it back. `git/ticket-enter rebase` still has this limitation (outside this ticket, no follow-up filed).
+- The installed Coga lacks this fix, so until it is updated a publish during a later step can still block that step's exit.
+- With the fix switched off, the tracked-edit and new-ticket tests fail; the deletion and unpublished-edit tests pass either way.
+
+## PR
+
+```yaml
+title: Let ticket-exit return to the base over Coga state it already holds
+author: claude
+author_evidence: Implement session ran in Claude Code; see the implement handoff.
+head: b3f11e44d0f217e156742d20e4f06d159042f278
+base: b3e3a4c71fd79a202493543e786d24a372289151
+depth: deep
+rationale: >-
+  The exit script now clears other tickets' working files before a switch, and no independent review has run yet.
+implementation: >-
+  Before switching to the base, ticket-exit drops unstaged Coga state outside the current ticket whose content and mode the local base holds exactly. It backs the files up and puts them back if the switch fails. The comparison is shared with coga sync.
+deviations: >-
+  Megalaunch keeps its own stricter check; the owner approved leaving it unchanged.
+limitations: >-
+  A repo-local copy of git/session-exit without published_state makes ticket-exit fail on import. git/ticket-enter rebase can still be refused by the same kind of identical untracked file. Native Windows and macOS checks are deferred to release. Python 3.11 was not tested.
+files:
+  docs/contexts/coga-dev/microkernel/SKILL.md: Record that ticket-exit imports from git/session-exit.
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: Describe which files the exit drops and when Git still refuses.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py: Let switch_carrying drop published files and restore them on failure.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/sync_checkout.py: Share the comparison and add published_state.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: Describe the drop.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: Pass the published files to the switch.
+  tests/test_edge_distribution.py: Allow and check ticket-exit's import from git/session-exit.
+  tests/test_ticket_enter_exit.py: Cover edited, new and deleted files, and an unpublished edit that must survive.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: Independent review belongs to a later workflow step.
+checks:
+  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider @<shard>
+    status: passed
+    head: b3f11e44d0f217e156742d20e4f06d159042f278
+    base: b3e3a4c71fd79a202493543e786d24a372289151
+    detail: >-
+      Full suite, 3703 collected tests in 42 shards, 8 at a time: 3676 passed, 27 skipped, 0 failed in 343s. Pop!_OS 24.04, Python 3.12.12.
+```
