@@ -54,8 +54,10 @@ def _clear_changes(top: Path, carried: tuple[str, ...]) -> None:
     tracked = []
     for rel in carried:
         file = top / rel
-        if subprocess.run(["git", "cat-file", "-e", f"HEAD:{rel}"], cwd=top,
-                          capture_output=True).returncode == 0:
+        # A file replacing a HEAD directory is untracked. Restoring the
+        # whole tree here would block putting the file back on failure.
+        if subprocess.run(["git", "cat-file", "-t", f"HEAD:{rel}"], cwd=top,
+                          capture_output=True).stdout == b"blob\n":
             tracked.append(f":(top,literal){rel}")
         elif file.is_symlink() or file.is_file():
             file.unlink()

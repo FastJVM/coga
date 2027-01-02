@@ -295,10 +295,20 @@ def test_exit_keeps_an_unpublished_edit_and_restores_what_it_dropped(te, monkeyp
     repo, ref, other = te
     original = other.ticket_path.read_text(encoding="utf-8")
     dropped = other.path / "notes.md"
+    replacement = other.path / "examples"
+    replacement.mkdir()
+    sample = replacement / "sample.md"
+    sample.write_text("sample\n", encoding="utf-8")
+    repo.git("add", "--", _rel(repo, sample))
+    repo.git("commit", "-qm", "Example directory")
+    repo.git("push", "-q", "origin", "main")
     later = other.path.parent / "new-work" / "ticket.md" if new else other.ticket_path
 
     def edit():
         dropped.write_text("published\n", encoding="utf-8")
+        sample.unlink()
+        replacement.rmdir()
+        replacement.write_text("one file\n", encoding="utf-8")
         later.parent.mkdir(exist_ok=True)
         later.write_text(original + "\npublished note\n", encoding="utf-8")
 
@@ -311,6 +321,7 @@ def test_exit_keeps_an_unpublished_edit_and_restores_what_it_dropped(te, monkeyp
     assert "would be overwritten by checkout" in capfd.readouterr().err
     assert later.read_text(encoding="utf-8").endswith("published note\nunpublished note\n")
     assert dropped.read_text(encoding="utf-8") == "published\n"
+    assert replacement.read_text(encoding="utf-8") == "one file\n"
 
 
 def test_exit_refuses_a_staged_carried_ticket_without_overwriting_it(te, monkeypatch, capfd):
