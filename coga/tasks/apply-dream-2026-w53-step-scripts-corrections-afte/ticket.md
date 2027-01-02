@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -149,13 +149,15 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/apply-dream-2026-w53-step-scripts-corrections-af
 base: main
 remote: origin
+reviewed: 0f0a67373a7d9d04a5314b1ef16bbe25491ff591
 
-## Implement handoff
+## Handoff
 
-- Both items rechecked at 9b9aa56f9: still true, both applied. PR 1405's diff
-  changes only `switch_carrying` and adjacent docs, so it affects neither.
-- Owner decision (this session): proceed without waiting for PR 1405.
-- Remaining: review. If PR 1405 merges first, rebase and keep both texts.
+- The owner approved proceeding before PR 1405 merged in the implement
+  session. It still edits adjacent lines. Keep both warnings if resolving
+  an overlap with its branch-switch instructions.
+- Codex rebased onto db0d4a67c and pushed with an explicit lease. The
+  patch and live ticket bytes survived unchanged. No corrections needed.
 
 ## PR
 
@@ -164,49 +166,77 @@ title: Document unchecked overwrites and base pushes in ticket-exit
 author: claude
 author_evidence: >-
   Implement session ran Claude Code (Claude Opus 5.6).
-head: cfab5748f2025a6e061e0a6b1084e908d63a64ce
-base: 9b9aa56f9107f3db921fa9051b2a2d0d4d610440
+head: 0f0a67373a7d9d04a5314b1ef16bbe25491ff591
+base: db0d4a67cabb2908b6deba96587256907ec5d8fa
 depth: skim
 rationale: >-
-  Docs-only and bounded. Read the wording of the two warnings; the behavior
-  they describe was checked against the code, and no code changed.
+  Review the two warnings and the overlap with PR 1405. The change is
+  confined to documentation. Six Git cases confirmed the wording and
+  the full Linux suite passed.
 implementation: >-
-  coga/git/step-scripts now says that step exit and coga sync <ticket> replace
-  the base's non-log ticket files with only event logs checked for divergence,
-  and not to use that command to get past a session publish refusal. It and the
-  ticket-exit README now say that a branch equal to base makes the exit push
-  code straight to the base, with no guard by owner decision.
+  The step-scripts topic warns that ticket sync and step exit check only
+  event logs for divergence and can overwrite remote edits. It explains
+  how to recover from a session publish refusal. Both documents warn that
+  recording the base as the ticket branch can push code directly to it.
 deviations: >-
-  Done while PR 1405 was still an open draft, although the ticket said to wait;
-  the owner approved going ahead in the implement session.
+  The owner approved proceeding while PR 1405 was still a draft.
 limitations: >-
-  PR 1405 edits adjacent lines in both files, so whichever merges second may
-  need a small conflict resolution. Python 3.11 not run; native Windows and
-  macOS checks are deferred to release.
+  PR 1405 edits adjacent lines and may require conflict resolution.
+  Python 3.11 was not tested. Native Windows and macOS checks are
+  deferred to release. The six review cases ran in disposable scratch.
 files:
   src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: >-
-    Owns the contract; adds both warnings.
+    Documents both risks and the recovery path after a session refusal.
   src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: >-
-    Qualifies the "only publishes" sentence for branch equal to base.
+    Qualifies the publication-only rule when branch and base coincide.
 review:
-  reviewer: none
-  kind: none
-  status: not-run
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 0f0a67373a7d9d04a5314b1ef16bbe25491ff591
+  base: db0d4a67cabb2908b6deba96587256907ec5d8fa
   detail: >-
-    Independent review belongs to a later workflow step.
+    Codex independently reviewed the full rebased diff with no involvement
+    in Claude's implementation. Traced sync dispatch, ticket enter and exit,
+    log checks, staging and the later PR guard. Checked the 2026-12-16
+    decision and PR 1405's branch-switch changes. Reproduced both hazards
+    and their controls against disposable Git remotes. No findings or
+    runtime or data format changes.
 checks:
-  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+  - command: >-
+      unset ${!COGA_@}; TERM=dumb PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python -m pytest -q -p no:cacheprovider -p conftest "$TMPDIR/test_step_warnings.py"
     status: passed
-    head: cfab5748f2025a6e061e0a6b1084e908d63a64ce
-    base: 9b9aa56f9107f3db921fa9051b2a2d0d4d610440
+    head: 0f0a67373a7d9d04a5314b1ef16bbe25491ff591
+    base: db0d4a67cabb2908b6deba96587256907ec5d8fa
     detail: >-
-      3671 passed, 27 skipped in 373.51s. Pop!_OS 24.04 LTS, Python 3.12.12,
-      COGA_* variables unset.
-  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+      Four temporary cases passed in 6.97s with zero skips or failures on
+      Pop!_OS 24.04 LTS, Python 3.12.12. Plain sync refused conflicting
+      notes. Ticket sync replaced the remote note. On main, only the
+      equal branch and base record sent pending code to main.
+  - command: >-
+      unset ${!COGA_@}; TERM=dumb PYTHONPATH=$PWD/src:$PWD/tests .venv/bin/python -m pytest -q -p no:cacheprovider -p conftest "$TMPDIR/test_step_warnings.py" -k transition
     status: passed
-    head: cfab5748f2025a6e061e0a6b1084e908d63a64ce
-    base: 9b9aa56f9107f3db921fa9051b2a2d0d4d610440
+    head: 0f0a67373a7d9d04a5314b1ef16bbe25491ff591
+    base: db0d4a67cabb2908b6deba96587256907ec5d8fa
     detail: >-
-      Exit 0; one warning, empty-description on the unrelated ticket
-      add-a-default-agent-in-toml.
+      Two temporary cases passed in 9.40s with four deselected and zero
+      skips or failures on Pop!_OS 24.04 LTS, Python 3.12.12. Step exit
+      overwrote a remote note and attachment with an unchanged event log.
+      A new remote event stopped the code push and preserved both edits.
+  - command: >-
+      unset ${!COGA_@}; TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: 0f0a67373a7d9d04a5314b1ef16bbe25491ff591
+    base: db0d4a67cabb2908b6deba96587256907ec5d8fa
+    detail: >-
+      3671 passed, 27 skipped, 0 failed in 406.58s on Linux
+      (Pop!_OS 24.04 LTS, Python 3.12.12).
+  - command: >-
+      PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    status: passed
+    head: 0f0a67373a7d9d04a5314b1ef16bbe25491ff591
+    base: db0d4a67cabb2908b6deba96587256907ec5d8fa
+    detail: >-
+      Exit 0 on Pop!_OS 24.04 LTS, Python 3.12.12. No errors. One
+      unrelated empty-description warning for add-a-default-agent-in-toml.
 ```
