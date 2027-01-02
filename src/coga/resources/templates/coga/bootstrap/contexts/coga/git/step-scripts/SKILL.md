@@ -71,6 +71,10 @@ checkouts refuse. [Recurring publication](../../recurring/SKILL.md#publication)
    changes to the carried ticket files before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch
    it refuses.
+   If `branch:` and `base:` name the same branch, the exit treats it as the
+   ticket branch and commits and pushes code straight to the base, with no
+   PR. No guard checks for this, by owner decision (2026-12-16), so never
+   record the base as `branch:`.
    Because it commits everything outside Coga state, a process that outlives
    its step (a detached benchmark, a long export) must write outside the
    tracked tree, for example to an ignored directory, until it finishes.
@@ -159,7 +163,15 @@ edits made without a step change. For `code/*` workflows it runs
 code on the ticket branch, switches to the base and publishes the ticket.
 Run `coga launch` (whose `enter` switches back) to resume branch work.
 
-It writes no lifecycle state, and it ignores the
+For those workflows, `coga sync <ticket>` and every step exit replace the
+base's copy of the ticket's non-log files with this checkout's. Only the
+event logs are checked for divergence, so a body or blackboard edit published
+from another checkout without a new event is silently overwritten. If a
+[session publish](../session-publish/SKILL.md) refused this ticket because
+the remote changed it, do not use `coga sync <ticket>` to get past the
+refusal. Reconcile with the base's copy, then run plain `coga sync`.
+
+`coga sync <ticket>` writes no lifecycle state, and it ignores the
 ticket's status. It exits with the script's code. A success clears a
 recorded `exit` failure and writes no audit line; a failure records one and
 logs a `checkout-failure:` line, as after a step change. A
