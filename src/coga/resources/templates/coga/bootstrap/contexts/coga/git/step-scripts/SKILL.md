@@ -69,11 +69,12 @@ checkouts refuse. [Recurring publication](../../recurring/SKILL.md#publication)
    Missing reflog history can prevent a rewrite.
    Other tickets' files that a publish during the session already put on
    the base (`coga sync`, or the session-end publish) still look changed on
-   the ticket branch. For the switch, the script drops each unstaged change
-   under `coga/tasks/` or `coga/log/` whose content and mode the local base
-   holds exactly; the base then supplies the same file. It never drops a
-   file that differs from the base, so Git still refuses when an unpublished
-   edit is in the way, and the dropped files are put back.
+   the ticket branch. For the switch, the script clears other tickets'
+   unstaged edits and untracked files only when the local base holds the
+   same Git content and mode. The base supplies those files again. Git
+   handles deletions so a new directory at a deleted file's path stays
+   protected. If an unpublished edit blocks the switch, Git still refuses
+   and the script puts the cleared files back.
    Other tickets' staged changes stay staged. Unstage any
    changes to the carried ticket files before switching. On the
    base, or with no branch recorded, it only publishes. On any other branch

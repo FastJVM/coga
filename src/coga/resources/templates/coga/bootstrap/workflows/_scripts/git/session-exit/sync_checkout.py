@@ -180,9 +180,13 @@ def published_state(paths: StatePaths, base: str) -> list[str]:
     """
     head, held = _tree(paths.top, "HEAD"), _tree(paths.top, f"refs/heads/{base}")
     staged = _z(_out(paths.top, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"))
-    same, _ = _compare(paths, [rel for rel in state_candidates(paths)
-                               if rel not in staged and held.get(rel) != head.get(rel)],
-                       head, held)
+    # Leave deletions to Git. Restoring a deleted file from HEAD can erase
+    # unpublished files in a directory that now occupies the same path.
+    candidates = [
+        rel for rel in state_candidates(paths)
+        if rel not in staged and rel in held and held[rel] != head.get(rel)
+    ]
+    same, _ = _compare(paths, candidates, head, held)
     return same
 
 

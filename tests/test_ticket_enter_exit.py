@@ -271,6 +271,24 @@ def test_exit_drops_other_tickets_the_base_already_holds(te, monkeypatch, change
     assert repo.git("status", "--porcelain") == ""
 
 
+def test_exit_preserves_unpublished_files_at_a_deleted_attachment_path(te, monkeypatch):
+    repo, ref, other = te
+    attachment = other.path / "notes"
+    attachment.write_text("old notes\n", encoding="utf-8")
+    repo.git("add", "--", _rel(repo, attachment))
+    repo.git("commit", "-qm", "Attachment")
+    repo.git("push", "-q", "origin", "main")
+    draft = attachment / "draft.md"
+
+    def after_sync():
+        attachment.mkdir()
+        draft.write_text("unpublished\n", encoding="utf-8")
+
+    seen = _sync_then_bump(repo, ref, monkeypatch, attachment.unlink, after_sync)
+    assert draft.read_text(encoding="utf-8") == "unpublished\n"
+    assert seen["bump"] == 1 and seen["after"] == seen["branch"] != "main"
+
+
 @pytest.mark.parametrize("new", [False, True])
 def test_exit_keeps_an_unpublished_edit_and_restores_what_it_dropped(te, monkeypatch, capfd, new):
     """One file changed again after the sync: Git refuses, and nothing is lost."""
