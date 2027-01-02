@@ -1,6 +1,6 @@
 ---
 title: Decide whether to prevent megalaunch strandings from the captured errors
-status: blocked
+status: done
 owner: nicktoper
 created: 2026-12-23 18:31
 agent: claude
@@ -11,7 +11,6 @@ workflow:
     contexts:
     - coga/steps/direct/body
     assignee: agent
-step: 1 (execute)
 ---
 
 ## Description
@@ -127,9 +126,11 @@ The blackboard is a notepad to be written to often as the human and agent works 
 - [x] [2026-12-23 18:31] [agent:claude] id=20261223T183149 Wait until at least 3 weeks after the PR for megalaunch-strands-the-checkout-on-a-ticket-branch has merged (not before 2027-01-13). Checkable from the PR's merge date; no human decision needed.
   resolved: [2026-12-23 18:34] [human:nicktoper] Re-blocking with a corrected ask: the first wording named a ticket, which megalaunch would treat as a dependency and release too early.
 
-- [ ] [2026-12-23 18:34] [agent:claude] id=20261223T183414 Wait until at least 3 weeks after the fix PR described in this ticket's Context has merged, and not before 2027-01-13. Checkable from the PR merge date; no human decision needed.
+- [x] [2026-12-23 18:34] [agent:claude] id=20261223T183414 Wait until at least 3 weeks after the fix PR described in this ticket's Context has merged, and not before 2027-01-13. Checkable from the PR merge date; no human decision needed.
+  resolved: [2027-01-01 17:17] [human:nicktoper] Owner chose on 2027-01-01 to start now rather than wait until 2027-01-14: four failures were already captured since 2026-12-24, two of them blocked by files under coga/tasks/. Accepted tradeoff: a shorter sample.
 
-- [ ] [2026-12-24 17:30] [agent:claude] id=20261224T173054 Wait until 2027-01-14: 3 weeks after PR #1413 merged (91d991cab) and coga-installed was updated to it, both on 2026-12-24 about 17:30 PST. Exit-script errors are captured from then on in repos launched with that install. Checkable from the date; no human decision needed.
+- [x] [2026-12-24 17:30] [agent:claude] id=20261224T173054 Wait until 2027-01-14: 3 weeks after PR #1413 merged (91d991cab) and coga-installed was updated to it, both on 2026-12-24 about 17:30 PST. Exit-script errors are captured from then on in repos launched with that install. Checkable from the date; no human decision needed.
+  resolved: [2027-01-01 17:17] [human:nicktoper] Owner chose on 2027-01-01 to start now rather than wait until 2027-01-14: four failures were already captured since 2026-12-24, two of them blocked by files under coga/tasks/. Accepted tradeoff: a shorter sample.
 
 
 ---
@@ -147,3 +148,25 @@ The blackboard is a notepad to be written to often as the human and agent works 
 - bccddeabdc2dcfe7 last_checked: 2026-12-29 17:01
 
 - 469d49ead4c4d8b9 last_checked: 2026-12-29 17:01
+
+## Findings (2027-01-01, captures from 2026-12-24 17:30 on)
+
+Searched `checkout-failure:` in every repo under `/home/n/Code` with a `coga/tasks`, tickets and logs, `retired/` included. Four lines, three incidents. The same magicator line also appears in its clone `codex/magicator2`. Only coga, magicator, solarmonero and their clones had commits after the install, so silence elsewhere means nothing.
+
+| Date | Ticket | Error | Blocking files | Cause | Effect |
+|---|---|---|---|---|---|
+| 12-24 22:03 | magicator `core/1-tas/3c-new-tests` | `git switch main`: local changes would be overwritten | `2-slicer/4b-.../ticket.md` | A: session publish `0debc4cfe` had put this file on `main` 13 s earlier | Left on ticket branch; back on `main` by 22:04:00. Human bump, no queue |
+| 12-26 12:25 | solarmonero `slices-native/3e-...` and `3c-47-...` (2 lines) | HEAD is on `exp/big-core`, neither ticket branch nor base | none | B: tickets canceled from an unrelated branch; the refusal is by design | Not stranded by Coga, no queue |
+| 12-31 07:58 | solarmonero `core/78-...` | `git switch main`: tracked and untracked files would be overwritten | `coga/tasks/README.md`, tickets 79, 80, 81 | A: session publish `bcf095b6d` had put these files on `main` seconds earlier | Left on ticket branch until 08:00:34. Attended launch, no queue |
+
+Cause A: a publish during or just after a session on a ticket branch (`coga sync`, or the session-end publish) sends other tickets' files to the base and advances local `main`. The ticket branch still shows them as changed, so `switch_carrying` in `git/_lib/ticket_git.py`, which carries only the current ticket, makes Git refuse the switch although `main` has the same bytes. `_leave_ticket_branch` in megalaunch and `coga sync` from a shell already drop such identical copies; `ticket-exit` does not.
+
+- Reproduced on `319e40f0c` in a disposable clone: on the ticket branch, edit or create another ticket, run `coga sync`, then `coga bump`. Bump exits 1 both ways; without the sync it passes. In megalaunch that ticket is reported `failed`, the checkout returns to `main` and the queue continues.
+- #1417 (merged 12-30, not yet in `coga-installed`) does not change this switch. It makes `ticket-exit` run in more cases.
+- The 12-17 refusal (leftover copies of files already on `main`) fits cause A but was not traced. The 12-04 background writer has not recurred.
+
+Recommendation: prevent cause A only. Before `ticket-exit` switches, drop other Coga state files whose bytes the local base already holds, reusing the existing rule; anything else still refuses. Do nothing for B or background writers.
+
+## Decision (owner, 2027-01-01)
+
+Prevent cause A; do nothing for cause B or background writers. The owner named no other strandings. Fix ticket: `bugs/ticket-exit-refuses-to-switch-over-files-the-base`.
