@@ -30,7 +30,9 @@ For a completed PR ticket in the detached recurring worktree, see the
    local base commits are never published. Log accounting
    (`coga/git`, "Logs") refuses before the push.
 
-On the base, or with no branch recorded, it only publishes. On any other
-branch it refuses. It stops at the first Git failure, including a rejected
+On the base, or with no branch recorded, it only publishes. The exception is
+a record whose `branch:` and `base:` name the same branch: the exit then
+commits and pushes code straight to the base, so never record the base as
+`branch:`. On any other branch it refuses. It stops at the first Git failure, including a rejected
 push, with Git's message and local state intact. The lifecycle write has
 already landed locally. The next `exit` republishes the whole task file.
