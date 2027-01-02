@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 1 (implement)
+step: 2 (peer-review)
 ---
 
 ## Description
@@ -143,3 +143,70 @@ ordinary ticket.
 <!-- coga:blackboard -->
 
 The blackboard is a notepad to be written to often as the human and agent works through a task.
+
+## Dev
+
+branch: coga/apply-dream-2026-w53-step-scripts-corrections-af
+base: main
+remote: origin
+
+## Implement handoff
+
+- Both items rechecked at 9b9aa56f9: still true, both applied. PR 1405's diff
+  changes only `switch_carrying` and adjacent docs, so it affects neither.
+- Owner decision (this session): proceed without waiting for PR 1405.
+- Remaining: review. If PR 1405 merges first, rebase and keep both texts.
+
+## PR
+
+```yaml
+title: Document unchecked overwrites and base pushes in ticket-exit
+author: claude
+author_evidence: >-
+  Implement session ran Claude Code (Claude Opus 5.6).
+head: cfab5748f2025a6e061e0a6b1084e908d63a64ce
+base: 9b9aa56f9107f3db921fa9051b2a2d0d4d610440
+depth: skim
+rationale: >-
+  Docs-only and bounded. Read the wording of the two warnings; the behavior
+  they describe was checked against the code, and no code changed.
+implementation: >-
+  coga/git/step-scripts now says that step exit and coga sync <ticket> replace
+  the base's non-log ticket files with only event logs checked for divergence,
+  and not to use that command to get past a session publish refusal. It and the
+  ticket-exit README now say that a branch equal to base makes the exit push
+  code straight to the base, with no guard by owner decision.
+deviations: >-
+  Done while PR 1405 was still an open draft, although the ticket said to wait;
+  the owner approved going ahead in the implement session.
+limitations: >-
+  PR 1405 edits adjacent lines in both files, so whichever merges second may
+  need a small conflict resolution. Python 3.11 not run; native Windows and
+  macOS checks are deferred to release.
+files:
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: >-
+    Owns the contract; adds both warnings.
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: >-
+    Qualifies the "only publishes" sentence for branch equal to base.
+review:
+  reviewer: none
+  kind: none
+  status: not-run
+  detail: >-
+    Independent review belongs to a later workflow step.
+checks:
+  - command: TERM=dumb PYTHONPATH=$PWD/src .venv/bin/python -m pytest -q -p no:cacheprovider
+    status: passed
+    head: cfab5748f2025a6e061e0a6b1084e908d63a64ce
+    base: 9b9aa56f9107f3db921fa9051b2a2d0d4d610440
+    detail: >-
+      3671 passed, 27 skipped in 373.51s. Pop!_OS 24.04 LTS, Python 3.12.12,
+      COGA_* variables unset.
+  - command: PYTHONPATH=$PWD/src .venv/bin/python -m coga.cli validate --json
+    status: passed
+    head: cfab5748f2025a6e061e0a6b1084e908d63a64ce
+    base: 9b9aa56f9107f3db921fa9051b2a2d0d4d610440
+    detail: >-
+      Exit 0; one warning, empty-description on the unrelated ticket
+      add-a-default-agent-in-toml.
+```
