@@ -21,7 +21,9 @@ For a completed PR ticket in the detached recurring worktree, see the
    `<slug>: handoff at <step>` when anything is staged, and pushes the
    branch with upstream set. Ticket state never lands on the code branch.
 2. It switches back to the recorded base with the live ticket files and
-   pending `<coga root>/log/` files.
+   pending `<coga root>/log/` files. It drops other changed Coga state that
+   the local base already holds exactly, using `published_state` from
+   `git/session-exit/sync_checkout.py`.
 3. It fetches the base and builds one commit on `<remote>/<base>` in a
    temporary index holding this task's files and its `events.log` (even when
    ignored), then runs

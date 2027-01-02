@@ -217,6 +217,113 @@ def test_exit_preserves_another_tickets_staged_and_unstaged_changes(te, monkeypa
     assert _show(repo, "origin/main", other.ticket_path) == original
 
 
+def _sync_then_bump(repo, ref, monkeypatch, edit, after_sync=lambda: None) -> dict:
+    """On the ticket branch: `edit`, `coga sync`, `after_sync`, `coga bump`."""
+    seen: dict = {}
+
+    def action(env):
+        seen["branch"] = _branch(repo)
+        edit()
+        synced = _invoke("sync", env=dict(env))
+        assert synced.exit_code == 0, synced.output
+        after_sync()
+        seen["bump"] = _invoke("bump", ref.id_slug, env=dict(env)).exit_code
+        seen["after"] = _branch(repo)
+        return ReplOutcome(0, "natural")
+
+    _agent(monkeypatch, action)
+    try:
+        launch(ref.id_slug)
+    except launch_module.LaunchBail:
+        pass
+    return seen
+
+
+@pytest.mark.parametrize("change", ["edit", "new", "delete"])
+def test_exit_drops_other_tickets_the_base_already_holds(te, monkeypatch, change):
+    repo, ref, other = te
+    attachment = other.path / "notes.md"
+    attachment.write_text("notes\n", encoding="utf-8")
+    repo.git("add", "--", _rel(repo, attachment))
+    repo.git("commit", "-qm", "Attachment")
+    repo.git("push", "-q", "origin", "main")
+    target = {"edit": other.ticket_path, "delete": attachment,
+              "new": other.path.parent / "new-work" / "ticket.md"}[change]
+    text = other.ticket_path.read_text(encoding="utf-8") + "\npublished note\n"
+
+    def edit():
+        if read_ticket(ref).step != "1 (implement)":
+            return
+        if change == "delete":
+            target.unlink()
+            return
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    seen = _sync_then_bump(repo, ref, monkeypatch, edit)
+    assert seen["bump"] == 0 and seen["after"] == "main"
+    assert seen["branch"] != "main"
+    if change == "delete":
+        assert not target.exists()
+    else:
+        assert target.read_text(encoding="utf-8") == text
+        assert _show(repo, "origin/main", target) == text
+    assert repo.git("status", "--porcelain") == ""
+
+
+def test_exit_preserves_unpublished_files_at_a_deleted_attachment_path(te, monkeypatch):
+    repo, ref, other = te
+    attachment = other.path / "notes"
+    attachment.write_text("old notes\n", encoding="utf-8")
+    repo.git("add", "--", _rel(repo, attachment))
+    repo.git("commit", "-qm", "Attachment")
+    repo.git("push", "-q", "origin", "main")
+    draft = attachment / "draft.md"
+
+    def after_sync():
+        attachment.mkdir()
+        draft.write_text("unpublished\n", encoding="utf-8")
+
+    seen = _sync_then_bump(repo, ref, monkeypatch, attachment.unlink, after_sync)
+    assert draft.read_text(encoding="utf-8") == "unpublished\n"
+    assert seen["bump"] == 1 and seen["after"] == seen["branch"] != "main"
+
+
+@pytest.mark.parametrize("new", [False, True])
+def test_exit_keeps_an_unpublished_edit_and_restores_what_it_dropped(te, monkeypatch, capfd, new):
+    """One file changed again after the sync: Git refuses, and nothing is lost."""
+    repo, ref, other = te
+    original = other.ticket_path.read_text(encoding="utf-8")
+    dropped = other.path / "notes.md"
+    replacement = other.path / "examples"
+    replacement.mkdir()
+    sample = replacement / "sample.md"
+    sample.write_text("sample\n", encoding="utf-8")
+    repo.git("add", "--", _rel(repo, sample))
+    repo.git("commit", "-qm", "Example directory")
+    repo.git("push", "-q", "origin", "main")
+    later = other.path.parent / "new-work" / "ticket.md" if new else other.ticket_path
+
+    def edit():
+        dropped.write_text("published\n", encoding="utf-8")
+        sample.unlink()
+        replacement.rmdir()
+        replacement.write_text("one file\n", encoding="utf-8")
+        later.parent.mkdir(exist_ok=True)
+        later.write_text(original + "\npublished note\n", encoding="utf-8")
+
+    def after_sync():
+        with later.open("a", encoding="utf-8") as stream:
+            stream.write("unpublished note\n")
+
+    seen = _sync_then_bump(repo, ref, monkeypatch, edit, after_sync)
+    assert seen["bump"] == 1 and seen["after"] == seen["branch"] != "main"
+    assert "would be overwritten by checkout" in capfd.readouterr().err
+    assert later.read_text(encoding="utf-8").endswith("published note\nunpublished note\n")
+    assert dropped.read_text(encoding="utf-8") == "published\n"
+    assert replacement.read_text(encoding="utf-8") == "one file\n"
+
+
 def test_exit_refuses_a_staged_carried_ticket_without_overwriting_it(te, monkeypatch, capfd):
     repo, ref, _ = te
     observed = {}

@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,8 +54,10 @@ def _clear_changes(top: Path, carried: tuple[str, ...]) -> None:
     tracked = []
     for rel in carried:
         file = top / rel
-        if subprocess.run(["git", "cat-file", "-e", f"HEAD:{rel}"], cwd=top,
-                          capture_output=True).returncode == 0:
+        # A file replacing a HEAD directory is untracked. Restoring the
+        # whole tree here would block putting the file back on failure.
+        if subprocess.run(["git", "cat-file", "-t", f"HEAD:{rel}"], cwd=top,
+                          capture_output=True).stdout == b"blob\n":
             tracked.append(f":(top,literal){rel}")
         elif file.is_symlink() or file.is_file():
             file.unlink()
@@ -220,20 +223,29 @@ def require_unstaged_carried_paths(paths: TicketPaths) -> None:
 # --- carrying live state across a switch -----------------------------------------
 
 
-def switch_carrying(paths: TicketPaths, target: str, *switch_args: str) -> None:
-    """Switch branches with the live ticket, attachments and pending logs."""
+def switch_carrying(
+    paths: TicketPaths, target: str, *switch_args: str, published: Iterable[str] = (),
+) -> None:
+    """Switch branches with the live ticket, attachments and pending logs.
+
+    `published` are other changed files `target` holds as they are. They are
+    dropped for the switch, and put back only when it fails.
+    """
     require_unstaged_carried_paths(paths)
     with tempfile.TemporaryDirectory() as temporary:
         backup = Path(temporary)
         carried = save_carried_files(paths, backup)
+        dropped = tuple(rel for rel in published if rel not in carried)
+        _save_files(paths.top, dropped, backup)
         bases = carried_bases(paths, carried)
         switched = False
         try:
-            clear_carried_changes(paths, carried)
+            clear_carried_changes(paths, (*carried, *dropped))
             run_op(f"git switch {target}", "switch", "--no-overwrite-ignore", *switch_args)
             switched = True
         finally:
-            restore_carried_files(paths, backup, carried, switched=switched)
+            restore_carried_files(paths, backup, carried if switched else (*carried, *dropped),
+                                  switched=switched)
     keep_publish_bases(paths, bases)
 
 

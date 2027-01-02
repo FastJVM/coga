@@ -233,7 +233,9 @@ repo chooses from.
   `git/ticket-enter/run.py` and `git/ticket-exit/run.py`, with shared helpers
   in `git/_lib/ticket_git.py`, branch naming in `git/_lib/git_workflow.py`,
   and the publish bases that `git/session-exit` shares with them in
-  `git/_lib/publish_base.py`.
+  `git/_lib/publish_base.py`. `git/ticket-exit` also imports
+  `published_state` from `git/session-exit/sync_checkout.py`, so a local copy
+  of `git/session-exit` must provide it.
   `git/_lib` has no `run.py`, so it is not a step script; each Git script puts
   `script_library("git/_lib")` on `sys.path`. A different Git policy is
   a different pair of scripts, not kernel Git logic.
