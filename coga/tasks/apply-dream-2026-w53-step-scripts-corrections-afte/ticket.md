@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 3 (push-and-open-pr)
+step: 4 (review)
 ---
 
 ## Description
@@ -146,6 +146,7 @@ The blackboard is a notepad to be written to often as the human and agent works 
 
 ## Dev
 
+pr: https://github.com/FastJVM/coga/pull/1441
 branch: coga/apply-dream-2026-w53-step-scripts-corrections-af
 base: main
 remote: origin
