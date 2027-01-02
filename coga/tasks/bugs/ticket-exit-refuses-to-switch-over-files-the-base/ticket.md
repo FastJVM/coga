@@ -24,7 +24,7 @@ workflow:
     run: git/push-and-open-pr
   - name: review
     assignee: owner
-step: 2 (peer-review)
+step: 3 (push-and-open-pr)
 ---
 
 ## Description
@@ -141,51 +141,96 @@ The blackboard is a notepad to be written to often as the human and agent works 
 branch: coga/bugs-ticket-exit-refuses-to-switch-over-files-th
 base: main
 remote: origin
+reviewed: 387ffb9d23d1963abbd7b95472476421edc86ed1
 
 ## Handoff (implement)
 
 - Owner approved on 2027-01-01: `ticket-exit` imports the rule from `git/session-exit` (`published_state` in `sync_checkout.py`, sharing `_compare` with `_droppable`). Megalaunch's `_leave_ticket_branch` stays unchanged: it ignores file mode and refuses on any difference, so converging it would change behavior outside this ticket.
 - Consequence: a repo with its own older copy of `git/session-exit` fails the exit with an import error until that copy is updated.
-- Rebased onto `b3e3a4c71`; the full suite passed again. The rebase was first refused over an untracked ticket identical to the base's copy; the owner approved deleting that copy and the rebase brought it back. `git/ticket-enter rebase` still has this limitation (outside this ticket, no follow-up filed).
+- `git/ticket-enter rebase` can still refuse an untracked ticket identical to the base's copy. During implementation the owner approved deleting that copy and the rebase brought it back. This remains outside the ticket.
 - The installed Coga lacks this fix, so until it is updated a publish during a later step can still block that step's exit.
 - With the fix switched off, the tracked-edit and new-ticket tests fail; the deletion and unpublished-edit tests pass either way.
+
+## Peer review
+
+- Rebased with `git/ticket-enter/run.py rebase` onto `db41f0585`. Both commits matched in `git range-diff` and the ticket and events log retained their exact bytes.
+- On `72eeba5b4`, a published deletion followed by a new directory in the same spot lost its unpublished contents. The snapshot treats the directory as an absent file. `2e504ee1c` clears only entries present on the base and leaves deletions to Git. The regression now sees the original draft and Git's refusal.
+- In the reverse case, restoring a HEAD tree put a published replacement file inside its old directory after a refused switch. `387ffb9d2` restores only tracked blobs from HEAD. Both tracked and untracked conflict tests failed before this correction and passed afterward.
+- Scratch Git checks also passed for a successful directory-to-file switch, dangling link, ignored events.log, executable mode, mode mismatch and fully or partly staged state. The early suite overlapped edits. Only the fresh final-head run counts for review.
 
 ## PR
 
 ```yaml
 title: Let ticket-exit return to the base over Coga state it already holds
 author: claude
-author_evidence: Implement session ran in Claude Code; see the implement handoff.
-head: b3f11e44d0f217e156742d20e4f06d159042f278
-base: b3e3a4c71fd79a202493543e786d24a372289151
+author_evidence: >-
+  Claude Code implemented the change and recorded the handoff. Codex contributed two corrections during peer review.
+head: 387ffb9d23d1963abbd7b95472476421edc86ed1
+base: db41f0585d5690d42c838f0f537fb1354553d3e9
 depth: deep
 rationale: >-
-  The exit script now clears other tickets' working files before a switch, and no independent review has run yet.
+  Review the file selection and rollback paths because ticket exit temporarily removes working files.
+  The regressions cover both directions of file and directory replacement.
 implementation: >-
-  Before switching to the base, ticket-exit drops unstaged Coga state outside the current ticket whose content and mode the local base holds exactly. It backs the files up and puts them back if the switch fails. The comparison is shared with coga sync.
+  Ticket exit shares the session publisher's Git content and mode comparison.
+  It backs up and clears matching unstaged files outside the carried set, restores them on failure,
+  and leaves deletions to Git. The live ticket and pending logs still cross the switch.
 deviations: >-
-  Megalaunch keeps its own stricter check; the owner approved leaving it unchanged.
+  The owner approved keeping megalaunch unchanged because it ignores mode and refuses any differing state.
 limitations: >-
-  A repo-local copy of git/session-exit without published_state makes ticket-exit fail on import. git/ticket-enter rebase can still be refused by the same kind of identical untracked file. Native Windows and macOS checks are deferred to release. Python 3.11 was not tested.
+  Local copies of git/session-exit must provide published_state and git/_lib must accept the published argument.
+  Ticket-enter rebase may still refuse identical untracked files. Native Windows and macOS checks are deferred to release.
 files:
-  docs/contexts/coga-dev/microkernel/SKILL.md: Record that ticket-exit imports from git/session-exit.
-  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: Describe which files the exit drops and when Git still refuses.
-  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py: Let switch_carrying drop published files and restore them on failure.
-  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/sync_checkout.py: Share the comparison and add published_state.
-  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: Describe the drop.
-  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: Pass the published files to the switch.
-  tests/test_edge_distribution.py: Allow and check ticket-exit's import from git/session-exit.
-  tests/test_ticket_enter_exit.py: Cover edited, new and deleted files, and an unpublished edit that must survive.
+  docs/contexts/coga-dev/microkernel/SKILL.md: "Document the dependency on the session publisher."
+  src/coga/resources/templates/coga/bootstrap/contexts/coga/git/step-scripts/SKILL.md: "Explain which files are cleared and how refusal protects unpublished work."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/_lib/ticket_git.py: "Back up published files and restore them at their original paths on failure."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/session-exit/sync_checkout.py: "Share the comparison with sync and select only existing local base entries for ticket exit."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/README.md: "Describe the switch and its dependency."
+  src/coga/resources/templates/coga/bootstrap/workflows/_scripts/git/ticket-exit/run.py: "Pass published state to the return switch when the local base exists."
+  tests/test_edge_distribution.py: "Check the permitted session publisher imports and the local-first resolver."
+  tests/test_ticket_enter_exit.py: "Cover published edits, additions, deletions, unpublished conflicts and file or directory replacements."
 review:
-  reviewer: none
-  kind: none
-  status: not-run
-  detail: Independent review belongs to a later workflow step.
+  reviewer: codex
+  kind: independent
+  status: passed
+  head: 387ffb9d23d1963abbd7b95472476421edc86ed1
+  base: db41f0585d5690d42c838f0f537fb1354553d3e9
+  detail: >-
+    Codex reviewed the full rebased diff against origin/main, traced ticket exit and sync, and reproduced both failure paths in Git.
+    No overlap with the Claude implementation session. Codex wrote and self-reviewed the corrections for unpublished directory contents
+    and replacement files restored to the wrong path. No outstanding findings.
 checks:
-  - command: PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m pytest -q -p no:cacheprovider @<shard>
+  - command: |-
+      export PYTHONPATH=$PWD/src TERM=dumb
+      .venv/bin/python -m pytest -q -p no:cacheprovider --collect-only > "$TMPDIR/review.collected"
+      d=$(mktemp -d "$TMPDIR/review.XXXX")
+      grep '^tests/' "$TMPDIR/review.collected" > "$d/all"
+      split -l 90 -d -a 3 "$d/all" "$d/s."
+      for i in 036 011 020 033 032 027 016 023 019 037 017 034 003 004 022 002 026 025 035 018 010 000 038 001 029 015 021 030 024 031 009 014 040 013 039 012 005 008 007 006 028 041; do echo "$d/s.$i"; done |
+        xargs -n1 -P8 bash -c 'mkdir "$1.tmp"; TMPDIR="$1.tmp" .venv/bin/python -m pytest -q -p no:cacheprovider @"$1" > "$1.log" 2>&1; echo $? > "$1.rc"; tail -1 "$1.log"' _
+      test "$(grep -lx 0 "$d"/s.*.rc | wc -l)" -eq 42
     status: passed
-    head: b3f11e44d0f217e156742d20e4f06d159042f278
-    base: b3e3a4c71fd79a202493543e786d24a372289151
+    head: 387ffb9d23d1963abbd7b95472476421edc86ed1
+    base: db41f0585d5690d42c838f0f537fb1354553d3e9
     detail: >-
-      Full suite, 3703 collected tests in 42 shards, 8 at a time: 3676 passed, 27 skipped, 0 failed in 343s. Pop!_OS 24.04, Python 3.12.12.
+      Linux Pop!_OS 24.04 LTS, Python 3.12.12. Full suite in 42 shards of up to 90 tests with eight workers.
+      The review run scheduled longer shards first from prior timings. 3,677 passed, 27 skipped, 0 failed in 255s.
+  - command: >-
+      PYTHONPATH=$PWD/src TERM=dumb "$TMPDIR/review311/bin/python" -m pytest -q -p no:cacheprovider tests/test_ticket_enter_exit.py tests/test_session_exit.py tests/test_edge_distribution.py -k 'exit_preserves or exit_drops or exit_keeps or sync_drops or mode_and_symlink or disabled_filemode or packaged_code_imports'
+    status: passed
+    head: 387ffb9d23d1963abbd7b95472476421edc86ed1
+    base: db41f0585d5690d42c838f0f537fb1354553d3e9
+    detail: >-
+      Linux Pop!_OS 24.04 LTS, Python 3.11.15 with the locked test dependencies in a scratch venv.
+      31 passed, 0 skipped, 0 failed, 216 deselected in 46.48s.
+  - command: "PYTHONPATH=$PWD/src TERM=dumb .venv/bin/python -m coga.cli validate --json"
+    status: passed
+    head: 387ffb9d23d1963abbd7b95472476421edc86ed1
+    base: db41f0585d5690d42c838f0f537fb1354553d3e9
+    detail: "Linux Pop!_OS 24.04 LTS, Python 3.12.12. No errors and three unrelated empty-description warnings."
+  - command: "git diff --check origin/main...HEAD"
+    status: passed
+    head: 387ffb9d23d1963abbd7b95472476421edc86ed1
+    base: db41f0585d5690d42c838f0f537fb1354553d3e9
+    detail: "No whitespace errors."
 ```
